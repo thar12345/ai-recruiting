@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Build output
+.next/
+out/
+build/
+coverage/
+
+# Environment files
+.env*
+!.env.example
+
+# Tooling
+*.tsbuildinfo
+next-env.d.ts
+.vercel/
+
+# Debug logs
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Operating systems and local certificates
+.DS_Store
+*.pem
