@@ -30,6 +30,10 @@ pnpm dev
 
 It is available at <http://localhost:3000> by default.
 
+During local development, the colour book is available at
+<http://localhost:3000/dev/design-system>. This route returns `404` in a
+production build.
+
 ## Root commands
 
 Run these commands from the repository root:
