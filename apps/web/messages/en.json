@@ -1,0 +1,10 @@
+{
+  "App": {
+    "name": "Provena OS",
+    "description": "Provena's internal operations platform."
+  },
+  "HomePage": {
+    "status": "Foundation ready",
+    "description": "Application foundation is ready."
+  }
+}
