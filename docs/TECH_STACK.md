@@ -1,9 +1,11 @@
 # Provena OS Technology Stack
 
-**Status:** Accepted architecture, pre-implementation<br>
+**Status:** Accepted architecture, implementation in progress<br>
 **Last updated:** August 25, 2026
 
 Provena OS is an internal recruiting operations product with Slack as its client surface. It begins as a TypeScript modular monolith with adapters for external systems.
+
+This is the accepted target architecture; packages and hosted services are added as implementation reaches them.
 
 ## Core principle
 
@@ -26,22 +28,22 @@ flowchart LR
 
 ## Selected stack
 
-| Area | Technology | Role |
-| --- | --- | --- |
-| Language and workspace | TypeScript, pnpm workspaces | Strict, shared types across web, jobs, and integrations |
-| Internal web app | Next.js App Router, React | Operator UI, authenticated mutations, OAuth callbacks, and webhooks |
-| UI | Tailwind CSS, shadcn/ui | Provena-owned accessible component system |
-| Product UI utilities | TanStack Table, React Hook Form, Zod, Recharts | Dense tables, forms, validation, and funnel/health charts |
-| Database | Supabase PostgreSQL | Canonical transactional and reporting store |
-| Data access | Prisma | Typed server-side queries and checked-in migrations |
-| Authentication | Supabase Auth with Google OAuth | Internal access restricted to approved Provena Google Workspace users |
-| Files | Private Supabase Storage buckets | Resumes, intake material, and generated artifacts |
-| Background jobs | Inngest | Durable steps, retries, schedules, concurrency, and event waits |
-| Automation | Clay | Sourcing, enrichment, verification, research, and optional early sequencing |
-| AI | OpenAI Responses API with Structured Outputs | Classification, evidence extraction, ranking support, and grounded drafts |
-| Client surface | Slack Bolt for JavaScript and Slack Connect | Candidate review, feedback, messaging approval, and notifications |
-| Operations | Vercel, Render, Sentry, OpenTelemetry, GitHub Actions | Hosting, observability, and CI/CD |
-| Testing | Vitest, Testing Library, Playwright | Domain, component, integration, and critical workflow coverage |
+| Area                   | Technology                                            | Role                                                                        |
+| ---------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------- |
+| Language and workspace | TypeScript, pnpm workspaces                           | Strict, shared types across web, jobs, and integrations                     |
+| Internal web app       | Next.js App Router, React                             | Operator UI, authenticated mutations, OAuth callbacks, and webhooks         |
+| UI                     | Tailwind CSS, shadcn/ui                               | Provena-owned accessible component system                                   |
+| Product UI utilities   | TanStack Table, React Hook Form, Zod, Recharts        | Dense tables, forms, validation, and funnel/health charts                   |
+| Database               | Supabase PostgreSQL                                   | Canonical transactional and reporting store                                 |
+| Data access            | Prisma                                                | Typed server-side queries and checked-in migrations                         |
+| Authentication         | Supabase Auth with Google OAuth                       | Internal access restricted to approved Provena Google Workspace users       |
+| Files                  | Private Supabase Storage buckets                      | Resumes, intake material, and generated artifacts                           |
+| Background jobs        | Inngest                                               | Durable steps, retries, schedules, concurrency, and event waits             |
+| Automation             | Clay                                                  | Sourcing, enrichment, verification, research, and optional early sequencing |
+| AI                     | OpenAI Responses API with Structured Outputs          | Classification, evidence extraction, ranking support, and grounded drafts   |
+| Client surface         | Slack Bolt for JavaScript and Slack Connect           | Candidate review, feedback, messaging approval, and notifications           |
+| Operations             | Vercel, Render, Sentry, OpenTelemetry, GitHub Actions | Hosting, observability, and CI/CD                                           |
+| Testing                | Vitest, Testing Library, Playwright                   | Domain, component, integration, and critical workflow coverage              |
 
 Next.js handles the internal UI, short mutations, OAuth, and webhooks. Inngest handles long-running sourcing, AI, outreach, synchronization, and follow-ups. shadcn/ui is the canonical design system; product components are composed from its primitives.
 
