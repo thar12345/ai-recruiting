@@ -43,7 +43,7 @@ flowchart LR
 | AI                     | OpenAI Responses API with Structured Outputs          | Classification, evidence extraction, ranking support, and grounded drafts   |
 | Client surface         | Slack Bolt for JavaScript and Slack Connect           | Candidate review, feedback, messaging approval, and notifications           |
 | Operations             | Vercel, Render, Sentry, OpenTelemetry, GitHub Actions | Hosting, observability, and CI/CD                                           |
-| Testing                | Vitest, Testing Library, Playwright                   | Domain, component, integration, and critical workflow coverage              |
+| Testing                | Vitest, Testing Library; Playwright planned           | Unit and component coverage now; critical browser workflows next            |
 
 Next.js handles the internal UI, short mutations, OAuth, and webhooks. Inngest handles long-running sourcing, AI, outreach, synchronization, and follow-ups. shadcn/ui is the canonical design system; product components are composed from its primitives.
 
