@@ -7,9 +7,11 @@
     "build": "pnpm --filter @provena/web build",
     "lint": "pnpm --filter @provena/web lint",
     "typecheck": "pnpm --filter @provena/web typecheck",
+    "test": "pnpm --filter @provena/web test",
+    "test:watch": "pnpm --filter @provena/web test:watch",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm build"
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "engines": {
     "node": ">=24.19.0 <25",
