@@ -6,5 +6,86 @@
   "HomePage": {
     "status": "Foundation ready",
     "description": "Application foundation is ready."
+  },
+  "AppState": {
+    "loading": "Loading page",
+    "error": {
+      "code": "Error",
+      "title": "Something went wrong",
+      "description": "We could not load this page.",
+      "retry": "Try again"
+    },
+    "globalError": {
+      "code": "500",
+      "title": "Something went wrong",
+      "description": "The application encountered an unexpected error.",
+      "retry": "Try again"
+    },
+    "notFound": {
+      "code": "404",
+      "title": "Page not found",
+      "description": "The page you are looking for does not exist or has moved.",
+      "home": "Return home"
+    }
+  },
+  "DesignSystem": {
+    "documentTitle": "Colour book",
+    "eyebrow": "Development only",
+    "title": "Colour book",
+    "description": "A living reference for the semantic colours and core interface states used across Provena OS.",
+    "theme": {
+      "useLight": "Use light theme",
+      "useDark": "Use dark theme"
+    },
+    "sections": {
+      "surfaces": {
+        "title": "Surfaces and text",
+        "description": "Paired background and foreground tokens that preserve readable contrast."
+      },
+      "actions": {
+        "title": "Actions and status",
+        "description": "Semantic colours for controls, emphasis, and operational states."
+      },
+      "controls": {
+        "title": "Controls",
+        "description": "The current button and badge variants in their default states."
+      },
+      "data": {
+        "title": "Data and loading",
+        "description": "Chart colours, structural tokens, and the shared loading treatment."
+      }
+    },
+    "colors": {
+      "background": "Background",
+      "card": "Card",
+      "popover": "Popover",
+      "muted": "Muted",
+      "primary": "Primary",
+      "secondary": "Secondary",
+      "accent": "Accent",
+      "destructive": "Destructive",
+      "success": "Success",
+      "warning": "Warning",
+      "info": "Info",
+      "border": "Border",
+      "input": "Input",
+      "ring": "Focus ring",
+      "chart1": "Chart 1",
+      "chart2": "Chart 2",
+      "chart3": "Chart 3",
+      "chart4": "Chart 4",
+      "chart5": "Chart 5"
+    },
+    "controls": {
+      "buttons": "Buttons",
+      "badges": "Badges",
+      "default": "Default",
+      "secondary": "Secondary",
+      "outline": "Outline",
+      "ghost": "Ghost",
+      "destructive": "Destructive",
+      "disabled": "Disabled",
+      "loading": "Loading placeholder"
+    }
   }
 }
