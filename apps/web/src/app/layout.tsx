@@ -1,16 +1,13 @@
 import { NextIntlClientProvider } from "next-intl";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
 import "./globals.css";
 
 import { ThemeProvider } from "@/components/theme-provider";
-import { defaultLocale } from "@/i18n/config";
+import { localeDirections } from "@/i18n/config";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations({
-    locale: defaultLocale,
-    namespace: "App",
-  });
+  const t = await getTranslations("App");
 
   return {
     title: t("name"),
@@ -18,9 +15,11 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const locale = await getLocale();
+
   return (
-    <html lang={defaultLocale} suppressHydrationWarning>
+    <html lang={locale} dir={localeDirections[locale]} suppressHydrationWarning>
       <body>
         <NextIntlClientProvider>
           <ThemeProvider
