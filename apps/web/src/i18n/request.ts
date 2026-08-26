@@ -1,12 +1,16 @@
 import { getRequestConfig } from "next-intl/server";
 
-import messages from "../../messages/en.json";
-import { defaultLocale, timeZone } from "@/i18n/config";
+import { defaultLocale, isAppLocale, timeZone } from "@/i18n/config";
 import { formats } from "@/i18n/formats";
+import { loadMessages } from "@/i18n/messages";
 
-export default getRequestConfig(() => ({
-  locale: defaultLocale,
-  messages,
-  formats,
-  timeZone,
-}));
+export default getRequestConfig(async ({ locale: requestedLocale }) => {
+  const locale = isAppLocale(requestedLocale) ? requestedLocale : defaultLocale;
+
+  return {
+    locale,
+    messages: await loadMessages(locale),
+    formats,
+    timeZone,
+  };
+});
