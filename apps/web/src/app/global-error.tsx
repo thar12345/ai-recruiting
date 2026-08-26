@@ -1,18 +1,34 @@
 "use client";
 
-import messages from "../../messages/en.json";
-import { defaultLocale } from "@/i18n/config";
+import { useSyncExternalStore } from "react";
+
+import { getClientLocale } from "@/i18n/client-locale";
+import { defaultLocale, localeDirections, type AppLocale } from "@/i18n/config";
+import { globalErrorCopy } from "@/i18n/global-error-copy";
 
 type GlobalErrorProps = {
   error: Error & { digest?: string };
   retry: () => void;
 };
 
-const copy = messages.AppState.globalError;
+function subscribeToLocale() {
+  return () => undefined;
+}
+
+function getServerLocale(): AppLocale {
+  return defaultLocale;
+}
 
 export default function GlobalError({ retry }: GlobalErrorProps) {
+  const locale = useSyncExternalStore<AppLocale>(
+    subscribeToLocale,
+    getClientLocale,
+    getServerLocale,
+  );
+  const copy = globalErrorCopy[locale];
+
   return (
-    <html lang={defaultLocale}>
+    <html lang={locale} dir={localeDirections[locale]}>
       <title>{copy.documentTitle}</title>
       <meta name="color-scheme" content="light dark" />
       <body
