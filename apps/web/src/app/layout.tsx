@@ -1,15 +1,38 @@
+import { NextIntlClientProvider } from "next-intl";
+import { getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: "Provena OS",
-  description: "Provena's internal operations platform.",
-};
+import { ThemeProvider } from "@/components/theme-provider";
+import { defaultLocale } from "@/i18n/config";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations({
+    locale: defaultLocale,
+    namespace: "App",
+  });
+
+  return {
+    title: t("name"),
+    description: t("description"),
+  };
+}
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang={defaultLocale} suppressHydrationWarning>
+      <body>
+        <NextIntlClientProvider>
+          <ThemeProvider
+            attribute="class"
+            defaultTheme="system"
+            enableSystem
+            disableTransitionOnChange
+          >
+            {children}
+          </ThemeProvider>
+        </NextIntlClientProvider>
+      </body>
     </html>
   );
 }
