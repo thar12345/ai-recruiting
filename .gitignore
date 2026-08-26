@@ -21,6 +21,7 @@ playwright/.auth/
 # Tooling
 *.tsbuildinfo
 next-env.d.ts
+apps/web/messages/*.d.json.ts
 .vercel/
 
 # Debug logs

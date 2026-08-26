@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   typedRoutes: true,
 };
 
-const withNextIntl = createNextIntlPlugin();
+const withNextIntl = createNextIntlPlugin({
+  experimental: {
+    createMessagesDeclaration: "./messages/en.json",
+  },
+});
 
 export default withNextIntl(nextConfig);
