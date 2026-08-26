@@ -30,6 +30,27 @@ pnpm dev
 
 It is available at <http://localhost:3000> by default.
 
+Run the unit test suite once with `pnpm test`, or keep Vitest running during
+development with `pnpm test:watch`.
+
+Before running browser tests for the first time, install Playwright's Chromium
+browser and any required Linux system libraries:
+
+```sh
+pnpm test:e2e:install
+```
+
+`pnpm test:e2e` runs the production suite followed by the development suite.
+The production suite exercises core pages and route contracts, including that
+the development-only colour book returns `404`. The development suite exercises
+the colour book itself. The production suite starts its own server; locally, the
+development suite can reuse one already running on its dedicated test port. No
+external account is required.
+
+Automated axe scans cover representative UI in light and dark themes. They are
+accessibility regression checks, not proof that the application is accessible;
+manual and assistive-technology testing remain necessary.
+
 During local development, the colour book is available at
 <http://localhost:3000/dev/design-system>. This route returns `404` in a
 production build.
@@ -38,14 +59,20 @@ production build.
 
 Run these commands from the repository root:
 
-| Command             | Purpose                                                     |
-| ------------------- | ----------------------------------------------------------- |
-| `pnpm dev`          | Start the Next.js development server                        |
-| `pnpm build`        | Create a production build for the web app                   |
-| `pnpm lint`         | Run ESLint for the web app                                  |
-| `pnpm typecheck`    | Generate Next.js route types and check the web app          |
-| `pnpm format`       | Format supported files with Prettier                        |
-| `pnpm format:check` | Verify Prettier formatting without changing files           |
-| `pnpm check`        | Verify formatting, linting, types, and the production build |
+| Command                     | Purpose                                                      |
+| --------------------------- | ------------------------------------------------------------ |
+| `pnpm dev`                  | Start the Next.js development server                         |
+| `pnpm build`                | Create a production build for the web app                    |
+| `pnpm lint`                 | Run ESLint for the web app                                   |
+| `pnpm typecheck`            | Generate Next.js route types and check the web app           |
+| `pnpm test`                 | Run the Vitest unit and component tests once                 |
+| `pnpm test:watch`           | Run the Vitest suite in watch mode                           |
+| `pnpm test:e2e:install`     | Install Chromium and its required Linux libraries once       |
+| `pnpm test:e2e`             | Run the production and then development browser suites       |
+| `pnpm test:e2e:production`  | Run browser tests against a production build                 |
+| `pnpm test:e2e:development` | Run browser tests for development-only UI                    |
+| `pnpm format`               | Format supported files with Prettier                         |
+| `pnpm format:check`         | Verify Prettier formatting without changing files            |
+| `pnpm check`                | Verify formatting, linting, types, unit tests, and the build |
 
-Run `pnpm check` before opening a pull request.
+Run `pnpm check` and `pnpm test:e2e` before opening a pull request.
