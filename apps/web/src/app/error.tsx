@@ -12,12 +12,11 @@ type ErrorProps = {
 };
 
 export default function Error({ retry }: ErrorProps) {
-  const app = useTranslations("App");
   const t = useTranslations("AppState.error");
 
   return (
     <>
-      <DocumentTitle>{`${t("title")} – ${app("name")}`}</DocumentTitle>
+      <DocumentTitle>{t("documentTitle")}</DocumentTitle>
       <PageState
         eyebrow={t("code")}
         title={t("title")}

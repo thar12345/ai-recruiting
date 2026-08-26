@@ -6,12 +6,11 @@ import { PageState } from "@/components/page-state";
 import { buttonVariants } from "@/components/ui/button";
 
 export default async function NotFound() {
-  const app = await getTranslations("App");
   const t = await getTranslations("AppState.notFound");
 
   return (
     <>
-      <DocumentTitle>{`${t("title")} – ${app("name")}`}</DocumentTitle>
+      <DocumentTitle>{t("documentTitle")}</DocumentTitle>
       <PageState
         eyebrow={t("code")}
         title={t("title")}

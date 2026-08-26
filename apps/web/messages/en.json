@@ -12,24 +12,27 @@
     "error": {
       "code": "Error",
       "title": "Something went wrong",
+      "documentTitle": "Something went wrong – Provena OS",
       "description": "We could not load this page.",
       "retry": "Try again"
     },
     "globalError": {
       "code": "500",
       "title": "Something went wrong",
+      "documentTitle": "Something went wrong – Provena OS",
       "description": "The application encountered an unexpected error.",
       "retry": "Try again"
     },
     "notFound": {
       "code": "404",
       "title": "Page not found",
+      "documentTitle": "Page not found – Provena OS",
       "description": "The page you are looking for does not exist or has moved.",
       "home": "Return home"
     }
   },
   "DesignSystem": {
-    "documentTitle": "Colour book",
+    "documentTitle": "Colour book – Provena OS",
     "eyebrow": "Development only",
     "title": "Colour book",
     "description": "A living reference for the semantic colours and core interface states used across Provena OS.",
