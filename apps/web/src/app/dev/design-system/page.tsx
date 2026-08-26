@@ -71,6 +71,37 @@ export default async function DesignSystemPage() {
     },
   ];
 
+  const navigationSurfaces: ColourSpecimen[] = [
+    {
+      className: "bg-sidebar text-sidebar-foreground",
+      label: t("colors.sidebar"),
+      tokens: "--sidebar / --sidebar-foreground",
+    },
+    {
+      className: "bg-sidebar-primary text-sidebar-primary-foreground",
+      label: t("colors.sidebarPrimary"),
+      tokens: "--sidebar-primary / --sidebar-primary-foreground",
+    },
+    {
+      className: "bg-sidebar-accent text-sidebar-accent-foreground",
+      label: t("colors.sidebarAccent"),
+      tokens: "--sidebar-accent / --sidebar-accent-foreground",
+    },
+  ];
+
+  const navigationStructure: ColourSpecimen[] = [
+    {
+      className: "bg-sidebar-border",
+      label: t("colors.sidebarBorder"),
+      tokens: "--sidebar-border",
+    },
+    {
+      className: "bg-sidebar-ring",
+      label: t("colors.sidebarRing"),
+      tokens: "--sidebar-ring",
+    },
+  ];
+
   const actions: ColourSpecimen[] = [
     {
       className: "bg-primary text-primary-foreground",
@@ -195,6 +226,30 @@ export default async function DesignSystemPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {surfaces.map((specimen) => (
               <ColourPair key={specimen.tokens} {...specimen} />
+            ))}
+          </div>
+        </section>
+
+        <section
+          aria-labelledby="navigation-title"
+          className="flex flex-col gap-5"
+        >
+          <div className="max-w-2xl">
+            <h2 id="navigation-title" className="text-2xl font-semibold">
+              {t("sections.navigation.title")}
+            </h2>
+            <p className="mt-1 text-muted-foreground">
+              {t("sections.navigation.description")}
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {navigationSurfaces.map((specimen) => (
+              <ColourPair key={specimen.tokens} {...specimen} />
+            ))}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {navigationStructure.map((specimen) => (
+              <ColourSwatch key={specimen.tokens} {...specimen} />
             ))}
           </div>
         </section>
