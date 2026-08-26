@@ -1,5 +1,6 @@
 import { getTranslations } from "next-intl/server";
 
+import { LocaleSwitcher } from "@/components/locale-switcher";
 import { Badge } from "@/components/ui/badge";
 
 export default async function Home() {
@@ -16,6 +17,7 @@ export default async function Home() {
           </h1>
           <p className="text-muted-foreground">{page("description")}</p>
         </div>
+        <LocaleSwitcher />
       </section>
     </main>
   );

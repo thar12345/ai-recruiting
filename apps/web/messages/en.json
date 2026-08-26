@@ -7,6 +7,14 @@
     "status": "Foundation ready",
     "description": "Application foundation is ready."
   },
+  "LocaleSwitcher": {
+    "label": "Language",
+    "options": {
+      "en": "English",
+      "es": "Spanish"
+    },
+    "error": "We could not change the language."
+  },
   "AppState": {
     "loading": "Loading page",
     "error": {

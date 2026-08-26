@@ -6,6 +6,7 @@ export type AppLocale = (typeof locales)[number];
 
 export const defaultLocale = "en" satisfies AppLocale;
 export const localeCookieName = "NEXT_LOCALE";
+export const localeCookieMaxAge = 60 * 60 * 24 * 365;
 export const localeDirections = {
   en: "ltr",
   es: "ltr",
