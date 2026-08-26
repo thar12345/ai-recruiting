@@ -83,6 +83,11 @@ export default async function DesignSystemPage() {
       tokens: "--secondary / --secondary-foreground",
     },
     {
+      className: "bg-secondary-hover text-secondary-foreground",
+      label: t("colors.secondaryHover"),
+      tokens: "--secondary-hover / --secondary-foreground",
+    },
+    {
       className: "bg-accent text-accent-foreground",
       label: t("colors.accent"),
       tokens: "--accent / --accent-foreground",
