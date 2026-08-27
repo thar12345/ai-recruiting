@@ -46,7 +46,6 @@ export default async function DesignSystemPage() {
     notFound();
   }
 
-  const app = await getTranslations("App");
   const t = await getTranslations("DesignSystem");
 
   const surfaces: ColourSpecimen[] = [
@@ -158,7 +157,7 @@ export default async function DesignSystemPage() {
 
   return (
     <main className="min-h-svh bg-background px-6 py-12 text-foreground">
-      <DocumentTitle>{`${t("documentTitle")} – ${app("name")}`}</DocumentTitle>
+      <DocumentTitle>{t("documentTitle")}</DocumentTitle>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-14">
         <header className="flex flex-col justify-between gap-6 border-b pb-8 sm:flex-row sm:items-end">
           <div className="flex max-w-2xl flex-col items-start gap-3">

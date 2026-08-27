@@ -13,7 +13,7 @@ const copy = messages.AppState.globalError;
 export default function GlobalError({ retry }: GlobalErrorProps) {
   return (
     <html lang={defaultLocale}>
-      <title>{`${copy.title} – ${messages.App.name}`}</title>
+      <title>{copy.documentTitle}</title>
       <meta name="color-scheme" content="light dark" />
       <body
         style={{
