@@ -400,6 +400,7 @@ test("pins one identity, home, endpoint, and execution profile", (t) => {
   assert.deepEqual(runtime.docker.inspectProjectContainers(), {
     failure: "docker",
   });
+  assert.equal(runtime.docker.removeProjectContainers(), false);
   assert.equal(harness.calls.length, callCount);
 });
 
@@ -466,6 +467,118 @@ test("binds Docker inventory to the same pinned runtime as the network", (t) => 
   assert.equal(containerCall?.options.shell, false);
   assert.deepEqual(containerCall?.options.stdio, ["ignore", "pipe", "ignore"]);
   assert.equal(containerCall?.options.timeout, 30_000);
+  assert.equal(preparation.runtime.dispose(), true);
+});
+
+test("binds exact container cleanup to the pinned Docker runtime", (t) => {
+  const endpoint =
+    platform() === "win32"
+      ? "npipe:////./pipe/docker_engine"
+      : "unix:///var/run/docker.sock";
+  const containerId = "a".repeat(64);
+  const networkId = "b".repeat(64);
+  let present = true;
+  const harness = createHarness(t, {
+    dockerEndpoint: endpoint,
+    response: (call) => {
+      if (call.command !== "docker") return undefined;
+      if (call.arguments_[0] === "ps") {
+        return result(present ? `${containerId}\n` : "");
+      }
+      if (
+        call.arguments_[0] === "container" &&
+        call.arguments_[1] === "inspect"
+      ) {
+        return result(
+          `${[
+            containerId,
+            `/supabase_db_${localSupabaseIdentity.projectId}`,
+            "running",
+            localSupabaseIdentity.projectId,
+            localSupabaseIdentity.projectId,
+            localSupabaseIdentity.workdir,
+            {
+              [localSupabaseIdentity.networkId]: { NetworkID: networkId },
+            },
+            {},
+          ]
+            .map((value) => JSON.stringify(value))
+            .join("\t")}\n`,
+        );
+      }
+      if (call.arguments_[0] === "container" && call.arguments_[1] === "stop") {
+        return result();
+      }
+      if (call.arguments_[0] === "container" && call.arguments_[1] === "rm") {
+        present = false;
+        return result();
+      }
+      return undefined;
+    },
+  });
+  const preparation = prepareLocalSupabaseRuntime(harness.dependencies);
+  assertPrepared(preparation);
+
+  assert.equal(preparation.runtime.docker.removeProjectContainers(), true);
+  const lifecycleCalls = harness.calls.slice(4);
+  assert.deepEqual(
+    lifecycleCalls.map(({ arguments_ }) => arguments_),
+    [
+      [
+        "ps",
+        "--all",
+        "--filter",
+        `label=com.supabase.cli.project=${localSupabaseIdentity.projectId}`,
+        "--no-trunc",
+        "--format",
+        "{{.ID}}",
+      ],
+      [
+        "container",
+        "inspect",
+        "--format",
+        [
+          "{{json .Id}}",
+          "{{json .Name}}",
+          "{{json .State.Status}}",
+          '{{json (index .Config.Labels "com.supabase.cli.project")}}',
+          '{{json (index .Config.Labels "com.docker.compose.project")}}',
+          '{{json (index .Config.Labels "com.supabase.cli.workdir")}}',
+          "{{json .NetworkSettings.Networks}}",
+          "{{json .NetworkSettings.Ports}}",
+        ].join("\t"),
+        containerId,
+      ],
+      [
+        "ps",
+        "--all",
+        "--filter",
+        `label=com.supabase.cli.project=${localSupabaseIdentity.projectId}`,
+        "--no-trunc",
+        "--format",
+        "{{.ID}}",
+      ],
+      ["container", "stop", "--timeout", "10", containerId],
+      ["container", "rm", "--force", containerId],
+      [
+        "ps",
+        "--all",
+        "--filter",
+        `label=com.supabase.cli.project=${localSupabaseIdentity.projectId}`,
+        "--no-trunc",
+        "--format",
+        "{{.ID}}",
+      ],
+    ],
+  );
+  for (const call of lifecycleCalls) {
+    assert.equal(call.command, "docker");
+    assert.equal(call.options.cwd, localSupabaseIdentity.workdir);
+    assert.equal(call.options.env?.DOCKER_HOST, endpoint);
+    assert.equal(call.options.killSignal, "SIGKILL");
+    assert.equal(call.options.shell, false);
+    assert.equal(call.options.timeout, 30_000);
+  }
   assert.equal(preparation.runtime.dispose(), true);
 });
 

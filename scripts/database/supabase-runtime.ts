@@ -12,9 +12,9 @@ import {
   type LocalDockerSpawnResult,
 } from "./local-docker.js";
 import {
-  createLocalDockerContainerInventory,
-  type PreparedLocalDockerContainerInventory,
-} from "./local-docker-containers.js";
+  createLocalDockerContainerLifecycle,
+  type PreparedLocalDockerContainerLifecycle,
+} from "./local-docker-container-lifecycle.js";
 import {
   createLocalDockerNetworkLifecycle,
   type PreparedLocalDockerNetworkLifecycle,
@@ -94,7 +94,7 @@ export type LocalSupabaseRuntimeFailure =
 export interface PreparedLocalDockerRuntime
   extends
     PreparedLocalDockerNetworkLifecycle,
-    PreparedLocalDockerContainerInventory {}
+    PreparedLocalDockerContainerLifecycle {}
 
 export interface PreparedLocalSupabaseRuntime {
   readonly desktop: boolean;
@@ -481,14 +481,16 @@ export function prepareLocalSupabaseRuntime(
         capturedSpawn("docker", arguments_, options),
       quiet: (arguments_, options) => quietSpawn("docker", arguments_, options),
     });
-    const containers = createLocalDockerContainerInventory(ownedIdentity, {
+    const containers = createLocalDockerContainerLifecycle(ownedIdentity, {
       captured: (arguments_, options) =>
         capturedSpawn("docker", arguments_, options),
+      quiet: (arguments_, options) => quietSpawn("docker", arguments_, options),
     });
     docker = Object.freeze({
       createNetwork: network.createNetwork,
       inspectNetwork: network.inspectNetwork,
       inspectProjectContainers: containers.inspectProjectContainers,
+      removeProjectContainers: containers.removeProjectContainers,
     });
   } catch {
     active = false;
