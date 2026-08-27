@@ -1,0 +1,323 @@
+# Provena OS Inngest and Integration Contracts
+
+**Status:** Accepted foundation contract; provider capability gates remain before live use<br>
+**Last updated:** August 27, 2026<br>
+**Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md) and [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md)
+
+This document defines the durable-work and external-provider boundary. Inngest coordinates retries and waits; Supabase PostgreSQL remains the canonical source of truth.
+
+## Runtime layout
+
+```text
+apps/workflows/src/
+├── app/api/health/route.ts
+├── app/api/ready/route.ts
+├── app/api/inngest/route.ts
+└── inngest/
+    ├── client.ts
+    ├── registry.ts
+    ├── shared.ts
+    └── functions/
+        ├── dispatch-outbox.ts
+        ├── process-webhook-inbox.ts
+        ├── generate-brain.ts
+        ├── generate-strategy.ts
+        ├── execute-sourcing-run.ts
+        ├── evaluate-candidates.ts
+        ├── enrich-published-candidates.ts
+        ├── execute-provider-command.ts
+        ├── classify-reply.ts
+        ├── draft-message.ts
+        ├── reconcile-provider.ts
+        └── recover-stale-work.ts
+
+packages/contracts/src/events/
+├── envelope.ts
+├── registry.ts
+└── *.ts
+
+packages/integrations/src/
+├── shared/
+├── slack/
+├── crust/
+├── instantly/
+├── heyreach/
+├── clay/
+├── openai/
+├── jd-extraction/
+└── company-research/
+```
+
+`apps/workflows/src/app/api/inngest/route.ts` exports `GET`, `POST`, and `PUT` from `serve({ client, functions })`, uses the Node.js runtime, and contains no function definitions. `registry.ts` is the one reviewed list of deployed functions; a test fails when a function file is not registered.
+
+## Typed event registry
+
+Use Inngest SDK v4 `eventType()` with Zod runtime schemas. Event names use lowercase dot notation under the `provena/` namespace and end in `.v1`. Payload compatibility is explicit through the name suffix, SDK event version, and `schemaVersion`.
+
+Every event extends this PII-minimized envelope:
+
+```ts
+const eventEnvelope = z.object({
+  schemaVersion: z.literal(1),
+  correlationId: z.string().uuid(),
+  causationId: z.string().uuid().nullable(),
+  outboxEventId: z.string().uuid().nullable(),
+  companyId: z.string().uuid().nullable(),
+  roleId: z.string().uuid().nullable(),
+  candidacyId: z.string().uuid().nullable(),
+  recordId: z.string().uuid(),
+});
+```
+
+Events contain opaque durable IDs and non-sensitive control values only. They never contain a name, email, LinkedIn URL, transcript, JD text, message body, candidate profile, Slack message text, provider token, or raw webhook. A handler reloads authorized current state inside the step that uses it. Step names, inputs, outputs, and thrown errors follow the same rule because Inngest persists them.
+
+Initial registry:
+
+| Event name                                          | `recordId` means                          | Consumer                  |
+| --------------------------------------------------- | ----------------------------------------- | ------------------------- |
+| `provena/outbox.scan.requested.v1`                  | requested Outbox Event or scan request ID | dispatcher                |
+| `provena/webhook.process.requested.v1`              | Webhook Inbox row                         | inbox processor           |
+| `provena/company-brain.generate.requested.v1`       | Company Brain generation request/AI run   | brain generator           |
+| `provena/role-brain.generate.requested.v1`          | Role Brain generation request/AI run      | brain generator           |
+| `provena/strategy.generate.requested.v1`            | Strategy generation request               | strategy generator        |
+| `provena/sourcing-run.execute.requested.v1`         | Sourcing Run                              | sourcing executor         |
+| `provena/candidate-evaluation.execute.requested.v1` | evaluation batch/job                      | evaluator                 |
+| `provena/publication.enrich.requested.v1`           | Campaign Publication Batch                | enrichment workflow       |
+| `provena/provider-command.execute.requested.v1`     | idempotent provider command               | provider command executor |
+| `provena/reply.classify.requested.v1`               | Reply                                     | classifier                |
+| `provena/message-draft.generate.requested.v1`       | Message Draft                             | drafting workflow         |
+| `provena/provider.reconcile.requested.v1`           | Provider Connection/cursor                | reconciler                |
+| `provena/recovery.scan.requested.v1`                | recovery scan record                      | stale-work recovery       |
+
+Outbox event types map one-to-one to a registry entry in checked-in code. Unknown event names or schema versions are dead-lettered with a safe operator task; they are never guessed or silently discarded.
+
+## Function policy
+
+Every function has a stable ID, explicit trigger, owner lane, retry count, concurrency policy, and idempotency test. Initial limits are conservative and changed only from provider measurements:
+
+| Function ID                   | Trigger                                             | Lane        | Retries | Initial concurrency                            |
+| ----------------------------- | --------------------------------------------------- | ----------- | ------- | ---------------------------------------------- |
+| `dispatch-outbox-v1`          | event plus `*/1 * * * *` cron                       | recovery    | 8       | 1 per environment                              |
+| `process-webhook-inbox-v1`    | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
+| `generate-company-brain-v1`   | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
+| `generate-role-brain-v1`      | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
+| `generate-strategy-v1`        | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                            |
+| `execute-sourcing-run-v1`     | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
+| `evaluate-candidates-v1`      | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
+| `enrich-publication-v1`       | publication event                                   | integration | 8       | 10 total; 2 per Company/provider               |
+| `execute-provider-command-v1` | provider command event                              | interactive | 8       | 20 total; 1 per Candidacy and 2 per connection |
+| `classify-reply-v1`           | Reply event                                         | interactive | 5       | 10 total                                       |
+| `generate-message-draft-v1`   | Message Draft event                                 | interactive | 5       | 10 total                                       |
+| `reconcile-provider-v1`       | event/5-minute schedules by provider                | integration | 8       | 8 total; 1 per connection                      |
+| `recover-stale-work-v1`       | 5-minute cron                                       | recovery    | 5       | 1 per environment                              |
+
+When the SDK supports two concurrency clauses, enforce both the total and keyed value. When a third ordering constraint is needed, use database claims/aggregate versions—not an in-memory mutex. Bulk work never shares a concurrency key with interactive Slack/Triage work.
+
+### Retry classification
+
+- Zod validation, unsupported schema version, suppression/gate failure, revoked authorization, and known permanent provider rejection are non-retryable and create an operator-safe terminal result.
+- HTTP `429` and explicit provider reset times use retry-after semantics.
+- timeouts, `408`, most `5xx`, connection resets, and lease conflicts are retryable.
+- `401`/`403` is retryable once only when credential refresh exists; otherwise mark the Provider Connection degraded/revoked and create an operator task.
+- `409` is reconciled against provider state before retrying.
+- unknown errors retry only behind an idempotent step and alert after the retry budget.
+
+Every provider call has an `AbortSignal` and explicit timeout. Initial HTTP timeouts are 10 seconds for interactive provider calls and 30 seconds for search/AI requests; longer operations must be asynchronous provider jobs or separate durable steps.
+
+## Transactional outbox dispatcher
+
+Business commands write `app.outbox_events` in the same transaction as projections/events. A web Server Action/Route Handler schedules `inngest.send(provena/outbox.scan.requested.v1)` with Next.js `after()` only after commit; workflow code performs the equivalent post-transaction send in a separate step. This is a latency optimization only and `after()` must never contain the business effect itself.
+
+The dispatcher also runs every minute and:
+
+1. calls `private.claim_outbox_events(batch_size => 50, lease_seconds => 300, worker_id, claim_token)`;
+2. validates each stored `event_type`, `schema_version`, and ID-only payload with the event registry;
+3. sends each event using the Outbox UUID as the external event ID;
+4. calls `private.mark_outbox_published(id, claim_token, inngest_event_id)` only after acceptance;
+5. calls `private.fail_outbox_event(...)` with a redacted failure class when publication fails;
+6. releases/reclaims the five-minute lease and schedules failed publication attempts after 5 seconds, 30 seconds, 2 minutes, 10 minutes, 30 minutes, 2 hours, and 6 hours, with deterministic +/-20% jitter derived from the Outbox UUID;
+7. after the eighth failed publication attempt or 24 hours since first eligibility—whichever arrives first—marks the row dead-letter and creates an `operator_tasks` row.
+
+The dispatcher never marks a batch published before all individual sends have succeeded. If Inngest accepted an event but the database acknowledgment failed, the event is sent again; the consumer's idempotency record makes the duplicate harmless. Use the Outbox UUID as the Inngest event ID and benefit from Inngest's 24-hour event-ID deduplication, but never treat that time-bounded platform dedupe as authoritative—database idempotency remains permanent for the effect's required retention.
+
+Alert thresholds: oldest eligible unpublished row over 2 minutes, over 100 eligible rows, any interactive row over 1 minute, or any dead letter.
+
+## Webhook inbox
+
+Inbound HTTP routes do only verification and durable acceptance:
+
+1. read exact raw bytes once and reject oversized bodies before JSON/form parsing;
+2. verify provider signature and timestamp with constant-time comparison;
+3. derive a stable provider delivery/event ID; if absent, derive an HMAC digest from immutable envelope fields plus raw-body checksum;
+4. call `private.accept_webhook_event(...)` using the web database role;
+5. commit the raw artifact reference/minimal envelope and enqueue an Outbox event in one database command;
+6. acknowledge with the provider-required response;
+7. schedule a best-effort outbox wake with Next.js `after()` after acknowledgment/commit.
+
+The inbox processor uses a five-minute claim lease and parses the stored provider payload with a versioned adapter schema. It updates normalized messages/provider mappings/state through application commands, then marks the inbox row succeeded. Duplicate delivery returns the original acceptance outcome without repeating business effects.
+
+Raw successful payloads are encrypted/restricted and expire after 30 days; unresolved failures may remain 90 days. Logs retain only delivery IDs, sizes, timestamps, checksums, and safe error classes.
+
+## HTTP ingress routes
+
+All routes below use the Node.js runtime.
+
+| Route                                               | Authentication                                                            | Synchronous responsibility                                                   | Target response                                    |
+| --------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------- |
+| `GET /auth/callback`                                | Supabase PKCE code + state                                                | exchange, verified Member bind, safe redirect                                | under 2 seconds                                    |
+| `POST /api/slack/events`                            | Slack raw-body signature and timestamp                                    | URL challenge or durable accept; open required modal when action requires it | acknowledge under 3 seconds; target under 1 second |
+| `POST /api/webhooks/instantly/[connectionPublicId]` | provider signature/secret, opaque public connection ID, and replay window | durable inbox accept                                                         | under 2 seconds                                    |
+| `GET /api/health`                                   | public                                                                    | static process/version liveness                                              | under 100 ms                                       |
+| `GET /api/ready`                                    | bearer `HEALTHCHECK_TOKEN`                                                | database reachability + schema range                                         | under 1 second                                     |
+| `GET/POST/PUT /api/inngest`                         | Inngest signing protocol                                                  | function registration/invocation                                             | platform limit; workflow app only                  |
+
+Return `401` for a failed machine signature without revealing why. Return success for an already accepted duplicate. Rate-limit by provider/installation plus source network as a secondary signal; never trust IP allowlisting alone.
+
+## Slack Connect contract
+
+V1 has one Provena-workspace installation and HTTPS transport. Configure the Slack app manifest in a checked-in redacted template under `packages/integrations/src/slack/manifest.yaml`; environment-specific URLs/IDs are injected during setup, and tokens are never in the manifest.
+
+Use Bolt's schemas, middleware contracts, and Web API client behind a small Fetch-compatible custom Receiver owned by the Next.js Route Handler. The receiver must preserve raw bytes for signature verification before decoding Events API, block-action, and view-submission payloads; it must not start an Express listener or another HTTP server inside Vercel.
+
+Minimum bot scopes are reviewed against actual methods and begin with `chat:write`, `channels:history`, `channels:read`, `groups:history`, `groups:read`, and the minimum user/profile lookup scope needed for external actors. Remove unused scopes after the compatibility test. Subscribe only to thread/channel events required by the PRD and guard against bot-self events.
+
+### Candidate-card actions
+
+- `action_id` and `callback_id` values are stable, versioned constants, not localized labels.
+- Slack `value` fields contain only an opaque signed action reference, never candidate data. The server resolves Submission/Company/Role from PostgreSQL.
+- Approve uses the button's short-lived `trigger_id` to open a confirmation modal synchronously. Its note field is optional; no decision exists until the modal submission is durably accepted and processed idempotently. A supplied note is normalized as a client message/decision note.
+- Pass uses the button's short-lived `trigger_id` to open a feedback modal synchronously with Role Brain anti-pattern quick picks and free text. Modal metadata contains a short-lived opaque action reference. Submission validation rejects empty feedback via Slack field errors; no Pass decision exists until a non-empty modal is durably accepted.
+- Opening either modal is the sole synchronous Slack Web API exception on ingress. Acknowledge the button within three seconds after `views.open`; acknowledge a valid view submission only after the protected database command commits, and return Slack field errors within the same deadline for invalid feedback.
+- Every action verifies the Slack channel is active and mapped to the Submission's Company/Role, the actor is present in that Connect channel context, the action reference is fresh, and the Submission is still pending.
+- A repeated or stale action receives an already-decided/stale UI response and cannot overwrite the decision.
+
+### Threads
+
+Store `channel_id`, card `message_ts`, and `thread_ts` on the Submission/provider mapping. Thread events are matched by installation + channel + thread timestamp, normalized into the unified message tables, and deduplicated by Slack event ID/message timestamp. Edits/deletions preserve provider provenance and audit rather than erasing canonical decision facts. Thread text is visible in the OS but does not enter V1 learning unless separately captured as structured Approve/Pass feedback.
+
+### Pre-launch compatibility gate
+
+Using two real sandbox workspaces joined through Slack Connect, prove and record fixtures for:
+
+- external client user sees and clicks both card buttons;
+- Provena-installed app receives the external action;
+- both decision modals open for the external user, and Pass validates required feedback;
+- Approve's optional note and Pass feedback payloads identify actor/channel correctly;
+- external and Provena-side thread messages, edits, and duplicate deliveries arrive as expected;
+- bot can post/update cards and read the thread with selected scopes;
+- Connect channel ID changes/shares and app removal produce safe degraded behavior.
+
+Failure blocks client launch and requires superseding [ADR 0004](./adr/0004-slack-connect-topology.md). Do not quietly add Socket Mode or client OAuth.
+
+## Provider adapter contract
+
+Provider SDKs and HTTP clients are isolated behind application ports. A representative base contract is:
+
+```ts
+type ProviderCallContext = {
+  providerConnectionId: string;
+  idempotencyKey: string;
+  correlationId: string;
+  deadline: Date;
+  signal: AbortSignal;
+};
+
+type ProviderReceipt = {
+  externalId: string | null;
+  acceptedAt: string;
+  rawArtifactId: string | null;
+};
+
+type ProviderErrorKind =
+  | "invalid_request"
+  | "unauthorized"
+  | "rate_limited"
+  | "transient"
+  | "permanent"
+  | "conflict"
+  | "unknown";
+```
+
+Each method accepts an internal validated input plus `ProviderCallContext`, returns a normalized result/receipt, and throws only the typed provider error with redacted metadata. It must define:
+
+- request/response Zod schemas;
+- timeout, retry, and rate-limit mapping;
+- idempotency support or Provena-side reconciliation substitute;
+- pagination/cursor semantics;
+- raw artifact retention and redaction;
+- fake adapter and fixture-driven contract tests;
+- health/capability probe that performs no side effect;
+- reconciliation method for any state it can mutate.
+
+### Adapter ownership
+
+| Adapter          | Canonical Provena ownership                                         | Required V1 operations                                                                                        | Capability gate before live use                                               |
+| ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Crust            | search Strategy/Run, normalized profile snapshot, enrichment result | search 100–500, fetch profile, enrich published person                                                        | query expressiveness, personal/work classification, verifier and event limits |
+| Clay             | same normalized enrichment outcome                                  | fallback enrich only                                                                                          | enable only below locked ~70% Crust cohort threshold                          |
+| Instantly        | campaigns/copy/membership/suppression/messages                      | domain/inbox status, warmup/caps, add personalized leads, stop, replies/bounces/unsubscribe webhook/reconcile | selected plan supports every required operation and stable IDs/signatures     |
+| HeyReach         | Provena Candidate/message mirror; provider owns manual campaign     | CSV format, read-only reply poll, match by LinkedIn URL, stop/remove if available                             | reply-send and reliable stop/remove endpoints; manual fallback documented     |
+| Slack            | Submission/decision/messages                                        | cards, actions/modals, thread sync, notification                                                              | two-workspace Connect compatibility gate                                      |
+| OpenAI           | prompt/input/output/approval provenance                             | Structured Outputs for Brains, strategy, scoring, labels, drafts                                              | selected model/schema limits, data controls, latency/cost                     |
+| JD extraction    | original URL/text/provenance                                        | hardened fetch/extract                                                                                        | allowlisted protocols, SSRF/DNS rebinding/redirect/MIME/size handling         |
+| Company research | Company Brain version/sources                                       | bounded fixed-schema research                                                                                 | provider selection, citations, timeout/error behavior                         |
+
+Provider capability gates choose adapter configuration, not canonical data shape. The fake adapter must implement the same application port so product development can proceed without an external account.
+
+## Suppression and send safety
+
+Every outbound provider command performs a fresh database `check_contact_safety` immediately before the provider call, independent of earlier sourcing/publication checks. The result binds Company, Person/contact identifier, Candidacy, provider connection, purpose, and timestamp.
+
+- A failed/unknown check blocks the send; safety fails closed.
+- Unsubscribe, Not Interested, manual DNC, and bounce callbacks first create/reconcile suppression/contact state before any future command can claim.
+- A provider stop/remove command is enqueued immediately after suppression. Internal blocking does not wait for provider success.
+- If HeyReach cannot stop remotely, create a high-priority operator task with the documented manual stop procedure.
+- No retry may reuse an old safety approval across a newer suppression event.
+
+## Reconciliation
+
+Callbacks improve latency but are not trusted as complete. Reconciliation functions store cursors in PostgreSQL and initial schedules are:
+
+| Provider/state                                     | Interval   | Lookback/repair behavior                                     |
+| -------------------------------------------------- | ---------- | ------------------------------------------------------------ |
+| Instantly replies/bounces/unsubscribes/send status | 5 minutes  | overlap last 15 minutes; dedupe external IDs                 |
+| Instantly warmup/inbox/domain state                | 15 minutes | full active-inbox refresh daily                              |
+| HeyReach replies                                   | 5 minutes  | overlap last 30 minutes; unmatched queue                     |
+| Slack pending card/thread state                    | 10 minutes | pending submissions and recent threads; no pipeline scraping |
+| Outbox/inbox expired leases                        | 1 minute   | reclaim eligible work                                        |
+| Storage orphan artifacts                           | daily      | quarantine/retention policy                                  |
+| Cross-table consistency                            | hourly     | current projection vs latest event/decision/suppression      |
+
+A cursor advances only after the page is durably normalized. Partial failures leave the cursor at the last complete point. Provider timestamps and Provena receipt timestamps are both stored.
+
+## Workflow testing
+
+Required deterministic tests:
+
+- Zod rejects PII fields and unknown event versions;
+- function registry contains every exported function exactly once;
+- retries do not duplicate provider effects or business events;
+- lost immediate outbox wake recovers on the scheduled sweep;
+- crash after event send/before publication mark is semantically idempotent;
+- expired leases are reclaimed and stale claim tokens cannot finalize;
+- provider `429`, auth failure, malformed payload, timeout, and permanent rejection map correctly;
+- suppression added between publication and send blocks the provider call;
+- duplicate/out-of-order webhook and polling observations converge;
+- bulk concurrency cannot starve an interactive Slack/Triage event;
+- Slack signatures/replay limits and Connect action authorization use committed fixtures;
+- logs, traces, Inngest events, step results, and errors pass PII/secret redaction tests.
+
+## Foundation acceptance checklist
+
+The workflow/integration foundation is ready for product code when:
+
+- the workflow app registers locally at `http://localhost:3001/api/inngest` and the Dev Server shows all foundation functions;
+- one typed event traverses web command -> committed outbox -> immediate wake -> dispatcher -> consumer -> `job_runs` with one correlation ID;
+- disabling the wake still completes through the one-minute sweep;
+- all ingress routes verify raw bodies, deduplicate, acknowledge within budget, and normalize asynchronously;
+- fake adapters cover success, retry, rate limit, permanent failure, and reconciliation;
+- database credentials and provider secrets remain within their deployable/Vault boundaries;
+- workload concurrency/retry policies are declared in code and verified in registry tests;
+- recovery alerts trigger from synthetic aging/dead-letter rows;
+- the Slack Connect compatibility gate passes before any live client;
+- every live provider capability gate is recorded without leaking provider-specific state into the domain model.

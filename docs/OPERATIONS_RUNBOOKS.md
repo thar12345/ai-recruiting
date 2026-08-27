@@ -1,0 +1,221 @@
+# Provena OS Operations and Runbooks
+
+**Status:** Accepted V1 operating contract; alerts and backup resources must exist before live data<br>
+**Last updated:** August 27, 2026
+
+This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
+
+## Ownership and objectives
+
+Assign a named primary and backup owner for application, database, integrations, security, and release operations in the company password manager/infrastructure inventory. The on-duty engineer owns triage; product/CPL owns client communication; only an approved incident lead makes destructive recovery decisions.
+
+Initial V1 objectives:
+
+| Objective                                   | Target                                                         |
+| ------------------------------------------- | -------------------------------------------------------------- |
+| Operator web availability                   | 99.5% monthly, excluding announced maintenance                 |
+| Slack/Instantly callback durable acceptance | 99.9% successful valid requests; p95 under 1 second            |
+| Interactive outbox start                    | p95 under 2 minutes; normal path under 10 seconds              |
+| Recovery point objective, PostgreSQL        | 15 minutes after PITR is enabled                               |
+| Recovery point objective, Storage objects   | 24 hours                                                       |
+| Recovery time objective                     | 4 hours for core OS/database; 8 hours for historical artifacts |
+| Critical acknowledgment                     | 15 minutes during operating hours                              |
+
+Provider outages do not make the web unhealthy. They make the affected connection degraded and preserve/retry committed work.
+
+## Health endpoints
+
+Both Vercel apps expose:
+
+- `GET /api/health`: public liveness, no dependencies, returns `200 { "status": "ok", "service": "provena-web|provena-workflows", "version": "<sha>" }`. It never exposes environment variables, hostnames, provider state, or stack traces.
+- `GET /api/ready`: requires `Authorization: Bearer $HEALTHCHECK_TOKEN`; checks a one-second database query and exact schema compatibility. Returns `200 { "status": "ready", "schemaRevision": "..." }` or `503` with one safe reason code: `database_unreachable`, `schema_incompatible`, or `initializing`.
+
+Workflow health is not inferred from HTTP alone. A scheduled canary writes a synthetic recovery-lane `job_runs` heartbeat every five minutes. Monitor outbox/inbox age, dead letters, provider cursor lag, and job heartbeat independently.
+
+## Logs, traces, and errors
+
+- Pino emits JSON in staging/production and readable logs locally.
+- Sentry captures web/browser/workflow errors and releases. OpenTelemetry exports request, database, workflow, and provider spans through each deployable's configured OTLP endpoint.
+- Propagate `request_id`, `correlation_id`, `causation_id`, `app_version`, `schema_revision`, `service`, `environment`, `member_id` or external actor opaque ID, `company_id`, `role_id`, `candidacy_id`, `outbox_event_id`, `inngest_run_id`, `provider`, and `provider_connection_id` when applicable.
+- Never attach personal email, phone, LinkedIn URL, message body, transcript/JD/profile text, raw webhook, cookies, authorization headers, database URLs, or provider credentials.
+- Hash IP addresses with a rotating environment-specific audit salt if retained. Do not log full client IPs by default.
+- Hosted logs retain 30 days, Sentry issues/traces 90 days initially, and database Audit Events at least one year pending legal policy. Shorten payload retention where possible.
+
+Redaction is centralized and tested against nested objects, headers, URLs/query strings, thrown SDK errors, Inngest step results, and Sentry breadcrumbs. A failed redaction test blocks release.
+
+## Alerts
+
+Send warning alerts to `#provena-alerts` and email; critical alerts also page the designated on-duty owner. Every alert links a dashboard/query/runbook and contains environment plus correlation/provider IDs, not PII.
+
+| Signal                        | Warning                         | Critical                                                     |
+| ----------------------------- | ------------------------------- | ------------------------------------------------------------ |
+| web/workflow liveness         | 2 consecutive minutes           | 5 minutes or both apps unavailable                           |
+| readiness                     | 2 consecutive failures          | schema incompatibility after release or 5 minutes DB failure |
+| interactive outbox age        | 1 minute                        | 2 minutes                                                    |
+| any eligible outbox age/count | 2 minutes or 100 rows           | 10 minutes, 1,000 rows, or any dead letter                   |
+| webhook inbox age             | 2 minutes                       | 10 minutes or any interactive dead letter                    |
+| scheduled workflow canary     | 10 minutes stale                | 20 minutes stale                                             |
+| provider cursor               | 2x expected interval            | 30 minutes for replies/suppression; 2 hours otherwise        |
+| Slack card posting            | 2 retries or 2 minutes          | pending/failed 10 minutes                                    |
+| suppression/send safety       | any failed/unknown safety check | any send observed after a newer suppression                  |
+| bounce rate                   | above 3% rolling 24h per inbox  | 5% or provider/domain warning                                |
+| inbox warmup                  | ready -> non-ready regression   | sends attempted while non-ready                              |
+| callback signatures           | unusual 5-minute increase       | sustained attack/valid provider suddenly failing             |
+| database capacity             | 70% connections/storage         | 85% or transaction exhaustion                                |
+| error rate                    | 2% over 5 minutes               | 5% interactive over 5 minutes                                |
+
+Tune noisy thresholds only with recorded evidence; do not disable a safety alert to clear noise.
+
+## Backup and restore policy
+
+Before live PII:
+
+- production Supabase is on a plan with daily backups and PITR sufficient for a 15-minute database RPO;
+- a company-controlled AWS account owns an S3 backup bucket in `us-east-1` with versioning, blocked public access, SSE-KMS using a dedicated key, least-privilege backup/restore roles, access logging, and lifecycle policy;
+- a daily logical PostgreSQL export and daily Supabase Storage object/manifest copy are encrypted into the backup bucket;
+- retain 35 daily and 12 monthly logical snapshots; PITR retention follows the selected Supabase plan;
+- database exports exclude/handle Vault plaintext safely, never print credentials, and include checksums plus schema/app version metadata;
+- quarterly, restore PostgreSQL and Storage into isolated non-production resources, reprovision runtime logins, rotate/revalidate dynamic credentials, and run the complete smoke suite;
+- backup deletion/object-lock policy and candidate-data retention are reviewed with counsel before production.
+
+Supabase database backups do not restore Storage object bytes or all external platform configuration. Maintain a recovery inventory for Auth provider settings/redirects/hooks, Storage bucket settings, Vault/root-key behavior, Vercel projects/variables, Inngest apps/keys, Slack manifest, and provider connections.
+
+`.github/workflows/backup-production.yml` implements the independent daily copy from a protected `production-backup` environment. It assumes an AWS role through GitHub OIDC; no long-lived AWS key is stored in GitHub. It exports `app` data through the read-only `provena_backup_login`, excluding Vault plaintext, and copies each private Supabase Storage bucket plus an object/checksum manifest from Supabase's server-only S3 endpoint into a date/run-prefixed destination. Supabase S3 access keys bypass Storage RLS and therefore exist only in this workflow environment. The job never uploads plaintext GitHub artifacts, never uses a destination `--delete`, verifies destination counts/checksums, and writes an SSE-KMS-protected completion manifest to an externally monitored backup prefix. A missed or failed daily completion alerts within 36 hours; GitHub cron timing alone is not considered proof of backup health.
+
+The source Storage S3 endpoint and access keys follow [Supabase's server-side S3 authentication contract](https://supabase.com/docs/guides/storage/s3/authentication). The restore drill rebuilds schema from migrations before importing logical data, restores object bytes separately, and reconciles them with `file_artifacts` and Storage metadata. If the export cannot finish within the protected runner's 30-minute budget as data grows, move the unchanged checked-in backup script to a scheduled AWS task and supersede this execution choice before relaxing the RPO.
+
+The checked-in backup manifest classifies every `app` table as migration/seed-recreated, exported, or deliberately excluded; CI fails when a new table has no classification. Independent restore applies migrations and reference seeds first, loads exported rows through a staging schema in dependency order, clears `members.auth_user_id` for fresh Google rebinding, and marks every dynamic Provider Connection disconnected with `credential_secret_ref = null` until it is reauthorized. These transformations are restore commands with Audit Events, not edits to the retained archive.
+
+## Standard incident sequence
+
+For every incident:
+
+1. Declare severity, incident lead, timestamp, affected environment/surface, and a non-PII incident channel/document.
+2. Preserve safety first: pause affected outbound claims/connections if suppression, warmup, authorization, or duplicate-send correctness is uncertain.
+3. Confirm impact from canonical PostgreSQL and provider receipts; do not rely on a dashboard projection alone.
+4. Stabilize with the least-destructive reversible action: feature/connection pause, previous deployment, concurrency reduction, or provider circuit break.
+5. Record correlation IDs, deploy/schema revisions, provider status, actions, and decisions. Do not paste secrets/raw candidate content.
+6. Reconcile rather than manually editing canonical rows. High-risk manual database changes require two-person review and a forward migration/command.
+7. Verify recovery with health, consistency queries, and a synthetic non-client path.
+8. Communicate affected client/CPL impact, close alerts, rotate exposed credentials, and write a blameless review for critical incidents.
+
+## Runbook: failed application release
+
+1. Stop the release before the next deployable when a migration, readiness, sync, or smoke gate fails.
+2. Record Git SHA, schema revision, Vercel deployment IDs, and failing check.
+3. If migration did not apply, fix and rerun the protected release; do not deploy apps expecting it.
+4. If an additive migration applied but workflows/web failed, leave the expanded schema, promote the previous compatible deployment, and pause new triggers outside its schema range.
+5. Resync the previous workflow `/api/inngest` registry when function configuration changed.
+6. Run readiness plus synthetic outbox workflow. Reopen traffic only when both pass.
+7. Repair database mistakes with a reviewed forward migration. Never delete/edit a production migration row.
+
+## Runbook: schema incompatibility
+
+1. Confirm database revision and each deployed app's supported min/max from `/api/ready`/release manifest.
+2. Pause worker claims automatically; keep liveness available.
+3. Promote a deployment whose range includes the database, or apply the missing reviewed migration through the release workflow.
+4. Do not change compatibility constants or revision rows manually merely to make readiness green.
+5. Verify grants/RLS/protected functions and run the synthetic command/workflow before resuming claims.
+
+## Runbook: outbox/inbox backlog
+
+1. Identify lane, oldest row, counts, lease state, schema version, recent deployment, and Inngest/provider health.
+2. Pause bulk functions first; preserve interactive and recovery capacity.
+3. If wakes are failing, invoke the registered dispatcher/recovery function—do not mark rows published.
+4. Reclaim only expired leases through protected functions. Never clear another live claim token.
+5. Correct unknown schema/event mapping by deploying compatible code; do not mutate payloads in place. A reviewed repair command may emit a replacement event while preserving the original dead letter.
+6. For provider outage/rate limits, lower concurrency and honor reset time. Preserve ordering/idempotency.
+7. Confirm backlog age/count declines, compare provider receipts/mappings, and run consistency checks before closing.
+
+## Runbook: Inngest outage
+
+1. Confirm Inngest status and workflow endpoint readiness/signing-key validity.
+2. Leave outbox rows unpublished/leased only until expiry; PostgreSQL retains intent.
+3. Disable unnecessary immediate wake attempts if they amplify errors; keep one-minute schedule configuration ready for recovery.
+4. Do not call providers directly from web as a workaround.
+5. When service returns, sync the function registry, invoke dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters.
+
+## Runbook: provider outage or revoked credential
+
+1. Mark only the affected Provider Connection degraded and stop its new commands/poll cursor.
+2. Preserve queued work and user-visible safe status; do not repeatedly retry an authorization failure.
+3. Check provider status/plan/quota and the last successful receipt/cursor.
+4. Rotate/re-authorize the credential through Vault/platform secret store. Never paste it into logs or database JSON.
+5. Run a no-side-effect capability probe, then one synthetic idempotent action.
+6. Reconcile overlapping time windows before restoring normal concurrency.
+
+## Runbook: suppression or unintended-send incident
+
+Treat any send after a newer suppression, send from a non-warmed inbox, or send outside an explicit publication as critical.
+
+1. Pause all outbound provider-command claims for the affected Company; if scope is uncertain, pause all outbound work.
+2. Stop/remove affected provider enrollments using the API; execute the documented HeyReach manual stop if no reliable endpoint exists.
+3. Confirm canonical suppression/event timestamps, safety-check receipt, provider request/receipt, campaign membership, and idempotency key.
+4. Do not delete evidence. Record an Audit Event and isolate the faulty path.
+5. Correct data with an application repair command, not table edits. Add regression fixture/test.
+6. Product/security determine notification obligations. Resume only after a synthetic suppressed Candidate is blocked at both surface and send checks.
+
+## Runbook: Slack degradation
+
+1. Confirm web ingress health, signing failures, Slack status, bot installation/channel membership, and Vault token status.
+2. Preserve accepted actions in the inbox. Never ask a client to click repeatedly without checking existing decision state.
+3. If card posting fails, keep Submission in `post_failed`/pending operator task; do not mark it submitted or start pending-age SLA until successful post.
+4. If thread sync lags, reconcile recent mapped threads. Do not infer pipeline state from Slack text.
+5. If the app was removed/channel disconnected, mark the connection/channel degraded and block publishing with a clear CPL fix action.
+6. After recovery, replay idempotently and verify card/action/thread behavior with a synthetic submission.
+
+## Runbook: leaked or suspected credential
+
+1. Revoke/rotate immediately; do not wait for proof of use. Identify whether it is static platform, runtime DB, Inngest, Slack/Vault, or provider credential.
+2. Pause the affected integration/deployable and preserve evidence from audit/platform logs without copying the secret.
+3. Update the source secret store, redeploy/reprovision consumers, validate the replacement, then invalidate overlap/fallback values.
+4. For a database credential, provision the inactive blue/green login slot, deploy and verify consumers on it, then terminate/disable the compromised slot; for Inngest signing keys use fallback rotation; for Vault provider credentials atomically swap then revoke old.
+5. Search Git history/build artifacts/logs/issues for exposure. If committed, treat history as permanently compromised even after removal.
+6. Review access/audit/provider actions during the exposure window and follow security notification policy.
+
+## Runbook: PostgreSQL restore
+
+1. Declare critical incident and freeze writes/provider side effects. Record accepted restore point against the RPO and obtain two-person approval.
+2. Restore Supabase backup/PITR into a separate project first. Never overwrite the only recoverable project during diagnosis.
+3. Verify migration/schema revision, constraints, Auth hook, RLS/grants, event projections, outbox/inbox leases, and row counts/checksums.
+4. Restore Storage objects/manifests independently and reconcile `file_artifacts`.
+5. Reconfigure Auth redirects/hooks/buckets and verify Vault recovery. If Vault decryption/root-key recovery is uncertain, revoke and re-authorize every dynamic provider credential.
+6. Reprovision fresh web/worker login passwords and update hosted secrets.
+7. Point staging smoke deployments to the restored project, run database/security/application/workflow suites, then plan controlled production cutover.
+8. Reconcile provider state from the restore timestamp forward before resuming sends. Bound concurrency and watch duplicates.
+
+## Runbook: Storage loss/orphans
+
+1. Pause new upload normalization/deletion lifecycle jobs, not the entire application.
+2. Compare `file_artifacts` checksums/status with the S3 manifest and Supabase object listing.
+3. Restore missing immutable objects to quarantine, verify checksum/MIME, then promote. Do not trust filenames.
+4. Delete orphans only after retention window and two-source confirmation. Preserve raw provider evidence required for an active incident.
+5. Reissue expired signed links; never make a bucket public as a recovery shortcut.
+
+## Runbook: webhook signature failures
+
+1. Separate isolated malicious/invalid traffic from all valid provider traffic failing after a secret/config change.
+2. Check server clock, raw-body handling, content type, provider timestamp window, endpoint URL, and current/fallback secret.
+3. Do not disable signature/replay verification. If provider cannot deliver, use reconciliation polling while fixing ingress.
+4. Rotate a suspected secret, deploy overlap if provider supports it, and verify with a signed sandbox fixture.
+
+## Restore and incident exercises
+
+- Monthly: synthetic expired lease, lost immediate wake, duplicate webhook, provider `429`, revoked credential, and suppression-before-send drills in staging.
+- Quarterly: full database + Storage restore into isolated resources, runtime-role reprovisioning, Vault credential recovery/rotation decision, and application smoke.
+- Before each live provider launch: capability/stop/reconciliation drill.
+- After any critical incident: add a fixture/alert/runbook improvement and assign a completion owner/date.
+
+## Operational acceptance checklist
+
+Operations are launch-ready only when:
+
+- health/readiness and workflow canary are monitored externally;
+- every threshold above routes to an owned alert and tested notification channel;
+- logs/traces correlate the full synthetic path while redaction tests prove sensitive data absent;
+- Supabase PITR/backup plan meets the database RPO and independent S3 backup jobs succeed;
+- a full isolated restore meets RTO and includes Auth, Storage, Vault, roles, and provider reconciliation;
+- release, schema incompatibility, backlog, provider, suppression, Slack, credential, and restore drills have recorded evidence;
+- production account ownership/MFA/recovery and credential rotation are documented;
+- client/CPL communication ownership exists for provider or outreach-impacting incidents;
+- unresolved legal retention/encryption decisions are closed before real Candidate PII/outreach.
