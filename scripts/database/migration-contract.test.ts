@@ -1,0 +1,338 @@
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import {
+  type DatabaseMigrationState,
+  type MigrationFile,
+  type MigrationInventoryDependencies,
+  isValidMigrationVersion,
+  parseMigrationFilename,
+  readMigrationInventory,
+  splitSupabaseSql,
+  verifyDatabaseMigrationState,
+} from "./migration-contract.js";
+
+const trackedFiles: MigrationInventoryDependencies = {
+  isIgnored: () => false,
+  isTracked: () => true,
+};
+const firstMigration: MigrationFile = {
+  filename: "20260228010203_create_foundation.sql",
+  name: "create_foundation",
+  statements: ["select 1"],
+  version: "20260228010203",
+};
+const secondMigration: MigrationFile = {
+  filename: "20260301010203_add_index.sql",
+  name: "add_index",
+  statements: ["select 2"],
+  version: "20260301010203",
+};
+
+function matchingState(
+  migrations: readonly MigrationFile[] = [firstMigration],
+): DatabaseMigrationState {
+  return {
+    currentRevision: migrations.at(-1)?.version ?? null,
+    history: migrations.map(({ name, statements, version }) => ({
+      name,
+      statements,
+      version,
+    })),
+    revisions: migrations.map(({ version }) => ({
+      releaseSha: null,
+      revision: version,
+    })),
+  };
+}
+
+async function withTemporaryRoot(
+  callback: (root: string) => Promise<void>,
+): Promise<void> {
+  const root = await mkdtemp(path.join(tmpdir(), "provena-migrations-test-"));
+  try {
+    await callback(root);
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+}
+
+async function createMigrationsDirectory(root: string): Promise<string> {
+  const migrations = path.join(root, "supabase/migrations");
+  await mkdir(migrations, { recursive: true });
+  return migrations;
+}
+
+test("validates real fourteen-digit UTC migration timestamps", () => {
+  assert.equal(isValidMigrationVersion("20240229010203"), true);
+  assert.equal(isValidMigrationVersion("20260229010203"), false);
+  assert.equal(isValidMigrationVersion("20261301000000"), false);
+  assert.equal(isValidMigrationVersion("20261231240000"), false);
+  assert.equal(isValidMigrationVersion("20261231235960"), false);
+  assert.equal(isValidMigrationVersion("2026123123595"), false);
+});
+
+test("parses only strict migration filenames", () => {
+  assert.deepEqual(
+    parseMigrationFilename("20260827114317_create_database_foundations.sql"),
+    {
+      filename: "20260827114317_create_database_foundations.sql",
+      name: "create_database_foundations",
+      version: "20260827114317",
+    },
+  );
+
+  for (const filename of [
+    "20260827114317_Create_database.sql",
+    "20260827114317_create-database.sql",
+    "20260827114317__create_database.sql",
+    "20260827114317_create_database.txt",
+    "20260229000000_impossible_date.sql",
+    `20260827114317_a${"b".repeat(100)}.sql`,
+  ]) {
+    assert.throws(() => parseMigrationFilename(filename));
+  }
+});
+
+test("splits SQL with the pinned Supabase statement boundaries", () => {
+  assert.deepEqual(
+    splitSupabaseSql(`-- leading; comment
+select ';';
+select $$dollar; body$$;
+/* outer; /* nested; */ done; */
+select (1);`),
+    [
+      "-- leading; comment\nselect ';'",
+      "select $$dollar; body$$",
+      "/* outer; /* nested; */ done; */\nselect (1)",
+    ],
+  );
+
+  assert.deepEqual(splitSupabaseSql("select 'escaped ''; still'; select 2;"), [
+    "select 'escaped ''; still'",
+    "select 2",
+  ]);
+
+  assert.deepEqual(splitSupabaseSql("select $a²$foo; bar$a²$ language sql;"), [
+    "select $a²$foo",
+    "bar$a²$ language sql",
+  ]);
+
+  assert.deepEqual(splitSupabaseSql("select '\\'; select 1;"), [
+    "select '\\'",
+    "select 1",
+  ]);
+
+  assert.deepEqual(splitSupabaseSql("𐐀begin atomic; select 1;"), [
+    "𐐀begin atomic",
+    "select 1",
+  ]);
+
+  assert.deepEqual(
+    splitSupabaseSql(`create function app.answer()
+returns integer
+language sql
+begin atomic
+  select 1;
+  select 2;
+end;
+select 3;`),
+    [
+      `create function app.answer()
+returns integer
+language sql
+begin atomic
+  select 1;
+  select 2;
+end`,
+      "select 3",
+    ],
+  );
+});
+
+test("rejects unterminated SQL parser states", () => {
+  for (const sql of [
+    "select 'unterminated",
+    "select $$unterminated",
+    "select (1",
+    "/* unterminated",
+    "begin atomic select 1;",
+  ]) {
+    assert.throws(() => splitSupabaseSql(sql));
+  }
+});
+
+test("reads, validates, and sorts tracked migration files", async () => {
+  await withTemporaryRoot(async (root) => {
+    const migrations = await createMigrationsDirectory(root);
+    await writeFile(
+      path.join(migrations, secondMigration.filename),
+      "select 2;",
+    );
+    await writeFile(
+      path.join(migrations, firstMigration.filename),
+      "select 1;",
+    );
+
+    assert.deepEqual(
+      await readMigrationInventory(root, migrations, trackedFiles),
+      [firstMigration, secondMigration],
+    );
+  });
+});
+
+test("rejects empty, duplicate, unrecognized, and non-file entries", async () => {
+  await withTemporaryRoot(async (root) => {
+    const migrations = await createMigrationsDirectory(root);
+    await assert.rejects(
+      readMigrationInventory(root, migrations, trackedFiles),
+    );
+  });
+
+  await withTemporaryRoot(async (root) => {
+    const migrations = await createMigrationsDirectory(root);
+    await writeFile(
+      path.join(migrations, firstMigration.filename),
+      "select 1;",
+    );
+    await writeFile(
+      path.join(migrations, "20260228010203_different_name.sql"),
+      "select 2;",
+    );
+    await assert.rejects(
+      readMigrationInventory(root, migrations, trackedFiles),
+    );
+  });
+
+  await withTemporaryRoot(async (root) => {
+    const migrations = await createMigrationsDirectory(root);
+    await writeFile(path.join(migrations, "README.md"), "not a migration");
+    await assert.rejects(
+      readMigrationInventory(root, migrations, trackedFiles),
+    );
+  });
+
+  await withTemporaryRoot(async (root) => {
+    const migrations = await createMigrationsDirectory(root);
+    await mkdir(path.join(migrations, firstMigration.filename));
+    await assert.rejects(
+      readMigrationInventory(root, migrations, trackedFiles),
+    );
+  });
+});
+
+test("requires every migration to be Git-tracked and not ignored", async () => {
+  await withTemporaryRoot(async (root) => {
+    const migrations = await createMigrationsDirectory(root);
+    await writeFile(
+      path.join(migrations, firstMigration.filename),
+      "select 1;",
+    );
+
+    await assert.rejects(
+      readMigrationInventory(root, migrations, {
+        isIgnored: () => false,
+        isTracked: () => false,
+      }),
+    );
+    await assert.rejects(
+      readMigrationInventory(root, migrations, {
+        isIgnored: () => true,
+        isTracked: () => true,
+      }),
+    );
+  });
+});
+
+test("rejects symbolic links in migration files and path ancestry", async () => {
+  await withTemporaryRoot(async (root) => {
+    const migrations = await createMigrationsDirectory(root);
+    const target = path.join(root, "target.sql");
+    await writeFile(target, "select 1;");
+    await symlink(target, path.join(migrations, firstMigration.filename));
+    await assert.rejects(
+      readMigrationInventory(root, migrations, trackedFiles),
+    );
+  });
+
+  await withTemporaryRoot(async (root) => {
+    const target = path.join(root, "target/migrations");
+    await mkdir(target, { recursive: true });
+    await symlink(path.dirname(target), path.join(root, "supabase"));
+    await assert.rejects(
+      readMigrationInventory(
+        root,
+        path.join(root, "supabase/migrations"),
+        trackedFiles,
+      ),
+    );
+  });
+});
+
+test("accepts exact migration, statement, revision, and current alignment", () => {
+  const migrations = [firstMigration, secondMigration];
+  assert.doesNotThrow(() =>
+    verifyDatabaseMigrationState(migrations, matchingState(migrations)),
+  );
+});
+
+test("rejects changed migration history including exact statement drift", () => {
+  const migrations = [firstMigration, secondMigration];
+  const baseline = matchingState(migrations);
+  const invalidHistory = [
+    baseline.history.slice(0, 1),
+    [...baseline.history, baseline.history[0]!],
+    [...baseline.history].reverse(),
+    [baseline.history[0]!, { ...baseline.history[1]!, name: "renamed" }],
+    [baseline.history[0]!, { ...baseline.history[1]!, statements: null }],
+    [
+      baseline.history[0]!,
+      { ...baseline.history[1]!, statements: ["select changed"] },
+    ],
+  ];
+
+  for (const history of invalidHistory) {
+    assert.throws(() =>
+      verifyDatabaseMigrationState(migrations, { ...baseline, history }),
+    );
+  }
+});
+
+test("rejects incompatible revision sets and release metadata", () => {
+  const migrations = [firstMigration, secondMigration];
+  const baseline = matchingState(migrations);
+  const invalidRevisions = [
+    baseline.revisions.slice(0, 1),
+    [...baseline.revisions, baseline.revisions[0]!],
+    [...baseline.revisions].reverse(),
+    [
+      baseline.revisions[0]!,
+      { ...baseline.revisions[1]!, revision: "20260301000000" },
+    ],
+    [
+      baseline.revisions[0]!,
+      { ...baseline.revisions[1]!, releaseSha: "local-must-be-null" },
+    ],
+  ];
+
+  for (const revisions of invalidRevisions) {
+    assert.throws(() =>
+      verifyDatabaseMigrationState(migrations, { ...baseline, revisions }),
+    );
+  }
+});
+
+test("requires the current revision to equal the exact latest migration", () => {
+  const baseline = matchingState([firstMigration]);
+  for (const currentRevision of [null, "20260228010202", "99999999999999"]) {
+    assert.throws(() =>
+      verifyDatabaseMigrationState([firstMigration], {
+        ...baseline,
+        currentRevision,
+      }),
+    );
+  }
+});
