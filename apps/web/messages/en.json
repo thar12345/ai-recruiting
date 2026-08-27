@@ -45,6 +45,10 @@
         "title": "Surfaces and text",
         "description": "Paired background and foreground tokens that preserve readable contrast."
       },
+      "navigation": {
+        "title": "Navigation",
+        "description": "Semantic colours reserved for the application sidebar."
+      },
       "actions": {
         "title": "Actions and status",
         "description": "Semantic colours for controls, emphasis, and operational states."
@@ -63,6 +67,11 @@
       "card": "Card",
       "popover": "Popover",
       "muted": "Muted",
+      "sidebar": "Sidebar surface",
+      "sidebarPrimary": "Sidebar primary",
+      "sidebarAccent": "Sidebar accent",
+      "sidebarBorder": "Sidebar border",
+      "sidebarRing": "Sidebar focus ring",
       "primary": "Primary",
       "secondary": "Secondary",
       "secondaryHover": "Secondary hover",
