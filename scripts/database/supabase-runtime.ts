@@ -12,6 +12,10 @@ import {
   type LocalDockerSpawnResult,
 } from "./local-docker.js";
 import {
+  createLocalDockerNetworkLifecycle,
+  type PreparedLocalDockerNetworkLifecycle,
+} from "./local-docker-network.js";
+import {
   localSupabaseEnvironment,
   resolveSupabaseCliBinary,
 } from "./supabase-cli.js";
@@ -86,6 +90,7 @@ export type LocalSupabaseRuntimeFailure =
 export interface PreparedLocalSupabaseRuntime {
   readonly desktop: boolean;
   readonly dispose: () => boolean;
+  readonly docker: PreparedLocalDockerNetworkLifecycle;
   readonly identity: LocalSupabaseIdentity;
   readonly runSupabase: (
     operation: LocalSupabaseOperation,
@@ -460,6 +465,17 @@ export function prepareLocalSupabaseRuntime(
     () => active,
     false,
   );
+  let docker: PreparedLocalDockerNetworkLifecycle;
+  try {
+    docker = createLocalDockerNetworkLifecycle(ownedIdentity, {
+      captured: (arguments_, options) =>
+        capturedSpawn("docker", arguments_, options),
+      quiet: (arguments_, options) => quietSpawn("docker", arguments_, options),
+    });
+  } catch {
+    active = false;
+    return fail("docker");
+  }
   const dispose = () => {
     active = false;
     return disposeHome(home);
@@ -467,6 +483,7 @@ export function prepareLocalSupabaseRuntime(
   const runtime: PreparedLocalSupabaseRuntime = Object.freeze({
     desktop: dockerPreparation.docker.desktop,
     dispose,
+    docker,
     identity: ownedIdentity,
     runSupabase: (
       operation: LocalSupabaseOperation,

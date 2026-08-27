@@ -250,6 +250,7 @@ test("pins one identity, home, endpoint, and execution profile", (t) => {
   assert.deepEqual(runtime.identity, localSupabaseIdentity);
   assert.equal(Object.isFrozen(runtime.identity), true);
   assert.equal(Object.isFrozen(runtime), true);
+  assert.equal(Object.isFrozen(runtime.docker), true);
   assert.equal(runtime.desktop, true);
   assert.deepEqual(harness.identities, [runtime.identity]);
   assert.deepEqual(
@@ -394,7 +395,50 @@ test("pins one identity, home, endpoint, and execution profile", (t) => {
     afterDispose.error?.message,
     "The local process could not be started.",
   );
+  assert.deepEqual(runtime.docker.inspectNetwork(), { failure: "docker" });
+  assert.equal(runtime.docker.createNetwork(), false);
   assert.equal(harness.calls.length, callCount);
+});
+
+test("binds the Docker network lifecycle to the pinned runtime", (t) => {
+  const endpoint =
+    platform() === "win32"
+      ? "npipe:////./pipe/docker_engine"
+      : "unix:///var/run/docker.sock";
+  const harness = createHarness(t, {
+    dockerEndpoint: endpoint,
+    response: (call) =>
+      call.command === "docker" &&
+      call.arguments_[0] === "network" &&
+      call.arguments_[1] === "ls"
+        ? result()
+        : undefined,
+  });
+  const preparation = prepareLocalSupabaseRuntime(harness.dependencies);
+  assertPrepared(preparation);
+
+  assert.deepEqual(preparation.runtime.docker.inspectNetwork(), {
+    state: "absent",
+  });
+  const call = harness.calls.at(-1);
+  assert.deepEqual(call?.arguments_, [
+    "network",
+    "ls",
+    "--filter",
+    `name=^${localSupabaseIdentity.networkId}$`,
+    "--no-trunc",
+    "--format",
+    "{{.ID}}\t{{.Name}}",
+  ]);
+  assert.equal(call?.command, "docker");
+  assert.equal(call?.options.cwd, localSupabaseIdentity.workdir);
+  assert.equal(call?.options.env?.DOCKER_HOST, endpoint);
+  assert.equal(call?.options.killSignal, "SIGKILL");
+  assert.equal(call?.options.maxBuffer, 65_536);
+  assert.equal(call?.options.shell, false);
+  assert.deepEqual(call?.options.stdio, ["ignore", "pipe", "ignore"]);
+  assert.equal(call?.options.timeout, 30_000);
+  assert.equal(preparation.runtime.dispose(), true);
 });
 
 test("snapshots the process runner once for the runtime lifetime", (t) => {
