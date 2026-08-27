@@ -33,4 +33,9 @@ Dashboard SQL is not a third authority. Emergency production SQL must be convert
 
 `pnpm db:reset`, `pnpm db:test`, `pnpm db:drift`, and `pnpm db:generate` must pass from a clean clone. Production uses `supabase db push --db-url "$DIRECT_URL"` from the protected release workflow exactly once.
 
+`pnpm lint:migration-authority` rejects Prisma migration histories and the
+bounded set of static Prisma write or introspection commands recognized in
+repository execution surfaces. The local temporary-introspection exception
+requires an explicit source-and-argument allowance when it is implemented.
+
 See [Supabase Implementation](../SUPABASE_IMPLEMENTATION.md).

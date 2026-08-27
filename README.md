@@ -106,34 +106,35 @@ production build.
 
 Run these commands from the repository root:
 
-| Command                           | Purpose                                                   |
-| --------------------------------- | --------------------------------------------------------- |
-| `pnpm dev`                        | Start the Next.js development server                      |
-| `pnpm build`                      | Create a production build for the web app                 |
-| `pnpm lint`                       | Run code and dependency-boundary checks                   |
-| `pnpm lint:architecture`          | Exercise import and environment-access contracts          |
-| `pnpm lint:code`                  | Run ESLint for the web app and workspace packages         |
-| `pnpm lint:dependencies`          | Enforce package layers and reject dependency cycles       |
-| `pnpm lint:environment`           | Reject unreviewed or aliased ambient environment access   |
-| `pnpm typecheck`                  | Type-check every app and package workspace                |
-| `pnpm test`                       | Run the Vitest unit and component tests once              |
-| `pnpm test:watch`                 | Run the Vitest suite in watch mode                        |
-| `pnpm test:e2e:install`           | Install Chromium and its required Linux libraries once    |
-| `pnpm test:e2e`                   | Run the production and then development browser suites    |
-| `pnpm test:e2e:production`        | Run browser tests against a production build              |
-| `pnpm test:e2e:development`       | Run browser tests for development-only UI                 |
-| `pnpm supabase:start`             | Start the repository-pinned local Supabase stack          |
-| `pnpm supabase:stop`              | Stop local Supabase while preserving its Docker volumes   |
-| `pnpm supabase:status`            | Print local service endpoints with credentials hidden     |
-| `pnpm db:migration:new -- <name>` | Create a validated lowercase snake_case SQL migration     |
-| `pnpm db:validate`                | Validate the checked Prisma query projection without a DB |
-| `pnpm db:generate`                | Validate and regenerate the ignored Prisma client         |
-| `pnpm db:generate:check`          | Verify deterministic Prisma client generation             |
-| `pnpm db:reset`                   | Rebuild only the local database from migrations and seeds |
-| `pnpm db:test`                    | Start local Supabase if needed and run its pgTAP tests    |
-| `pnpm format`                     | Format supported files with Prettier                      |
-| `pnpm format:check`               | Verify Prettier formatting without changing files         |
-| `pnpm check`                      | Verify generation, format, lint, types, tests, and build  |
+| Command                           | Purpose                                                     |
+| --------------------------------- | ----------------------------------------------------------- |
+| `pnpm dev`                        | Start the Next.js development server                        |
+| `pnpm build`                      | Create a production build for the web app                   |
+| `pnpm lint`                       | Run code and dependency-boundary checks                     |
+| `pnpm lint:architecture`          | Exercise import, environment, and migration-authority rules |
+| `pnpm lint:code`                  | Run ESLint for the web app and workspace packages           |
+| `pnpm lint:dependencies`          | Enforce package layers and reject dependency cycles         |
+| `pnpm lint:environment`           | Reject unreviewed or aliased ambient environment access     |
+| `pnpm lint:migration-authority`   | Reject Prisma migration artifacts and write commands        |
+| `pnpm typecheck`                  | Type-check every app and package workspace                  |
+| `pnpm test`                       | Run the Vitest unit and component tests once                |
+| `pnpm test:watch`                 | Run the Vitest suite in watch mode                          |
+| `pnpm test:e2e:install`           | Install Chromium and its required Linux libraries once      |
+| `pnpm test:e2e`                   | Run the production and then development browser suites      |
+| `pnpm test:e2e:production`        | Run browser tests against a production build                |
+| `pnpm test:e2e:development`       | Run browser tests for development-only UI                   |
+| `pnpm supabase:start`             | Start the repository-pinned local Supabase stack            |
+| `pnpm supabase:stop`              | Stop local Supabase while preserving its Docker volumes     |
+| `pnpm supabase:status`            | Print local service endpoints with credentials hidden       |
+| `pnpm db:migration:new -- <name>` | Create a validated lowercase snake_case SQL migration       |
+| `pnpm db:validate`                | Validate the checked Prisma query projection without a DB   |
+| `pnpm db:generate`                | Validate and regenerate the ignored Prisma client           |
+| `pnpm db:generate:check`          | Verify deterministic Prisma client generation               |
+| `pnpm db:reset`                   | Rebuild only the local database from migrations and seeds   |
+| `pnpm db:test`                    | Start local Supabase if needed and run its pgTAP tests      |
+| `pnpm format`                     | Format supported files with Prettier                        |
+| `pnpm format:check`               | Verify Prettier formatting without changing files           |
+| `pnpm check`                      | Verify generation, format, lint, types, tests, and build    |
 
 Run `pnpm check` and `pnpm test:e2e` before opening a pull request.
 

@@ -71,6 +71,7 @@ The foundation work must add these stable root scripts. Internal CLI flags may e
 | `pnpm db:validate`                | validate the checked Prisma projection without database credentials               |
 | `pnpm db:generate`                | validate and generate Prisma client                                               |
 | `pnpm db:generate:check`          | regenerate the ignored client twice and verify byte-for-byte determinism          |
+| `pnpm lint:migration-authority`   | reject Prisma migration artifacts and executable Prisma write/introspection paths |
 | `pnpm test`                       | all fast unit/component tests                                                     |
 | `pnpm test:integration`           | repositories, protected commands, workflows, adapters                             |
 | `pnpm test:contracts`             | provider/webhook fixture contracts                                                |

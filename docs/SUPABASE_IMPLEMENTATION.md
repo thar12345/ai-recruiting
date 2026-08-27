@@ -38,6 +38,9 @@ packages/database/
 └── src/
     ├── generated/prisma/             # generated client; always ignored and rebuilt
     └── index.ts
+
+scripts/database/
+└── verify-migration-authority.ts     # rejects a competing Prisma DDL history
 ```
 
 Later infrastructure PRs add the generic runtime client and database
@@ -86,6 +89,15 @@ Rules:
 4. Use expand/backfill/contract. Large backfills run as resumable jobs after an additive migration, not as an unbounded release transaction.
 5. Never use the Supabase Table Editor/SQL Editor for undocumented changes. Never run Prisma migration or `db push` commands.
 6. `supabase db reset` is local-only. `--linked` reset is prohibited by release scripts and production runbooks.
+
+`pnpm lint:migration-authority` enforces the static single-authority boundary
+without Docker. It rejects Prisma migration directories/lock files, literal
+Prisma database commands in recognized execution configuration, and
+immutable, statically resolved Prisma `migrate`, `db push`, `db execute`,
+`db seed`, or `db pull` arguments passed through recognized ESM/CommonJS Node
+and Execa imports or explicit Bun and Deno process APIs.
+The ADR's temporary local-introspection exception is not active yet; the drift
+tooling PR must add a narrow reviewed source-and-argument allowance with it.
 
 Every migration that creates Provena-owned objects assumes the non-login owner,
 uses fully qualified names, records its filename timestamp, and restores the
