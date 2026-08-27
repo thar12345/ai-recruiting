@@ -65,6 +65,7 @@
       "muted": "Muted",
       "primary": "Primary",
       "secondary": "Secondary",
+      "secondaryHover": "Secondary hover",
       "accent": "Accent",
       "destructive": "Destructive",
       "success": "Success",
