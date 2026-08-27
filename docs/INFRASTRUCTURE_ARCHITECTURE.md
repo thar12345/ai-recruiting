@@ -3,7 +3,7 @@
 **Status:** Target reference architecture; only the Next.js application and application CI exist today<br>
 **Last updated:** August 27, 2026
 
-The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns schemas, roles, migrations, and persistence guarantees.
+The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
 
 ## Runtime topology
 
@@ -19,6 +19,9 @@ flowchart LR
     INNGEST --> HANDLERS[Signed job handlers on Vercel]
     HANDLERS --> DB
     HANDLERS --> PROVIDERS
+    BACKUP[Protected scheduled backup workflow] --> DB
+    BACKUP --> STORAGE
+    BACKUP --> BACKUPSTORE[AWS S3 with SSE-KMS]
     CONNECTOR[Optional persistent connector on Railway] --> DB
     CONNECTOR --> PROVIDERS
 ```
@@ -33,23 +36,25 @@ Inngest Cloud stores orchestration state and invokes Provena-owned HTTP handlers
 | Supabase                   | PostgreSQL source of truth, Google Auth, private Storage, backups, and managed data services     |
 | Optional Railway connector | A narrowly scoped persistent integration transport; no canonical state                           |
 | GitHub Actions release job | The single controlled migration execution and post-migration verification                        |
+| GitHub Actions backup job  | Read-only logical export and independent Storage copy to versioned, encrypted AWS S3             |
 
-The web and workflow handlers may share TypeScript packages, but they become separate deployment and secret boundaries before provider execution credentials are introduced.
+The web and workflow handlers share source-export TypeScript packages compiled by Next.js, but are separate `apps/web` and `apps/workflows` Vercel projects in both staging and production before bulk or outbound provider execution credentials are introduced.
 
 ## Service and credential boundaries
 
-| Consumer                   | Allowed credentials                                                                                                      | Must not receive                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| Browser                    | Supabase publishable key for Auth                                                                                        | Database URLs, server secret keys, provider tokens, migration credentials           |
-| Vercel web                 | Pooled `DATABASE_URL` for `provena_web`, Auth server configuration, and only the secrets needed to verify inbound routes | `WORKER_DATABASE_URL`, `DIRECT_URL`, provider execution credentials it does not use |
-| Vercel workflow handlers   | Pooled `WORKER_DATABASE_URL` for `provena_worker`, Inngest keys, and scoped provider execution credentials               | `DIRECT_URL`, browser-exposed variables                                             |
-| Inngest Cloud              | Event metadata and the information needed to invoke signed handlers                                                      | Database credentials, provider secrets, PII-heavy workflow payloads                 |
-| Optional Railway connector | A scoped worker or connector database role plus only its integration token                                               | Migration credentials, unrelated provider secrets                                   |
-| Migration release          | `DIRECT_URL` and environment-specific role-provisioning secrets                                                          | Long-lived runtime traffic or browser exposure                                      |
+| Consumer                   | Allowed credentials                                                                                                                                                                                              | Must not receive                                                               |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Browser                    | Supabase publishable key for Auth                                                                                                                                                                                | Database URLs, server secret keys, provider tokens, migration credentials      |
+| Vercel web                 | Pooled `DATABASE_URL` for `provena_web`, Auth server configuration, inbound verification secrets, `INNGEST_EVENT_KEY`, and transient access to the single Slack-modal token through its protected Vault function | `WORKER_DATABASE_URL`, `DIRECT_URL`, bulk/outbound provider credentials        |
+| Vercel workflow handlers   | Pooled `WORKER_DATABASE_URL` for `provena_worker`, Inngest keys, and scoped provider execution credentials                                                                                                       | `DIRECT_URL`, browser-exposed variables                                        |
+| Inngest Cloud              | Event metadata and the information needed to invoke signed handlers                                                                                                                                              | Database credentials, provider secrets, PII-heavy workflow payloads            |
+| Optional Railway connector | A scoped worker or connector database role plus only its integration token                                                                                                                                       | Migration credentials, unrelated provider secrets                              |
+| Migration release          | `DIRECT_URL` and environment-specific role-provisioning secrets                                                                                                                                                  | Long-lived runtime traffic or browser exposure                                 |
+| Backup workflow            | Read-only `BACKUP_DATABASE_URL`, full-access source Storage S3 key, and AWS OIDC write role                                                                                                                      | Vault plaintext, DDL/runtime writes, provider credentials, long-lived AWS keys |
 
 Inngest events contain durable record IDs, correlation/causation IDs, and payload schema versions. Candidate profiles, transcripts, messages, contact details, and other mutable or PII-heavy records stay in PostgreSQL and are reloaded by an authorized handler. Because Inngest persists step state, handlers also keep PII out of step inputs, names, return values, and thrown errors: a step consumes sensitive records internally and returns only durable IDs, non-sensitive control data, or a redacted summary.
 
-Dynamic provider tokens are referenced through the encrypted credential boundary defined in the database architecture. Secrets are environment-specific, rotated, and never committed, printed in logs, or copied into preview environments.
+Dynamic provider tokens are referenced through protected Supabase Vault functions under [ADR 0003](./adr/0003-provider-credential-storage.md); its Public Alpha restore gate and AWS Secrets Manager contingency apply before live tokens. Secrets are environment-specific, rotated, and never committed, printed in logs, or copied into local, staging, or pull-request test data.
 
 ## Reliable integration flow
 
@@ -64,7 +69,7 @@ Outbound work follows the mirror sequence:
 
 1. Commit business state and one idempotent `outbox_events` row in the same transaction.
 2. Close the transaction before any Inngest or provider network call.
-3. Claim the outbox row with a recoverable lease and send its durable ID to Inngest.
+3. Schedule a best-effort post-commit wake with Next.js `after()`, while an independent one-minute Inngest sweep claims rows with a recoverable five-minute lease and sends durable IDs.
 4. Mark publication only with the matching claim token.
 5. Reclaim an expired handoff or republish it during reconciliation; consumers tolerate duplicate delivery.
 
@@ -98,10 +103,10 @@ Expensive provider-contract or AI smoke tests should be path-filtered and use de
 
 ## Release and rollback
 
-Application processes never run migrations at startup. A production release is ordered:
+Application processes never run migrations at startup. Supabase SQL is the sole migration authority under [ADR 0001](./adr/0001-supabase-sql-migrations.md). A production release is ordered:
 
 1. CI validates the application, clean migration replay, and previous-version upgrade.
-2. One GitHub Actions environment-protected job acquires the production release lock and runs the selected migration command once through `DIRECT_URL`.
+2. One GitHub Actions environment-protected job acquires the production release lock and runs the Supabase SQL migration command once through `DIRECT_URL`.
 3. The job verifies the expected schema revision and database security contract.
 4. Compatible Vercel deployments—and the optional connector, if it exists—receive traffic.
 5. A synthetic authenticated command and callback/outbox workflow smoke-test the release.
@@ -123,7 +128,7 @@ Alert on callback signature failures, dead-letter or aging inbox/outbox work, st
 
 ## Conditional Railway boundary
 
-Railway is justified only by a measured persistent-runtime requirement, such as production Slack Socket Mode or a provider stream. If that happens:
+Railway is justified only by a future measured persistent-runtime requirement, such as a provider stream that bounded HTTPS/Inngest work cannot serve. V1 Slack explicitly uses HTTPS and does not justify Railway. If a later requirement passes review:
 
 - commit Railway's current TypeScript Infrastructure as Code at `.railway/railway.ts`; do not add the deprecated `railway.json` configuration;
 - keep the connector stateless apart from PostgreSQL cursors, leases, and provider mappings;

@@ -1,6 +1,6 @@
 # Provena OS Database Architecture
 
-**Status:** Proposed V1 reference architecture; convert to migrations only after the unresolved decisions at the end are answered or explicitly deferred<br>
+**Status:** Accepted V1 logical/physical reference; executable migration and credential decisions are recorded in ADRs<br>
 **Last updated:** August 27, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
@@ -17,7 +17,7 @@ It is a logical and physical design reference, not a claim that these tables or 
 - Brains, Strategies, prompts, profile inputs, and campaign copy are immutable versions. Approval is a separate record, so approving content never rewrites its provenance.
 - Business events are append-only. Mutable rows such as `candidacies` and `submissions` are current-state projections updated in the same transaction as their events.
 - Every external side effect starts from a committed outbox event. External calls run only after the database transaction closes, and a lost outbox-to-Inngest handoff remains recoverable from PostgreSQL. Every external callback first enters a deduplicating inbox.
-- Use exactly one checked-in migration history. Prefer Prisma Migrate only after the clean-replay spike below proves it can own Supabase-specific SQL safely; otherwise choose Supabase SQL migrations before substantive schema work begins. Never run both as competing authorities.
+- Ordered SQL under `supabase/migrations/` is the sole DDL history under [ADR 0001](./adr/0001-supabase-sql-migrations.md). Prisma is query-only; never run competing migration authorities.
 - The internal app uses server-side Prisma access. The business schema is not exposed to the browser through the Supabase Data API.
 
 ## Schema and naming conventions
@@ -685,13 +685,13 @@ Actionable CPL work and in-app notifications. Columns: `id`, `type` (`role_reque
 
 #### `provider_connections`
 
-Logical account/credential boundary. Columns: `id`, `provider`, `scope_type` (`global`, `company`, `workspace`), nullable `company_id`, `display_name`, `status`, `credential_secret_ref`, nonsecret `config_json`, `capabilities_json`, `connected_at`, `last_health_check_at`, `last_error_code`, `created_by_member_id`, `created_at`, `updated_at`, `revoked_at`. UQ is provider/scope-specific. No access token, refresh token, API key, or signing secret appears in this table or application logs.
+Logical account/credential boundary. Columns: `id`, `provider`, `scope_type` (`global`, `company`, `workspace`), nullable `company_id`, `display_name`, `status`, nullable `credential_secret_ref`, nonsecret `config_json`, `capabilities_json`, `connected_at`, `last_health_check_at`, `last_error_code`, `created_by_member_id`, `created_at`, `updated_at`, `revoked_at`. UQ is provider/scope-specific. No access token, refresh token, API key, or signing secret appears in this table or application logs.
 
-Dynamic OAuth credentials need encrypted storage. `credential_secret_ref` should point to a restricted secret store, with Supabase Vault as a candidate for V1. Choose and threat-model the store before Slack OAuth; environment variables alone cannot hold a growing set of per-workspace installations.
+Dynamic provider credentials use protected Supabase Vault access under [ADR 0003](./adr/0003-provider-credential-storage.md); `credential_secret_ref` is an opaque store reference. Its Public Alpha restore/root-key gate must pass before live tokens, with AWS Secrets Manager as the port-compatible contingency. Static boot secrets remain in platform environment stores.
 
 #### `slack_installations`
 
-Supports both topology-spike outcomes. Columns: `id`, `provider_connection_id`, `installation_type` (`provena_workspace`, `client_workspace`), `app_id`, `enterprise_id`, `team_id`, `team_name`, `bot_user_id`, `installer_external_user_id`, `granted_scopes_json`, `status`, `installed_at`, `last_verified_at`, `revoked_at`. UQ `(app_id, enterprise_id, team_id)` with null-safe indexes. Tokens stay behind the Provider Connection's secret reference.
+Retains installation-aware history while V1 uses the single `provena_workspace` installation selected by [ADR 0004](./adr/0004-slack-connect-topology.md). Columns: `id`, `provider_connection_id`, `installation_type` (`provena_workspace`, `client_workspace`), `app_id`, `enterprise_id`, `team_id`, `team_name`, `bot_user_id`, `installer_external_user_id`, `granted_scopes_json`, `status`, `installed_at`, `last_verified_at`, `revoked_at`. UQ `(app_id, enterprise_id, team_id)` with null-safe indexes. Tokens stay behind the Provider Connection's secret reference; `client_workspace` is unused unless a superseding ADR activates the fallback.
 
 #### `slack_channels`
 
@@ -836,7 +836,8 @@ The recommended V1 boundary is server-only Prisma access:
 - Keep `app` out of the exposed schema list.
 - Revoke `USAGE` on `app` and `private`, and all table/function privileges there, from `PUBLIC`, `anon`, `authenticated`, and the Supabase `service_role` database role. Then grant runtime roles `USAGE` on `app` and only the narrow `private` function access they require; no runtime role receives broad `private` table access.
 - Enable RLS explicitly in migrations on every business table even though no browser policies exist; this prevents accidental exposure from becoming public access.
-- Create separate non-owner login roles: `provena_web` for authenticated web commands and reads plus the narrow verified-webhook acceptance function, and `provena_worker` for asynchronous callback normalization and background work. Grant only required table operations and protected-function execution; neither role receives the other's broader capabilities.
+- Create separate non-owner privilege-group roles: `provena_web` for authenticated web commands and reads plus the narrow verified-webhook acceptance function, and `provena_worker` for asynchronous callback normalization and background work. Grant only required table operations and protected-function execution; neither role receives the other's broader capabilities.
+- Create `provena_backup` as a `NOLOGIN`, read-only group with explicit `SELECT` and read-all RLS policies only for the `app` data included in independent logical backups. It receives no `private` or Vault access and is assumed only by the protected backup login.
 - Keep an owner/migration credential (`provena_migrator` or the reviewed project-owner connection) in CI/release secrets only. Runtime roles get no DDL, role management, RLS bypass, or direct credential-secret access. Neither runtime role owns application tables.
 - Set owner-specific default privileges so future tables/functions do not silently regain `PUBLIC`, `anon`, `authenticated`, or `service_role` access; each migration still grants its intended runtime surface explicitly.
 - Add explicit RLS policies for `provena_web` and `provena_worker`; for this internal single-tenant V1 they may authorize all rows available to each role while protected writes remain function-only. RLS still supplies default-deny and privilege boundaries.
@@ -844,7 +845,7 @@ The recommended V1 boundary is server-only Prisma access:
 - A Supabase browser publishable key and server secret key are API credentials, not Prisma database passwords. Never place a server secret key, runtime database credential, migration password, or provider secret in the browser.
 - Machine routes authenticate with signatures or scoped secrets and call explicit domain commands; they are not anonymous exceptions to application authorization. Slack and Instantly ingress may use `provena_web` only to call `accept_webhook_event`, while `provena_worker` owns subsequent normalization, state changes, and provider side effects. OAuth callbacks and Inngest jobs receive only the role and commands required for their boundary.
 
-Migrations create `provena_web` and `provena_worker` as `NOLOGIN` roles and define their grants; no password appears in Git. An environment-specific release/provisioning step obtains generated passwords from the managed secret store and applies `LOGIN PASSWORD` securely, then verifies each role through the actual Supavisor/direct route it will use. Rotation follows the same procedure with overlap. Restore runbooks must reprovision custom-role passwords before traffic resumes because a database backup is not the credential recovery mechanism.
+Migrations create `provena_web` and `provena_worker` as `NOLOGIN` roles and define their grants; no password appears in Git. Local setup creates one login per group. Hosted environments use blue/green login slots per group so release tooling can provision the inactive slot, deploy and verify its pooled URL, preserve the prior slot for rollback, then terminate and disable the prior slot without downtime. Restore runbooks must reprovision custom-role passwords before traffic resumes because a database backup is not the credential recovery mechanism.
 
 If Provena later needs browser Data API reads, expose a deliberately narrow `api` schema or security-invoker views/RPCs and add membership-based RLS. Never expose `app` wholesale.
 
@@ -873,16 +874,9 @@ If live cross-session updates later become necessary, prefer private Supabase Re
 
 ## Prisma, connections, and migrations
 
-### Migration authority gate
+### Migration authority
 
-Before the first substantive schema migration, run a time-boxed spike against a fresh local Supabase stack. Starting from an empty database, prove that one `prisma migrate deploy` history can recreate custom schemas, extensions, custom runtime roles, the `auth.users` reference, the Before User Created hook, protected functions, RLS/grants, partial indexes, append-only protections, and Storage policies. Also prove Prisma's development/shadow workflow and `migrate diff` against a disposable full Supabase-compatible shadow containing every managed schema/role referenced by custom SQL. Then run the same replay and drift checks in CI.
-
-There are only two acceptable outcomes:
-
-1. **Prisma Migrate owns DDL:** keep `schema.prisma` plus reviewed SQL additions inside Prisma migrations. This is the preferred outcome because Prisma is already the application ORM.
-2. **Supabase SQL migrations own DDL:** if Prisma cannot cleanly replay or detect drift for these Supabase-specific features, switch once—before meaningful history exists—to `supabase/migrations` as the sole DDL history. Prisma remains the typed client and its schema is introspected/generated from that database.
-
-Do not keep parallel Prisma and Supabase histories, and never use dashboard-created objects as an undocumented third history. Record the spike result in an architecture decision before implementation begins.
+[ADR 0001](./adr/0001-supabase-sql-migrations.md) resolves the former migration-authority gate: ordered Supabase SQL migrations exclusively own DDL. Prisma remains the typed server query client, and a normalized temporary introspection diff verifies its checked-in `app` projection. Prisma migration and `db push` commands are forbidden. [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) defines the exact layout, commands, roles, schema revision, tests, and release contract.
 
 ### Planned repository boundary
 
@@ -892,29 +886,34 @@ When database work starts, prefer a workspace package such as:
 packages/database/
 ├── prisma.config.ts
 ├── prisma/
-│   ├── schema.prisma
-│   ├── migrations/
-│   └── seed.ts
+│   └── schema.prisma
 └── src/
     ├── client.ts
     ├── generated/
     └── index.ts
+
+supabase/
+├── config.toml
+├── migrations/
+├── seeds/
+└── tests/
 ```
 
 The package does not exist yet. It should export a server-only client and generated types, not browser data-access helpers. Domain commands belong in an application/domain package or server module rather than in Prisma model extensions that provider handlers can bypass.
 
-Configure Prisma's datasource/multi-schema support for `app`; represent `auth_user_id` as a scalar in Prisma and add its FK to `auth.users(id)` with reviewed migration SQL rather than asking Prisma to manage Supabase's `auth` schema. If the authority gate selects Supabase SQL migrations, replace `prisma/migrations/` above with the repository's single `supabase/migrations/` directory.
+Configure Prisma's datasource/multi-schema support for `app`; represent `auth_user_id` as a scalar in Prisma and add its FK to `auth.users(id)` with reviewed migration SQL rather than asking Prisma to manage Supabase's `auth` schema. Generated Prisma client output is not committed.
 
 ### Connections
 
 Use separate database users and secrets for runtime and schema administration:
 
-| Consumer                         | Connection                                                                 | Boundary                                                                                                                |
-| -------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Vercel web                       | `DATABASE_URL` as `provena_web` through Supavisor transaction mode         | Authenticated human reads/commands and signed ingress only; deliberately small Prisma driver-adapter pool               |
-| Vercel Inngest handlers          | `WORKER_DATABASE_URL` as `provena_worker` through transaction mode         | Background/provider commands only; deployed separately from browser-facing secrets                                      |
-| Optional persistent connector    | Scoped worker/connector role through a bounded direct or session-mode pool | Only if a Railway process is required; give it only the tables/functions and provider connection it operates            |
-| GitHub Actions migration release | `DIRECT_URL` as owner/migrator                                             | Selected migration command, introspection, controlled `pg_dump`, and role provisioning; never available to app runtimes |
+| Consumer                         | Connection                                                                                                        | Boundary                                                                                                                |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Vercel web                       | `DATABASE_URL` as the active blue/green web login (member of `provena_web`) through Supavisor transaction mode    | Authenticated human reads/commands and signed ingress only; deliberately small Prisma driver-adapter pool               |
+| Vercel Inngest handlers          | `WORKER_DATABASE_URL` as the active blue/green worker login (member of `provena_worker`) through transaction mode | Background/provider commands only; deployed separately from browser-facing secrets                                      |
+| Optional persistent connector    | Scoped worker/connector role through a bounded direct or session-mode pool                                        | Only if a Railway process is required; give it only the tables/functions and provider connection it operates            |
+| GitHub Actions migration release | `DIRECT_URL` as owner/migrator                                                                                    | Selected migration command, introspection, controlled `pg_dump`, and role provisioning; never available to app runtimes |
+| GitHub Actions backup            | `BACKUP_DATABASE_URL` as `provena_backup_login` through a read-only direct/session route                          | Scheduled `app` data export only; no DDL, writes, Auth administration, or Vault access                                  |
 
 If CI cannot reach Supabase's IPv6 direct endpoint, use a documented session-mode/CI network alternative rather than the transaction pool for migrations. A long-lived connector uses a bounded direct connection where IPv6 works, otherwise Supavisor session mode. It never receives `DIRECT_URL`.
 
@@ -924,9 +923,9 @@ Transaction pooling does not support assumptions about session state, temporary 
 
 ### Migration rules
 
-1. The migration files for the selected authority, including hand-written SQL additions, are committed and reviewed.
-2. Under Prisma authority, use Prisma models for tables, columns, relations, enums, and ordinary indexes; use migration SQL for schemas, extensions, RLS, grants, partial/expression indexes, append-only triggers, composite ownership FKs, Auth/Storage policies, and protected functions. Under Supabase authority, all DDL belongs in its ordered SQL migrations.
-3. Never use `prisma db push` against shared staging or production. Production runs the selected deploy command exactly once from an environment-protected, concurrency-locked GitHub Actions release job using `DIRECT_URL`. Application build and startup commands never run migrations.
+1. Every ordered Supabase SQL migration is committed and reviewed.
+2. All DDL belongs in that SQL history; Prisma schema changes mirror queryable `app` relations only.
+3. Never use any Prisma migrate or `db push` command. Production runs `supabase db push` exactly once from an environment-protected, concurrency-locked GitHub Actions release job using `DIRECT_URL`. Application build and startup commands never run migrations.
 4. Do not use the Supabase Table Editor or SQL Editor for unrecorded schema changes. Emergency SQL must be captured immediately as a migration and reconciled for drift.
 5. Run development migrations against local Supabase/Postgres with a disposable shadow/test database where the selected tool needs one, not the hosted production project.
 6. CI starts the complete local Supabase stack, applies every migration, seeds reference transition data, and runs Auth-hook, Storage-policy, constraint, grant, and RLS tests. A plain PostgreSQL container is insufficient for the managed-schema contract. CI also migrates a snapshot of the previous release to catch upgrade failures.
@@ -941,9 +940,9 @@ Use expand/backfill/contract so the prior application can run during rollout. Ap
 
 ### Environments and seed data
 
-- Local, preview/staging, and production use separate Supabase projects/databases and separate OAuth/provider credentials.
-- Local development uses the complete Supabase CLI stack with checked-in configuration and replays the one migration authority chosen by the gate above. Local tests exercise the managed Auth roles/hooks, private schemas, RLS, and Storage policies rather than replacing Supabase with plain PostgreSQL.
-- Never copy production candidate PII into preview environments. Use deterministic synthetic Companies, Roles, People, messages, and provider fixtures.
+- Local, staging, and production use separate Supabase databases/projects and separate OAuth/provider credentials. V1 has no hosted pull-request database.
+- Local development uses the complete Supabase CLI stack with checked-in configuration and replays the sole Supabase SQL migration history. Local tests exercise the managed Auth roles/hooks, private schemas, RLS, and Storage policies rather than replacing Supabase with plain PostgreSQL.
+- Never copy production candidate PII into local or staging. Use deterministic synthetic Companies, Roles, People, messages, and provider fixtures.
 - Seed only migration-owned reference data such as transition definitions and reason-code defaults. Product/client data is not seed data.
 - Keep region alignment: the production database, Vercel compute that executes Inngest handlers, and any optional persistent connector should be as close as practical to the selected East US Supabase region. Inngest Cloud is the orchestration control plane, not the application compute location.
 
@@ -1047,9 +1046,9 @@ Before the first migration:
 - “Automatically expose new tables” is disabled.
 - Automatic RLS may remain enabled, but every migration still contains explicit RLS/grant SQL and tests it.
 - `app` is not in exposed Data API schemas; decide whether to disable the Data API globally after confirming no database REST/GraphQL use.
-- Google is the only enabled Auth provider; redirect URLs are exact for local, preview, and production environments; the Before User Created allowlist hook is deployed and tested.
+- Google is the only enabled Auth provider; redirect URLs are exact for local, staging, and production environments; the Before User Created allowlist hook is deployed and tested.
 - Storage buckets are private and have explicit MIME/size policies before uploads are accepted.
-- `DATABASE_URL`, `WORKER_DATABASE_URL`, `DIRECT_URL`, the Supabase project URL, browser publishable key, server-only secret key if needed, and provider secrets are kept in managed per-environment secrets according to the service matrix above. The migration password exists only in controlled developer/CI environments, never in Vercel browser or application variables.
+- `DATABASE_URL`, `WORKER_DATABASE_URL`, `DIRECT_URL`, the Supabase project URL, browser publishable key, and provider secrets are kept in managed per-environment secrets according to the service matrix above. V1 does not require a Supabase server/service key in either application. The migration password exists only in controlled developer/CI environments, never in Vercel browser or application variables.
 - Network compatibility for the direct IPv6 migration endpoint is tested from CI; do not discover this during the first production deploy.
 - Backup/PITR tier, retention, RPO/RTO, and restore ownership are decided before live PII.
 - Database, Auth, Storage, and provider spend/usage alerts are configured.
@@ -1077,11 +1076,11 @@ The V1 schema already provides stable attachment points without creating specula
 - **Multi-CPL:** Roles and Tasks already reference Members. A richer permission model can add teams/assignments without changing authorship history.
 - **Client logins:** Not modeled. If introduced, create a separate client identity/Company-membership authorization boundary rather than converting `external_actors` into authenticated Members.
 
-## Unresolved decisions before schema implementation
+## Product/provider decisions before the affected feature launches
 
 The database can retain the facts for each option, but these semantics cannot be delegated to Prisma or a provider:
 
-1. **Slack topology:** Provena-workspace app in Slack Connect channels versus an app installed in each client workspace. Validate buttons, modals, thread events, tokens, and onboarding; retain the topology-neutral installation schema.
+1. **Slack compatibility gate:** [ADR 0004](./adr/0004-slack-connect-topology.md) selects one Provena-workspace app in Slack Connect over HTTPS. Validate external-user buttons, modals, thread events, token behavior, and onboarding before pilot launch; retain the topology-aware schema and stop launch if the gate fails.
 2. **Client-review bypass:** Define the exact Candidate transition and whether a bypass creates a Submission/card. Never count a synthetic/bypassed approval in client approval rate.
 3. **LinkedIn `in_sequence`:** Identify the HeyReach signal or manual action that proves enrollment before an inbound Reply; define how unmatched or first-observed replies backfill causality.
 4. **HeyReach suppression:** Confirm a reliable stop/remove endpoint. Read-only polling cannot enforce immediate provider-side suppression, so document a manual emergency stop if the endpoint is unavailable.
@@ -1098,10 +1097,10 @@ The database can retain the facts for each option, but these semantics cannot be
 15. **Rejection/pass reopening:** Confirm whether a Candidate can ever re-enter after CPL rejection or client pass. V1 should remain terminal unless an audited override is required.
 16. **Campaign launch semantics:** The PRD describes both explicit publication and a Launch button. Define whether Campaign launch is a one-time campaign status, a batch action, or simply provider activation.
 17. **Company Brain research provider:** Select the bounded web-research provider, evidence format, raw-source retention, and timeout/error behavior.
-18. **Credential store:** Decide whether dynamic provider credentials use Supabase Vault or another managed KMS/secret service; define access, rotation, backup, and incident procedures.
+18. **Credential-store production gate:** [ADR 0003](./adr/0003-provider-credential-storage.md) selects Supabase Vault for dynamic credentials. Because Vault is Public Alpha, prove root-key/restore behavior in staging; if it fails, supersede the ADR and use AWS Secrets Manager behind the same opaque reference.
 19. **Retention/legal policy:** Approve exact PII, message, transcript, suppression, AI, audit, and backup retention before real outreach.
-20. **RPO/RTO and Supabase plan:** Decide when to move from Free to Pro/PITR and who owns restore drills and incident execution.
-21. **Migration authority spike:** Prove the complete clean replay described above and record whether Prisma Migrate or Supabase SQL migrations exclusively own DDL before creating substantive history.
+20. **Supabase plan gate:** Production must leave Free and enable backup/PITR meeting the 15-minute database RPO and four-hour RTO before live PII; assign named restore owners and record drills.
+21. **Migration authority (resolved):** [ADR 0001](./adr/0001-supabase-sql-migrations.md) selects Supabase SQL exclusively. Clean replay and drift checks remain mandatory verification, not an open choice.
 22. **Field-encryption boundary:** Approve whether contact/message content needs application-level encryption beyond platform encryption at rest. If yes, define KMS ownership, rotation, blind-HMAC matching, search limitations, and deletion behavior before those columns hold live PII.
 23. **Paused Roles:** The core enum includes `paused`, but the V1 dashboard names only Active, Draft, and Archived tabs. Decide whether Paused is a filter within Active or a separate view so records do not disappear from operations.
 

@@ -7,7 +7,14 @@ Internal recruiting operations software with a Slack-native client experience. T
 - [MVP PRD](docs/PRD.md) — product source of truth
 - [Technology stack](docs/TECH_STACK.md) — selected technologies and ownership boundaries
 - [Database architecture](docs/DATABASE_ARCHITECTURE.md) — Supabase model, invariants, and migration policy
-- [Infrastructure architecture](docs/INFRASTRUCTURE_ARCHITECTURE.md) — runtime topology, credentials, releases, recovery, and operations
+- [Infrastructure architecture](docs/INFRASTRUCTURE_ARCHITECTURE.md) — runtime topology and service boundaries
+- [TypeScript architecture](docs/TYPESCRIPT_ARCHITECTURE.md) — target monorepo tree, runtime/import rules, Auth, and application contracts
+- [Supabase implementation](docs/SUPABASE_IMPLEMENTATION.md) — executable migrations, Prisma, roles, Auth, Vault, Storage, and database tests
+- [Environments, secrets, and deployment](docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md) — exact deployables, variables, CI, and release sequence
+- [Inngest and integration contracts](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md) — events, jobs, ingress, provider adapters, and Slack workflow
+- [Local development and testing](docs/LOCAL_DEVELOPMENT_AND_TESTING.md) — clean-clone stack, commands, fixtures, and test gates
+- [Operations runbooks](docs/OPERATIONS_RUNBOOKS.md) — health, alerts, backup, recovery, and incidents
+- [Architecture decisions](docs/adr/README.md) — accepted scaffold-blocking decisions and their consequences
 - [Localization](docs/LOCALIZATION.md) and [colour system](docs/COLOUR_SYSTEM.md) — frontend content and design-token contracts
 
 ## Requirements
