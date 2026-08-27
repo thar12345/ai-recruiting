@@ -52,6 +52,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/database/create-migration.ts",
     new Set(["argv", "execPath", "exitCode"]),
   ],
+  ["scripts/database/local-supabase-lock.test.ts", new Set(["execPath"])],
   [
     "scripts/database/verify-prisma-generation.ts",
     new Set(["argv", "execPath", "exitCode"]),
@@ -1198,6 +1199,10 @@ function verifyRuleFixtures(): number {
       path: "scripts/database/create-migration.ts",
       source:
         "const arguments_ = process.argv; const executable = process.execPath; process.exitCode = arguments_.length + executable.length;",
+    },
+    {
+      path: "scripts/database/local-supabase-lock.test.ts",
+      source: "const executable = process.execPath; void executable;",
     },
     {
       path: "scripts/database/supabase-status.ts",
