@@ -71,18 +71,18 @@ describe("LocaleSwitcher", () => {
 
     await waitFor(() => {
       expect(screen.getByText(markers.error)).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: markers.english }),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(
+        screen.getByRole("button", { name: markers.spanish }),
+      ).toHaveAttribute("aria-pressed", "false");
+      expect(
+        screen
+          .getAllByRole("group", { name: markers.label })
+          .find((group) => group.hasAttribute("aria-busy")),
+      ).toHaveAttribute("aria-busy", "false");
     });
     expect(actionMocks.setLocalePreference).toHaveBeenCalledWith("es");
-    expect(
-      screen.getByRole("button", { name: markers.english }),
-    ).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getByRole("button", { name: markers.spanish }),
-    ).toHaveAttribute("aria-pressed", "false");
-    expect(
-      screen
-        .getAllByRole("group", { name: markers.label })
-        .find((group) => group.hasAttribute("aria-busy")),
-    ).toHaveAttribute("aria-busy", "false");
   });
 });
