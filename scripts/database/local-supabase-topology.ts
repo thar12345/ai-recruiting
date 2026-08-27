@@ -10,6 +10,11 @@ import type {
 } from "./local-docker-containers.js";
 import type { LocalDockerNetworkInspection } from "./local-docker-network.js";
 import {
+  freezeLocalSupabaseAsyncResult,
+  observeLocalSupabaseAsyncValue,
+  sinkRejectedLocalSupabasePromise,
+} from "./local-supabase-async-boundary.js";
+import {
   resolveLocalSupabaseIdentity,
   type LocalSupabaseIdentity,
 } from "./supabase-identity.js";
@@ -43,9 +48,13 @@ const knownContainerStatuses = new Set<LocalDockerContainerStatus>([
 ]);
 const knownPortProtocols = new Set(["sctp", "tcp", "udp"]);
 const refusedSocketCodes = new Set(["ECONNREFUSED"]);
-const absentResult = Object.freeze({ state: "absent" as const });
-const readyResult = Object.freeze({ state: "ready" as const });
-const unsafeResult = Object.freeze({ state: "unsafe" as const });
+const absentResult = freezeLocalSupabaseAsyncResult({
+  state: "absent" as const,
+});
+const readyResult = freezeLocalSupabaseAsyncResult({ state: "ready" as const });
+const unsafeResult = freezeLocalSupabaseAsyncResult({
+  state: "unsafe" as const,
+});
 
 export type LocalSupabasePortProbeResult =
   "indeterminate" | "reachable" | "refused" | "timed-out";
@@ -114,13 +123,14 @@ type SnapshotResult =
 function failure(
   value: "docker" | "identity" | "probe",
 ): LocalSupabaseTopologyVerification {
-  return Object.freeze({ failure: value });
+  return freezeLocalSupabaseAsyncResult({ failure: value });
 }
 
 function sortedKeys(value: object): readonly string[] | null {
   try {
     return Object.freeze(Object.keys(value).sort());
-  } catch {
+  } catch (caught) {
+    sinkRejectedLocalSupabasePromise(caught);
     return null;
   }
 }
@@ -140,9 +150,11 @@ function capturedArray(
   value: unknown,
   maximumLength: number,
 ): readonly unknown[] | null {
-  if (!Array.isArray(value)) return null;
   try {
+    sinkRejectedLocalSupabasePromise(value);
+    if (!Array.isArray(value)) return null;
     const length: unknown = Reflect.get(value, "length");
+    sinkRejectedLocalSupabasePromise(length);
     if (
       typeof length !== "number" ||
       !Number.isSafeInteger(length) ||
@@ -153,10 +165,13 @@ function capturedArray(
     }
     const entries: unknown[] = [];
     for (let index = 0; index < length; index += 1) {
-      entries.push(Reflect.get(value, String(index)));
+      const entry: unknown = Reflect.get(value, String(index));
+      sinkRejectedLocalSupabasePromise(entry);
+      entries.push(entry);
     }
     return Object.freeze(entries);
-  } catch {
+  } catch (caught) {
+    sinkRejectedLocalSupabasePromise(caught);
     return null;
   }
 }
@@ -187,7 +202,8 @@ function identityMatchesResolved(identity: LocalSupabaseIdentity): boolean {
       identity.projectId === resolved.projectId &&
       identity.workdir === resolved.workdir
     );
-  } catch {
+  } catch (caught) {
+    sinkRejectedLocalSupabasePromise(caught);
     return false;
   }
 }
@@ -211,7 +227,8 @@ function ownedIdentity(value: unknown): LocalSupabaseIdentity | null {
       workdir,
     });
     return identityMatchesResolved(identity) ? identity : null;
-  } catch {
+  } catch (caught) {
+    sinkRejectedLocalSupabasePromise(caught);
     return null;
   }
 }
@@ -254,7 +271,8 @@ function captureRuntime(
           Reflect.apply(inspectProjectContainers, docker, []),
       }),
     };
-  } catch {
+  } catch (caught) {
+    sinkRejectedLocalSupabasePromise(caught);
     return {
       failure:
         identity !== null && !identityMatchesResolved(identity)
@@ -315,7 +333,8 @@ function capturedNetworks(
     try {
       id = network.id;
       name = network.name;
-    } catch {
+    } catch (caught) {
+      sinkRejectedLocalSupabasePromise(caught);
       return null;
     }
     if (
@@ -371,7 +390,8 @@ function capturedPorts(
       hostAddress = port.hostAddress;
       hostPort = port.hostPort;
       protocol = port.protocol;
-    } catch {
+    } catch (caught) {
+      sinkRejectedLocalSupabasePromise(caught);
       return null;
     }
     if (
@@ -426,7 +446,8 @@ function capturedContainer(value: unknown): LocalDockerProjectContainer | null {
     rawNetworks = value.networks;
     rawPublishedPorts = value.publishedPorts;
     status = value.status;
-  } catch {
+  } catch (caught) {
+    sinkRejectedLocalSupabasePromise(caught);
     return null;
   }
   if (
@@ -682,7 +703,8 @@ function inspectTopology(runtime: CapturedRuntime): SnapshotResult {
         wildcardRequirements: topology.wildcardRequirements,
       }),
     };
-  } catch {
+  } catch (caught) {
+    sinkRejectedLocalSupabasePromise(caught);
     return {
       failure: identityMatchesResolved(runtime.identity)
         ? "docker"
@@ -730,17 +752,23 @@ async function capturedProbe(
   port: number,
 ): Promise<LocalSupabasePortProbeResult | null> {
   try {
-    const result: unknown = await Reflect.apply(probePort, receiver, [
-      host,
-      port,
-    ]);
+    const supplied: unknown = Reflect.apply(probePort, receiver, [host, port]);
+    const observation = await observeLocalSupabaseAsyncValue(supplied);
+    if (observation.state !== "fulfilled") {
+      if (observation.state === "rejected") {
+        sinkRejectedLocalSupabasePromise(observation.reason);
+      }
+      return null;
+    }
+    const result = observation.value;
     return result === "indeterminate" ||
       result === "reachable" ||
       result === "refused" ||
       result === "timed-out"
       ? result
       : null;
-  } catch {
+  } catch (caught) {
+    sinkRejectedLocalSupabasePromise(caught);
     return null;
   }
 }
@@ -749,6 +777,7 @@ export async function verifyLocalSupabaseTopology(
   suppliedRuntime: LocalSupabaseTopologyRuntime,
   suppliedDependencies: LocalSupabaseTopologyDependencies = systemLocalSupabaseTopologyDependencies,
 ): Promise<LocalSupabaseTopologyVerification> {
+  sinkRejectedLocalSupabasePromise(suppliedDependencies);
   const captured = captureRuntime(suppliedRuntime);
   if ("failure" in captured) return failure(captured.failure);
   const runtime = captured.runtime;
@@ -772,8 +801,11 @@ export async function verifyLocalSupabaseTopology(
   let probePort: unknown;
   try {
     nonLoopbackAddresses = suppliedDependencies.nonLoopbackAddresses;
+    sinkRejectedLocalSupabasePromise(nonLoopbackAddresses);
     probePort = suppliedDependencies.probePort;
-  } catch {
+    sinkRejectedLocalSupabasePromise(probePort);
+  } catch (caught) {
+    sinkRejectedLocalSupabasePromise(caught);
     return failure(
       identityMatchesResolved(runtime.identity) ? "probe" : "identity",
     );
@@ -791,10 +823,15 @@ export async function verifyLocalSupabaseTopology(
   const receiver = Object.freeze(Object.create(null) as object);
   const readAddresses = (): readonly string[] | null => {
     try {
-      return capturedAddresses(
-        Reflect.apply(nonLoopbackAddresses, receiver, []),
+      const supplied: unknown = Reflect.apply(
+        nonLoopbackAddresses,
+        receiver,
+        [],
       );
-    } catch {
+      sinkRejectedLocalSupabasePromise(supplied);
+      return capturedAddresses(supplied);
+    } catch (caught) {
+      sinkRejectedLocalSupabasePromise(caught);
       return null;
     }
   };
@@ -808,21 +845,32 @@ export async function verifyLocalSupabaseTopology(
     return unsafeResult;
   }
 
-  const localProbes = await Promise.all(
-    expectedHostPorts.map((port) =>
-      capturedProbe(capturedProbePort, receiver, "127.0.0.1", port),
-    ),
+  // Start every probe before awaiting any of them, but keep aggregate arrays
+  // out of Promise resolution. Arrays inherit Object.prototype and can become
+  // hostile thenables if another capability pollutes that prototype.
+  const pendingLocalProbes = expectedHostPorts.map((port) =>
+    capturedProbe(capturedProbePort, receiver, "127.0.0.1", port),
   );
-  const externalProbes = await Promise.all(
-    addresses.flatMap((host) => {
-      const family = isIP(host) as 4 | 6;
-      return expectedHostPorts.map(async (port) => ({
-        family,
-        port,
-        result: await capturedProbe(capturedProbePort, receiver, host, port),
-      }));
-    }),
-  );
+  const pendingExternalProbes = addresses.flatMap((host) => {
+    const family = isIP(host) as 4 | 6;
+    return expectedHostPorts.map((port) => ({
+      family,
+      pending: capturedProbe(capturedProbePort, receiver, host, port),
+      port,
+    }));
+  });
+  const localProbes: (LocalSupabasePortProbeResult | null)[] = [];
+  for (const pending of pendingLocalProbes) {
+    localProbes.push(await pending);
+  }
+  const externalProbes: {
+    readonly family: 4 | 6;
+    readonly port: number;
+    readonly result: LocalSupabasePortProbeResult | null;
+  }[] = [];
+  for (const { family, pending, port } of pendingExternalProbes) {
+    externalProbes.push({ family, port, result: await pending });
+  }
   if (!identityMatchesResolved(runtime.identity)) return failure("identity");
   const finalAddresses = readAddresses();
   if (!identityMatchesResolved(runtime.identity)) return failure("identity");
@@ -915,7 +963,8 @@ export function probeTcpPort(
       // listener is present. Keep timer expiry distinct from an explicit TCP
       // refusal so callers can treat it only as non-evidence.
       socket.once("timeout", () => finish("timed-out"));
-    } catch {
+    } catch (caught) {
+      sinkRejectedLocalSupabasePromise(caught);
       socket?.destroy();
       resolve("indeterminate");
     }

@@ -45,6 +45,15 @@ const expectedPorts = [
   localSupabaseSmtpPort,
 ] as const;
 
+function assertAsyncResultThenShield(value: object): void {
+  assert.deepEqual(Object.getOwnPropertyDescriptor(value, "then"), {
+    configurable: false,
+    enumerable: false,
+    value: undefined,
+    writable: false,
+  });
+}
+
 interface ProbeCall {
   readonly host: string;
   readonly port: number;
@@ -264,6 +273,56 @@ test("proves the exact Docker Desktop topology and host exposure", async (t) => 
     ...expectedPorts.map((port) => ({ host: externalAddress, port })),
     ...expectedPorts.map((port) => ({ host: externalIpv6Address, port })),
   ]);
+});
+
+test("shields topology results and probe aggregation from inherited then", async (t) => {
+  const harness = createHarness(t);
+  const originalThen = Object.getOwnPropertyDescriptor(
+    Object.prototype,
+    "then",
+  );
+  let thenCalls = 0;
+  Object.defineProperty(Object.prototype, "then", {
+    configurable: true,
+    value: (_resolve: unknown, reject: (reason: Error) => void) => {
+      thenCalls += 1;
+      reject(new Error("credential-bearing topology then rejection"));
+    },
+  });
+  try {
+    const failureResult = await verifyLocalSupabaseTopology(
+      null as unknown as LocalSupabaseTopologyRuntime,
+      harness.dependencies,
+    );
+    assert.deepEqual(failureResult, { failure: "docker" });
+    assertAsyncResultThenShield(failureResult);
+
+    const malformedHarness = createHarness(t);
+    const malformedDependencies = {
+      ...malformedHarness.dependencies,
+      probePort: () => ({}),
+    } as unknown as LocalSupabaseTopologyDependencies;
+    const malformedResult = await verifyLocalSupabaseTopology(
+      malformedHarness.runtime,
+      malformedDependencies,
+    );
+    assert.deepEqual(malformedResult, { failure: "probe" });
+    assertAsyncResultThenShield(malformedResult);
+
+    const readyResult = await verifyLocalSupabaseTopology(
+      harness.runtime,
+      harness.dependencies,
+    );
+    assert.deepEqual(readyResult, { state: "ready" });
+    assertAsyncResultThenShield(readyResult);
+    assert.equal(thenCalls, 0);
+  } finally {
+    if (originalThen === undefined) {
+      Reflect.deleteProperty(Object.prototype, "then");
+    } else {
+      Object.defineProperty(Object.prototype, "then", originalThen);
+    }
+  }
 });
 
 test("accepts a native Engine only with explicit loopback bindings", async (t) => {
@@ -843,6 +902,64 @@ test("classifies malformed, throwing, and rejected probes", async (t) => {
   }
 });
 
+test("contains rejected branded probe Promises before failing closed", async (t) => {
+  class ProbePromise extends Promise<LocalSupabasePortProbeResult> {}
+  for (const [name, rejectedPromise] of [
+    [
+      "own constructor",
+      () => {
+        const rejected = Promise.reject<LocalSupabasePortProbeResult>(
+          new Error("credential-bearing own-constructor probe rejection"),
+        );
+        Object.defineProperty(rejected, "constructor", {
+          configurable: true,
+          value: Promise,
+        });
+        return rejected;
+      },
+    ],
+    [
+      "subclass",
+      () =>
+        new ProbePromise((_resolve, reject) => {
+          reject(new Error("credential-bearing subclass probe rejection"));
+        }),
+    ],
+    [
+      "detached prototype",
+      () => {
+        const rejected = Promise.reject<LocalSupabasePortProbeResult>(
+          new Error("credential-bearing detached-prototype probe rejection"),
+        );
+        Object.setPrototypeOf(rejected, null);
+        return rejected;
+      },
+    ],
+    [
+      "thrown rejected Promise",
+      () => {
+        throw Promise.reject(
+          new Error("credential-bearing thrown probe Promise rejection"),
+        );
+      },
+    ],
+  ] as const) {
+    await t.test(name, async (t) => {
+      const harness = createHarness(t);
+      const dependencies = {
+        ...harness.dependencies,
+        probePort: rejectedPromise,
+      } satisfies LocalSupabaseTopologyDependencies;
+
+      assert.deepEqual(
+        await verifyLocalSupabaseTopology(harness.runtime, dependencies),
+        { failure: "probe" },
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    });
+  }
+});
+
 test("bounds, validates, deduplicates, and preserves scoped addresses", async (t) => {
   for (const addresses of [
     ["localhost"],
@@ -888,6 +1005,28 @@ test("rejects topology changes while asynchronous probes are pending", async (t)
     { state: "unsafe" },
   );
   assert.equal(harness.probes.length, 8);
+});
+
+test("starts every probe before awaiting primitive results", async (t) => {
+  const releases: ((result: LocalSupabasePortProbeResult) => void)[] = [];
+  const harness = createHarness(t, {
+    probe: () =>
+      new Promise<LocalSupabasePortProbeResult>((resolve) => {
+        releases.push(resolve);
+      }),
+  });
+
+  const pendingVerification = verifyLocalSupabaseTopology(
+    harness.runtime,
+    harness.dependencies,
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(harness.probes.length, expectedPorts.length * 2);
+  assert.equal(releases.length, expectedPorts.length * 2);
+  for (const [index, release] of releases.entries()) {
+    release(index < expectedPorts.length ? "reachable" : "refused");
+  }
+  assert.deepEqual(await pendingVerification, { state: "ready" });
 });
 
 test("reports a failed final inspection instead of trusting the first snapshot", async (t) => {
@@ -1378,6 +1517,79 @@ test("snapshots dependencies once and invokes them behind an inert receiver", as
     probe: 1,
   });
   assert.equal(receiverIsInert, true);
+});
+
+test("contains rejected values across address dependency boundaries", async (t) => {
+  const envelopeHarness = createHarness(t);
+  const dependencyEnvelope = Promise.reject(
+    new Error("credential-bearing dependencies envelope rejection"),
+  ) as Promise<never> & LocalSupabaseTopologyDependencies;
+  Object.defineProperties(dependencyEnvelope, {
+    nonLoopbackAddresses: {
+      value: envelopeHarness.dependencies.nonLoopbackAddresses,
+    },
+    probePort: { value: envelopeHarness.dependencies.probePort },
+  });
+  assert.deepEqual(
+    await verifyLocalSupabaseTopology(
+      envelopeHarness.runtime,
+      dependencyEnvelope,
+    ),
+    { state: "ready" },
+  );
+
+  const returnedHarness = createHarness(t);
+  for (const suppliedAddresses of [
+    () =>
+      Promise.reject(new Error("credential-bearing address return rejection")),
+    () => [
+      Promise.reject(new Error("credential-bearing address entry rejection")),
+    ],
+    () =>
+      new Proxy([] as string[], {
+        get: (target, property, receiver) =>
+          property === "length"
+            ? Promise.reject(
+                new Error("credential-bearing address length rejection"),
+              )
+            : (Reflect.get(target, property, receiver) as unknown),
+      }),
+  ]) {
+    const dependencies = {
+      ...returnedHarness.dependencies,
+      nonLoopbackAddresses: suppliedAddresses,
+    } as unknown as LocalSupabaseTopologyDependencies;
+    assert.deepEqual(
+      await verifyLocalSupabaseTopology(returnedHarness.runtime, dependencies),
+      { failure: "probe" },
+    );
+  }
+
+  const getterHarness = createHarness(t);
+  const getterDependencies = Object.create(null) as object;
+  Object.defineProperties(getterDependencies, {
+    nonLoopbackAddresses: {
+      get: () =>
+        Promise.reject(
+          new Error("credential-bearing address dependency rejection"),
+        ),
+    },
+    probePort: {
+      get: () => {
+        throw Promise.reject(
+          new Error("credential-bearing probe dependency rejection"),
+        );
+      },
+    },
+  });
+  assert.deepEqual(
+    await verifyLocalSupabaseTopology(
+      getterHarness.runtime,
+      getterDependencies as LocalSupabaseTopologyDependencies,
+    ),
+    { failure: "probe" },
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
 });
 
 test("uses exact Docker receivers and snapshots runtime methods once", async (t) => {
