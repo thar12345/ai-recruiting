@@ -35,6 +35,7 @@ const IGNORED_DIRECTORIES = new Set([
 ]);
 
 const INVENTORY_PATH = "packages/config/src/internal/environment-inventory.ts";
+const LOCAL_SUPABASE_ENVIRONMENT_PATH = "scripts/database/supabase-cli.ts";
 
 const CONFIG_BOOTSTRAP_PATHS = new Set([
   "packages/config/src/web-public.ts",
@@ -117,6 +118,7 @@ interface Violation {
 interface Inspection {
   readonly directReads: readonly string[];
   readonly inventoryReads: number;
+  readonly reviewedWholeEnvironmentReads: number;
   readonly violations: readonly Violation[];
 }
 
@@ -350,6 +352,43 @@ function isObjectKeysInventoryUse(
   }
 
   return false;
+}
+
+function isReviewedLocalSupabaseEnvironmentDefault(
+  node: ts.Expression,
+  isAmbientIdentifier: IsAmbientIdentifier,
+): boolean {
+  if (
+    !ts.isPropertyAccessExpression(node) ||
+    node.questionDotToken !== undefined ||
+    !ts.isIdentifier(node.expression) ||
+    !isAmbientIdentifier(node.expression, "process") ||
+    node.name.text !== "env"
+  ) {
+    return false;
+  }
+
+  const parameter = node.parent;
+  if (
+    !ts.isParameter(parameter) ||
+    parameter.initializer !== node ||
+    !ts.isIdentifier(parameter.name) ||
+    parameter.name.text !== "inheritedEnvironment"
+  ) {
+    return false;
+  }
+  const declaration = parameter.parent;
+  return (
+    ts.isFunctionDeclaration(declaration) &&
+    declaration.parent === declaration.getSourceFile() &&
+    declaration.name?.text === "localSupabaseEnvironment" &&
+    declaration.modifiers?.some(
+      (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+    ) === true &&
+    declaration.parameters.length === 2 &&
+    declaration.parameters[1] === parameter &&
+    declaration.getSourceFile() === node.getSourceFile()
+  );
 }
 
 function isProcessModule(moduleName: ts.Expression): boolean {
@@ -730,6 +769,7 @@ export function inspectEnvironmentAccess(
   const directReads: string[] = [];
   const violations: Violation[] = [];
   let inventoryReads = 0;
+  let reviewedWholeEnvironmentReads = 0;
 
   const isAmbientIdentifier: IsAmbientIdentifier = (
     identifier,
@@ -984,6 +1024,12 @@ export function inspectEnvironmentAccess(
         isObjectKeysInventoryUse(node, isAmbientIdentifier)
       ) {
         inventoryReads += 1;
+      } else if (
+        relativePath === LOCAL_SUPABASE_ENVIRONMENT_PATH &&
+        isReviewedLocalSupabaseEnvironmentDefault(node, isAmbientIdentifier)
+      ) {
+        reviewedWholeEnvironmentReads += 1;
+        return;
       } else {
         add(
           node,
@@ -1085,7 +1131,12 @@ export function inspectEnvironmentAccess(
   }
 
   visit(sourceFile);
-  return { directReads, inventoryReads, violations };
+  return {
+    directReads,
+    inventoryReads,
+    reviewedWholeEnvironmentReads,
+    violations,
+  };
 }
 
 function verifyRuleFixtures(): number {
@@ -1159,6 +1210,11 @@ function verifyRuleFixtures(): number {
         "const argument = process.argv[1]; const executable = process.execPath; process.exitCode = executable.length + (argument?.length ?? 0);",
     },
     {
+      path: LOCAL_SUPABASE_ENVIRONMENT_PATH,
+      source:
+        "export function localSupabaseEnvironment(options = {}, inheritedEnvironment: NodeJS.ProcessEnv = process.env) { return { ...inheritedEnvironment }; }",
+    },
+    {
       path: "packages/config/src/internal/web-public-env.ts",
       source: 'const value = globalThis.atob("c2FmZQ==");',
     },
@@ -1195,6 +1251,13 @@ function verifyRuleFixtures(): number {
   assert.equal(inventory.violations.length, 0);
   assert.equal(inventory.inventoryReads, 1);
 
+  const localSupabaseEnvironment = inspectEnvironmentAccess(
+    LOCAL_SUPABASE_ENVIRONMENT_PATH,
+    "export function localSupabaseEnvironment(options = {}, inheritedEnvironment: NodeJS.ProcessEnv = process.env) { return { ...inheritedEnvironment }; }",
+  );
+  assert.equal(localSupabaseEnvironment.violations.length, 0);
+  assert.equal(localSupabaseEnvironment.reviewedWholeEnvironmentReads, 1);
+
   const forbiddenFixtures: readonly RuleFixture[] = [
     { source: "const secret = process.env.DATABASE_URL;" },
     { source: 'const secret = process.env["DATABASE_URL"];' },
@@ -1204,6 +1267,35 @@ function verifyRuleFixtures(): number {
     { source: "const secret = globalThis.process.env.DATABASE_URL;" },
     { source: "const secret = global.process.env.DATABASE_URL;" },
     { source: "const environment = process.env;" },
+    {
+      path: LOCAL_SUPABASE_ENVIRONMENT_PATH,
+      source: "const environment = { ...process.env };",
+    },
+    {
+      path: LOCAL_SUPABASE_ENVIRONMENT_PATH,
+      source:
+        "function wrongFunction(options = {}, inheritedEnvironment: NodeJS.ProcessEnv = process.env) { return inheritedEnvironment; }",
+    },
+    {
+      path: LOCAL_SUPABASE_ENVIRONMENT_PATH,
+      source:
+        "function localSupabaseEnvironment(options = {}, wrongName: NodeJS.ProcessEnv = process.env) { return wrongName; }",
+    },
+    {
+      path: "scripts/database/other.ts",
+      source:
+        "export function localSupabaseEnvironment(options = {}, inheritedEnvironment: NodeJS.ProcessEnv = process.env) { return inheritedEnvironment; }",
+    },
+    {
+      path: LOCAL_SUPABASE_ENVIRONMENT_PATH,
+      source:
+        "function outer() { function localSupabaseEnvironment(options = {}, inheritedEnvironment: NodeJS.ProcessEnv = process.env) { return inheritedEnvironment; } return localSupabaseEnvironment; }",
+    },
+    {
+      path: LOCAL_SUPABASE_ENVIRONMENT_PATH,
+      source:
+        "export const localSupabaseEnvironment = (options = {}, inheritedEnvironment: NodeJS.ProcessEnv = process.env) => inheritedEnvironment;",
+    },
     { source: "const { env } = process;" },
     { source: "const runtimeProcess = process;" },
     { source: "const runtimeProcess = flag ? process : fallback;" },
@@ -1406,6 +1498,17 @@ function manifestViolations(
       file: INVENTORY_PATH,
       line: 1,
       message: `expected exactly one name-only process.env inventory read, found ${inventoryCount}`,
+    });
+  }
+
+  const reviewedWholeEnvironmentCount =
+    inspections.get(LOCAL_SUPABASE_ENVIRONMENT_PATH)
+      ?.reviewedWholeEnvironmentReads ?? 0;
+  if (reviewedWholeEnvironmentCount !== 1) {
+    violations.push({
+      file: LOCAL_SUPABASE_ENVIRONMENT_PATH,
+      line: 1,
+      message: `expected exactly one reviewed whole-process environment read, found ${reviewedWholeEnvironmentCount}`,
     });
   }
 
