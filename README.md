@@ -79,9 +79,10 @@ Run these commands from the repository root:
 | `pnpm dev`                  | Start the Next.js development server                         |
 | `pnpm build`                | Create a production build for the web app                    |
 | `pnpm lint`                 | Run code and dependency-boundary checks                      |
-| `pnpm lint:architecture`    | Exercise allowed and forbidden import contracts              |
+| `pnpm lint:architecture`    | Exercise import and environment-access contracts             |
 | `pnpm lint:code`            | Run ESLint for the web app and workspace packages            |
 | `pnpm lint:dependencies`    | Enforce package layers and reject dependency cycles          |
+| `pnpm lint:environment`     | Reject unreviewed or aliased ambient environment access      |
 | `pnpm typecheck`            | Type-check every app and package workspace                   |
 | `pnpm test`                 | Run the Vitest unit and component tests once                 |
 | `pnpm test:watch`           | Run the Vitest suite in watch mode                           |

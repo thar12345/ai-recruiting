@@ -18,12 +18,14 @@ import {
   type ConfigIssue,
 } from "./errors.js";
 
-const WEB_PUBLIC_KEYS = new Set([
+export const WEB_PUBLIC_ENVIRONMENT_NAMES = [
   "NEXT_PUBLIC_APP_ENV",
   "NEXT_PUBLIC_SUPABASE_URL",
   "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
   "NEXT_PUBLIC_SENTRY_DSN",
-]);
+] as const;
+
+const WEB_PUBLIC_KEYS = new Set<string>(WEB_PUBLIC_ENVIRONMENT_NAMES);
 
 const webPublicSchema = z.object({
   NEXT_PUBLIC_APP_ENV: appEnvSchema,

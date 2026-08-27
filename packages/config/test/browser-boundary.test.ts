@@ -48,6 +48,7 @@ describe("browser configuration boundary", () => {
     const bundle = result.outputFiles.map((file) => file.text).join("\n");
     expect(bundle).toContain(PUBLIC_CANARY);
     expect(bundle).not.toContain(SERVER_CANARY);
+    expect(bundle).not.toContain("process.env");
     for (const identifier of SERVER_IDENTIFIERS) {
       expect(bundle).not.toContain(identifier);
     }
