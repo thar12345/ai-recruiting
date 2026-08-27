@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { release } from "node:os";
 import path from "node:path";
 
-const minimumDockerEngineVersion = [28, 3, 3] as const;
+const minimumDockerVersion = [28, 3, 3] as const;
 const dockerProbeTimeoutMilliseconds = 10_000;
 const dockerProbeMaxBufferBytes = 16 * 1_024;
 const dockerContextNamePattern = /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,254}$/u;
@@ -110,7 +110,7 @@ function isLocalDockerEndpoint(
   );
 }
 
-function parseDockerEngineVersion(
+function parseDockerVersion(
   value: string,
 ): readonly [number, number, number] | null {
   const match =
@@ -135,11 +135,11 @@ function parseDockerEngineVersion(
   return version.every(Number.isSafeInteger) ? version : null;
 }
 
-function isSupportedDockerEngineVersion(value: string): boolean {
-  const version = parseDockerEngineVersion(value);
+function isSupportedDockerVersion(value: string): boolean {
+  const version = parseDockerVersion(value);
   if (version === null) return false;
 
-  for (const [index, minimum] of minimumDockerEngineVersion.entries()) {
+  for (const [index, minimum] of minimumDockerVersion.entries()) {
     const component = version[index];
     if (component === undefined) return false;
     if (component > minimum) return true;
@@ -180,12 +180,23 @@ export function prepareLocalDocker(
       return dockerFailure;
     }
 
-    const version = capturedDockerCommand(dependencies, endpoint, [
+    const versions = capturedDockerCommand(dependencies, endpoint, [
       "version",
       "--format",
-      "{{.Server.Version}}",
+      "{{json .Client.Version}}|{{json .Server.Version}}",
     ]);
-    if (!version.succeeded || !isSupportedDockerEngineVersion(version.stdout)) {
+    const [rawClientVersion, rawServerVersion, ...extraVersions] =
+      versions.stdout.trim().split("|");
+    const clientVersion = parsedJsonString(rawClientVersion ?? "");
+    const serverVersion = parsedJsonString(rawServerVersion ?? "");
+    if (
+      !versions.succeeded ||
+      clientVersion === null ||
+      serverVersion === null ||
+      extraVersions.length > 0 ||
+      !isSupportedDockerVersion(clientVersion) ||
+      !isSupportedDockerVersion(serverVersion)
+    ) {
       return dockerFailure;
     }
 

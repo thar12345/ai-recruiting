@@ -102,7 +102,11 @@ function defaultResponse(
   if (call.arguments_[0] === "context" && call.arguments_[1] === "inspect") {
     return result(`${JSON.stringify(endpoint)}\n`);
   }
-  if (call.arguments_[0] === "version") return result(`${dockerVersion}\n`);
+  if (call.arguments_[0] === "version") {
+    return result(
+      `${JSON.stringify(dockerVersion)}|${JSON.stringify(dockerVersion)}\n`,
+    );
+  }
   if (call.arguments_[0] === "info") {
     return result(`linux\t${operatingSystem}\n`);
   }
@@ -266,7 +270,11 @@ test("pins one identity, home, endpoint, and execution profile", (t) => {
         command: "docker",
       },
       {
-        arguments_: ["version", "--format", "{{.Server.Version}}"],
+        arguments_: [
+          "version",
+          "--format",
+          "{{json .Client.Version}}|{{json .Server.Version}}",
+        ],
         command: "docker",
       },
       {

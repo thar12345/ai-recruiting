@@ -15,6 +15,7 @@ interface SpawnCall {
 }
 
 interface HarnessOptions {
+  readonly clientVersion?: string;
   readonly context?: string;
   readonly endpoint?: string;
   readonly endpointPlatform?: NodeJS.Platform;
@@ -22,7 +23,7 @@ interface HarnessOptions {
   readonly hostProbeSupported?: boolean;
   readonly operatingSystem?: string;
   readonly response?: (call: SpawnCall) => LocalDockerSpawnResult | undefined;
-  readonly version?: string;
+  readonly serverVersion?: string;
 }
 
 function result(stdout = "", status = 0): LocalDockerSpawnResult {
@@ -59,7 +60,9 @@ function createHarness(options: HarnessOptions = {}) {
         return result(`${JSON.stringify(endpoint)}\n`);
       }
       if (arguments_[0] === "version") {
-        return result(`${options.version ?? "29.0.0"}\n`);
+        return result(
+          `${JSON.stringify(options.clientVersion ?? "29.0.0")}|${JSON.stringify(options.serverVersion ?? "29.0.0")}\n`,
+        );
       }
       if (arguments_[0] === "info") {
         return result(
@@ -105,7 +108,11 @@ test("resolves and pins one local Docker endpoint with bounded quiet probes", ()
         endpoint: undefined,
       },
       {
-        arguments_: ["version", "--format", "{{.Server.Version}}"],
+        arguments_: [
+          "version",
+          "--format",
+          "{{json .Client.Version}}|{{json .Server.Version}}",
+        ],
         endpoint: "unix:///private/var/run/docker.sock",
       },
       {
@@ -173,7 +180,7 @@ test("accepts only canonical platform-local Docker endpoints", async (t) => {
   }
 });
 
-test("requires a stable Docker Engine release at or above 28.3.3", async (t) => {
+test("requires stable Docker client and Engine releases at or above 28.3.3", async (t) => {
   for (const version of [
     "28.3.3",
     "28.3.3-ce",
@@ -184,7 +191,13 @@ test("requires a stable Docker Engine release at or above 28.3.3", async (t) => 
   ]) {
     await t.test(`accepts ${version}`, () => {
       assert.equal(
-        "docker" in prepareLocalDocker(createHarness({ version }).dependencies),
+        "docker" in
+          prepareLocalDocker(
+            createHarness({
+              clientVersion: version,
+              serverVersion: version,
+            }).dependencies,
+          ),
         true,
       );
     });
@@ -207,13 +220,15 @@ test("requires a stable Docker Engine release at or above 28.3.3", async (t) => 
     "unknown",
     "",
   ]) {
-    await t.test(`rejects ${version || "empty output"}`, () => {
-      const harness = createHarness({ version });
-      assert.deepEqual(prepareLocalDocker(harness.dependencies), {
-        failure: "docker",
+    for (const side of ["clientVersion", "serverVersion"] as const) {
+      await t.test(`rejects ${side} ${version || "empty output"}`, () => {
+        const harness = createHarness({ [side]: version });
+        assert.deepEqual(prepareLocalDocker(harness.dependencies), {
+          failure: "docker",
+        });
+        assert.equal(harness.calls.length, 3);
       });
-      assert.equal(harness.calls.length, 3);
-    });
+    }
   }
 });
 
