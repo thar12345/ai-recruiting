@@ -1,6 +1,6 @@
 # Provena OS
 
-Internal recruiting operations software with a Slack-native client experience. The current workspace contains the Next.js web application in `apps/web`; product and architecture documents describe the approved system that will be added around it.
+Internal recruiting operations software with a Slack-native client experience. The workspace contains the Next.js web application in `apps/web` and the source-export package boundaries that product and infrastructure code will build on.
 
 ## Documentation
 
@@ -19,7 +19,7 @@ Internal recruiting operations software with a Slack-native client experience. T
 
 ## Requirements
 
-- Node.js `24.19.0`, pinned in [`.node-version`](.node-version)
+- Node.js `24.19.0`, pinned in [`.node-version`](.node-version) and [`.nvmrc`](.nvmrc)
 - Corepack, used to activate the repository's package manager
 - pnpm `11.24.0`, pinned by the `packageManager` field in [`package.json`](package.json)
 
@@ -78,8 +78,11 @@ Run these commands from the repository root:
 | --------------------------- | ------------------------------------------------------------ |
 | `pnpm dev`                  | Start the Next.js development server                         |
 | `pnpm build`                | Create a production build for the web app                    |
-| `pnpm lint`                 | Run ESLint for the web app                                   |
-| `pnpm typecheck`            | Generate Next.js route types and check the web app           |
+| `pnpm lint`                 | Run code and dependency-boundary checks                      |
+| `pnpm lint:architecture`    | Exercise allowed and forbidden import contracts              |
+| `pnpm lint:code`            | Run ESLint for the web app and workspace packages            |
+| `pnpm lint:dependencies`    | Enforce package layers and reject dependency cycles          |
+| `pnpm typecheck`            | Type-check every app and package workspace                   |
 | `pnpm test`                 | Run the Vitest unit and component tests once                 |
 | `pnpm test:watch`           | Run the Vitest suite in watch mode                           |
 | `pnpm test:e2e:install`     | Install Chromium and its required Linux libraries once       |
@@ -91,3 +94,9 @@ Run these commands from the repository root:
 | `pnpm check`                | Verify formatting, linting, types, unit tests, and the build |
 
 Run `pnpm check` and `pnpm test:e2e` before opening a pull request.
+
+Workspace packages export reviewed TypeScript source directly. Import them only
+through declared `@provena/<package>` exports; imports into another package's
+`src/` or generated implementation paths fail repository checks. The `config`
+and `integrations` packages intentionally expose only deployment- or
+provider-specific subpaths, never a package root.
