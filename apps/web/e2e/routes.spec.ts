@@ -4,6 +4,7 @@ import englishMessages from "../messages/en.json";
 import spanishMessages from "../messages/es.json";
 import { localeCookieName } from "../src/i18n/config";
 import { expectNoAccessibilityViolations } from "./accessibility";
+import { requireProjectBaseUrl } from "./project";
 
 test("health endpoint exposes the shallow liveness contract", async ({
   request,
@@ -60,7 +61,7 @@ test("unknown routes preserve the Spanish locale on the return journey", async (
     {
       name: localeCookieName,
       value: "es",
-      url: testInfo.project.use.baseURL,
+      url: requireProjectBaseUrl(testInfo),
     },
   ]);
 

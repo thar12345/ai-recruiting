@@ -1,0 +1,16 @@
+{
+  "name": "@provena/config",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./web-public": "./src/web-public.ts",
+    "./web-server": "./src/web-server.ts",
+    "./workflows": "./src/workflows.ts",
+    "./release": "./src/release.ts",
+    "./test": "./src/test.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

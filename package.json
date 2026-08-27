@@ -5,8 +5,12 @@
   "scripts": {
     "dev": "pnpm --filter @provena/web dev",
     "build": "pnpm --filter @provena/web build",
-    "lint": "pnpm --filter @provena/web lint",
-    "typecheck": "pnpm --filter @provena/web typecheck",
+    "lint": "pnpm lint:code && pnpm lint:dependencies && pnpm lint:architecture",
+    "lint:architecture": "tsx scripts/architecture/verify-boundaries.ts",
+    "lint:code": "pnpm --filter @provena/web lint && eslint packages \"scripts/**/*.ts\" --max-warnings=0",
+    "lint:dependencies": "depcruise --config dependency-cruiser.config.mjs apps packages",
+    "typecheck": "pnpm typecheck:scripts && pnpm --recursive --if-present run typecheck",
+    "typecheck:scripts": "tsc --project tsconfig.scripts.json --noEmit",
     "test": "pnpm --filter @provena/web test",
     "test:watch": "pnpm --filter @provena/web test:watch",
     "test:e2e": "pnpm --filter @provena/web test:e2e",
@@ -22,7 +26,14 @@
     "pnpm": "11.24.0"
   },
   "devDependencies": {
+    "@types/node": "24.13.3",
+    "dependency-cruiser": "18.2.0",
+    "eslint": "9.39.5",
+    "eslint-config-prettier": "10.1.8",
     "prettier": "3.9.6",
-    "prettier-plugin-tailwindcss": "0.8.1"
+    "prettier-plugin-tailwindcss": "0.8.1",
+    "tsx": "4.23.12",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.68.0"
   }
 }

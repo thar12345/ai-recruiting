@@ -4,6 +4,7 @@ import englishMessages from "../messages/en.json";
 import spanishMessages from "../messages/es.json";
 import { localeCookieMaxAge, localeCookieName } from "../src/i18n/config";
 import { expectNoAccessibilityViolations } from "./accessibility";
+import { requireProjectBaseUrl } from "./project";
 
 test.describe("application shell", () => {
   test("renders an accessible localized home page", async ({
@@ -34,7 +35,7 @@ test.describe("application shell", () => {
       {
         name: localeCookieName,
         value: "es",
-        url: testInfo.project.use.baseURL,
+        url: requireProjectBaseUrl(testInfo),
       },
     ]);
 
@@ -57,7 +58,7 @@ test.describe("application shell", () => {
       {
         name: localeCookieName,
         value: "unsupported",
-        url: testInfo.project.use.baseURL,
+        url: requireProjectBaseUrl(testInfo),
       },
     ]);
 

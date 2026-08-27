@@ -74,6 +74,69 @@ const eslintConfig = defineConfig([
     ignores: [
       "src/**/*.test.{ts,tsx}",
       "src/**/*.spec.{ts,tsx}",
+      "src/test/**",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@provena/config",
+              message:
+                "The config package has no root export; use a web-approved subpath.",
+            },
+            {
+              name: "@provena/integrations",
+              message:
+                "The integrations package has no root export; use a provider ingress subpath.",
+            },
+            {
+              name: "@provena/testkit",
+              message:
+                "The web production boundary cannot import test-only code.",
+            },
+          ],
+          patterns: [
+            {
+              group: [
+                "@provena/*/src",
+                "@provena/*/src/**",
+                "@provena/*/generated",
+                "@provena/*/generated/**",
+              ],
+              message:
+                "Import the package's reviewed public export instead of a private path.",
+            },
+            {
+              regex: "^@provena/config/(?!web-(?:public|server)$)",
+              message:
+                "The web deployable may import only config/web-public or config/web-server.",
+            },
+            {
+              regex: "^@provena/integrations/(?![^/]+/ingress$)",
+              message:
+                "The web deployable may import only provider ingress subpaths.",
+            },
+            {
+              group: [
+                "@provena/testkit/**",
+                "@provena/workflows",
+                "@provena/workflows/**",
+              ],
+              message:
+                "The web production boundary cannot import worker or test code.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      "src/**/*.test.{ts,tsx}",
+      "src/**/*.spec.{ts,tsx}",
       "src/app/api/**",
       "src/test/**",
     ],
