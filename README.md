@@ -100,3 +100,18 @@ through declared `@provena/<package>` exports; imports into another package's
 `src/` or generated implementation paths fail repository checks. The `config`
 and `integrations` packages intentionally expose only deployment- or
 provider-specific subpaths, never a package root.
+
+## Runtime configuration
+
+`@provena/config/web-public`, `web-server`, and `workflows` validate their
+platform environment at module startup and expose exact frozen objects. Only
+the four reviewed `NEXT_PUBLIC_*` values can enter browser code. Database URLs
+must use the correct local or hosted runtime login, and configuration errors
+never include secret values.
+
+The root `.env.example` is a safe orchestration template, not an application
+environment file. The local-foundation change will split it into ignored
+deployable-specific files and add each app's `OTEL_SERVICE_NAME`. Variables for
+a product provider or feature are intentionally added with the full-stack
+feature that consumes them; release and backup variables are added with their
+dedicated infrastructure workflows.

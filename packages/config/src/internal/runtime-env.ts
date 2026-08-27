@@ -1,0 +1,398 @@
+import { z } from "zod";
+
+import {
+  ConfigValidationError,
+  configIssue,
+  issuesFromZod,
+  throwForIssues,
+  type ConfigIssue,
+} from "./errors.js";
+import {
+  appEnvSchema,
+  isHosted,
+  nonEmptyStringSchema,
+  optionalStringSchema,
+  parseAbsoluteUrl,
+  type AppEnv,
+  type Environment,
+} from "./base.js";
+import { parseWebPublicEnv } from "./web-public-env.js";
+import {
+  logLevelSchema,
+  rejectPlaceholder,
+  validateEnvironmentUrl,
+  validateLogLevel,
+  validateRuntimeDatabaseUrl,
+  validateTelemetry,
+  validateVersion,
+} from "./primitives.js";
+
+const webServerSchema = z.object({
+  APP_ENV: appEnvSchema,
+  APP_VERSION: nonEmptyStringSchema,
+  APP_ORIGIN: nonEmptyStringSchema,
+  WORKFLOWS_ORIGIN: nonEmptyStringSchema,
+  LOG_LEVEL: logLevelSchema,
+  OTEL_SERVICE_NAME: z.literal("provena-web"),
+  DATABASE_URL: nonEmptyStringSchema,
+  INNGEST_EVENT_KEY: nonEmptyStringSchema,
+  HEALTHCHECK_TOKEN: nonEmptyStringSchema,
+  SENTRY_DSN: optionalStringSchema,
+  OTEL_EXPORTER_OTLP_ENDPOINT: optionalStringSchema,
+  OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
+  INNGEST_DEV: z.literal("1").optional(),
+  INNGEST_BASE_URL: optionalStringSchema,
+});
+
+const workflowsSchema = z.object({
+  APP_ENV: appEnvSchema,
+  APP_VERSION: nonEmptyStringSchema,
+  APP_ORIGIN: nonEmptyStringSchema,
+  LOG_LEVEL: logLevelSchema,
+  OTEL_SERVICE_NAME: z.literal("provena-workflows"),
+  WORKER_DATABASE_URL: nonEmptyStringSchema,
+  INNGEST_EVENT_KEY: nonEmptyStringSchema,
+  INNGEST_SIGNING_KEY: nonEmptyStringSchema,
+  INNGEST_SIGNING_KEY_FALLBACK: optionalStringSchema,
+  HEALTHCHECK_TOKEN: nonEmptyStringSchema,
+  SENTRY_DSN: optionalStringSchema,
+  OTEL_EXPORTER_OTLP_ENDPOINT: optionalStringSchema,
+  OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
+  INNGEST_DEV: z.literal("1").optional(),
+  INNGEST_BASE_URL: optionalStringSchema,
+});
+
+export interface WebServerConfig {
+  readonly appEnv: AppEnv;
+  readonly appVersion: string;
+  readonly appOrigin: string;
+  readonly workflowsOrigin: string;
+  readonly logLevel: "debug" | "info" | "warn";
+  readonly otelServiceName: "provena-web";
+  readonly supabaseUrl: string;
+  readonly supabasePublishableKey: string;
+  readonly browserSentryDsn?: string;
+  readonly databaseUrl: string;
+  readonly inngestEventKey: string;
+  readonly healthcheckToken: string;
+  readonly sentryDsn?: string;
+  readonly otelExporterOtlpEndpoint?: string;
+  readonly otelExporterOtlpHeaders?: string;
+  readonly inngestDev: boolean;
+  readonly inngestBaseUrl?: string;
+}
+
+export interface WorkflowsConfig {
+  readonly appEnv: AppEnv;
+  readonly appVersion: string;
+  readonly appOrigin: string;
+  readonly logLevel: "debug" | "info" | "warn";
+  readonly otelServiceName: "provena-workflows";
+  readonly workerDatabaseUrl: string;
+  readonly inngestEventKey: string;
+  readonly inngestSigningKey: string;
+  readonly inngestSigningKeyFallback?: string;
+  readonly healthcheckToken: string;
+  readonly sentryDsn?: string;
+  readonly otelExporterOtlpEndpoint?: string;
+  readonly otelExporterOtlpHeaders?: string;
+  readonly inngestDev: boolean;
+  readonly inngestBaseUrl?: string;
+}
+
+function parseSchema<T>(
+  scope: string,
+  schema: z.ZodType<T>,
+  value: unknown,
+): T {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    throw new ConfigValidationError(scope, issuesFromZod(result.error));
+  }
+
+  return result.data;
+}
+
+function pushIssue(
+  issues: ConfigIssue[],
+  issue: ConfigIssue | undefined,
+): void {
+  if (issue !== undefined) issues.push(issue);
+}
+
+function validateLocalInngest(
+  appEnv: AppEnv,
+  inngestDev: "1" | undefined,
+  inngestBaseUrl: string | undefined,
+  issues: ConfigIssue[],
+): void {
+  if (isHosted(appEnv)) {
+    if (inngestDev !== undefined) {
+      issues.push(configIssue("INNGEST_DEV", "is local-only"));
+    }
+    if (inngestBaseUrl !== undefined) {
+      issues.push(configIssue("INNGEST_BASE_URL", "is local-only"));
+    }
+    return;
+  }
+
+  if (inngestDev !== "1") {
+    issues.push(configIssue("INNGEST_DEV", "must be 1 in local and test"));
+  }
+  if (inngestBaseUrl === undefined) {
+    issues.push(
+      configIssue("INNGEST_BASE_URL", "is required in local and test"),
+    );
+    return;
+  }
+
+  pushIssue(
+    issues,
+    validateEnvironmentUrl(inngestBaseUrl, {
+      path: "INNGEST_BASE_URL",
+      appEnv,
+      localPort: "8288",
+      requireOriginShape: true,
+    }),
+  );
+}
+
+function validateCommonRuntime(
+  appEnv: AppEnv,
+  appVersion: string,
+  appOrigin: string,
+  logLevel: "debug" | "info" | "warn",
+  sentryDsn: string | undefined,
+  otlpEndpoint: string | undefined,
+  otlpHeaders: string | undefined,
+  issues: ConfigIssue[],
+): void {
+  pushIssue(issues, validateVersion(appEnv, appVersion));
+  pushIssue(issues, validateLogLevel(appEnv, logLevel));
+  pushIssue(
+    issues,
+    validateEnvironmentUrl(appOrigin, {
+      path: "APP_ORIGIN",
+      appEnv,
+      localPort: "3000",
+      requireOriginShape: true,
+    }),
+  );
+  validateTelemetry(appEnv, sentryDsn, otlpEndpoint, otlpHeaders, issues);
+}
+
+export function parseWebServerEnv(environment: Environment): WebServerConfig {
+  const scope = "web server";
+  const publicConfig = parseWebPublicEnv(environment);
+  const parsed = parseSchema(scope, webServerSchema, {
+    APP_ENV: environment.APP_ENV,
+    APP_VERSION: environment.APP_VERSION,
+    APP_ORIGIN: environment.APP_ORIGIN,
+    WORKFLOWS_ORIGIN: environment.WORKFLOWS_ORIGIN,
+    LOG_LEVEL: environment.LOG_LEVEL,
+    OTEL_SERVICE_NAME: environment.OTEL_SERVICE_NAME,
+    DATABASE_URL: environment.DATABASE_URL,
+    INNGEST_EVENT_KEY: environment.INNGEST_EVENT_KEY,
+    HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
+    SENTRY_DSN: environment.SENTRY_DSN,
+    OTEL_EXPORTER_OTLP_ENDPOINT: environment.OTEL_EXPORTER_OTLP_ENDPOINT,
+    OTEL_EXPORTER_OTLP_HEADERS: environment.OTEL_EXPORTER_OTLP_HEADERS,
+    INNGEST_DEV: environment.INNGEST_DEV,
+    INNGEST_BASE_URL: environment.INNGEST_BASE_URL,
+  });
+  const issues: ConfigIssue[] = [];
+
+  validateCommonRuntime(
+    parsed.APP_ENV,
+    parsed.APP_VERSION,
+    parsed.APP_ORIGIN,
+    parsed.LOG_LEVEL,
+    parsed.SENTRY_DSN,
+    parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
+    parsed.OTEL_EXPORTER_OTLP_HEADERS,
+    issues,
+  );
+  pushIssue(
+    issues,
+    validateEnvironmentUrl(parsed.WORKFLOWS_ORIGIN, {
+      path: "WORKFLOWS_ORIGIN",
+      appEnv: parsed.APP_ENV,
+      localPort: "3001",
+      requireOriginShape: true,
+    }),
+  );
+
+  const appOrigin = parseAbsoluteUrl(parsed.APP_ORIGIN)?.origin;
+  const workflowsOrigin = parseAbsoluteUrl(parsed.WORKFLOWS_ORIGIN)?.origin;
+  if (appOrigin !== undefined && appOrigin === workflowsOrigin) {
+    issues.push(configIssue("WORKFLOWS_ORIGIN", "must differ from APP_ORIGIN"));
+  }
+  if (parsed.APP_ENV !== publicConfig.appEnv) {
+    issues.push(
+      configIssue("NEXT_PUBLIC_APP_ENV", "must equal APP_ENV for the web app"),
+    );
+  }
+
+  pushIssue(
+    issues,
+    validateRuntimeDatabaseUrl(
+      parsed.DATABASE_URL,
+      parsed.APP_ENV,
+      "web",
+      "DATABASE_URL",
+    ),
+  );
+  pushIssue(
+    issues,
+    rejectPlaceholder(
+      parsed.APP_ENV,
+      "INNGEST_EVENT_KEY",
+      parsed.INNGEST_EVENT_KEY,
+    ),
+  );
+  pushIssue(
+    issues,
+    rejectPlaceholder(
+      parsed.APP_ENV,
+      "HEALTHCHECK_TOKEN",
+      parsed.HEALTHCHECK_TOKEN,
+    ),
+  );
+  validateLocalInngest(
+    parsed.APP_ENV,
+    parsed.INNGEST_DEV,
+    parsed.INNGEST_BASE_URL,
+    issues,
+  );
+  throwForIssues(scope, issues);
+
+  return Object.freeze({
+    appEnv: parsed.APP_ENV,
+    appVersion: parsed.APP_VERSION,
+    appOrigin: parsed.APP_ORIGIN,
+    workflowsOrigin: parsed.WORKFLOWS_ORIGIN,
+    logLevel: parsed.LOG_LEVEL,
+    otelServiceName: parsed.OTEL_SERVICE_NAME,
+    supabaseUrl: publicConfig.supabaseUrl,
+    supabasePublishableKey: publicConfig.supabasePublishableKey,
+    ...(publicConfig.sentryDsn === undefined
+      ? {}
+      : { browserSentryDsn: publicConfig.sentryDsn }),
+    databaseUrl: parsed.DATABASE_URL,
+    inngestEventKey: parsed.INNGEST_EVENT_KEY,
+    healthcheckToken: parsed.HEALTHCHECK_TOKEN,
+    ...(parsed.SENTRY_DSN === undefined
+      ? {}
+      : { sentryDsn: parsed.SENTRY_DSN }),
+    ...(parsed.OTEL_EXPORTER_OTLP_ENDPOINT === undefined
+      ? {}
+      : {
+          otelExporterOtlpEndpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
+        }),
+    ...(parsed.OTEL_EXPORTER_OTLP_HEADERS === undefined
+      ? {}
+      : { otelExporterOtlpHeaders: parsed.OTEL_EXPORTER_OTLP_HEADERS }),
+    inngestDev: parsed.INNGEST_DEV === "1",
+    ...(parsed.INNGEST_BASE_URL === undefined
+      ? {}
+      : { inngestBaseUrl: parsed.INNGEST_BASE_URL }),
+  });
+}
+
+export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
+  const scope = "workflows";
+  const parsed = parseSchema(scope, workflowsSchema, {
+    APP_ENV: environment.APP_ENV,
+    APP_VERSION: environment.APP_VERSION,
+    APP_ORIGIN: environment.APP_ORIGIN,
+    LOG_LEVEL: environment.LOG_LEVEL,
+    OTEL_SERVICE_NAME: environment.OTEL_SERVICE_NAME,
+    WORKER_DATABASE_URL: environment.WORKER_DATABASE_URL,
+    INNGEST_EVENT_KEY: environment.INNGEST_EVENT_KEY,
+    INNGEST_SIGNING_KEY: environment.INNGEST_SIGNING_KEY,
+    INNGEST_SIGNING_KEY_FALLBACK: environment.INNGEST_SIGNING_KEY_FALLBACK,
+    HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
+    SENTRY_DSN: environment.SENTRY_DSN,
+    OTEL_EXPORTER_OTLP_ENDPOINT: environment.OTEL_EXPORTER_OTLP_ENDPOINT,
+    OTEL_EXPORTER_OTLP_HEADERS: environment.OTEL_EXPORTER_OTLP_HEADERS,
+    INNGEST_DEV: environment.INNGEST_DEV,
+    INNGEST_BASE_URL: environment.INNGEST_BASE_URL,
+  });
+  const issues: ConfigIssue[] = [];
+
+  validateCommonRuntime(
+    parsed.APP_ENV,
+    parsed.APP_VERSION,
+    parsed.APP_ORIGIN,
+    parsed.LOG_LEVEL,
+    parsed.SENTRY_DSN,
+    parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
+    parsed.OTEL_EXPORTER_OTLP_HEADERS,
+    issues,
+  );
+  pushIssue(
+    issues,
+    validateRuntimeDatabaseUrl(
+      parsed.WORKER_DATABASE_URL,
+      parsed.APP_ENV,
+      "worker",
+      "WORKER_DATABASE_URL",
+    ),
+  );
+
+  for (const [path, value] of [
+    ["INNGEST_EVENT_KEY", parsed.INNGEST_EVENT_KEY],
+    ["INNGEST_SIGNING_KEY", parsed.INNGEST_SIGNING_KEY],
+    ["HEALTHCHECK_TOKEN", parsed.HEALTHCHECK_TOKEN],
+  ] as const) {
+    pushIssue(issues, rejectPlaceholder(parsed.APP_ENV, path, value));
+  }
+  if (parsed.INNGEST_SIGNING_KEY_FALLBACK !== undefined) {
+    pushIssue(
+      issues,
+      rejectPlaceholder(
+        parsed.APP_ENV,
+        "INNGEST_SIGNING_KEY_FALLBACK",
+        parsed.INNGEST_SIGNING_KEY_FALLBACK,
+      ),
+    );
+  }
+
+  validateLocalInngest(
+    parsed.APP_ENV,
+    parsed.INNGEST_DEV,
+    parsed.INNGEST_BASE_URL,
+    issues,
+  );
+  throwForIssues(scope, issues);
+
+  return Object.freeze({
+    appEnv: parsed.APP_ENV,
+    appVersion: parsed.APP_VERSION,
+    appOrigin: parsed.APP_ORIGIN,
+    logLevel: parsed.LOG_LEVEL,
+    otelServiceName: parsed.OTEL_SERVICE_NAME,
+    workerDatabaseUrl: parsed.WORKER_DATABASE_URL,
+    inngestEventKey: parsed.INNGEST_EVENT_KEY,
+    inngestSigningKey: parsed.INNGEST_SIGNING_KEY,
+    ...(parsed.INNGEST_SIGNING_KEY_FALLBACK === undefined
+      ? {}
+      : { inngestSigningKeyFallback: parsed.INNGEST_SIGNING_KEY_FALLBACK }),
+    healthcheckToken: parsed.HEALTHCHECK_TOKEN,
+    ...(parsed.SENTRY_DSN === undefined
+      ? {}
+      : { sentryDsn: parsed.SENTRY_DSN }),
+    ...(parsed.OTEL_EXPORTER_OTLP_ENDPOINT === undefined
+      ? {}
+      : {
+          otelExporterOtlpEndpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
+        }),
+    ...(parsed.OTEL_EXPORTER_OTLP_HEADERS === undefined
+      ? {}
+      : { otelExporterOtlpHeaders: parsed.OTEL_EXPORTER_OTLP_HEADERS }),
+    inngestDev: parsed.INNGEST_DEV === "1",
+    ...(parsed.INNGEST_BASE_URL === undefined
+      ? {}
+      : { inngestBaseUrl: parsed.INNGEST_BASE_URL }),
+  });
+}
