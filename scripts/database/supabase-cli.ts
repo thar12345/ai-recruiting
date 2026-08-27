@@ -26,9 +26,13 @@ const nativePackageSuffixes: Readonly<
 };
 
 export interface LocalSupabaseEnvironmentOptions {
+  readonly apiPort?: number;
   readonly databasePort?: number;
+  readonly homeDirectory?: string;
   readonly projectId?: string;
   readonly shadowPort?: number;
+  readonly smtpPort?: number;
+  readonly studioPort?: number;
   readonly usePgDeltaNext?: boolean;
 }
 
@@ -51,6 +55,18 @@ export function localSupabaseEnvironment(
   environment.SUPABASE_NO_UPDATE_NOTIFIER = "1";
   environment.SUPABASE_TELEMETRY_DISABLED = "1";
 
+  if (options.homeDirectory !== undefined) {
+    if (
+      options.homeDirectory.trim() !== options.homeDirectory ||
+      !path.isAbsolute(options.homeDirectory) ||
+      path.resolve(options.homeDirectory) !== options.homeDirectory
+    ) {
+      throw new Error("The local Supabase home directory is invalid.");
+    }
+    environment.SUPABASE_HOME = options.homeDirectory;
+    environment.SUPABASE_NO_KEYRING = "1";
+  }
+
   if (options.projectId !== undefined) {
     if (!/^[a-z0-9][a-z0-9.-]{0,39}$/u.test(options.projectId)) {
       throw new Error("The local Supabase project ID is invalid.");
@@ -58,8 +74,11 @@ export function localSupabaseEnvironment(
     environment.SUPABASE_PROJECT_ID = options.projectId;
   }
   for (const [name, port] of [
+    ["SUPABASE_API_PORT", options.apiPort],
     ["SUPABASE_DB_PORT", options.databasePort],
     ["SUPABASE_DB_SHADOW_PORT", options.shadowPort],
+    ["SUPABASE_LOCAL_SMTP_PORT", options.smtpPort],
+    ["SUPABASE_STUDIO_PORT", options.studioPort],
   ] as const) {
     if (port === undefined) continue;
     if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) {

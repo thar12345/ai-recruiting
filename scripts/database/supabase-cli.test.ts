@@ -18,6 +18,12 @@ const wrapperPackageJson = "/store/supabase/package.json";
 const nativePackageDirectory = "/store/native";
 const nativePackageJson = `${nativePackageDirectory}/package.json`;
 const nativeBinary = `${nativePackageDirectory}/bin/supabase`;
+const isolatedHomeDirectory = path.resolve(
+  repositoryRoot,
+  "supabase",
+  ".temp",
+  "test-cli-home",
+);
 
 interface InstallationOverrides {
   readonly binaryIsFile?: boolean;
@@ -105,9 +111,13 @@ test("sanitizes inherited selectors and applies owned local overrides", () => {
 
   const environment = localSupabaseEnvironment(
     {
+      apiPort: 54_321,
       databasePort: 54_322,
+      homeDirectory: isolatedHomeDirectory,
       projectId: "provena-os",
       shadowPort: 54_320,
+      smtpPort: 54_324,
+      studioPort: 54_323,
       usePgDeltaNext: true,
     },
     inherited,
@@ -115,10 +125,15 @@ test("sanitizes inherited selectors and applies owned local overrides", () => {
 
   assert.deepEqual(environment, {
     PATH: "/runtime/bin",
+    SUPABASE_API_PORT: "54321",
     SUPABASE_DB_PORT: "54322",
     SUPABASE_DB_SHADOW_PORT: "54320",
+    SUPABASE_HOME: isolatedHomeDirectory,
+    SUPABASE_NO_KEYRING: "1",
     SUPABASE_NO_UPDATE_NOTIFIER: "1",
     SUPABASE_PROJECT_ID: "provena-os",
+    SUPABASE_LOCAL_SMTP_PORT: "54324",
+    SUPABASE_STUDIO_PORT: "54323",
     SUPABASE_TELEMETRY_DISABLED: "1",
     SUPABASE_USE_PG_DELTA_NEXT: "1",
   });
@@ -162,6 +177,25 @@ test("validates local project IDs and port overrides", () => {
     assert.throws(
       () => localSupabaseEnvironment({ shadowPort: port }, {}),
       /port override is invalid/u,
+    );
+  }
+});
+
+test("requires an absolute normalized isolated Supabase home", () => {
+  assert.equal(localSupabaseEnvironment({}, {}).SUPABASE_NO_KEYRING, undefined);
+  assert.equal(
+    localSupabaseEnvironment({ homeDirectory: isolatedHomeDirectory }, {})
+      .SUPABASE_HOME,
+    isolatedHomeDirectory,
+  );
+  for (const homeDirectory of [
+    "relative/home",
+    `${isolatedHomeDirectory}${path.sep}..`,
+    `${isolatedHomeDirectory} `,
+  ]) {
+    assert.throws(
+      () => localSupabaseEnvironment({ homeDirectory }, {}),
+      /home directory is invalid/u,
     );
   }
 });
