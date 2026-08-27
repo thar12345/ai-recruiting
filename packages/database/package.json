@@ -7,6 +7,17 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "prisma:generate": "prisma generate --config prisma.config.ts --schema prisma/schema.prisma --generator client",
+    "prisma:validate": "prisma validate --config prisma.config.ts --schema prisma/schema.prisma",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "7.10.0",
+    "@prisma/client": "7.10.0",
+    "pg": "8.23.0"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "prisma": "7.10.0"
   }
 }

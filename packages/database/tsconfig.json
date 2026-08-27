@@ -1,4 +1,4 @@
 {
   "extends": "../../tsconfig.node.json",
-  "include": ["src/**/*.ts"]
+  "include": ["prisma.config.ts", "src/**/*.ts"]
 }

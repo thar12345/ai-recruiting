@@ -25,6 +25,7 @@ apps/web/messages/*.d.json.ts
 .vercel/
 /supabase/.branches/
 /supabase/.temp/
+/packages/database/src/generated/prisma/
 
 # Debug logs
 npm-debug.log*

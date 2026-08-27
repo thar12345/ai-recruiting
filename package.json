@@ -23,11 +23,14 @@
     "supabase:stop": "supabase stop",
     "supabase:status": "tsx scripts/database/supabase-status.ts",
     "db:migration:new": "tsx scripts/database/create-migration.ts",
+    "db:validate": "pnpm --filter @provena/database prisma:validate",
+    "db:generate": "pnpm db:validate && pnpm --filter @provena/database prisma:generate",
+    "db:generate:check": "tsx scripts/database/verify-prisma-generation.ts",
     "db:reset": "pnpm supabase:start && supabase --network-id provena-os-local db reset --local && pnpm supabase:start",
     "db:test": "pnpm supabase:start && supabase --network-id provena-os-local test db --local",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "check": "pnpm db:generate:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "engines": {
     "node": ">=24.19.0 <25",

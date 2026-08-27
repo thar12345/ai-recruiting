@@ -131,7 +131,7 @@ const config = {
       mainFields: ["types", "module", "main"],
     },
     exclude: {
-      path: "(^|/)(?:[.]next|coverage|node_modules|playwright-report|test-results)/",
+      path: "(^|/)(?:[.]next|coverage|node_modules|packages/database/src/generated/prisma|playwright-report|test-results)/",
     },
     moduleSystems: ["es6"],
     tsConfig: { fileName: "tsconfig.dependency-cruiser.json" },

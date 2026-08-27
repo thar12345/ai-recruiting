@@ -3,7 +3,11 @@
 **Status:** Target foundation runbook; current repository commands are listed in the root README<br>
 **Last updated:** August 27, 2026
 
-The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase, the Inngest Dev Server, synthetic fixtures, and fake adapters provide the default path.
+The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase and local service emulators provide the generic foundation path.
+
+The infrastructure sequence owns only generic services and developer tooling.
+Auth fixtures, provider fakes, authenticated product scenarios, and durable
+inbox/outbox behavior ship in the full-stack feature that needs them.
 
 ## Prerequisites
 
@@ -64,16 +68,19 @@ The foundation work must add these stable root scripts. Internal CLI flags may e
 | `pnpm db:reset`                   | destroy/recreate local DB from migrations and synthetic seeds                     |
 | `pnpm db:test`                    | pgTAP security/invariant tests                                                    |
 | `pnpm db:drift`                   | compare migrations, live local schema, and Prisma projection                      |
+| `pnpm db:validate`                | validate the checked Prisma projection without database credentials               |
 | `pnpm db:generate`                | validate and generate Prisma client                                               |
-| `pnpm db:generate:check`          | prove generated output is current without modifying tree                          |
+| `pnpm db:generate:check`          | regenerate the ignored client twice and verify byte-for-byte determinism          |
 | `pnpm test`                       | all fast unit/component tests                                                     |
 | `pnpm test:integration`           | repositories, protected commands, workflows, adapters                             |
 | `pnpm test:contracts`             | provider/webhook fixture contracts                                                |
 | `pnpm test:e2e`                   | production and development Playwright suites                                      |
-| `pnpm check`                      | formatting, lint, dependency rules, types, fast tests, both builds                |
+| `pnpm check`                      | Prisma generation, formatting, lint, dependency rules, types, tests, builds       |
 | `pnpm check:foundation`           | `check` plus clean DB replay/tests/drift and integration contracts                |
 
-All commands are non-interactive in CI. Destructive local commands print the target project/host and refuse any non-local connection string.
+All commands are non-interactive in CI. Commands that mutate a database or
+service print the target project/host and refuse any non-local connection
+string.
 
 ## `.env.example` contract
 
@@ -178,9 +185,16 @@ Playwright uses seeded test Auth, never a production account. Cover login/unauth
 
 ## CI parity
 
-Local and CI invoke the same root scripts. CI may use Docker caching but cannot replace the full Supabase stack with plain PostgreSQL. A local check that passes by skipping Auth/Storage/Vault is not foundation-complete.
+Local and CI invoke the same root scripts. CI may use Docker caching but cannot
+replace the full Supabase stack with plain PostgreSQL. The generic foundation
+verifies that its managed Auth and Storage services remain healthy without
+creating product objects. Auth hooks, Storage policies, Vault contracts, and
+their tests accrue only with the full-stack feature that owns them.
 
-Before upload, CI asserts `git diff --exit-code` after formatting checks, Prisma generation checks, message-catalog declarations, and builds. Generated changes may not be hidden in artifacts.
+Before upload, CI asserts that checked-in inputs remain clean after formatting,
+Prisma generation checks, message-catalog declarations, and builds. Ignored
+Prisma output is regenerated from those inputs and verified byte-for-byte; it
+is never treated as a hidden tracked change.
 
 ## Troubleshooting
 
@@ -208,4 +222,8 @@ pnpm test:e2e
 pnpm supabase:stop
 ```
 
-It must leave `git status --short` empty, make no external network call except dependency/container acquisition, send no email/Slack/LinkedIn action, and demonstrate one synthetic authenticated command plus inbox/outbox/Inngest workflow.
+It must leave `git status --short` empty, make no external network call except
+dependency/container acquisition, send no email/Slack/LinkedIn action, and
+prove the generic local services and infrastructure checks are ready for a
+feature developer. Product workflows are not an infrastructure acceptance
+criterion.

@@ -52,6 +52,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "execPath", "exitCode"]),
   ],
   [
+    "scripts/database/verify-prisma-generation.ts",
+    new Set(["argv", "execPath", "exitCode"]),
+  ],
+  [
     "scripts/database/supabase-start.ts",
     new Set(["argv", "execPath", "exitCode"]),
   ],

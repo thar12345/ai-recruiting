@@ -7,4 +7,5 @@ test-results/
 /supabase/.temp/
 /supabase/config.toml
 /supabase/**/*.sql
+/packages/database/src/generated/prisma/
 pnpm-lock.yaml

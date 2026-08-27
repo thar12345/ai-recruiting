@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; local CLI and generic database foundation are available<br>
+**Status:** Accepted design contract; local database foundation and model-free Prisma toolchain are available<br>
 **Last updated:** August 27, 2026<br>
 **Decision:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority
 
@@ -28,21 +28,28 @@ supabase/
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
-Later infrastructure PRs add the generic database client and verification
-tooling below. Feature-owned repositories and SQL wrappers live beside their
-feature when they are implemented.
+The model-free Prisma generation toolchain is also checked in:
 
 ```text
 packages/database/
 ├── package.json
-├── prisma.config.ts                  # generation/introspection config, never migration config
-├── prisma/schema.prisma              # query model for schema app only
-├── src/client.ts
-├── src/generated/                    # generated Prisma client; always ignored and rebuilt
-└── src/schema-compatibility.ts
+├── prisma.config.ts                  # environment-free generation config, never migration config
+├── prisma/schema.prisma              # app-only projection; intentionally has zero models
+└── src/
+    ├── generated/prisma/             # generated client; always ignored and rebuilt
+    └── index.ts
+```
+
+Later infrastructure PRs add the generic runtime client and database
+verification tooling below. Feature-owned repositories and SQL wrappers live
+beside their feature when it is implemented.
+
+```text
+packages/database/src/
+├── client.ts
+└── schema-compatibility.ts
 
 scripts/database/
-├── create-migration.ts
 ├── verify-drift.ts
 ├── verify-schema-revision.ts
 ├── provision-runtime-logins.ts
@@ -177,7 +184,15 @@ Migration-owned objects have an owner that runtime logins cannot inherit. Defaul
 
 `packages/database/prisma/schema.prisma` includes only queryable models/enums in `app`. It does not model or manage `auth`, `storage`, `vault`, protected functions, grants, triggers, or views that are called only through SQL wrappers.
 
-After a migration:
+The infrastructure projection intentionally contains zero models.
+`app.schema_revisions` is protected platform metadata exposed through
+`private.current_schema_revision()`, and no feature-owned query table exists
+yet. Validation and generation therefore need no database credentials. Run
+`pnpm db:validate`, `pnpm db:generate`, or `pnpm db:generate:check`; the last
+command performs two clean generations and compares every ignored output byte.
+
+After a feature migration adds a queryable model and the later drift tooling is
+available:
 
 1. reset a disposable local Supabase database;
 2. run the drift script, which introspects that local database to a temporary file;
@@ -324,13 +339,15 @@ Create the reusable infrastructure foundation in this order:
 
 1. `supabase/config.toml`, root CLI scripts, empty clean replay.
 2. schemas, extensions, schema revision, roles/default privileges.
-3. generated database types/client factories, runtime connection separation, and drift checks.
-4. infrastructure readiness, diagnostics, and observability.
-5. clean-clone bootstrap and prerequisite verification.
-6. CI clean replay, security checks, and migration validation.
-7. local service hardening without product providers, hooks, buckets, or policies.
-8. protected staged deployment, smoke verification, promotion, and rollback.
-9. independent backup, restore, retention, and recovery drills.
+3. pinned Prisma/PostgreSQL toolchain and an empty `app` query projection.
+4. migration/projection drift and schema-revision verification.
+5. runtime login provisioning and isolated web/worker client factories.
+6. infrastructure readiness, diagnostics, and observability.
+7. clean-clone bootstrap and prerequisite verification.
+8. CI clean replay, security checks, and migration validation.
+9. local service hardening without product providers, hooks, buckets, or policies.
+10. protected staged deployment, smoke verification, promotion, and rollback.
+11. independent backup, restore, retention, and recovery drills.
 
 Domain tables, Auth membership, provider integrations, product reliability
 primitives, Vault credential references, Storage buckets, and workflow behavior
