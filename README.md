@@ -22,6 +22,7 @@ Internal recruiting operations software with a Slack-native client experience. T
 - Node.js `24.19.0`, pinned in [`.node-version`](.node-version) and [`.nvmrc`](.nvmrc)
 - Corepack, used to activate the repository's package manager
 - pnpm `11.24.0`, pinned by the `packageManager` field in [`package.json`](package.json)
+- A host-native, local Docker Engine `28.3.3` or newer with Compose support and at least 8 GiB available memory for local Supabase
 
 Use the exact Node version. The root `engines` field accepts Node 24 only, and using another major can produce different dependency or build behavior.
 
@@ -44,6 +45,29 @@ pnpm dev
 ```
 
 It is available at <http://localhost:3000> by default.
+
+The repository also includes the first local Supabase foundation. Start it and
+prove that the empty migration history, ordered seed files, and pgTAP harness
+replay cleanly with:
+
+```sh
+pnpm supabase:start
+pnpm db:reset
+pnpm db:test
+pnpm supabase:status
+```
+
+The status command prints local service endpoints while deliberately hiding
+database and API credentials. `pnpm supabase:stop` stops the stack without
+deleting its Docker volumes. The start command creates a dedicated loopback
+Docker network, rejects remote/WSL/containerized Docker clients, and stops the
+stack if any published port is reachable through a non-loopback host interface.
+On Docker Desktop `4.52` or newer, configure `portBindingBehavior` as
+`default-local-port-binding`; the guard reports a failure if the effective
+binding is unsafe. Auth and Storage services are available locally, but this
+scaffold defines no providers, hooks, users, sign-in flows, buckets,
+application-owned schemas, records, or feature contracts. Those are excluded
+from infrastructure PRs and arrive with their owning full-stack features.
 
 Run the unit test suite once with `pnpm test`, or keep Vitest running during
 development with `pnpm test:watch`.
@@ -74,25 +98,31 @@ production build.
 
 Run these commands from the repository root:
 
-| Command                     | Purpose                                                      |
-| --------------------------- | ------------------------------------------------------------ |
-| `pnpm dev`                  | Start the Next.js development server                         |
-| `pnpm build`                | Create a production build for the web app                    |
-| `pnpm lint`                 | Run code and dependency-boundary checks                      |
-| `pnpm lint:architecture`    | Exercise import and environment-access contracts             |
-| `pnpm lint:code`            | Run ESLint for the web app and workspace packages            |
-| `pnpm lint:dependencies`    | Enforce package layers and reject dependency cycles          |
-| `pnpm lint:environment`     | Reject unreviewed or aliased ambient environment access      |
-| `pnpm typecheck`            | Type-check every app and package workspace                   |
-| `pnpm test`                 | Run the Vitest unit and component tests once                 |
-| `pnpm test:watch`           | Run the Vitest suite in watch mode                           |
-| `pnpm test:e2e:install`     | Install Chromium and its required Linux libraries once       |
-| `pnpm test:e2e`             | Run the production and then development browser suites       |
-| `pnpm test:e2e:production`  | Run browser tests against a production build                 |
-| `pnpm test:e2e:development` | Run browser tests for development-only UI                    |
-| `pnpm format`               | Format supported files with Prettier                         |
-| `pnpm format:check`         | Verify Prettier formatting without changing files            |
-| `pnpm check`                | Verify formatting, linting, types, unit tests, and the build |
+| Command                           | Purpose                                                      |
+| --------------------------------- | ------------------------------------------------------------ |
+| `pnpm dev`                        | Start the Next.js development server                         |
+| `pnpm build`                      | Create a production build for the web app                    |
+| `pnpm lint`                       | Run code and dependency-boundary checks                      |
+| `pnpm lint:architecture`          | Exercise import and environment-access contracts             |
+| `pnpm lint:code`                  | Run ESLint for the web app and workspace packages            |
+| `pnpm lint:dependencies`          | Enforce package layers and reject dependency cycles          |
+| `pnpm lint:environment`           | Reject unreviewed or aliased ambient environment access      |
+| `pnpm typecheck`                  | Type-check every app and package workspace                   |
+| `pnpm test`                       | Run the Vitest unit and component tests once                 |
+| `pnpm test:watch`                 | Run the Vitest suite in watch mode                           |
+| `pnpm test:e2e:install`           | Install Chromium and its required Linux libraries once       |
+| `pnpm test:e2e`                   | Run the production and then development browser suites       |
+| `pnpm test:e2e:production`        | Run browser tests against a production build                 |
+| `pnpm test:e2e:development`       | Run browser tests for development-only UI                    |
+| `pnpm supabase:start`             | Start the repository-pinned local Supabase stack             |
+| `pnpm supabase:stop`              | Stop local Supabase while preserving its Docker volumes      |
+| `pnpm supabase:status`            | Print local service endpoints with credentials hidden        |
+| `pnpm db:migration:new -- <name>` | Create a validated lowercase snake_case SQL migration        |
+| `pnpm db:reset`                   | Rebuild only the local database from migrations and seeds    |
+| `pnpm db:test`                    | Start local Supabase if needed and run its pgTAP tests       |
+| `pnpm format`                     | Format supported files with Prettier                         |
+| `pnpm format:check`               | Verify Prettier formatting without changing files            |
+| `pnpm check`                      | Verify formatting, linting, types, unit tests, and the build |
 
 Run `pnpm check` and `pnpm test:e2e` before opening a pull request.
 

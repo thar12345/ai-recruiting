@@ -1,10 +1,16 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted implementation contract; not yet scaffolded<br>
+**Status:** Accepted design contract; local infrastructure CLI scaffold is available<br>
 **Last updated:** August 27, 2026<br>
 **Decision:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
+
+Infrastructure PRs implement only reusable platform foundations. Domain tables,
+Auth membership flows, provider behavior, and other PRD-owned contracts in this
+document ship with the full-stack feature that owns them; the implementation
+order below describes the complete target architecture, not the infrastructure
+PR stack.
 
 ## Checked-in layout
 
@@ -55,7 +61,7 @@ All DDL—including tables, enums, schemas, extensions, roles, grants, RLS, func
 Create a migration from the repository root:
 
 ```sh
-pnpm db:migration:new -- create_companies_and_roles
+pnpm db:migration:new -- create_platform_schemas
 ```
 
 The wrapper validates the snake-case name and runs the pinned equivalent of `supabase migration new`. Edit the generated SQL, then run:

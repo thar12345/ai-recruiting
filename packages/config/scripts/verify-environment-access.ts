@@ -48,6 +48,18 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["chdir", "cwd", "exitCode"]),
   ],
   [
+    "scripts/database/create-migration.ts",
+    new Set(["argv", "execPath", "exitCode"]),
+  ],
+  [
+    "scripts/database/supabase-start.ts",
+    new Set(["argv", "execPath", "exitCode"]),
+  ],
+  [
+    "scripts/database/supabase-status.ts",
+    new Set(["argv", "execPath", "exitCode"]),
+  ],
+  [
     "packages/config/scripts/verify-environment-access.ts",
     new Set(["cwd", "exitCode"]),
   ],
@@ -1122,6 +1134,21 @@ function verifyRuleFixtures(): number {
       path: "scripts/architecture/verify-boundaries.ts",
       source:
         "const directory = process.cwd(); process.chdir(directory); process.exitCode = 1;",
+    },
+    {
+      path: "scripts/database/create-migration.ts",
+      source:
+        "const arguments_ = process.argv; const executable = process.execPath; process.exitCode = arguments_.length + executable.length;",
+    },
+    {
+      path: "scripts/database/supabase-status.ts",
+      source:
+        "const argument = process.argv[1]; const executable = process.execPath; process.exitCode = executable.length + (argument?.length ?? 0);",
+    },
+    {
+      path: "scripts/database/supabase-start.ts",
+      source:
+        "const argument = process.argv[1]; const executable = process.execPath; process.exitCode = executable.length + (argument?.length ?? 0);",
     },
     {
       path: "packages/config/src/internal/web-public-env.ts",

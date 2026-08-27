@@ -1,0 +1,2 @@
+-- Deterministic application-owned fixtures are added with their owning features.
+-- This file intentionally contains no rows in the infrastructure scaffold.
