@@ -2,7 +2,12 @@ import type englishMessages from "../../messages/en.json";
 
 import type { AppLocale } from "@/i18n/config";
 
-export type AppMessages = typeof englishMessages;
+type WidenMessageValues<Value> = Value extends string
+  ? string
+  : { [Key in keyof Value]: WidenMessageValues<Value[Key]> };
+
+export type AppMessages = WidenMessageValues<typeof englishMessages>;
+type ReferenceMessages = typeof englishMessages;
 
 type MessageModule = {
   default: AppMessages;
@@ -15,4 +20,10 @@ const messageLoaders = {
 
 export async function loadMessages(locale: AppLocale): Promise<AppMessages> {
   return (await messageLoaders[locale]()).default;
+}
+
+export function toNextIntlMessages(messages: AppMessages): ReferenceMessages {
+  // next-intl uses the English literals to infer ICU arguments. Catalog
+  // contract tests guarantee that translated catalogs share that structure.
+  return messages as ReferenceMessages;
 }
