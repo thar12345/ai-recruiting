@@ -5,29 +5,25 @@ import { DocumentTitle } from "@/components/document-title";
 
 describe("DocumentTitle", () => {
   beforeEach(() => {
-    document.title = "Provena OS";
+    document.title = "Existing document title";
   });
 
   it("sets the fallback title and restores the previous title", () => {
-    const view = render(
-      <DocumentTitle>Something went wrong – Provena OS</DocumentTitle>,
-    );
+    const view = render(<DocumentTitle>Fallback document title</DocumentTitle>);
 
-    expect(document.title).toBe("Something went wrong – Provena OS");
+    expect(document.title).toBe("Fallback document title");
 
     view.unmount();
 
-    expect(document.title).toBe("Provena OS");
+    expect(document.title).toBe("Existing document title");
   });
 
   it("does not overwrite a title set by the next route", () => {
-    const view = render(
-      <DocumentTitle>Something went wrong – Provena OS</DocumentTitle>,
-    );
+    const view = render(<DocumentTitle>Fallback document title</DocumentTitle>);
 
-    document.title = "Next route – Provena OS";
+    document.title = "Next document title";
     view.unmount();
 
-    expect(document.title).toBe("Next route – Provena OS");
+    expect(document.title).toBe("Next document title");
   });
 });

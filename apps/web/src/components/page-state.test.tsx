@@ -8,19 +8,19 @@ describe("PageState", () => {
   it("renders its content and action with accessible semantics", () => {
     renderWithIntl(
       <PageState
-        eyebrow="404"
-        title="Page not found"
-        description="The requested page does not exist."
-        action={<button type="button">Return home</button>}
+        eyebrow="Reference code"
+        title="Fixture heading"
+        description="Fixture description"
+        action={<button type="button">Fixture action</button>}
       />,
     );
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "Page not found" }),
+      screen.getByRole("heading", { level: 1, name: "Fixture heading" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("404")).toBeInTheDocument();
+    expect(screen.getByText("Reference code")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Return home" }),
+      screen.getByRole("button", { name: "Fixture action" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -28,12 +28,12 @@ describe("PageState", () => {
   it("announces an error when requested", () => {
     renderWithIntl(
       <PageState
-        title="Something went wrong"
-        description="We could not load this page."
+        title="Alert heading"
+        description="Alert description"
         announceError
       />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong");
+    expect(screen.getByRole("alert")).toHaveTextContent("Alert heading");
   });
 });
