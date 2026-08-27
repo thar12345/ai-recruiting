@@ -1,0 +1,141 @@
+# Provena OS Infrastructure Architecture
+
+**Status:** Target reference architecture; only the Next.js application and application CI exist today<br>
+**Last updated:** August 27, 2026
+
+The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns schemas, roles, migrations, and persistence guarantees.
+
+## Runtime topology
+
+```mermaid
+flowchart LR
+    BROWSER[Operator browser] --> WEB[Next.js web on Vercel]
+    PROVIDERS[Slack and provider callbacks] --> WEB
+    WEB --> DB[(Supabase PostgreSQL)]
+    WEB --> STORAGE[Supabase Auth and Storage]
+    DB --> OUTBOX[Transactional outbox]
+    DISPATCHER[Bounded dispatcher on Vercel] --> OUTBOX
+    DISPATCHER --> INNGEST[Inngest Cloud]
+    INNGEST --> HANDLERS[Signed job handlers on Vercel]
+    HANDLERS --> DB
+    HANDLERS --> PROVIDERS
+    CONNECTOR[Optional persistent connector on Railway] --> DB
+    CONNECTOR --> PROVIDERS
+```
+
+Inngest Cloud stores orchestration state and invokes Provena-owned HTTP handlers; V1 function code runs on Vercel. Railway is not a default worker or Inngest handler tier. Add it only if the Slack or provider spike proves that production needs a continuous socket, stream, or other integration transport that cannot be expressed as bounded Inngest work. Revisit Inngest Connect only after a measured runtime constraint justifies moving handler execution.
+
+| Boundary                   | Responsibility                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------ |
+| Vercel web                 | UI, authenticated commands, OAuth callbacks, signed webhook ingress, and shallow liveness        |
+| Vercel workflow handlers   | Bounded AI, sourcing, enrichment, provider actions, polling, reconciliation, and outbox dispatch |
+| Inngest Cloud              | Scheduling, durable execution state, retries, waits, concurrency, and signed handler invocation  |
+| Supabase                   | PostgreSQL source of truth, Google Auth, private Storage, backups, and managed data services     |
+| Optional Railway connector | A narrowly scoped persistent integration transport; no canonical state                           |
+| GitHub Actions release job | The single controlled migration execution and post-migration verification                        |
+
+The web and workflow handlers may share TypeScript packages, but they become separate deployment and secret boundaries before provider execution credentials are introduced.
+
+## Service and credential boundaries
+
+| Consumer                   | Allowed credentials                                                                                                      | Must not receive                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Browser                    | Supabase publishable key for Auth                                                                                        | Database URLs, server secret keys, provider tokens, migration credentials           |
+| Vercel web                 | Pooled `DATABASE_URL` for `provena_web`, Auth server configuration, and only the secrets needed to verify inbound routes | `WORKER_DATABASE_URL`, `DIRECT_URL`, provider execution credentials it does not use |
+| Vercel workflow handlers   | Pooled `WORKER_DATABASE_URL` for `provena_worker`, Inngest keys, and scoped provider execution credentials               | `DIRECT_URL`, browser-exposed variables                                             |
+| Inngest Cloud              | Event metadata and the information needed to invoke signed handlers                                                      | Database credentials, provider secrets, PII-heavy workflow payloads                 |
+| Optional Railway connector | A scoped worker or connector database role plus only its integration token                                               | Migration credentials, unrelated provider secrets                                   |
+| Migration release          | `DIRECT_URL` and environment-specific role-provisioning secrets                                                          | Long-lived runtime traffic or browser exposure                                      |
+
+Inngest events contain durable record IDs, correlation/causation IDs, and payload schema versions. Candidate profiles, transcripts, messages, contact details, and other mutable or PII-heavy records stay in PostgreSQL and are reloaded by an authorized handler. Because Inngest persists step state, handlers also keep PII out of step inputs, names, return values, and thrown errors: a step consumes sensitive records internally and returns only durable IDs, non-sensitive control data, or a redacted summary.
+
+Dynamic provider tokens are referenced through the encrypted credential boundary defined in the database architecture. Secrets are environment-specific, rotated, and never committed, printed in logs, or copied into preview environments.
+
+## Reliable integration flow
+
+Inbound callbacks follow one sequence:
+
+1. Verify the signature against the raw request and enforce timestamp/replay limits.
+2. Use the `provena_web` role only through `private.accept_webhook_event(...)` to deduplicate and commit the minimal callback to `webhook_inbox`.
+3. Acknowledge the provider promptly.
+4. Let a leased, retry-safe handler using `provena_worker` normalize and process it asynchronously.
+
+Outbound work follows the mirror sequence:
+
+1. Commit business state and one idempotent `outbox_events` row in the same transaction.
+2. Close the transaction before any Inngest or provider network call.
+3. Claim the outbox row with a recoverable lease and send its durable ID to Inngest.
+4. Mark publication only with the matching claim token.
+5. Reclaim an expired handoff or republish it during reconciliation; consumers tolerate duplicate delivery.
+
+External provider calls never run inside database transactions. PostgreSQL remains authoritative when a queue handoff, webhook, deployment, or provider response is lost.
+
+## Workload lanes
+
+Use separate Inngest functions and concurrency controls so expensive work cannot block client-facing actions:
+
+- **Interactive:** Slack decisions, Triage actions, submissions, and operator follow-ups. Optimize for low latency.
+- **Bulk:** sourcing batches, profile evaluation, Company/Role Brain generation, and campaign personalization. Bound by model/provider and Role.
+- **Integration:** provider polling, webhook normalization, exports, and send/stop commands. Bound by provider connection and Company.
+- **Recovery:** outbox/inbox reclamation, cursor reconciliation, and consistency checks. Low priority but continuously observable.
+
+Rate and concurrency keys use the narrowest business boundary that protects ordering and provider quotas. Redis and ARQ are not part of this design; PostgreSQL provides durable intent, leases, and coordination while Inngest provides orchestration.
+
+## Local development and CI
+
+Local database work uses the complete Supabase CLI stack with checked-in configuration, the repository's single migration history, and deterministic synthetic fixtures. A plain PostgreSQL container is not an adequate substitute because migrations must exercise Supabase Auth roles/hooks, RLS, private schemas, and Storage policies. Inngest's local development server runs workflow handlers without a hosted Inngest account; provider adapters use fixtures until their integration spike begins.
+
+The existing application CI remains authoritative for formatting, linting, types, tests, builds, browser contracts, and accessibility regression. Once database work begins, add a separate database lane that:
+
+- starts a clean local Supabase stack and replays every migration;
+- upgrades a previous-release fixture as well as applying from zero;
+- checks migration/Prisma drift and generated types;
+- tests grants, RLS, Auth hooks, protected commands, constraints, append-only tables, and Storage policies;
+- runs synthetic webhook → inbox → outbox → Inngest-handler and recovery paths;
+- scans committed files and generated deployment configuration for secrets.
+
+Expensive provider-contract or AI smoke tests should be path-filtered and use deterministic fake credentials unless a protected integration environment is explicitly required.
+
+## Release and rollback
+
+Application processes never run migrations at startup. A production release is ordered:
+
+1. CI validates the application, clean migration replay, and previous-version upgrade.
+2. One GitHub Actions environment-protected job acquires the production release lock and runs the selected migration command once through `DIRECT_URL`.
+3. The job verifies the expected schema revision and database security contract.
+4. Compatible Vercel deployments—and the optional connector, if it exists—receive traffic.
+5. A synthetic authenticated command and callback/outbox workflow smoke-test the release.
+
+Schema changes use expand/backfill/contract releases so the previous application remains compatible during deployment. Each runtime declares the schema range it supports: readiness fails and background claims pause when the database is outside that range.
+
+Rollback normally means restoring the previous application deployment while the compatible expanded schema remains in place. Database mistakes are repaired with a reviewed forward migration; production migration history is never edited or destructively rolled back. Provider reconciliation and expired leases recover interrupted work. Backup/PITR and Supabase Storage restoration are rehearsed separately before live PII becomes client-critical.
+
+## Health and observability
+
+- `/api/health` is the existing shallow process liveness endpoint and must not depend on providers.
+- Add a readiness endpoint when the database arrives. It reports only status and checks database reachability plus compatible schema revision.
+- Workflow health comes from stale `job_runs` heartbeats, outbox/inbox age, dead letters, sync-cursor lag, and scheduled canaries—not from web readiness.
+- A persistent connector exposes liveness/readiness and records a database-backed heartbeat or lease. Provider connectivity degradation raises an alert but does not take the web application out of service.
+- Production logs are structured JSON. Local logs remain human-readable. Request, correlation, causation, outbox, Inngest run, and provider IDs propagate across boundaries.
+- Redaction tests cover authorization headers, cookies, database URLs, provider tokens, personal emails, message bodies, transcripts, and raw callback payloads before Sentry, traces, or logs receive them.
+
+Alert on callback signature failures, dead-letter or aging inbox/outbox work, stale workers/cursors, schema incompatibility, pending Slack posts, suppression/send-safety failures, warmup regressions, and bounce spikes.
+
+## Conditional Railway boundary
+
+Railway is justified only by a measured persistent-runtime requirement, such as production Slack Socket Mode or a provider stream. If that happens:
+
+- commit Railway's current TypeScript Infrastructure as Code at `.railway/railway.ts`; do not add the deprecated `railway.json` configuration;
+- keep the connector stateless apart from PostgreSQL cursors, leases, and provider mappings;
+- start with one replica or use database leadership/leases before scaling horizontally;
+- use bounded connection pools, graceful shutdown, health endpoints, and an external heartbeat alert;
+- deploy only after the migration release and scope watch paths to connector code.
+
+Do not add Railway, Redis, ARQ, a second migration framework, or a separate canonical queue merely because another project uses them. Revisit a rejected component only when a measured Provena requirement cannot be met by Supabase, Vercel, and Inngest.
+
+## References
+
+- [Inngest deployment model](https://www.inngest.com/docs/platform/deployment)
+- [Supabase local development](https://supabase.com/docs/guides/local-development)
+- [Supabase database migrations](https://supabase.com/docs/guides/deployment/database-migrations)
+- [Railway Infrastructure as Code](https://docs.railway.com/infrastructure-as-code)

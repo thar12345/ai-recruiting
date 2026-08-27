@@ -1,6 +1,14 @@
 # Provena OS
 
-Internal recruiting operations software with a Slack-native client experience. The current workspace contains the Next.js web application in `apps/web`; the broader product architecture is documented in [docs/TECH_STACK.md](docs/TECH_STACK.md).
+Internal recruiting operations software with a Slack-native client experience. The current workspace contains the Next.js web application in `apps/web`; product and architecture documents describe the approved system that will be added around it.
+
+## Documentation
+
+- [MVP PRD](docs/PRD.md) — product source of truth
+- [Technology stack](docs/TECH_STACK.md) — selected technologies and ownership boundaries
+- [Database architecture](docs/DATABASE_ARCHITECTURE.md) — Supabase model, invariants, and migration policy
+- [Infrastructure architecture](docs/INFRASTRUCTURE_ARCHITECTURE.md) — runtime topology, credentials, releases, recovery, and operations
+- [Localization](docs/LOCALIZATION.md) and [colour system](docs/COLOUR_SYSTEM.md) — frontend content and design-token contracts
 
 ## Requirements
 

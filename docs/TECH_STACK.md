@@ -3,7 +3,7 @@
 **Status:** Approved foundations; provider capabilities and Slack topology still require V1 spikes<br>
 **Last updated:** August 27, 2026
 
-Provena OS is an internal recruiting operations product with Slack as its client surface. The [MVP PRD](./PRD.md) is authoritative. The application begins as a TypeScript modular monolith with typed adapters around every external provider.
+Provena OS is an internal recruiting operations product with Slack as its client surface. The [MVP PRD](./PRD.md) is authoritative. The application begins as a TypeScript modular monolith with typed adapters around every external provider. [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md) defines how these components are deployed and operated.
 
 This document records technology and ownership boundaries, not delivery order. Packages and hosted services are added only when the product reaches them.
 
@@ -16,45 +16,53 @@ Human approval gates Brain and Strategy use, constraint expansion, outreach publ
 ```mermaid
 flowchart LR
     WEB[Next.js internal OS] --> APP[Application and domain layer]
-    SLACK[Slack Bolt app] --> APP
-    CALLBACKS[Signed provider callbacks] --> APP
+    CALLBACKS[Slack and signed provider callbacks] --> INGRESS[Short-lived ingress]
+    INGRESS --> APP
     INPUTS[Granola transcript and JD input] --> APP
     APP --> DB[(Supabase PostgreSQL)]
     APP --> FILES[Supabase Storage]
     DB --> OUTBOX[Transactional outbox]
-    OUTBOX --> JOBS[Inngest]
+    OUTBOX --> DISPATCH[Dispatcher on Provena compute]
+    DISPATCH --> ORCHESTRATOR[Inngest Cloud orchestration]
+    ORCHESTRATOR --> JOBS[Signed handlers on Provena compute]
+    JOBS --> APP
     JOBS --> CRUST[Crust Data]
     JOBS --> AI[OpenAI]
     JOBS --> INSTANTLY[Instantly]
     JOBS --> HEYREACH[HeyReach]
-    JOBS --> SLACK
+    JOBS --> SLACK[Slack]
     JOBS -. threshold-triggered fallback .-> CLAY[Clay]
+    CONNECTOR[Optional persistent Railway connector] --> APP
 ```
+
+Inngest Cloud persists orchestration state and invokes Provena-owned handlers; the handler code executes on our compute. The optional Railway connector exists only if an integration needs a continuous socket, stream, or process that cannot be expressed as bounded Inngest work.
 
 ## Selected stack
 
-| Area                    | Technology                                            | Role                                                                                                             |
-| ----------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Language and workspace  | TypeScript, pnpm workspaces                           | Strict, shared contracts across web, jobs, domain code, and provider adapters                                    |
-| Internal web app        | Next.js App Router, React                             | Operator UI, authenticated mutations, callback endpoints, and server-side validation                             |
-| UI                      | Tailwind CSS, shadcn/ui                               | Provena-owned accessible component system                                                                        |
-| Product UI utilities    | TanStack Table, React Hook Form, Zod                  | Dense tables, forms, and validation                                                                              |
-| Database                | Supabase PostgreSQL                                   | Canonical transactional store, event history, and future reporting source                                        |
-| Data access             | Prisma                                                | Typed server-side queries; one checked-in migration authority selected by the database-architecture replay spike |
-| Authentication          | Supabase Auth with Google OAuth                       | Google-only sign-in restricted by an application-managed email allowlist                                         |
-| Files                   | Private Supabase Storage buckets                      | Transcript and CSV uploads plus durable integration artifacts                                                    |
-| Background jobs         | Inngest                                               | Durable steps, retries, schedules, concurrency, event waits, and polling                                         |
-| AI                      | OpenAI Responses API with Structured Outputs          | Brain extraction, strategy generation, profile evaluation, classification, and drafts                            |
-| Candidate data          | Crust Data                                            | V1 profile search and publish-time person enrichment                                                             |
-| Conditional enrichment  | Clay behind an enrichment adapter                     | Optional fallback only if the PRD's measured Crust threshold is missed                                           |
-| Email infrastructure    | Instantly                                             | DFY domains and inboxes, warmup, caps, email execution, and webhooks                                             |
-| LinkedIn infrastructure | HeyReach                                              | Manual campaigns, CSV exchange, and read-only reply polling                                                      |
-| Client surface          | Slack Bolt for JavaScript                             | Candidate decisions, required Pass feedback, threads, and notifications                                          |
-| Intake input            | Granola transcript paste or upload                    | Human-supplied call transcript with source-line provenance                                                       |
-| Operations              | Vercel, Render, Sentry, OpenTelemetry, GitHub Actions | Hosting, long-lived integration processes, observability, and CI/CD                                              |
-| Testing                 | Vitest, Testing Library, Playwright, axe-core         | Unit, component, browser-contract, and accessibility-regression coverage                                         |
+| Area                    | Technology                                             | Role                                                                                                             |
+| ----------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Language and workspace  | TypeScript, pnpm workspaces                            | Strict, shared contracts across web, jobs, domain code, and provider adapters                                    |
+| Internal web app        | Next.js App Router, React                              | Operator UI, authenticated mutations, callback endpoints, and server-side validation                             |
+| UI                      | Tailwind CSS, shadcn/ui                                | Provena-owned accessible component system                                                                        |
+| Product UI utilities    | TanStack Table, React Hook Form, Zod                   | Dense tables, forms, and validation                                                                              |
+| Database                | Supabase PostgreSQL                                    | Canonical transactional store, event history, and future reporting source                                        |
+| Data access             | Prisma                                                 | Typed server-side queries; one checked-in migration authority selected by the database-architecture replay spike |
+| Authentication          | Supabase Auth with Google OAuth                        | Google-only sign-in restricted by an application-managed email allowlist                                         |
+| Files                   | Private Supabase Storage buckets                       | Transcript and CSV uploads plus durable integration artifacts                                                    |
+| Workflow orchestration  | Inngest Cloud                                          | Durable steps, retries, schedules, concurrency, event waits, and polling; invokes handlers on our compute        |
+| Application compute     | Vercel; Railway only when persistent compute is needed | Runs Next.js and bounded Inngest handlers; optionally runs a continuous integration connector                    |
+| AI                      | OpenAI Responses API with Structured Outputs           | Brain extraction, strategy generation, profile evaluation, classification, and drafts                            |
+| Candidate data          | Crust Data                                             | V1 profile search and publish-time person enrichment                                                             |
+| Conditional enrichment  | Clay behind an enrichment adapter                      | Optional fallback only if the PRD's measured Crust threshold is missed                                           |
+| Email infrastructure    | Instantly                                              | DFY domains and inboxes, warmup, caps, email execution, and webhooks                                             |
+| LinkedIn infrastructure | HeyReach                                               | Manual campaigns, CSV exchange, and read-only reply polling                                                      |
+| Client surface          | Slack Bolt for JavaScript                              | Candidate decisions, required Pass feedback, threads, and notifications                                          |
+| Intake input            | Granola transcript paste or upload                     | Human-supplied call transcript with source-line provenance                                                       |
+| Observability           | Sentry, OpenTelemetry, structured logs                 | Errors, traces, correlation, redaction, workflow progress, and provider health                                   |
+| CI/CD                   | GitHub Actions                                         | Verification, database replay, controlled migrations, release checks, and smoke tests                            |
+| Testing                 | Vitest, Testing Library, Playwright, axe-core          | Unit, component, browser-contract, and accessibility-regression coverage                                         |
 
-Next.js handles the internal UI and short application requests. Inngest handles long-running sourcing, AI, enrichment, synchronization, and follow-ups. shadcn/ui is the canonical design system; product components are composed from its primitives.
+Next.js handles the internal UI and short application requests. Inngest orchestrates long-running sourcing, AI, enrichment, synchronization, and follow-ups through handlers deployed on Provena compute. Redis and ARQ are deliberately not part of V1: PostgreSQL owns durable intent and Inngest owns workflow orchestration. shadcn/ui is the canonical design system; product components are composed from its primitives.
 
 ## Supabase boundary
 
@@ -74,7 +82,9 @@ Day-one metric sources retain the authoritative intake timestamp, successful sen
 
 Email, LinkedIn, and Slack-thread content share one normalized message model with channel, direction, external reference, timestamps, and raw provenance. Provider-specific payloads remain at the adapter boundary.
 
-Prisma is server-only. Runtime traffic uses least-privilege pooled database roles and migrations use a direct owner connection. [Database Architecture](./DATABASE_ARCHITECTURE.md) defines the clean-replay gate that selects either Prisma Migrate or Supabase SQL migrations as the sole DDL history; the two are never run in parallel. Supabase server secrets and encrypted provider tokens never reach browsers or provider-controlled tables.
+Prisma is server-only. Browser code receives only the Supabase publishable key required for Auth and never connects directly to business tables. Authenticated web requests use the least-privilege `provena_web` role, background handlers use `provena_worker`, and the controlled migration release alone receives the direct owner connection. A persistent connector, if added, receives only its scoped worker and provider credentials. Web and job code may share packages, but provider execution secrets and worker database credentials remain in a separate deployment boundary.
+
+[Database Architecture](./DATABASE_ARCHITECTURE.md) defines the clean-replay gate that selects either Prisma Migrate or Supabase SQL migrations as the sole DDL history; the two are never run in parallel. Supabase server secrets and encrypted provider tokens never reach browsers or provider-controlled tables.
 
 ## Provider boundaries
 
@@ -114,13 +124,17 @@ Candidate cards expose **Approve intro** and **Pass**. Pass opens a modal whose 
 
 Slack stores only routing and presentation identifiers. Candidate-card thread replies sync into the normalized message history. Duplicate or stale actions cannot overwrite a decision, and Slack content never becomes the canonical pipeline or learning state.
 
-Production transport and Render process shape follow the spike result; HTTPS Events API is preferred where topology permits, while Socket Mode remains suitable for local development.
+Production transport follows the spike result. HTTPS Events API ingress on Vercel is preferred where topology permits. If production requires Slack Socket Mode or another persistent connection, add a narrowly scoped Railway connector; do not introduce Railway for ordinary webhooks or scheduled polling.
 
 ## Jobs, callbacks, and consistency
 
-Inngest runs durable provider workflows. A transactional outbox publishes only committed changes. An inbox deduplicates external events, idempotency keys make commands and side effects retry-safe, and reconciliation jobs repair missed callbacks or polling windows. Provider IDs and raw payload provenance are retained beside normalized records.
+Inngest Cloud orchestrates durable provider workflows and invokes signed handlers deployed on Provena compute. Events carry durable record IDs, correlation metadata, and schema versions—not full candidate profiles, transcripts, messages, or other PII-heavy mutable objects. Handlers reload current authorized state from PostgreSQL before acting. Because Inngest persists step state, step inputs, return values, names, and errors also contain only IDs, non-sensitive control data, or redacted summaries; PII is loaded and consumed inside the step that needs it rather than returned into orchestration state.
 
-Human-facing pages and application routes require a signed-in, allowlisted Supabase user. Slack interactions, Instantly webhooks, OAuth callbacks, and scheduled provider work are explicit machine-route exceptions: they use provider signatures or scoped credentials, replay protection, rate limits, and no browser session.
+A transactional outbox publishes only committed changes. Dispatch happens after the database transaction closes, so no external network call is held inside a business transaction. If an outbox-to-Inngest handoff is lost, its lease expires and the dispatcher or reconciliation job republishes it; idempotent consumers make duplicate delivery safe. An inbox deduplicates external events, idempotency keys make commands and side effects retry-safe, and reconciliation repairs missed callbacks or polling windows. Provider IDs and raw payload provenance are retained beside normalized records.
+
+Interactive Slack, Triage, and operator follow-up workflows use a separate concurrency lane from bulk sourcing and AI evaluation. Provider polling/reconciliation has its own bounded lane. Limits are keyed by the relevant provider, Company, or Role so bulk work cannot starve client-facing actions or exceed provider quotas.
+
+Human-facing pages and application routes require a signed-in, allowlisted Supabase user. Slack interactions, Instantly webhooks, OAuth callbacks, and scheduled provider work are explicit machine-route exceptions: they use provider signatures or scoped credentials, replay protection, rate limits, and no browser session. Short-lived ingress verifies and durably accepts the callback through a narrow web-role command; worker handlers exclusively own asynchronous normalization and provider state changes.
 
 ## AI boundary
 
@@ -130,7 +144,9 @@ AI profile evaluation writes criterion matches, misses, scores, tiers, and reaso
 
 ## Operations and deferred capabilities
 
-Vercel hosts the web app, Supabase hosts data services, Inngest Cloud runs workflows, and Render hosts long-lived integration processes where required. Logs and traces use Sentry and OpenTelemetry with PII and credential redaction. GitHub Actions runs formatting, lint, type, unit, component, browser, accessibility-regression, provider-contract, and domain-transition checks.
+Vercel hosts the web app and bounded Inngest handlers, Supabase hosts data services, and Inngest Cloud provides the orchestration control plane. Railway is conditional: provision it only if a spike proves a persistent connector is required. The V1 connector is an integration transport, not an additional Inngest handler tier; consider Inngest Connect only after a measured runtime constraint justifies changing that boundary. If Railway is used, its configuration is committed with the current TypeScript Infrastructure as Code format at `.railway/railway.ts`, not the deprecated `railway.json` format.
+
+Logs and traces use Sentry and OpenTelemetry with correlation/causation IDs plus PII and credential redaction. GitHub Actions currently runs the application checks; database work adds full local-Supabase migration replay, database security/constraint tests, and one controlled production migration release before compatible application deployments. [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md) defines health checks, rollback, and recovery.
 
 ATS integrations, calendar detection, automated scheduling, native sending infrastructure, LinkedIn campaign management, analytics dashboards, and Recharts are deferred beyond V1. Their future adapters consume the same canonical records and event log rather than changing the V1 data model.
 
@@ -141,6 +157,7 @@ The unresolved V1 decisions are the Slack topology, Crust email-verification and
 - [Next.js App Router](https://nextjs.org/docs/app) and [shadcn/ui documentation](https://ui.shadcn.com/docs)
 - [Supabase with Next.js](https://supabase.com/docs/guides/getting-started/quickstarts/nextjs) and [database connections](https://supabase.com/docs/guides/database/connecting-to-postgres)
 - [Inngest durable execution](https://www.inngest.com/docs/learn/how-functions-are-executed)
+- [Railway Infrastructure as Code](https://docs.railway.com/infrastructure-as-code)
 - [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses)
 - [Clay developer platform](https://developers.clay.com/)
 - [Slack Bolt for JavaScript](https://docs.slack.dev/tools/bolt-js/) and [Slack Connect](https://docs.slack.dev/apis/slack-connect/)

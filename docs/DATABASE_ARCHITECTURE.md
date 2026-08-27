@@ -2,7 +2,7 @@
 
 **Status:** Proposed V1 reference architecture; convert to migrations only after the unresolved decisions at the end are answered or explicitly deferred<br>
 **Last updated:** August 27, 2026<br>
-**Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md)
+**Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
 This document defines the canonical Supabase/PostgreSQL model for Provena OS. It covers the full V1 product even when an individual feature is temporarily descoped, so a shortcut in the first pilot does not force a destructive remodel later.
 
@@ -16,7 +16,7 @@ It is a logical and physical design reference, not a claim that these tables or 
 - The PRD's Candidate pipeline is one exact state machine. Review disposition, enrichment, email eligibility, sequence execution, bounce, suppression, triage, and job state are orthogonal.
 - Brains, Strategies, prompts, profile inputs, and campaign copy are immutable versions. Approval is a separate record, so approving content never rewrites its provenance.
 - Business events are append-only. Mutable rows such as `candidacies` and `submissions` are current-state projections updated in the same transaction as their events.
-- Every external side effect starts from a committed outbox event. Every external callback first enters a deduplicating inbox.
+- Every external side effect starts from a committed outbox event. External calls run only after the database transaction closes, and a lost outbox-to-Inngest handoff remains recoverable from PostgreSQL. Every external callback first enters a deduplicating inbox.
 - Use exactly one checked-in migration history. Prefer Prisma Migrate only after the clean-replay spike below proves it can own Supabase-specific SQL safely; otherwise choose Supabase SQL migrations before substantive schema work begins. Never run both as competing authorities.
 - The internal app uses server-side Prisma access. The business schema is not exposed to the browser through the Supabase Data API.
 
@@ -108,6 +108,7 @@ Use PostgreSQL enums, represented as Prisma enums, for stable domain state. Use 
 | `provider_key`             | Checked `text`, validated against the adapter registry. Initial values: `slack`, `crust`, `instantly`, `heyreach`, `clay`, `openai`, `granola`; do not use a PostgreSQL enum because providers will expand. |
 | `connection_status`        | `pending`, `connected`, `degraded`, `disconnected`, `revoked`                                                                                                                                               |
 | `work_status`              | `pending`, `processing`, `succeeded`, `failed`, `dead_lettered`, `cancelled`                                                                                                                                |
+| `workload_lane`            | Checked `text`: `interactive`, `bulk`, `integration`, `recovery`. Inngest configuration owns concurrency; this value supports Provena-side observability.                                                   |
 | `actor_kind`               | `member`, `person`, `external_user`, `system`, `provider`                                                                                                                                                   |
 
 Do not use the Candidate pipeline enum for `skipped`, `ready`, `linkedin_only`, `bounced`, `suppressed`, `sequence_completed`, or `declined_in_triage`. Those are dispositions or operational conditions, not PRD funnel stages.
@@ -720,11 +721,13 @@ The first durable write for Slack and Instantly callbacks and any provider webho
 
 Critical columns: `id`, `provider_connection_id`, `provider`, nullable `external_event_id`, nullable `webhook_dedupe_key_id`, `event_type`, `payload_json`, `payload_sha256`, `signature_verified_at`, `received_at`, `status`, `attempt_count`, `next_attempt_at`, `last_attempt_at`, `claimed_by`, `claim_token`, `lease_expires_at`, `processed_at`, `last_error_code`, `retention_expires_at`, `correlation_id`. UQ `(provider_connection_id, external_event_id)` when supplied; otherwise require the accepted fallback key. Index `(status, next_attempt_at)`, `(lease_expires_at)`, `(provider, received_at DESC)`.
 
-Signature validation and timestamp/replay checks occur before acceptance. Acknowledge provider requests promptly after the durable inbox write; normalization and side effects run asynchronously. A claim function uses `FOR UPDATE SKIP LOCKED`, commits a lease before work leaves the transaction, and permits reclaim after expiry. Raw payloads receive short retention because they may contain PII and duplicated message bodies.
+Signature validation and timestamp/replay checks occur before acceptance. The short-lived Vercel ingress uses `provena_web` only through `private.accept_webhook_event(...)`, which atomically deduplicates and inserts the minimal inbox record; it receives no permission to normalize provider state. Acknowledge provider requests promptly after that durable write. The `provena_worker` role later claims and processes the event asynchronously using `FOR UPDATE SKIP LOCKED`, commits a lease before work leaves the transaction, and permits reclaim after expiry. Raw payloads receive short retention because they may contain PII and duplicated message bodies.
 
 #### `outbox_events`
 
-Transactional intent for every provider side effect. Columns: `id`, `aggregate_type`, `aggregate_id`, `event_type`, `payload_json`, `payload_schema_version`, `idempotency_key`, `correlation_id`, `causation_id`, `status`, `available_at`, `published_at`, `attempt_count`, `last_attempt_at`, `claimed_by`, `claim_token`, `lease_expires_at`, `last_error_code`, `created_at`. UQ `idempotency_key`; index `(status, available_at, created_at)` and `(lease_expires_at)`. Insert in the same transaction as the business state. `claim_outbox_batch` uses `FOR UPDATE SKIP LOCKED`, writes a recoverable lease, and commits before the dispatcher calls Inngest/provider code. Success/failure updates require the claim token; expired leases are reclaimable. Consumers remain idempotent because acknowledgement can race with delivery.
+Transactional intent for every provider side effect. Columns: `id`, `aggregate_type`, `aggregate_id`, `event_type`, `payload_json`, `payload_schema_version`, `idempotency_key`, `correlation_id`, `causation_id`, `status`, `available_at`, `published_at`, `attempt_count`, `last_attempt_at`, `claimed_by`, `claim_token`, `lease_expires_at`, `last_error_code`, `created_at`. UQ `idempotency_key`; index `(status, available_at, created_at)` and `(lease_expires_at)`. Insert in the same transaction as the business state. Payloads contain durable record IDs and routing/schema metadata, not copied profiles, transcripts, messages, contact details, or other PII-heavy mutable objects.
+
+`claim_outbox_batch` uses `FOR UPDATE SKIP LOCKED`, writes a recoverable lease, and commits before the dispatcher publishes the durable ID to Inngest. A crash before publication leaves an expired lease to reclaim; a crash after Inngest accepts the event but before `published_at` may republish it. Success/failure updates therefore require the claim token, expired leases are reclaimable, and consumers remain idempotent. A scheduled dispatcher/reconciler scans eligible and stale rows so delivery never depends on an in-memory post-commit callback. Provider calls happen later inside idempotent workflow handlers.
 
 #### `idempotency_records`
 
@@ -732,7 +735,7 @@ Application command dedupe for human submits, bulk review, Slack actions, and pr
 
 #### `job_runs`
 
-Provena-side workflow observability independent of Inngest retention. Columns: `id`, `job_type`, `subject_type`, `subject_id`, `inngest_run_id`, `status`, `attempt_number`, `idempotency_key`, `input_json`, redacted `output_summary_json`, `started_at`, `completed_at`, `heartbeat_at`, `error_code`, `correlation_id`, `created_at`. UQ `(job_type, idempotency_key, attempt_number)`; index `(status, heartbeat_at)` and `(subject_type, subject_id, created_at DESC)`. Do not reproduce every Inngest step log in PostgreSQL; retain the business-relevant outcome.
+Provena-side workflow observability independent of Inngest retention. Columns: `id`, `job_type`, `workload_lane`, `subject_type`, `subject_id`, `inngest_run_id`, `status`, `attempt_number`, `idempotency_key`, `input_json`, redacted `output_summary_json`, `started_at`, `completed_at`, `heartbeat_at`, `error_code`, `correlation_id`, `created_at`. UQ `(job_type, idempotency_key, attempt_number)`; index `(status, heartbeat_at)`, `(workload_lane, status, created_at)`, and `(subject_type, subject_id, created_at DESC)`. `input_json` contains durable IDs and schema/routing metadata rather than copied PII. Job types map in code to `interactive`, `bulk`, `integration`, or `recovery`; Inngest owns their separate concurrency limits. Do not reproduce every Inngest step log in PostgreSQL; retain the business-relevant outcome.
 
 ## Database-enforced invariants
 
@@ -772,6 +775,7 @@ Cross-table conditions that cannot be expressed by a normal `CHECK` belong in na
 - `record_matched_reply`
 - `record_submission_posted`
 - `record_submission_decision`
+- `accept_webhook_event`
 - `claim_webhook_batch`
 - `claim_outbox_batch`
 
@@ -832,13 +836,13 @@ The recommended V1 boundary is server-only Prisma access:
 - Keep `app` out of the exposed schema list.
 - Revoke `USAGE` on `app` and `private`, and all table/function privileges there, from `PUBLIC`, `anon`, `authenticated`, and the Supabase `service_role` database role. Then grant runtime roles `USAGE` on `app` and only the narrow `private` function access they require; no runtime role receives broad `private` table access.
 - Enable RLS explicitly in migrations on every business table even though no browser policies exist; this prevents accidental exposure from becoming public access.
-- Create separate non-owner login roles: `provena_web` for authenticated web commands and reads, and `provena_worker` for provider callbacks/background work. Grant only required table operations and protected-function execution; the worker receives only the additional capabilities its jobs require.
+- Create separate non-owner login roles: `provena_web` for authenticated web commands and reads plus the narrow verified-webhook acceptance function, and `provena_worker` for asynchronous callback normalization and background work. Grant only required table operations and protected-function execution; neither role receives the other's broader capabilities.
 - Keep an owner/migration credential (`provena_migrator` or the reviewed project-owner connection) in CI/release secrets only. Runtime roles get no DDL, role management, RLS bypass, or direct credential-secret access. Neither runtime role owns application tables.
 - Set owner-specific default privileges so future tables/functions do not silently regain `PUBLIC`, `anon`, `authenticated`, or `service_role` access; each migration still grants its intended runtime surface explicitly.
 - Add explicit RLS policies for `provena_web` and `provena_worker`; for this internal single-tenant V1 they may authorize all rows available to each role while protected writes remain function-only. RLS still supplies default-deny and privilege boundaries.
 - Prisma connects as a database role and does **not** inherit the end user's Supabase JWT or `auth.uid()`. Therefore user-JWT RLS cannot authorize pooled Prisma queries: `requireMember()` and domain ownership checks are the primary human authorization layer, with grants/RLS as defense in depth.
 - A Supabase browser publishable key and server secret key are API credentials, not Prisma database passwords. Never place a server secret key, runtime database credential, migration password, or provider secret in the browser.
-- Machine routes—Slack interactions, Instantly callbacks, OAuth callbacks, and Inngest jobs—authenticate with signatures or scoped secrets and call explicit domain commands. They are not anonymous exceptions to application authorization.
+- Machine routes authenticate with signatures or scoped secrets and call explicit domain commands; they are not anonymous exceptions to application authorization. Slack and Instantly ingress may use `provena_web` only to call `accept_webhook_event`, while `provena_worker` owns subsequent normalization, state changes, and provider side effects. OAuth callbacks and Inngest jobs receive only the role and commands required for their boundary.
 
 Migrations create `provena_web` and `provena_worker` as `NOLOGIN` roles and define their grants; no password appears in Git. An environment-specific release/provisioning step obtains generated passwords from the managed secret store and applies `LOGIN PASSWORD` securely, then verifies each role through the actual Supavisor/direct route it will use. Rotation follows the same procedure with overlap. Restore runbooks must reprovision custom-role passwords before traffic resumes because a database backup is not the credential recovery mechanism.
 
@@ -905,34 +909,43 @@ Configure Prisma's datasource/multi-schema support for `app`; represent `auth_us
 
 Use separate database users and secrets for runtime and schema administration:
 
-- `DATABASE_URL`: `provena_web` through Supavisor transaction mode for Vercel/serverless traffic. Configure a deliberately small Prisma driver-adapter pool and tune from observed concurrency.
-- `WORKER_DATABASE_URL`: `provena_worker` through Supavisor transaction mode for Inngest/serverless functions. A truly long-lived Render process instead uses a bounded direct connection where IPv6 works, otherwise Supavisor session mode.
-- `DIRECT_URL`: direct owner/migrator connection for the selected migration command, introspection, controlled `pg_dump`, and administrative commands. If CI cannot reach Supabase's IPv6 direct endpoint, use a documented session-mode/CI network alternative rather than the transaction pool for migrations.
+| Consumer                         | Connection                                                                 | Boundary                                                                                                                |
+| -------------------------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Vercel web                       | `DATABASE_URL` as `provena_web` through Supavisor transaction mode         | Authenticated human reads/commands and signed ingress only; deliberately small Prisma driver-adapter pool               |
+| Vercel Inngest handlers          | `WORKER_DATABASE_URL` as `provena_worker` through transaction mode         | Background/provider commands only; deployed separately from browser-facing secrets                                      |
+| Optional persistent connector    | Scoped worker/connector role through a bounded direct or session-mode pool | Only if a Railway process is required; give it only the tables/functions and provider connection it operates            |
+| GitHub Actions migration release | `DIRECT_URL` as owner/migrator                                             | Selected migration command, introspection, controlled `pg_dump`, and role provisioning; never available to app runtimes |
+
+If CI cannot reach Supabase's IPv6 direct endpoint, use a documented session-mode/CI network alternative rather than the transaction pool for migrations. A long-lived connector uses a bounded direct connection where IPv6 works, otherwise Supavisor session mode. It never receives `DIRECT_URL`.
 
 Current Prisma releases configure CLI and runtime connections separately, with the CLI direct URL in `prisma.config.ts` and the runtime driver adapter using the pooled URL. Pin the exact Prisma major and PostgreSQL driver adapter before writing configuration because these APIs are version-sensitive. The connection spike must verify whether that pinned Prisma/Supavisor combination requires a `pgbouncer=true` compatibility parameter and configure pool size/timeouts through the driver options rather than copied legacy URL parameters. Never expose any database URL to client-side Next.js code.
 
-Transaction pooling does not support assumptions about session state, temporary tables across transactions, `LISTEN/NOTIFY`, or session advisory locks. The architecture therefore uses row locks, durable tables, Inngest, and outbox polling rather than session-affine behavior.
+Transaction pooling does not support assumptions about session state, temporary tables across transactions, `LISTEN/NOTIFY`, or session advisory locks. The architecture therefore uses row locks, durable tables, Inngest, and outbox polling rather than session-affine behavior. Redis and ARQ are not part of V1; add another coordination layer only after a measured requirement cannot be met by these primitives.
 
 ### Migration rules
 
 1. The migration files for the selected authority, including hand-written SQL additions, are committed and reviewed.
 2. Under Prisma authority, use Prisma models for tables, columns, relations, enums, and ordinary indexes; use migration SQL for schemas, extensions, RLS, grants, partial/expression indexes, append-only triggers, composite ownership FKs, Auth/Storage policies, and protected functions. Under Supabase authority, all DDL belongs in its ordered SQL migrations.
-3. Never use `prisma db push` against shared staging or production. Production runs the selected deploy command exactly once from a controlled release job using `DIRECT_URL`.
+3. Never use `prisma db push` against shared staging or production. Production runs the selected deploy command exactly once from an environment-protected, concurrency-locked GitHub Actions release job using `DIRECT_URL`. Application build and startup commands never run migrations.
 4. Do not use the Supabase Table Editor or SQL Editor for unrecorded schema changes. Emergency SQL must be captured immediately as a migration and reconciled for drift.
 5. Run development migrations against local Supabase/Postgres with a disposable shadow/test database where the selected tool needs one, not the hosted production project.
-6. CI starts an empty database, applies every migration, seeds reference transition data, and runs constraint/RLS tests. It also migrates a snapshot of the previous release to catch upgrade failures.
+6. CI starts the complete local Supabase stack, applies every migration, seeds reference transition data, and runs Auth-hook, Storage-policy, constraint, grant, and RLS tests. A plain PostgreSQL container is insufficient for the managed-schema contract. CI also migrates a snapshot of the previous release to catch upgrade failures.
 7. Destructive changes use expand/backfill/contract releases. Add nullable columns or new tables first, backfill in resumable jobs, switch reads/writes, then remove only after verification.
 8. Back up and rehearse restoration before the first production migration that stores real candidate PII.
 
 Recommended migration order is schemas/extensions → identity/core → immutable versioning → People/Candidacies/state functions → suppression → campaigns/messages → submissions/Slack → reliability tables → grants/RLS → seed/reference data.
 
+Release order is database first, then compatible application compute: CI proves clean replay and previous-version upgrade; the migration job acquires the release lock, applies and verifies the expected revision; compatible Vercel deployments and any optional connector then receive traffic; finally a synthetic command and callback/outbox path smoke-test the release. Each runtime declares the schema range it supports. Readiness fails and background claims pause outside that range, but no runtime attempts to repair the schema itself.
+
+Use expand/backfill/contract so the prior application can run during rollout. Application rollback leaves the compatible expanded schema in place; database repair uses a reviewed forward migration rather than editing or reversing production history.
+
 ### Environments and seed data
 
 - Local, preview/staging, and production use separate Supabase projects/databases and separate OAuth/provider credentials.
-- Local development uses Supabase CLI containers and replays the one migration authority chosen by the gate above.
+- Local development uses the complete Supabase CLI stack with checked-in configuration and replays the one migration authority chosen by the gate above. Local tests exercise the managed Auth roles/hooks, private schemas, RLS, and Storage policies rather than replacing Supabase with plain PostgreSQL.
 - Never copy production candidate PII into preview environments. Use deterministic synthetic Companies, Roles, People, messages, and provider fixtures.
 - Seed only migration-owned reference data such as transition definitions and reason-code defaults. Product/client data is not seed data.
-- Keep region alignment: the production database, Vercel functions, Inngest execution, and long-lived workers should be as close as practical to the selected East US Supabase region.
+- Keep region alignment: the production database, Vercel compute that executes Inngest handlers, and any optional persistent connector should be as close as practical to the selected East US Supabase region. Inngest Cloud is the orchestration control plane, not the application compute location.
 
 ## Index and query plan
 
@@ -1014,12 +1027,12 @@ Deletion is a controlled workflow, not cascading SQL from the UI. It must identi
 - Rotate the database password shown during project creation after accidental exposure and store all connection strings in managed secrets, never `.env` files committed to Git.
 - Store dynamic provider tokens encrypted behind `credential_secret_ref`; redact Authorization headers, cookies, personal emails, message bodies, transcripts, and raw payloads from logs/traces.
 - Use Supabase's platform encryption at rest plus least privilege for candidate contacts and messages. If the approved threat model requires application-level field encryption, implement ciphertext plus blind-HMAC matching consistently across contact and suppression identifiers; partial encryption would create false protection. Dynamic OAuth/API credentials are encrypted regardless.
-- Enforce SSL for database connections and TLS for providers; enable Supabase SSL enforcement in production and verify provider signatures before writing trusted business events.
+- Enforce SSL for database connections and TLS for providers; enable Supabase SSL enforcement in production, verify certificates and hostnames, and verify provider signatures before writing trusted business events. Never disable certificate verification to make an environment connect.
 - Apply Supabase network restrictions once stable CI and runtime egress paths are known; do not accidentally block migrations, recovery access, or background workers.
-- Apply statement timeouts, bounded Prisma pools, query timeouts, provider rate limits, and job concurrency per Role/provider.
+- Apply statement timeouts, bounded Prisma pools, query timeouts, provider rate limits, and separate interactive, bulk, integration, and recovery concurrency lanes keyed by Role, Company, or provider as appropriate.
 - Sanitize JD HTML, email HTML, Slack text, and uploaded filenames. Harden JD fetches against SSRF, redirects, private networks, oversized responses, and unsupported MIME types.
 - Rate-limit login callbacks, OAuth starts, CSV imports, bulk actions, and provider callbacks independently.
-- Alert on dead-letter outbox/inbox rows, stale sync cursors, webhook signature failures, state-projection drift, pending Slack posts, warmup regressions, bounce spikes, and contact-safety-check failures.
+- Alert on dead-letter or aging outbox/inbox rows, stale `job_runs` heartbeats and sync cursors, webhook signature failures, state-projection drift, pending Slack posts, warmup regressions, bounce spikes, and contact-safety-check failures.
 - Run scheduled reconciliation for Instantly messages/replies/bounces, HeyReach replies, Slack card/thread state, provider mappings, and Storage orphan objects.
 - Add consistency queries that compare `candidacies.current_pipeline_state` with the latest state event, Submission status with its decision, campaign membership with state, and suppression projection with its latest event.
 - Review Supabase Security Advisor and Performance Advisor after every schema release, and monitor `pg_stat_statements` for slow or unexpectedly broad queries.
@@ -1030,13 +1043,13 @@ Deletion is a controlled workflow, not cascading SQL from the UI. It must identi
 Before the first migration:
 
 - Production organization/project ownership is company-controlled, with MFA and at least two recovery-capable owners.
-- Region is East US/North Virginia as selected, and all application runtimes are region-aligned.
+- Region is East US/North Virginia as selected, and the Vercel web/job compute plus any optional persistent connector are region-aligned.
 - “Automatically expose new tables” is disabled.
 - Automatic RLS may remain enabled, but every migration still contains explicit RLS/grant SQL and tests it.
 - `app` is not in exposed Data API schemas; decide whether to disable the Data API globally after confirming no database REST/GraphQL use.
 - Google is the only enabled Auth provider; redirect URLs are exact for local, preview, and production environments; the Before User Created allowlist hook is deployed and tested.
 - Storage buckets are private and have explicit MIME/size policies before uploads are accepted.
-- `DATABASE_URL`, `WORKER_DATABASE_URL`, `DIRECT_URL`, the Supabase project URL, browser publishable key, server-only secret key if needed, and provider secrets are kept in managed per-environment secrets. The migration password exists only in controlled developer/CI environments, never in Vercel browser or application variables.
+- `DATABASE_URL`, `WORKER_DATABASE_URL`, `DIRECT_URL`, the Supabase project URL, browser publishable key, server-only secret key if needed, and provider secrets are kept in managed per-environment secrets according to the service matrix above. The migration password exists only in controlled developer/CI environments, never in Vercel browser or application variables.
 - Network compatibility for the direct IPv6 migration endpoint is tested from CI; do not discover this during the first production deploy.
 - Backup/PITR tier, retention, RPO/RTO, and restore ownership are decided before live PII.
 - Database, Auth, Storage, and provider spend/usage alerts are configured.
@@ -1048,6 +1061,7 @@ After every migration:
 - Run foreign-key, check, unique, RLS/grant, append-only, state-transition, suppression, idempotency, and metric-fixture tests.
 - Verify Prisma generated types and migration drift.
 - Run representative dashboard/Triage query plans.
+- Smoke-test the expected schema revision plus a synthetic callback → inbox → outbox → Inngest-handler path.
 - Confirm rollback means a forward corrective migration or application rollback—not editing production history.
 
 ## Deliberately deferred extension boundaries
