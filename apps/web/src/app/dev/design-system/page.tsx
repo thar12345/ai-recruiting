@@ -5,6 +5,7 @@ import { DocumentTitle } from "@/components/document-title";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { colourBook, type ColourToken } from "@/design-system/colour-registry";
 import { cn } from "@/lib/utils";
 
 import { ThemeToggle } from "./theme-toggle";
@@ -12,7 +13,7 @@ import { ThemeToggle } from "./theme-toggle";
 type ColourSpecimen = {
   className: string;
   label: string;
-  tokens: string;
+  tokens: readonly ColourToken[];
 };
 
 function ColourPair({ className, label, tokens }: ColourSpecimen) {
@@ -24,7 +25,7 @@ function ColourPair({ className, label, tokens }: ColourSpecimen) {
       )}
     >
       <p className="font-medium">{label}</p>
-      <code className="text-xs">{tokens}</code>
+      <code className="text-xs">{tokens.join(" / ")}</code>
     </article>
   );
 }
@@ -35,7 +36,9 @@ function ColourSwatch({ className, label, tokens }: ColourSpecimen) {
       <div className={cn("h-20", className)} aria-hidden="true" />
       <div className="flex flex-col gap-1 p-3">
         <p className="text-sm font-medium">{label}</p>
-        <code className="text-xs text-muted-foreground">{tokens}</code>
+        <code className="text-xs text-muted-foreground">
+          {tokens.join(" / ")}
+        </code>
       </div>
     </article>
   );
@@ -47,149 +50,6 @@ export default async function DesignSystemPage() {
   }
 
   const t = await getTranslations("DesignSystem");
-
-  const surfaces: ColourSpecimen[] = [
-    {
-      className: "bg-background text-foreground",
-      label: t("colors.background"),
-      tokens: "--background / --foreground",
-    },
-    {
-      className: "bg-card text-card-foreground",
-      label: t("colors.card"),
-      tokens: "--card / --card-foreground",
-    },
-    {
-      className: "bg-popover text-popover-foreground",
-      label: t("colors.popover"),
-      tokens: "--popover / --popover-foreground",
-    },
-    {
-      className: "bg-muted text-muted-foreground",
-      label: t("colors.muted"),
-      tokens: "--muted / --muted-foreground",
-    },
-  ];
-
-  const navigationSurfaces: ColourSpecimen[] = [
-    {
-      className: "bg-sidebar text-sidebar-foreground",
-      label: t("colors.sidebar"),
-      tokens: "--sidebar / --sidebar-foreground",
-    },
-    {
-      className: "bg-sidebar-primary text-sidebar-primary-foreground",
-      label: t("colors.sidebarPrimary"),
-      tokens: "--sidebar-primary / --sidebar-primary-foreground",
-    },
-    {
-      className: "bg-sidebar-accent text-sidebar-accent-foreground",
-      label: t("colors.sidebarAccent"),
-      tokens: "--sidebar-accent / --sidebar-accent-foreground",
-    },
-  ];
-
-  const navigationStructure: ColourSpecimen[] = [
-    {
-      className: "bg-sidebar-border",
-      label: t("colors.sidebarBorder"),
-      tokens: "--sidebar-border",
-    },
-    {
-      className: "bg-sidebar-ring",
-      label: t("colors.sidebarRing"),
-      tokens: "--sidebar-ring",
-    },
-  ];
-
-  const actions: ColourSpecimen[] = [
-    {
-      className: "bg-primary text-primary-foreground",
-      label: t("colors.primary"),
-      tokens: "--primary / --primary-foreground",
-    },
-    {
-      className: "bg-secondary text-secondary-foreground",
-      label: t("colors.secondary"),
-      tokens: "--secondary / --secondary-foreground",
-    },
-    {
-      className: "bg-secondary-hover text-secondary-foreground",
-      label: t("colors.secondaryHover"),
-      tokens: "--secondary-hover / --secondary-foreground",
-    },
-    {
-      className: "bg-accent text-accent-foreground",
-      label: t("colors.accent"),
-      tokens: "--accent / --accent-foreground",
-    },
-    {
-      className: "bg-destructive/10 text-destructive",
-      label: t("colors.destructive"),
-      tokens: "--destructive",
-    },
-    {
-      className: "bg-success text-success-foreground",
-      label: t("colors.success"),
-      tokens: "--success / --success-foreground",
-    },
-    {
-      className: "bg-warning text-warning-foreground",
-      label: t("colors.warning"),
-      tokens: "--warning / --warning-foreground",
-    },
-    {
-      className: "bg-info text-info-foreground",
-      label: t("colors.info"),
-      tokens: "--info / --info-foreground",
-    },
-  ];
-
-  const structural: ColourSpecimen[] = [
-    {
-      className: "bg-border",
-      label: t("colors.border"),
-      tokens: "--border",
-    },
-    {
-      className: "bg-input",
-      label: t("colors.input"),
-      tokens: "--input",
-    },
-    {
-      className: "bg-ring",
-      label: t("colors.ring"),
-      tokens: "--ring",
-    },
-  ];
-
-  const charts: ColourSpecimen[] = [
-    {
-      className: "bg-chart-1",
-      label: t("colors.chart1"),
-      tokens: "--chart-1",
-    },
-    {
-      className: "bg-chart-2",
-      label: t("colors.chart2"),
-      tokens: "--chart-2",
-    },
-    {
-      className: "bg-chart-3",
-      label: t("colors.chart3"),
-      tokens: "--chart-3",
-    },
-    {
-      className: "bg-chart-4",
-      label: t("colors.chart4"),
-      tokens: "--chart-4",
-    },
-    {
-      className: "bg-chart-5",
-      label: t("colors.chart5"),
-      tokens: "--chart-5",
-    },
-  ];
 
   return (
     <main className="min-h-svh bg-background px-6 py-12 text-foreground">
@@ -224,8 +84,13 @@ export default async function DesignSystemPage() {
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {surfaces.map((specimen) => (
-              <ColourPair key={specimen.tokens} {...specimen} />
+            {colourBook.surfaces.map((specimen) => (
+              <ColourPair
+                key={specimen.labelKey}
+                className={specimen.className}
+                label={t(specimen.labelKey)}
+                tokens={specimen.tokens}
+              />
             ))}
           </div>
         </section>
@@ -243,13 +108,23 @@ export default async function DesignSystemPage() {
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {navigationSurfaces.map((specimen) => (
-              <ColourPair key={specimen.tokens} {...specimen} />
+            {colourBook.navigationSurfaces.map((specimen) => (
+              <ColourPair
+                key={specimen.labelKey}
+                className={specimen.className}
+                label={t(specimen.labelKey)}
+                tokens={specimen.tokens}
+              />
             ))}
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {navigationStructure.map((specimen) => (
-              <ColourSwatch key={specimen.tokens} {...specimen} />
+            {colourBook.navigationStructure.map((specimen) => (
+              <ColourSwatch
+                key={specimen.labelKey}
+                className={specimen.className}
+                label={t(specimen.labelKey)}
+                tokens={specimen.tokens}
+              />
             ))}
           </div>
         </section>
@@ -267,8 +142,13 @@ export default async function DesignSystemPage() {
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {actions.map((specimen) => (
-              <ColourPair key={specimen.tokens} {...specimen} />
+            {colourBook.actions.map((specimen) => (
+              <ColourPair
+                key={specimen.labelKey}
+                className={specimen.className}
+                label={t(specimen.labelKey)}
+                tokens={specimen.tokens}
+              />
             ))}
           </div>
         </section>
@@ -338,9 +218,16 @@ export default async function DesignSystemPage() {
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[...structural, ...charts].map((specimen) => (
-              <ColourSwatch key={specimen.tokens} {...specimen} />
-            ))}
+            {[...colourBook.structural, ...colourBook.charts].map(
+              (specimen) => (
+                <ColourSwatch
+                  key={specimen.labelKey}
+                  className={specimen.className}
+                  label={t(specimen.labelKey)}
+                  tokens={specimen.tokens}
+                />
+              ),
+            )}
           </div>
           <article className="rounded-xl border bg-card p-5 text-card-foreground">
             <h3 className="mb-4 font-medium">{t("controls.loading")}</h3>
