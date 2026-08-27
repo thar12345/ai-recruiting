@@ -1,5 +1,7 @@
 import "server-only";
 
+import { assertWorkflowsDeploymentBoundary } from "./internal/environment-boundary.js";
+import { configuredEnvironmentNames } from "./internal/environment-inventory.js";
 import {
   parseWorkflowsEnv,
   type WorkflowsConfig,
@@ -25,4 +27,7 @@ const environment = {
   INNGEST_BASE_URL: process.env.INNGEST_BASE_URL,
 };
 
-export const workflowsConfig: WorkflowsConfig = parseWorkflowsEnv(environment);
+const config: WorkflowsConfig = parseWorkflowsEnv(environment);
+assertWorkflowsDeploymentBoundary(config.appEnv, configuredEnvironmentNames());
+
+export const workflowsConfig = config;

@@ -1,5 +1,7 @@
 import "server-only";
 
+import { assertWebDeploymentBoundary } from "./internal/environment-boundary.js";
+import { configuredEnvironmentNames } from "./internal/environment-inventory.js";
 import {
   parseWebServerEnv,
   type WebServerConfig,
@@ -29,4 +31,7 @@ const environment = {
   INNGEST_BASE_URL: process.env.INNGEST_BASE_URL,
 };
 
-export const webServerConfig: WebServerConfig = parseWebServerEnv(environment);
+const config: WebServerConfig = parseWebServerEnv(environment);
+assertWebDeploymentBoundary(config.appEnv, configuredEnvironmentNames());
+
+export const webServerConfig = config;
