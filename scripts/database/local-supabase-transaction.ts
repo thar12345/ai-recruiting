@@ -767,7 +767,7 @@ function captureTopology(value: unknown): LocalSupabaseLifecycleTopology {
 
 async function verifiedTopology(
   dependencies: CapturedDependencies,
-  runtime: ActiveLocalSupabaseRuntime,
+  runtime: LocalSupabaseTopologyRuntime,
 ): Promise<LocalSupabaseLifecycleTopology> {
   if (!identityIsCurrent(runtime.identity)) {
     return freezeLocalSupabaseAsyncResult({ failure: "identity" });
@@ -793,6 +793,20 @@ async function verifiedTopology(
       ? freezeLocalSupabaseAsyncResult({ failure: "topology" })
       : freezeLocalSupabaseAsyncResult({ failure: "identity" });
   }
+}
+
+function readOnlyTopologyRuntime(
+  runtime: ActiveLocalSupabaseRuntime,
+): LocalSupabaseTopologyRuntime {
+  const docker = Object.freeze({
+    inspectNetwork: runtime.docker.inspectNetwork,
+    inspectProjectContainers: runtime.docker.inspectProjectContainers,
+  });
+  return Object.freeze({
+    desktop: runtime.desktop,
+    docker,
+    identity: runtime.identity,
+  });
 }
 
 function shieldCapturedLocalSupabaseResult<Result extends object>(
@@ -971,10 +985,11 @@ export async function runLocalSupabaseLifecycleOperation<Result extends object>(
   }
 
   const runtime = preparation.session.runtime;
+  const topologyRuntime = readOnlyTopologyRuntime(runtime);
   const context = Object.freeze({
     identityIsCurrent: () => identityIsCurrent(runtime.identity),
     runtime,
-    verifyTopology: () => verifiedTopology(dependencies, runtime),
+    verifyTopology: () => verifiedTopology(dependencies, topologyRuntime),
   });
   let captured: CapturedLocalSupabaseLifecycleResult<
     Result | LocalSupabaseLifecycleResult<never>

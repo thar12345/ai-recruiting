@@ -20,7 +20,10 @@ import {
   runLocalSupabaseLifecycleOperation,
 } from "./local-supabase-transaction.js";
 import type { LocalSupabaseSessionPreparation } from "./local-supabase-session.js";
-import type { LocalSupabaseTopologyVerification } from "./local-supabase-topology.js";
+import type {
+  LocalSupabaseTopologyRuntime,
+  LocalSupabaseTopologyVerification,
+} from "./local-supabase-topology.js";
 import {
   localSupabaseIdentity,
   resolveLocalSupabaseIdentity,
@@ -2596,6 +2599,7 @@ test("captures dependency callbacks once and invokes them with an inert receiver
   let prepareReads = 0;
   let verifierReads = 0;
   const receivers: unknown[] = [];
+  const topologyRuntimes: LocalSupabaseTopologyRuntime[] = [];
   const dependencies = Object.create(null) as LocalSupabaseStartDependencies;
   Object.defineProperties(dependencies, {
     prepareSession: {
@@ -2614,8 +2618,12 @@ test("captures dependency callbacks once and invokes them with an inert receiver
       enumerable: true,
       get: () => {
         verifierReads += 1;
-        return async function (this: unknown) {
+        return async function (
+          this: unknown,
+          runtime: LocalSupabaseTopologyRuntime,
+        ) {
           receivers.push(this);
+          topologyRuntimes.push(runtime);
           return ready;
         };
       },
@@ -2628,6 +2636,28 @@ test("captures dependency callbacks once and invokes them with an inert receiver
   assert.equal(receivers.length, 2);
   assert.equal(receivers[0], receivers[1]);
   assert.equal(Object.getPrototypeOf(receivers[0] as object), null);
+  assert.equal(topologyRuntimes.length, 1);
+  const [topologyRuntime] = topologyRuntimes;
+  assert.ok(topologyRuntime);
+  assert.notEqual(topologyRuntime, harness.runtime);
+  assert.equal(Object.isFrozen(topologyRuntime), true);
+  assert.deepEqual(Object.keys(topologyRuntime).sort(), [
+    "desktop",
+    "docker",
+    "identity",
+  ]);
+  assert.equal(Object.hasOwn(topologyRuntime, "runSupabase"), false);
+  assert.notEqual(topologyRuntime.docker, harness.runtime.docker);
+  assert.equal(Object.isFrozen(topologyRuntime.docker), true);
+  assert.deepEqual(Object.keys(topologyRuntime.docker).sort(), [
+    "inspectNetwork",
+    "inspectProjectContainers",
+  ]);
+  assert.equal(Object.hasOwn(topologyRuntime.docker, "createNetwork"), false);
+  assert.equal(
+    Object.hasOwn(topologyRuntime.docker, "removeProjectContainers"),
+    false,
+  );
 });
 
 test("reads a topology projection once and returns a frozen exact result", async () => {
