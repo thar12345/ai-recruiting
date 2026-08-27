@@ -33,26 +33,26 @@ flowchart LR
 
 ## Selected stack
 
-| Area                    | Technology                                            | Role                                                                                  |
-| ----------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Language and workspace  | TypeScript, pnpm workspaces                           | Strict, shared contracts across web, jobs, domain code, and provider adapters         |
-| Internal web app        | Next.js App Router, React                             | Operator UI, authenticated mutations, callback endpoints, and server-side validation  |
-| UI                      | Tailwind CSS, shadcn/ui                               | Provena-owned accessible component system                                             |
-| Product UI utilities    | TanStack Table, React Hook Form, Zod                  | Dense tables, forms, and validation                                                   |
-| Database                | Supabase PostgreSQL                                   | Canonical transactional store, event history, and future reporting source             |
-| Data access             | Prisma                                                | Typed server-side queries and checked-in migrations                                   |
-| Authentication          | Supabase Auth with Google OAuth                       | Google-only sign-in restricted by an application-managed email allowlist              |
-| Files                   | Private Supabase Storage buckets                      | Transcript and CSV uploads plus durable integration artifacts                         |
-| Background jobs         | Inngest                                               | Durable steps, retries, schedules, concurrency, event waits, and polling              |
-| AI                      | OpenAI Responses API with Structured Outputs          | Brain extraction, strategy generation, profile evaluation, classification, and drafts |
-| Candidate data          | Crust Data                                            | V1 profile search and publish-time person enrichment                                  |
-| Conditional enrichment  | Clay behind an enrichment adapter                     | Optional fallback only if the PRD's measured Crust threshold is missed                |
-| Email infrastructure    | Instantly                                             | DFY domains and inboxes, warmup, caps, email execution, and webhooks                  |
-| LinkedIn infrastructure | HeyReach                                              | Manual campaigns, CSV exchange, and read-only reply polling                           |
-| Client surface          | Slack Bolt for JavaScript                             | Candidate decisions, required Pass feedback, threads, and notifications               |
-| Intake input            | Granola transcript paste or upload                    | Human-supplied call transcript with source-line provenance                            |
-| Operations              | Vercel, Render, Sentry, OpenTelemetry, GitHub Actions | Hosting, long-lived integration processes, observability, and CI/CD                   |
-| Testing                 | Vitest, Testing Library, Playwright, axe-core         | Unit, component, browser-contract, and accessibility-regression coverage              |
+| Area                    | Technology                                            | Role                                                                                                             |
+| ----------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Language and workspace  | TypeScript, pnpm workspaces                           | Strict, shared contracts across web, jobs, domain code, and provider adapters                                    |
+| Internal web app        | Next.js App Router, React                             | Operator UI, authenticated mutations, callback endpoints, and server-side validation                             |
+| UI                      | Tailwind CSS, shadcn/ui                               | Provena-owned accessible component system                                                                        |
+| Product UI utilities    | TanStack Table, React Hook Form, Zod                  | Dense tables, forms, and validation                                                                              |
+| Database                | Supabase PostgreSQL                                   | Canonical transactional store, event history, and future reporting source                                        |
+| Data access             | Prisma                                                | Typed server-side queries; one checked-in migration authority selected by the database-architecture replay spike |
+| Authentication          | Supabase Auth with Google OAuth                       | Google-only sign-in restricted by an application-managed email allowlist                                         |
+| Files                   | Private Supabase Storage buckets                      | Transcript and CSV uploads plus durable integration artifacts                                                    |
+| Background jobs         | Inngest                                               | Durable steps, retries, schedules, concurrency, event waits, and polling                                         |
+| AI                      | OpenAI Responses API with Structured Outputs          | Brain extraction, strategy generation, profile evaluation, classification, and drafts                            |
+| Candidate data          | Crust Data                                            | V1 profile search and publish-time person enrichment                                                             |
+| Conditional enrichment  | Clay behind an enrichment adapter                     | Optional fallback only if the PRD's measured Crust threshold is missed                                           |
+| Email infrastructure    | Instantly                                             | DFY domains and inboxes, warmup, caps, email execution, and webhooks                                             |
+| LinkedIn infrastructure | HeyReach                                              | Manual campaigns, CSV exchange, and read-only reply polling                                                      |
+| Client surface          | Slack Bolt for JavaScript                             | Candidate decisions, required Pass feedback, threads, and notifications                                          |
+| Intake input            | Granola transcript paste or upload                    | Human-supplied call transcript with source-line provenance                                                       |
+| Operations              | Vercel, Render, Sentry, OpenTelemetry, GitHub Actions | Hosting, long-lived integration processes, observability, and CI/CD                                              |
+| Testing                 | Vitest, Testing Library, Playwright, axe-core         | Unit, component, browser-contract, and accessibility-regression coverage                                         |
 
 Next.js handles the internal UI and short application requests. Inngest handles long-running sourcing, AI, enrichment, synchronization, and follow-ups. shadcn/ui is the canonical design system; product components are composed from its primitives.
 
@@ -74,7 +74,7 @@ Day-one metric sources retain the authoritative intake timestamp, successful sen
 
 Email, LinkedIn, and Slack-thread content share one normalized message model with channel, direction, external reference, timestamps, and raw provenance. Provider-specific payloads remain at the adapter boundary.
 
-Prisma is server-only. Runtime traffic uses a pooled connection and migrations use a direct connection. Service-role keys and encrypted provider tokens never reach browsers or provider-controlled tables.
+Prisma is server-only. Runtime traffic uses least-privilege pooled database roles and migrations use a direct owner connection. [Database Architecture](./DATABASE_ARCHITECTURE.md) defines the clean-replay gate that selects either Prisma Migrate or Supabase SQL migrations as the sole DDL history; the two are never run in parallel. Supabase server secrets and encrypted provider tokens never reach browsers or provider-controlled tables.
 
 ## Provider boundaries
 
