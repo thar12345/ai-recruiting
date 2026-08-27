@@ -397,22 +397,29 @@ test("pins one identity, home, endpoint, and execution profile", (t) => {
   );
   assert.deepEqual(runtime.docker.inspectNetwork(), { failure: "docker" });
   assert.equal(runtime.docker.createNetwork(), false);
+  assert.deepEqual(runtime.docker.inspectProjectContainers(), {
+    failure: "docker",
+  });
   assert.equal(harness.calls.length, callCount);
 });
 
-test("binds the Docker network lifecycle to the pinned runtime", (t) => {
+test("binds Docker inventory to the same pinned runtime as the network", (t) => {
   const endpoint =
     platform() === "win32"
       ? "npipe:////./pipe/docker_engine"
       : "unix:///var/run/docker.sock";
   const harness = createHarness(t, {
     dockerEndpoint: endpoint,
-    response: (call) =>
-      call.command === "docker" &&
-      call.arguments_[0] === "network" &&
-      call.arguments_[1] === "ls"
-        ? result()
-        : undefined,
+    response: (call) => {
+      if (call.command !== "docker") return undefined;
+      if (
+        (call.arguments_[0] === "network" && call.arguments_[1] === "ls") ||
+        call.arguments_[0] === "ps"
+      ) {
+        return result();
+      }
+      return undefined;
+    },
   });
   const preparation = prepareLocalSupabaseRuntime(harness.dependencies);
   assertPrepared(preparation);
@@ -438,6 +445,27 @@ test("binds the Docker network lifecycle to the pinned runtime", (t) => {
   assert.equal(call?.options.shell, false);
   assert.deepEqual(call?.options.stdio, ["ignore", "pipe", "ignore"]);
   assert.equal(call?.options.timeout, 30_000);
+  assert.deepEqual(preparation.runtime.docker.inspectProjectContainers(), {
+    state: "absent",
+  });
+  const containerCall = harness.calls.at(-1);
+  assert.deepEqual(containerCall?.arguments_, [
+    "ps",
+    "--all",
+    "--filter",
+    `label=com.supabase.cli.project=${localSupabaseIdentity.projectId}`,
+    "--no-trunc",
+    "--format",
+    "{{.ID}}",
+  ]);
+  assert.equal(containerCall?.command, "docker");
+  assert.equal(containerCall?.options.cwd, localSupabaseIdentity.workdir);
+  assert.equal(containerCall?.options.env?.DOCKER_HOST, endpoint);
+  assert.equal(containerCall?.options.killSignal, "SIGKILL");
+  assert.equal(containerCall?.options.maxBuffer, 65_536);
+  assert.equal(containerCall?.options.shell, false);
+  assert.deepEqual(containerCall?.options.stdio, ["ignore", "pipe", "ignore"]);
+  assert.equal(containerCall?.options.timeout, 30_000);
   assert.equal(preparation.runtime.dispose(), true);
 });
 
