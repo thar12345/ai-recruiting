@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; local infrastructure CLI scaffold is available<br>
+**Status:** Accepted design contract; local CLI and generic database foundation are available<br>
 **Last updated:** August 27, 2026<br>
 **Decision:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority
 
@@ -8,9 +8,8 @@
 
 Infrastructure PRs implement only reusable platform foundations. Domain tables,
 Auth membership flows, provider behavior, and other PRD-owned contracts in this
-document ship with the full-stack feature that owns them; the implementation
-order below describes the complete target architecture, not the infrastructure
-PR stack.
+document ship with the full-stack feature that owns them. They are not part of
+the infrastructure PR stack.
 
 ## Checked-in layout
 
@@ -18,37 +17,35 @@ PR stack.
 supabase/
 ├── config.toml                       # local Auth, Storage, API, mail, and database configuration
 ├── migrations/
-│   └── YYYYMMDDHHMMSS_description.sql
+│   └── 20260827114317_create_database_foundations.sql
 ├── seeds/
-│   ├── 00_reference.sql              # migration-owned stable reference rows only
-│   └── 90_development.sql            # deterministic synthetic local records
+│   ├── 00_reference.sql              # empty until a feature owns reference data
+│   └── 90_development.sql            # empty until a feature owns synthetic fixtures
 ├── tests/
-│   ├── 01_structure.test.sql
-│   ├── 02_grants_rls.test.sql
-│   ├── 03_auth_hook.test.sql
-│   ├── 04_state_machine.test.sql
-│   ├── 05_suppression.test.sql
-│   ├── 06_inbox_outbox.test.sql
-│   ├── 07_vault.test.sql
-│   └── 08_storage.test.sql
+│   ├── 00_harness.test.sql
+│   ├── 01_foundations_structure.test.sql
+│   └── 02_foundations_privileges.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
+```
 
+Later infrastructure PRs add the generic database client and verification
+tooling below. Feature-owned repositories and SQL wrappers live beside their
+feature when they are implemented.
+
+```text
 packages/database/
 ├── package.json
 ├── prisma.config.ts                  # generation/introspection config, never migration config
 ├── prisma/schema.prisma              # query model for schema app only
 ├── src/client.ts
 ├── src/generated/                    # generated Prisma client; always ignored and rebuilt
-├── src/repositories/
-├── src/sql/                          # reviewed protected-function wrappers
-└── test/
+└── src/schema-compatibility.ts
 
 scripts/database/
 ├── create-migration.ts
 ├── verify-drift.ts
 ├── verify-schema-revision.ts
 ├── provision-runtime-logins.ts
-├── bootstrap-member.ts
 └── snapshot-previous-release.ts
 ```
 
@@ -83,6 +80,29 @@ Rules:
 5. Never use the Supabase Table Editor/SQL Editor for undocumented changes. Never run Prisma migration or `db push` commands.
 6. `supabase db reset` is local-only. `--linked` reset is prohibited by release scripts and production runbooks.
 
+Every migration that creates Provena-owned objects assumes the non-login owner,
+uses fully qualified names, records its filename timestamp, and restores the
+direct connection role before the CLI writes migration history:
+
+```sql
+begin;
+set role provena_migrator;
+set search_path = '';
+
+-- Fully qualified feature DDL and explicit grants belong here.
+
+insert into app.schema_revisions (revision)
+values ('YYYYMMDDHHMMSS');
+
+reset search_path;
+reset role;
+commit;
+```
+
+Platform administration that cannot run as `provena_migrator`, such as enabling
+a reviewed extension, stays narrowly isolated before `SET ROLE` in the same
+migration.
+
 ## Local `config.toml` and seeds
 
 Initialize once with the pinned CLI and commit the resulting `supabase/config.toml`. Configure:
@@ -90,11 +110,11 @@ Initialize once with the pinned CLI and commit the resulting `supabase/config.to
 - local API `54321`, PostgreSQL `54322`, Studio `54323`, Inbucket `54324`;
 - the same PostgreSQL major as hosted projects;
 - `app` excluded from API exposed schemas and `private` never exposed;
-- Google as the only production Auth provider, with local fixture Auth enabled only for tests;
-- exact local redirect URLs `http://localhost:3000/auth/callback`;
-- the Before User Created hook by SQL migration/configuration;
-- private Storage buckets, file-size limits, and MIME allowlists;
 - seed paths in deterministic order: `./seeds/00_reference.sql`, then `./seeds/90_development.sql`.
+
+The infrastructure baseline enables local Auth and Storage services but creates
+no provider, hook, user, bucket, or policy. A full-stack feature adds its own
+Auth or Storage configuration, migration, fixtures, and tests together.
 
 Commit the order explicitly:
 
@@ -104,7 +124,9 @@ enabled = true
 sql_paths = ["./seeds/00_reference.sql", "./seeds/90_development.sql"]
 ```
 
-Local development seed data is synthetic and stable: one active Member, one Company, one Draft and one Active Role, one approved Role Brain version, several Candidacies across pipeline states, a suppression record, inbox/outbox fixtures, and no realistic personal information. Production is never seeded. Staging fixtures use a separate explicit command and may not contain production exports.
+Both seed files remain intentionally empty in the infrastructure baseline. A
+feature may add deterministic synthetic records that it owns; production is
+never seeded, and staging fixtures may not contain production exports.
 
 ## Schema revision contract
 
@@ -125,18 +147,20 @@ export const MIN_SCHEMA_REVISION = "<oldest-compatible-migration>";
 export const MAX_SCHEMA_REVISION = "<newest-tested-migration>";
 ```
 
-Readiness fails with `schema_incompatible` outside that inclusive range. Workflow claim functions also return no work outside the range. The release workflow compares the exact expected latest migration after `db push`; it never accepts “at least this revision” accidentally.
+Readiness fails with `schema_incompatible` outside that inclusive range. The
+release workflow compares the exact expected latest migration after `db push`;
+it never accepts “at least this revision” accidentally.
 
 ## Runtime roles and logins
 
 Migrations create privilege-group roles with `NOLOGIN`:
 
-| Group role         | Purpose                                                                                               |
-| ------------------ | ----------------------------------------------------------------------------------------------------- |
-| `provena_web`      | authenticated operator reads/commands, file metadata, narrow webhook acceptance, outbox wake metadata |
-| `provena_worker`   | background reads/commands, inbox/outbox claims, integration normalization, provider state updates     |
-| `provena_migrator` | optional non-superuser owner for Provena schemas; DDL only from release                               |
-| `provena_backup`   | read-only `app` data export and backup verification; no Vault secret access                           |
+| Group role         | Purpose                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| `provena_web`      | server-side web database connection; feature migrations grant its exact surface             |
+| `provena_worker`   | background-worker database connection; feature migrations grant its exact surface           |
+| `provena_migrator` | non-login owner for Provena schemas and objects; assumed only by reviewed migrations        |
+| `provena_backup`   | future read-only backup connection; tables must be explicitly classified before it can read |
 
 Provisioning grants exactly one group role to each random-password `LOGIN` role. Local uses stable web/worker login names; hosted environments additionally create the backup login:
 
@@ -174,9 +198,16 @@ At runtime, `@prisma/adapter-pg` uses:
 
 `DIRECT_URL` is release-only and is never part of a Vercel project. Connection compatibility with the pinned Prisma/pg versions is a foundation test, not a product spike.
 
-## Auth and allowlist implementation
+## Feature-owned database contracts (not infrastructure)
 
-### Database hook
+The sections below preserve target database boundaries for future full-stack
+features. They are not infrastructure-foundation tasks and must not be
+implemented ahead of the product feature that owns their UI, application logic,
+migration, and tests.
+
+### Auth and allowlist implementation
+
+#### Database hook
 
 `private.before_user_created(event jsonb)` is a `SECURITY DEFINER` Supabase Before User Created hook. With an empty `search_path`, it:
 
@@ -187,7 +218,7 @@ At runtime, `@prisma/adapter-pg` uses:
 
 Only `supabase_auth_admin` can execute the hook. It receives no direct table privileges. pgTAP tests cover wrong provider, absent/unverified email, revoked Member, active Member, and search-path injection.
 
-### Application flow
+#### Application flow
 
 `apps/web` uses `@supabase/ssr` browser/server clients and one Next.js `proxy.ts` for cookie refresh only. `/auth/callback` calls `exchangeCodeForSession(code)`, then `getUser()`, rechecks the Member, and atomically binds `members.auth_user_id` if it is unused. `requireMember()` uses verified `getClaims()`/`getUser()` plus the current active Member on every protected request. Neither proxy nor a cookie-derived session is the authorization decision.
 
@@ -199,7 +230,7 @@ pnpm members:bootstrap --email owner@example.com --environment staging
 
 The script requires an environment confirmation, uses `DIRECT_URL`, inserts/reactivates exactly one normalized email, and records an Audit Event. Production invocation requires the GitHub `production` environment approval. Settings cannot revoke the final active Member.
 
-## Protected database commands
+### Protected database commands
 
 High-risk operations use typed wrappers over schema-qualified protected functions, including:
 
@@ -214,7 +245,7 @@ High-risk operations use typed wrappers over schema-qualified protected function
 
 Functions use explicit scalar/JSON arguments validated again in SQL, fixed search paths, narrow execute grants, optimistic versions/idempotency keys, and atomic Audit/Event/Outbox writes. They return stable table-shaped results versioned by TypeScript schemas. No route issues free-form raw SQL.
 
-## Vault credential boundary
+### Vault credential boundary
 
 Enable Supabase Vault by migration. `provider_connections.credential_secret_ref` references a Vault secret UUID semantically; do not add an FK into the extension-owned schema.
 
@@ -229,7 +260,7 @@ Local and pull-request tests use deterministic fake tokens in local Vault. Never
 
 Supabase documents Vault as Public Alpha, so live-token use has a hard production gate: in staging, prove extension availability, access-function behavior, backup/restore into a separate project, and the root/encryption-key recovery path with Supabase support. If decrypted secrets cannot be recovered predictably or the feature's support/SLA is unacceptable, do not store production tokens there. Supersede ADR 0003 and implement AWS Secrets Manager behind the same opaque `credential_secret_ref`/credential-store port; no product table or provider adapter may assume a Vault UUID format.
 
-## Storage implementation
+### Storage implementation
 
 Migrations create private buckets:
 
@@ -245,21 +276,19 @@ pgTAP and integration tests prove anonymous/revoked users cannot read/write, cro
 
 ## Database tests
 
-`pnpm db:test` starts local Supabase if necessary and runs `supabase test db`, followed by TypeScript repository integration tests. Required assertions include:
+`pnpm db:test` starts local Supabase if necessary and runs `supabase test db`.
+The infrastructure suite verifies:
 
-- all expected schemas/extensions/tables/functions/indexes exist;
-- every `app` table has RLS and intended grants only;
-- append-only tables reject update/delete from runtimes;
-- Auth hook and final-Member rules;
-- exact Candidate transitions, sequence allocation, state-event ordering, and optimistic concurrency;
-- suppression at surface and send with normalization/dedupe;
-- webhook uniqueness, inbox claims, outbox leases, stale claim tokens, and idempotency;
-- Vault non-enumerability and scoped access;
-- Storage policies;
-- schema revision and readiness role access;
-- representative dashboard/Triage query plans do not regress beyond stored thresholds.
+- the platform schemas, extension, revision contract, and non-login roles;
+- the schema-access matrix, RLS baseline, security-definer hardening, and
+  effective privileges;
+- default-deny behavior for future tables, sequences, functions, and types;
+- preservation of Supabase-managed Auth and Storage foundations without
+  creating product objects.
 
-Every test runs in a transaction where supported and uses synthetic records. Security tests use `SET ROLE`/authenticated JWT fixtures to exercise the real caller identity rather than testing only as database owner.
+Every SQL test runs in a transaction and rolls back its probes. Each full-stack
+feature adds its own schema invariants, policies, fixtures, and integration tests
+in the same feature PR; the infrastructure suite does not pre-implement them.
 
 ## CI and release
 
@@ -282,37 +311,41 @@ Staging and production release jobs:
 2. confirm the target Supabase project ref and expected migration list;
 3. run a dry-run/diff review command;
 4. execute `supabase db push --db-url "$DIRECT_URL"` once;
-5. verify exact schema revision, roles, Auth hook, grants/RLS, Vault functions, and Storage policies;
+5. verify the exact schema revision, role attributes, grants, and RLS baseline;
 6. provision/verify runtime login passwords if changed;
 7. allow compatible workflow/web deployment;
-8. run the synthetic callback -> inbox -> outbox -> Inngest smoke path.
+8. run infrastructure readiness and deployment smoke checks.
 
 No Vercel build or runtime has `DIRECT_URL` or Supabase access tokens capable of migration.
 
 ## Implementation order
 
-Create the foundation in this order:
+Create the reusable infrastructure foundation in this order:
 
 1. `supabase/config.toml`, root CLI scripts, empty clean replay.
 2. schemas, extensions, schema revision, roles/default privileges.
-3. `members`, Auth hook, bootstrap script, Auth integration tests.
-4. reliability primitives: Audit, idempotency, inbox, outbox, job runs, protected claim functions.
-5. Vault functions and Provider Connection credential references.
-6. Storage buckets/policies and artifact lifecycle.
-7. initial core-domain migrations needed by the first product slice.
-8. Prisma projection/client/repository harness and drift script.
-9. CI clean replay, previous-release upgrade, and protected release workflow.
+3. generated database types/client factories, runtime connection separation, and drift checks.
+4. infrastructure readiness, diagnostics, and observability.
+5. clean-clone bootstrap and prerequisite verification.
+6. CI clean replay, security checks, and migration validation.
+7. local service hardening without product providers, hooks, buckets, or policies.
+8. protected staged deployment, smoke verification, promotion, and rollback.
+9. independent backup, restore, retention, and recovery drills.
+
+Domain tables, Auth membership, provider integrations, product reliability
+primitives, Vault credential references, Storage buckets, and workflow behavior
+are deliberately absent from this sequence. They ship with the full-stack
+feature that owns them.
 
 ## Foundation acceptance checklist
 
 Supabase infrastructure is ready for product code only when a clean clone can run the documented local commands and:
 
 - recreate the full local Supabase stack without Dashboard changes;
-- authenticate an allowlisted Google fixture and reject an unlisted/revoked identity;
-- connect through distinct web and worker pooled logins and prove forbidden access fails;
+- replay generic migrations when cluster-global roles already exist;
+- connect through distinct web and worker roles and prove forbidden access fails;
 - generate Prisma and pass SQL/Prisma drift detection;
-- pass grants/RLS/function/Vault/Storage tests;
-- commit and recover synthetic inbox/outbox work under duplicate and crash scenarios;
+- pass generic role, grant, RLS, and security-definer tests;
 - expose a compatible schema revision to both deployables;
 - release to staging only through the protected migration-before-deploy sequence;
 - restore a backup into a separate test project and reprovision runtime credentials according to [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).

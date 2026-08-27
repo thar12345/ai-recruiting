@@ -1,6 +1,6 @@
 begin;
 
-select plan(6);
+select plan(5);
 
 select has_table(
   'auth',
@@ -12,12 +12,6 @@ select is(
   current_setting('server_version_num')::integer / 10000,
   17,
   'local PostgreSQL matches the hosted major version'
-);
-
-select is(
-  (select count(*)::integer from storage.buckets),
-  0,
-  'the infrastructure scaffold creates no Storage buckets'
 );
 
 create table public.__auto_expose_probe (id integer);

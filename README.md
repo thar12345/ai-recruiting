@@ -46,9 +46,9 @@ pnpm dev
 
 It is available at <http://localhost:3000> by default.
 
-The repository also includes the first local Supabase foundation. Start it and
-prove that the empty migration history, ordered seed files, and pgTAP harness
-replay cleanly with:
+The repository also includes the local Supabase and generic database
+foundation. Start it and prove that the migration history, ordered empty seed
+files, roles/grants, and pgTAP harness replay cleanly with:
 
 ```sh
 pnpm supabase:start
@@ -65,9 +65,11 @@ stack if any published port is reachable through a non-loopback host interface.
 On Docker Desktop `4.52` or newer, configure `portBindingBehavior` as
 `default-local-port-binding`; the guard reports a failure if the effective
 binding is unsafe. Auth and Storage services are available locally, but this
-scaffold defines no providers, hooks, users, sign-in flows, buckets,
-application-owned schemas, records, or feature contracts. Those are excluded
-from infrastructure PRs and arrive with their owning full-stack features.
+foundation defines only the non-exposed `app` and `private` schemas, non-login
+database roles, default-deny privileges, `citext`, and schema-revision metadata.
+It defines no providers, hooks, users, sign-in flows, buckets, domain tables, or
+feature contracts. Those are excluded from infrastructure PRs and arrive with
+their owning full-stack features.
 
 Run the unit test suite once with `pnpm test`, or keep Vitest running during
 development with `pnpm test:watch`.
