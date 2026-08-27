@@ -7,6 +7,14 @@
     "status": "Base preparada",
     "description": "La base de la aplicación está lista."
   },
+  "LocaleSwitcher": {
+    "label": "Idioma",
+    "options": {
+      "en": "Inglés",
+      "es": "Español"
+    },
+    "error": "No pudimos cambiar el idioma."
+  },
   "AppState": {
     "loading": "Cargando la página",
     "error": {
