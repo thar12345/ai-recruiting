@@ -83,6 +83,11 @@ test.describe("application shell", () => {
     await expect(page).toHaveURL("/");
     await expect(page.locator("html")).toHaveAttribute("lang", "es");
     await expect(page.getByText(spanishMessages.HomePage.status)).toBeVisible();
+    await expect(page).toHaveTitle(spanishMessages.App.name);
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+      "content",
+      spanishMessages.App.description,
+    );
     await expect(
       page.getByRole("button", {
         name: spanishMessages.LocaleSwitcher.options.es,
