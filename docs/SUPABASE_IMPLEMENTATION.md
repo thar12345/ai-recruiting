@@ -40,6 +40,7 @@ packages/database/
     └── index.ts
 
 scripts/database/
+├── local-supabase-diff.ts           # pure pinned diff-output contract
 ├── local-prisma-introspection.ts     # isolated pinned local projection reads
 ├── local-prisma-schema-check.ts      # credential-free temporary schema checks
 ├── prisma-projection.ts              # pure checked/live projection contract
@@ -107,6 +108,11 @@ checked file. The authority gate pins the complete reviewed source fingerprint,
 so changing any URL validation, CLI provenance, workspace, environment, bound,
 or control-flow behavior requires an explicit exception review. A later drift
 command composes that runtime with the pure projection verifier.
+
+The protected Supabase `db diff` runtime returns JSON only. Its pure output
+contract accepts the pinned `pg-delta` engine, the exact ordered `app` and
+`private` schema scope, and an empty diff; malformed, unsuccessful, or nonempty
+results fail with fixed messages that never replay SQL.
 
 Every migration that creates Provena-owned objects assumes the non-login owner,
 uses fully qualified names, records its filename timestamp, and restores the
