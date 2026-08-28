@@ -63,14 +63,6 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["scripts/database/local-supabase-cli.ts", new Set(["argv", "exitCode"])],
   [
-    "scripts/database/supabase-start.ts",
-    new Set(["argv", "execPath", "exitCode"]),
-  ],
-  [
-    "scripts/database/supabase-status.ts",
-    new Set(["argv", "execPath", "exitCode"]),
-  ],
-  [
     "packages/config/scripts/verify-environment-access.ts",
     new Set(["cwd", "exitCode"]),
   ],
@@ -1209,16 +1201,6 @@ function verifyRuleFixtures(): number {
       path: "scripts/database/local-supabase-cli.ts",
       source:
         "const argument = process.argv[1]; process.exitCode = argument?.length ?? 0;",
-    },
-    {
-      path: "scripts/database/supabase-status.ts",
-      source:
-        "const argument = process.argv[1]; const executable = process.execPath; process.exitCode = executable.length + (argument?.length ?? 0);",
-    },
-    {
-      path: "scripts/database/supabase-start.ts",
-      source:
-        "const argument = process.argv[1]; const executable = process.execPath; process.exitCode = executable.length + (argument?.length ?? 0);",
     },
     {
       path: LOCAL_SUPABASE_ENVIRONMENT_PATH,
