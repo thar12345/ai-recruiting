@@ -9,13 +9,17 @@ bootstrap, runtime health verification, application/database CI, and a guarded
 hosted Supabase staging provisioner. A checked CloudFormation foundation also
 defines the retained AWS backup destination, encryption, logging, and
 least-privilege roles; its live deployment is tracked separately from the
-template. The infrastructure sequence also owns the still-planned neutral
-deployment and operations scaffolding. PRD tables and workflows, Auth users/sign-in/providers,
-Storage buckets and policies, Vault/provider credentials, Slack configuration,
-inbox/outbox behavior, provider adapters, and business APIs or UI are delivered
-with the full-stack feature that first needs them. Target architecture documents
-describe those later contracts; they are not an instruction to pre-build
-product behavior in infrastructure pull requests.
+template. The protected staging web environment, Vercel project, and ordered
+database-to-web release workflow are also available, with a live liveness-only
+bootstrap deployment; automated releases await the remaining hosted
+credentials. The infrastructure sequence still owns
+neutral readiness, observability, backup execution, and recovery scaffolding.
+PRD tables and workflows, Auth users/sign-in/providers, Storage buckets and
+policies, Vault/provider credentials, Slack configuration, inbox/outbox
+behavior, provider adapters, and business APIs or UI are delivered with the
+full-stack feature that first needs them. Target architecture documents describe
+those later contracts; they are not an instruction to pre-build product
+behavior in infrastructure pull requests.
 
 ## Documentation
 
@@ -30,6 +34,7 @@ product behavior in infrastructure pull requests.
 - [Local development and testing](docs/LOCAL_DEVELOPMENT_AND_TESTING.md) — clean-clone stack, commands, fixtures, and test gates
 - [Operations runbooks](docs/OPERATIONS_RUNBOOKS.md) — health, alerts, backup, recovery, and incidents
 - [AWS production backup foundation](infrastructure/aws/README.md) — inventory, reviewed deployment, and verification runbook
+- [Vercel staging web deployment](infrastructure/vercel/README.md) — live project, protected secrets, release, and rollback
 - [Architecture decisions](docs/adr/README.md) — accepted scaffold-blocking decisions and their consequences
 - [Localization](docs/LOCALIZATION.md) and [colour system](docs/COLOUR_SYSTEM.md) — frontend content and design-token contracts
 

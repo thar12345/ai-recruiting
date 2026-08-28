@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; local environment generation, hosted Supabase staging provisioning tooling, and the AWS backup-foundation template are available; the main-only `production-backup` GitHub environment is provisioned; hosted database and AWS resources are not yet recorded as provisioned<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked AWS backup foundation, protected staging web deployment, and canonical liveness-only bootstrap release are available; hosted database credentials, automated staging releases, workflow deployable, production release, and live AWS stack remain pending<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -38,7 +38,8 @@ All Vercel Node functions execute in `iad1`, aligned with the selected Supabase 
 - Vercel Root Directory: `apps/web`
 - Framework preset: Next.js
 - Install command: `corepack enable pnpm && pnpm install --frozen-lockfile`
-- Build command: `pnpm --filter @provena/web build`
+- Build command: `pnpm --workspace-root build` (including deterministic database
+  client generation)
 - Node version: the repository's `.node-version`
 - Region: `iad1`
 - Routes: operator application, `/auth/callback`, `/api/slack/events`, `/api/webhooks/instantly/[connectionPublicId]`, `/api/health`, `/api/ready`
@@ -159,7 +160,7 @@ feature-owned and is not emitted by this command.
 | `DIRECT_URL`                            | target owner URL via direct or port-5432 session mode; TLS required          |
 | `WEB_DATABASE_URL`                      | active-slot web login through port-6543 transaction mode                     |
 | `WORKER_DATABASE_URL`                   | same-slot worker login through port-6543 transaction mode                    |
-| `VERCEL_TOKEN`                          | scoped deployment token                                                      |
+| `VERCEL_TOKEN`                          | expiring access token scoped to the Provena team                             |
 | `VERCEL_ORG_ID`                         | Provena Vercel organization                                                  |
 | `VERCEL_WEB_PROJECT_ID`                 | environment's web project                                                    |
 | `VERCEL_WORKFLOWS_PROJECT_ID`           | environment's workflow project                                               |
@@ -177,10 +178,12 @@ feature-owned and is not emitted by this command.
 | `AWS_REGION`                            | `us-east-1`                                                                  |
 
 GitHub `staging`, `production`, and `production-backup` environments isolate
-values. The live `production-backup` environment has one exact custom deployment
-branch policy for `main` and currently has no secrets or variables. The staging
-and production environments arrive with their release capability. Production
-releases require reviewer approval. The scheduled backup environment cannot
+values. The live `staging` and `production-backup` environments each have one
+exact custom deployment branch policy for `main`; `production-backup` currently
+has no secrets or variables. Staging contains the known Supabase identifiers,
+Vercel project identifiers, and canonical web origin, while its database URLs
+and access tokens remain pending. The production environment arrives with its release capability, and
+production releases require reviewer approval. The scheduled backup environment cannot
 require a daily human approval, so its default-branch restriction is enforced by
 that branch policy and its dedicated environment subject in the AWS OIDC trust
 policy; pull requests and arbitrary refs cannot obtain its future secrets or AWS
@@ -233,14 +236,14 @@ Validation rules include:
 
 Maintain these workflows:
 
-| Workflow                | Trigger                                       | Responsibility                                                        |
-| ----------------------- | --------------------------------------------- | --------------------------------------------------------------------- |
-| `ci.yml`                | PR and `main`                                 | current formatting/lint/types/unit/build/e2e checks                   |
-| `database.yml`          | every PR and push to `main`                   | current local replay, runtime health, pgTAP, drift, and cleanliness   |
-| `deploy-staging.yml`    | push to `main`                                | protected staging migration, workflows/web deployment, sync, smoke    |
-| `deploy-production.yml` | manual `workflow_dispatch` with immutable SHA | verify SHA passed staging, environment approval, migrate/deploy/smoke |
-| `backup-production.yml` | daily cron plus manual dispatch               | logical `app` export and Storage copy/manifest to versioned S3        |
-| `recovery-drills.yml`   | monthly; full restore quarterly               | synthetic failures and isolated database/Storage restore verification |
+| Workflow                | Trigger                                       | Responsibility                                                         |
+| ----------------------- | --------------------------------------------- | ---------------------------------------------------------------------- |
+| `ci.yml`                | PR and `main`                                 | current formatting/lint/types/unit/build/e2e checks                    |
+| `database.yml`          | every PR and push to `main`                   | current local replay, runtime health, pgTAP, drift, and cleanliness    |
+| `deploy-staging.yml`    | manual dispatch of `main`                     | current protected staging migration and web candidate/promote/liveness |
+| `deploy-production.yml` | manual `workflow_dispatch` with immutable SHA | verify SHA passed staging, environment approval, migrate/deploy/smoke  |
+| `backup-production.yml` | daily cron plus manual dispatch               | logical `app` export and Storage copy/manifest to versioned S3         |
+| `recovery-drills.yml`   | monthly; full restore quarterly               | synthetic failures and isolated database/Storage restore verification  |
 
 Pin every Action to a full commit SHA. Use least-privilege permissions, `persist-credentials: false`, frozen pnpm installs, dependency audit, secret scanning, and a concurrency group per target environment.
 
@@ -250,8 +253,8 @@ runs `pnpm local:setup`, `pnpm local:health`, `pnpm db:test`, and
 `pnpm db:drift`. It then proves checked inputs stayed clean. Previous-release
 upgrades join this workflow once a released schema snapshot exists.
 
-`pnpm db:hosted:provision -- staging` currently provides the manual hosted
-database capability; it is not wired into a deployment workflow and does not
+`pnpm db:hosted:provision -- staging` provides both the manual hosted database
+capability and the first mutating step in the staging web release; it does not
 accept production. `@provena/config/release` reads exactly
 `SUPABASE_ORG_ID`, `SUPABASE_PROJECT_REF`, `SUPABASE_REGION`, `DIRECT_URL`,
 `WEB_DATABASE_URL`, and `WORKER_DATABASE_URL`, keeps them release-only, and
@@ -260,6 +263,25 @@ runtime URLs. Supabase CLI authentication is supplied separately by the
 operator or protected `SUPABASE_ACCESS_TOKEN`. The command deliberately
 excludes Supabase configuration, Auth, Storage, Vault, seeds, backup access,
 and product schema.
+
+The live `provena-web-staging` Vercel project has no Git connection, uses
+`apps/web` with source outside its root enabled, Node.js 24, and `iad1`. Its
+production target represents Provena staging. Standard Deployment Protection
+keeps generated candidate URLs private but leaves the promoted alias public for
+liveness and future external callbacks. The checked workflow resolves that
+exact secret-backed project, provisions the database, builds a candidate,
+checks it through authenticated `vercel curl`, promotes it, and checks the
+canonical origin resolves to that exact candidate before checking public
+liveness. A clean local build and liveness-only bootstrap promotion are live.
+The workflow remains manual-only until a dispatch succeeds with the protected
+Supabase owner/runtime URLs and an expiring Provena-team-scoped Vercel token;
+interactive CLI refresh credentials are not copied into GitHub. Add the `main`
+push trigger only after that gate passes. See the
+[staging deployment runbook](../infrastructure/vercel/README.md).
+
+This is deliberately web-only. `apps/workflows`, Inngest sync, database-backed
+readiness, and authenticated product smoke paths do not yet exist and are not
+claimed by this workflow.
 
 ## Release sequence
 

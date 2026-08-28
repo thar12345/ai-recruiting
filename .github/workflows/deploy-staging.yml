@@ -1,0 +1,244 @@
+name: Deploy staging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-staging
+  cancel-in-progress: false
+
+jobs:
+  web:
+    name: Deploy staging web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: staging
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      VERCEL_CLI_VERSION: "59.3.0"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Enable repository-pinned pnpm
+        run: |
+          corepack enable pnpm
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+
+      - name: Restore pnpm store
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Pull staging project settings
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: >-
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} pull --yes --environment=production
+          --token="${VERCEL_TOKEN}"
+
+      - name: Verify staging project boundary
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
+            "/v9/projects/${VERCEL_PROJECT_ID}" \
+            --raw \
+            --token="${VERCEL_TOKEN}" | \
+            jq --exit-status --arg organization "${VERCEL_ORG_ID}" '
+              .name == "provena-web-staging" and
+              .accountId == $organization and
+              .framework == "nextjs" and
+              .rootDirectory == "apps/web" and
+              .buildCommand == "pnpm --workspace-root build" and
+              .installCommand == "corepack enable pnpm && pnpm install --frozen-lockfile" and
+              .nodeVersion == "24.x" and
+              .sourceFilesOutsideRootDirectory == true and
+              .serverlessFunctionRegion == "iad1" and
+              .previewDeploymentsDisabled == true and
+              .link == null and
+              .ssoProtection.deploymentType == "prod_deployment_urls_and_all_previews"
+            ' > /dev/null
+
+      - name: Provision hosted database foundation
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+        run: pnpm db:hosted:provision -- staging
+
+      - name: Build staging candidate
+        env:
+          APP_VERSION: ${{ github.sha }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: >-
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} build --prod
+          --token="${VERCEL_TOKEN}"
+
+      - name: Deploy staging candidate
+        id: deploy
+        env:
+          APP_VERSION: ${{ github.sha }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          deployment_url="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} deploy \
+            --prebuilt \
+            --prod \
+            --skip-domain \
+            --env="APP_VERSION=${APP_VERSION}" \
+            --token="${VERCEL_TOKEN}")"
+          case "${deployment_url}" in
+            https://*.vercel.app) ;;
+            *)
+              echo "Vercel did not return an expected deployment URL." >&2
+              exit 1
+              ;;
+          esac
+          echo "url=${deployment_url}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check staging candidate liveness
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          response_file="${RUNNER_TEMP}/staging-web-candidate-health.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
+            --deployment="${DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --fail \
+            --silent \
+            --show-error \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --output "${response_file}"
+          jq --exit-status '. == {"status":"ok"}' "${response_file}" > /dev/null
+
+      - name: Record staging candidate identity
+        id: candidate
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          candidate_id="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${DEPLOYMENT_URL}" \
+            --json \
+            --token="${VERCEL_TOKEN}" | \
+            jq --exit-status --raw-output --arg deployment_url "${DEPLOYMENT_URL}" '
+              select(
+                (.id | type == "string" and startswith("dpl_")) and
+                .readyState == "READY" and
+                .target == "production" and
+                ("https://" + .url) == $deployment_url
+              ) | .id
+            ')"
+          test -n "${candidate_id}"
+          echo "id=${candidate_id}" >> "${GITHUB_OUTPUT}"
+
+      - name: Promote staging candidate
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: >-
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} promote
+          "${{ steps.deploy.outputs.url }}" --yes --token="${VERCEL_TOKEN}"
+
+      - name: Check canonical staging liveness
+        env:
+          CANDIDATE_ID: ${{ steps.candidate.outputs.id }}
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+        run: |
+          test -n "${VERCEL_WEB_ORIGIN}"
+          canonical_origin="${VERCEL_WEB_ORIGIN%/}"
+          canonical_deployment_file="${RUNNER_TEMP}/staging-web-canonical-deployment.json"
+          canonical_matches_candidate=false
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+              "${canonical_origin}" \
+              --json \
+              --token="${VERCEL_TOKEN}" > "${canonical_deployment_file}" && \
+              jq --exit-status \
+                --arg candidate_id "${CANDIDATE_ID}" \
+                --arg deployment_url "${DEPLOYMENT_URL}" '
+                  .id == $candidate_id and
+                  .readyState == "READY" and
+                  ("https://" + .url) == $deployment_url
+                ' "${canonical_deployment_file}" > /dev/null; then
+              canonical_matches_candidate=true
+              break
+            fi
+            if [[ "${attempt}" != "12" ]]; then sleep 5; fi
+          done
+          test "${canonical_matches_candidate}" = true
+
+          response_file="${RUNNER_TEMP}/staging-web-canonical-health.json"
+          http_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --output "${response_file}" \
+            --write-out "%{http_code}" \
+            "${canonical_origin}/api/health")"
+          test "${http_status}" = "200"
+          jq --exit-status '. == {"status":"ok"}' "${response_file}" > /dev/null
+
+      - name: Record deployment evidence
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+        run: |
+          {
+            echo "### Staging web deployment"
+            echo
+            echo "- Git SHA: \`${GITHUB_SHA}\`"
+            echo "- Candidate: ${DEPLOYMENT_URL}"
+            echo "- Candidate deployment ID: \`${{ steps.candidate.outputs.id }}\`"
+            echo "- Canonical origin: ${VERCEL_WEB_ORIGIN}"
+            echo "- Candidate and canonical liveness: passed"
+          } >> "${GITHUB_STEP_SUMMARY}"

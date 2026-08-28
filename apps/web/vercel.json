@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "pnpm --workspace-root build",
+  "framework": "nextjs",
+  "git": {
+    "deploymentEnabled": false
+  },
+  "installCommand": "corepack enable pnpm && pnpm install --frozen-lockfile",
+  "regions": ["iad1"]
+}
