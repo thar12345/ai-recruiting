@@ -52,16 +52,30 @@ describe("runtime database client", () => {
   });
 
   it("uses one short-lived connection for readiness", () => {
-    expect(createDatabasePoolConfig(connectionString, "readiness")).toEqual({
-      allowExitOnIdle: true,
-      application_name: "provena_web_readiness",
-      connectionString,
+    expect(createDatabasePoolConfig(connectionString, "web-readiness")).toEqual(
+      {
+        allowExitOnIdle: true,
+        application_name: "provena_web_readiness",
+        connectionString,
+        connectionTimeoutMillis: 1_000,
+        idle_in_transaction_session_timeout: 1_000,
+        idleTimeoutMillis: 30_000,
+        keepAlive: true,
+        max: 1,
+        min: 0,
+        query_timeout: 1_000,
+        statement_timeout: 1_000,
+      },
+    );
+  });
+
+  it("identifies workflow readiness connections separately", () => {
+    expect(
+      createDatabasePoolConfig(connectionString, "worker-readiness"),
+    ).toMatchObject({
+      application_name: "provena_workflows_readiness",
       connectionTimeoutMillis: 1_000,
-      idle_in_transaction_session_timeout: 1_000,
-      idleTimeoutMillis: 30_000,
-      keepAlive: true,
       max: 1,
-      min: 0,
       query_timeout: 1_000,
       statement_timeout: 1_000,
     });
@@ -105,7 +119,9 @@ describe("runtime database client", () => {
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
-    const database = createDatabase(connectionString, { runtime: "readiness" });
+    const database = createDatabase(connectionString, {
+      runtime: "web-readiness",
+    });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
       currentRevision: "20260828115502",

@@ -49,7 +49,7 @@ export const hostedWorkflowsEnv = {
 
 const sharedLocalEnv = {
   APP_ENV: "local",
-  APP_ORIGIN: "http://localhost:3000",
+  APP_ORIGIN: "http://127.0.0.1:3000",
   APP_VERSION: "local",
   HEALTHCHECK_TOKEN: "test-only-healthcheck-token",
   INNGEST_BASE_URL: "http://127.0.0.1:8288",
@@ -67,7 +67,7 @@ export const localWebEnv = {
   DATABASE_URL:
     "postgresql://provena_web_login:test-only@127.0.0.1:54322/postgres",
   OTEL_SERVICE_NAME: "provena-web",
-  WORKFLOWS_ORIGIN: "http://localhost:3001",
+  WORKFLOWS_ORIGIN: "http://127.0.0.1:3001",
 } satisfies EnvironmentFixture;
 
 export const localWorkflowsEnv = {

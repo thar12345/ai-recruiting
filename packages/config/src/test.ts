@@ -7,17 +7,17 @@ import { freezeDefined, type Environment } from "./internal/base.ts";
 const SHARED_TEST_ENV = {
   APP_ENV: "test",
   APP_VERSION: "test",
-  APP_ORIGIN: "http://localhost:3000",
+  APP_ORIGIN: "http://127.0.0.1:3000",
   LOG_LEVEL: "debug",
   INNGEST_DEV: "1",
-  INNGEST_BASE_URL: "http://localhost:8288",
+  INNGEST_BASE_URL: "http://127.0.0.1:8288",
   INNGEST_EVENT_KEY: "fake-local-only",
   HEALTHCHECK_TOKEN: "fake-local-only",
 } as const;
 
 const WEB_TEST_ENV = {
   ...SHARED_TEST_ENV,
-  WORKFLOWS_ORIGIN: "http://localhost:3001",
+  WORKFLOWS_ORIGIN: "http://127.0.0.1:3001",
   OTEL_SERVICE_NAME: "provena-web",
   NEXT_PUBLIC_APP_ENV: "test",
   NEXT_PUBLIC_SUPABASE_URL: "http://localhost:54321",

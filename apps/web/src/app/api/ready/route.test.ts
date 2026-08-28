@@ -102,7 +102,7 @@ describe("web readiness route", () => {
       status: "ready",
     });
     expect(createRuntimeDatabase).toHaveBeenCalledWith(config.databaseUrl, {
-      runtime: "readiness",
+      runtime: "web-readiness",
     });
     expect(database.checkSchemaCompatibility).toHaveBeenCalledOnce();
     expect(database.close).toHaveBeenCalledOnce();

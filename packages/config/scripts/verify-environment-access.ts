@@ -15,6 +15,7 @@ import {
 import { HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES } from "../src/internal/release-env.js";
 import { WEB_READINESS_ENVIRONMENT_NAMES } from "../src/internal/web-readiness-env.js";
 import { WEB_PUBLIC_ENVIRONMENT_NAMES } from "../src/internal/web-public-env.js";
+import { WORKFLOWS_READINESS_ENVIRONMENT_NAMES } from "../src/internal/workflows-readiness-env.js";
 
 const SOURCE_EXTENSIONS = new Set([
   ".cjs",
@@ -50,6 +51,7 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
   "packages/config/src/web-readiness.ts",
   "packages/config/src/web-server.ts",
   "packages/config/src/workflows.ts",
+  "packages/config/src/workflows-readiness.ts",
 ]);
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
@@ -91,6 +93,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/database/verify-schema-revision.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/health.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/setup.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/local/verify-workflow-runtime.ts",
+    new Set(["argv", "cwd", "exitCode", "kill", "platform"]),
+  ],
   [
     "packages/config/scripts/verify-environment-access.ts",
     new Set(["cwd", "exitCode"]),
@@ -144,6 +150,10 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   [
     "packages/config/src/workflows.ts",
     expectedNames(WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES),
+  ],
+  [
+    "packages/config/src/workflows-readiness.ts",
+    expectedNames(WORKFLOWS_READINESS_ENVIRONMENT_NAMES),
   ],
 ]);
 

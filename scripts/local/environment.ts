@@ -25,10 +25,10 @@ export interface LocalEnvironmentBundle {
 const sharedEnvironment = {
   APP_ENV: "local",
   APP_VERSION: "local-development",
-  APP_ORIGIN: "http://localhost:3000",
+  APP_ORIGIN: "http://127.0.0.1:3000",
   LOG_LEVEL: "debug",
   INNGEST_DEV: "1",
-  INNGEST_BASE_URL: "http://localhost:8288",
+  INNGEST_BASE_URL: "http://127.0.0.1:8288",
   INNGEST_EVENT_KEY: "fake-local-only",
   HEALTHCHECK_TOKEN: "fake-local-only",
   SENTRY_DSN: "",
@@ -42,7 +42,7 @@ export function createLocalEnvironmentBundle(
   const web = {
     ...sharedEnvironment,
     OTEL_SERVICE_NAME: "provena-web",
-    WORKFLOWS_ORIGIN: "http://localhost:3001",
+    WORKFLOWS_ORIGIN: "http://127.0.0.1:3001",
     NEXT_PUBLIC_APP_ENV: "local",
     NEXT_PUBLIC_SUPABASE_URL: supabase.url,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: supabase.publishableKey,
@@ -115,7 +115,7 @@ function writeIfAbsent(
 export function writeLocalEnvironmentFiles(
   repositoryRoot: string,
   bundle: LocalEnvironmentBundle,
-): Readonly<Record<"root" | "web", "created" | "preserved">> {
+): Readonly<Record<"root" | "web" | "workflows", "created" | "preserved">> {
   return {
     root: writeIfAbsent(
       path.join(repositoryRoot, ".env.local"),
@@ -124,6 +124,10 @@ export function writeLocalEnvironmentFiles(
     web: writeIfAbsent(
       path.join(repositoryRoot, "apps", "web", ".env.local"),
       renderEnvironment(bundle.web),
+    ),
+    workflows: writeIfAbsent(
+      path.join(repositoryRoot, "apps", "workflows", ".env.local"),
+      renderEnvironment(bundle.workflows),
     ),
   };
 }

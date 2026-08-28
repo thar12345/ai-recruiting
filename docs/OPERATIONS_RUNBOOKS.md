@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web liveness, authenticated database readiness, the AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, and external backup-health alerting are available, while live backup resources and credentials, general application observability, and hosted recovery execution are not yet implemented<br>
+**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, a local workflow canary, the AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, and external backup-health alerting are available, while hosted workflow monitoring, live backup resources and credentials, general application observability, and hosted recovery execution are not yet implemented<br>
 **Last updated:** August 28, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -32,21 +32,25 @@ Provider outages do not make the web unhealthy. They make the affected connectio
 
 ## Health endpoints
 
-The current web deployable exposes:
+Both current deployables expose:
 
 - `GET /api/health`: public liveness with no dependencies. It returns exactly `200 { "status": "ok" }` and never exposes environment variables, hostnames, provider state, or stack traces.
-- `GET /api/ready`: requires `Authorization: Bearer $HEALTHCHECK_TOKEN`; checks the database through a one-connection profile with one-second connection/query budgets and verifies that the compiled runtime window overlaps the database head/floor window. Success returns exactly `status`, `schemaRevision`, `minimumRuntimeSchemaRevision`, `runtimeMinimumSchemaRevision`, and `runtimeMaximumSchemaRevision`; failures return `401 { "status": "unauthorized" }` or `503` with one safe reason code: `database_unreachable`, `schema_incompatible`, or `initializing`.
+- `GET /api/ready`: requires `Authorization: Bearer $HEALTHCHECK_TOKEN`; checks the deployable's web or worker database login through a one-connection profile with one-second connection/query budgets and verifies that the compiled runtime window overlaps the database head/floor window. Success returns exactly `status`, `schemaRevision`, `minimumRuntimeSchemaRevision`, `runtimeMinimumSchemaRevision`, and `runtimeMaximumSchemaRevision`; failures return `401 { "status": "unauthorized" }` or `503` with one safe reason code: `database_unreachable`, `schema_incompatible`, or `initializing`.
 
-The staging release checks protected candidate liveness and readiness before
-promotion, proves the canonical alias resolves to that candidate, then repeats
-both checks. The workflow deployable adds equivalent endpoints only when that
-deployable exists.
+The staging release checks the protected web candidate's liveness and readiness
+before promotion, proves the canonical alias resolves to that candidate, then
+repeats both checks. Equivalent hosted workflow release checks remain pending;
+the repository currently exercises them against the local production build.
 
-Workflow health is not inferred from HTTP alone. A scheduled canary writes a synthetic recovery-lane `job_runs` heartbeat every five minutes. Monitor outbox/inbox age, dead letters, provider cursor lag, and job heartbeat independently.
+The current triggerless infrastructure canary proves only registry and durable
+execution plumbing and writes no product state. Workflow health is not inferred
+from HTTP alone: each feature that creates scheduled work, `job_runs`,
+inbox/outbox state, dead letters, or provider cursors also adds its own health
+signals and runbook.
 
 ## Logs, traces, and errors
 
-The current readiness path emits one JSON failure event with only timestamp,
+The current readiness paths emit one JSON failure event with only timestamp,
 level, event, service, validated environment/version (or the fixed `unknown`
 sentinel while initializing), and safe reason code. It never forwards the
 configuration exception, request authorization, database URL, or driver error.

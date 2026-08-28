@@ -1,6 +1,6 @@
 # Provena OS TypeScript Architecture
 
-**Status:** Accepted target contract; `apps/web`, workspace boundaries, package/config scaffolds, and generic runtime database access are implemented<br>
+**Status:** Accepted target contract; both deployables, workspace/config boundaries, generic runtime database access, and the neutral workflow runtime are implemented<br>
 **Last updated:** August 28, 2026<br>
 **Authority:** [MVP PRD](./PRD.md), then accepted [ADRs](./adr/README.md)
 
@@ -34,8 +34,7 @@ provena-os/
 │       ├── src/app/api/inngest/route.ts
 │       └── src/inngest/
 │           ├── client.ts
-│           ├── functions/
-│           └── registry.ts
+│           └── infrastructure-canary.ts
 ├── packages/
 │   ├── application/                 # use cases, commands, ports, unit-of-work contract
 │   ├── config/                      # runtime-specific Zod environment schemas

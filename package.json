@@ -3,8 +3,12 @@
   "private": true,
   "packageManager": "pnpm@11.24.0+sha512.bd27e345e976dcb0be0b7a1228217b049a817e21b1f355c90dbe7dc46671895a8bc1e6d06c24554505ea93ea0b45f489a27ec1bfbc8de6a9659fca0f16fa0000",
   "scripts": {
-    "dev": "pnpm db:generate && pnpm --filter @provena/web dev",
+    "dev": "pnpm db:generate && pnpm --workspace-root run --parallel \"/^dev:(?:web|workflows|inngest)$/\"",
+    "dev:web": "pnpm --filter @provena/web dev",
+    "dev:workflows": "pnpm --filter @provena/workflows dev",
+    "dev:inngest": "inngest dev --host 127.0.0.1 --no-discovery --sdk-url http://127.0.0.1:3001/api/inngest",
     "build": "pnpm db:generate && pnpm --filter @provena/web build",
+    "build:workflows": "pnpm db:generate && pnpm --filter @provena/workflows build",
     "backup:database:provision": "tsx scripts/backup/provision-database-login.ts",
     "backup:production:create": "tsx scripts/backup/create-production-backup.ts",
     "backup:production:publish": "tsx scripts/backup/publish-production-backup.ts",
@@ -14,7 +18,7 @@
     "local:health": "pnpm db:generate && tsx scripts/local/health.ts",
     "lint": "pnpm lint:code && pnpm lint:dependencies && pnpm lint:architecture",
     "lint:architecture": "tsx scripts/architecture/verify-boundaries.ts && pnpm lint:migration-authority && pnpm lint:schema-compatibility && pnpm lint:environment",
-    "lint:code": "pnpm --filter @provena/web lint && eslint packages \"scripts/**/*.ts\" --max-warnings=0",
+    "lint:code": "pnpm --filter @provena/web lint && pnpm --filter @provena/workflows lint && eslint packages \"scripts/**/*.ts\" --max-warnings=0",
     "lint:dependencies": "depcruise --config dependency-cruiser.config.mjs apps packages",
     "lint:environment": "tsx packages/config/scripts/verify-environment-access.ts",
     "lint:migration-authority": "tsx scripts/database/verify-migration-authority.ts",
@@ -22,6 +26,7 @@
     "typecheck": "pnpm db:generate && pnpm typecheck:scripts && pnpm --recursive --if-present run typecheck",
     "typecheck:scripts": "tsc --project tsconfig.scripts.json --noEmit",
     "test": "pnpm db:generate && pnpm test:scripts && pnpm --recursive --if-present run test",
+    "test:integration": "pnpm build:workflows && tsx scripts/local/verify-workflow-runtime.ts",
     "test:scripts": "tsx --test scripts/**/*.test.ts",
     "test:watch": "pnpm --parallel --recursive --if-present run test:watch",
     "test:e2e": "pnpm --filter @provena/web test:e2e",
@@ -41,7 +46,8 @@
     "db:test": "pnpm supabase:start && tsx scripts/database/local-supabase-cli.ts test",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
-    "check": "pnpm db:generate:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "check": "pnpm db:generate:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm build:workflows",
+    "check:foundation": "pnpm local:setup && pnpm local:health && pnpm db:test && pnpm db:drift && pnpm check && pnpm test:integration"
   },
   "engines": {
     "node": ">=24.19.0 <25",
@@ -53,6 +59,7 @@
     "dependency-cruiser": "18.2.0",
     "eslint": "9.39.5",
     "eslint-config-prettier": "10.1.8",
+    "inngest-cli": "1.44.0",
     "pg": "8.23.0",
     "prettier": "3.9.6",
     "prettier-plugin-tailwindcss": "0.8.1",

@@ -35,6 +35,7 @@ export async function setupLocalInfrastructure(): Promise<void> {
 
   console.log(`Root environment file: ${files.root}.`);
   console.log(`Web environment file: ${files.web}.`);
+  console.log(`Workflows environment file: ${files.workflows}.`);
   console.log("Local infrastructure setup completed.");
 }
 

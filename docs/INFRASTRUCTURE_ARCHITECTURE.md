@@ -1,6 +1,6 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase, application/database CI, hosted Supabase provisioning, protected additive staging releases/readiness gating, and checked AWS backup foundation/execution/recovery monitoring are implemented<br>
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase/Inngest, both deployable shells, application/database CI, hosted Supabase provisioning, protected additive staging releases/readiness gating, and checked AWS backup foundation/execution/recovery monitoring are implemented<br>
 **Last updated:** August 28, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
@@ -18,8 +18,9 @@ migration before uploading its replacement. The live hosted readiness probe
 and automated database-to-web releases await the remaining credentials and a
 successful protected dispatch. Backup execution is code-complete but not
 operational: there is no production Supabase project, no recorded live AWS
-deployment, and no values in the protected backup environment. It also does not
-yet contain the application workflow deployable or production release workflow.
+deployment, and no values in the protected backup environment. The workflow
+deployable exists and is proven locally, but its hosted Vercel/Inngest resources,
+sync/release path, and the production release workflow do not yet exist.
 Product tables, Auth membership and sign-in, Storage buckets,
 Vault credentials, Slack/provider ingress, inbox/outbox behavior, and business
 workflows remain feature-owned full-stack work. Their target placement is
@@ -114,7 +115,7 @@ Rate and concurrency keys use the narrowest business boundary that protects orde
 
 ## Local development and CI
 
-Local database work uses the complete Supabase CLI stack with checked-in configuration, the repository's single migration history, and ordered seed files that remain empty in the generic foundation. A plain PostgreSQL container is not an adequate substitute because later feature migrations must be able to exercise managed Supabase services as well as PostgreSQL schemas and roles. The generic foundation does not create Auth hooks, Storage policies, Vault contracts, or product fixtures. Deterministic synthetic fixtures and their checks arrive with their owning feature. The planned Inngest local server similarly starts with an infrastructure-only canary; business handlers and provider fixtures arrive with their vertical slices.
+Local database work uses the complete Supabase CLI stack with checked-in configuration, the repository's single migration history, and ordered seed files that remain empty in the generic foundation. A plain PostgreSQL container is not an adequate substitute because later feature migrations must be able to exercise managed Supabase services as well as PostgreSQL schemas and roles. The generic foundation does not create Auth hooks, Storage policies, Vault contracts, or product fixtures. Deterministic synthetic fixtures and their checks arrive with their owning feature. The pinned local Inngest server registers only a triggerless infrastructure canary; business handlers and provider fixtures arrive with their vertical slices.
 
 The application CI remains authoritative for formatting, linting, types, tests,
 builds, browser contracts, and accessibility regression. A separate database
@@ -124,13 +125,15 @@ CI lane runs on every pull request and push to `main` and:
 - provisions and verifies the generic web and worker runtime logins;
 - tests generic grants, protected commands, and migration contracts with pgTAP;
 - checks migration-ledger, live-schema, and Prisma-projection drift;
+- builds and exercises the production workflow route, worker readiness, local
+  Inngest registration, and exact infrastructure-canary result;
 - verifies that the complete replay leaves checked inputs clean.
 
 A previous-release upgrade fixture joins the database lane after a released
 schema exists to snapshot. Feature-owned RLS, Auth, Storage, and Vault checks
 join only after those objects exist.
 
-The workflow scaffold will initially add only a PII-free infrastructure canary.
+The workflow scaffold contains only a PII-free infrastructure canary.
 Webhook, inbox/outbox, business-handler, provider-contract, and recovery tests
 are added and path-filtered by the feature that owns them.
 
@@ -163,9 +166,9 @@ before live PII becomes client-critical.
 
 ## Health and observability
 
-- `/api/health` is the existing shallow process liveness endpoint and must not depend on providers.
-- The web `/api/ready` endpoint requires its bearer token, uses one connection with one-second connection/query budgets, and reports only readiness plus the compatible schema revision. The staging workflow must pass this check before promotion and again on the promoted deployment.
-- Workflow health comes from stale `job_runs` heartbeats, outbox/inbox age, dead letters, sync-cursor lag, and scheduled canaries—not from web readiness.
+- Both deployables expose a shallow `/api/health` endpoint that does not depend on providers.
+- Each `/api/ready` endpoint requires its bearer token, uses the deployable's one-connection profile with one-second connection/query budgets, and reports only readiness plus the compatible schema revision. The checked staging workflow currently gates only the hosted web deployable; hosted workflow release gating is pending.
+- The neutral local workflow canary proves registration and durable execution without product tables, schedules, or payloads. Feature-owned workflow health later adds `job_runs` heartbeats, inbox/outbox age, dead letters, and cursor lag rather than inferring health from HTTP alone.
 - A persistent connector exposes liveness/readiness and records a database-backed heartbeat or lease. Provider connectivity degradation raises an alert but does not take the web application out of service.
 - Web readiness failures already emit one fixed-field JSON event without raw errors or credentials. General structured logging, tracing, and error reporting remain a separate infrastructure capability; future request, correlation, causation, outbox, Inngest run, and provider IDs propagate only when their owning paths exist.
 - Backup capture writes a completion object only after destination round-trip

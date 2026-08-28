@@ -6,6 +6,9 @@ import { ESLint } from "eslint";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const webRoot = fileURLToPath(new URL("../../apps/web/", import.meta.url));
+const workflowsRoot = fileURLToPath(
+  new URL("../../apps/workflows/", import.meta.url),
+);
 const fixtureRoot = fileURLToPath(new URL("./fixtures/", import.meta.url));
 
 type ImportCase = {
@@ -131,11 +134,13 @@ async function main() {
         name: "provider ingress",
         source: 'import "@provena/integrations/slack/ingress";',
       },
-      ...["workflows", "release", "test"].map((subpath) => ({
-        allowed: false,
-        name: `web config/${subpath}`,
-        source: `import "@provena/config/${subpath}";`,
-      })),
+      ...["workflows", "workflows-readiness", "release", "test"].map(
+        (subpath) => ({
+          allowed: false,
+          name: `web config/${subpath}`,
+          source: `import "@provena/config/${subpath}";`,
+        }),
+      ),
       {
         allowed: false,
         name: "provider execution",
@@ -150,6 +155,53 @@ async function main() {
         allowed: false,
         name: "production testkit",
         source: 'import "@provena/testkit";',
+      },
+    ]);
+  } finally {
+    process.chdir(originalWorkingDirectory);
+  }
+
+  process.chdir(workflowsRoot);
+  try {
+    const workflowsEslint = new ESLint({
+      cwd: workflowsRoot,
+      overrideConfigFile: fileURLToPath(
+        new URL("../../apps/workflows/eslint.config.mjs", import.meta.url),
+      ),
+    });
+
+    await verifyEslintCases(workflowsEslint, "src/inngest/fixture.ts", [
+      {
+        allowed: true,
+        name: "workflows runtime config",
+        source: 'import "@provena/config/workflows";',
+      },
+      {
+        allowed: true,
+        name: "workflows readiness config",
+        source: 'import "@provena/config/workflows-readiness";',
+      },
+      {
+        allowed: true,
+        name: "runtime database",
+        source: 'import "@provena/database";',
+      },
+      ...["web-public", "web-readiness", "web-server", "release", "test"].map(
+        (subpath) => ({
+          allowed: false,
+          name: `workflows config/${subpath}`,
+          source: `import "@provena/config/${subpath}";`,
+        }),
+      ),
+      {
+        allowed: false,
+        name: "production testkit",
+        source: 'import "@provena/testkit";',
+      },
+      {
+        allowed: false,
+        name: "React UI",
+        source: 'import "react";',
       },
     ]);
   } finally {

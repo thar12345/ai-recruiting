@@ -77,6 +77,15 @@ const config = {
       to: { path: "^apps/web/" },
     },
     {
+      name: "workflows-does-not-import-testkit",
+      severity: "error",
+      from: {
+        path: "^apps/workflows/src/",
+        pathNot: ["[.](?:spec|test)[.](?:ts|tsx)$"],
+      },
+      to: { path: "^packages/testkit/" },
+    },
+    {
       name: "web-does-not-import-testkit",
       severity: "error",
       from: {

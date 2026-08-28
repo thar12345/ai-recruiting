@@ -85,7 +85,9 @@ export async function GET(request: Request): Promise<Response> {
     Awaited<ReturnType<Database["checkSchemaCompatibility"]>> | undefined;
 
   try {
-    database = createDatabase(config.databaseUrl, { runtime: "readiness" });
+    database = createDatabase(config.databaseUrl, {
+      runtime: "web-readiness",
+    });
     compatibility = await database.checkSchemaCompatibility();
   } catch {
     databaseFailure = true;

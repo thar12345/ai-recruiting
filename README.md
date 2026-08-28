@@ -1,11 +1,12 @@
 # Provena OS
 
-Internal recruiting operations software with a Slack-native client experience. The workspace contains the Next.js web application in `apps/web` and the source-export package boundaries that product and infrastructure code will build on.
+Internal recruiting operations software with a Slack-native client experience. The workspace contains separate Next.js web and workflow deployables plus the source-export package boundaries that product and infrastructure code will build on.
 
 Implemented infrastructure currently includes workspace boundaries, validated
 configuration, the generic Supabase schemas and roles, protected local lifecycle
 tooling, database checks, bounded runtime database access, one-command local
-bootstrap, runtime health verification, application/database CI, and a guarded
+bootstrap, runtime health verification, a neutral local Inngest runtime with an
+end-to-end infrastructure canary, application/database CI, and a guarded
 hosted Supabase staging provisioner. A checked CloudFormation foundation also
 defines the retained AWS backup destination, encryption, logging, and
 least-privilege roles; its live deployment is tracked separately from the
@@ -22,7 +23,8 @@ and reachable workflow failures. They are not
 operational yet: there is no production Supabase project or live AWS backup
 stack, and the `production-backup` GitHub environment has no variables or
 secrets. The infrastructure sequence still owns general application
-observability and hosted recovery exercises.
+observability, hosted workflow provisioning/deployment, and hosted recovery
+exercises.
 PRD tables and workflows, Auth users/sign-in/providers, Storage buckets and
 policies, Vault/provider credentials, Slack configuration, inbox/outbox
 behavior, provider adapters, and business APIs or UI are delivered with the
@@ -68,8 +70,8 @@ pnpm install --frozen-lockfile
 
 The version check should print `11.24.0`. Corepack reads the pinned pnpm release from `package.json`, so contributors do not need to install a separate global pnpm version. Use pnpm for dependency changes to keep `pnpm-lock.yaml` authoritative.
 
-Initialize the complete generic local database foundation, then start the web
-application with:
+Initialize the complete generic local foundation, then start the web,
+workflows, and Inngest development processes with:
 
 ```sh
 pnpm local:setup
@@ -79,12 +81,13 @@ pnpm dev
 
 `local:setup` starts the repository-pinned Supabase stack, resets the database
 from checked migrations and seeds, provisions the least-privilege local web and
-worker logins, verifies their real database access, and creates ignored root and
-web `.env.local` files only when they are absent. It uses only committed local
+worker logins, verifies their real database access, and creates ignored root,
+web, and workflows `.env.local` files only when they are absent. It uses only committed local
 fake credentials and never needs a Supabase account. `local:health` repeats the
 topology, schema, role, timeout, and forbidden-access checks without starting,
 resetting, or provisioning anything. The web app is available at
-<http://localhost:3000> by default.
+<http://127.0.0.1:3000>, the workflow service at <http://127.0.0.1:3001>, and
+the Inngest Dev Server UI/API at <http://127.0.0.1:8288>.
 
 The repository also includes the local Supabase and generic database
 foundation. The lower-level commands remain available when changing database
@@ -126,9 +129,9 @@ The server-only `@provena/database` entry point also provides an opaque,
 bounded web/worker connection factory and an inclusive schema-compatibility
 check. Deployables pass an already validated runtime URL; the database package
 does not read environment variables or expose the generated Prisma client.
-The authenticated web readiness route uses a separate one-connection profile
-with one-second connection and query budgets, then closes its handle after each
-probe.
+Each app has an authenticated readiness route. The web and worker probes use
+separate one-connection profiles with one-second connection and query budgets,
+then close their handles after each probe.
 Run `pnpm lint:schema-compatibility` to ensure the compiled revision range still
 matches the checked migration history.
 
@@ -170,7 +173,7 @@ accessibility regression checks, not proof that the application is accessible;
 manual and assistive-technology testing remain necessary.
 
 During local development, the colour book is available at
-<http://localhost:3000/dev/design-system>. This route returns `404` in a
+<http://127.0.0.1:3000/dev/design-system>. This route returns `404` in a
 production build.
 
 ## Root commands
@@ -179,17 +182,22 @@ Run these commands from the repository root:
 
 | Command                                                       | Purpose                                                     |
 | ------------------------------------------------------------- | ----------------------------------------------------------- |
-| `pnpm dev`                                                    | Start the Next.js development server                        |
+| `pnpm dev`                                                    | Start web, workflows, and the local Inngest server          |
+| `pnpm dev:web`                                                | Start only the web development server                       |
+| `pnpm dev:workflows`                                          | Start only the workflow development server                  |
+| `pnpm dev:inngest`                                            | Start only the pinned local Inngest server                  |
 | `pnpm build`                                                  | Create a production build for the web app                   |
+| `pnpm build:workflows`                                        | Create a production build for the workflow app              |
 | `pnpm lint`                                                   | Run code and dependency-boundary checks                     |
 | `pnpm lint:architecture`                                      | Exercise import, environment, and migration-authority rules |
-| `pnpm lint:code`                                              | Run ESLint for the web app and workspace packages           |
+| `pnpm lint:code`                                              | Run ESLint for both apps and workspace packages             |
 | `pnpm lint:dependencies`                                      | Enforce package layers and reject dependency cycles         |
 | `pnpm lint:environment`                                       | Reject unreviewed or aliased ambient environment access     |
 | `pnpm lint:migration-authority`                               | Reject Prisma migration artifacts and write commands        |
 | `pnpm lint:schema-compatibility`                              | Match runtime revision bounds to checked migrations         |
 | `pnpm typecheck`                                              | Type-check every app and package workspace                  |
 | `pnpm test`                                                   | Run the Vitest unit and component tests once                |
+| `pnpm test:integration`                                       | Run the local workflow/worker-readiness smoke test          |
 | `pnpm test:watch`                                             | Run the Vitest suite in watch mode                          |
 | `pnpm test:e2e:install`                                       | Install Chromium and its required Linux libraries once      |
 | `pnpm test:e2e`                                               | Run the production and then development browser suites      |
@@ -214,7 +222,8 @@ Run these commands from the repository root:
 | `pnpm db:test`                                                | Start local Supabase if needed and run its pgTAP tests      |
 | `pnpm format`                                                 | Format supported files with Prettier                        |
 | `pnpm format:check`                                           | Verify Prettier formatting without changing files           |
-| `pnpm check`                                                  | Verify generation, format, lint, types, tests, and build    |
+| `pnpm check`                                                  | Verify generation, format, lint, types, tests, and builds   |
+| `pnpm check:foundation`                                       | Verify local DB, repository, and workflow runtime together  |
 
 Run `pnpm check` and `pnpm test:e2e` before opening a pull request. Database
 foundation changes should also pass `pnpm local:setup`, `pnpm local:health`,
@@ -258,19 +267,21 @@ provider-specific subpaths, never a package root.
 
 ## Runtime configuration
 
-`@provena/config/web-public`, `web-server`, and `workflows` validate their
-platform environment at module startup and expose exact frozen objects.
-`web-readiness` lazily validates only its four required values so the route can
-map invalid startup state to a safe response. Only the four reviewed
+`@provena/config/web-public` and `web-server` validate their platform
+environment when composed. The workflow app validates its complete projection
+when `/api/inngest` composes a request, which keeps credential-free builds
+possible. `web-readiness` and `workflows-readiness` lazily validate only the
+values their probes need so invalid runtime state maps to a safe response. Only the four reviewed
 `NEXT_PUBLIC_*` values can enter browser code. Database URLs must use the
 correct local or hosted runtime login, and configuration errors never include
 secret values.
 
 The root `.env.example` is a safe reference contract, not an application
 environment file. `pnpm local:setup` validates the local projections and creates
-ignored `.env.local` and `apps/web/.env.local` files only when absent; it never
-overwrites a developer's existing files. Worker settings remain in the root
-file until the workflow deployable exists. Variables for a product provider or
+ignored `.env.local`, `apps/web/.env.local`, and
+`apps/workflows/.env.local` files only when absent; it never overwrites a
+developer's existing files. The root projection supports repository-level
+orchestration, while each app receives only its runtime values. Variables for a product provider or
 feature are intentionally added with the full-stack feature that consumes them;
 release and backup variables are added with their dedicated infrastructure
 workflows.

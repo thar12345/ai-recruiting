@@ -11,7 +11,8 @@ import {
   type SchemaCompatibility,
 } from "./schema-compatibility.ts";
 
-export type DatabaseRuntime = "readiness" | "web" | "worker";
+export type DatabaseRuntime =
+  "web-readiness" | "worker-readiness" | "web" | "worker";
 
 export interface CreateDatabaseOptions {
   readonly onError?: () => void;
@@ -35,9 +36,12 @@ export class RuntimeDatabaseError extends Error {
 }
 
 function runtimeSettings(runtime: DatabaseRuntime) {
-  if (runtime === "readiness") {
+  if (runtime === "web-readiness" || runtime === "worker-readiness") {
     return {
-      applicationName: "provena_web_readiness",
+      applicationName:
+        runtime === "web-readiness"
+          ? "provena_web_readiness"
+          : "provena_workflows_readiness",
       connectionTimeout: 1_000,
       idleTransactionTimeout: 1_000,
       maximumConnections: 1,
