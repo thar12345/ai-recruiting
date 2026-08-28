@@ -40,6 +40,7 @@ packages/database/
     └── index.ts
 
 scripts/database/
+├── local-database-connection.ts     # inert local owner-role URL contract
 ├── local-supabase-diff.ts           # pure pinned diff-output contract
 ├── local-prisma-introspection.ts     # isolated pinned local projection reads
 ├── local-prisma-schema-check.ts      # credential-free temporary schema checks
@@ -113,6 +114,14 @@ The protected Supabase `db diff` runtime returns JSON only. Its pure output
 contract accepts the pinned `pg-delta` engine, the exact ordered `app` and
 `private` schema scope, and an empty diff; malformed, unsuccessful, or nonempty
 results fail with fixed messages that never replay SQL.
+
+The local database verification URL is derived without invoking Supabase
+`status`, inspecting Docker environment values, or reading ambient variables.
+It describes the pinned loopback owner-role connection but does not prove which
+process owns that port. Drift tooling may consume it only under the shared
+lifecycle lock after the exact worktree-derived topology is verified ready,
+must reverify both identity and topology before reporting success, and never
+prints the credential-bearing value.
 
 Every migration that creates Provena-owned objects assumes the non-login owner,
 uses fully qualified names, records its filename timestamp, and restores the
