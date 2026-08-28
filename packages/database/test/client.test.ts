@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  createDatabase,
+  createDatabasePoolConfig,
+  RuntimeDatabaseError,
+} from "../src/client.js";
+
+const connectionString =
+  "postgresql://provena_web_login:test-only@127.0.0.1:54322/postgres?sslmode=disable";
+
+describe("runtime database client", () => {
+  it("uses the bounded interactive web pool profile", () => {
+    expect(createDatabasePoolConfig(connectionString, "web")).toEqual({
+      allowExitOnIdle: true,
+      application_name: "provena_web",
+      connectionString,
+      connectionTimeoutMillis: 10_000,
+      idle_in_transaction_session_timeout: 10_000,
+      idleTimeoutMillis: 30_000,
+      keepAlive: true,
+      lock_timeout: 2_000,
+      max: 3,
+      min: 0,
+      query_timeout: 10_000,
+      statement_timeout: 10_000,
+    });
+  });
+
+  it("uses the bounded background-worker pool profile", () => {
+    const poolConfig = createDatabasePoolConfig(connectionString, "worker");
+    expect(poolConfig).toMatchObject({
+      application_name: "provena_workflows",
+      idle_in_transaction_session_timeout: 60_000,
+      max: 5,
+      query_timeout: 60_000,
+      statement_timeout: 60_000,
+    });
+    expect(poolConfig).not.toHaveProperty("lock_timeout");
+  });
+
+  it("constructs without connecting and closes idempotently", async () => {
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    expect(Object.isFrozen(database)).toBe(true);
+    await database.close();
+    await database.close();
+    await expect(database.checkSchemaCompatibility()).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+  });
+
+  it("returns independently owned handles", async () => {
+    const first = createDatabase(connectionString, { runtime: "web" });
+    const second = createDatabase(connectionString, { runtime: "web" });
+
+    expect(first).not.toBe(second);
+    await Promise.all([first.close(), second.close()]);
+  });
+});

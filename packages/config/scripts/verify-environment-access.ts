@@ -65,6 +65,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["scripts/database/local-supabase-cli.ts", new Set(["argv", "exitCode"])],
   ["scripts/database/verify-drift.ts", new Set(["argv", "exitCode"])],
+  ["scripts/database/verify-schema-revision.ts", new Set(["argv", "exitCode"])],
   [
     "packages/config/scripts/verify-environment-access.ts",
     new Set(["cwd", "exitCode"]),
@@ -1207,6 +1208,11 @@ function verifyRuleFixtures(): number {
     },
     {
       path: "scripts/database/verify-drift.ts",
+      source:
+        "const argument = process.argv[1]; process.exitCode = argument?.length ?? 0;",
+    },
+    {
+      path: "scripts/database/verify-schema-revision.ts",
       source:
         "const argument = process.argv[1]; process.exitCode = argument?.length ?? 0;",
     },

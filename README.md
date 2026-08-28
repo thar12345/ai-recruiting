@@ -92,6 +92,17 @@ schemas and verifies the checked Prisma projection. The checked `app`
 projection intentionally has no models until a full-stack feature introduces
 its first queryable product table.
 
+The server-only `@provena/database` entry point also provides an opaque,
+bounded web/worker connection factory and an inclusive schema-compatibility
+check. Deployables pass an already validated runtime URL; the database package
+does not read environment variables or expose the generated Prisma client.
+Run `pnpm lint:schema-compatibility` to ensure the compiled revision range still
+matches the checked migration history.
+
+Root development and build commands, plus the database package's typecheck and
+test commands, regenerate the ignored Prisma client first. They therefore work
+after a frozen clean-clone install without relying on a previous command.
+
 Run the unit test suite once with `pnpm test`, or keep Vitest running during
 development with `pnpm test:watch`.
 
@@ -131,6 +142,7 @@ Run these commands from the repository root:
 | `pnpm lint:dependencies`          | Enforce package layers and reject dependency cycles         |
 | `pnpm lint:environment`           | Reject unreviewed or aliased ambient environment access     |
 | `pnpm lint:migration-authority`   | Reject Prisma migration artifacts and write commands        |
+| `pnpm lint:schema-compatibility`  | Match runtime revision bounds to checked migrations         |
 | `pnpm typecheck`                  | Type-check every app and package workspace                  |
 | `pnpm test`                       | Run the Vitest unit and component tests once                |
 | `pnpm test:watch`                 | Run the Vitest suite in watch mode                          |

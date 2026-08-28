@@ -1,7 +1,7 @@
 # Provena OS TypeScript Architecture
 
-**Status:** Accepted target contract; `apps/web`, workspace boundaries, package/config scaffolds, and generic database tooling are implemented<br>
-**Last updated:** August 27, 2026<br>
+**Status:** Accepted target contract; `apps/web`, workspace boundaries, package/config scaffolds, and generic runtime database access are implemented<br>
+**Last updated:** August 28, 2026<br>
 **Authority:** [MVP PRD](./PRD.md), then accepted [ADRs](./adr/README.md)
 
 This document makes the TypeScript modular-monolith boundary executable. A new engineer should be able to scaffold packages, place code, and review imports without inventing another architecture.
@@ -138,9 +138,9 @@ The application layer declares repository, clock, ID, object-storage, provider, 
 
 - `packages/database/src/client.ts` constructs Prisma with `@prisma/adapter-pg` and a deliberately small `pg.Pool` from the deployable's runtime URL.
 - Export `createDatabase(connectionString, options)` rather than a process-global client. The Next.js composition root may memoize one client per warm instance; tests always own and close their client.
-- Export repositories and `withTransaction()` from server-only entry points. Do not export the raw Prisma client from the package root to UI/features.
+- The generic server-only entry point exposes schema compatibility and lifecycle operations, not the raw Prisma client. A full-stack feature adds its typed repositories and transaction boundary with the first queryable model that needs them.
 - Map Prisma rows to domain entities/DTOs at the repository boundary. Generated Prisma enums and provider JSON never become public API contracts.
-- Set transaction, statement, lock, and idle-in-transaction timeouts. Provider network calls are forbidden inside `withTransaction()` callbacks.
+- Set transaction, statement, lock, and idle-in-transaction timeouts. Provider network calls are forbidden inside feature-owned transaction callbacks.
 - SQL migrations under `supabase/migrations/` are the sole DDL authority. `schema.prisma` mirrors queryable `app` relations and never manages `auth`, `storage`, `vault`, roles, grants, or protected functions.
 - Use database functions for high-risk atomic commands such as Candidate transitions, webhook acceptance, outbox claiming, suppression checks, and credential access. Prisma calls those functions through reviewed parameterized SQL wrappers; arbitrary raw SQL is prohibited.
 

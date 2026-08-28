@@ -1,7 +1,7 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; local database foundation and model-free Prisma toolchain are available<br>
-**Last updated:** August 27, 2026<br>
+**Status:** Accepted design contract; local database foundation, drift verification, and generic runtime access are available<br>
+**Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
@@ -36,8 +36,10 @@ packages/database/
 ├── prisma.config.ts                  # environment-free generation config, never migration config
 ├── prisma/schema.prisma              # app-only projection; intentionally has zero models
 └── src/
+    ├── client.ts                     # bounded web/worker Prisma factory
     ├── generated/prisma/             # generated client; always ignored and rebuilt
-    └── index.ts
+    ├── index.ts                       # server-only opaque runtime API
+    └── schema-compatibility.ts        # compiled inclusive revision range
 
 scripts/database/
 ├── checked-migration-inventory.ts  # Git-backed checked SQL inventory
@@ -49,20 +51,16 @@ scripts/database/
 ├── local-prisma-schema-check.ts      # credential-free temporary schema checks
 ├── prisma-projection.ts              # pure checked/live projection contract
 ├── verify-drift.ts                   # locked migration/schema/projection proof
-└── verify-migration-authority.ts     # rejects a competing Prisma DDL history
+├── verify-migration-authority.ts     # rejects a competing Prisma DDL history
+└── verify-schema-revision.ts         # checks compiled bounds against migrations
 ```
 
-Later infrastructure PRs add the generic runtime client and remaining database
-verification tooling below. Feature-owned repositories and SQL wrappers live
-beside their feature when it is implemented.
+Later infrastructure PRs add the remaining database provisioning and release
+tooling below. Feature-owned repositories and SQL wrappers live beside their
+feature when it is implemented.
 
 ```text
-packages/database/src/
-├── client.ts
-└── schema-compatibility.ts
-
 scripts/database/
-├── verify-schema-revision.ts
 ├── provision-runtime-logins.ts
 └── snapshot-previous-release.ts
 ```
@@ -223,6 +221,10 @@ Readiness fails with `schema_incompatible` outside that inclusive range. The
 release workflow compares the exact expected latest migration after `db push`;
 it never accepts “at least this revision” accidentally.
 
+`pnpm lint:schema-compatibility` verifies that the maximum is the newest
+checked migration, that the minimum is present, and that the inclusive range
+is ordered. This static check needs neither Docker nor database credentials.
+
 ## Runtime roles and logins
 
 Migrations create privilege-group roles with `NOLOGIN`:
@@ -272,8 +274,31 @@ At runtime, `@prisma/adapter-pg` uses:
 - `DATABASE_URL` for the active web login slot through Supavisor transaction mode;
 - `WORKER_DATABASE_URL` for the active worker login slot through Supavisor transaction mode;
 - a small per-instance `pg.Pool` (initial maximum `3` web and `5` workflows), 10-second connection timeout, 30-second idle timeout;
-- 10-second statement timeout for interactive work and 60 seconds for explicitly labeled worker queries;
-- 2-second lock timeout for interactive commands.
+- 10-second client query and Prisma transaction budgets for interactive work and 60 seconds for explicitly labeled worker queries;
+- a 2-second lock timeout for interactive commands on direct/local connections.
+
+`createDatabase(connectionString, { runtime })` accepts an already validated
+web or worker URL from a deployable composition root. The database package does
+not read environment variables or import runtime configuration. Each call owns
+one lazily connected Prisma/`pg` pool and returns a server-only, opaque handle
+with `checkSchemaCompatibility()` and idempotent `close()`. The package root
+does not expose Prisma, a raw query API, or a process-global client. A feature
+adds its typed repository and transaction contract when it adds the first
+queryable product model.
+
+The web pool permits at most three connections and uses 10-second query and
+Prisma transaction budgets. The worker pool permits at most five connections
+and uses 60-second equivalents. Both profiles wait at most two seconds to
+acquire a Prisma transaction and use a 10-second connection timeout plus a
+30-second idle-pool timeout. Direct and local PostgreSQL connections also
+receive matching statement and idle-in-transaction startup settings; the web
+profile receives a 2-second lock setting.
+
+Supavisor transaction mode does not preserve session-level timeout settings.
+The hosted runtime-login provisioner must therefore apply and verify the same
+server-side defaults with `ALTER ROLE`; the client-side query budget alone does
+not cancel a query already running in PostgreSQL. See the
+[Supabase timeout guidance](https://supabase.com/docs/guides/database/postgres/timeouts).
 
 `DIRECT_URL` is release-only and is never part of a Vercel project. Connection compatibility with the pinned Prisma/pg versions is a foundation test, not a product spike.
 
