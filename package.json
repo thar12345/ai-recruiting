@@ -27,7 +27,7 @@
     "db:validate": "pnpm --filter @provena/database prisma:validate",
     "db:generate": "pnpm db:validate && pnpm --filter @provena/database prisma:generate",
     "db:generate:check": "tsx scripts/database/verify-prisma-generation.ts",
-    "db:reset": "pnpm supabase:start && supabase --network-id provena-os-local db reset --local && pnpm supabase:start",
+    "db:reset": "pnpm supabase:start && tsx scripts/database/local-supabase-cli.ts reset",
     "db:test": "pnpm supabase:start && supabase --network-id provena-os-local test db --local",
     "format": "prettier . --write",
     "format:check": "prettier . --check",

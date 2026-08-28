@@ -30,6 +30,7 @@ type LifecycleFailure =
   | "identity"
   | "lock"
   | "probe"
+  | "reset"
   | "session"
   | "start"
   | "topology";
@@ -42,6 +43,7 @@ interface Invocation {
 }
 
 interface HarnessOptions {
+  readonly reset?: () => unknown;
   readonly start?: () => unknown;
   readonly status?: () => unknown;
   readonly stderr?: (message: string) => void;
@@ -65,6 +67,7 @@ const sharedFailures: readonly LifecycleFailure[] = [
 const failures: Readonly<
   Record<LocalSupabaseLifecycleCliCommand, readonly LifecycleFailure[]>
 > = {
+  reset: [...sharedFailures, "reset"],
   start: [...sharedFailures, "start"],
   status: sharedFailures,
   stop: sharedFailures,
@@ -73,6 +76,7 @@ const failures: Readonly<
 const genericFailureMessages: Readonly<
   Record<LocalSupabaseLifecycleCliCommand, string>
 > = {
+  reset: "Local Supabase database could not be reset safely.",
   start: "Local Supabase could not be made ready safely.",
   status: "Local Supabase status could not be verified safely.",
   stop: "Local Supabase could not be proven stopped safely.",
@@ -96,6 +100,7 @@ function defaultOperationResult(
 
 function createHarness(options: HarnessOptions = {}) {
   const calls: Record<LocalSupabaseLifecycleCliCommand, Invocation[]> = {
+    reset: [],
     start: [],
     status: [],
     stop: [],
@@ -106,6 +111,10 @@ function createHarness(options: HarnessOptions = {}) {
   const stdoutInvocations: Invocation[] = [];
 
   const dependencies = {
+    reset: function (this: unknown, ...arguments_: unknown[]): unknown {
+      calls.reset.push({ arguments_, receiver: this });
+      return options.reset?.() ?? defaultOperationResult("reset");
+    },
     start: function (this: unknown, ...arguments_: unknown[]): unknown {
       calls.start.push({ arguments_, receiver: this });
       return options.start?.() ?? defaultOperationResult("start");
@@ -172,7 +181,7 @@ async function settleRejectionHandlers(): Promise<void> {
 }
 
 test("parses exactly one supported lifecycle command", () => {
-  for (const command of ["start", "status", "stop"] as const) {
+  for (const command of ["reset", "start", "status", "stop"] as const) {
     assert.equal(parseLocalSupabaseLifecycleArguments([command]), command);
     assert.equal(
       parseLocalSupabaseLifecycleArguments(Object.freeze([command])),
@@ -183,7 +192,6 @@ test("parses exactly one supported lifecycle command", () => {
   for (const arguments_ of [
     [],
     ["start", "extra"],
-    ["reset"],
     ["test"],
     ["START"],
     [" start"],
@@ -272,6 +280,15 @@ test("maps every successful lifecycle state to an exact safe response", async ()
     readonly stdout: readonly string[];
   }[] = [
     {
+      command: "reset",
+      exitCode: 0,
+      state: "ready",
+      stderr: [],
+      stdout: [
+        "Local Supabase database reset completed; the verified stack is ready.",
+      ],
+    },
+    {
       command: "start",
       exitCode: 0,
       state: "ready",
@@ -330,6 +347,8 @@ test("fails closed for command and state combinations no core can emit", async (
     readonly command: LocalSupabaseLifecycleCliCommand;
     readonly state: LifecycleState;
   }[] = [
+    { command: "reset", state: "absent" },
+    { command: "reset", state: "unsafe" },
     { command: "start", state: "absent" },
     { command: "start", state: "unsafe" },
     { command: "stop", state: "ready" },
@@ -350,7 +369,7 @@ test("fails closed for command and state combinations no core can emit", async (
 });
 
 test("reports every allowlisted core failure with fixed command-specific text", async () => {
-  for (const command of ["start", "status", "stop"] as const) {
+  for (const command of ["reset", "start", "status", "stop"] as const) {
     for (const failure of failures[command]) {
       const harness = createHarness({
         [command]: () => Promise.resolve(resultWithFailure(failure)),
@@ -368,9 +387,17 @@ test("reports every allowlisted core failure with fixed command-specific text", 
 });
 
 test("rejects failures that the selected core cannot emit", async () => {
-  for (const command of ["status", "stop"] as const) {
+  const cases = [
+    { command: "reset", failure: "start" },
+    { command: "start", failure: "reset" },
+    { command: "status", failure: "reset" },
+    { command: "status", failure: "start" },
+    { command: "stop", failure: "reset" },
+    { command: "stop", failure: "start" },
+  ] as const;
+  for (const { command, failure } of cases) {
     const harness = createHarness({
-      [command]: () => Promise.resolve(resultWithFailure("start")),
+      [command]: () => Promise.resolve(resultWithFailure(failure)),
     });
     assert.equal(
       await runLocalSupabaseLifecycleCli(command, harness.dependencies),
@@ -382,7 +409,7 @@ test("rejects failures that the selected core cannot emit", async () => {
 });
 
 test("invokes exactly the requested operation once with no arguments", async () => {
-  for (const command of ["start", "status", "stop"] as const) {
+  for (const command of ["reset", "start", "status", "stop"] as const) {
     const harness = createHarness();
     assert.equal(
       await runLocalSupabaseLifecycleCli(command, harness.dependencies),
@@ -390,7 +417,7 @@ test("invokes exactly the requested operation once with no arguments", async () 
     );
     assert.equal(harness.calls[command].length, 1);
     assert.deepEqual(harness.calls[command][0]?.arguments_, []);
-    for (const otherCommand of ["start", "status", "stop"] as const) {
+    for (const otherCommand of ["reset", "start", "status", "stop"] as const) {
       if (otherCommand !== command) {
         assert.deepEqual(harness.calls[otherCommand], []);
       }
@@ -421,10 +448,15 @@ test("prints usage and invokes no operation for a missing command", async () => 
     await runLocalSupabaseLifecycleCli(null, harness.dependencies),
     2,
   );
-  assert.deepEqual(harness.calls, { start: [], status: [], stop: [] });
+  assert.deepEqual(harness.calls, {
+    reset: [],
+    start: [],
+    status: [],
+    stop: [],
+  });
   assert.deepEqual(harness.stdout, []);
   assert.deepEqual(harness.stderr, [
-    "Usage: local-supabase <start|status|stop>.",
+    "Usage: local-supabase <reset|start|status|stop>.",
   ]);
 });
 
@@ -432,14 +464,19 @@ test("rejects a runtime-invalid command even if the type boundary is bypassed", 
   const harness = createHarness();
   assert.equal(
     await runLocalSupabaseLifecycleCli(
-      "reset" as LocalSupabaseLifecycleCliCommand,
+      "test" as LocalSupabaseLifecycleCliCommand,
       harness.dependencies,
     ),
     2,
   );
-  assert.deepEqual(harness.calls, { start: [], status: [], stop: [] });
+  assert.deepEqual(harness.calls, {
+    reset: [],
+    start: [],
+    status: [],
+    stop: [],
+  });
   assert.deepEqual(harness.stderr, [
-    "Usage: local-supabase <start|status|stop>.",
+    "Usage: local-supabase <reset|start|status|stop>.",
   ]);
 });
 
@@ -458,14 +495,14 @@ test("contains thrown and rejected operation failures without exposing reasons",
   assert.deepEqual(thrownHarness.stderr, [expectedFailureMessage("start")]);
 
   const rejectedHarness = createHarness({
-    status: () => Promise.reject(new Error(sensitiveText)),
+    reset: () => Promise.reject(new Error(sensitiveText)),
   });
   assert.equal(
-    await runLocalSupabaseLifecycleCli("status", rejectedHarness.dependencies),
+    await runLocalSupabaseLifecycleCli("reset", rejectedHarness.dependencies),
     1,
   );
   assert.deepEqual(rejectedHarness.stdout, []);
-  assert.deepEqual(rejectedHarness.stderr, [expectedFailureMessage("status")]);
+  assert.deepEqual(rejectedHarness.stderr, [expectedFailureMessage("reset")]);
 
   const rendered = [...thrownHarness.stderr, ...rejectedHarness.stderr].join(
     "\n",
@@ -532,6 +569,24 @@ test("accepts only frozen results with an immutable own then shield", async () =
     assert.deepEqual(harness.stdout, []);
     assert.deepEqual(harness.stderr, [expectedFailureMessage("start")]);
   }
+});
+
+test("rejects a malformed reset result without exposing its data", async () => {
+  const result = shieldAndFreeze({
+    detail: "SERVICE_ROLE_KEY=must-not-be-forwarded",
+    state: "ready",
+  });
+  const harness = createHarness({
+    reset: () => Promise.resolve(result),
+  });
+
+  assert.equal(
+    await runLocalSupabaseLifecycleCli("reset", harness.dependencies),
+    1,
+  );
+  assert.deepEqual(harness.stdout, []);
+  assert.deepEqual(harness.stderr, [expectedFailureMessage("reset")]);
+  assert.doesNotMatch(harness.stderr.join("\n"), /SERVICE_ROLE_KEY/u);
 });
 
 test("rejects result accessors without invoking them", async () => {
@@ -680,6 +735,7 @@ test("rejects malformed dependency records without invoking capabilities", async
     [],
     {},
     { ...valid.dependencies, extra: true },
+    { ...valid.dependencies, reset: undefined },
     { ...valid.dependencies, start: true },
     { ...valid.dependencies, status: null },
     { ...valid.dependencies, stderr: "stderr" },
@@ -690,7 +746,12 @@ test("rejects malformed dependency records without invoking capabilities", async
   for (const dependencies of malformed) {
     assert.equal(await runWithDependencies("start", dependencies), 1);
   }
-  assert.deepEqual(valid.calls, { start: [], status: [], stop: [] });
+  assert.deepEqual(valid.calls, {
+    reset: [],
+    start: [],
+    status: [],
+    stop: [],
+  });
   assert.deepEqual(valid.stdout, []);
   assert.deepEqual(valid.stderr, []);
 });
@@ -698,7 +759,14 @@ test("rejects malformed dependency records without invoking capabilities", async
 test("rejects dependency accessors without invoking them", async () => {
   let reads = 0;
   const dependencies = Object.create(null) as Record<string, unknown>;
-  for (const key of ["start", "status", "stderr", "stdout", "stop"] as const) {
+  for (const key of [
+    "reset",
+    "start",
+    "status",
+    "stderr",
+    "stdout",
+    "stop",
+  ] as const) {
     Object.defineProperty(dependencies, key, {
       enumerable: true,
       get: () => {
@@ -770,7 +838,12 @@ test("drains rejected data from extra dependency properties", async () => {
   });
 
   assert.equal(await runWithDependencies("start", dependencies), 1);
-  assert.deepEqual(harness.calls, { start: [], status: [], stop: [] });
+  assert.deepEqual(harness.calls, {
+    reset: [],
+    start: [],
+    status: [],
+    stop: [],
+  });
   await settleRejectionHandlers();
 });
 
@@ -906,7 +979,7 @@ test("an own then shield defeats inherited then pollution", async () => {
   assert.deepEqual(harness.stderr, []);
 });
 
-test("wires lifecycle package scripts only through the protected adapter", () => {
+test("wires lifecycle and reset scripts only through protected adapters", () => {
   const manifest = JSON.parse(
     readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
   ) as {
@@ -914,11 +987,17 @@ test("wires lifecycle package scripts only through the protected adapter", () =>
   };
   assert.deepEqual(
     {
+      "db:reset": manifest.scripts?.["db:reset"],
+      "db:test": manifest.scripts?.["db:test"],
       "supabase:start": manifest.scripts?.["supabase:start"],
       "supabase:status": manifest.scripts?.["supabase:status"],
       "supabase:stop": manifest.scripts?.["supabase:stop"],
     },
     {
+      "db:reset":
+        "pnpm supabase:start && tsx scripts/database/local-supabase-cli.ts reset",
+      "db:test":
+        "pnpm supabase:start && supabase --network-id provena-os-local test db --local",
       "supabase:start": "tsx scripts/database/local-supabase-cli.ts start",
       "supabase:status": "tsx scripts/database/local-supabase-cli.ts status",
       "supabase:stop": "tsx scripts/database/local-supabase-cli.ts stop",
@@ -926,6 +1005,10 @@ test("wires lifecycle package scripts only through the protected adapter", () =>
   );
   assert.doesNotMatch(
     String(manifest.scripts?.["supabase:stop"]),
+    /(?:^|&&|;)\s*supabase(?:\s|$)/u,
+  );
+  assert.doesNotMatch(
+    String(manifest.scripts?.["db:reset"]),
     /(?:^|&&|;)\s*supabase(?:\s|$)/u,
   );
 });
