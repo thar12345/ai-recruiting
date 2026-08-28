@@ -40,6 +40,7 @@ packages/database/
     └── index.ts
 
 scripts/database/
+├── checked-migration-inventory.ts  # Git-backed checked SQL inventory
 ├── local-database-connection.ts     # inert local owner-role URL contract
 ├── local-database-state-client.ts   # pinned non-pooled pg adapter
 ├── local-database-state-reader.ts   # bounded read-only migration snapshot
@@ -116,6 +117,14 @@ The protected Supabase `db diff` runtime returns JSON only. Its pure output
 contract accepts the pinned `pg-delta` engine, the exact ordered `app` and
 `private` schema scope, and an empty diff; malformed, unsuccessful, or nonempty
 results fail with fixed messages that never replay SQL.
+
+The checked migration adapter reads working-tree SQL only after proving that
+the command root is the exact repository root and that every strictly parsed
+migration path is Git-tracked and not ignored. Git runs without a shell, with
+bounded execution and output, and without ambient `GIT_*` routing or config
+selectors. The adapter is read-only and does not acquire the Supabase lifecycle
+lock, inspect Docker, or connect to PostgreSQL; the later drift composer owns
+those checks and rereads the inventory before reporting success.
 
 The local database verification URL is derived without invoking Supabase
 `status`, inspecting Docker environment values, or reading ambient variables.

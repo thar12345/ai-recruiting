@@ -205,6 +205,58 @@ test("rejects empty, duplicate, unrecognized, and non-file entries", async () =>
   });
 });
 
+test("rejects pathspec-like filenames before consulting Git", async () => {
+  await withTemporaryRoot(async (root) => {
+    const migrations = await createMigrationsDirectory(root);
+    await writeFile(
+      path.join(migrations, "20260827114317_[pathspec].sql"),
+      "select 1;",
+    );
+    let gitChecks = 0;
+
+    await assert.rejects(
+      readMigrationInventory(root, migrations, {
+        isIgnored: () => {
+          gitChecks += 1;
+          return false;
+        },
+        isTracked: () => {
+          gitChecks += 1;
+          return true;
+        },
+      }),
+    );
+    assert.equal(gitChecks, 0);
+  });
+});
+
+test("bounds directory entries before consulting Git", async () => {
+  await withTemporaryRoot(async (root) => {
+    const migrations = await createMigrationsDirectory(root);
+    await Promise.all(
+      Array.from({ length: 10_001 }, (_value, index) =>
+        writeFile(path.join(migrations, `entry-${index}.probe`), ""),
+      ),
+    );
+    let gitChecks = 0;
+
+    await assert.rejects(
+      readMigrationInventory(root, migrations, {
+        isIgnored: () => {
+          gitChecks += 1;
+          return false;
+        },
+        isTracked: () => {
+          gitChecks += 1;
+          return true;
+        },
+      }),
+      /verification count/u,
+    );
+    assert.equal(gitChecks, 0);
+  });
+});
+
 test("requires every migration to be Git-tracked and not ignored", async () => {
   await withTemporaryRoot(async (root) => {
     const migrations = await createMigrationsDirectory(root);

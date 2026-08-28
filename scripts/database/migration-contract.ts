@@ -5,6 +5,7 @@ const migrationFilePattern =
   /^(?<version>\d{14})_(?<name>[a-z][a-z0-9]*(?:_[a-z0-9]+)*)[.]sql$/u;
 const maximumMigrationNameLength = 100;
 const maximumMigrationBytes = 16 * 1024 * 1024;
+export const maximumMigrationInventoryFiles = 10_000;
 
 export interface MigrationFile {
   readonly filename: string;
@@ -334,6 +335,11 @@ export async function readMigrationInventory(
       "At least one checked-in Supabase migration is required.",
     );
   }
+  if (entries.length > maximumMigrationInventoryFiles) {
+    throw new MigrationContractError(
+      "The Supabase migration inventory exceeds the supported verification count.",
+    );
+  }
 
   const migrations: MigrationFile[] = [];
   for (const entry of entries) {
@@ -350,6 +356,9 @@ export async function readMigrationInventory(
       );
     }
 
+    // Validate the filename before passing it to Git-backed predicates. `--`
+    // ends option parsing but does not disable Git pathspec magic.
+    const identity = parseMigrationFilename(entry.name);
     const repositoryRelativePath = `${relativeDirectory}/${entry.name}`;
     if (
       !dependencies.isTracked(repositoryRelativePath) ||
@@ -382,7 +391,7 @@ export async function readMigrationInventory(
       );
     }
 
-    migrations.push({ ...parseMigrationFilename(entry.name), statements });
+    migrations.push({ ...identity, statements });
   }
 
   migrations.sort((left, right) => left.version.localeCompare(right.version));
