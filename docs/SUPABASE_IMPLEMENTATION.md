@@ -41,6 +41,8 @@ packages/database/
 
 scripts/database/
 ├── local-database-connection.ts     # inert local owner-role URL contract
+├── local-database-state-client.ts   # pinned non-pooled pg adapter
+├── local-database-state-reader.ts   # bounded read-only migration snapshot
 ├── local-supabase-diff.ts           # pure pinned diff-output contract
 ├── local-prisma-introspection.ts     # isolated pinned local projection reads
 ├── local-prisma-schema-check.ts      # credential-free temporary schema checks
@@ -122,6 +124,22 @@ process owns that port. Drift tooling may consume it only under the shared
 lifecycle lock after the exact worktree-derived topology is verified ready,
 must reverify both identity and topology before reporting success, and never
 prints the credential-bearing value.
+
+The local migration-state adapter constructs exactly one pure-JavaScript
+`pg.Client`, never a pool, and performs no network access during construction.
+It accepts only the canonical local connection, passes the driver explicit
+loopback credentials and startup settings through a null-prototype frozen
+configuration, disables SSL, empties `search_path`, and bounds connection and
+query execution. Raw driver results cross a callback boundary before they are
+reduced to the state reader's three-field result contract; driver failures are
+replaced with one fixed credential-free error. The system constructor also
+fails closed if the module-captured `Object.prototype` parent, extensibility,
+own keys, or descriptors change before credentials reach the pinned driver.
+This is a targeted guard for the dedicated CLI's trusted, repository-pinned
+module graph, not arbitrary in-process isolation. Creating this adapter is
+still not ownership proof. Only the later drift composer may connect it while
+holding the shared lifecycle lock after an exact `ready` topology check, and
+that composer must recheck identity and topology before success.
 
 Every migration that creates Provena-owned objects assumes the non-login owner,
 uses fully qualified names, records its filename timestamp, and restores the
