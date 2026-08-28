@@ -1,10 +1,17 @@
 # Provena OS TypeScript Architecture
 
-**Status:** Accepted target implementation contract; `apps/web` is the only portion implemented today<br>
+**Status:** Accepted target contract; `apps/web`, workspace boundaries, package/config scaffolds, and generic database tooling are implemented<br>
 **Last updated:** August 27, 2026<br>
 **Authority:** [MVP PRD](./PRD.md), then accepted [ADRs](./adr/README.md)
 
 This document makes the TypeScript modular-monolith boundary executable. A new engineer should be able to scaffold packages, place code, and review imports without inventing another architecture.
+
+Sections describing domain commands, Auth, Slack/providers, outbox delivery, or
+business workflow behavior are contracts for the full-stack feature that owns
+that capability. The infrastructure sequence creates only neutral package and
+deployable boundaries, database/runtime clients, configuration, health,
+observability, local tooling, and CI/deployment scaffolding. A target file or
+route shown below should not be created early merely to satisfy this document.
 
 ## Target repository tree
 
@@ -238,9 +245,12 @@ TypeScript infrastructure is ready for product code only when:
 - root/app/package `tsc --noEmit` checks and Next `transpilePackages` builds pass from a clean clone without generated `dist/` output;
 - `server-only` leak tests fail intentionally when a server package is imported by a Client Component;
 - environment schemas fail fast for missing or cross-deploy secrets;
-- Supabase browser/server/proxy/Auth callback and `requireMember()` are integration-tested;
 - database composition works with both web and worker roles;
-- the workflow app serves a signed Inngest registry and a local event completes;
-- structured logs/traces propagate one correlation ID through web -> outbox -> Inngest;
+- the workflow app serves a signed empty/platform registry and a PII-free local infrastructure canary completes;
+- structured logs/traces propagate one correlation ID through deployable health and infrastructure-canary boundaries;
 - current localization, colour, unit, browser, and accessibility checks still pass;
 - `pnpm check:foundation` runs all static, database, integration, and build gates documented in [Local Development and Testing](./LOCAL_DEVELOPMENT_AND_TESTING.md).
+
+Supabase Auth integration, member authorization, business commands, outbox
+delivery, and end-to-end product smoke paths become acceptance criteria for the
+full-stack feature that introduces them, not for this infrastructure foundation.

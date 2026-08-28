@@ -2,6 +2,17 @@
 
 Internal recruiting operations software with a Slack-native client experience. The workspace contains the Next.js web application in `apps/web` and the source-export package boundaries that product and infrastructure code will build on.
 
+Implemented infrastructure currently includes workspace boundaries, validated
+configuration, the generic Supabase schemas and roles, protected local lifecycle
+tooling, database checks, and application CI. The infrastructure sequence also
+owns the still-planned neutral deployment and operations scaffolding. PRD tables
+and workflows, Auth users/sign-in/providers, Storage buckets and policies,
+Vault/provider credentials, Slack configuration, inbox/outbox behavior,
+provider adapters, and business APIs or UI are delivered with the full-stack
+feature that first needs them. Target architecture documents describe those
+later contracts; they are not an instruction to pre-build product behavior in
+infrastructure pull requests.
+
 ## Documentation
 
 - [MVP PRD](docs/PRD.md) — product source of truth
@@ -153,8 +164,8 @@ must use the correct local or hosted runtime login, and configuration errors
 never include secret values.
 
 The root `.env.example` is a safe orchestration template, not an application
-environment file. The local-foundation change will split it into ignored
-deployable-specific files and add each app's `OTEL_SERVICE_NAME`. Variables for
-a product provider or feature are intentionally added with the full-stack
-feature that consumes them; release and backup variables are added with their
-dedicated infrastructure workflows.
+environment file. Automated generation of ignored deployable-specific files is
+still planned infrastructure and is not implemented by the current root
+commands. Variables for a product provider or feature are intentionally added
+with the full-stack feature that consumes them; release and backup variables are
+added with their dedicated infrastructure workflows.

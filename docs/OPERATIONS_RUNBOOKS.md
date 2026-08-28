@@ -1,9 +1,16 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Accepted V1 operating contract; alerts and backup resources must exist before live data<br>
+**Status:** Target V1 operating contract; health, alerting, backup, and recovery automation is not yet implemented<br>
 **Last updated:** August 27, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
+
+The infrastructure sequence owns neutral health/readiness, logging, release,
+backup, and recovery mechanisms. Product-specific alerts and runbooks for
+Slack, providers, Auth, Storage objects, Vault credentials, inbox/outbox, and
+business records become executable only with the full-stack feature that owns
+those resources. Their target handling remains documented here, but it does not
+claim those resources or workflows currently exist.
 
 ## Ownership and objectives
 
@@ -80,11 +87,11 @@ Before live PII:
 
 Supabase database backups do not restore Storage object bytes or all external platform configuration. Maintain a recovery inventory for Auth provider settings/redirects/hooks, Storage bucket settings, Vault/root-key behavior, Vercel projects/variables, Inngest apps/keys, Slack manifest, and provider connections.
 
-`.github/workflows/backup-production.yml` implements the independent daily copy from a protected `production-backup` environment. It assumes an AWS role through GitHub OIDC; no long-lived AWS key is stored in GitHub. It exports `app` data through the read-only `provena_backup_login`, excluding Vault plaintext, and copies each private Supabase Storage bucket plus an object/checksum manifest from Supabase's server-only S3 endpoint into a date/run-prefixed destination. Supabase S3 access keys bypass Storage RLS and therefore exist only in this workflow environment. The job never uploads plaintext GitHub artifacts, never uses a destination `--delete`, verifies destination counts/checksums, and writes an SSE-KMS-protected completion manifest to an externally monitored backup prefix. A missed or failed daily completion alerts within 36 hours; GitHub cron timing alone is not considered proof of backup health.
+The planned `.github/workflows/backup-production.yml` will implement the independent daily copy from a protected `production-backup` environment; it does not exist yet. It will assume an AWS role through GitHub OIDC, with no long-lived AWS key stored in GitHub. It must export classified `app` data through the read-only `provena_backup_login`, exclude Vault plaintext, and copy each classified private Supabase Storage bucket plus an object/checksum manifest from Supabase's server-only S3 endpoint into a date/run-prefixed destination. Supabase S3 access keys bypass Storage RLS and therefore may exist only in this workflow environment. The job must never upload plaintext GitHub artifacts or use a destination `--delete`; it must verify destination counts/checksums and write an SSE-KMS-protected completion manifest to an externally monitored backup prefix. A missed or failed daily completion must alert within 36 hours; GitHub cron timing alone is not proof of backup health.
 
-The source Storage S3 endpoint and access keys follow [Supabase's server-side S3 authentication contract](https://supabase.com/docs/guides/storage/s3/authentication). The restore drill rebuilds schema from migrations before importing logical data, restores object bytes separately, and reconciles them with `file_artifacts` and Storage metadata. If the export cannot finish within the protected runner's 30-minute budget as data grows, move the unchanged checked-in backup script to a scheduled AWS task and supersede this execution choice before relaxing the RPO.
+The source Storage S3 endpoint and access keys follow [Supabase's server-side S3 authentication contract](https://supabase.com/docs/guides/storage/s3/authentication). The restore drill rebuilds schema from migrations before importing logical data, restores object bytes separately, and reconciles them with feature-owned artifact metadata. If the export cannot finish within the protected runner's 30-minute budget as data grows, move the same planned checked-in backup script to a scheduled AWS task and supersede this execution choice before relaxing the RPO.
 
-The checked-in backup manifest classifies every `app` table as migration/seed-recreated, exported, or deliberately excluded; CI fails when a new table has no classification. Independent restore applies migrations and reference seeds first, loads exported rows through a staging schema in dependency order, clears `members.auth_user_id` for fresh Google rebinding, and marks every dynamic Provider Connection disconnected with `credential_secret_ref = null` until it is reauthorized. These transformations are restore commands with Audit Events, not edits to the retained archive.
+The planned backup manifest must classify every future `app` table as migration/seed-recreated, exported, or deliberately excluded; CI must fail when a new table has no classification. Feature-owned restore rules—such as Auth rebinding or provider credential invalidation—are added with the tables and integrations they govern. These transformations must be reviewed restore commands with audit evidence, not edits to the retained archive.
 
 ## Standard incident sequence
 

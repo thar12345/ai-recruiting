@@ -1,8 +1,16 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Accepted foundation contract; provider capability gates remain before live use<br>
+**Status:** Target product integration contract; no business functions, events, ingress, Slack, or provider adapters are implemented by the infrastructure foundation<br>
 **Last updated:** August 27, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md) and [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md)
+
+This document constrains future feature implementations. The infrastructure
+sequence may scaffold the separate workflow deployable, its signed registry,
+local Inngest tooling, and one PII-free platform canary. Every named business
+event/function below—including Company Brain, sourcing, messages, webhook
+processing, inbox/outbox dispatch, provider work, and Slack routes/manifests—is
+owned by the full-stack feature that introduces its database state and user
+behavior. None is a prerequisite for neutral infrastructure readiness.
 
 This document defines the durable-work and external-provider boundary. Inngest coordinates retries and waits; Supabase PostgreSQL remains the canonical source of truth.
 
@@ -307,11 +315,12 @@ Required deterministic tests:
 - Slack signatures/replay limits and Connect action authorization use committed fixtures;
 - logs, traces, Inngest events, step results, and errors pass PII/secret redaction tests.
 
-## Foundation acceptance checklist
+## Feature integration acceptance checklist
 
-The workflow/integration foundation is ready for product code when:
+Apply the relevant items only when a full-stack feature introduces the named
+integration behavior:
 
-- the workflow app registers locally at `http://localhost:3001/api/inngest` and the Dev Server shows all foundation functions;
+- the workflow app registers locally at `http://localhost:3001/api/inngest` and the Dev Server shows the feature's reviewed functions;
 - one typed event traverses web command -> committed outbox -> immediate wake -> dispatcher -> consumer -> `job_runs` with one correlation ID;
 - disabling the wake still completes through the one-minute sweep;
 - all ingress routes verify raw bodies, deduplicate, acknowledge within budget, and normalize asynchronously;

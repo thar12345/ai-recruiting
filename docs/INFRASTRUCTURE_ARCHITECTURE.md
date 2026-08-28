@@ -1,9 +1,20 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target reference architecture; only the Next.js application and application CI exist today<br>
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase, and application CI foundations are implemented<br>
 **Last updated:** August 27, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
+
+The topology below is the end-state boundary, not the current deployment
+inventory. Today the repository has the web app, package/configuration
+boundaries, a generic default-deny database foundation, protected local
+Supabase lifecycle commands, and application CI. It does not yet contain the
+workflow deployable, hosted release/backup workflows, or provisioned hosted
+resources. Product tables, Auth membership and sign-in, Storage buckets, Vault
+credentials, Slack/provider ingress, inbox/outbox behavior, and business
+workflows remain feature-owned full-stack work. Their target placement is
+documented here so later features compose consistently, not so infrastructure
+PRs implement them early.
 
 ## Runtime topology
 
@@ -88,18 +99,19 @@ Rate and concurrency keys use the narrowest business boundary that protects orde
 
 ## Local development and CI
 
-Local database work uses the complete Supabase CLI stack with checked-in configuration, the repository's single migration history, and deterministic synthetic fixtures. A plain PostgreSQL container is not an adequate substitute because migrations must exercise Supabase Auth roles/hooks, RLS, private schemas, and Storage policies. Inngest's local development server runs workflow handlers without a hosted Inngest account; provider adapters use fixtures until their integration spike begins.
+Local database work uses the complete Supabase CLI stack with checked-in configuration, the repository's single migration history, and ordered seed files that remain empty in the generic foundation. A plain PostgreSQL container is not an adequate substitute because later feature migrations must be able to exercise managed Supabase services as well as PostgreSQL schemas and roles. The generic foundation does not create Auth hooks, Storage policies, Vault contracts, or product fixtures. Deterministic synthetic fixtures and their checks arrive with their owning feature. The planned Inngest local server similarly starts with an infrastructure-only canary; business handlers and provider fixtures arrive with their vertical slices.
 
-The existing application CI remains authoritative for formatting, linting, types, tests, builds, browser contracts, and accessibility regression. Once database work begins, add a separate database lane that:
+The existing application CI remains authoritative for formatting, linting, types, tests, builds, browser contracts, and accessibility regression. A planned separate database CI lane will:
 
-- starts a clean local Supabase stack and replays every migration;
-- upgrades a previous-release fixture as well as applying from zero;
-- checks migration/Prisma drift and generated types;
-- tests grants, RLS, Auth hooks, protected commands, constraints, append-only tables, and Storage policies;
-- runs synthetic webhook → inbox → outbox → Inngest-handler and recovery paths;
-- scans committed files and generated deployment configuration for secrets.
+- start a clean local Supabase stack and replay every migration;
+- upgrade a previous-release fixture as well as applying from zero;
+- check migration/Prisma drift and generated types;
+- test the generic grants, protected commands, migration contract, and schema projection, plus feature-owned RLS/Auth/Storage checks only after those objects exist;
+- scan committed files and generated deployment configuration for secrets.
 
-Expensive provider-contract or AI smoke tests should be path-filtered and use deterministic fake credentials unless a protected integration environment is explicitly required.
+The workflow scaffold will initially add only a PII-free infrastructure canary.
+Webhook, inbox/outbox, business-handler, provider-contract, and recovery tests
+are added and path-filtered by the feature that owns them.
 
 ## Release and rollback
 
