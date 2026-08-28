@@ -61,6 +61,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/database/verify-migration-authority.ts",
     new Set(["argv", "exitCode"]),
   ],
+  ["scripts/database/local-supabase-cli.ts", new Set(["argv", "exitCode"])],
   [
     "scripts/database/supabase-start.ts",
     new Set(["argv", "execPath", "exitCode"]),
@@ -1203,6 +1204,11 @@ function verifyRuleFixtures(): number {
     {
       path: "scripts/database/local-supabase-lock.test.ts",
       source: "const executable = process.execPath; void executable;",
+    },
+    {
+      path: "scripts/database/local-supabase-cli.ts",
+      source:
+        "const argument = process.argv[1]; process.exitCode = argument?.length ?? 0;",
     },
     {
       path: "scripts/database/supabase-status.ts",
