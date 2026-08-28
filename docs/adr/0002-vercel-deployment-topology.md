@@ -28,6 +28,9 @@ Railway is not provisioned in V1. It remains an extension boundary only for a fu
 
 ## Verification
 
-Each deployment exposes liveness and authenticated readiness. The release workflow migrates first, deploys workflows second, deploys web third, syncs Inngest, and runs an end-to-end smoke test.
+Each deployment exposes liveness and authenticated readiness. The release
+workflow migrates first, verifies and cuts over workflows, syncs Inngest and
+runs the neutral infrastructure canary, then verifies and cuts over web.
+Feature releases add their own product smoke paths.
 
 See [Environments, Secrets, and Deployment](../ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md).

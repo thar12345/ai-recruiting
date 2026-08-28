@@ -1,6 +1,6 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase/Inngest, both deployable shells, application/database CI, hosted Supabase provisioning, protected additive staging releases/readiness gating, and checked AWS backup foundation/execution/recovery monitoring are implemented<br>
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase/Inngest, both deployable shells, application/database CI, hosted Supabase provisioning, combined additive staging release/readiness/Inngest gating, and checked AWS backup foundation/execution/recovery monitoring are implemented<br>
 **Last updated:** August 28, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
@@ -10,17 +10,19 @@ inventory. Today the repository has the web app, package/configuration
 boundaries, a generic default-deny database foundation, protected local
 Supabase lifecycle commands, application/database CI, guarded hosted Supabase
 provisioning, retained S3/KMS backup-foundation IaC, protected production backup
-capture/publication, external backup-health alerting, and a protected web-only staging release path backed by a
-live Vercel project and liveness-only bootstrap deployment. Its checked release
-path gates promotion on authenticated database reachability and a head/floor
-compatibility window, and re-proves the serving deployment after an additive
-migration before uploading its replacement. The live hosted readiness probe
-and automated database-to-web releases await the remaining credentials and a
-successful protected dispatch. Backup execution is code-complete but not
+capture/publication, external backup-health alerting, and one protected staging
+release path backed by live web/workflow Vercel projects and liveness-only
+bootstrap deployments. Its checked release builds both candidates, proves both
+serving runtimes across one additive migration, verifies and cuts over the
+workflow project domain, syncs and runs the neutral hosted Inngest canary, then
+verifies and cuts over the web project domain.
+The live credentialed readiness/sync path awaits the remaining protected
+Supabase, Vercel, readiness, and Inngest values plus a successful dispatch.
+Backup execution is code-complete but not
 operational: there is no production Supabase project, no recorded live AWS
-deployment, and no values in the protected backup environment. The workflow
-deployable exists and is proven locally, but its hosted Vercel/Inngest resources,
-sync/release path, and the production release workflow do not yet exist.
+deployment, and no values in the protected backup environment. The Inngest
+Cloud staging environment and keys and the production release workflow do not
+yet exist.
 Product tables, Auth membership and sign-in, Storage buckets,
 Vault credentials, Slack/provider ingress, inbox/outbox behavior, and business
 workflows remain feature-owned full-stack work. Their target placement is
@@ -152,13 +154,16 @@ application remains compatible during deployment. Each runtime declares the
 schema range it supports; the database declares its physical head and minimum
 runtime revision. Readiness requires those windows to overlap. The checked
 staging workflow supports additive migrations that retain the current floor,
-captures the serving deployment, and proves it remains compatible after the
-database advances. Advancing the floor for a contract/drop migration remains a
-separate future release capability.
+captures both serving deployments, and proves both remain compatible after the
+database advances. It checks protected production-target candidates before
+promoting them to their configured project domains, then syncs and executes the triggerless
+hosted infrastructure canary. Advancing
+the floor for a contract/drop migration remains a separate future release
+capability.
 
-Application rollback uses the platform rollback
-operation to restore a previously verified deployment while the compatible
-expanded schema remains in place. Database mistakes are repaired with a reviewed
+Application rollback restores a previously verified immutable production
+deployment to the configured project domain while the compatible expanded
+schema remains in place. Database mistakes are repaired with a reviewed
 forward migration; production migration history is never edited or destructively
 rolled back. Provider reconciliation and expired leases recover interrupted
 work. Backup/PITR and Supabase Storage restoration are rehearsed separately
@@ -167,8 +172,8 @@ before live PII becomes client-critical.
 ## Health and observability
 
 - Both deployables expose a shallow `/api/health` endpoint that does not depend on providers.
-- Each `/api/ready` endpoint requires its bearer token, uses the deployable's one-connection profile with one-second connection/query budgets, and reports only readiness plus the compatible schema revision. The checked staging workflow currently gates only the hosted web deployable; hosted workflow release gating is pending.
-- The neutral local workflow canary proves registration and durable execution without product tables, schedules, or payloads. Feature-owned workflow health later adds `job_runs` heartbeats, inbox/outbox age, dead letters, and cursor lag rather than inferring health from HTTP alone.
+- Each `/api/ready` endpoint requires its bearer token, uses the deployable's one-connection profile with one-second connection/query budgets, and reports readiness plus the database head/floor and compiled runtime min/max revisions. The checked staging release gates both deployables before and after project-domain cutover.
+- The neutral workflow canary proves local durable execution and is the only function synced/invoked by the generic hosted release; it has no trigger, schedule, or payload. Feature-owned workflow health later adds `job_runs` heartbeats, inbox/outbox age, dead letters, and cursor lag rather than inferring health from HTTP alone.
 - A persistent connector exposes liveness/readiness and records a database-backed heartbeat or lease. Provider connectivity degradation raises an alert but does not take the web application out of service.
 - Web readiness failures already emit one fixed-field JSON event without raw errors or credentials. General structured logging, tracing, and error reporting remain a separate infrastructure capability; future request, correlation, causation, outbox, Inngest run, and provider IDs propagate only when their owning paths exist.
 - Backup capture writes a completion object only after destination round-trip

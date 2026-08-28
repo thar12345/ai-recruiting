@@ -53,6 +53,22 @@ describe("workflows environment", () => {
     expect(config.inngestSigningKeyFallback).toBeUndefined();
   });
 
+  it("allows telemetry to be absent until exporters are installed", () => {
+    const config = parseWorkflowsEnv(
+      omitEnvironmentKey(
+        omitEnvironmentKey(
+          omitEnvironmentKey(hostedWorkflowsEnv, "SENTRY_DSN"),
+          "OTEL_EXPORTER_OTLP_ENDPOINT",
+        ),
+        "OTEL_EXPORTER_OTLP_HEADERS",
+      ),
+    );
+
+    expect(config.sentryDsn).toBeUndefined();
+    expect(config.otelExporterOtlpEndpoint).toBeUndefined();
+    expect(config.otelExporterOtlpHeaders).toBeUndefined();
+  });
+
   it("parses exact local Inngest development settings", () => {
     const config = parseWorkflowsEnv(localWorkflowsEnv);
 
@@ -68,15 +84,20 @@ describe("workflows environment", () => {
     "INNGEST_EVENT_KEY",
     "INNGEST_SIGNING_KEY",
     "LOG_LEVEL",
-    "OTEL_EXPORTER_OTLP_ENDPOINT",
-    "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_SERVICE_NAME",
-    "SENTRY_DSN",
     "WORKER_DATABASE_URL",
   ])("requires %s", (key) => {
     expect(() =>
       parseWorkflowsEnv(omitEnvironmentKey(hostedWorkflowsEnv, key)),
     ).toThrow();
+  });
+
+  it("requires the OTel endpoint and headers together when configured", () => {
+    expect(() =>
+      parseWorkflowsEnv(
+        omitEnvironmentKey(hostedWorkflowsEnv, "OTEL_EXPORTER_OTLP_HEADERS"),
+      ),
+    ).toThrow(/OTEL_EXPORTER_OTLP_ENDPOINT/);
   });
 
   it("requires the workflows OTel service identity", () => {

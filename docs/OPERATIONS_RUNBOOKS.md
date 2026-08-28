@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, a local workflow canary, the AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, and external backup-health alerting are available, while hosted workflow monitoring, live backup resources and credentials, general application observability, and hosted recovery execution are not yet implemented<br>
+**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local and checked hosted workflow canaries, the combined staging release, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, and external backup-health alerting are available, while the first credentialed hosted canary run, live backup resources, general application observability, and hosted recovery execution remain pending<br>
 **Last updated:** August 28, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -37,10 +37,11 @@ Both current deployables expose:
 - `GET /api/health`: public liveness with no dependencies. It returns exactly `200 { "status": "ok" }` and never exposes environment variables, hostnames, provider state, or stack traces.
 - `GET /api/ready`: requires `Authorization: Bearer $HEALTHCHECK_TOKEN`; checks the deployable's web or worker database login through a one-connection profile with one-second connection/query budgets and verifies that the compiled runtime window overlaps the database head/floor window. Success returns exactly `status`, `schemaRevision`, `minimumRuntimeSchemaRevision`, `runtimeMinimumSchemaRevision`, and `runtimeMaximumSchemaRevision`; failures return `401 { "status": "unauthorized" }` or `503` with one safe reason code: `database_unreachable`, `schema_incompatible`, or `initializing`.
 
-The staging release checks the protected web candidate's liveness and readiness
-before promotion, proves the canonical alias resolves to that candidate, then
-repeats both checks. Equivalent hosted workflow release checks remain pending;
-the repository currently exercises them against the local production build.
+The staging release checks both protected production-target candidates while
+the prior project deployments remain canonical. It cuts over workflows first,
+repeats liveness and readiness, verifies the cloud registry, and runs the
+triggerless infrastructure canary before cutting over and rechecking web. The checked path awaits its first
+credentialed dispatch.
 
 The current triggerless infrastructure canary proves only registry and durable
 execution plumbing and writes no product state. Workflow health is not inferred
@@ -323,16 +324,18 @@ For every incident:
 1. Stop the release before the next deployable when a migration, readiness, sync, or smoke gate fails.
 2. Record Git SHA, schema revision, Vercel deployment IDs, and failing check.
 3. If migration did not apply, fix and rerun the protected release; do not deploy apps expecting it.
-4. If an additive migration applied but workflows/web failed, leave the expanded schema and keep the prior deployment that the release already re-proved against the new database window. Use the platform rollback operation only for a previously verified compatible deployment and pause new triggers outside its range.
+4. If an additive migration applied but workflows/web failed, leave the expanded schema and keep the prior deployment that the release already re-proved against the new database window. The failure handler restores a moved project domain only when it still points to this run's candidate and verifies the recovery target; if that fails, manually run `vercel rollback` for the prior immutable production URL. On the first release after Inngest sync was attempted, it retains the verified workflow candidate and retries sync because the bootstrap cannot restore an unsynced Cloud registry; web still rolls back. Pause new triggers outside the recovered range.
 5. Resync the previous workflow `/api/inngest` registry when function configuration changed.
-6. Run readiness plus synthetic outbox workflow. Reopen traffic only when both pass.
+6. Run both readiness probes and the neutral infrastructure canary, plus any
+   feature-owned smoke paths that exist. Reopen traffic only when all applicable
+   checks pass.
 7. Repair database mistakes with a reviewed forward migration. Never delete/edit a production migration row.
 
 ## Runbook: schema incompatibility
 
 1. Confirm the database head/floor and each deployed app's supported min/max from `/api/ready` and the release summary.
 2. Pause worker claims automatically; keep liveness available.
-3. Roll back to a previously served deployment whose range includes the database, or apply the missing reviewed migration through the release workflow. Use `vercel rollback`, not `vercel promote`, for a deployment that already served traffic.
+3. Roll the configured project domain back to a previously served immutable production deployment whose range includes the database, or apply the missing reviewed migration through the release workflow. Verify the exact restored deployment ID.
 4. Do not change compatibility constants or revision rows manually merely to make readiness green.
 5. Verify grants/RLS/protected functions and run the synthetic command/workflow before resuming claims.
 

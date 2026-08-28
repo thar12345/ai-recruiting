@@ -136,13 +136,7 @@ export function validateTelemetry(
   otlpHeaders: string | undefined,
   issues: ConfigIssue[],
 ): void {
-  if (sentryDsn === undefined) {
-    if (isHosted(appEnv)) {
-      issues.push(
-        configIssue("SENTRY_DSN", "is required in hosted environments"),
-      );
-    }
-  } else {
+  if (sentryDsn !== undefined) {
     const issue = validateSentryDsn(sentryDsn, appEnv, "SENTRY_DSN");
     if (issue !== undefined) issues.push(issue);
   }
@@ -152,16 +146,6 @@ export function validateTelemetry(
       configIssue(
         "OTEL_EXPORTER_OTLP_ENDPOINT",
         "and OTEL_EXPORTER_OTLP_HEADERS must be configured together",
-      ),
-    );
-    return;
-  }
-
-  if (isHosted(appEnv) && otlpEndpoint === undefined) {
-    issues.push(
-      configIssue(
-        "OTEL_EXPORTER_OTLP_ENDPOINT",
-        "is required in hosted environments",
       ),
     );
     return;

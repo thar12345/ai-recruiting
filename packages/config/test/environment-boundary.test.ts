@@ -6,6 +6,7 @@ import {
 } from "../src/internal/environment-boundary.js";
 
 const CONTROL_PLANE_ENVIRONMENT_NAMES = [
+  "INNGEST_API_KEY",
   "SUPABASE_ACCESS_TOKEN",
   "SUPABASE_ORG_ID",
   "SUPABASE_PROJECT_REF",

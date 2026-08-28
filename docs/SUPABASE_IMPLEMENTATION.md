@@ -568,9 +568,9 @@ forbidden metadata access through both real pooled connections. The
 rollback-scoped pgTAP suite rechecks the generic schema, ownership, grants, RLS,
 role graph, and default privileges on the hosted database. The command does not
 push `supabase/config.toml`, a roles file, or seeds, and does not create Auth,
-Storage, Vault, backup, opposite-slot, or product-owned resources. This is manual
-provisioning tooling; hosted release workflows and production support remain
-subsequent infrastructure capabilities.
+Storage, Vault, backup, opposite-slot, or product-owned resources. The checked
+staging release invokes this command exactly once before workflow/web
+project-domain cutover; production support remains a subsequent infrastructure capability.
 
 Staging and production release jobs:
 
@@ -598,7 +598,7 @@ Create the reusable infrastructure foundation in this order:
 7. clean-clone bootstrap and prerequisite verification.
 8. CI clean replay, security checks, and migration validation.
 9. local service hardening without product providers, hooks, buckets, or policies.
-10. protected staged deployment, smoke verification, promotion, and rollback.
+10. protected staged deployment, smoke verification, project-domain cutover, and rollback.
 11. independent backup, restore, retention, and recovery drills.
 
 Domain tables, Auth membership, provider integrations, product reliability

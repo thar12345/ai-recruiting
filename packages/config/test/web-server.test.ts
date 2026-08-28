@@ -50,6 +50,22 @@ describe("web server environment", () => {
     expect(config.inngestBaseUrl).toBe("http://127.0.0.1:8288");
   });
 
+  it("allows telemetry to be absent until exporters are installed", () => {
+    const config = parseWebServerEnv(
+      omitEnvironmentKey(
+        omitEnvironmentKey(
+          omitEnvironmentKey(hostedWebEnv, "SENTRY_DSN"),
+          "OTEL_EXPORTER_OTLP_ENDPOINT",
+        ),
+        "OTEL_EXPORTER_OTLP_HEADERS",
+      ),
+    );
+
+    expect(config.sentryDsn).toBeUndefined();
+    expect(config.otelExporterOtlpEndpoint).toBeUndefined();
+    expect(config.otelExporterOtlpHeaders).toBeUndefined();
+  });
+
   it.each([
     "APP_ENV",
     "APP_ORIGIN",
@@ -58,19 +74,23 @@ describe("web server environment", () => {
     "HEALTHCHECK_TOKEN",
     "INNGEST_EVENT_KEY",
     "LOG_LEVEL",
-    "OTEL_EXPORTER_OTLP_ENDPOINT",
-    "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_SERVICE_NAME",
-    "SENTRY_DSN",
     "WORKFLOWS_ORIGIN",
     "NEXT_PUBLIC_APP_ENV",
-    "NEXT_PUBLIC_SENTRY_DSN",
     "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
     "NEXT_PUBLIC_SUPABASE_URL",
   ])("requires %s", (key) => {
     expect(() =>
       parseWebServerEnv(omitEnvironmentKey(hostedWebEnv, key)),
     ).toThrow();
+  });
+
+  it("requires the OTel endpoint and headers together when configured", () => {
+    expect(() =>
+      parseWebServerEnv(
+        omitEnvironmentKey(hostedWebEnv, "OTEL_EXPORTER_OTLP_ENDPOINT"),
+      ),
+    ).toThrow(/OTEL_EXPORTER_OTLP_ENDPOINT/);
   });
 
   it.each(["local", "test"])(
