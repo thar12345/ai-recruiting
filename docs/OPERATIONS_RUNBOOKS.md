@@ -1,7 +1,7 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; health, alerting, backup, and recovery automation is not yet implemented<br>
-**Last updated:** August 27, 2026
+**Status:** Target V1 operating contract; the AWS backup destination template is available, while health, alerting, backup execution, and recovery automation are not yet implemented<br>
+**Last updated:** August 28, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
 
@@ -84,6 +84,24 @@ Before live PII:
 - database exports exclude/handle Vault plaintext safely, never print credentials, and include checksums plus schema/app version metadata;
 - quarterly, restore PostgreSQL and Storage into isolated non-production resources, reprovision runtime logins, rotate/revalidate dynamic credentials, and run the complete smoke suite;
 - backup deletion/object-lock policy and candidate-data retention are reviewed with counsel before production.
+
+The checked
+[`production-backup-foundation.json`](../infrastructure/aws/production-backup-foundation.json)
+implements the destination boundary: a retained, versioned, blocked-public S3
+bucket, dedicated rotating KMS key, separate SSE-S3 access-log bucket, exact
+GitHub OIDC write/verify role, and separately trusted read-only restore role.
+Its [deployment runbook](../infrastructure/aws/README.md) requires a non-root
+company-account identity, pre-existing-resource inventory, a reviewed
+non-executed change set, termination protection, post-deploy verification, and
+drift detection. The OIDC prerequisite is already provisioned as an empty
+`production-backup` GitHub environment with one exact `main` branch policy.
+The effective `protect-main` ruleset has no bypass, requires PR-only updates and
+the latest `Verify` result, and blocks deletion and force pushes. Its approval
+count remains zero only while the repository has one write-capable owner; add a
+second reviewed owner and require one approval before live backup data.
+Until the AWS runbook records a successful live deployment, the AWS side is
+tooling rather than a provisioned resource. It deliberately configures no
+backup-object expiration or Object Lock before the pending legal decision.
 
 Supabase database backups do not restore Storage object bytes or all external platform configuration. Maintain a recovery inventory for Auth provider settings/redirects/hooks, Storage bucket settings, Vault/root-key behavior, Vercel projects/variables, Inngest apps/keys, Slack manifest, and provider connections.
 

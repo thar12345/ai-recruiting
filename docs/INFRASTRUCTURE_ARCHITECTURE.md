@@ -1,6 +1,6 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase, and application/database CI foundations are implemented<br>
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase, application/database CI, hosted Supabase provisioning, and the checked AWS backup foundation are implemented<br>
 **Last updated:** August 28, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
@@ -8,9 +8,10 @@ The [MVP PRD](./PRD.md) is the product source of truth. This document defines de
 The topology below is the end-state boundary, not the current deployment
 inventory. Today the repository has the web app, package/configuration
 boundaries, a generic default-deny database foundation, protected local
-Supabase lifecycle commands, and application/database CI. It does not yet
-contain the workflow deployable, hosted release/backup workflows, or provisioned
-hosted resources. Product tables, Auth membership and sign-in, Storage buckets,
+Supabase lifecycle commands, application/database CI, guarded hosted Supabase
+provisioning, and retained S3/KMS backup-foundation IaC. It does not yet contain
+the workflow deployable, hosted release/backup workflows, or a recorded live
+AWS deployment. Product tables, Auth membership and sign-in, Storage buckets,
 Vault credentials, Slack/provider ingress, inbox/outbox behavior, and business
 workflows remain feature-owned full-stack work. Their target placement is
 documented here so later features compose consistently, not so infrastructure

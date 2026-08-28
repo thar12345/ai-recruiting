@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; local environment generation and hosted Supabase staging provisioning tooling are available; hosted resources are not yet recorded as provisioned<br>
+**Status:** Accepted target implementation contract; local environment generation, hosted Supabase staging provisioning tooling, and the AWS backup-foundation template are available; the main-only `production-backup` GitHub environment is provisioned; hosted database and AWS resources are not yet recorded as provisioned<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -27,6 +27,7 @@ Provision these hosted resources:
 | Sentry        | staging environment in web/workflows projects        | production environment in web/workflows projects         |
 | Slack         | a development app/workspace and test Connect channel | one Provena-owned production app/workspace               |
 | Providers     | sandbox/test workspace or disabled fake              | scoped production accounts after each capability gate    |
+| AWS backup    | none                                                 | retained S3/KMS foundation in `us-east-1`                |
 
 All Vercel Node functions execute in `iad1`, aligned with the selected Supabase North Virginia region. Railway does not exist in V1.
 
@@ -175,7 +176,33 @@ feature-owned and is not emitted by this command.
 | `AWS_BACKUP_KMS_KEY_ARN`                | destination encryption key                                                   |
 | `AWS_REGION`                            | `us-east-1`                                                                  |
 
-GitHub `staging`, `production`, and `production-backup` environments isolate values. Production releases require reviewer approval. The scheduled backup environment cannot require a daily human approval, so it is restricted to the default branch and a dedicated workflow/environment through branch rules and the AWS OIDC trust policy; pull requests and arbitrary refs cannot obtain its secrets or AWS role. Use OIDC instead of long-lived cloud credentials wherever supported.
+GitHub `staging`, `production`, and `production-backup` environments isolate
+values. The live `production-backup` environment has one exact custom deployment
+branch policy for `main` and currently has no secrets or variables. The staging
+and production environments arrive with their release capability. Production
+releases require reviewer approval. The scheduled backup environment cannot
+require a daily human approval, so its default-branch restriction is enforced by
+that branch policy and its dedicated environment subject in the AWS OIDC trust
+policy; pull requests and arbitrary refs cannot obtain its future secrets or AWS
+role. Use OIDC instead of long-lived cloud credentials wherever supported.
+The live no-bypass `protect-main` ruleset rejects direct updates, deletion, and
+force pushes to `main`, requires a pull request, and requires the latest
+`Verify` check. Its approval count is temporarily zero because only one account
+has repository write access; raise it to one when a second reviewed writer is
+added and before live backup data. Add the database-foundation context after its
+workflow reaches `main` through the existing PR stack.
+
+The checked
+[`production-backup-foundation.json`](../infrastructure/aws/production-backup-foundation.json)
+creates only the independent destination, dedicated encryption key, access-log
+bucket, and write/verify plus read-only restore roles. Its GitHub trust is bound
+to this repository's immutable owner/repository IDs and the exact
+`production-backup` environment subject. Follow the adjacent
+[deployment runbook](../infrastructure/aws/README.md) and record the stack
+outputs before mapping them to `AWS_BACKUP_BUCKET`,
+`AWS_BACKUP_KMS_KEY_ARN`, `AWS_BACKUP_ROLE_ARN`, and `AWS_REGION`. The template
+does not create the GitHub environment, its secrets, the backup workflow, or a
+Supabase backup login.
 
 ## Environment validation
 

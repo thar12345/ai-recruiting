@@ -1,0 +1,660 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Provena production backup destination, encryption, access logging, and least-privilege AWS roles.",
+  "Parameters": {
+    "CreateGitHubOidcProvider": {
+      "Type": "String",
+      "Default": "true",
+      "AllowedValues": ["true", "false"],
+      "Description": "Create the account's GitHub Actions OIDC provider. Set false only when the exact provider already exists."
+    },
+    "RestorePrincipalRolePath": {
+      "Type": "String",
+      "AllowedPattern": "^[A-Za-z0-9+=,.@_-]+(?:/[A-Za-z0-9+=,.@_-]+)*$",
+      "MaxLength": 576,
+      "Description": "Path and name of the same-account IAM role allowed to assume the read-only restore role."
+    }
+  },
+  "Rules": {
+    "UseRequiredRegion": {
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Equals": [
+              {
+                "Ref": "AWS::Region"
+              },
+              "us-east-1"
+            ]
+          },
+          "AssertDescription": "The production backup foundation must be deployed in us-east-1."
+        }
+      ]
+    }
+  },
+  "Conditions": {
+    "ShouldCreateGitHubOidcProvider": {
+      "Fn::Equals": [
+        {
+          "Ref": "CreateGitHubOidcProvider"
+        },
+        "true"
+      ]
+    }
+  },
+  "Resources": {
+    "GitHubOidcProvider": {
+      "Type": "AWS::IAM::OIDCProvider",
+      "Condition": "ShouldCreateGitHubOidcProvider",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "Url": "https://token.actions.githubusercontent.com",
+        "ClientIdList": ["sts.amazonaws.com"],
+        "Tags": [
+          {
+            "Key": "Application",
+            "Value": "provena-os"
+          },
+          {
+            "Key": "Environment",
+            "Value": "production-backup"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          }
+        ]
+      }
+    },
+    "BackupKey": {
+      "Type": "AWS::KMS::Key",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "Description": "Encrypts Provena production backups independently of Supabase.",
+        "Enabled": true,
+        "EnableKeyRotation": true,
+        "RotationPeriodInDays": 365,
+        "KeySpec": "SYMMETRIC_DEFAULT",
+        "KeyUsage": "ENCRYPT_DECRYPT",
+        "MultiRegion": false,
+        "PendingWindowInDays": 30,
+        "KeyPolicy": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "EnableAccountAdministration",
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+                }
+              },
+              "Action": "kms:*",
+              "Resource": "*"
+            }
+          ]
+        },
+        "Tags": [
+          {
+            "Key": "Application",
+            "Value": "provena-os"
+          },
+          {
+            "Key": "Environment",
+            "Value": "production-backup"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          },
+          {
+            "Key": "DataClassification",
+            "Value": "backup"
+          }
+        ]
+      }
+    },
+    "BackupKeyAlias": {
+      "Type": "AWS::KMS::Alias",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "AliasName": "alias/provena-production-backup",
+        "TargetKeyId": {
+          "Ref": "BackupKey"
+        }
+      }
+    },
+    "AccessLogBucket": {
+      "Type": "AWS::S3::Bucket",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "BucketName": {
+          "Fn::Sub": "provena-production-backup-access-logs-${AWS::AccountId}-${AWS::Region}"
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "ExpireAccessLogs",
+              "Status": "Enabled",
+              "ExpirationInDays": 365,
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 7
+              }
+            }
+          ]
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "Tags": [
+          {
+            "Key": "Application",
+            "Value": "provena-os"
+          },
+          {
+            "Key": "Environment",
+            "Value": "production-backup"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          },
+          {
+            "Key": "DataClassification",
+            "Value": "backup-access-log"
+          }
+        ]
+      }
+    },
+    "AccessLogBucketPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "Bucket": {
+          "Ref": "AccessLogBucket"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyInsecureTransport",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:*",
+              "Resource": [
+                {
+                  "Fn::GetAtt": ["AccessLogBucket", "Arn"]
+                },
+                {
+                  "Fn::Sub": "${AccessLogBucket.Arn}/*"
+                }
+              ],
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              }
+            },
+            {
+              "Sid": "AllowS3ServerAccessLogs",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "logging.s3.amazonaws.com"
+              },
+              "Action": "s3:PutObject",
+              "Resource": {
+                "Fn::Sub": "${AccessLogBucket.Arn}/AWSLogs/${AWS::AccountId}/provena-production-backup/*"
+              },
+              "Condition": {
+                "ArnEquals": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:s3:::provena-production-backups-${AWS::AccountId}-${AWS::Region}"
+                  }
+                },
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "BackupBucket": {
+      "Type": "AWS::S3::Bucket",
+      "DependsOn": "AccessLogBucketPolicy",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "BucketName": {
+          "Fn::Sub": "provena-production-backups-${AWS::AccountId}-${AWS::Region}"
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "BucketKeyEnabled": true,
+              "ServerSideEncryptionByDefault": {
+                "KMSMasterKeyID": {
+                  "Fn::GetAtt": ["BackupKey", "Arn"]
+                },
+                "SSEAlgorithm": "aws:kms"
+              }
+            }
+          ]
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "AbortIncompleteMultipartUploads",
+              "Status": "Enabled",
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 7
+              }
+            }
+          ]
+        },
+        "LoggingConfiguration": {
+          "DestinationBucketName": {
+            "Ref": "AccessLogBucket"
+          },
+          "LogFilePrefix": {
+            "Fn::Sub": "AWSLogs/${AWS::AccountId}/provena-production-backup/"
+          }
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "VersioningConfiguration": {
+          "Status": "Enabled"
+        },
+        "Tags": [
+          {
+            "Key": "Application",
+            "Value": "provena-os"
+          },
+          {
+            "Key": "Environment",
+            "Value": "production-backup"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          },
+          {
+            "Key": "DataClassification",
+            "Value": "backup"
+          }
+        ]
+      }
+    },
+    "BackupBucketPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "Bucket": {
+          "Ref": "BackupBucket"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyInsecureTransport",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:*",
+              "Resource": [
+                {
+                  "Fn::GetAtt": ["BackupBucket", "Arn"]
+                },
+                {
+                  "Fn::Sub": "${BackupBucket.Arn}/*"
+                }
+              ],
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              }
+            },
+            {
+              "Sid": "DenyUploadsWithoutKms",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:PutObject",
+              "Resource": {
+                "Fn::Sub": "${BackupBucket.Arn}/*"
+              },
+              "Condition": {
+                "StringNotEquals": {
+                  "s3:x-amz-server-side-encryption": "aws:kms"
+                }
+              }
+            },
+            {
+              "Sid": "DenyUploadsWithWrongKmsKey",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:PutObject",
+              "Resource": {
+                "Fn::Sub": "${BackupBucket.Arn}/*"
+              },
+              "Condition": {
+                "StringNotEquals": {
+                  "s3:x-amz-server-side-encryption-aws-kms-key-id": {
+                    "Fn::GetAtt": ["BackupKey", "Arn"]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "GitHubBackupRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "Description": "GitHub Actions writer and verifier for independent Provena production backups.",
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Federated": {
+                  "Fn::If": [
+                    "ShouldCreateGitHubOidcProvider",
+                    {
+                      "Ref": "GitHubOidcProvider"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+                    }
+                  ]
+                }
+              },
+              "Action": "sts:AssumeRoleWithWebIdentity",
+              "Condition": {
+                "StringEquals": {
+                  "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                  "token.actions.githubusercontent.com:sub": "repo:provena-eng@314539554/provena-os@1346527154:environment:production-backup"
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "WriteAndVerifyProductionBackups",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "InspectBackupBucket",
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetBucketLocation",
+                    "s3:ListBucket",
+                    "s3:ListBucketMultipartUploads",
+                    "s3:ListBucketVersions"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": ["BackupBucket", "Arn"]
+                  }
+                },
+                {
+                  "Sid": "WriteAndVerifyBackupObjects",
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:AbortMultipartUpload",
+                    "s3:GetObject",
+                    "s3:GetObjectVersion",
+                    "s3:ListMultipartUploadParts",
+                    "s3:PutObject"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "${BackupBucket.Arn}/*"
+                  }
+                },
+                {
+                  "Sid": "EncryptAndVerifyBackupObjects",
+                  "Effect": "Allow",
+                  "Action": [
+                    "kms:Decrypt",
+                    "kms:Encrypt",
+                    "kms:GenerateDataKey*"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": ["BackupKey", "Arn"]
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "kms:ViaService": {
+                        "Fn::Sub": "s3.${AWS::Region}.${AWS::URLSuffix}"
+                      },
+                      "kms:EncryptionContext:aws:s3:arn": {
+                        "Fn::GetAtt": ["BackupBucket", "Arn"]
+                      }
+                    }
+                  }
+                },
+                {
+                  "Sid": "InspectBackupKey",
+                  "Effect": "Allow",
+                  "Action": "kms:DescribeKey",
+                  "Resource": {
+                    "Fn::GetAtt": ["BackupKey", "Arn"]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Application",
+            "Value": "provena-os"
+          },
+          {
+            "Key": "Environment",
+            "Value": "production-backup"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          }
+        ]
+      }
+    },
+    "RestoreRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "Description": "Read-only access to independently retained Provena production backups.",
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${RestorePrincipalRolePath}"
+                }
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "ReadProductionBackups",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "InspectBackupBucket",
+                  "Effect": "Allow",
+                  "Action": [
+                    "s3:GetBucketLocation",
+                    "s3:ListBucket",
+                    "s3:ListBucketVersions"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": ["BackupBucket", "Arn"]
+                  }
+                },
+                {
+                  "Sid": "ReadBackupObjects",
+                  "Effect": "Allow",
+                  "Action": ["s3:GetObject", "s3:GetObjectVersion"],
+                  "Resource": {
+                    "Fn::Sub": "${BackupBucket.Arn}/*"
+                  }
+                },
+                {
+                  "Sid": "DecryptBackupObjects",
+                  "Effect": "Allow",
+                  "Action": "kms:Decrypt",
+                  "Resource": {
+                    "Fn::GetAtt": ["BackupKey", "Arn"]
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "kms:ViaService": {
+                        "Fn::Sub": "s3.${AWS::Region}.${AWS::URLSuffix}"
+                      },
+                      "kms:EncryptionContext:aws:s3:arn": {
+                        "Fn::GetAtt": ["BackupBucket", "Arn"]
+                      }
+                    }
+                  }
+                },
+                {
+                  "Sid": "InspectBackupKey",
+                  "Effect": "Allow",
+                  "Action": "kms:DescribeKey",
+                  "Resource": {
+                    "Fn::GetAtt": ["BackupKey", "Arn"]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Application",
+            "Value": "provena-os"
+          },
+          {
+            "Key": "Environment",
+            "Value": "production-backup"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "BackupBucketName": {
+      "Description": "Versioned SSE-KMS backup destination.",
+      "Value": {
+        "Ref": "BackupBucket"
+      }
+    },
+    "BackupBucketArn": {
+      "Description": "Backup destination ARN.",
+      "Value": {
+        "Fn::GetAtt": ["BackupBucket", "Arn"]
+      }
+    },
+    "AccessLogBucketName": {
+      "Description": "SSE-S3 destination for backup-bucket server access logs.",
+      "Value": {
+        "Ref": "AccessLogBucket"
+      }
+    },
+    "BackupKmsKeyArn": {
+      "Description": "Dedicated backup encryption key ARN.",
+      "Value": {
+        "Fn::GetAtt": ["BackupKey", "Arn"]
+      }
+    },
+    "BackupKmsAlias": {
+      "Description": "Dedicated backup encryption key alias.",
+      "Value": "alias/provena-production-backup"
+    },
+    "GitHubOidcProviderArn": {
+      "Description": "GitHub Actions OIDC provider used by the backup role.",
+      "Value": {
+        "Fn::If": [
+          "ShouldCreateGitHubOidcProvider",
+          {
+            "Ref": "GitHubOidcProvider"
+          },
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+          }
+        ]
+      }
+    },
+    "GitHubBackupRoleArn": {
+      "Description": "Role assumed by the protected GitHub backup environment.",
+      "Value": {
+        "Fn::GetAtt": ["GitHubBackupRole", "Arn"]
+      }
+    },
+    "RestoreRoleArn": {
+      "Description": "Read-only recovery role ARN.",
+      "Value": {
+        "Fn::GetAtt": ["RestoreRole", "Arn"]
+      }
+    },
+    "Region": {
+      "Description": "Backup destination region.",
+      "Value": {
+        "Ref": "AWS::Region"
+      }
+    }
+  }
+}

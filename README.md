@@ -6,8 +6,11 @@ Implemented infrastructure currently includes workspace boundaries, validated
 configuration, the generic Supabase schemas and roles, protected local lifecycle
 tooling, database checks, bounded runtime database access, one-command local
 bootstrap, runtime health verification, application/database CI, and a guarded
-hosted Supabase staging provisioner. The infrastructure sequence also owns the
-still-planned neutral deployment and operations scaffolding. PRD tables and workflows, Auth users/sign-in/providers,
+hosted Supabase staging provisioner. A checked CloudFormation foundation also
+defines the retained AWS backup destination, encryption, logging, and
+least-privilege roles; its live deployment is tracked separately from the
+template. The infrastructure sequence also owns the still-planned neutral
+deployment and operations scaffolding. PRD tables and workflows, Auth users/sign-in/providers,
 Storage buckets and policies, Vault/provider credentials, Slack configuration,
 inbox/outbox behavior, provider adapters, and business APIs or UI are delivered
 with the full-stack feature that first needs them. Target architecture documents
@@ -26,6 +29,7 @@ product behavior in infrastructure pull requests.
 - [Inngest and integration contracts](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md) — events, jobs, ingress, provider adapters, and Slack workflow
 - [Local development and testing](docs/LOCAL_DEVELOPMENT_AND_TESTING.md) — clean-clone stack, commands, fixtures, and test gates
 - [Operations runbooks](docs/OPERATIONS_RUNBOOKS.md) — health, alerts, backup, recovery, and incidents
+- [AWS production backup foundation](infrastructure/aws/README.md) — inventory, reviewed deployment, and verification runbook
 - [Architecture decisions](docs/adr/README.md) — accepted scaffold-blocking decisions and their consequences
 - [Localization](docs/LOCALIZATION.md) and [colour system](docs/COLOUR_SYSTEM.md) — frontend content and design-token contracts
 
@@ -192,6 +196,13 @@ when needed, dry-runs and applies only checked SQL migrations, provisions one
 blue/green web and worker login slot, and proves both pooled runtime paths. It
 does not push Supabase configuration, a roles file, or seeds, and does not
 create Auth, Storage, Vault, backup, or product-owned resources.
+
+The checked AWS backup foundation is deployed only through the reviewed
+CloudFormation change-set procedure in
+[`infrastructure/aws`](infrastructure/aws/README.md). It creates the independent
+S3/KMS destination and its narrowly scoped roles, not the backup job or any
+Supabase product resources. Local development and pull-request CI require no
+AWS account.
 
 Workspace packages export reviewed TypeScript source directly. Import them only
 through declared `@provena/<package>` exports; imports into another package's
