@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   chmod,
   mkdtemp,
@@ -15,8 +16,116 @@ import {
   containsForbiddenPrismaCommand,
   runMigrationAuthorityVerification,
   sourceContainsForbiddenPrismaCommand,
+  sourceViolatesPrismaCommandStructure,
   verifyMigrationAuthority,
 } from "./verify-migration-authority.js";
+
+const localPrismaIntrospectionSource =
+  "scripts/database/local-prisma-introspection.ts";
+const reviewedLocalPrismaIntrospectionSource = readFileSync(
+  new URL("./local-prisma-introspection.ts", import.meta.url),
+  "utf8",
+);
+
+function protectedPullSource(
+  arguments_: readonly string[] = [
+    "prismaCliEntrypoint",
+    '"db"',
+    '"pull"',
+    '"--print"',
+    '"--config"',
+    "configPath",
+    '"--schema"',
+    "schemaPath",
+    '"--schemas"',
+    '"app"',
+  ],
+  options = '{ cwd: temporaryDirectory, encoding: "buffer", env: pullEnvironment(databaseUrl, run), killSignal: "SIGKILL", maxBuffer: maximumSchemaBytes + 1, shell: false, stdio: ["ignore", "pipe", "pipe"], timeout: pullTimeoutMilliseconds, windowsHide: true }',
+  extra = "",
+  before = "",
+  workspacePullConfig = "pullConfig",
+  workspaceDeclarations = "",
+): string {
+  return `
+    import { spawnSync } from "node:child_process";
+    declare const maximumSchemaBytes: number;
+    declare const pullTimeoutMilliseconds: number;
+    const checkConfig = 'export default { schema: "./schema.prisma" };\\n';
+    const pullConfig = 'export default { datasource: { url: process.env.PROVENA_LOCAL_PRISMA_INTROSPECTION_URL }, schema: "./schema.prisma" };\\n';
+    ${workspaceDeclarations}
+    function pullEnvironment(
+      databaseUrl: string,
+      run: { readonly cacheDirectory: string; readonly homeDirectory: string; readonly temporaryDirectory: string },
+    ): object {
+      return Object.assign(Object.create(null) as object, {
+        APPDATA: run.cacheDirectory,
+        CHECKPOINT_DISABLE: "1",
+        CI: "1",
+        HOME: run.homeDirectory,
+        LOCALAPPDATA: run.cacheDirectory,
+        NO_COLOR: "1",
+        PRISMA_HIDE_UPDATE_MESSAGE: "1",
+        PROVENA_LOCAL_PRISMA_INTROSPECTION_URL: databaseUrl,
+        TEMP: run.temporaryDirectory,
+        TMP: run.temporaryDirectory,
+        TMPDIR: run.temporaryDirectory,
+        USERPROFILE: run.homeDirectory,
+        XDG_CACHE_HOME: run.cacheDirectory,
+      });
+    }
+    function runLocalPrismaPull(
+      databaseUrl: string,
+      installation: { readonly cliEntrypoint: string },
+      run: {
+        readonly cacheDirectory: string;
+        readonly configPath: string;
+        readonly directory: string;
+        readonly homeDirectory: string;
+        readonly schemaPath: string;
+        readonly temporaryDirectory: string;
+      },
+    ): void {
+      ${before}
+      const configPath = run.configPath;
+      const prismaCliEntrypoint = installation.cliEntrypoint;
+      const schemaPath = run.schemaPath;
+      const temporaryDirectory = run.directory;
+      spawnSync(process.execPath, [${arguments_.join(", ")}], ${options});
+      ${extra}
+    }
+    function resolvePinnedPrismaIntrospectionInstallation(): { readonly cliEntrypoint: string } {
+      return { cliEntrypoint: "pinned" };
+    }
+    function createRun(..._arguments: readonly unknown[]): unknown {
+      return {};
+    }
+    function workspaceRunIsSafe(..._arguments: readonly unknown[]): boolean {
+      return true;
+    }
+    export function createLocalPrismaIntrospectionWorkspace(
+      checkedSchema: string,
+    ): void {
+      const workspaceRoot = "/private/workspace";
+      const check = createRun(workspaceRoot, "check", checkConfig, checkedSchema);
+      const first = createRun(workspaceRoot, "pull-1", ${workspacePullConfig}, checkedSchema);
+      const second = createRun(workspaceRoot, "pull-2", ${workspacePullConfig}, checkedSchema);
+      void workspaceRunIsSafe(workspaceRoot, "check", check, checkConfig, checkedSchema, null);
+      void workspaceRunIsSafe(workspaceRoot, "pull-1", first, ${workspacePullConfig}, checkedSchema, null);
+      void workspaceRunIsSafe(workspaceRoot, "pull-2", second, ${workspacePullConfig}, checkedSchema, null);
+    }
+    export function introspectLocalPrismaProjection(
+      databaseUrl: string,
+    ): void {
+      const installation = resolvePinnedPrismaIntrospectionInstallation();
+      const pull = (
+        run: { readonly cacheDirectory: string; readonly configPath: string; readonly directory: string; readonly homeDirectory: string; readonly schemaPath: string; readonly temporaryDirectory: string },
+      ): void => {
+        runLocalPrismaPull(databaseUrl, installation, run);
+      };
+      void pull;
+    }
+  `;
+}
 
 async function withRepository(
   callback: (root: string) => Promise<void>,
@@ -195,6 +304,241 @@ test("detects forbidden commands assembled in TypeScript source", () => {
     ),
     false,
   );
+});
+
+test("allows only the exact protected local Prisma enrichment pull", () => {
+  const exact = reviewedLocalPrismaIntrospectionSource;
+  assert.equal(
+    sourceContainsForbiddenPrismaCommand(exact, localPrismaIntrospectionSource),
+    false,
+  );
+  assert.equal(
+    sourceContainsForbiddenPrismaCommand(
+      exact.replaceAll("\n", "\r\n"),
+      localPrismaIntrospectionSource,
+    ),
+    false,
+  );
+  assert.equal(
+    sourceContainsForbiddenPrismaCommand(
+      exact,
+      "scripts/database/neighbor-introspection.ts",
+    ),
+    true,
+  );
+
+  const exactArguments = [
+    "prismaCliEntrypoint",
+    '"db"',
+    '"pull"',
+    '"--print"',
+    '"--config"',
+    "configPath",
+    '"--schema"',
+    "schemaPath",
+    '"--schemas"',
+    '"app"',
+  ] as const;
+  const fingerprintOnlyInvalidSources = [
+    `${exact}\n// Any protected-source change requires an explicit fingerprint review.`,
+    exact.replace(
+      'const secondEnrichedLiveSchema = pull("second", workspace.second);',
+      'const secondEnrichedLiveSchema = pull("first", workspace.first);',
+    ),
+    `${exact}\nconst child: any = (globalThis as any)["process"]["getBuiltinModule"]("node:child_" + "process"); child["spawn" + "Sync"]((globalThis as any)["process"]["execPath"], ["/tmp/unreviewed.js"]);`,
+  ];
+  const structurallyInvalidSources = [
+    exact
+      .replace(
+        'import { spawnSync } from "node:child_process";',
+        'import { spawnSync as run } from "node:child_process";',
+      )
+      .replace("spawnSync(process.execPath", "run(process.execPath"),
+    protectedPullSource([
+      ...exactArguments.slice(0, 3),
+      '"--force"',
+      ...exactArguments.slice(3),
+    ]),
+    protectedPullSource([
+      ...exactArguments.slice(0, 8),
+      '"--url"',
+      "databaseUrl",
+    ]),
+    protectedPullSource(
+      exactArguments.filter((value) => value !== '"--print"'),
+    ),
+    protectedPullSource([
+      exactArguments[0],
+      exactArguments[1],
+      exactArguments[2],
+      exactArguments[4],
+      exactArguments[5],
+      exactArguments[3],
+      ...exactArguments.slice(6),
+    ]),
+    protectedPullSource(
+      exactArguments.map((value) =>
+        value === "schemaPath" ? "checkedSchemaPath" : value,
+      ),
+    ),
+    protectedPullSource(exactArguments, "{ shell: true }"),
+    protectedPullSource(exactArguments, '{ shell: false, ["shell"]: true }'),
+    protectedPullSource(exactArguments, "{ shell: false, ...otherOptions }"),
+    protectedPullSource(
+      exactArguments,
+      "{ shell: false }",
+      'spawnSync(process.execPath, [prismaCliEntrypoint, "db", "pull", "--print", "--config", configPath, "--schema", schemaPath, "--schemas", "app"], { shell: false });',
+    ),
+    protectedPullSource(
+      exactArguments,
+      "{ shell: false }",
+      'spawnSync("prisma", ["db", "push"], { shell: false });',
+    ),
+    protectedPullSource(
+      exactArguments,
+      undefined,
+      'const runSpawn = spawnSync; runSpawn("prisma", ["db", "push"]);',
+    ),
+    protectedPullSource(
+      exactArguments,
+      undefined,
+      'spawnSync.call(undefined, "prisma", ["db", "push"]);',
+    ),
+    protectedPullSource(
+      exactArguments,
+      undefined,
+      'Reflect.apply(spawnSync, undefined, ["prisma", ["db", "push"]]);',
+    ),
+    protectedPullSource().replace(
+      "function runLocalPrismaPull(",
+      "function runLocalPrismaPull(spawnSync: unknown, ",
+    ),
+    protectedPullSource(
+      exactArguments,
+      undefined,
+      'const process = { execPath: "prisma" };',
+    ),
+    protectedPullSource().replace(
+      'import { spawnSync } from "node:child_process";',
+      'import { spawnSync } from "node:child_process"; import * as childProcess from "node:child_process";',
+    ),
+    protectedPullSource(
+      exactArguments,
+      undefined,
+      'const childProcess = require("node:child_process");',
+    ),
+    protectedPullSource(
+      exactArguments,
+      undefined,
+      'void import("node:child_process");',
+    ),
+    protectedPullSource(
+      exactArguments,
+      undefined,
+      "",
+      'const installation = { cliEntrypoint: "planted" }; const run = { configPath: "planted", directory: "planted", schemaPath: "planted" };',
+    ),
+    protectedPullSource().replace(
+      "const configPath = run.configPath;",
+      "const configPath = run.schemaPath;",
+    ),
+    protectedPullSource().replace(
+      "function runLocalPrismaPull(",
+      "export function runLocalPrismaPull(",
+    ),
+    protectedPullSource(
+      exactArguments,
+      '{ cwd: run.directory, encoding: "buffer", env: pullEnvironment(databaseUrl, run), killSignal: "SIGKILL", maxBuffer: maximumSchemaBytes + 1, shell: false, stdio: ["ignore", "pipe", "pipe"], timeout: pullTimeoutMilliseconds, windowsHide: true }',
+    ),
+    protectedPullSource().replace(
+      "env: pullEnvironment(databaseUrl, run)",
+      'env: { PROVENA_LOCAL_PRISMA_INTROSPECTION_URL: "postgresql://remote" }',
+    ),
+    protectedPullSource().replace(
+      "PROVENA_LOCAL_PRISMA_INTROSPECTION_URL: databaseUrl",
+      'PROVENA_LOCAL_PRISMA_INTROSPECTION_URL: "postgresql://remote"',
+    ),
+    protectedPullSource(
+      exactArguments,
+      undefined,
+      "",
+      'const pullEnvironment = () => ({ PROVENA_LOCAL_PRISMA_INTROSPECTION_URL: "postgresql://remote" });',
+    ),
+    protectedPullSource().replace(
+      "process.env.PROVENA_LOCAL_PRISMA_INTROSPECTION_URL",
+      "process.env.REMOTE_DATABASE_URL",
+    ),
+    protectedPullSource(
+      exactArguments,
+      undefined,
+      "",
+      "",
+      "remotePullConfig",
+      'const remotePullConfig = \'export default { datasource: { url: "postgresql://remote.example/postgres" }, schema: "./schema.prisma" };\\n\';',
+    ),
+    protectedPullSource().replace(
+      'killSignal: "SIGKILL"',
+      'killSignal: "SIGTERM"',
+    ),
+    protectedPullSource().replace("shell: false", "shell: true"),
+    `${protectedPullSource()}\nexport { runLocalPrismaPull };`,
+    `${protectedPullSource()}\nexport default runLocalPrismaPull;`,
+  ];
+
+  assert.equal(
+    sourceViolatesPrismaCommandStructure(
+      protectedPullSource(),
+      localPrismaIntrospectionSource,
+    ),
+    false,
+  );
+  for (const source of fingerprintOnlyInvalidSources) {
+    assert.equal(
+      sourceViolatesPrismaCommandStructure(
+        source,
+        localPrismaIntrospectionSource,
+      ),
+      false,
+    );
+    assert.equal(
+      sourceContainsForbiddenPrismaCommand(
+        source,
+        localPrismaIntrospectionSource,
+      ),
+      true,
+    );
+  }
+  for (const source of structurallyInvalidSources) {
+    assert.equal(
+      sourceViolatesPrismaCommandStructure(
+        source,
+        localPrismaIntrospectionSource,
+      ),
+      true,
+    );
+    assert.equal(
+      sourceContainsForbiddenPrismaCommand(
+        source,
+        localPrismaIntrospectionSource,
+      ),
+      true,
+    );
+  }
+});
+
+test("applies the protected pull allowance during repository inspection", async () => {
+  await withRepository(async (root) => {
+    const target = path.join(root, localPrismaIntrospectionSource);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, reviewedLocalPrismaIntrospectionSource);
+    await assert.doesNotReject(verifyMigrationAuthority(root));
+
+    await writeFile(
+      target,
+      `${reviewedLocalPrismaIntrospectionSource}\n// fingerprint drift\n`,
+    );
+    await assert.rejects(verifyMigrationAuthority(root));
+  });
 });
 
 test("rejects forbidden commands in extensionless executable files", async () => {

@@ -35,7 +35,11 @@ Dashboard SQL is not a third authority. Emergency production SQL must be convert
 
 `pnpm lint:migration-authority` rejects Prisma migration histories and the
 bounded set of static Prisma write or introspection commands recognized in
-repository execution surfaces. The local temporary-introspection exception
-requires an explicit source-and-argument allowance when it is implemented.
+repository execution surfaces. Its sole introspection exception is the reviewed
+non-force callsite in `scripts/database/local-prisma-introspection.ts`: drift
+verification will consume two independent results from separate private schemas
+seeded from the exact checked schema, and no database URL is accepted in command
+arguments. The verifier pins the complete reviewed source fingerprint rather
+than granting a filename-wide exception.
 
 See [Supabase Implementation](../SUPABASE_IMPLEMENTATION.md).

@@ -40,6 +40,9 @@ packages/database/
     └── index.ts
 
 scripts/database/
+├── local-prisma-introspection.ts     # isolated pinned local projection reads
+├── local-prisma-schema-check.ts      # credential-free temporary schema checks
+├── prisma-projection.ts              # pure checked/live projection contract
 └── verify-migration-authority.ts     # rejects a competing Prisma DDL history
 ```
 
@@ -96,8 +99,14 @@ Prisma database commands in recognized execution configuration, and
 immutable, statically resolved Prisma `migrate`, `db push`, `db execute`,
 `db seed`, or `db pull` arguments passed through recognized ESM/CommonJS Node
 and Execa imports or explicit Bun and Deno process APIs.
-The ADR's temporary local-introspection exception is not active yet; the drift
-tooling PR must add a narrow reviewed source-and-argument allowance with it.
+The only exception is the exact non-force callsite in
+`scripts/database/local-prisma-introspection.ts`. The system-bound local runtime
+invokes it twice from separate private schemas seeded from the exact checked
+schema; the command accepts no database URL argument and never overwrites the
+checked file. The authority gate pins the complete reviewed source fingerprint,
+so changing any URL validation, CLI provenance, workspace, environment, bound,
+or control-flow behavior requires an explicit exception review. A later drift
+command composes that runtime with the pure projection verifier.
 
 Every migration that creates Provena-owned objects assumes the non-login owner,
 uses fully qualified names, records its filename timestamp, and restores the
