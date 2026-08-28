@@ -5,14 +5,12 @@ import path from "node:path";
 import test from "node:test";
 
 import {
-  type DatabaseMigrationState,
   type MigrationFile,
   type MigrationInventoryDependencies,
   isValidMigrationVersion,
   parseMigrationFilename,
   readMigrationInventory,
   splitSupabaseSql,
-  verifyDatabaseMigrationState,
 } from "./migration-contract.js";
 
 const trackedFiles: MigrationInventoryDependencies = {
@@ -31,23 +29,6 @@ const secondMigration: MigrationFile = {
   statements: ["select 2"],
   version: "20260301010203",
 };
-
-function matchingState(
-  migrations: readonly MigrationFile[] = [firstMigration],
-): DatabaseMigrationState {
-  return {
-    currentRevision: migrations.at(-1)?.version ?? null,
-    history: migrations.map(({ name, statements, version }) => ({
-      name,
-      statements,
-      version,
-    })),
-    revisions: migrations.map(({ version }) => ({
-      releaseSha: null,
-      revision: version,
-    })),
-  };
-}
 
 async function withTemporaryRoot(
   callback: (root: string) => Promise<void>,
@@ -270,69 +251,4 @@ test("rejects symbolic links in migration files and path ancestry", async () => 
       ),
     );
   });
-});
-
-test("accepts exact migration, statement, revision, and current alignment", () => {
-  const migrations = [firstMigration, secondMigration];
-  assert.doesNotThrow(() =>
-    verifyDatabaseMigrationState(migrations, matchingState(migrations)),
-  );
-});
-
-test("rejects changed migration history including exact statement drift", () => {
-  const migrations = [firstMigration, secondMigration];
-  const baseline = matchingState(migrations);
-  const invalidHistory = [
-    baseline.history.slice(0, 1),
-    [...baseline.history, baseline.history[0]!],
-    [...baseline.history].reverse(),
-    [baseline.history[0]!, { ...baseline.history[1]!, name: "renamed" }],
-    [baseline.history[0]!, { ...baseline.history[1]!, statements: null }],
-    [
-      baseline.history[0]!,
-      { ...baseline.history[1]!, statements: ["select changed"] },
-    ],
-  ];
-
-  for (const history of invalidHistory) {
-    assert.throws(() =>
-      verifyDatabaseMigrationState(migrations, { ...baseline, history }),
-    );
-  }
-});
-
-test("rejects incompatible revision sets and release metadata", () => {
-  const migrations = [firstMigration, secondMigration];
-  const baseline = matchingState(migrations);
-  const invalidRevisions = [
-    baseline.revisions.slice(0, 1),
-    [...baseline.revisions, baseline.revisions[0]!],
-    [...baseline.revisions].reverse(),
-    [
-      baseline.revisions[0]!,
-      { ...baseline.revisions[1]!, revision: "20260301000000" },
-    ],
-    [
-      baseline.revisions[0]!,
-      { ...baseline.revisions[1]!, releaseSha: "local-must-be-null" },
-    ],
-  ];
-
-  for (const revisions of invalidRevisions) {
-    assert.throws(() =>
-      verifyDatabaseMigrationState(migrations, { ...baseline, revisions }),
-    );
-  }
-});
-
-test("requires the current revision to equal the exact latest migration", () => {
-  const baseline = matchingState([firstMigration]);
-  for (const currentRevision of [null, "20260228010202", "99999999999999"]) {
-    assert.throws(() =>
-      verifyDatabaseMigrationState([firstMigration], {
-        ...baseline,
-        currentRevision,
-      }),
-    );
-  }
 });

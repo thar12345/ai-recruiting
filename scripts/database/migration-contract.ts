@@ -6,23 +6,6 @@ const migrationFilePattern =
 const maximumMigrationNameLength = 100;
 const maximumMigrationBytes = 16 * 1024 * 1024;
 
-export interface AppliedMigration {
-  readonly name: string | null;
-  readonly statements: readonly string[] | null;
-  readonly version: string;
-}
-
-export interface CompatibilityRevision {
-  readonly releaseSha: string | null;
-  readonly revision: string;
-}
-
-export interface DatabaseMigrationState {
-  readonly currentRevision: string | null;
-  readonly history: readonly AppliedMigration[];
-  readonly revisions: readonly CompatibilityRevision[];
-}
-
 export interface MigrationFile {
   readonly filename: string;
   readonly name: string;
@@ -412,65 +395,4 @@ export async function readMigrationInventory(
   }
 
   return migrations;
-}
-
-export function verifyDatabaseMigrationState(
-  migrations: readonly MigrationFile[],
-  state: DatabaseMigrationState,
-): void {
-  if (migrations.length === 0) {
-    throw new MigrationContractError(
-      "At least one checked-in Supabase migration is required.",
-    );
-  }
-
-  if (state.history.length !== migrations.length) {
-    throw new MigrationContractError(
-      "Applied Supabase migration history does not match checked-in migrations.",
-    );
-  }
-
-  for (const [index, migration] of migrations.entries()) {
-    const applied = state.history[index];
-    if (
-      applied === undefined ||
-      applied.version !== migration.version ||
-      applied.name !== migration.name ||
-      applied.statements === null ||
-      applied.statements.length !== migration.statements.length ||
-      !migration.statements.every(
-        (statement, statementIndex) =>
-          statement === applied.statements?.[statementIndex],
-      )
-    ) {
-      throw new MigrationContractError(
-        "Applied Supabase migration history does not match checked-in migrations.",
-      );
-    }
-  }
-
-  if (state.revisions.length !== migrations.length) {
-    throw new MigrationContractError(
-      "Schema compatibility revisions do not match checked-in migrations.",
-    );
-  }
-
-  for (const [index, migration] of migrations.entries()) {
-    const revision = state.revisions[index];
-    if (
-      revision === undefined ||
-      revision.revision !== migration.version ||
-      revision.releaseSha !== null
-    ) {
-      throw new MigrationContractError(
-        "Schema compatibility revisions do not match the local migration state.",
-      );
-    }
-  }
-
-  if (state.currentRevision !== migrations.at(-1)?.version) {
-    throw new MigrationContractError(
-      "The current schema revision is not the latest checked-in migration.",
-    );
-  }
 }
