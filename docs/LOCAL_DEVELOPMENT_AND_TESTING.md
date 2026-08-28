@@ -97,34 +97,37 @@ workflow/Inngest, integration, and `check:foundation` entries remain target
 infrastructure. Product features add provider, webhook, Auth, and
 business-integration commands only when those capabilities exist.
 
-| Command                           | Purpose                                                                           |
-| --------------------------------- | --------------------------------------------------------------------------------- |
-| `pnpm local:setup`                | initialize/reset generic local services and deployable environment files          |
-| `pnpm local:health`               | verify topology and actual web/worker database access without mutation            |
-| `pnpm dev`                        | run the current web app; target expands to workflows and local Inngest            |
-| `pnpm dev:web`                    | run only `apps/web` on 3000                                                       |
-| `pnpm dev:workflows`              | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                            |
-| `pnpm dev:inngest`                | run pinned Inngest Dev Server against `http://localhost:3001/api/inngest`         |
-| `pnpm supabase:start`             | start checked-in local Supabase stack                                             |
-| `pnpm supabase:stop`              | stop local stack without deleting volumes                                         |
-| `pnpm supabase:status`            | print local service status; never print secrets in CI logs                        |
-| `pnpm db:migration:new -- <name>` | create timestamped Supabase SQL migration                                         |
-| `pnpm db:reset`                   | destroy/recreate the local DB from migrations and ordered seed files              |
-| `pnpm db:test`                    | run generic pgTAP migration, structure, and privilege contracts                   |
-| `pnpm db:drift`                   | compare migrations, live local schema, and Prisma projection                      |
-| `pnpm db:validate`                | validate the checked Prisma projection without database credentials               |
-| `pnpm db:generate`                | validate and generate Prisma client                                               |
-| `pnpm db:generate:check`          | regenerate the ignored client twice and verify byte-for-byte determinism          |
-| `pnpm lint:migration-authority`   | reject Prisma migration artifacts and executable Prisma write/introspection paths |
-| `pnpm test`                       | all fast unit/component tests                                                     |
-| `pnpm test:integration`           | database/runtime integration and the PII-free workflow canary                     |
-| `pnpm test:e2e`                   | production and development Playwright suites                                      |
-| `pnpm check`                      | Prisma generation, formatting, lint, dependency rules, types, tests, builds       |
-| `pnpm check:foundation`           | `check` plus clean DB replay/tests/drift, runtime roles, and workflow canary      |
+| Command                               | Purpose                                                                           |
+| ------------------------------------- | --------------------------------------------------------------------------------- |
+| `pnpm local:setup`                    | initialize/reset generic local services and deployable environment files          |
+| `pnpm local:health`                   | verify topology and actual web/worker database access without mutation            |
+| `pnpm dev`                            | run the current web app; target expands to workflows and local Inngest            |
+| `pnpm dev:web`                        | run only `apps/web` on 3000                                                       |
+| `pnpm dev:workflows`                  | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                            |
+| `pnpm dev:inngest`                    | run pinned Inngest Dev Server against `http://localhost:3001/api/inngest`         |
+| `pnpm supabase:start`                 | start checked-in local Supabase stack                                             |
+| `pnpm supabase:stop`                  | stop local stack without deleting volumes                                         |
+| `pnpm supabase:status`                | print local service status; never print secrets in CI logs                        |
+| `pnpm db:migration:new -- <name>`     | create timestamped Supabase SQL migration                                         |
+| `pnpm db:reset`                       | destroy/recreate the local DB from migrations and ordered seed files              |
+| `pnpm db:test`                        | run generic pgTAP migration, structure, and privilege contracts                   |
+| `pnpm db:drift`                       | compare migrations, live local schema, and Prisma projection                      |
+| `pnpm db:hosted:provision -- staging` | provision and verify the external generic staging database                        |
+| `pnpm db:validate`                    | validate the checked Prisma projection without database credentials               |
+| `pnpm db:generate`                    | validate and generate Prisma client                                               |
+| `pnpm db:generate:check`              | regenerate the ignored client twice and verify byte-for-byte determinism          |
+| `pnpm lint:migration-authority`       | reject Prisma migration artifacts and executable Prisma write/introspection paths |
+| `pnpm test`                           | all fast unit/component tests                                                     |
+| `pnpm test:integration`               | database/runtime integration and the PII-free workflow canary                     |
+| `pnpm test:e2e`                       | production and development Playwright suites                                      |
+| `pnpm check`                          | Prisma generation, formatting, lint, dependency rules, types, tests, builds       |
+| `pnpm check:foundation`               | `check` plus clean DB replay/tests/drift, runtime roles, and workflow canary      |
 
 Implemented commands are non-interactive in CI. Local database commands are
 bound to the repository's fixed loopback target and accept no caller-supplied
-database URL.
+database URL. The hosted provisioning command is the release-only exception: it
+requires vendor authentication and protected values and is excluded from local
+setup, pull-request CI, and clean-clone acceptance.
 
 ## Current local environment generation
 

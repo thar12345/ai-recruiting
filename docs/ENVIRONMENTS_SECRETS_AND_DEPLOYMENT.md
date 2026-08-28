@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; local environment generation is available and hosted resources are not yet provisioned<br>
+**Status:** Accepted target implementation contract; local environment generation and hosted Supabase staging provisioning tooling are available; hosted resources are not yet recorded as provisioned<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -152,10 +152,12 @@ feature-owned and is not emitted by this command.
 | Variable/secret                         | Scope                                                                        |
 | --------------------------------------- | ---------------------------------------------------------------------------- |
 | `SUPABASE_ACCESS_TOKEN`                 | staging or production project management/release                             |
+| `SUPABASE_ORG_ID`                       | exact organization that owns the target project                              |
 | `SUPABASE_PROJECT_REF`                  | exact target project                                                         |
-| `DIRECT_URL`                            | direct migrator/owner PostgreSQL URL                                         |
-| `WEB_DATABASE_URL`                      | runtime-login rotation/provisioning input                                    |
-| `WORKER_DATABASE_URL`                   | runtime-login rotation/provisioning input                                    |
+| `SUPABASE_REGION`                       | exact target region; currently `us-east-1`                                   |
+| `DIRECT_URL`                            | target owner URL via direct or port-5432 session mode; TLS required          |
+| `WEB_DATABASE_URL`                      | active-slot web login through port-6543 transaction mode                     |
+| `WORKER_DATABASE_URL`                   | same-slot worker login through port-6543 transaction mode                    |
 | `VERCEL_TOKEN`                          | scoped deployment token                                                      |
 | `VERCEL_ORG_ID`                         | Provena Vercel organization                                                  |
 | `VERCEL_WEB_PROJECT_ID`                 | environment's web project                                                    |
@@ -197,6 +199,7 @@ Validation rules include:
 - no server secret with a `NEXT_PUBLIC_` prefix;
 - optional provider secret must match its enabled feature flag;
 - hosted database URLs must identify the expected active blue/green login prefix and TLS mode;
+- hosted provisioning binds PostgreSQL 17 to the exact organization, project ref, and region;
 - `APP_VERSION` must be a full Git SHA in hosted environments.
 
 ## GitHub Actions workflows
@@ -219,6 +222,17 @@ The current `database.yml` workflow uses no repository secret. It pins Docker
 runs `pnpm local:setup`, `pnpm local:health`, `pnpm db:test`, and
 `pnpm db:drift`. It then proves checked inputs stayed clean. Previous-release
 upgrades join this workflow once a released schema snapshot exists.
+
+`pnpm db:hosted:provision -- staging` currently provides the manual hosted
+database capability; it is not wired into a deployment workflow and does not
+accept production. `@provena/config/release` reads exactly
+`SUPABASE_ORG_ID`, `SUPABASE_PROJECT_REF`, `SUPABASE_REGION`, `DIRECT_URL`,
+`WEB_DATABASE_URL`, and `WORKER_DATABASE_URL`, keeps them release-only, and
+validates the owner target plus project-qualified, TLS-enabled, same-slot
+runtime URLs. Supabase CLI authentication is supplied separately by the
+operator or protected `SUPABASE_ACCESS_TOKEN`. The command deliberately
+excludes Supabase configuration, Auth, Storage, Vault, seeds, backup access,
+and product schema.
 
 ## Release sequence
 

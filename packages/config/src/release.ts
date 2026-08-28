@@ -1,2 +1,29 @@
-// Release-only environment configuration is exported from this boundary.
-export {};
+import {
+  HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES,
+  parseHostedDatabaseProvisioningEnv,
+  type HostedDatabaseProvisioningConfig,
+  type HostedEnvironment,
+} from "./internal/release-env.js";
+
+export type {
+  HostedDatabaseProvisioningConfig,
+  HostedDatabaseSlot,
+  HostedEnvironment,
+} from "./internal/release-env.js";
+
+const environment = {
+  SUPABASE_ORG_ID: process.env.SUPABASE_ORG_ID,
+  SUPABASE_PROJECT_REF: process.env.SUPABASE_PROJECT_REF,
+  SUPABASE_REGION: process.env.SUPABASE_REGION,
+  DIRECT_URL: process.env.DIRECT_URL,
+  WEB_DATABASE_URL: process.env.WEB_DATABASE_URL,
+  WORKER_DATABASE_URL: process.env.WORKER_DATABASE_URL,
+};
+
+export function loadHostedDatabaseProvisioningConfig(
+  environmentName: HostedEnvironment,
+): HostedDatabaseProvisioningConfig {
+  return parseHostedDatabaseProvisioningEnv(environmentName, environment);
+}
+
+export { HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES };

@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; local database foundation, drift verification, runtime access, and bootstrap/health are available<br>
+**Status:** Accepted design contract; local database foundation, drift verification, runtime access, bootstrap/health, CI, and hosted staging provisioning tooling are available<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority
 
@@ -50,6 +50,7 @@ scripts/database/
 ├── local-prisma-introspection.ts     # isolated pinned local projection reads
 ├── local-prisma-schema-check.ts      # credential-free temporary schema checks
 ├── prisma-projection.ts              # pure checked/live projection contract
+├── provision-hosted-database.ts     # guarded staging migration/login provisioning and proof
 ├── verify-drift.ts                   # locked migration/schema/projection proof
 ├── verify-migration-authority.ts     # rejects a competing Prisma DDL history
 └── verify-schema-revision.ts         # checks compiled bounds against migrations
@@ -60,13 +61,12 @@ scripts/local/
 └── setup.ts                          # one-command local reset/provision/bootstrap
 ```
 
-Later infrastructure PRs add hosted database provisioning and release tooling.
+Later infrastructure PRs compose hosted provisioning into release tooling.
 Feature-owned repositories and SQL wrappers live beside their feature when it
 is implemented.
 
 ```text
 scripts/database/
-├── provision-runtime-logins.ts
 └── snapshot-previous-release.ts
 ```
 
@@ -103,7 +103,7 @@ Rules:
 2. A migration is transactional unless PostgreSQL forbids the operation. A non-transactional migration is isolated, documented, and has a resumable verification query.
 3. Set conservative `lock_timeout` and `statement_timeout` inside potentially blocking migrations.
 4. Use expand/backfill/contract. Large backfills run as resumable jobs after an additive migration, not as an unbounded release transaction.
-5. Never use the Supabase Table Editor/SQL Editor for undocumented changes. Never run Prisma migration or `db push` commands.
+5. Never use the Supabase Table Editor/SQL Editor for undocumented changes. Never run Prisma migration commands; run Supabase `db push` only through the checked hosted provisioner or release workflow.
 6. `supabase db reset` is local-only. `--linked` reset is prohibited by release scripts and production runbooks.
 
 `pnpm lint:migration-authority` enforces the static single-authority boundary
@@ -247,14 +247,10 @@ Migrations create privilege-group roles with `NOLOGIN`:
 | `provena_backup`   | future read-only backup connection; tables must be explicitly classified before it can read |
 
 Provisioning grants exactly one group role to each `LOGIN` role. Local uses
-stable web/worker login names and the committed `fake-local-only` password;
-hosted environments use generated secrets and additionally create the backup
-login:
+stable web/worker login names and the committed `fake-local-only` password:
 
 - `provena_web_login` -> `provena_web`
 - `provena_worker_login` -> `provena_worker`
-- `provena_migrator_login` -> `provena_migrator` where project-owner credentials are not required
-- `provena_backup_login` -> `provena_backup` only in hosted environments
 
 `pnpm local:setup` creates or normalizes the two local login roles outside
 migrations and seeds. It refuses elevated pre-existing logins or unexpected
@@ -267,17 +263,19 @@ Docker, PostgreSQL, and environment files and connects as both logins to verify
 the exact schema revision, non-elevated role attributes, complete effective
 membership, timeouts, and denial of direct access to `app.schema_revisions`.
 
-Hosted runtime logins will use blue/green slots (`provena_web_login_blue` /
+Hosted runtime logins use blue/green slots (`provena_web_login_blue` /
 `provena_web_login_green` and `provena_worker_login_blue` /
 `provena_worker_login_green`) so a password can rotate without breaking warm
 instances or the rollback deployment. Passwords never appear in migrations.
-The future `scripts/database/provision-runtime-logins.ts` reads generated
-passwords from protected CI input, enables the inactive slot through
-`DIRECT_URL`, and verifies that its actual pooled URL can run its allowed health
-function but cannot run a forbidden query. The release then deploys consumers
-with that URL, verifies and promotes them, preserves the old slot through the
-rollback window, and finally terminates its sessions and changes it to
-`NOLOGIN`. The next rotation reverses the slots.
+`pnpm db:hosted:provision -- staging` reads generated passwords from protected
+operator input and creates or normalizes exactly the selected same-slot web and
+worker pair through the owner `DIRECT_URL`. It grants each login only its
+matching group, applies the runtime timeout defaults, and verifies both actual
+pooled URLs. It refuses elevated or unexpectedly connected pre-existing roles
+and leaves the opposite slot untouched. The command does not create
+`provena_migrator_login` or `provena_backup_login`; backup access remains owned
+by the independent backup capability. Slot promotion, rollback-window
+preservation, and retirement remain deployment/secrets work.
 
 Migration-owned objects have an owner that runtime logins cannot inherit. Default privileges revoke from `PUBLIC`, `anon`, `authenticated`, and `service_role`, then explicitly grant the minimum runtime surface. RLS is enabled on every `app` table even though Prisma's login-role access is authorized primarily by application guards and database commands.
 
@@ -329,7 +327,7 @@ receive matching statement and idle-in-transaction startup settings; the web
 profile receives a 2-second lock setting.
 
 Supavisor transaction mode does not preserve session-level timeout settings.
-The hosted runtime-login provisioner must therefore apply and verify the same
+The hosted runtime-login provisioner therefore applies and verifies the same
 server-side defaults with `ALTER ROLE`; the client-side query budget alone does
 not cancel a query already running in PostgreSQL. See the
 [Supabase timeout guidance](https://supabase.com/docs/guides/database/postgres/timeouts).
@@ -450,6 +448,36 @@ migration/live-schema/Prisma-projection drift. CI also requires a clean
 tracked/untracked status afterward. A previous-release restore/upgrade fixture
 will be added when a released schema exists to snapshot; it is not simulated
 against the initial foundation migration.
+
+The implemented hosted operator command currently accepts only `staging`:
+
+```sh
+pnpm db:hosted:provision -- staging
+```
+
+It requires an authenticated repository-pinned Supabase CLI and exactly
+`SUPABASE_ORG_ID`, `SUPABASE_PROJECT_REF`, `SUPABASE_REGION=us-east-1`,
+`DIRECT_URL`, `WEB_DATABASE_URL`, and `WORKER_DATABASE_URL`. The owner URL may
+use the project's direct IPv6 endpoint or Supavisor session mode on port 5432;
+runtime URLs use matching project-qualified blue/green logins through
+Supavisor transaction mode on port 6543. Both runtime URLs must select the same
+slot, and every URL requires TLS.
+
+The command proves the exact organization, project, region, `ACTIVE_HEALTHY`
+status, and PostgreSQL 17 engine. It reads database TLS enforcement, enabling
+it only when disabled and polling its status for at most five minutes; that
+one-time setting change can briefly reboot the database. It then runs only
+committed, checked migrations with
+`--skip-vault --yes --dry-run` before the real push, creates or normalizes only
+the selected runtime-login pair, and verifies the exact migration ledger and
+schema revisions, role shape and timeouts, generic schema compatibility, and
+forbidden metadata access through both real pooled connections. The
+rollback-scoped pgTAP suite rechecks the generic schema, ownership, grants, RLS,
+role graph, and default privileges on the hosted database. The command does not
+push `supabase/config.toml`, a roles file, or seeds, and does not create Auth,
+Storage, Vault, backup, opposite-slot, or product-owned resources. This is manual
+provisioning tooling; hosted release workflows and production support remain
+subsequent infrastructure capabilities.
 
 Staging and production release jobs:
 

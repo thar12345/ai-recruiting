@@ -65,21 +65,29 @@ select ok(
           member_role.rolname = 'postgres'
           or (
             granted_role.rolname = 'provena_web'
-            and member_role.rolname = 'provena_web_login'
+            and member_role.rolname in (
+              'provena_web_login',
+              'provena_web_login_blue',
+              'provena_web_login_green'
+            )
             and not membership.admin_option
             and membership.inherit_option
             and not membership.set_option
           )
           or (
             granted_role.rolname = 'provena_worker'
-            and member_role.rolname = 'provena_worker_login'
+            and member_role.rolname in (
+              'provena_worker_login',
+              'provena_worker_login_blue',
+              'provena_worker_login_green'
+            )
             and not membership.admin_option
             and membership.inherit_option
             and not membership.set_option
           )
         )
     ),
-  'the role graph contains only postgres administration and exact local runtime edges'
+  'the role graph contains only postgres administration and reviewed runtime edges'
 );
 
 select ok(

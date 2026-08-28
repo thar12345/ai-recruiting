@@ -8,6 +8,7 @@ import {
   WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES,
   WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES,
 } from "../src/internal/runtime-env.js";
+import { HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES } from "../src/internal/release-env.js";
 import { WEB_PUBLIC_ENVIRONMENT_NAMES } from "../src/internal/web-public-env.js";
 
 const SOURCE_EXTENSIONS = new Set([
@@ -38,6 +39,7 @@ const INVENTORY_PATH = "packages/config/src/internal/environment-inventory.ts";
 const LOCAL_SUPABASE_ENVIRONMENT_PATH = "scripts/database/supabase-cli.ts";
 
 const CONFIG_BOOTSTRAP_PATHS = new Set([
+  "packages/config/src/release.ts",
   "packages/config/src/web-public.ts",
   "packages/config/src/web-server.ts",
   "packages/config/src/workflows.ts",
@@ -50,6 +52,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   [
     "scripts/database/create-migration.ts",
+    new Set(["argv", "execPath", "exitCode"]),
+  ],
+  [
+    "scripts/database/provision-hosted-database.ts",
     new Set(["argv", "execPath", "exitCode"]),
   ],
   ["scripts/database/local-prisma-introspection.ts", new Set(["execPath"])],
@@ -92,6 +98,10 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/i18n/actions.ts", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
+  [
+    "packages/config/src/release.ts",
+    expectedNames(HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES),
+  ],
   [
     "packages/config/src/web-public.ts",
     expectedNames(WEB_PUBLIC_ENVIRONMENT_NAMES),

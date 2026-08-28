@@ -1,0 +1,764 @@
+import { spawnSync } from "node:child_process";
+import { performance } from "node:perf_hooks";
+import { pathToFileURL } from "node:url";
+
+import { Client } from "pg";
+
+import {
+  loadHostedDatabaseProvisioningConfig,
+  type HostedDatabaseProvisioningConfig,
+  type HostedDatabaseSlot,
+} from "../../packages/config/src/release.js";
+import { createDatabase } from "../../packages/database/src/client.js";
+import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
+import { readCheckedMigrationInventory } from "./checked-migration-inventory.js";
+import { verifyLocalDatabaseState } from "./local-database-state.js";
+import type {
+  DatabaseMigrationState,
+  AppliedMigration,
+  CompatibilityRevision,
+} from "./local-database-state.js";
+import type { MigrationFile } from "./migration-contract.js";
+import { repositoryRoot, supabaseCliEntrypoint } from "./supabase-cli.js";
+
+const failureMessage = "Hosted staging database provisioning failed.";
+const sslPollDeadlineMilliseconds = 5 * 60_000;
+const sslPollIntervalMilliseconds = 5_000;
+const sslPollRequestTimeoutMilliseconds = 10_000;
+
+interface SupabaseCommandResult {
+  readonly status: number | null;
+  readonly stdout?: string;
+}
+
+interface HostedDatabaseProvisioningDependencies {
+  readonly loadConfig: () => HostedDatabaseProvisioningConfig;
+  readonly nowMilliseconds: () => number;
+  readonly provisionAndVerify: (
+    config: HostedDatabaseProvisioningConfig,
+    inventory: readonly MigrationFile[],
+  ) => Promise<void>;
+  readonly readInventory: () => Promise<readonly MigrationFile[]>;
+  readonly runSupabase: (
+    arguments_: readonly string[],
+    captureOutput: boolean,
+    timeoutMilliseconds?: number,
+  ) => SupabaseCommandResult;
+  readonly stderr: (message: string) => void;
+  readonly stdout: (message: string) => void;
+  readonly waitForSsl: (milliseconds: number) => Promise<void>;
+}
+
+interface HostedProject {
+  readonly database?: { readonly postgres_engine?: unknown };
+  readonly id?: unknown;
+  readonly organization_id?: unknown;
+  readonly region?: unknown;
+  readonly status?: unknown;
+}
+
+interface RuntimeProfile {
+  readonly connectionString: string;
+  readonly group: "provena_web" | "provena_worker";
+  readonly idleTransactionTimeout: number;
+  readonly lockTimeout: number;
+  readonly login: string;
+  readonly password: string;
+  readonly runtime: "web" | "worker";
+  readonly statementTimeout: number;
+}
+
+interface RuntimeHealthRow {
+  readonly idle_transaction_timeout_ms: number;
+  readonly lock_timeout_ms: number;
+  readonly login: string;
+  readonly revision: string | null;
+  readonly statement_timeout_ms: number;
+}
+
+interface RoleRow {
+  readonly direct_membership_count: number;
+  readonly effective_membership_count: number;
+  readonly expected_membership: boolean;
+  readonly role_bypass_rls: boolean;
+  readonly role_can_login: boolean;
+  readonly role_connection_limit: number;
+  readonly role_create_database: boolean;
+  readonly role_create_role: boolean;
+  readonly role_inherit: boolean;
+  readonly role_name: string;
+  readonly role_replication: boolean;
+  readonly role_superuser: boolean;
+}
+
+interface SslEnforcementStatus {
+  readonly appliedSuccessfully: boolean;
+  readonly database: boolean;
+}
+
+export class HostedDatabaseProvisioningError extends Error {
+  constructor() {
+    super(failureMessage);
+    this.name = "HostedDatabaseProvisioningError";
+  }
+}
+
+function fail(): never {
+  throw new HostedDatabaseProvisioningError();
+}
+
+function parsedJson(output: string): unknown {
+  try {
+    return JSON.parse(output);
+  } catch {
+    fail();
+  }
+}
+
+export function verifyHostedProject(
+  output: string,
+  config: HostedDatabaseProvisioningConfig,
+): void {
+  const projects = parsedJson(output);
+  if (!Array.isArray(projects)) fail();
+
+  const project = projects.find(
+    (candidate): candidate is HostedProject =>
+      typeof candidate === "object" &&
+      candidate !== null &&
+      !Array.isArray(candidate) &&
+      candidate.id === config.projectRef,
+  );
+  if (
+    project === undefined ||
+    project.organization_id !== config.organizationId ||
+    project.region !== config.region ||
+    project.status !== "ACTIVE_HEALTHY" ||
+    project.database?.postgres_engine !== "17"
+  ) {
+    fail();
+  }
+}
+
+function sslEnforcementStatus(output: string): SslEnforcementStatus {
+  const value = parsedJson(output);
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value) ||
+    !("appliedSuccessfully" in value) ||
+    typeof value.appliedSuccessfully !== "boolean" ||
+    !("currentConfig" in value) ||
+    typeof value.currentConfig !== "object" ||
+    value.currentConfig === null ||
+    Array.isArray(value.currentConfig) ||
+    !("database" in value.currentConfig) ||
+    typeof value.currentConfig.database !== "boolean"
+  ) {
+    fail();
+  }
+  return Object.freeze({
+    appliedSuccessfully: value.appliedSuccessfully,
+    database: value.currentConfig.database,
+  });
+}
+
+export function sslEnforcementIsEnabled(output: string): boolean {
+  const status = sslEnforcementStatus(output);
+  return status.database && status.appliedSuccessfully;
+}
+
+export function verifySslEnforcement(output: string): void {
+  if (!sslEnforcementIsEnabled(output)) fail();
+}
+
+function runtimeProfiles(
+  config: HostedDatabaseProvisioningConfig,
+): readonly RuntimeProfile[] {
+  return [
+    {
+      connectionString: config.web.connectionString,
+      group: "provena_web",
+      idleTransactionTimeout: 10_000,
+      lockTimeout: 2_000,
+      login: config.web.login,
+      password: config.web.password,
+      runtime: "web",
+      statementTimeout: 10_000,
+    },
+    {
+      connectionString: config.worker.connectionString,
+      group: "provena_worker",
+      idleTransactionTimeout: 60_000,
+      lockTimeout: 0,
+      login: config.worker.login,
+      password: config.worker.password,
+      runtime: "worker",
+      statementTimeout: 60_000,
+    },
+  ];
+}
+
+export function hostedRuntimeProvisioningSql(slot: HostedDatabaseSlot): string {
+  const webLogin = `provena_web_login_${slot}`;
+  const workerLogin = `provena_worker_login_${slot}`;
+
+  return `
+do $provision$
+declare
+  mapping record;
+begin
+  for mapping in
+    select *
+    from (
+      values
+        ('${webLogin}', 'provena_web', 'provena.web_password'),
+        ('${workerLogin}', 'provena_worker', 'provena.worker_password')
+    ) as mappings(login_name, group_name, password_setting)
+  loop
+    if exists (
+      select 1
+      from pg_catalog.pg_roles as role_row
+      where role_row.rolname = mapping.login_name
+        and (
+          role_row.rolsuper
+          or role_row.rolcreatedb
+          or role_row.rolcreaterole
+          or role_row.rolreplication
+          or role_row.rolbypassrls
+        )
+    ) then
+      raise exception 'hosted runtime login has elevated attributes';
+    end if;
+
+    if exists (
+      select 1
+      from pg_catalog.pg_auth_members as membership
+      inner join pg_catalog.pg_roles as granted_role
+        on granted_role.oid = membership.roleid
+      inner join pg_catalog.pg_roles as member_role
+        on member_role.oid = membership.member
+      where (
+        member_role.rolname = mapping.login_name
+        and (
+          granted_role.rolname <> mapping.group_name
+          or membership.admin_option
+          or not membership.inherit_option
+          or membership.set_option
+        )
+      )
+        or (
+          granted_role.rolname = mapping.login_name
+          and not (
+            member_role.rolname = 'postgres'
+            and membership.admin_option
+            and not membership.inherit_option
+            and not membership.set_option
+          )
+        )
+    ) then
+      raise exception 'hosted runtime login has unexpected memberships';
+    end if;
+
+    if not exists (
+      select 1
+      from pg_catalog.pg_roles as role_row
+      where role_row.rolname = mapping.login_name
+    ) then
+      execute pg_catalog.format('create role %I', mapping.login_name);
+    end if;
+
+    execute pg_catalog.format(
+      'alter role %I with login nocreatedb nocreaterole inherit connection limit -1 password %L valid until %L',
+      mapping.login_name,
+      pg_catalog.current_setting(mapping.password_setting),
+      'infinity'
+    );
+    execute pg_catalog.format('alter role %I reset all', mapping.login_name);
+  end loop;
+end
+$provision$;
+
+revoke provena_web from ${webLogin};
+grant provena_web to ${webLogin}
+  with admin false, inherit true, set false;
+alter role ${webLogin} set statement_timeout = '10s';
+alter role ${webLogin} set lock_timeout = '2s';
+alter role ${webLogin}
+  set idle_in_transaction_session_timeout = '10s';
+
+revoke provena_worker from ${workerLogin};
+grant provena_worker to ${workerLogin}
+  with admin false, inherit true, set false;
+alter role ${workerLogin} set statement_timeout = '60s';
+alter role ${workerLogin}
+  set idle_in_transaction_session_timeout = '60s';
+`.trim();
+}
+
+async function provisionRuntimeLogins(
+  client: Client,
+  config: HostedDatabaseProvisioningConfig,
+): Promise<void> {
+  await client.query("begin");
+  try {
+    await client.query("set local lock_timeout = '2s'");
+    await client.query("set local statement_timeout = '30s'");
+    await client.query("set local password_encryption = 'scram-sha-256'");
+    await client.query(
+      "select pg_catalog.set_config('provena.web_password', $1, true)",
+      [config.web.password],
+    );
+    await client.query(
+      "select pg_catalog.set_config('provena.worker_password', $1, true)",
+      [config.worker.password],
+    );
+    await client.query(hostedRuntimeProvisioningSql(config.slot));
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function verifyMigrationState(
+  client: Client,
+  inventory: readonly MigrationFile[],
+): Promise<void> {
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    await client.query("set local statement_timeout = '30s'");
+    await client.query("set local lock_timeout = '1s'");
+    const ledger = await client.query<AppliedMigration>(
+      `select migration.version, migration.name, migration.statements
+       from supabase_migrations.schema_migrations as migration
+       order by migration.version collate pg_catalog."C" asc`,
+    );
+    const revisions = await client.query<CompatibilityRevision>(
+      `select revision.revision, revision.release_sha as "releaseSha"
+       from app.schema_revisions as revision
+       order by revision.revision collate pg_catalog."C" asc`,
+    );
+    const currentRevision = await client.query<{
+      current_revision: string | null;
+    }>("select private.current_schema_revision() as current_revision");
+    if (currentRevision.rows.length !== 1) fail();
+
+    const normalizedRevisions = revisions.rows.map((revision) => {
+      if (
+        revision.releaseSha !== null &&
+        (typeof revision.releaseSha !== "string" ||
+          !/^[0-9a-f]{40}$/u.test(revision.releaseSha))
+      ) {
+        fail();
+      }
+      return Object.freeze({
+        releaseSha: null,
+        revision: revision.revision,
+      });
+    });
+
+    const snapshot: DatabaseMigrationState = Object.freeze({
+      currentRevision: currentRevision.rows[0]?.current_revision ?? null,
+      history: ledger.rows,
+      revisions: normalizedRevisions,
+    });
+    verifyLocalDatabaseState(inventory, snapshot);
+
+    const version = await client.query<{ server_version_num: string }>(
+      "show server_version_num",
+    );
+    const serverVersion = Number(version.rows[0]?.server_version_num);
+    if (serverVersion < 170_000 || serverVersion >= 180_000) fail();
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function verifyRole(
+  client: Client,
+  profile: RuntimeProfile,
+): Promise<void> {
+  const result = await client.query<RoleRow>(
+    `select
+      role_row.rolname as role_name,
+      role_row.rolcanlogin as role_can_login,
+      role_row.rolsuper as role_superuser,
+      role_row.rolcreatedb as role_create_database,
+      role_row.rolcreaterole as role_create_role,
+      role_row.rolinherit as role_inherit,
+      role_row.rolreplication as role_replication,
+      role_row.rolbypassrls as role_bypass_rls,
+      role_row.rolconnlimit as role_connection_limit,
+      (
+        select pg_catalog.count(*)::integer
+        from pg_catalog.pg_auth_members as membership
+        where membership.member = role_row.oid
+      ) as direct_membership_count,
+      (
+        select pg_catalog.count(*)::integer
+        from pg_catalog.pg_roles as candidate_role
+        where candidate_role.oid <> role_row.oid
+          and pg_catalog.pg_has_role(
+            role_row.oid,
+            candidate_role.oid,
+            'MEMBER'
+          )
+      ) as effective_membership_count,
+      exists (
+        select 1
+        from pg_catalog.pg_auth_members as membership
+        inner join pg_catalog.pg_roles as granted_role
+          on granted_role.oid = membership.roleid
+        where membership.member = role_row.oid
+          and granted_role.rolname = $2
+          and not membership.admin_option
+          and membership.inherit_option
+          and not membership.set_option
+      ) as expected_membership
+    from pg_catalog.pg_roles as role_row
+    where role_row.rolname = $1`,
+    [profile.login, profile.group],
+  );
+  const row = result.rows[0];
+  if (
+    result.rows.length !== 1 ||
+    row?.role_name !== profile.login ||
+    row.role_can_login !== true ||
+    row.role_superuser !== false ||
+    row.role_create_database !== false ||
+    row.role_create_role !== false ||
+    row.role_inherit !== true ||
+    row.role_replication !== false ||
+    row.role_bypass_rls !== false ||
+    row.role_connection_limit !== -1 ||
+    row.direct_membership_count !== 1 ||
+    row.effective_membership_count !== 1 ||
+    row.expected_membership !== true
+  ) {
+    fail();
+  }
+}
+
+function hasSqlState(error: unknown, code: string): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === code
+  );
+}
+
+async function verifyRuntime(profile: RuntimeProfile): Promise<void> {
+  const database = createDatabase(profile.connectionString, {
+    runtime: profile.runtime,
+  });
+  try {
+    const compatibility = await database.checkSchemaCompatibility();
+    if (
+      compatibility.status !== "compatible" ||
+      compatibility.revision !== MAX_SCHEMA_REVISION
+    ) {
+      fail();
+    }
+  } finally {
+    await database.close();
+  }
+
+  const client = new Client({
+    application_name: `provena_hosted_health_${profile.runtime}`,
+    connectionString: profile.connectionString,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: profile.statementTimeout,
+  });
+  try {
+    await client.connect();
+    const result = await client.query<RuntimeHealthRow>(
+      `select
+        current_user::text as login,
+        private.current_schema_revision() as revision,
+        (extract(epoch from current_setting('statement_timeout')::interval) * 1000)::integer
+          as statement_timeout_ms,
+        (extract(epoch from current_setting('lock_timeout')::interval) * 1000)::integer
+          as lock_timeout_ms,
+        (extract(epoch from current_setting('idle_in_transaction_session_timeout')::interval) * 1000)::integer
+          as idle_transaction_timeout_ms`,
+    );
+    const row = result.rows[0];
+    if (
+      result.rows.length !== 1 ||
+      row?.login !== profile.login ||
+      row.revision !== MAX_SCHEMA_REVISION ||
+      row.statement_timeout_ms !== profile.statementTimeout ||
+      row.lock_timeout_ms !== profile.lockTimeout ||
+      row.idle_transaction_timeout_ms !== profile.idleTransactionTimeout
+    ) {
+      fail();
+    }
+
+    try {
+      await client.query("select revision from app.schema_revisions limit 1");
+      fail();
+    } catch (error) {
+      if (!hasSqlState(error, "42501")) throw error;
+    }
+  } finally {
+    await client.end();
+  }
+}
+
+export async function provisionAndVerifyHostedDatabase(
+  config: HostedDatabaseProvisioningConfig,
+  inventory: readonly MigrationFile[],
+): Promise<void> {
+  const owner = new Client({
+    application_name: "provena_hosted_database_provisioning",
+    connectionString: config.directUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 60_000,
+  });
+  try {
+    await owner.connect();
+    await verifyMigrationState(owner, inventory);
+    await provisionRuntimeLogins(owner, config);
+    for (const profile of runtimeProfiles(config)) {
+      await verifyRole(owner, profile);
+    }
+  } finally {
+    await owner.end();
+  }
+
+  for (const profile of runtimeProfiles(config)) {
+    await verifyRuntime(profile);
+  }
+}
+
+async function readCommittedDatabaseInputs(): Promise<
+  readonly MigrationFile[]
+> {
+  const status = spawnSync(
+    "git",
+    [
+      "status",
+      "--porcelain=v1",
+      "--untracked-files=all",
+      "--ignored=matching",
+      "--",
+      "supabase/config.toml",
+      "supabase/migrations",
+      "supabase/tests",
+    ],
+    {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+      maxBuffer: 1_048_576,
+      shell: false,
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 10_000,
+    },
+  );
+  if (
+    status.error !== undefined ||
+    status.signal !== null ||
+    status.status !== 0 ||
+    status.stdout !== ""
+  ) {
+    fail();
+  }
+  return readCheckedMigrationInventory();
+}
+
+function successful(result: SupabaseCommandResult): boolean {
+  return result.status === 0;
+}
+
+function captured(result: SupabaseCommandResult): string {
+  if (!successful(result) || result.stdout === undefined) fail();
+  return result.stdout;
+}
+
+function normalizedArguments(arguments_: readonly string[]): readonly string[] {
+  return arguments_[0] === "--" ? arguments_.slice(1) : arguments_;
+}
+
+async function waitForSslEnforcement(
+  arguments_: readonly string[],
+  dependencies: HostedDatabaseProvisioningDependencies,
+): Promise<void> {
+  const deadline = dependencies.nowMilliseconds() + sslPollDeadlineMilliseconds;
+  while (true) {
+    const remaining = deadline - dependencies.nowMilliseconds();
+    if (remaining <= 0) fail();
+    const result = dependencies.runSupabase(
+      arguments_,
+      true,
+      Math.max(
+        1,
+        Math.min(sslPollRequestTimeoutMilliseconds, Math.floor(remaining)),
+      ),
+    );
+    if (
+      successful(result) &&
+      result.stdout !== undefined &&
+      sslEnforcementIsEnabled(result.stdout)
+    ) {
+      return;
+    }
+    const remainingAfterRequest = deadline - dependencies.nowMilliseconds();
+    if (remainingAfterRequest <= 0) fail();
+    await dependencies.waitForSsl(
+      Math.min(sslPollIntervalMilliseconds, remainingAfterRequest),
+    );
+  }
+}
+
+export async function runHostedDatabaseProvisioningCli(
+  arguments_: readonly string[],
+  dependencies: HostedDatabaseProvisioningDependencies,
+): Promise<number> {
+  if (
+    normalizedArguments(arguments_).length !== 1 ||
+    normalizedArguments(arguments_)[0] !== "staging"
+  ) {
+    dependencies.stderr("Usage: pnpm db:hosted:provision -- staging");
+    return 2;
+  }
+
+  try {
+    const config = dependencies.loadConfig();
+    const inventory = await dependencies.readInventory();
+    verifyHostedProject(
+      captured(
+        dependencies.runSupabase(
+          ["projects", "list", "--output", "json"],
+          true,
+        ),
+      ),
+      config,
+    );
+
+    const sslStatusArguments = [
+      "ssl-enforcement",
+      "get",
+      "--project-ref",
+      config.projectRef,
+      "--output",
+      "json",
+      "--experimental",
+    ] as const;
+    const currentSslStatus = captured(
+      dependencies.runSupabase(sslStatusArguments, true),
+    );
+    const currentSsl = sslEnforcementStatus(currentSslStatus);
+    if (!currentSsl.database) {
+      if (
+        !successful(
+          dependencies.runSupabase(
+            [
+              "ssl-enforcement",
+              "update",
+              "--project-ref",
+              config.projectRef,
+              "--enable-db-ssl-enforcement",
+              "--experimental",
+              "--yes",
+            ],
+            false,
+          ),
+        )
+      ) {
+        fail();
+      }
+    }
+    if (!currentSsl.database || !currentSsl.appliedSuccessfully) {
+      await waitForSslEnforcement(sslStatusArguments, dependencies);
+    } else verifySslEnforcement(currentSslStatus);
+
+    const migrationArguments = [
+      "db",
+      "push",
+      "--db-url",
+      config.directUrl,
+      "--skip-vault",
+      "--yes",
+    ] as const;
+    if (
+      !successful(
+        dependencies.runSupabase([...migrationArguments, "--dry-run"], false),
+      ) ||
+      !successful(dependencies.runSupabase(migrationArguments, false))
+    ) {
+      fail();
+    }
+
+    if (
+      !successful(
+        dependencies.runSupabase(
+          ["test", "db", "--db-url", config.directUrl],
+          false,
+        ),
+      )
+    ) {
+      fail();
+    }
+    await dependencies.provisionAndVerify(config, inventory);
+    dependencies.stdout("Hosted staging database provisioning passed.");
+    return 0;
+  } catch {
+    dependencies.stderr(failureMessage);
+    return 1;
+  }
+}
+
+function runSupabase(
+  arguments_: readonly string[],
+  captureOutput: boolean,
+  timeoutMilliseconds?: number,
+): SupabaseCommandResult {
+  const result = spawnSync(
+    process.execPath,
+    [supabaseCliEntrypoint, ...arguments_],
+    {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+      shell: false,
+      stdio: captureOutput ? ["ignore", "pipe", "inherit"] : "inherit",
+      ...(timeoutMilliseconds === undefined
+        ? {}
+        : { timeout: timeoutMilliseconds }),
+    },
+  );
+  if (result.error !== undefined || result.signal !== null) {
+    return { status: null };
+  }
+  return {
+    status: result.status,
+    ...(captureOutput && typeof result.stdout === "string"
+      ? { stdout: result.stdout }
+      : {}),
+  };
+}
+
+const invokedModule = process.argv[1];
+if (
+  invokedModule !== undefined &&
+  import.meta.url === pathToFileURL(invokedModule).href
+) {
+  void runHostedDatabaseProvisioningCli(process.argv.slice(2), {
+    loadConfig: () => loadHostedDatabaseProvisioningConfig("staging"),
+    nowMilliseconds: () => performance.now(),
+    provisionAndVerify: provisionAndVerifyHostedDatabase,
+    readInventory: readCommittedDatabaseInputs,
+    runSupabase,
+    stderr: (message) => console.error(message),
+    stdout: (message) => console.log(message),
+    waitForSsl: (milliseconds) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, milliseconds);
+      }),
+  }).then((exitCode) => {
+    process.exitCode = exitCode;
+  });
+}

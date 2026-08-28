@@ -5,9 +5,9 @@ Internal recruiting operations software with a Slack-native client experience. T
 Implemented infrastructure currently includes workspace boundaries, validated
 configuration, the generic Supabase schemas and roles, protected local lifecycle
 tooling, database checks, bounded runtime database access, one-command local
-bootstrap, runtime health verification, and application/database CI. The
-infrastructure sequence also owns the still-planned neutral deployment and
-operations scaffolding. PRD tables and workflows, Auth users/sign-in/providers,
+bootstrap, runtime health verification, application/database CI, and a guarded
+hosted Supabase staging provisioner. The infrastructure sequence also owns the
+still-planned neutral deployment and operations scaffolding. PRD tables and workflows, Auth users/sign-in/providers,
 Storage buckets and policies, Vault/provider credentials, Slack configuration,
 inbox/outbox behavior, provider adapters, and business APIs or UI are delivered
 with the full-stack feature that first needs them. Target architecture documents
@@ -144,44 +144,54 @@ production build.
 
 Run these commands from the repository root:
 
-| Command                           | Purpose                                                     |
-| --------------------------------- | ----------------------------------------------------------- |
-| `pnpm dev`                        | Start the Next.js development server                        |
-| `pnpm build`                      | Create a production build for the web app                   |
-| `pnpm lint`                       | Run code and dependency-boundary checks                     |
-| `pnpm lint:architecture`          | Exercise import, environment, and migration-authority rules |
-| `pnpm lint:code`                  | Run ESLint for the web app and workspace packages           |
-| `pnpm lint:dependencies`          | Enforce package layers and reject dependency cycles         |
-| `pnpm lint:environment`           | Reject unreviewed or aliased ambient environment access     |
-| `pnpm lint:migration-authority`   | Reject Prisma migration artifacts and write commands        |
-| `pnpm lint:schema-compatibility`  | Match runtime revision bounds to checked migrations         |
-| `pnpm typecheck`                  | Type-check every app and package workspace                  |
-| `pnpm test`                       | Run the Vitest unit and component tests once                |
-| `pnpm test:watch`                 | Run the Vitest suite in watch mode                          |
-| `pnpm test:e2e:install`           | Install Chromium and its required Linux libraries once      |
-| `pnpm test:e2e`                   | Run the production and then development browser suites      |
-| `pnpm test:e2e:production`        | Run browser tests against a production build                |
-| `pnpm test:e2e:development`       | Run browser tests for development-only UI                   |
-| `pnpm local:setup`                | Reset and provision the complete generic local foundation   |
-| `pnpm local:health`               | Verify the running local foundation without mutating it     |
-| `pnpm supabase:start`             | Start the repository-pinned local Supabase stack            |
-| `pnpm supabase:stop`              | Stop local Supabase while preserving its Docker volumes     |
-| `pnpm supabase:status`            | Print local service endpoints with credentials hidden       |
-| `pnpm db:migration:new -- <name>` | Create a validated lowercase snake_case SQL migration       |
-| `pnpm db:validate`                | Validate the checked Prisma query projection without a DB   |
-| `pnpm db:generate`                | Validate and regenerate the ignored Prisma client           |
-| `pnpm db:generate:check`          | Verify deterministic Prisma client generation               |
-| `pnpm db:drift`                   | Verify migrations, live schemas, and the Prisma projection  |
-| `pnpm db:reset`                   | Rebuild only the local database from migrations and seeds   |
-| `pnpm db:test`                    | Start local Supabase if needed and run its pgTAP tests      |
-| `pnpm format`                     | Format supported files with Prettier                        |
-| `pnpm format:check`               | Verify Prettier formatting without changing files           |
-| `pnpm check`                      | Verify generation, format, lint, types, tests, and build    |
+| Command                               | Purpose                                                     |
+| ------------------------------------- | ----------------------------------------------------------- |
+| `pnpm dev`                            | Start the Next.js development server                        |
+| `pnpm build`                          | Create a production build for the web app                   |
+| `pnpm lint`                           | Run code and dependency-boundary checks                     |
+| `pnpm lint:architecture`              | Exercise import, environment, and migration-authority rules |
+| `pnpm lint:code`                      | Run ESLint for the web app and workspace packages           |
+| `pnpm lint:dependencies`              | Enforce package layers and reject dependency cycles         |
+| `pnpm lint:environment`               | Reject unreviewed or aliased ambient environment access     |
+| `pnpm lint:migration-authority`       | Reject Prisma migration artifacts and write commands        |
+| `pnpm lint:schema-compatibility`      | Match runtime revision bounds to checked migrations         |
+| `pnpm typecheck`                      | Type-check every app and package workspace                  |
+| `pnpm test`                           | Run the Vitest unit and component tests once                |
+| `pnpm test:watch`                     | Run the Vitest suite in watch mode                          |
+| `pnpm test:e2e:install`               | Install Chromium and its required Linux libraries once      |
+| `pnpm test:e2e`                       | Run the production and then development browser suites      |
+| `pnpm test:e2e:production`            | Run browser tests against a production build                |
+| `pnpm test:e2e:development`           | Run browser tests for development-only UI                   |
+| `pnpm local:setup`                    | Reset and provision the complete generic local foundation   |
+| `pnpm local:health`                   | Verify the running local foundation without mutating it     |
+| `pnpm supabase:start`                 | Start the repository-pinned local Supabase stack            |
+| `pnpm supabase:stop`                  | Stop local Supabase while preserving its Docker volumes     |
+| `pnpm supabase:status`                | Print local service endpoints with credentials hidden       |
+| `pnpm db:migration:new -- <name>`     | Create a validated lowercase snake_case SQL migration       |
+| `pnpm db:validate`                    | Validate the checked Prisma query projection without a DB   |
+| `pnpm db:generate`                    | Validate and regenerate the ignored Prisma client           |
+| `pnpm db:generate:check`              | Verify deterministic Prisma client generation               |
+| `pnpm db:drift`                       | Verify migrations, live schemas, and the Prisma projection  |
+| `pnpm db:hosted:provision -- staging` | Provision and verify the generic hosted staging database    |
+| `pnpm db:reset`                       | Rebuild only the local database from migrations and seeds   |
+| `pnpm db:test`                        | Start local Supabase if needed and run its pgTAP tests      |
+| `pnpm format`                         | Format supported files with Prettier                        |
+| `pnpm format:check`                   | Verify Prettier formatting without changing files           |
+| `pnpm check`                          | Verify generation, format, lint, types, tests, and build    |
 
 Run `pnpm check` and `pnpm test:e2e` before opening a pull request. Database
 foundation changes should also pass `pnpm local:setup`, `pnpm local:health`,
 `pnpm db:test`, and `pnpm db:drift`. A separate workflow runs those database
 checks on every pull request and push to `main`.
+
+`pnpm db:hosted:provision -- staging` is an operator command, not part of local
+setup or pull-request CI. It requires the exact hosted project identifiers,
+owner and pooled runtime URLs, and an authenticated Supabase CLI. The command
+validates the healthy PostgreSQL 17 target, enables database TLS enforcement
+when needed, dry-runs and applies only checked SQL migrations, provisions one
+blue/green web and worker login slot, and proves both pooled runtime paths. It
+does not push Supabase configuration, a roles file, or seeds, and does not
+create Auth, Storage, Vault, backup, or product-owned resources.
 
 Workspace packages export reviewed TypeScript source directly. Import them only
 through declared `@provena/<package>` exports; imports into another package's
