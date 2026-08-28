@@ -1,13 +1,13 @@
 import "server-only";
 
-import { assertWebDeploymentBoundary } from "./internal/environment-boundary.js";
-import { configuredEnvironmentNames } from "./internal/environment-inventory.js";
+import { assertWebDeploymentBoundary } from "./internal/environment-boundary.ts";
+import { configuredEnvironmentNames } from "./internal/environment-inventory.ts";
 import {
   parseWebServerEnv,
   type WebServerConfig,
-} from "./internal/runtime-env.js";
+} from "./internal/runtime-env.ts";
 
-export type { WebServerConfig } from "./internal/runtime-env.js";
+export type { WebServerConfig } from "./internal/runtime-env.ts";
 
 const environment = {
   APP_ENV: process.env.APP_ENV,

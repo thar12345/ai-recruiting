@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; the AWS backup destination template is available, while health, alerting, backup execution, and recovery automation are not yet implemented<br>
+**Status:** Target V1 operating contract; web liveness and authenticated database readiness plus the AWS backup destination template are available, while general observability, alerting, backup execution, and recovery automation are not yet implemented<br>
 **Last updated:** August 28, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -32,14 +32,27 @@ Provider outages do not make the web unhealthy. They make the affected connectio
 
 ## Health endpoints
 
-Both Vercel apps expose:
+The current web deployable exposes:
 
-- `GET /api/health`: public liveness, no dependencies, returns `200 { "status": "ok", "service": "provena-web|provena-workflows", "version": "<sha>" }`. It never exposes environment variables, hostnames, provider state, or stack traces.
-- `GET /api/ready`: requires `Authorization: Bearer $HEALTHCHECK_TOKEN`; checks a one-second database query and exact schema compatibility. Returns `200 { "status": "ready", "schemaRevision": "..." }` or `503` with one safe reason code: `database_unreachable`, `schema_incompatible`, or `initializing`.
+- `GET /api/health`: public liveness with no dependencies. It returns exactly `200 { "status": "ok" }` and never exposes environment variables, hostnames, provider state, or stack traces.
+- `GET /api/ready`: requires `Authorization: Bearer $HEALTHCHECK_TOKEN`; checks the database through a one-connection profile with one-second connection/query budgets and verifies the exact compiled schema range. It returns `200 { "status": "ready", "schemaRevision": "..." }`, `401 { "status": "unauthorized" }`, or `503` with one safe reason code: `database_unreachable`, `schema_incompatible`, or `initializing`.
+
+The staging release checks protected candidate liveness and readiness before
+promotion, proves the canonical alias resolves to that candidate, then repeats
+both checks. The workflow deployable adds equivalent endpoints only when that
+deployable exists.
 
 Workflow health is not inferred from HTTP alone. A scheduled canary writes a synthetic recovery-lane `job_runs` heartbeat every five minutes. Monitor outbox/inbox age, dead letters, provider cursor lag, and job heartbeat independently.
 
 ## Logs, traces, and errors
+
+The current readiness path emits one JSON failure event with only timestamp,
+level, event, service, validated environment/version (or the fixed `unknown`
+sentinel while initializing), and safe reason code. It never forwards the
+configuration exception, request authorization, database URL, or driver error.
+General observability remains a later infrastructure capability.
+
+The remaining target is:
 
 - Pino emits JSON in staging/production and readable logs locally.
 - Sentry captures web/browser/workflow errors and releases. OpenTelemetry exports request, database, workflow, and provider spans through each deployable's configured OTLP endpoint.
@@ -48,7 +61,9 @@ Workflow health is not inferred from HTTP alone. A scheduled canary writes a syn
 - Hash IP addresses with a rotating environment-specific audit salt if retained. Do not log full client IPs by default.
 - Hosted logs retain 30 days, Sentry issues/traces 90 days initially, and database Audit Events at least one year pending legal policy. Shorten payload retention where possible.
 
-Redaction is centralized and tested against nested objects, headers, URLs/query strings, thrown SDK errors, Inngest step results, and Sentry breadcrumbs. A failed redaction test blocks release.
+The future shared redaction layer is tested against nested objects, headers,
+URLs/query strings, thrown SDK errors, Inngest step results, and Sentry
+breadcrumbs. A failed redaction test blocks release once those surfaces exist.
 
 ## Alerts
 
@@ -129,7 +144,7 @@ For every incident:
 1. Stop the release before the next deployable when a migration, readiness, sync, or smoke gate fails.
 2. Record Git SHA, schema revision, Vercel deployment IDs, and failing check.
 3. If migration did not apply, fix and rerun the protected release; do not deploy apps expecting it.
-4. If an additive migration applied but workflows/web failed, leave the expanded schema, promote the previous compatible deployment, and pause new triggers outside its schema range.
+4. If an additive migration applied but workflows/web failed, leave the expanded schema, use the platform rollback operation only for a previously verified deployment whose declared range includes the current revision, and pause new triggers outside that range. The current staging workflow must not introduce a second migration until the staged compatibility protocol exists.
 5. Resync the previous workflow `/api/inngest` registry when function configuration changed.
 6. Run readiness plus synthetic outbox workflow. Reopen traffic only when both pass.
 7. Repair database mistakes with a reviewed forward migration. Never delete/edit a production migration row.
@@ -138,7 +153,7 @@ For every incident:
 
 1. Confirm database revision and each deployed app's supported min/max from `/api/ready`/release manifest.
 2. Pause worker claims automatically; keep liveness available.
-3. Promote a deployment whose range includes the database, or apply the missing reviewed migration through the release workflow.
+3. Roll back to a previously served deployment whose range includes the database, or apply the missing reviewed migration through the release workflow. Use `vercel rollback`, not `vercel promote`, for a deployment that already served traffic.
 4. Do not change compatibility constants or revision rows manually merely to make readiness green.
 5. Verify grants/RLS/protected functions and run the synthetic command/workflow before resuming claims.
 

@@ -1,13 +1,13 @@
 import "server-only";
 
-import { assertWorkflowsDeploymentBoundary } from "./internal/environment-boundary.js";
-import { configuredEnvironmentNames } from "./internal/environment-inventory.js";
+import { assertWorkflowsDeploymentBoundary } from "./internal/environment-boundary.ts";
+import { configuredEnvironmentNames } from "./internal/environment-inventory.ts";
 import {
   parseWorkflowsEnv,
   type WorkflowsConfig,
-} from "./internal/runtime-env.js";
+} from "./internal/runtime-env.ts";
 
-export type { WorkflowsConfig } from "./internal/runtime-env.js";
+export type { WorkflowsConfig } from "./internal/runtime-env.ts";
 
 const environment = {
   APP_ENV: process.env.APP_ENV,

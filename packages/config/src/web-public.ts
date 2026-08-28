@@ -1,9 +1,9 @@
 import {
   parseWebPublicEnv,
   type WebPublicConfig,
-} from "./internal/web-public-env.js";
+} from "./internal/web-public-env.ts";
 
-export type { WebPublicConfig } from "./internal/web-public-env.js";
+export type { WebPublicConfig } from "./internal/web-public-env.ts";
 
 // These must remain literal property reads so Next.js can inline public values.
 const environment = {

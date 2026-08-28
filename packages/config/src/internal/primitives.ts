@@ -5,8 +5,8 @@ import {
   isLoopbackHostname,
   parseAbsoluteUrl,
   type AppEnv,
-} from "./base.js";
-import { configIssue, type ConfigIssue } from "./errors.js";
+} from "./base.ts";
+import { configIssue, type ConfigIssue } from "./errors.ts";
 
 export const logLevelSchema = z.enum(["debug", "info", "warn"]);
 
@@ -297,6 +297,20 @@ export function rejectPlaceholder(
 ): ConfigIssue | undefined {
   if (isHosted(appEnv) && value === "fake-local-only") {
     return configIssue(path, "cannot use a local placeholder when hosted");
+  }
+
+  return undefined;
+}
+
+export function validateHealthcheckToken(
+  appEnv: AppEnv,
+  value: string,
+): ConfigIssue | undefined {
+  if (isHosted(appEnv) && value.length < 64) {
+    return configIssue(
+      "HEALTHCHECK_TOKEN",
+      "must contain at least 64 characters when hosted",
+    );
   }
 
   return undefined;

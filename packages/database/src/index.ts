@@ -6,10 +6,10 @@ export {
   type CreateDatabaseOptions,
   type Database,
   type DatabaseRuntime,
-} from "./client.js";
+} from "./client.ts";
 export {
   evaluateSchemaCompatibility,
   MAX_SCHEMA_REVISION,
   MIN_SCHEMA_REVISION,
   type SchemaCompatibility,
-} from "./schema-compatibility.js";
+} from "./schema-compatibility.ts";

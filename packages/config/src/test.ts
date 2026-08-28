@@ -1,8 +1,8 @@
 import {
   parseWebServerEnv,
   parseWorkflowsEnv,
-} from "./internal/runtime-env.js";
-import { freezeDefined, type Environment } from "./internal/base.js";
+} from "./internal/runtime-env.ts";
+import { freezeDefined, type Environment } from "./internal/base.ts";
 
 const SHARED_TEST_ENV = {
   APP_ENV: "test",

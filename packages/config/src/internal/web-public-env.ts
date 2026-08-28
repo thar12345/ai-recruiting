@@ -9,14 +9,14 @@ import {
   parseAbsoluteUrl,
   type AppEnv,
   type Environment,
-} from "./base.js";
+} from "./base.ts";
 import {
   ConfigValidationError,
   configIssue,
   issuesFromZod,
   throwForIssues,
   type ConfigIssue,
-} from "./errors.js";
+} from "./errors.ts";
 
 export const WEB_PUBLIC_ENVIRONMENT_NAMES = [
   "NEXT_PUBLIC_APP_ENV",

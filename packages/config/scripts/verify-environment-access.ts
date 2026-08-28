@@ -9,6 +9,7 @@ import {
   WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES,
 } from "../src/internal/runtime-env.js";
 import { HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES } from "../src/internal/release-env.js";
+import { WEB_READINESS_ENVIRONMENT_NAMES } from "../src/internal/web-readiness-env.js";
 import { WEB_PUBLIC_ENVIRONMENT_NAMES } from "../src/internal/web-public-env.js";
 
 const SOURCE_EXTENSIONS = new Set([
@@ -41,6 +42,7 @@ const LOCAL_SUPABASE_ENVIRONMENT_PATH = "scripts/database/supabase-cli.ts";
 const CONFIG_BOOTSTRAP_PATHS = new Set([
   "packages/config/src/release.ts",
   "packages/config/src/web-public.ts",
+  "packages/config/src/web-readiness.ts",
   "packages/config/src/web-server.ts",
   "packages/config/src/workflows.ts",
 ]);
@@ -105,6 +107,10 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   [
     "packages/config/src/web-public.ts",
     expectedNames(WEB_PUBLIC_ENVIRONMENT_NAMES),
+  ],
+  [
+    "packages/config/src/web-readiness.ts",
+    expectedNames(WEB_READINESS_ENVIRONMENT_NAMES),
   ],
   [
     "packages/config/src/web-server.ts",
@@ -501,7 +507,20 @@ function isConfigBootstrapRead(
   const object = property.parent;
   if (!ts.isObjectLiteralExpression(object)) return false;
 
-  const declaration = object.parent;
+  const parent = object.parent;
+  if (ts.isReturnStatement(parent) && parent.expression === object) {
+    const block = parent.parent;
+    const declaration = block.parent;
+    return (
+      ts.isBlock(block) &&
+      ts.isFunctionDeclaration(declaration) &&
+      declaration.body === block &&
+      declaration.name?.text === "readEnvironment" &&
+      ts.isSourceFile(declaration.parent)
+    );
+  }
+
+  const declaration = parent;
   if (
     !ts.isVariableDeclaration(declaration) ||
     declaration.initializer !== object ||
@@ -510,7 +529,6 @@ function isConfigBootstrapRead(
   ) {
     return false;
   }
-
   const declarationList = declaration.parent;
   const statement = declarationList.parent;
   return (
@@ -968,7 +986,7 @@ export function inspectEnvironmentAccess(
       ) {
         add(
           node,
-          `process.env.${name} must initialize the matching property in the top-level const environment object`,
+          `process.env.${name} must initialize the matching property in the reviewed environment reader`,
         );
       } else {
         directReads.push(name);
@@ -1158,6 +1176,11 @@ function verifyRuleFixtures(): number {
     {
       path: "packages/config/src/web-server.ts",
       source: "const environment = { DATABASE_URL: process.env.DATABASE_URL };",
+    },
+    {
+      path: "packages/config/src/web-readiness.ts",
+      source:
+        "function readEnvironment() { return { DATABASE_URL: process.env.DATABASE_URL }; }",
     },
     {
       path: "packages/domain/src/shadowed.ts",

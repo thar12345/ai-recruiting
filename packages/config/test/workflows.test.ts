@@ -134,6 +134,15 @@ describe("workflows environment", () => {
     ).toThrow();
   });
 
+  it("requires a long readiness token when hosted", () => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        HEALTHCHECK_TOKEN: "short-hosted-token",
+      }),
+    ).toThrow(/HEALTHCHECK_TOKEN/);
+  });
+
   it("rejects non-loopback local origins and telemetry endpoints", () => {
     expect(() =>
       parseWorkflowsEnv({

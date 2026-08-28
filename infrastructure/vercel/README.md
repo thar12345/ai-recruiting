@@ -1,8 +1,9 @@
 # Vercel staging web deployment
 
-**Status:** The staging web project, canonical liveness-only deployment, and
-protected GitHub environment are provisioned; automated releases are pending
-the remaining protected credentials<br>
+**Status:** The staging web project, canonical liveness-only deployment,
+protected GitHub environment, and checked authenticated readiness release gate
+are available; hosted readiness and automated releases are pending the remaining
+protected credentials and a staged schema-compatibility release protocol<br>
 **Last verified:** August 28, 2026
 
 This capability deploys only the existing `apps/web` application. It does not
@@ -28,9 +29,10 @@ project has:
 - the frozen install and root `pnpm build` contracts from
   [`vercel.json`](../../apps/web/vercel.json).
 
-The project currently has no custom runtime environment values because the
-existing liveness-only shell consumes none. Add only variables consumed by an
-implemented readiness or product capability; do not preload provider secrets.
+The project currently has no persistent custom runtime environment values. The
+checked release supplies only `APP_ENV`, `APP_VERSION`, `DATABASE_URL`, and
+`HEALTHCHECK_TOKEN` to each candidate deployment. Do not preload provider
+secrets.
 
 The GitHub `staging` environment has one exact custom deployment branch policy
 for `main`. It currently stores the known Supabase organization, project, and
@@ -43,14 +45,16 @@ The environment still needs these secrets before the checked workflow can run:
 
 - `SUPABASE_ACCESS_TOKEN`;
 - `DIRECT_URL`, `WEB_DATABASE_URL`, and `WORKER_DATABASE_URL`;
+- `HEALTHCHECK_TOKEN`;
 - `VERCEL_TOKEN`, created as an expiring access token scoped to the Provena
   team, the narrowest scope available on the current plan.
 
 Do not copy a short-lived interactive CLI session or refresh token into GitHub.
 
 Create the Vercel token from the Vercel account token page with the Provena team
-scope and an explicit expiry. Enter every value directly into GitHub's encrypted
-environment-secret prompt so it does not enter shell history:
+scope and an explicit expiry. Enter platform-provided values directly into
+GitHub's encrypted environment-secret prompt, and pipe a newly generated
+32-byte readiness token directly to GitHub so none enter shell history:
 
 ```sh
 gh secret set VERCEL_TOKEN --env staging --repo provena-eng/provena-os
@@ -58,6 +62,7 @@ gh secret set SUPABASE_ACCESS_TOKEN --env staging --repo provena-eng/provena-os
 gh secret set DIRECT_URL --env staging --repo provena-eng/provena-os
 gh secret set WEB_DATABASE_URL --env staging --repo provena-eng/provena-os
 gh secret set WORKER_DATABASE_URL --env staging --repo provena-eng/provena-os
+openssl rand -hex 32 | gh secret set HEALTHCHECK_TOKEN --env staging --repo provena-eng/provena-os
 ```
 
 Record token ownership and expiry in the company password manager/infrastructure
@@ -76,23 +81,27 @@ branch policy, with one non-cancelling staging concurrency group. It:
    `pnpm db:hosted:provision -- staging`;
 3. builds the web deployable through the root contract, including deterministic
    Prisma generation;
-4. uploads a production-target candidate without assigning the canonical
-   domain;
-5. checks the protected candidate with authenticated `vercel curl`, promotes
-   it, waits until the canonical origin resolves to that exact deployment, and
-   checks the public canonical `/api/health` origin;
-6. records the immutable Git SHA, deployment URL, origin, and health result in
-   the GitHub job summary.
+4. uploads a production-target candidate with only the four readiness runtime
+   values and without assigning the canonical domain;
+5. checks the protected candidate liveness and authenticated database/schema
+   readiness with `vercel curl` before promotion;
+6. promotes it, waits until the canonical origin resolves to that exact
+   deployment, and repeats public liveness plus bearer-authenticated readiness;
+7. records the immutable Git SHA, deployment URL, origin, schema revision, and
+   results in the GitHub job summary.
 
 The live no-bypass ruleset currently requires the `Verify` pull-request check.
 The database workflow runs in the stacked database-CI change, but add its
 `Database foundation` context to the ruleset immediately after that workflow
 reaches `main` and before this deployment change can merge. The release job does
 not duplicate either check. Keep release dispatch manual until every protected
-secret above is present and one manual release passes; then add the `main` push
-trigger in a reviewed change. The current smoke test is intentionally
-liveness-only; authenticated database readiness belongs to the separate neutral
-observability/health capability.
+secret above is present and one manual release passes. The first credentialed
+run may install the existing foundation because the current canonical bootstrap
+has no database dependency. After that run, do not dispatch this workflow for a
+new migration or add the `main` push trigger until a checked staged
+schema-compatibility protocol proves the serving and rollback deployments remain
+compatible. The release gate is deliberately infrastructure readiness only; it
+creates no authenticated product smoke path or general observability stack.
 
 ## Inspect without revealing values
 
@@ -129,6 +138,8 @@ timestamps, never values.
 
 Do not reverse an applied migration or edit migration history. If the web
 candidate fails, it is never promoted. If the canonical check fails after
-promotion, promote the previously verified deployment whose supported schema
-range includes the current revision, then rerun both liveness checks and record
-the deployment IDs in the incident timeline.
+promotion, use `vercel rollback` with the previously verified deployment whose
+supported schema range includes the current revision. Then prove the canonical
+origin resolves to that exact deployment, rerun liveness and authenticated
+readiness, and record both deployment IDs in the incident timeline. A deployment
+that has already served production traffic cannot be promoted again.

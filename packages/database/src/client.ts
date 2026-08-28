@@ -5,13 +5,13 @@ import {
   Prisma,
   PrismaClient,
   type PrismaClient as GeneratedPrismaClient,
-} from "./generated/prisma/client.js";
+} from "./generated/prisma/client.ts";
 import {
   evaluateSchemaCompatibility,
   type SchemaCompatibility,
-} from "./schema-compatibility.js";
+} from "./schema-compatibility.ts";
 
-export type DatabaseRuntime = "web" | "worker";
+export type DatabaseRuntime = "readiness" | "web" | "worker";
 
 export interface CreateDatabaseOptions {
   readonly onError?: () => void;
@@ -23,7 +23,6 @@ export interface Database {
   readonly close: () => Promise<void>;
 }
 
-const connectionTimeoutMilliseconds = 10_000;
 const idleTimeoutMilliseconds = 30_000;
 const lockTimeoutMilliseconds = 2_000;
 const runtimeFailureMessage = "The runtime database is unavailable.";
@@ -36,9 +35,22 @@ export class RuntimeDatabaseError extends Error {
 }
 
 function runtimeSettings(runtime: DatabaseRuntime) {
+  if (runtime === "readiness") {
+    return {
+      applicationName: "provena_web_readiness",
+      connectionTimeout: 1_000,
+      idleTransactionTimeout: 1_000,
+      maximumConnections: 1,
+      statementTimeout: 1_000,
+      transactionMaxWait: 1_000,
+      transactionTimeout: 1_000,
+    };
+  }
+
   return runtime === "web"
     ? {
         applicationName: "provena_web",
+        connectionTimeout: 10_000,
         idleTransactionTimeout: 10_000,
         maximumConnections: 3,
         statementTimeout: 10_000,
@@ -47,6 +59,7 @@ function runtimeSettings(runtime: DatabaseRuntime) {
       }
     : {
         applicationName: "provena_workflows",
+        connectionTimeout: 10_000,
         idleTransactionTimeout: 60_000,
         maximumConnections: 5,
         statementTimeout: 60_000,
@@ -65,7 +78,7 @@ export function createDatabasePoolConfig(
     allowExitOnIdle: true,
     application_name: settings.applicationName,
     connectionString,
-    connectionTimeoutMillis: connectionTimeoutMilliseconds,
+    connectionTimeoutMillis: settings.connectionTimeout,
     idle_in_transaction_session_timeout: settings.idleTransactionTimeout,
     idleTimeoutMillis: idleTimeoutMilliseconds,
     keepAlive: true,

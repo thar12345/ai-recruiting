@@ -3,13 +3,13 @@ import {
   parseHostedDatabaseProvisioningEnv,
   type HostedDatabaseProvisioningConfig,
   type HostedEnvironment,
-} from "./internal/release-env.js";
+} from "./internal/release-env.ts";
 
 export type {
   HostedDatabaseProvisioningConfig,
   HostedDatabaseSlot,
   HostedEnvironment,
-} from "./internal/release-env.js";
+} from "./internal/release-env.ts";
 
 const environment = {
   SUPABASE_ORG_ID: process.env.SUPABASE_ORG_ID,

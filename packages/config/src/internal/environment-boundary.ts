@@ -1,14 +1,14 @@
-import { isHosted, type AppEnv } from "./base.js";
+import { isHosted, type AppEnv } from "./base.ts";
 import {
   ConfigValidationError,
   configIssue,
   type ConfigIssue,
-} from "./errors.js";
+} from "./errors.ts";
 import {
   WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES,
   WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES,
-} from "./runtime-env.js";
-import { WEB_PUBLIC_ENVIRONMENT_NAMES } from "./web-public-env.js";
+} from "./runtime-env.ts";
+import { WEB_PUBLIC_ENVIRONMENT_NAMES } from "./web-public-env.ts";
 
 const PUBLIC_NAMES = new Set<string>(WEB_PUBLIC_ENVIRONMENT_NAMES);
 

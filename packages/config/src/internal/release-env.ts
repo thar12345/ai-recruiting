@@ -4,15 +4,15 @@ import {
   type Environment,
   nonEmptyStringSchema,
   parseAbsoluteUrl,
-} from "./base.js";
+} from "./base.ts";
 import {
   ConfigValidationError,
   configIssue,
   issuesFromZod,
   throwForIssues,
   type ConfigIssue,
-} from "./errors.js";
-import { validateRuntimeDatabaseUrl } from "./primitives.js";
+} from "./errors.ts";
+import { validateRuntimeDatabaseUrl } from "./primitives.ts";
 
 export const HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES = [
   "SUPABASE_ORG_ID",

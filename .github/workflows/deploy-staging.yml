@@ -108,15 +108,20 @@ jobs:
         id: deploy
         env:
           APP_VERSION: ${{ github.sha }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
         run: |
           deployment_url="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} deploy \
             --prebuilt \
             --prod \
             --skip-domain \
+            --env="APP_ENV=staging" \
             --env="APP_VERSION=${APP_VERSION}" \
+            --env="DATABASE_URL=${WEB_DATABASE_URL}" \
+            --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
             --token="${VERCEL_TOKEN}")"
           case "${deployment_url}" in
             https://*.vercel.app) ;;
@@ -135,11 +140,11 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           response_file="${RUNNER_TEMP}/staging-web-candidate-health.json"
-          pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
+          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
             --deployment="${DEPLOYMENT_URL}" \
             --token="${VERCEL_TOKEN}" \
             -- \
-            --fail \
+            --fail-with-body \
             --silent \
             --show-error \
             --retry 5 \
@@ -147,8 +152,46 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --output "${response_file}"
+            --output "${response_file}" \
+            --write-out "%{http_code}")"
+          test "${http_status}" = "200"
           jq --exit-status '. == {"status":"ok"}' "${response_file}" > /dev/null
+
+      - name: Check staging candidate readiness
+        id: readiness
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          response_file="${RUNNER_TEMP}/staging-web-candidate-readiness.json"
+          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/ready \
+            --deployment="${DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --fail-with-body \
+            --silent \
+            --show-error \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${response_file}" \
+            --write-out "%{http_code}")"
+          test "${http_status}" = "200"
+          schema_revision="$(jq --exit-status --raw-output '
+            select(
+              (keys | sort) == ["schemaRevision", "status"] and
+              .status == "ready" and
+              (.schemaRevision | type == "string" and test("^[0-9]{14}$"))
+            ) | .schemaRevision
+          ' "${response_file}")"
+          test -n "${schema_revision}"
+          echo "schema_revision=${schema_revision}" >> "${GITHUB_OUTPUT}"
 
       - name: Record staging candidate identity
         id: candidate
@@ -228,6 +271,32 @@ jobs:
           test "${http_status}" = "200"
           jq --exit-status '. == {"status":"ok"}' "${response_file}" > /dev/null
 
+      - name: Check canonical staging readiness
+        env:
+          EXPECTED_SCHEMA_REVISION: ${{ steps.readiness.outputs.schema_revision }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+        run: |
+          canonical_origin="${VERCEL_WEB_ORIGIN%/}"
+          response_file="${RUNNER_TEMP}/staging-web-canonical-readiness.json"
+          http_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${response_file}" \
+            --write-out "%{http_code}" \
+            "${canonical_origin}/api/ready")"
+          test "${http_status}" = "200"
+          jq --exit-status --arg schema_revision "${EXPECTED_SCHEMA_REVISION}" '
+            (keys | sort) == ["schemaRevision", "status"] and
+            .status == "ready" and
+            .schemaRevision == $schema_revision
+          ' "${response_file}" > /dev/null
+
       - name: Record deployment evidence
         env:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
@@ -240,5 +309,6 @@ jobs:
             echo "- Candidate: ${DEPLOYMENT_URL}"
             echo "- Candidate deployment ID: \`${{ steps.candidate.outputs.id }}\`"
             echo "- Canonical origin: ${VERCEL_WEB_ORIGIN}"
-            echo "- Candidate and canonical liveness: passed"
+            echo "- Schema revision: \`${{ steps.readiness.outputs.schema_revision }}\`"
+            echo "- Candidate and canonical liveness/readiness: passed"
           } >> "${GITHUB_STEP_SUMMARY}"

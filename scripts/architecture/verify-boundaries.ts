@@ -123,6 +123,11 @@ async function main() {
       },
       {
         allowed: true,
+        name: "web readiness config",
+        source: 'import "@provena/config/web-readiness";',
+      },
+      {
+        allowed: true,
         name: "provider ingress",
         source: 'import "@provena/integrations/slack/ingress";',
       },

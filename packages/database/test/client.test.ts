@@ -27,6 +27,22 @@ describe("runtime database client", () => {
     });
   });
 
+  it("uses one short-lived connection for readiness", () => {
+    expect(createDatabasePoolConfig(connectionString, "readiness")).toEqual({
+      allowExitOnIdle: true,
+      application_name: "provena_web_readiness",
+      connectionString,
+      connectionTimeoutMillis: 1_000,
+      idle_in_transaction_session_timeout: 1_000,
+      idleTimeoutMillis: 30_000,
+      keepAlive: true,
+      max: 1,
+      min: 0,
+      query_timeout: 1_000,
+      statement_timeout: 1_000,
+    });
+  });
+
   it("uses the bounded background-worker pool profile", () => {
     const poolConfig = createDatabasePoolConfig(connectionString, "worker");
     expect(poolConfig).toMatchObject({

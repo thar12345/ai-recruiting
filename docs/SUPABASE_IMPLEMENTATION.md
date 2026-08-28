@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; local database foundation, drift verification, runtime access, bootstrap/health, CI, and hosted staging provisioning tooling are available<br>
+**Status:** Accepted design contract; local database foundation, drift verification, runtime access and web readiness, bootstrap/health, CI, and hosted staging provisioning tooling are available<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority
 
@@ -306,11 +306,13 @@ At runtime, `@prisma/adapter-pg` uses:
 - `DATABASE_URL` for the active web login slot through Supavisor transaction mode;
 - `WORKER_DATABASE_URL` for the active worker login slot through Supavisor transaction mode;
 - a small per-instance `pg.Pool` (initial maximum `3` web and `5` workflows), 10-second connection timeout, 30-second idle timeout;
+- a separate readiness profile with one connection and one-second connection, query, statement, and transaction budgets;
 - 10-second client query and Prisma transaction budgets for interactive work and 60 seconds for explicitly labeled worker queries;
 - a 2-second lock timeout for interactive commands on direct/local connections.
 
 `createDatabase(connectionString, { runtime })` accepts an already validated
-web or worker URL from a deployable composition root. The database package does
+web or worker URL from a deployable composition root; web readiness reuses the
+web URL with its narrower profile. The database package does
 not read environment variables or import runtime configuration. Each call owns
 one lazily connected Prisma/`pg` pool and returns a server-only, opaque handle
 with `checkSchemaCompatibility()` and idempotent `close()`. The package root
@@ -322,7 +324,9 @@ The web pool permits at most three connections and uses 10-second query and
 Prisma transaction budgets. The worker pool permits at most five connections
 and uses 60-second equivalents. Both profiles wait at most two seconds to
 acquire a Prisma transaction and use a 10-second connection timeout plus a
-30-second idle-pool timeout. Direct and local PostgreSQL connections also
+30-second idle-pool timeout. Readiness creates and closes a one-connection
+handle per probe with one-second connection, query, statement, transaction, and
+idle-in-transaction budgets. Direct and local PostgreSQL connections also
 receive matching statement and idle-in-transaction startup settings; the web
 profile receives a 2-second lock setting.
 
@@ -523,5 +527,6 @@ Supabase infrastructure is ready for product code only when a clean clone can ru
 - generate Prisma and pass SQL/Prisma drift detection;
 - pass generic role, grant, RLS, and security-definer tests;
 - expose a compatible schema revision to both deployables;
-- release to staging only through the protected migration-before-deploy sequence;
+- introduce a new staging migration only through the future checked
+  staged-compatibility sequence, never the current exact-revision release;
 - restore a backup into a separate test project and reprovision runtime credentials according to [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).

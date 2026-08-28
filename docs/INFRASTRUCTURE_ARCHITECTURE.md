@@ -1,6 +1,6 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase, application/database CI, hosted Supabase provisioning, the protected staging web deployment, and the checked AWS backup foundation are implemented<br>
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase, application/database CI, hosted Supabase provisioning, protected staging web deployment/readiness gating, and the checked AWS backup foundation are implemented<br>
 **Last updated:** August 28, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
@@ -11,8 +11,10 @@ boundaries, a generic default-deny database foundation, protected local
 Supabase lifecycle commands, application/database CI, guarded hosted Supabase
 provisioning, retained S3/KMS backup-foundation IaC, and a protected web-only
 staging release path backed by a live Vercel project and liveness-only bootstrap
-deployment. Automated database-to-web releases await the remaining hosted
-credentials. It does not yet contain the workflow
+deployment. Its checked release path gates promotion on authenticated database
+reachability and schema compatibility. The live hosted readiness probe awaits
+the remaining credentials; automated database-to-web releases also await the
+checked staged schema-compatibility protocol. It does not yet contain the workflow
 deployable, production or backup workflows, or a recorded live AWS deployment.
 Product tables, Auth membership and sign-in, Storage buckets,
 Vault credentials, Slack/provider ingress, inbox/outbox behavior, and business
@@ -133,18 +135,29 @@ Application processes never run migrations at startup. Supabase SQL is the sole 
 4. Compatible Vercel deployments—and the optional connector, if it exists—receive traffic.
 5. A synthetic authenticated command and callback/outbox workflow smoke-test the release.
 
-Schema changes use expand/backfill/contract releases so the previous application remains compatible during deployment. Each runtime declares the schema range it supports: readiness fails and background claims pause when the database is outside that range.
+Schema changes will use expand/backfill/contract releases so the previous
+application remains compatible during deployment. Each runtime declares the
+schema range it supports: readiness fails and background claims pause when the
+database is outside that range. The current exact-revision contract covers the
+single foundation migration only; a checked staged compatibility protocol is
+still required before the release workflow may introduce another migration.
 
-Rollback normally means restoring the previous application deployment while the compatible expanded schema remains in place. Database mistakes are repaired with a reviewed forward migration; production migration history is never edited or destructively rolled back. Provider reconciliation and expired leases recover interrupted work. Backup/PITR and Supabase Storage restoration are rehearsed separately before live PII becomes client-critical.
+Once that protocol exists, application rollback uses the platform rollback
+operation to restore a previously verified deployment while the compatible
+expanded schema remains in place. Database mistakes are repaired with a reviewed
+forward migration; production migration history is never edited or destructively
+rolled back. Provider reconciliation and expired leases recover interrupted
+work. Backup/PITR and Supabase Storage restoration are rehearsed separately
+before live PII becomes client-critical.
 
 ## Health and observability
 
 - `/api/health` is the existing shallow process liveness endpoint and must not depend on providers.
-- Add a readiness endpoint when the database arrives. It reports only status and checks database reachability plus compatible schema revision.
+- The web `/api/ready` endpoint requires its bearer token, uses one connection with one-second connection/query budgets, and reports only readiness plus the compatible schema revision. The staging workflow must pass this check before promotion and again on the promoted deployment.
 - Workflow health comes from stale `job_runs` heartbeats, outbox/inbox age, dead letters, sync-cursor lag, and scheduled canaries—not from web readiness.
 - A persistent connector exposes liveness/readiness and records a database-backed heartbeat or lease. Provider connectivity degradation raises an alert but does not take the web application out of service.
-- Production logs are structured JSON. Local logs remain human-readable. Request, correlation, causation, outbox, Inngest run, and provider IDs propagate across boundaries.
-- Redaction tests cover authorization headers, cookies, database URLs, provider tokens, personal emails, message bodies, transcripts, and raw callback payloads before Sentry, traces, or logs receive them.
+- Web readiness failures already emit one fixed-field JSON event without raw errors or credentials. General structured logging, tracing, and error reporting remain a separate infrastructure capability; future request, correlation, causation, outbox, Inngest run, and provider IDs propagate only when their owning paths exist.
+- The future shared redaction layer must test authorization headers, cookies, database URLs, provider tokens, personal emails, message bodies, transcripts, and raw callback payloads before Sentry, traces, or general logs receive them.
 
 Alert on callback signature failures, dead-letter or aging inbox/outbox work, stale workers/cursors, schema incompatibility, pending Slack posts, suppression/send-safety failures, warmup regressions, and bounce spikes.
 

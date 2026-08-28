@@ -6,6 +6,7 @@
   "exports": {
     "./web-public": "./src/web-public.ts",
     "./web-server": "./src/web-server.ts",
+    "./web-readiness": "./src/web-readiness.ts",
     "./workflows": "./src/workflows.ts",
     "./release": "./src/release.ts",
     "./test": "./src/test.ts"

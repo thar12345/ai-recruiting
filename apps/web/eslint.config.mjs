@@ -109,9 +109,9 @@ const eslintConfig = defineConfig([
                 "Import the package's reviewed public export instead of a private path.",
             },
             {
-              regex: "^@provena/config/(?!web-(?:public|server)$)",
+              regex: "^@provena/config/(?!web-(?:public|readiness|server)$)",
               message:
-                "The web deployable may import only config/web-public or config/web-server.",
+                "The web deployable may import only its reviewed web config subpaths.",
             },
             {
               regex: "^@provena/integrations/(?![^/]+/ingress$)",

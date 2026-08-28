@@ -6,7 +6,7 @@ import {
   issuesFromZod,
   throwForIssues,
   type ConfigIssue,
-} from "./errors.js";
+} from "./errors.ts";
 import {
   appEnvSchema,
   isHosted,
@@ -15,17 +15,18 @@ import {
   parseAbsoluteUrl,
   type AppEnv,
   type Environment,
-} from "./base.js";
-import { parseWebPublicEnv } from "./web-public-env.js";
+} from "./base.ts";
+import { parseWebPublicEnv } from "./web-public-env.ts";
 import {
   logLevelSchema,
   rejectPlaceholder,
+  validateHealthcheckToken,
   validateEnvironmentUrl,
   validateLogLevel,
   validateRuntimeDatabaseUrl,
   validateTelemetry,
   validateVersion,
-} from "./primitives.js";
+} from "./primitives.ts";
 
 export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "APP_ENV",
@@ -287,11 +288,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
   );
   pushIssue(
     issues,
-    rejectPlaceholder(
-      parsed.APP_ENV,
-      "HEALTHCHECK_TOKEN",
-      parsed.HEALTHCHECK_TOKEN,
-    ),
+    validateHealthcheckToken(parsed.APP_ENV, parsed.HEALTHCHECK_TOKEN),
   );
   validateLocalInngest(
     parsed.APP_ENV,
@@ -378,10 +375,13 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
   for (const [path, value] of [
     ["INNGEST_EVENT_KEY", parsed.INNGEST_EVENT_KEY],
     ["INNGEST_SIGNING_KEY", parsed.INNGEST_SIGNING_KEY],
-    ["HEALTHCHECK_TOKEN", parsed.HEALTHCHECK_TOKEN],
   ] as const) {
     pushIssue(issues, rejectPlaceholder(parsed.APP_ENV, path, value));
   }
+  pushIssue(
+    issues,
+    validateHealthcheckToken(parsed.APP_ENV, parsed.HEALTHCHECK_TOKEN),
+  );
   if (parsed.INNGEST_SIGNING_KEY_FALLBACK !== undefined) {
     pushIssue(
       issues,

@@ -20,7 +20,8 @@ const sharedHostedEnv = {
   APP_ENV: "staging",
   APP_ORIGIN: "https://staging.provena.example",
   APP_VERSION: "0123456789abcdef0123456789abcdef01234567",
-  HEALTHCHECK_TOKEN: "test-only-healthcheck-token",
+  HEALTHCHECK_TOKEN:
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   INNGEST_EVENT_KEY: "test-only-inngest-event-key",
   LOG_LEVEL: "info",
   OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example.invalid/v1/traces",

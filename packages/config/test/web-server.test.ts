@@ -126,6 +126,15 @@ describe("web server environment", () => {
     expect(parseWebServerEnv(localWebEnv).appVersion).toBe("local");
   });
 
+  it("requires a long readiness token when hosted", () => {
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        HEALTHCHECK_TOKEN: "short-hosted-token",
+      }),
+    ).toThrow(/HEALTHCHECK_TOKEN/);
+  });
+
   it("compares web and workflow origins after URL normalization", () => {
     expect(() =>
       parseWebServerEnv({

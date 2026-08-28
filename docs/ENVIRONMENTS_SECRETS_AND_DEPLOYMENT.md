@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked AWS backup foundation, protected staging web deployment, and canonical liveness-only bootstrap release are available; hosted database credentials, automated staging releases, workflow deployable, production release, and live AWS stack remain pending<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked AWS backup foundation, protected staging web deployment, authenticated readiness gate, and canonical liveness-only bootstrap release are available; hosted database/readiness credentials, staged schema compatibility, automated staging releases, workflow deployable, production release, and live AWS stack remain pending<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -61,15 +61,18 @@ Commit each app's `vercel.json` with region/framework settings and use Next.js r
 ## Secret classes
 
 1. **Public build configuration:** browser-visible and explicitly prefixed `NEXT_PUBLIC_`. It may identify an environment/project but never grants privileged access.
-2. **Static runtime secrets:** required to boot one deployable and stored in that platform's per-environment secret store.
+2. **Static runtime secrets:** required to boot one deployable and stored in that platform's per-environment secret store, or held by a protected release environment and forwarded only as deployment-scoped runtime values.
 3. **Dynamic provider credentials:** created/rotated while the product runs and stored in Supabase Vault under [ADR 0003](./adr/0003-provider-credential-storage.md).
-4. **Release and backup credentials:** exist only in protected GitHub environments and never enter a runtime deployment.
+4. **Release-only and backup credentials:** exist only in protected GitHub environments and never enter a runtime deployment. Protected deployment copies of runtime secrets remain class 2 even when GitHub holds their source values.
 
 Never place secrets in GitHub Actions command output, Vercel build logs, Sentry context, Inngest events, `.env.example` values, screenshots, shell history, or committed fixtures.
 
 ## Exact environment-variable catalog
 
-`packages/config` validates variables at module startup. `APP_ENV` is always explicit and cannot be inferred from `NODE_ENV`.
+`packages/config` validates complete deployable projections at module startup.
+The narrow readiness projection validates lazily per request so invalid startup
+state can return the fixed `initializing` response without exposing an error.
+`APP_ENV` is always explicit and cannot be inferred from `NODE_ENV`.
 
 ### Shared non-secret variables
 
@@ -97,7 +100,7 @@ Feature flags default false, are parsed as exact strings, and may never bypass s
 | `INNGEST_EVENT_KEY`           | sends versioned best-effort outbox-wake events only by application policy; does not authenticate `/api/inngest` invocations |
 | `SLACK_SIGNING_SECRET`        | raw-body verification for Events API/interactivity                                                                          |
 | `INSTANTLY_WEBHOOK_SECRET`    | raw-body verification if the selected Instantly contract provides one                                                       |
-| `HEALTHCHECK_TOKEN`           | bearer token for `/api/ready`                                                                                               |
+| `HEALTHCHECK_TOKEN`           | at least 64 characters; bearer token for `/api/ready`                                                                       |
 | `SENTRY_DSN`                  | server error/trace destination                                                                                              |
 | `NEXT_PUBLIC_SENTRY_DSN`      | browser error destination; safe to expose by design                                                                         |
 | `SENTRY_AUTH_TOKEN`           | build-time source-map upload only; scoped to project/release                                                                |
@@ -119,7 +122,7 @@ The Slack bot token is not a web environment variable. The verified Slack intera
 | `INSTANTLY_API_KEY`            | global Instantly API credential where the provider requires one      |
 | `HEYREACH_API_KEY`             | read-only polling credential where scoped account auth is static     |
 | `CLAY_API_KEY`                 | optional; absent unless fallback is enabled                          |
-| `HEALTHCHECK_TOKEN`            | bearer token for `/api/ready`                                        |
+| `HEALTHCHECK_TOKEN`            | at least 64 characters; bearer token for `/api/ready`                |
 | `SENTRY_DSN`                   | workflow error/trace destination                                     |
 | `SENTRY_AUTH_TOKEN`            | build-time source maps only                                          |
 | `OTEL_EXPORTER_OTLP_ENDPOINT`  | trace exporter endpoint                                              |
@@ -182,12 +185,14 @@ values. The live `staging` and `production-backup` environments each have one
 exact custom deployment branch policy for `main`; `production-backup` currently
 has no secrets or variables. Staging contains the known Supabase identifiers,
 Vercel project identifiers, and canonical web origin, while its database URLs
-and access tokens remain pending. The production environment arrives with its release capability, and
-production releases require reviewer approval. The scheduled backup environment cannot
-require a daily human approval, so its default-branch restriction is enforced by
-that branch policy and its dedicated environment subject in the AWS OIDC trust
-policy; pull requests and arbitrary refs cannot obtain its future secrets or AWS
-role. Use OIDC instead of long-lived cloud credentials wherever supported.
+and Supabase/Vercel access plus healthcheck tokens remain pending. The
+production environment arrives with its release capability, and production
+releases require reviewer approval. The scheduled backup environment cannot
+require a daily human approval, so its default-branch restriction is enforced
+by that branch policy and its dedicated environment subject in the AWS OIDC
+trust policy; pull requests and arbitrary refs cannot obtain its future secrets
+or AWS role. Use OIDC instead of long-lived cloud credentials wherever
+supported.
 The live no-bypass `protect-main` ruleset rejects direct updates, deletion, and
 force pushes to `main`, requires a pull request, and requires the latest
 `Verify` check. Its approval count is temporarily zero because only one account
@@ -214,6 +219,7 @@ Supabase backup login.
 ```text
 @provena/config/web-public
 @provena/config/web-server
+@provena/config/web-readiness
 @provena/config/workflows
 @provena/config/release
 @provena/config/test
@@ -236,14 +242,14 @@ Validation rules include:
 
 Maintain these workflows:
 
-| Workflow                | Trigger                                       | Responsibility                                                         |
-| ----------------------- | --------------------------------------------- | ---------------------------------------------------------------------- |
-| `ci.yml`                | PR and `main`                                 | current formatting/lint/types/unit/build/e2e checks                    |
-| `database.yml`          | every PR and push to `main`                   | current local replay, runtime health, pgTAP, drift, and cleanliness    |
-| `deploy-staging.yml`    | manual dispatch of `main`                     | current protected staging migration and web candidate/promote/liveness |
-| `deploy-production.yml` | manual `workflow_dispatch` with immutable SHA | verify SHA passed staging, environment approval, migrate/deploy/smoke  |
-| `backup-production.yml` | daily cron plus manual dispatch               | logical `app` export and Storage copy/manifest to versioned S3         |
-| `recovery-drills.yml`   | monthly; full restore quarterly               | synthetic failures and isolated database/Storage restore verification  |
+| Workflow                | Trigger                                       | Responsibility                                                          |
+| ----------------------- | --------------------------------------------- | ----------------------------------------------------------------------- |
+| `ci.yml`                | PR and `main`                                 | current formatting/lint/types/unit/build/e2e checks                     |
+| `database.yml`          | every PR and push to `main`                   | current local replay, runtime health, pgTAP, drift, and cleanliness     |
+| `deploy-staging.yml`    | manual dispatch of `main`                     | current protected migration and web candidate/promote/readiness release |
+| `deploy-production.yml` | manual `workflow_dispatch` with immutable SHA | verify SHA passed staging, environment approval, migrate/deploy/smoke   |
+| `backup-production.yml` | daily cron plus manual dispatch               | logical `app` export and Storage copy/manifest to versioned S3          |
+| `recovery-drills.yml`   | monthly; full restore quarterly               | synthetic failures and isolated database/Storage restore verification   |
 
 Pin every Action to a full commit SHA. Use least-privilege permissions, `persist-credentials: false`, frozen pnpm installs, dependency audit, secret scanning, and a concurrency group per target environment.
 
@@ -272,16 +278,23 @@ liveness and future external callbacks. The checked workflow resolves that
 exact secret-backed project, provisions the database, builds a candidate,
 checks it through authenticated `vercel curl`, promotes it, and checks the
 canonical origin resolves to that exact candidate before checking public
-liveness. A clean local build and liveness-only bootstrap promotion are live.
-The workflow remains manual-only until a dispatch succeeds with the protected
-Supabase owner/runtime URLs and an expiring Provena-team-scoped Vercel token;
-interactive CLI refresh credentials are not copied into GitHub. Add the `main`
-push trigger only after that gate passes. See the
-[staging deployment runbook](../infrastructure/vercel/README.md).
+liveness. The checked deployment supplies only `APP_ENV`, `APP_VERSION`, the
+web runtime `DATABASE_URL`, and `HEALTHCHECK_TOKEN` to the candidate, then
+requires its authenticated schema-compatible readiness before promotion and on
+the canonical origin. A clean local build and liveness-only bootstrap promotion
+are live; hosted readiness has not run because its secrets are absent. The
+workflow remains manual-only until a dispatch succeeds with the protected
+Supabase owner/runtime URLs, `HEALTHCHECK_TOKEN`, and an expiring
+Provena-team-scoped Vercel token; interactive CLI refresh credentials are not
+copied into GitHub. The first credentialed run may install the existing
+foundation for the database-independent bootstrap. Keep the workflow manual and
+do not use it for another migration until the staged schema-compatibility
+protocol is implemented and verified; only then add the `main` push trigger. See
+the [staging deployment runbook](../infrastructure/vercel/README.md).
 
-This is deliberately web-only. `apps/workflows`, Inngest sync, database-backed
-readiness, and authenticated product smoke paths do not yet exist and are not
-claimed by this workflow.
+This is deliberately web-only. `apps/workflows`, Inngest sync, general
+observability, and authenticated product smoke paths do not yet exist and are
+not claimed by this workflow.
 
 ## Release sequence
 
@@ -300,16 +313,26 @@ For staging and production:
 9. Run an authenticated synthetic command plus signed fixture callback -> inbox -> outbox -> workflow path. Production smoke uses designated non-client synthetic records and disables provider delivery.
 10. Record release SHA, schema revision, Vercel deployment IDs, Inngest sync result, and smoke result in the GitHub deployment summary and `audit_events`.
 
-Deployments receive traffic only after readiness passes. If workflows fail after migration, keep the prior compatible workflow deployment and do not deploy web. If web fails, restore its prior deployment; the additive schema remains.
+The sequence above is the target once staged schema compatibility is implemented.
+The current exact-revision contract does not yet prove that the previously
+serving deployment accepts a newly applied revision, so the current staging
+workflow must not introduce a second migration. Deployments receive traffic only
+after readiness passes. Once the protocol exists, if workflows fail after an
+additive migration, keep the prior verified compatible workflow deployment and
+do not deploy web. If web fails, roll back to its prior compatible deployment;
+the additive schema remains.
 
 ## Rollback
 
-- **Application:** promote/redeploy the previous verified Vercel deployment. Confirm its declared schema range includes the current revision.
+- **Application:** use `vercel rollback` for a previous verified deployment that already served traffic; use `vercel promote` only for a staged deployment that has never served. Confirm the target's declared schema range includes the current revision, prove the canonical deployment identity, and rerun liveness plus authenticated readiness.
 - **Database:** never edit migration history or run destructive down migrations. Apply a reviewed forward repair. Restore from backup only for data loss/corruption under the database incident runbook.
 - **Inngest:** resync the previous workflow deployment; pause new bulk triggers while interactive/recovery functions stabilize.
 - **Provider configuration:** disable the affected adapter/connection, preserve outbox/inbox intent, and reconcile after recovery.
 
-Every release is designed so the prior app can run against the expanded schema. Contract/drop migrations are separate releases after all old deployments and queued workflows no longer reference the old shape.
+The target staged-compatibility protocol requires every schema-changing release
+to prove the prior app can run against the expanded schema. Contract/drop
+migrations are separate releases after all old deployments and queued workflows
+no longer reference the old shape.
 
 ## External account prerequisites
 
