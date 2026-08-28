@@ -6,8 +6,9 @@ Implemented infrastructure currently includes workspace boundaries, validated
 configuration, the generic Supabase schemas and roles, protected local lifecycle
 tooling, database checks, bounded runtime database access, one-command local
 bootstrap, runtime health verification, a neutral local Inngest runtime with an
-end-to-end infrastructure canary, application/database CI, and a guarded
-hosted Supabase staging provisioner. The runtime observability foundation is
+end-to-end infrastructure canary, application/database CI with full-history
+committed-secret scanning, and a guarded hosted Supabase staging provisioner.
+The runtime observability foundation is
 also checked: both Node deployables use centrally redacted Pino logs, Vercel
 OpenTelemetry with Prisma spans, and Sentry error/release instrumentation;
 local exporters remain optional. A checked CloudFormation foundation also

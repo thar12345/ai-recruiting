@@ -289,9 +289,11 @@ with the first authenticated vertical slice.
 
 ## CI parity
 
-Current CI invokes the same `pnpm check` and `pnpm test:e2e` scripts documented
-for local use. A separate database workflow runs on every pull request and push
-to `main`. Its separately reported steps run `pnpm local:setup`,
+Current CI scans the complete Git history for committed secrets before invoking
+the same `pnpm check` and `pnpm test:e2e` scripts documented for local use. The
+scan redacts findings and permits only fingerprint-specific reviewed fake/example
+baselines. A separate database workflow runs on every pull request and push to
+`main`. Its separately reported steps run `pnpm local:setup`,
 `pnpm local:health`, `pnpm db:test`, and `pnpm db:drift` against the full local
 Supabase stack, then assert that no tracked or untracked non-ignored input
 changed. It also runs the neutral workflow runtime smoke after drift succeeds.

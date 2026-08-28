@@ -1,0 +1,7 @@
+913beb3f398bee62ed534c8aa381db66d3d6f731:README.md:curl-auth-header:131
+bbc64f68eadf1ecfc2d77b864cafdf54cccc516b:scripts/local/environment.test.ts:generic-api-key:21
+bbc64f68eadf1ecfc2d77b864cafdf54cccc516b:scripts/local/environment.test.ts:generic-api-key:60
+bbc64f68eadf1ecfc2d77b864cafdf54cccc516b:scripts/local/health.test.ts:generic-api-key:14
+bbc64f68eadf1ecfc2d77b864cafdf54cccc516b:scripts/local/health.test.ts:generic-api-key:21
+000d075bcb0adde34f93152db839e29777e43883:packages/config/test/web-public.test.ts:generic-api-key:35
+000d075bcb0adde34f93152db839e29777e43883:packages/config/test/web-server.test.ts:generic-api-key:39

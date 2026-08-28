@@ -356,7 +356,7 @@ Maintain these workflows:
 
 | Workflow                | Trigger                                        | Responsibility                                                              |
 | ----------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
-| `ci.yml`                | PR and `main`                                  | current formatting/lint/types/unit/build/e2e checks                         |
+| `ci.yml`                | PR and `main`                                  | full-history secret scan plus formatting/lint/types/unit/build/e2e checks   |
 | `database.yml`          | every PR and push to `main`                    | current local replay, runtime health, pgTAP, drift, and cleanliness         |
 | `deploy-staging.yml`    | manual dispatch of `main`                      | migrate once; verify/cut over workflows then web; sync/run neutral canary   |
 | `deploy-production.yml` | manual dispatch of current `main` with its SHA | approve; verify same SHA passed staging; migrate/deploy; run neutral canary |
@@ -364,6 +364,12 @@ Maintain these workflows:
 | `recovery-drills.yml`   | manual dispatch of `main` with exact inputs    | current-schema database restore in the dedicated recovery project           |
 
 Pin every Action to a full commit SHA. Use least-privilege permissions, `persist-credentials: false`, frozen pnpm installs, dependency audit, secret scanning, and a concurrency group per target environment.
+
+The application lane scans the complete fetched Git history before installing
+dependencies. It runs the MIT-licensed Gitleaks CLI from an immutable
+multi-platform container digest and redacts every detected value. The checked
+`.gitleaksignore` contains only fingerprint-specific baselines for reviewed
+fake local keys and the documented fake bearer token; new findings fail CI.
 
 The current `database.yml` workflow uses no repository secret. It pins Docker
 29.7.2 on the Ubuntu 24.04 runner, installs the locked workspace, and separately
