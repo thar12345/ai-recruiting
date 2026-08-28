@@ -442,7 +442,7 @@ async function provisionRuntimeLogins(
   }
 }
 
-async function verifyMigrationState(
+export async function verifyHostedMigrationState(
   client: Client,
   inventory: readonly MigrationFile[],
 ): Promise<void> {
@@ -652,7 +652,7 @@ export async function provisionAndVerifyHostedDatabase(
   });
   try {
     await owner.connect();
-    await verifyMigrationState(owner, inventory);
+    await verifyHostedMigrationState(owner, inventory);
     await provisionRuntimeLogins(owner, config);
     for (const profile of runtimeProfiles(config)) {
       await verifyRole(owner, profile);

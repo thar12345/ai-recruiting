@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local and checked hosted workflow canaries, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, and external backup-health alerting are available, while the first credentialed hosted canary/telemetry runs, production hosted resources, live application telemetry ingestion and alerting, live backup resources, and hosted recovery execution remain pending<br>
+**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local and checked hosted workflow canaries, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, manual hosted database-recovery automation, and external backup-health alerting are available, while the first credentialed hosted canary/telemetry runs, production hosted resources, live application telemetry ingestion and alerting, live backup resources, and the first hosted recovery execution remain pending<br>
 **Last updated:** August 28, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -264,15 +264,94 @@ Complete these steps in order:
    `YYYY-MM-DD/<positive-run-id>-<positive-attempt>`. Use the protected workflow
    for production so source and destination credentials remain separated.
 
-Two capabilities remain explicitly deferred. There is no hosted Supabase or
-Storage-service restore drill yet; the restore runbooks below remain target
-procedures for hosted recovery rather than a claim that local verification is
-a production cutover exercise. There is no retention deletion or Object Lock
-automation, and the publisher deliberately cannot delete objects, pending the
-legal retention decision. The 35-daily/12-monthly retention goal therefore is
-not yet enforced. Hosted runtime telemetry activation and general application
-alerting remain pending and separate from the implemented backup-specific
-monitor.
+### Bring up hosted database recovery drills
+
+The checked [`recovery-drills.yml`](../.github/workflows/recovery-drills.yml)
+workflow is manual-only and database-only. Bring it up only after production
+backup execution has produced a retained bundle:
+
+1. Create a permanent, dedicated Supabase recovery project in `us-east-1` on a
+   plan suitable for the drill. It must be distinct from staging and production,
+   receive no application traffic, and contain no runtime, Auth-provider,
+   Storage-bucket, Vault, Inngest, Vercel, Slack, or provider credentials.
+2. Create the protected `production-recovery` GitHub environment through a
+   reviewed repository administration change, with custom deployment branches
+   and exactly one `main` branch policy. Verify that policy before deploying or
+   updating the checked AWS foundation with its exact `production-recovery`
+   GitHub OIDC trust. This environment and the recovery project do not exist
+   today. The private repository's current GitHub Team plan cannot enforce an
+   environment reviewer, so the workflow remains an explicit manual operator
+   action rather than evidence of two-person approval.
+3. Populate `production-recovery` with exactly these values:
+
+   | Class   | Names                                                                                                                                                                                             |
+   | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Vars    | `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_REGION`, `AWS_RESTORE_ROLE_ARN`, `PRODUCTION_SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `SUPABASE_PROJECT_REF`, `SUPABASE_REGION` |
+   | Secrets | `DIRECT_URL`                                                                                                                                                                                      |
+
+   Use `AWS_REGION=us-east-1` and `SUPABASE_REGION=us-east-1`.
+   `SUPABASE_PROJECT_REF` and the project-qualified, TLS-required owner
+   `DIRECT_URL` must identify the recovery project; the production and staging
+   ref variables identify only the two forbidden targets. Use the
+   CloudFormation `RestoreRoleArn` output for `AWS_RESTORE_ROLE_ARN`. Do not add
+   `SUPABASE_ACCESS_TOKEN`, source database/Storage credentials, application
+   runtime credentials, or long-lived AWS keys.
+
+4. Select one exact retained backup ID in
+   `YYYY-MM-DD/<positive-run-id>-<positive-attempt>` form. It must have been
+   created at the currently checked schema head and floor. Dispatch from current
+   `main`, typing the recovery ref a second time:
+
+   ```sh
+   gh workflow run recovery-drills.yml --ref main \
+     -f backup_id='<exact-backup-id>' \
+     -f confirm_recovery_project_ref='<20-character-recovery-project-ref>'
+   gh run list --workflow recovery-drills.yml --branch main --limit 1
+   gh run watch '<run-id>' --exit-status
+   ```
+
+5. Require the complete sequence to pass: download exact retained S3 object
+   versions with the read-only restore role; preflight the completion,
+   manifest, hashes, source project, current schema, classification, and typed
+   recovery ref; reset the recovery project from checked migrations; prove the
+   clean migration/classification/Storage baseline, zero Auth users/identities,
+   and absence of login-capable `provena_*` roles; restore the data-only `app`
+   archive with pinned PostgreSQL 17.6; verify migration state, schema, table
+   readability, and the same isolation boundary; then reset and verify the
+   recovery project again. The downloaded bundle is removed and no artifact is
+   uploaded.
+6. A hard cancellation can interrupt GitHub's `always()` cleanup. Until an
+   operator has rerun and verified the cleanup command below from a reviewed
+   protected shell, treat the recovery project as contaminated and do not use
+   it for another drill:
+
+   ```sh
+   export DIRECT_URL='<recovery owner direct-or-session TLS URL on port 5432>'
+   export PRODUCTION_SUPABASE_PROJECT_REF='<production-project-ref>'
+   export STAGING_SUPABASE_PROJECT_REF='<staging-project-ref>'
+   export SUPABASE_PROJECT_REF='<recovery-project-ref>'
+   export SUPABASE_REGION='us-east-1'
+   pnpm backup:production:restore:hosted -- cleanup \
+     '<recovery-project-ref>'
+   ```
+
+   If that command reports preserved Auth identities or login-capable
+   `provena_*` roles, do not weaken the isolation check. Recreate the dedicated
+   recovery project, or remove the contamination through a separately reviewed
+   Supabase administration change, before retrying cleanup verification.
+
+The preflight deliberately fails before any recovery-target mutation when the
+manifest or current checked classification contains a Storage bucket. The
+bundle format does not preserve enough bucket/service metadata to claim a
+hosted Storage restore. This drill proves only current-schema `app` database
+recovery in the dedicated project. It does not restore Auth, Storage service
+state, Vault/root keys, runtime logins, provider/platform configuration, or
+feature-owned reconciliation; it does not test production cutover and makes no
+full-RTO claim. Older-schema restore, Storage-service restore, complete Supabase
+disaster recovery, retention deletion, and Object Lock automation remain
+deferred. The 35-daily/12-monthly retention goal is therefore not yet enforced.
+Hosted runtime telemetry activation and general application alerting also
+remain separate from the implemented backup-specific monitor.
 
 A hosted restore must restore object bytes separately and reconcile them with
 feature-owned artifact metadata. If capture and local verification cannot

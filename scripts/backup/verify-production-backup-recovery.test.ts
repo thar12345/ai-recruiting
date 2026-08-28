@@ -226,11 +226,16 @@ test("downloads exact encrypted versions and verifies the retained bundle", asyn
   const fixture = await retainedFixture();
   const root = mkdtempSync(path.join(tmpdir(), "provena-recovery-download-"));
   try {
+    writeFileSync(path.join(root, "completion.json"), "unrelated");
     const runner = new FakeRecoveryAwsRunner(fixture.objects);
     const bundle = path.join(root, "bundle");
     assert.deepEqual(
       await downloadProductionBackup(backupId, bundle, config, runner),
       fixture.manifest,
+    );
+    assert.equal(
+      readFileSync(path.join(root, "completion.json"), "utf8"),
+      "unrelated",
     );
     assert.equal(
       readFileSync(

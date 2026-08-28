@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; local database foundation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, additive-release compatibility, and the production backup database boundary are available<br>
+**Status:** Accepted design contract; local database foundation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, additive-release compatibility, the production backup database boundary, and manual hosted database-recovery automation are available; the live production/recovery projects and first hosted drill are not<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority
 
@@ -66,8 +66,11 @@ scripts/backup/
 ├── classification.ts                 # exact database/Storage coverage gate
 ├── provision-database-login.ts       # production-only backup login provisioning/proof
 ├── create-production-backup.ts       # classified PostgreSQL/Storage capture
+├── download-production-backup.ts     # exact retained S3-version download
 ├── manifest.ts                       # strict bundle manifest and checksum verification
-└── publish-production-backup.ts      # encrypted S3 publication and complete round trip
+├── publish-production-backup.ts      # encrypted S3 publication and complete round trip
+├── restore-production-backup-hosted.ts # guarded recovery-project database drill
+└── verify-production-backup-recovery.ts # isolated local database verification
 ```
 
 Later infrastructure PRs compose hosted provisioning into release tooling.
@@ -362,6 +365,42 @@ explicitly grant `SELECT` to `provena_backup` and provide that group a read-all
 migration-recreated `app.schema_revisions` and no Storage bucket. Feature
 migrations update this inventory, grants, policies, and restore rules with the
 feature-owned table or bucket.
+
+### Hosted production database recovery boundary
+
+The manual-only [`recovery-drills.yml`](../.github/workflows/recovery-drills.yml)
+targets one permanent, dedicated, no-traffic Supabase recovery project in
+`us-east-1`. Its protected vars are `AWS_BACKUP_BUCKET`,
+`AWS_BACKUP_KMS_KEY_ARN`, `AWS_REGION`, `AWS_RESTORE_ROLE_ARN`,
+`PRODUCTION_SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`,
+`SUPABASE_PROJECT_REF`, and `SUPABASE_REGION`; its only secret is the recovery
+owner `DIRECT_URL`. Configuration requires three distinct project refs and a
+project-qualified port-5432 TLS URL. No `SUPABASE_ACCESS_TOKEN`, production
+source credential, runtime login, or product/platform credential enters the
+recovery job.
+
+The operator supplies an exact retained backup ID and types the recovery ref.
+Before mutation, the job downloads and verifies the exact S3 versions and
+checks the manifest's production source ref, current checked schema head/floor,
+table dispositions, checksums, and empty Storage inventory. Any Storage bucket
+in the manifest or checked classification fails before a target reset.
+
+After preflight, the pinned Supabase CLI resets the target from checked
+migrations with no seeds, the job proves the clean schema/classification and
+empty Storage baseline, zero Auth users/identities, and absence of login-capable
+`provena_*` roles. Pinned PostgreSQL 17.6 then restores only the data-only `app`
+archive. The job verifies migration state, schema, table readability, and the
+same isolation boundary, then resets and verifies the target again. Ordinary
+failures clean up; a hard cancellation requires the runbook's manual reset
+escalation.
+
+This is current-schema database-recovery evidence only. It restores neither
+Storage service state, Auth, Vault/root keys, runtime logins, project settings,
+external services, nor feature-owned reconciliation; it performs no production
+cutover and makes no full-RTO claim. The code is checked but not activated: no
+production/recovery projects, live AWS stack, `production-recovery`
+environment/values, or successful hosted run exists. See the
+[recovery runbook](./OPERATIONS_RUNBOOKS.md#bring-up-hosted-database-recovery-drills).
 
 Migration-owned objects have an owner that runtime logins cannot inherit. Default privileges revoke from `PUBLIC`, `anon`, `authenticated`, and `service_role`, then explicitly grant the minimum runtime surface. RLS is enabled on every `app` table even though Prisma's login-role access is authorized primarily by application guards and database commands.
 

@@ -24,19 +24,22 @@ production release accepts only an immutable current `main` SHA with a
 successful staging environment deployment, then applies the same
 database/workflow/web ordering behind the target production approval gate. Its
 hosted resources and protected values are not live, and the private repository's
-current GitHub Team plan cannot enforce environment reviewers. A
-protected daily production
-backup workflow, read-only database-login provisioner, checked data
-classification, encrypted S3 publication/round-trip verification, and isolated
-local PostgreSQL recovery verification are also implemented. An independently
-scheduled AWS monitor and encrypted email alarms check completion health, age,
-and reachable workflow failures. They are not
-operational yet: there is no production Supabase project or live AWS backup
-stack, and the `production-backup` GitHub environment has no variables or
-secrets. The infrastructure sequence still owns general application
-observability activation, production resource activation, and hosted
-recovery exercises. No hosted application telemetry, application alert route,
-or retention policy has been verified yet.
+current GitHub Team plan cannot enforce environment reviewers. A protected
+daily production backup workflow, read-only database-login provisioner, checked
+data classification, encrypted S3 publication/round-trip verification,
+isolated local PostgreSQL recovery verification, and a manual protected hosted
+database-recovery drill are also implemented. The hosted drill downloads one
+exact retained backup through a read-only AWS role and restores it only into a
+separate, permanent no-traffic Supabase recovery project before resetting that
+project again. An independently scheduled AWS monitor and encrypted email
+alarms check completion health, age, and reachable workflow failures. None of
+these hosted backup/recovery paths is operational yet: there is no production
+or recovery Supabase project, no live AWS backup stack, no
+`production-recovery` GitHub environment, and the `production-backup`
+environment has no variables or secrets. The infrastructure sequence still
+owns general application observability activation and hosted resource
+activation. No hosted application telemetry, application alert route,
+retention policy, or hosted recovery run has been verified yet.
 PRD tables and workflows, Auth users/sign-in/providers, Storage buckets and
 policies, Vault/provider credentials, Slack configuration, inbox/outbox
 behavior, provider adapters, and business APIs or UI are delivered with the
@@ -194,51 +197,53 @@ production build.
 
 Run these commands from the repository root:
 
-| Command                                                       | Purpose                                                     |
-| ------------------------------------------------------------- | ----------------------------------------------------------- |
-| `pnpm dev`                                                    | Start web, workflows, and the local Inngest server          |
-| `pnpm dev:web`                                                | Start only the web development server                       |
-| `pnpm dev:workflows`                                          | Start only the workflow development server                  |
-| `pnpm dev:inngest`                                            | Start only the pinned local Inngest server                  |
-| `pnpm build`                                                  | Create a production build for the web app                   |
-| `pnpm build:workflows`                                        | Create a production build for the workflow app              |
-| `pnpm lint`                                                   | Run code and dependency-boundary checks                     |
-| `pnpm lint:architecture`                                      | Exercise import, environment, and migration-authority rules |
-| `pnpm lint:code`                                              | Run ESLint for both apps and workspace packages             |
-| `pnpm lint:dependencies`                                      | Enforce package layers and reject dependency cycles         |
-| `pnpm lint:environment`                                       | Reject unreviewed or aliased ambient environment access     |
-| `pnpm lint:migration-authority`                               | Reject Prisma migration artifacts and write commands        |
-| `pnpm lint:schema-compatibility`                              | Match runtime revision bounds to checked migrations         |
-| `pnpm typecheck`                                              | Type-check every app and package workspace                  |
-| `pnpm test`                                                   | Run the Vitest unit and component tests once                |
-| `pnpm test:integration`                                       | Run the local workflow/worker-readiness smoke test          |
-| `pnpm test:watch`                                             | Run the Vitest suite in watch mode                          |
-| `pnpm test:e2e:install`                                       | Install Chromium and its required Linux libraries once      |
-| `pnpm test:e2e`                                               | Run the production and then development browser suites      |
-| `pnpm test:e2e:production`                                    | Run browser tests against a production build                |
-| `pnpm test:e2e:development`                                   | Run browser tests for development-only UI                   |
-| `pnpm local:setup`                                            | Reset and provision the complete generic local foundation   |
-| `pnpm local:health`                                           | Verify the running local foundation without mutating it     |
-| `pnpm supabase:start`                                         | Start the repository-pinned local Supabase stack            |
-| `pnpm supabase:stop`                                          | Stop local Supabase while preserving its Docker volumes     |
-| `pnpm supabase:status`                                        | Print local service endpoints with credentials hidden       |
-| `pnpm db:migration:new -- <name>`                             | Create a validated lowercase snake_case SQL migration       |
-| `pnpm db:validate`                                            | Validate the checked Prisma query projection without a DB   |
-| `pnpm db:generate`                                            | Validate and regenerate the ignored Prisma client           |
-| `pnpm db:generate:check`                                      | Verify deterministic Prisma client generation               |
-| `pnpm db:drift`                                               | Verify migrations, live schemas, and the Prisma projection  |
-| `pnpm db:hosted:provision -- staging`                         | Provision and verify the generic hosted staging database    |
-| `pnpm db:hosted:provision -- production`                      | Provision and verify the generic hosted production database |
-| `pnpm backup:database:provision -- production`                | Provision and verify the read-only production backup login  |
-| `pnpm backup:production:create -- <id> <absolute-directory>`  | Capture one classified database/Storage bundle              |
-| `pnpm backup:production:publish -- <id> <absolute-directory>` | Publish, verify, and round-trip one bundle to retained S3   |
-| `pnpm backup:production:verify -- <id>`                       | Verify one retained bundle in an isolated local database    |
-| `pnpm db:reset`                                               | Rebuild only the local database from migrations and seeds   |
-| `pnpm db:test`                                                | Start local Supabase if needed and run its pgTAP tests      |
-| `pnpm format`                                                 | Format supported files with Prettier                        |
-| `pnpm format:check`                                           | Verify Prettier formatting without changing files           |
-| `pnpm check`                                                  | Verify generation, format, lint, types, tests, and builds   |
-| `pnpm check:foundation`                                       | Verify local DB, repository, and workflow runtime together  |
+| Command                                                        | Purpose                                                     |
+| -------------------------------------------------------------- | ----------------------------------------------------------- |
+| `pnpm dev`                                                     | Start web, workflows, and the local Inngest server          |
+| `pnpm dev:web`                                                 | Start only the web development server                       |
+| `pnpm dev:workflows`                                           | Start only the workflow development server                  |
+| `pnpm dev:inngest`                                             | Start only the pinned local Inngest server                  |
+| `pnpm build`                                                   | Create a production build for the web app                   |
+| `pnpm build:workflows`                                         | Create a production build for the workflow app              |
+| `pnpm lint`                                                    | Run code and dependency-boundary checks                     |
+| `pnpm lint:architecture`                                       | Exercise import, environment, and migration-authority rules |
+| `pnpm lint:code`                                               | Run ESLint for both apps and workspace packages             |
+| `pnpm lint:dependencies`                                       | Enforce package layers and reject dependency cycles         |
+| `pnpm lint:environment`                                        | Reject unreviewed or aliased ambient environment access     |
+| `pnpm lint:migration-authority`                                | Reject Prisma migration artifacts and write commands        |
+| `pnpm lint:schema-compatibility`                               | Match runtime revision bounds to checked migrations         |
+| `pnpm typecheck`                                               | Type-check every app and package workspace                  |
+| `pnpm test`                                                    | Run the Vitest unit and component tests once                |
+| `pnpm test:integration`                                        | Run the local workflow/worker-readiness smoke test          |
+| `pnpm test:watch`                                              | Run the Vitest suite in watch mode                          |
+| `pnpm test:e2e:install`                                        | Install Chromium and its required Linux libraries once      |
+| `pnpm test:e2e`                                                | Run the production and then development browser suites      |
+| `pnpm test:e2e:production`                                     | Run browser tests against a production build                |
+| `pnpm test:e2e:development`                                    | Run browser tests for development-only UI                   |
+| `pnpm local:setup`                                             | Reset and provision the complete generic local foundation   |
+| `pnpm local:health`                                            | Verify the running local foundation without mutating it     |
+| `pnpm supabase:start`                                          | Start the repository-pinned local Supabase stack            |
+| `pnpm supabase:stop`                                           | Stop local Supabase while preserving its Docker volumes     |
+| `pnpm supabase:status`                                         | Print local service endpoints with credentials hidden       |
+| `pnpm db:migration:new -- <name>`                              | Create a validated lowercase snake_case SQL migration       |
+| `pnpm db:validate`                                             | Validate the checked Prisma query projection without a DB   |
+| `pnpm db:generate`                                             | Validate and regenerate the ignored Prisma client           |
+| `pnpm db:generate:check`                                       | Verify deterministic Prisma client generation               |
+| `pnpm db:drift`                                                | Verify migrations, live schemas, and the Prisma projection  |
+| `pnpm db:hosted:provision -- staging`                          | Provision and verify the generic hosted staging database    |
+| `pnpm db:hosted:provision -- production`                       | Provision and verify the generic hosted production database |
+| `pnpm backup:database:provision -- production`                 | Provision and verify the read-only production backup login  |
+| `pnpm backup:production:create -- <id> <absolute-directory>`   | Capture one classified database/Storage bundle              |
+| `pnpm backup:production:download -- <id> <absolute-directory>` | Download and verify one exact retained bundle               |
+| `pnpm backup:production:publish -- <id> <absolute-directory>`  | Publish, verify, and round-trip one bundle to retained S3   |
+| `pnpm backup:production:restore:hosted -- <mode> ...`          | Preflight, restore, or clean the hosted recovery database   |
+| `pnpm backup:production:verify -- <id>`                        | Verify one retained bundle in an isolated local database    |
+| `pnpm db:reset`                                                | Rebuild only the local database from migrations and seeds   |
+| `pnpm db:test`                                                 | Start local Supabase if needed and run its pgTAP tests      |
+| `pnpm format`                                                  | Format supported files with Prettier                        |
+| `pnpm format:check`                                            | Verify Prettier formatting without changing files           |
+| `pnpm check`                                                   | Verify generation, format, lint, types, tests, and builds   |
+| `pnpm check:foundation`                                        | Verify local DB, repository, and workflow runtime together  |
 
 Run `pnpm check` and `pnpm test:e2e` before opening a pull request. Database
 foundation changes should also pass `pnpm local:setup`, `pnpm local:health`,
@@ -273,6 +278,28 @@ failures through CloudWatch and encrypted SNS email. Follow the
 [backup runbook](docs/OPERATIONS_RUNBOOKS.md) for the exact provisioning order
 and protected environment contract. Local development and pull-request CI
 require no AWS account.
+
+The checked `recovery-drills.yml` workflow is manual-only. Its operator supplies
+an exact retained backup ID and types the dedicated recovery project ref. The
+workflow downloads the exact versioned bundle with the read-only AWS restore
+role, verifies its source project, checksums, current schema revision, and empty
+Storage classification before any target mutation, resets the recovery project
+from checked migrations, restores only the data-only `app` archive, verifies
+migration state, schema, classification, readability, and empty Storage, then
+resets and verifies the target again. Each clean-target proof also requires no
+Auth users or identities and no login-capable `provena_*` role. The recovery,
+staging, and production project refs must be distinct, and the recovery project
+receives no traffic or runtime/product credentials.
+
+This is current-schema database-recovery evidence, not a full Supabase restore
+or production cutover. The workflow fails before mutation when a manifest
+contains any Storage bucket and does not restore Auth, Storage service state,
+Vault, runtime logins, external platform configuration, or feature-owned
+reconciliation. It therefore makes no complete RTO claim. The code is checked
+but inactive until the AWS stack, paid production and recovery projects, exact
+protected environment values, and first successful manual run exist. See the
+[recovery runbook](docs/OPERATIONS_RUNBOOKS.md#bring-up-hosted-database-recovery-drills),
+including the manual reset escalation required after a hard cancellation.
 
 Workspace packages export reviewed TypeScript source directly. Import them only
 through declared `@provena/<package>` exports; imports into another package's

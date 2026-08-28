@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, staging Vercel projects/bootstraps, and protected additive staging/production releases are available; hosted telemetry credentials and ingestion verification, production hosted resources, the live AWS backup stack, remaining protected hosted credentials, first automated staging/production dispatches, Inngest Cloud keys, contract migrations, and hosted restore automation remain pending<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-recovery automation, staging Vercel projects/bootstraps, and protected additive staging/production releases are available; hosted telemetry credentials and ingestion verification, production and recovery hosted resources, the live AWS backup stack, remaining protected hosted credentials, first staging/production dispatches, the first hosted recovery drill, Inngest Cloud keys, contract migrations, and complete Supabase/Storage disaster recovery remain pending<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -30,6 +30,12 @@ Provision these hosted resources:
 | AWS backup    | none                                                 | retained S3/KMS foundation in `us-east-1`                |
 
 All Vercel Node functions execute in `iad1`, aligned with the selected Supabase North Virginia region. Railway does not exist in V1.
+
+Recovery uses a third, permanent Supabase project in `us-east-1`, separate from
+the staging and production rows above. It is a no-traffic database target for
+manual drills, not a deployable environment: it receives no Vercel/Inngest
+runtime, Auth-provider, Storage-bucket, Vault, Slack, or provider configuration.
+No recovery project exists today.
 
 ## Deployable mapping
 
@@ -171,7 +177,8 @@ feature-owned and is not emitted by this command.
 | `SUPABASE_ACCESS_TOKEN`                    | staging or production project management/release                             |
 | `SUPABASE_ORG_ID`                          | exact organization that owns the target project                              |
 | `SUPABASE_PROJECT_REF`                     | exact target project                                                         |
-| `STAGING_SUPABASE_PROJECT_REF`             | production-only inequality check against the protected staging inventory     |
+| `PRODUCTION_SUPABASE_PROJECT_REF`          | production ref used only to reject a recovery-target collision               |
+| `STAGING_SUPABASE_PROJECT_REF`             | staging ref used to reject production/recovery target collisions             |
 | `SUPABASE_REGION`                          | exact target region; currently `us-east-1`                                   |
 | `DIRECT_URL`                               | target owner URL via direct or port-5432 session mode; TLS required          |
 | `WEB_DATABASE_URL`                         | active-slot web login through port-6543 transaction mode                     |
@@ -209,6 +216,7 @@ feature-owned and is not emitted by this command.
 | `SUPABASE_STORAGE_S3_ACCESS_KEY_ID`        | full-access source Storage key; backup workflow only                         |
 | `SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY`    | full-access source Storage secret; backup workflow only                      |
 | `AWS_BACKUP_ROLE_ARN`                      | GitHub OIDC role allowed to write and verify the backup bucket               |
+| `AWS_RESTORE_ROLE_ARN`                     | read-only GitHub OIDC role for exact-version recovery download               |
 | `AWS_BACKUP_BUCKET`                        | exact destination bucket name                                                |
 | `AWS_BACKUP_KMS_KEY_ARN`                   | destination encryption key                                                   |
 | `AWS_REGION`                               | `us-east-1`                                                                  |
@@ -249,11 +257,30 @@ secret access key—are mandatory even while `storageBuckets` is empty. Capture
 always lists the live project's buckets and requires that exact inventory to
 match the checked classification.
 
-GitHub `staging`, `production`, and `production-backup` environments isolate
-values. The live `staging` and `production-backup` environments each have one
-exact custom deployment branch policy for `main`; `production-backup` currently
-has no secrets or variables. Staging contains the known Supabase identifiers,
-both Vercel project identifiers/origins/bootstrap IDs, and
+For the checked manual `recovery-drills.yml` workflow, configure the separate
+`production-recovery` environment with exactly:
+
+| Class                      | Names                                                                                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub environment vars    | `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_REGION`, `AWS_RESTORE_ROLE_ARN`, `PRODUCTION_SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `SUPABASE_PROJECT_REF`, `SUPABASE_REGION` |
+| GitHub environment secrets | `DIRECT_URL`                                                                                                                                                                                      |
+
+`SUPABASE_PROJECT_REF` and `DIRECT_URL` identify only the permanent no-traffic
+recovery project. The TLS owner URL may use the direct endpoint or port-5432
+session pooler. All three Supabase refs must be distinct and both region values
+must be `us-east-1`. `AWS_RESTORE_ROLE_ARN`, the bucket, and the KMS key map to
+the same AWS account; the role has only the checked read/decrypt surface. This
+environment receives no `SUPABASE_ACCESS_TOKEN`, production source database or
+Storage credentials, runtime/product secrets, or long-lived AWS credentials.
+
+GitHub `staging`, `production`, `production-backup`, and
+`production-recovery` environments isolate values. The live `staging` and
+`production-backup` environments each have one exact custom deployment branch
+policy for `main`; `production-backup` currently has no secrets or variables.
+`production-recovery` does not exist and must be created by a reviewed
+repository administration change with the same exact `main` policy before its
+OIDC trust is deployed. Staging contains the known Supabase identifiers, both
+Vercel project identifiers/origins/bootstrap IDs, and
 `INNGEST_ENVIRONMENT=staging`, while its database URLs, Supabase/Vercel access,
 readiness token, Inngest keys, and every Sentry/OTLP name above remain pending.
 The production release capability is checked, but its GitHub environment and
@@ -261,7 +288,9 @@ hosted resources are not live yet. The private repository's current GitHub Team
 plan cannot enforce required environment reviewers; upgrade to GitHub
 Enterprise Cloud before creating the environment, adding values, or dispatching
 a release through the checked workflow. It must retain an exact `main` branch
-policy. The scheduled backup environment cannot
+policy. The recovery workflow is manual-only, but on the current plan its
+environment also cannot provide a reviewer gate; do not describe a dispatch as
+two-person approval. The scheduled backup environment cannot
 require a daily human approval, so its default-branch restriction is enforced
 by that branch policy and its dedicated environment subject in the AWS OIDC
 trust policy; pull requests and arbitrary refs cannot obtain its future secrets
@@ -278,15 +307,19 @@ The checked
 [`production-backup-foundation.json`](../infrastructure/aws/production-backup-foundation.json)
 creates only the independent destination, dedicated encryption key, access-log
 bucket, write/verify plus read-only restore roles, and an independently
-scheduled completion monitor with encrypted email alarms. Its GitHub trust is bound
-to this repository's immutable owner/repository IDs and the exact
-`production-backup` environment subject. Follow the adjacent
+scheduled completion monitor with encrypted email alarms. Its GitHub trust is
+bound to this repository's immutable owner/repository IDs and the exact
+`production-backup` environment subject for the write role plus the exact
+`production-recovery` subject for the read-only restore role. Follow the adjacent
 [deployment runbook](../infrastructure/aws/README.md) and record the stack
 outputs before mapping them to `AWS_BACKUP_BUCKET`,
 `AWS_BACKUP_KMS_KEY_ARN`, `AWS_BACKUP_ROLE_ARN`, and `AWS_REGION`. The template
+also maps `RestoreRoleArn` plus the same bucket/KMS outputs to
+`AWS_RESTORE_ROLE_ARN`, `AWS_BACKUP_BUCKET`, and `AWS_BACKUP_KMS_KEY_ARN` in
+`production-recovery`. The template
 requires a company-owned alarm distribution email whose SNS subscription an
 owner confirms after deployment. It does not create the GitHub environment, its
-values, the checked backup workflow, or a Supabase backup login.
+values, either checked workflow, a Supabase backup login, or a recovery project.
 
 ## Environment validation
 
@@ -328,7 +361,7 @@ Maintain these workflows:
 | `deploy-staging.yml`    | manual dispatch of `main`                      | migrate once; verify/cut over workflows then web; sync/run neutral canary   |
 | `deploy-production.yml` | manual dispatch of current `main` with its SHA | approve; verify same SHA passed staging; migrate/deploy; run neutral canary |
 | `backup-production.yml` | daily cron plus manual dispatch                | verified logical/Storage backup plus immediate workflow-outcome metric      |
-| `recovery-drills.yml`   | monthly; full restore quarterly                | synthetic failures and isolated database/Storage restore verification       |
+| `recovery-drills.yml`   | manual dispatch of `main` with exact inputs    | current-schema database restore in the dedicated recovery project           |
 
 Pin every Action to a full commit SHA. Use least-privilege permissions, `persist-credentials: false`, frozen pnpm installs, dependency audit, secret scanning, and a concurrency group per target environment.
 
@@ -366,6 +399,37 @@ publishes health plus age. CloudWatch sends encrypted email alarms for an
 unhealthy/missing monitor signal, a completion 26 hours old, or a reported
 workflow failure. Hard cancellation or failed destination OIDC can prevent the
 immediate workflow metric; the hourly completion monitor remains the backstop.
+
+The checked `recovery-drills.yml` workflow is separate, manual-only, serialized
+under `production-recovery`, and limited to 60 minutes. An operator selects one
+exact retained backup ID and types the dedicated recovery project ref. The job
+checks current `main`, obtains only the read-only AWS restore role through OIDC,
+and downloads the exact retained object versions. It then drops the AWS
+credential projection before recovery-target steps and:
+
+1. preflights bundle hashes, source project identity, the exact current schema
+   head/floor, checked classification, and the typed recovery ref before any
+   target mutation;
+2. resets the permanent no-traffic recovery project from checked migrations and
+   proves its clean migration, table-classification, row-count, and empty
+   Storage baseline, zero Auth users/identities, and absence of login-capable
+   `provena_*` roles;
+3. restores only the data-only `app` archive with pinned PostgreSQL 17.6 and
+   verifies migration state, schema, table readability, and the same isolation
+   boundary;
+4. resets and verifies the recovery project again, even after an ordinary
+   restore failure, and removes the downloaded bundle without uploading an
+   artifact.
+
+The preflight rejects every manifest or checked classification containing a
+Storage bucket before mutation. This is deliberately current-schema database
+recovery, not hosted Storage restoration, Auth/Vault recovery, runtime-login
+reprovisioning, application smoke, production cutover, or a complete RTO test.
+A hard cancellation can interrupt the `always()` cleanup; the recovery project
+then remains quarantined until an operator runs and verifies the documented
+manual cleanup command. No live recovery project, environment, protected
+values, AWS foundation, production source, or successful hosted run exists yet.
+See [Operations Runbooks](./OPERATIONS_RUNBOOKS.md#bring-up-hosted-database-recovery-drills).
 
 `pnpm db:hosted:provision -- <staging|production>` provides the manual hosted
 database capability and the first mutating step in each combined release. It
@@ -497,9 +561,13 @@ deployed. The configured `browser-login` AWS session is expired and its current
 login configuration resolves through the root identity, which the AWS runbook
 forbids; select and authenticate a non-root company role before any change set.
 The `production-backup` GitHub environment exists with the exact `main` branch
-policy but contains zero variables and zero secrets. A company-owned alarm
-distribution email and its primary/backup owners must also be selected before
-the stack can be deployed and the SNS subscription confirmed.
+policy but contains zero variables and zero secrets. The permanent no-traffic
+recovery Supabase project and `production-recovery` GitHub environment do not
+exist, and none of their protected values has been provisioned. A company-owned
+alarm distribution email and its primary/backup owners must also be selected
+before the stack can be deployed and the SNS subscription confirmed. The
+checked recovery workflow is code-complete but not activated or operational
+evidence.
 
 Each production platform must have MFA, two recovery-capable Provena owners, least-privilege service identities, spend alerts, and documented ownership before its credentials enter GitHub/Vercel.
 

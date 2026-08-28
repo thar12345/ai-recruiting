@@ -10,7 +10,9 @@ import {
 } from "../src/internal/runtime-env.js";
 import {
   BACKUP_DATABASE_PROVISIONING_ENVIRONMENT_NAMES,
+  HOSTED_PRODUCTION_RECOVERY_ENVIRONMENT_NAMES,
   PRODUCTION_BACKUP_ENVIRONMENT_NAMES,
+  PRODUCTION_BACKUP_RESTORE_ENVIRONMENT_NAMES,
 } from "../src/internal/backup-env.js";
 import { HOSTED_DATABASE_PROVISIONING_ENVIRONMENT_NAMES } from "../src/internal/release-env.js";
 import { WEB_READINESS_ENVIRONMENT_NAMES } from "../src/internal/web-readiness-env.js";
@@ -66,8 +68,16 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/backup/provision-database-login.ts", new Set(["argv", "exitCode"])],
   ["scripts/backup/create-production-backup.ts", new Set(["argv", "exitCode"])],
   [
+    "scripts/backup/download-production-backup.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/backup/publish-production-backup.ts",
     new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/backup/restore-production-backup-hosted.ts",
+    new Set(["argv", "execPath", "exitCode"]),
   ],
   [
     "scripts/backup/verify-production-backup-recovery.ts",
@@ -165,7 +175,9 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
     "packages/config/src/backup.ts",
     expectedNames(
       BACKUP_DATABASE_PROVISIONING_ENVIRONMENT_NAMES,
+      HOSTED_PRODUCTION_RECOVERY_ENVIRONMENT_NAMES,
       PRODUCTION_BACKUP_ENVIRONMENT_NAMES,
+      PRODUCTION_BACKUP_RESTORE_ENVIRONMENT_NAMES,
     ),
   ],
   [

@@ -183,6 +183,48 @@ test("trusts only the live immutable GitHub environment subject", () => {
   );
 });
 
+test("trusts the recovery operator and exact recovery GitHub environment", () => {
+  const backupRole = template.Resources.GitHubBackupRole;
+  const restoreRole = template.Resources.RestoreRole;
+  assert.ok(backupRole && restoreRole);
+
+  const backupTrust = array(
+    object(backupRole.Properties.AssumeRolePolicyDocument).Statement,
+  );
+  const restoreTrust = array(
+    object(restoreRole.Properties.AssumeRolePolicyDocument).Statement,
+  );
+  assert.equal(backupTrust.length, 1);
+  assert.equal(restoreTrust.length, 2);
+
+  const operator = object(restoreTrust[0]);
+  assert.deepEqual(operator, {
+    Action: "sts:AssumeRole",
+    Effect: "Allow",
+    Principal: {
+      AWS: {
+        "Fn::Sub":
+          "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${RestorePrincipalRolePath}",
+      },
+    },
+  });
+
+  const backupGitHub = object(backupTrust[0]);
+  const recoveryGitHub = object(restoreTrust[1]);
+  assert.deepEqual(recoveryGitHub, {
+    Action: "sts:AssumeRoleWithWebIdentity",
+    Condition: {
+      StringEquals: {
+        "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+        "token.actions.githubusercontent.com:sub":
+          "repo:provena-eng@314539554/provena-os@1346527154:environment:production-recovery",
+      },
+    },
+    Effect: "Allow",
+    Principal: backupGitHub.Principal,
+  });
+});
+
 test("keeps backup and restore roles least privilege", () => {
   const backupRole = template.Resources.GitHubBackupRole;
   const restoreRole = template.Resources.RestoreRole;
@@ -224,10 +266,8 @@ test("keeps backup and restore roles least privilege", () => {
     "s3:ListBucketVersions",
   ]);
   assert.equal(
-    JSON.stringify(restoreRole.Properties.AssumeRolePolicyDocument).includes(
-      "${AWS::AccountId}:role/${RestorePrincipalRolePath}",
-    ),
-    true,
+    restoreActions.some((action) => action.startsWith("cloudwatch:")),
+    false,
   );
 
   const rolePolicies = `${JSON.stringify(backupRole.Properties.Policies)}${JSON.stringify(restoreRole.Properties.Policies)}`;

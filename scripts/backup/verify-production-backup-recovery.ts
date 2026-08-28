@@ -271,17 +271,25 @@ export async function downloadProductionBackup(
     accountId,
     completionKey,
   );
-  const completionPath = path.join(path.dirname(bundleRoot), "completion.json");
-  downloadVersion(
-    runner,
-    config,
-    accountId,
-    completionKey,
-    completionEvidence.versionId,
-    completionEvidence.bytes,
-    completionPath,
+  const completionRoot = mkdtempSync(
+    path.join(tmpdir(), "provena-backup-completion-"),
   );
-  const completion = parseCompletionFile(completionPath);
+  const completionPath = path.join(completionRoot, "completion.json");
+  let completion: ProductionBackupCompletion;
+  try {
+    downloadVersion(
+      runner,
+      config,
+      accountId,
+      completionKey,
+      completionEvidence.versionId,
+      completionEvidence.bytes,
+      completionPath,
+    );
+    completion = parseCompletionFile(completionPath);
+  } finally {
+    rmSync(completionRoot, { force: true, recursive: true });
+  }
   if (completion.backupId !== backupId) fail();
 
   for (const object of completion.objects) {
@@ -376,7 +384,7 @@ function writeRestoreEnvironment(bundleRoot: string): string {
   return environmentPath;
 }
 
-async function verifyRestoredSchema(
+export async function verifyProductionBackupSchema(
   client: Client,
   manifest: ProductionBackupManifest,
 ): Promise<void> {
@@ -413,7 +421,7 @@ async function verifyRestoredSchema(
   }
 }
 
-async function readRestoredRowCounts(
+export async function readProductionBackupRowCounts(
   client: Client,
   tables: readonly string[],
 ): Promise<Readonly<Record<string, string>>> {
@@ -496,7 +504,7 @@ export async function restoreProductionBackupLocally(
           await target.query(statement);
         }
       }
-      await verifyRestoredSchema(target, manifest);
+      await verifyProductionBackupSchema(target, manifest);
     } finally {
       await target.end();
     }
@@ -521,8 +529,8 @@ export async function restoreProductionBackupLocally(
     });
     try {
       await verification.connect();
-      await verifyRestoredSchema(verification, manifest);
-      const databaseRows = await readRestoredRowCounts(
+      await verifyProductionBackupSchema(verification, manifest);
+      const databaseRows = await readProductionBackupRowCounts(
         verification,
         manifest.database.exportedTables,
       );

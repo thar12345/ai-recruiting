@@ -995,6 +995,29 @@
                 }
               },
               "Action": "sts:AssumeRole"
+            },
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Federated": {
+                  "Fn::If": [
+                    "ShouldCreateGitHubOidcProvider",
+                    {
+                      "Ref": "GitHubOidcProvider"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+                    }
+                  ]
+                }
+              },
+              "Action": "sts:AssumeRoleWithWebIdentity",
+              "Condition": {
+                "StringEquals": {
+                  "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                  "token.actions.githubusercontent.com:sub": "repo:provena-eng@314539554/provena-os@1346527154:environment:production-recovery"
+                }
+              }
             }
           ]
         },
@@ -1107,7 +1130,7 @@
       "Value": "alias/provena-production-backup"
     },
     "GitHubOidcProviderArn": {
-      "Description": "GitHub Actions OIDC provider used by the backup role.",
+      "Description": "GitHub Actions OIDC provider used by the backup and restore roles.",
       "Value": {
         "Fn::If": [
           "ShouldCreateGitHubOidcProvider",

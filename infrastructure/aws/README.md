@@ -7,7 +7,8 @@ The CloudFormation stack creates only:
 - a retained, rotating KMS key and stable alias for backup encryption;
 - a separate retained SSE-S3 bucket for S3 server access logs;
 - a GitHub Actions role that can upload and verify, but cannot delete, backups;
-- a read-only restore role trusted by one exact same-account recovery role; and
+- a read-only restore role trusted by one exact same-account recovery role and
+  the exact protected GitHub recovery environment;
 - the GitHub Actions OIDC provider when the account does not already have one;
 - an hourly read-only completion monitor with 30-day logs; and
 - encrypted CloudWatch alarms delivered to one company-owned email distribution
@@ -21,11 +22,12 @@ bucket names include the target AWS account ID and region.
 **Live status (August 28, 2026):** this template has not been deployed. The
 configured `browser-login` AWS session is expired and its current login
 configuration resolves through the root identity, which this runbook forbids.
-The protected backup workflow exists in the repository, but no production
-Supabase project exists and the `production-backup` GitHub environment contains
-zero variables and zero secrets. Do not treat the checked template or workflow
-as a functioning backup until every verification below and one complete manual
-workflow run succeed.
+The protected backup workflow exists in the repository, but no production or
+recovery Supabase project exists, the `production-backup` GitHub environment
+contains zero variables and zero secrets, and the `production-recovery` GitHub
+environment does not exist. Do not treat the checked template or either trust
+path as functioning infrastructure until every applicable verification below
+and the corresponding protected workflow run succeed.
 
 ## Decisions required before the first deployment
 
@@ -39,7 +41,10 @@ and backup owners in the company infrastructure inventory.
 The stack does not create or guess that recovery-operator role. Its path and
 name, without the `arn:aws:iam::<account-id>:role/` prefix, are the required
 `RestorePrincipalRolePath` parameter. The template constructs the ARN with the
-deploying account ID, so cross-account restore trust cannot be supplied.
+deploying account ID, so cross-account restore trust cannot be supplied. The
+same generated restore role also trusts only the repository's exact
+`production-recovery` GitHub OIDC subject; it grants both callers the same
+read-only S3/KMS policy.
 
 Select a company-owned alert distribution email with a named primary and backup
 owner. The exact address is the required `AlarmNotificationEmail` parameter.
@@ -111,6 +116,10 @@ gh api repos/provena-eng/provena-os/environments/production-backup \
   --jq '{name,deployment_branch_policy,protection_rules:[.protection_rules[].type]}'
 gh api repos/provena-eng/provena-os/environments/production-backup/deployment-branch-policies \
   --jq '{total_count,policies:[.branch_policies[]|{name,type}]}'
+gh api repos/provena-eng/provena-os/environments/production-recovery \
+  --jq '{name,deployment_branch_policy,protection_rules:[.protection_rules[].type]}'
+gh api repos/provena-eng/provena-os/environments/production-recovery/deployment-branch-policies \
+  --jq '{total_count,policies:[.branch_policies[]|{name,type}]}'
 export PROVENA_MAIN_RULESET_ID="$(gh api \
   'repos/provena-eng/provena-os/rulesets?includes_parents=true' \
   --jq 'map(select(.name == "protect-main" and .source_type == "Repository")) | if length == 1 then .[0].id else error("expected one protect-main ruleset") end')"
@@ -122,19 +131,23 @@ gh api repos/provena-eng/provena-os/rules/branches/main \
 
 The repository and owner IDs must be `1346527154` and `314539554`, and
 `sub_claim_prefix` must be
-`repo:provena-eng@314539554/provena-os@1346527154`. The role trusts only this
-full subject:
+`repo:provena-eng@314539554/provena-os@1346527154`. The write/verify role trusts
+only the backup subject, while the read-only restore role trusts only the
+recovery subject in addition to its exact same-account operator role:
 
 ```text
 repo:provena-eng@314539554/provena-os@1346527154:environment:production-backup
+repo:provena-eng@314539554/provena-os@1346527154:environment:production-recovery
 ```
 
-The `production-backup` environment must already use custom branch policies and
-have exactly one `branch` policy named `main`. It was created with that live
-policy before this template was deployed. If the environment is missing or its
-policy differs, stop and restore the protection before creating an AWS change
-set. GitHub can auto-create a referenced missing environment without protection,
-and an environment OIDC subject does not also carry the branch ref.
+The `production-backup` and `production-recovery` environments must each use
+custom branch policies and have exactly one `branch` policy named `main` before
+this template is deployed. Only `production-backup` exists today;
+`production-recovery` must be created through a separate reviewed repository
+administration change before deploying this trust update. If either environment
+is missing or its policy differs, stop before creating an AWS change set. GitHub
+can auto-create a referenced missing environment without protection, and an
+environment OIDC subject does not also carry the branch ref.
 
 The active repository ruleset `protect-main` must also apply to `main`, have no
 bypass actor, reject deletion and force pushes, require pull requests, and
@@ -285,6 +298,14 @@ aws cloudformation describe-stacks \
   --stack-name "$PROVENA_AWS_STACK" \
   --query 'Stacks[0].{Status:StackStatus,TerminationProtection:EnableTerminationProtection,Outputs:Outputs}'
 
+export PROVENA_RESTORE_ROLE_ARN="$(aws cloudformation describe-stacks \
+  --profile "$PROVENA_AWS_PROFILE" \
+  --region "$PROVENA_AWS_REGION" \
+  --stack-name "$PROVENA_AWS_STACK" \
+  --query "Stacks[0].Outputs[?OutputKey=='RestoreRoleArn'].OutputValue | [0]" \
+  --output text)"
+test -n "$PROVENA_RESTORE_ROLE_ARN"
+
 aws s3api get-public-access-block \
   --profile "$PROVENA_AWS_PROFILE" \
   --region "$PROVENA_AWS_REGION" \
@@ -434,9 +455,14 @@ CLI has no CloudFormation drift-detection waiter.
 
 Do not upload production data merely to test this foundation. After the stack
 is verified, copy its exact `BackupBucketName`, `BackupKmsKeyArn`, and
-`GitHubBackupRoleArn` outputs into the protected environment variables
-`AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, and `AWS_BACKUP_ROLE_ARN`, and set
-`AWS_REGION=us-east-1`. Then follow the
+`GitHubBackupRoleArn` outputs into the protected `production-backup` environment
+variables `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, and
+`AWS_BACKUP_ROLE_ARN`, and set `AWS_REGION=us-east-1`. Copy the same bucket and
+KMS outputs plus `RestoreRoleArn` into the protected `production-recovery`
+environment as `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, and
+`AWS_RESTORE_ROLE_ARN`, with `AWS_REGION=us-east-1`. These are non-secret
+identifiers; never add long-lived AWS access keys to either environment. Then
+follow the
 [backup bring-up runbook](../../docs/OPERATIONS_RUNBOOKS.md#bring-up-production-backup-execution)
 to provision `provena_backup_login`, add the production Supabase/Storage values,
 and run the checked workflow once manually. The backup publisher validates this
@@ -445,10 +471,12 @@ role again on every run.
 
 Backup execution, classification, exact-version recovery verification in an
 isolated local PostgreSQL database, and external completion/failure alerting are
-checked in. Hosted Supabase/Storage recovery exercises and retention deletion
-are not implemented. Until this stack is deployed, the email subscription is
-confirmed, and a real protected backup run clears the alarms, the checked
-monitor remains code rather than operational evidence.
+checked in. The hosted-recovery AWS trust path is also checked, but no live
+`production-recovery` environment, recovery Supabase project, credentials, or
+successful hosted exercise exists. Retention deletion is not implemented.
+Until this stack is deployed, the email subscription is confirmed, and real
+protected runs verify both paths, the checked infrastructure remains code rather
+than operational evidence.
 
 ## Retained-resource warning
 

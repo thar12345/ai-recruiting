@@ -33,6 +33,21 @@ export const BACKUP_DATABASE_PROVISIONING_ENVIRONMENT_NAMES = [
   "SUPABASE_PROJECT_REF",
 ] as const;
 
+export const PRODUCTION_BACKUP_RESTORE_ENVIRONMENT_NAMES = [
+  "AWS_BACKUP_BUCKET",
+  "AWS_BACKUP_KMS_KEY_ARN",
+  "AWS_REGION",
+  "AWS_RESTORE_ROLE_ARN",
+] as const;
+
+export const HOSTED_PRODUCTION_RECOVERY_ENVIRONMENT_NAMES = [
+  "DIRECT_URL",
+  "PRODUCTION_SUPABASE_PROJECT_REF",
+  "STAGING_SUPABASE_PROJECT_REF",
+  "SUPABASE_PROJECT_REF",
+  "SUPABASE_REGION",
+] as const;
+
 export interface BackupDatabaseProvisioningConfig {
   readonly backupUrl: string;
   readonly directUrl: string;
@@ -63,6 +78,14 @@ export interface ProductionBackupDestinationConfig {
 
 export interface ProductionBackupConfig extends ProductionBackupSourceConfig {
   readonly destination: ProductionBackupDestinationConfig;
+}
+
+export interface HostedProductionRecoveryConfig {
+  readonly directUrl: string;
+  readonly productionProjectRef: string;
+  readonly projectRef: string;
+  readonly region: "us-east-1";
+  readonly stagingProjectRef: string;
 }
 
 const projectIdentifier = /^[a-z0-9]{20}$/u;
@@ -99,6 +122,20 @@ const destinationSchema = environmentSchema.pick({
   AWS_BACKUP_KMS_KEY_ARN: true,
   AWS_BACKUP_ROLE_ARN: true,
   AWS_REGION: true,
+});
+const restoreDestinationSchema = z.object({
+  AWS_BACKUP_BUCKET: nonEmptyStringSchema,
+  AWS_BACKUP_KMS_KEY_ARN: nonEmptyStringSchema,
+  AWS_REGION: z.literal("us-east-1"),
+  AWS_RESTORE_ROLE_ARN: nonEmptyStringSchema,
+});
+const hostedRecoverySchema = z.object({
+  DIRECT_URL: nonEmptyStringSchema,
+  PRODUCTION_SUPABASE_PROJECT_REF:
+    nonEmptyStringSchema.regex(projectIdentifier),
+  STAGING_SUPABASE_PROJECT_REF: nonEmptyStringSchema.regex(projectIdentifier),
+  SUPABASE_PROJECT_REF: nonEmptyStringSchema.regex(projectIdentifier),
+  SUPABASE_REGION: z.literal("us-east-1"),
 });
 
 function decoded(value: string): string | undefined {
@@ -181,6 +218,7 @@ function validateDirectUrl(
   if (
     password === undefined ||
     password === "" ||
+    password === "fake-local-only" ||
     decoded(parsed.pathname.slice(1)) !== "postgres" ||
     parsed.hash !== "" ||
     parsed.searchParams.size !== 1 ||
@@ -284,24 +322,33 @@ export function parseProductionBackupDestinationEnv(
       issuesFromZod(parsed.error),
     );
   }
+  return productionBackupDestinationConfig(
+    parsed.data.AWS_BACKUP_BUCKET,
+    parsed.data.AWS_BACKUP_KMS_KEY_ARN,
+    parsed.data.AWS_BACKUP_ROLE_ARN,
+    "AWS_BACKUP_ROLE_ARN",
+  );
+}
+
+function productionBackupDestinationConfig(
+  bucket: string,
+  kmsKeyArn: string,
+  roleArn: string,
+  rolePath: "AWS_BACKUP_ROLE_ARN" | "AWS_RESTORE_ROLE_ARN",
+): ProductionBackupDestinationConfig {
   const issues: ConfigIssue[] = [];
   const roleMatch =
-    /^arn:aws:iam::([0-9]{12}):role\/[A-Za-z0-9+=,.@_\/-]+$/u.exec(
-      parsed.data.AWS_BACKUP_ROLE_ARN,
-    );
+    /^arn:aws:iam::([0-9]{12}):role\/[A-Za-z0-9+=,.@_\/-]+$/u.exec(roleArn);
   const accountId = roleMatch?.[1];
   if (accountId === undefined) {
     issues.push(
       configIssue(
-        "AWS_BACKUP_ROLE_ARN",
+        rolePath,
         "must be an IAM role ARN in the target AWS account",
       ),
     );
   } else {
-    if (
-      parsed.data.AWS_BACKUP_BUCKET !==
-      `provena-production-backups-${accountId}-us-east-1`
-    ) {
+    if (bucket !== `provena-production-backups-${accountId}-us-east-1`) {
       issues.push(
         configIssue(
           "AWS_BACKUP_BUCKET",
@@ -313,7 +360,7 @@ export function parseProductionBackupDestinationEnv(
       !new RegExp(
         `^arn:aws:kms:us-east-1:${accountId}:key/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`,
         "u",
-      ).test(parsed.data.AWS_BACKUP_KMS_KEY_ARN)
+      ).test(kmsKeyArn)
     ) {
       issues.push(
         configIssue(
@@ -326,10 +373,69 @@ export function parseProductionBackupDestinationEnv(
   throwForIssues("production backup destination", issues);
 
   return Object.freeze({
-    bucket: parsed.data.AWS_BACKUP_BUCKET,
-    kmsKeyArn: parsed.data.AWS_BACKUP_KMS_KEY_ARN,
-    region: parsed.data.AWS_REGION,
-    roleArn: parsed.data.AWS_BACKUP_ROLE_ARN,
+    bucket,
+    kmsKeyArn,
+    region: "us-east-1",
+    roleArn,
+  });
+}
+
+export function parseProductionBackupRestoreEnv(
+  environment: Environment,
+): ProductionBackupDestinationConfig {
+  const parsed = restoreDestinationSchema.safeParse(environment);
+  if (!parsed.success) {
+    throw new ConfigValidationError(
+      "production backup restore destination",
+      issuesFromZod(parsed.error),
+    );
+  }
+  return productionBackupDestinationConfig(
+    parsed.data.AWS_BACKUP_BUCKET,
+    parsed.data.AWS_BACKUP_KMS_KEY_ARN,
+    parsed.data.AWS_RESTORE_ROLE_ARN,
+    "AWS_RESTORE_ROLE_ARN",
+  );
+}
+
+export function parseHostedProductionRecoveryEnv(
+  environment: Environment,
+): HostedProductionRecoveryConfig {
+  const parsed = hostedRecoverySchema.safeParse(environment);
+  if (!parsed.success) {
+    throw new ConfigValidationError(
+      "hosted production recovery",
+      issuesFromZod(parsed.error),
+    );
+  }
+
+  const issues: ConfigIssue[] = [];
+  const projectRefs = new Set([
+    parsed.data.PRODUCTION_SUPABASE_PROJECT_REF,
+    parsed.data.STAGING_SUPABASE_PROJECT_REF,
+    parsed.data.SUPABASE_PROJECT_REF,
+  ]);
+  if (projectRefs.size !== 3) {
+    issues.push(
+      configIssue(
+        "SUPABASE_PROJECT_REF",
+        "recovery, staging, and production projects must be distinct",
+      ),
+    );
+  }
+  const directIssue = validateDirectUrl(
+    parsed.data.DIRECT_URL,
+    parsed.data.SUPABASE_PROJECT_REF,
+  );
+  if (directIssue !== undefined) issues.push(directIssue);
+  throwForIssues("hosted production recovery", issues);
+
+  return Object.freeze({
+    directUrl: parsed.data.DIRECT_URL,
+    productionProjectRef: parsed.data.PRODUCTION_SUPABASE_PROJECT_REF,
+    projectRef: parsed.data.SUPABASE_PROJECT_REF,
+    region: parsed.data.SUPABASE_REGION,
+    stagingProjectRef: parsed.data.STAGING_SUPABASE_PROJECT_REF,
   });
 }
 

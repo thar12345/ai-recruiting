@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   parseBackupDatabaseProvisioningEnv,
+  parseHostedProductionRecoveryEnv,
   parseProductionBackupEnv,
+  parseProductionBackupRestoreEnv,
 } from "../src/internal/backup-env.js";
 import { renderThrownValue } from "./fixtures.js";
 
@@ -134,5 +136,81 @@ describe("backup database provisioning environment", () => {
         SUPABASE_PROJECT_REF: projectRef,
       }),
     ).toThrow(/credentials must be distinct/u);
+  });
+});
+
+describe("production backup restore environment", () => {
+  it("uses the read-only restore role in the retained destination account", () => {
+    expect(
+      parseProductionBackupRestoreEnv({
+        AWS_BACKUP_BUCKET: validEnvironment.AWS_BACKUP_BUCKET,
+        AWS_BACKUP_KMS_KEY_ARN: validEnvironment.AWS_BACKUP_KMS_KEY_ARN,
+        AWS_REGION: "us-east-1",
+        AWS_RESTORE_ROLE_ARN: `arn:aws:iam::${accountId}:role/provena-production-backup-restore`,
+      }),
+    ).toEqual({
+      bucket: validEnvironment.AWS_BACKUP_BUCKET,
+      kmsKeyArn: validEnvironment.AWS_BACKUP_KMS_KEY_ARN,
+      region: "us-east-1",
+      roleArn: `arn:aws:iam::${accountId}:role/provena-production-backup-restore`,
+    });
+  });
+
+  it("rejects a restore role from another destination account", () => {
+    expect(() =>
+      parseProductionBackupRestoreEnv({
+        AWS_BACKUP_BUCKET: validEnvironment.AWS_BACKUP_BUCKET,
+        AWS_BACKUP_KMS_KEY_ARN: validEnvironment.AWS_BACKUP_KMS_KEY_ARN,
+        AWS_REGION: "us-east-1",
+        AWS_RESTORE_ROLE_ARN:
+          "arn:aws:iam::999999999999:role/provena-production-backup-restore",
+      }),
+    ).toThrow(/AWS_BACKUP_BUCKET/u);
+  });
+});
+
+describe("hosted production recovery environment", () => {
+  const productionProjectRef = "p".repeat(20);
+  const stagingProjectRef = "s".repeat(20);
+  const recoveryEnvironment = {
+    DIRECT_URL: `postgresql://postgres.${projectRef}:recovery-secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require`,
+    PRODUCTION_SUPABASE_PROJECT_REF: productionProjectRef,
+    STAGING_SUPABASE_PROJECT_REF: stagingProjectRef,
+    SUPABASE_PROJECT_REF: projectRef,
+    SUPABASE_REGION: "us-east-1",
+  } as const;
+
+  it("returns one distinct TLS recovery target", () => {
+    const config = parseHostedProductionRecoveryEnv(recoveryEnvironment);
+
+    expect(config).toEqual({
+      directUrl: recoveryEnvironment.DIRECT_URL,
+      productionProjectRef,
+      projectRef,
+      region: "us-east-1",
+      stagingProjectRef,
+    });
+    expect(Object.isFrozen(config)).toBe(true);
+  });
+
+  it.each([
+    { PRODUCTION_SUPABASE_PROJECT_REF: projectRef },
+    { STAGING_SUPABASE_PROJECT_REF: projectRef },
+    {
+      DIRECT_URL: `postgresql://postgres.${productionProjectRef}:recovery-secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require`,
+    },
+    {
+      DIRECT_URL: `postgresql://postgres.${projectRef}:fake-local-only@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require`,
+    },
+    {
+      DIRECT_URL: `postgresql://postgres.${projectRef}:recovery-secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=disable`,
+    },
+  ])("rejects a non-isolated recovery boundary", (overrides) => {
+    expect(() =>
+      parseHostedProductionRecoveryEnv({
+        ...recoveryEnvironment,
+        ...overrides,
+      }),
+    ).toThrow();
   });
 });
