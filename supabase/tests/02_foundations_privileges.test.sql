@@ -61,9 +61,25 @@ select ok(
         'provena_worker',
         'provena_backup'
       )
-        and member_role.rolname <> 'postgres'
+        and not (
+          member_role.rolname = 'postgres'
+          or (
+            granted_role.rolname = 'provena_web'
+            and member_role.rolname = 'provena_web_login'
+            and not membership.admin_option
+            and membership.inherit_option
+            and not membership.set_option
+          )
+          or (
+            granted_role.rolname = 'provena_worker'
+            and member_role.rolname = 'provena_worker_login'
+            and not membership.admin_option
+            and membership.inherit_option
+            and not membership.set_option
+          )
+        )
     ),
-  'the foundation role-membership graph contains only postgres administration edges'
+  'the role graph contains only postgres administration and exact local runtime edges'
 );
 
 select ok(

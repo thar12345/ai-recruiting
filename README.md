@@ -4,14 +4,15 @@ Internal recruiting operations software with a Slack-native client experience. T
 
 Implemented infrastructure currently includes workspace boundaries, validated
 configuration, the generic Supabase schemas and roles, protected local lifecycle
-tooling, database checks, and application CI. The infrastructure sequence also
-owns the still-planned neutral deployment and operations scaffolding. PRD tables
-and workflows, Auth users/sign-in/providers, Storage buckets and policies,
-Vault/provider credentials, Slack configuration, inbox/outbox behavior,
-provider adapters, and business APIs or UI are delivered with the full-stack
-feature that first needs them. Target architecture documents describe those
-later contracts; they are not an instruction to pre-build product behavior in
-infrastructure pull requests.
+tooling, database checks, bounded runtime database access, one-command local
+bootstrap, runtime health verification, and application CI. The infrastructure
+sequence also owns the still-planned neutral deployment and operations
+scaffolding. PRD tables and workflows, Auth users/sign-in/providers, Storage
+buckets and policies, Vault/provider credentials, Slack configuration,
+inbox/outbox behavior, provider adapters, and business APIs or UI are delivered
+with the full-stack feature that first needs them. Target architecture documents
+describe those later contracts; they are not an instruction to pre-build
+product behavior in infrastructure pull requests.
 
 ## Documentation
 
@@ -49,17 +50,28 @@ pnpm install --frozen-lockfile
 
 The version check should print `11.24.0`. Corepack reads the pinned pnpm release from `package.json`, so contributors do not need to install a separate global pnpm version. Use pnpm for dependency changes to keep `pnpm-lock.yaml` authoritative.
 
-Start the web application with:
+Initialize the complete generic local database foundation, then start the web
+application with:
 
 ```sh
+pnpm local:setup
+pnpm local:health
 pnpm dev
 ```
 
-It is available at <http://localhost:3000> by default.
+`local:setup` starts the repository-pinned Supabase stack, resets the database
+from checked migrations and seeds, provisions the least-privilege local web and
+worker logins, verifies their real database access, and creates ignored root and
+web `.env.local` files only when they are absent. It uses only committed local
+fake credentials and never needs a Supabase account. `local:health` repeats the
+topology, schema, role, timeout, and forbidden-access checks without starting,
+resetting, or provisioning anything. The web app is available at
+<http://localhost:3000> by default.
 
 The repository also includes the local Supabase and generic database
-foundation. Start it and prove that the migration history, ordered empty seed
-files, roles/grants, and pgTAP harness replay cleanly with:
+foundation. The lower-level commands remain available when changing database
+infrastructure and prove that the migration history, ordered empty seed files,
+roles/grants, and pgTAP harness replay cleanly:
 
 ```sh
 pnpm supabase:start
@@ -150,6 +162,8 @@ Run these commands from the repository root:
 | `pnpm test:e2e`                   | Run the production and then development browser suites      |
 | `pnpm test:e2e:production`        | Run browser tests against a production build                |
 | `pnpm test:e2e:development`       | Run browser tests for development-only UI                   |
+| `pnpm local:setup`                | Reset and provision the complete generic local foundation   |
+| `pnpm local:health`               | Verify the running local foundation without mutating it     |
 | `pnpm supabase:start`             | Start the repository-pinned local Supabase stack            |
 | `pnpm supabase:stop`              | Stop local Supabase while preserving its Docker volumes     |
 | `pnpm supabase:status`            | Print local service endpoints with credentials hidden       |
@@ -180,9 +194,11 @@ the four reviewed `NEXT_PUBLIC_*` values can enter browser code. Database URLs
 must use the correct local or hosted runtime login, and configuration errors
 never include secret values.
 
-The root `.env.example` is a safe orchestration template, not an application
-environment file. Automated generation of ignored deployable-specific files is
-still planned infrastructure and is not implemented by the current root
-commands. Variables for a product provider or feature are intentionally added
-with the full-stack feature that consumes them; release and backup variables are
-added with their dedicated infrastructure workflows.
+The root `.env.example` is a safe reference contract, not an application
+environment file. `pnpm local:setup` validates the local projections and creates
+ignored `.env.local` and `apps/web/.env.local` files only when absent; it never
+overwrites a developer's existing files. Worker settings remain in the root
+file until the workflow deployable exists. Variables for a product provider or
+feature are intentionally added with the full-stack feature that consumes them;
+release and backup variables are added with their dedicated infrastructure
+workflows.

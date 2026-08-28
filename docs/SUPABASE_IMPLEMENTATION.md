@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; local database foundation, drift verification, and generic runtime access are available<br>
+**Status:** Accepted design contract; local database foundation, drift verification, runtime access, and bootstrap/health are available<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority
 
@@ -53,11 +53,16 @@ scripts/database/
 ├── verify-drift.ts                   # locked migration/schema/projection proof
 ├── verify-migration-authority.ts     # rejects a competing Prisma DDL history
 └── verify-schema-revision.ts         # checks compiled bounds against migrations
+
+scripts/local/
+├── environment.ts                    # validated ignored local environment projections
+├── health.ts                         # local login provisioning and read-only runtime checks
+└── setup.ts                          # one-command local reset/provision/bootstrap
 ```
 
-Later infrastructure PRs add the remaining database provisioning and release
-tooling below. Feature-owned repositories and SQL wrappers live beside their
-feature when it is implemented.
+Later infrastructure PRs add hosted database provisioning and release tooling.
+Feature-owned repositories and SQL wrappers live beside their feature when it
+is implemented.
 
 ```text
 scripts/database/
@@ -69,7 +74,12 @@ The repository-pinned `supabase` CLI, Prisma CLI/client, `@prisma/adapter-pg`, a
 
 ## Migration authority and workflow
 
-All DDL—including tables, enums, schemas, extensions, roles, grants, RLS, functions, triggers, Auth hooks, Storage policies, and indexes—lives in ordered `supabase/migrations/*.sql` files.
+Durable DDL—including tables, enums, schemas, extensions, non-login group roles,
+grants, RLS, functions, triggers, Auth hooks, Storage policies, and indexes—lives
+in ordered `supabase/migrations/*.sql` files. Environment-specific,
+credential-bearing `LOGIN` roles and their per-environment defaults are the one
+provisioning exception: they live outside migrations and seeds so credentials
+never enter migration history.
 
 Create a migration from the repository root:
 
@@ -236,14 +246,38 @@ Migrations create privilege-group roles with `NOLOGIN`:
 | `provena_migrator` | non-login owner for Provena schemas and objects; assumed only by reviewed migrations        |
 | `provena_backup`   | future read-only backup connection; tables must be explicitly classified before it can read |
 
-Provisioning grants exactly one group role to each random-password `LOGIN` role. Local uses stable web/worker login names; hosted environments additionally create the backup login:
+Provisioning grants exactly one group role to each `LOGIN` role. Local uses
+stable web/worker login names and the committed `fake-local-only` password;
+hosted environments use generated secrets and additionally create the backup
+login:
 
 - `provena_web_login` -> `provena_web`
 - `provena_worker_login` -> `provena_worker`
 - `provena_migrator_login` -> `provena_migrator` where project-owner credentials are not required
 - `provena_backup_login` -> `provena_backup` only in hosted environments
 
-Hosted runtime logins use blue/green slots (`provena_web_login_blue` / `provena_web_login_green` and `provena_worker_login_blue` / `provena_worker_login_green`) so a password can rotate without breaking warm instances or the rollback deployment. Passwords never appear in migrations. `scripts/database/provision-runtime-logins.ts` reads a generated password from protected CI input, enables the inactive slot through `DIRECT_URL`, and verifies that its actual pooled URL can run its allowed health function but cannot run a forbidden query. The release then deploys consumers with that URL, verifies and promotes them, preserves the old slot through the rollback window, and finally terminates its sessions and changes it to `NOLOGIN`. The next rotation reverses the slots.
+`pnpm local:setup` creates or normalizes the two local login roles outside
+migrations and seeds. It refuses elevated pre-existing logins or unexpected
+memberships, grants only the matching group with PostgreSQL 17's explicit
+`ADMIN FALSE, INHERIT TRUE, SET FALSE` options, and applies role-level timeout
+defaults: web uses 10-second statement/idle-in-transaction and 2-second lock
+timeouts; worker uses 60-second statement/idle-in-transaction and the default
+zero lock timeout. The follow-up `pnpm local:health` command is read-only for
+Docker, PostgreSQL, and environment files and connects as both logins to verify
+the exact schema revision, non-elevated role attributes, complete effective
+membership, timeouts, and denial of direct access to `app.schema_revisions`.
+
+Hosted runtime logins will use blue/green slots (`provena_web_login_blue` /
+`provena_web_login_green` and `provena_worker_login_blue` /
+`provena_worker_login_green`) so a password can rotate without breaking warm
+instances or the rollback deployment. Passwords never appear in migrations.
+The future `scripts/database/provision-runtime-logins.ts` reads generated
+passwords from protected CI input, enables the inactive slot through
+`DIRECT_URL`, and verifies that its actual pooled URL can run its allowed health
+function but cannot run a forbidden query. The release then deploys consumers
+with that URL, verifies and promotes them, preserves the old slot through the
+rollback window, and finally terminates its sessions and changes it to
+`NOLOGIN`. The next rotation reverses the slots.
 
 Migration-owned objects have an owner that runtime logins cannot inherit. Default privileges revoke from `PUBLIC`, `anon`, `authenticated`, and `service_role`, then explicitly grant the minimum runtime surface. RLS is enabled on every `app` table even though Prisma's login-role access is authorized primarily by application guards and database commands.
 
@@ -389,10 +423,14 @@ The infrastructure suite verifies:
 - default-deny behavior for future tables, sequences, functions, and types;
 - preservation of Supabase-managed Auth and Storage foundations without
   creating product objects.
+- either absent local runtime logins after a clean replay or only the optional
+  web/worker group edges, with exact PostgreSQL 17 grant options, after setup.
 
 Every SQL test runs in a transaction and rolls back its probes. Each full-stack
 feature adds its own schema invariants, policies, fixtures, and integration tests
 in the same feature PR; the infrastructure suite does not pre-implement them.
+The login roles are deliberately outside migration replay; `pnpm local:health`
+tests their actual connection contract after `pnpm local:setup` provisions them.
 
 ## CI and release
 

@@ -1,7 +1,7 @@
 # Provena OS Local Development and Testing
 
 **Status:** Current local database/application runbook; sections prefixed “Target” or “Feature-owned” are future contracts<br>
-**Last updated:** August 27, 2026
+**Last updated:** August 28, 2026
 
 The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase and local service emulators provide the generic foundation path.
 
@@ -26,22 +26,44 @@ From the repository root:
 ```sh
 corepack enable
 pnpm install --frozen-lockfile
-pnpm test:e2e:install
-pnpm supabase:start
-pnpm db:reset
-pnpm db:test
+pnpm local:setup
+pnpm local:health
 pnpm dev
 ```
 
-`pnpm local:setup`, the workflow app, and the combined web/workflow/Inngest
-development command are planned infrastructure and do not exist yet. Until that
-automation lands, the commands above are the supported path.
+`pnpm local:setup` is the one-command database bootstrap. It starts the protected
+local Supabase stack, validates and generates the ignored Prisma client, resets
+the database from checked migrations and ordered seeds, provisions local
+web/worker login roles, verifies their effective access, and creates ignored
+root and web environment files only when absent. It does not install Playwright,
+run pgTAP/drift/full repository gates, or create product data.
 
-## Target automated setup
+Install Chromium separately with `pnpm test:e2e:install` before the first browser
+test. The workflow app and combined web/workflow/Inngest development command are
+still planned infrastructure and do not exist yet.
 
-The target `pnpm dev` starts web, workflows, and the Inngest Dev Server with prefixed logs. Supabase remains a separately managed Docker stack so stopping application processes does not destroy local data.
+## Current automated database setup
 
-`pnpm local:setup` copies `.env.example` only when the local file is absent, starts Supabase, resets it from migrations and seeds, provisions local web/worker login passwords, populates uncommitted app-specific environment files from `supabase status -o env`, and validates all local URLs. It refuses a non-local database target and never generates a real provider secret.
+Supabase remains a separately managed Docker stack so stopping application
+processes does not destroy local data.
+
+`pnpm local:setup` uses only the repository-pinned CLI and exact worktree-owned
+Docker topology. It reads only the local API URL and publishable key from CLI
+status, provisions fixed `fake-local-only` passwords on the local loopback
+database, and validates both configuration projections before writing files.
+It never persists the owner database URL, JWT secret, service-role key, secret
+key, or raw CLI status.
+
+`pnpm local:health` is read-only with respect to Docker, PostgreSQL, and local
+environment files; its root wrapper regenerates the ignored Prisma client. It
+requires the exact stack to be running and proves both runtime logins report the
+checked schema revision, retain non-elevated attributes, have only their
+expected group membership and timeout defaults, and cannot read the protected
+schema-revision table directly. Both commands print fixed status text rather
+than credentials or connection errors.
+
+The target combined `pnpm dev` command will start web, workflows, and the
+Inngest Dev Server with prefixed logs after those deployables exist.
 
 ## Current local ports
 
@@ -66,17 +88,20 @@ ports are reserved by the target configuration contract. Change either set in
 one reviewed repository-wide pass if a collision exists; do not document
 per-developer alternatives as the default.
 
-## Target root commands
+## Current and planned root command contract
 
-The infrastructure foundation must add these neutral root scripts. Product
-features add their own provider, webhook, Auth, and business-integration commands
-only when those capabilities exist. Internal CLI flags may evolve, but
-contributors call these infrastructure names:
+The table preserves the neutral root command contract. `local:setup`,
+`local:health`, the current web `dev` command, Supabase/database commands,
+`test`, `test:e2e`, and `check` are implemented. The combined development,
+workflow/Inngest, integration, and `check:foundation` entries remain target
+infrastructure. Product features add provider, webhook, Auth, and
+business-integration commands only when those capabilities exist.
 
 | Command                           | Purpose                                                                           |
 | --------------------------------- | --------------------------------------------------------------------------------- |
 | `pnpm local:setup`                | initialize/reset generic local services and deployable environment files          |
-| `pnpm dev`                        | run web, workflows, and local Inngest with a neutral platform canary              |
+| `pnpm local:health`               | verify topology and actual web/worker database access without mutation            |
+| `pnpm dev`                        | run the current web app; target expands to workflows and local Inngest            |
 | `pnpm dev:web`                    | run only `apps/web` on 3000                                                       |
 | `pnpm dev:workflows`              | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                            |
 | `pnpm dev:inngest`                | run pinned Inngest Dev Server against `http://localhost:3001/api/inngest`         |
@@ -97,25 +122,35 @@ contributors call these infrastructure names:
 | `pnpm check`                      | Prisma generation, formatting, lint, dependency rules, types, tests, builds       |
 | `pnpm check:foundation`           | `check` plus clean DB replay/tests/drift, runtime roles, and workflow canary      |
 
-All commands are non-interactive in CI. Commands that mutate a database or
-service print the target project/host and refuse any non-local connection
-string.
+Implemented commands are non-interactive in CI. Local database commands are
+bound to the repository's fixed loopback target and accept no caller-supplied
+database URL.
 
-## Target local environment generation
+## Current local environment generation
 
 The root `.env.example` is already committed with safe localhost and explicit
-fake values. The planned setup command will split only the variables permitted
-for each deployable. No example may contain a plausible token-shaped value.
+fake values. The setup command validates deployable-specific projections and
+writes only the variables permitted for the existing deployable. No example may
+contain a plausible token-shaped value.
 
-That setup process will write:
+The setup process writes these files only when they are absent and uses mode
+`0600` at creation:
 
 ```text
-.env.local                       # orchestration scripts only
+.env.local                       # root web/worker orchestration projection
 apps/web/.env.local              # web-approved variables
-apps/workflows/.env.local        # workflow-approved variables
 ```
 
-All remain ignored. Each app's config schema rejects a variable that belongs exclusively to the other deployment when `APP_ENV` is hosted; local files may contain shared fake values only when the test harness needs them.
+Both remain ignored and existing developer files are preserved. The root file
+contains the validated worker projection until `apps/workflows` is scaffolded;
+that feature will add its own ignored file. The web file never receives the
+worker database URL. `.env.example` is a reference contract, not input copied by
+the setup command. Existing files are preserved byte-for-byte and are not
+validated or refreshed; intentionally remove the exact ignored file before
+rerunning setup when regeneration is required. Each app's config schema rejects
+a variable that belongs exclusively to the other deployment when `APP_ENV` is
+hosted; local files may contain shared fake values only when the test harness
+needs them.
 
 ## Feature-owned local authentication contract
 
@@ -168,11 +203,11 @@ in the generic foundation.
 
 ## Current development loop
 
-1. Start Supabase once with `pnpm supabase:start`.
+1. Bootstrap Supabase and runtime configuration once with `pnpm local:setup`.
 2. Start the web app with `pnpm dev`.
 3. Open the web app and Supabase Studio at their fixed local ports.
 4. For schema work, create a SQL migration, run `pnpm db:reset`,
-   `pnpm db:test`, and `pnpm db:generate`.
+   `pnpm db:test`, `pnpm db:drift`, and `pnpm db:generate`.
 5. Run the narrow package tests while editing, then `pnpm check` and
    `pnpm test:e2e` before requesting review.
 
@@ -264,17 +299,18 @@ is exercised with:
 ```sh
 corepack enable
 pnpm install --frozen-lockfile
-pnpm supabase:start
-pnpm db:reset
+pnpm local:setup
+pnpm local:health
 pnpm db:test
+pnpm db:drift
 pnpm check
 pnpm test:e2e
 pnpm supabase:stop
 ```
 
-The target `pnpm local:setup` and `pnpm check:foundation` commands will replace
-the explicit lifecycle sequence after they are implemented. The final
-clean-clone flow must leave `git status --short` empty, make no external network
-call except dependency/container acquisition, send no email/Slack/LinkedIn
-action, and prove only generic local services and infrastructure checks.
-Product workflows are not an infrastructure acceptance criterion.
+The future `pnpm check:foundation` command will combine the explicit database
+and repository gates. The clean-clone flow must leave `git status --short`
+empty, make no external network call except dependency/container acquisition,
+send no email/Slack/LinkedIn action, and prove only generic local services and
+infrastructure checks. Product workflows are not an infrastructure acceptance
+criterion.
