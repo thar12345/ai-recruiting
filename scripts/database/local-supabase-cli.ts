@@ -22,6 +22,10 @@ import {
   type LocalSupabaseStopFailure,
 } from "./local-supabase-stop.js";
 import {
+  testLocalSupabaseDatabase,
+  type LocalSupabaseTestFailure,
+} from "./local-supabase-test.js";
+import {
   hasOwnLocalSupabaseProperty,
   isLocalSupabaseRecordShape,
 } from "./local-supabase-transaction.js";
@@ -33,15 +37,16 @@ import {
 } from "./supabase-runtime.js";
 
 export type LocalSupabaseLifecycleCliCommand =
-  "reset" | "start" | "status" | "stop";
+  "reset" | "start" | "status" | "stop" | "test";
 
 type LocalSupabaseLifecycleCliFailure =
   | LocalSupabaseResetFailure
   | LocalSupabaseStartFailure
   | LocalSupabaseStatusFailure
-  | LocalSupabaseStopFailure;
+  | LocalSupabaseStopFailure
+  | LocalSupabaseTestFailure;
 
-type LocalSupabaseLifecycleCliState = "absent" | "ready" | "unsafe";
+type LocalSupabaseLifecycleCliState = "absent" | "passed" | "ready" | "unsafe";
 
 interface LocalSupabaseLifecycleCliDependencies {
   readonly reset: () => unknown;
@@ -50,6 +55,7 @@ interface LocalSupabaseLifecycleCliDependencies {
   readonly stderr: (message: string) => void;
   readonly stdout: (message: string) => void;
   readonly stop: () => unknown;
+  readonly test: () => unknown;
 }
 
 type CapturedDependencies = LocalSupabaseLifecycleCliDependencies;
@@ -63,6 +69,7 @@ const lifecycleCommands = new Set<LocalSupabaseLifecycleCliCommand>([
   "start",
   "status",
   "stop",
+  "test",
 ]);
 const sharedLifecycleFailures = [
   "busy",
@@ -93,9 +100,14 @@ const lifecycleFailures: Readonly<
   ]),
   status: new Set<LocalSupabaseLifecycleCliFailure>(sharedLifecycleFailures),
   stop: new Set<LocalSupabaseLifecycleCliFailure>(sharedLifecycleFailures),
+  test: new Set<LocalSupabaseLifecycleCliFailure>([
+    ...sharedLifecycleFailures,
+    "test",
+  ]),
 });
 const lifecycleStates = new Set<LocalSupabaseLifecycleCliState>([
   "absent",
+  "passed",
   "ready",
   "unsafe",
 ]);
@@ -106,9 +118,10 @@ const expectedDependencyKeys = [
   "stderr",
   "stdout",
   "stop",
+  "test",
 ] as const;
 const inertReceiver = Object.freeze(Object.create(null) as object);
-const usageMessage = "Usage: local-supabase <reset|start|status|stop>.";
+const usageMessage = "Usage: local-supabase <reset|start|status|stop|test>.";
 const unavailableMessage =
   "Unable to complete the local Supabase command safely.";
 const startReadyMessage =
@@ -118,6 +131,7 @@ const resetCompleteMessage =
 const stoppedMessage = "Local Supabase is stopped.";
 const stopCompleteMessage =
   "Local Supabase is stopped; Docker volumes were preserved.";
+const testPassedMessage = "Local Supabase database tests passed.";
 const unsafeMessage =
   "Local Supabase has an unsafe or unexpected Docker topology; run pnpm supabase:stop before continuing.";
 
@@ -128,6 +142,7 @@ const genericFailureMessages: Readonly<
   start: "Local Supabase could not be made ready safely.",
   status: "Local Supabase status could not be verified safely.",
   stop: "Local Supabase could not be proven stopped safely.",
+  test: "Local Supabase database tests could not be completed safely.",
 });
 
 const systemDependencies = Object.freeze({
@@ -137,6 +152,7 @@ const systemDependencies = Object.freeze({
   stderr: (message: string) => console.error(message),
   stdout: (message: string) => console.log(message),
   stop: () => stopLocalSupabase(),
+  test: () => testLocalSupabaseDatabase(),
 } satisfies LocalSupabaseLifecycleCliDependencies);
 
 function capturedDescriptor(
@@ -272,6 +288,7 @@ function captureDependencies(
     const stderr = capturedDataValue(own.descriptors, "stderr")?.value;
     const stdout = capturedDataValue(own.descriptors, "stdout")?.value;
     const stop = capturedDataValue(own.descriptors, "stop")?.value;
+    const test = capturedDataValue(own.descriptors, "test")?.value;
     if (
       typeof reset !== "function" ||
       typeof start !== "function" ||
@@ -279,12 +296,14 @@ function captureDependencies(
       typeof stderr !== "function" ||
       typeof stdout !== "function" ||
       typeof stop !== "function" ||
+      typeof test !== "function" ||
       isLocalSupabaseProxy(reset) ||
       isLocalSupabaseProxy(start) ||
       isLocalSupabaseProxy(status) ||
       isLocalSupabaseProxy(stderr) ||
       isLocalSupabaseProxy(stdout) ||
-      isLocalSupabaseProxy(stop)
+      isLocalSupabaseProxy(stop) ||
+      isLocalSupabaseProxy(test)
     ) {
       return null;
     }
@@ -295,6 +314,7 @@ function captureDependencies(
       stderr: stderr as (message: string) => void,
       stdout: stdout as (message: string) => void,
       stop: stop as () => unknown,
+      test: test as () => unknown,
     });
   } catch (caught) {
     sinkRejectedLocalSupabasePromise(caught);
@@ -421,6 +441,11 @@ export async function runLocalSupabaseLifecycleCli(
 
   if (command === "reset" && state === "ready") {
     return write(dependencies.stdout, resetCompleteMessage)
+      ? 0
+      : fail(dependencies, command);
+  }
+  if (command === "test" && state === "passed") {
+    return write(dependencies.stdout, testPassedMessage)
       ? 0
       : fail(dependencies, command);
   }
