@@ -1,0 +1,2 @@
+-- Stable infrastructure reference data belongs here when a migration requires it.
+-- Application-owned reference rows are added with the feature that owns them.

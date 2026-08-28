@@ -1,0 +1,582 @@
+# Vercel production release
+
+**Status:** The protected production release path is checked in but cannot run;
+the private repository's current GitHub Team plan cannot enforce environment
+reviewers, and the production GitHub environment, Supabase project, Vercel projects and
+bootstraps, Inngest environment, Sentry/OTLP configuration, and protected
+values are not live<br>
+**Last verified:** August 28, 2026
+
+This capability owns generic production deployment infrastructure only. It
+does not create product tables, Auth or Storage resources, provider settings,
+business functions, schedules, or product smoke records.
+
+## Release boundary
+
+[`deploy-production.yml`](../../.github/workflows/deploy-production.yml) is a
+manual, non-cancelling `release-production` workflow. It accepts an exact
+40-character `release_sha`, requires the dispatch itself to use `main`, proves
+that SHA equals the current `main` tip, and proves GitHub recorded a successful `staging`
+environment deployment for the same SHA. The job then enters the protected
+`production` environment, whose reviewer and branch policy gate the entire job
+before authorization or any repository command runs.
+
+After authorization it follows the checked staging ordering without a new
+deployment abstraction:
+
+1. check out and verify the exact release SHA;
+2. install the frozen workspace, verify both exact Vercel project boundaries,
+   validate every release/runtime value, and build both candidates;
+3. capture both serving deployment identities and prove their runtime schema
+   windows overlap the target database window;
+4. run `pnpm db:hosted:provision -- production` exactly once and recheck both
+   unchanged serving deployments;
+5. deploy, verify, and promote the exact workflow candidate, then sync the
+   canonical route to the exact Inngest `production` environment and run only
+   the triggerless `infrastructure-canary`;
+6. deploy, verify, and promote the exact web candidate; and
+7. write the schema/runtime windows and immutable deployment identities to the
+   GitHub job summary.
+
+The workflow forwards only each runtime's allowlisted values. `DIRECT_URL`,
+`SUPABASE_ACCESS_TOKEN`, `INNGEST_API_KEY`, `SENTRY_AUTH_TOKEN`, and the Vercel
+token never enter either runtime. AWS backup credentials belong only to the
+separate `production-backup` environment.
+
+## Required hosted inventory
+
+Create and independently record these resources before the first dispatch:
+
+| Platform    | Required production resource                                                                 |
+| ----------- | -------------------------------------------------------------------------------------------- |
+| GitHub      | approval-capable `production` environment; exact `main` policy; required reviewer            |
+| Supabase    | East US PostgreSQL 17 project on the selected paid backup/PITR plan                          |
+| Vercel      | `provena-web-production` and `provena-workflows-production` in the Provena team              |
+| Inngest     | `production` environment with app `provena-workflows`                                        |
+| Sentry/OTLP | production web/workflow projects, DSNs, release upload identity, and trace endpoints/headers |
+
+Provisioning is currently blocked on these owner decisions rather than CLI
+installation: GitHub Enterprise Cloud plus the production reviewer, Vercel
+billing and a second
+recovery-capable team owner, the Supabase paid plan/compute/HA/PITR/spend policy
+and database-password custody, and production Inngest/Sentry ownership. Do not
+substitute the only repository administrator as their own reviewer, create a
+paid Supabase project with guessed settings, or put live credentials into a
+single-owner Vercel team.
+
+## Create the GitHub release boundary
+
+GitHub documents that required environment reviewers on Free, Pro, and Team
+plans are available only for public repositories. This repository is private
+and its organization currently uses Team, so do not create a reviewer-free
+production environment and call it approval-protected. Upgrade to GitHub
+Enterprise Cloud first. See [GitHub's deployment environment rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
+
+After the plan supports it, select a different human reviewer who has repository
+access, resolve their numeric GitHub user ID, and create the environment plus
+its sole branch policy. The placeholders are required operator inputs:
+
+```sh
+export PROVENA_REPOSITORY='provena-eng/provena-os'
+export PROVENA_PRODUCTION_REVIEWER_ID='<numeric-github-user-id>'
+
+gh api "repos/${PROVENA_REPOSITORY}/collaborators" --paginate \
+  --jq '.[] | {id, login, permissions}'
+
+jq --null-input \
+  --argjson reviewer_id "${PROVENA_PRODUCTION_REVIEWER_ID}" \
+  '{
+    wait_timer: 0,
+    prevent_self_review: true,
+    reviewers: [{type: "User", id: $reviewer_id}],
+    deployment_branch_policy: {
+      protected_branches: false,
+      custom_branch_policies: true
+    }
+  }' | gh api --method PUT \
+    "repos/${PROVENA_REPOSITORY}/environments/production" \
+    --input - > /dev/null
+
+gh api --method POST \
+  "repos/${PROVENA_REPOSITORY}/environments/production/deployment-branch-policies" \
+  --field name='main' \
+  --field type='branch' > /dev/null
+```
+
+Verify the reviewer gate and exact branch policy before installing any value:
+
+```sh
+gh api "repos/${PROVENA_REPOSITORY}/environments/production" | \
+  jq --exit-status \
+    --argjson reviewer_id "${PROVENA_PRODUCTION_REVIEWER_ID}" '
+    .name == "production" and
+    .deployment_branch_policy == {
+      "protected_branches": false,
+      "custom_branch_policies": true
+    } and
+    any(
+      .protection_rules[];
+      .type == "required_reviewers" and
+      .prevent_self_review == true and
+      any(.reviewers[]; .reviewer.id == $reviewer_id)
+    )
+  ' > /dev/null
+
+gh api \
+  "repos/${PROVENA_REPOSITORY}/environments/production/deployment-branch-policies" | \
+  jq --exit-status '
+    .total_count == 1 and
+    .branch_policies == [{id: .branch_policies[0].id,
+      node_id: .branch_policies[0].node_id, name: "main", type: "branch"}]
+  ' > /dev/null
+```
+
+## Create and verify Supabase
+
+An owner must first record the selected paid plan, compute size, HA choice,
+PITR retention, spend controls, and database-password custodians. The CLI can
+then create the project; include `--high-availability` only when that recorded
+choice is enabled:
+
+```sh
+export PROVENA_SUPABASE_ORG_ID='<company-organization-id>'
+export PROVENA_SUPABASE_SIZE='<selected-size>'
+export PROVENA_SUPABASE_HIGH_AVAILABILITY='<true-or-false>'
+read -r -s PROVENA_PRODUCTION_DATABASE_PASSWORD
+
+provena_supabase_create_flags=(
+  --org-id "${PROVENA_SUPABASE_ORG_ID}"
+  --db-password "${PROVENA_PRODUCTION_DATABASE_PASSWORD}"
+  --region us-east-1
+  --size "${PROVENA_SUPABASE_SIZE}"
+  --yes
+)
+case "${PROVENA_SUPABASE_HIGH_AVAILABILITY}" in
+  true) provena_supabase_create_flags+=(--high-availability) ;;
+  false) ;;
+  *) exit 1 ;;
+esac
+
+supabase projects create 'Provena OS Production' \
+  "${provena_supabase_create_flags[@]}"
+unset PROVENA_PRODUCTION_DATABASE_PASSWORD
+```
+
+Wait for one exact healthy PostgreSQL 17 project and prove it differs from the
+recorded staging ref:
+
+```sh
+export PROVENA_PRODUCTION_PROJECT_REF="$(
+  supabase projects list --output json 2>/dev/null | jq --exit-status --raw-output \
+    --arg organization "${PROVENA_SUPABASE_ORG_ID}" '
+    [.[] | select(
+      .name == "Provena OS Production" and
+      .organization_id == $organization and
+      .region == "us-east-1" and
+      .status == "ACTIVE_HEALTHY" and
+      .database.postgres_engine == "17"
+    )] | if length == 1 then .[0].id else empty end
+  '
+)"
+test "${#PROVENA_PRODUCTION_PROJECT_REF}" = 20
+export PROVENA_STAGING_PROJECT_REF="$(
+  gh variable get SUPABASE_PROJECT_REF \
+    --env staging \
+    --repo "${PROVENA_REPOSITORY}"
+)"
+test "${PROVENA_PRODUCTION_PROJECT_REF}" != "${PROVENA_STAGING_PROJECT_REF}"
+
+supabase backups list --project-ref "${PROVENA_PRODUCTION_PROJECT_REF}"
+supabase ssl-enforcement get \
+  --project-ref "${PROVENA_PRODUCTION_PROJECT_REF}" \
+  --output json \
+  --experimental
+```
+
+The backup listing is evidence, not a way to select or enable the plan. Confirm
+the recorded PITR/retention policy in the company inventory and Supabase control
+plane before the first release. The first release enables database TLS when
+needed and proves it active before migrations. Do not run a manual `db push`.
+
+Install only the browser-safe identifiers at this point:
+
+```sh
+printf '%s' "${PROVENA_PRODUCTION_PROJECT_REF}" | \
+  gh variable set SUPABASE_PROJECT_REF \
+    --env production --repo "${PROVENA_REPOSITORY}"
+printf '%s' "${PROVENA_STAGING_PROJECT_REF}" | \
+  gh variable set STAGING_SUPABASE_PROJECT_REF \
+    --env production --repo "${PROVENA_REPOSITORY}"
+printf '%s' "${PROVENA_SUPABASE_ORG_ID}" | \
+  gh variable set SUPABASE_ORG_ID \
+    --env production --repo "${PROVENA_REPOSITORY}"
+printf '%s' 'us-east-1' | \
+  gh variable set SUPABASE_REGION \
+    --env production --repo "${PROVENA_REPOSITORY}"
+printf 'https://%s.supabase.co' "${PROVENA_PRODUCTION_PROJECT_REF}" | \
+  gh variable set NEXT_PUBLIC_SUPABASE_URL \
+    --env production --repo "${PROVENA_REPOSITORY}"
+supabase projects api-keys \
+  --project-ref "${PROVENA_PRODUCTION_PROJECT_REF}" \
+  --output json | jq --exit-status --raw-output '
+    .[] | select(
+      .name == "default" and (.api_key | startswith("sb_publishable_"))
+    ) | .api_key
+  ' | gh variable set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY \
+    --env production --repo "${PROVENA_REPOSITORY}"
+```
+
+Enter the access token and three distinct TLS database URLs later through the
+protected prompts listed below. The release creates only the selected same-slot
+web/worker logins and verifies their pooled connections.
+
+## Create and verify Vercel
+
+After confirming continued Pro billing and two recovery-capable team owners,
+create both unlinked projects and apply the exact checked settings:
+
+```sh
+vercel project add provena-web-production --scope provena1 --non-interactive
+vercel project add provena-workflows-production --scope provena1 --non-interactive
+
+for project in provena-web-production provena-workflows-production; do
+  if [[ "${project}" == 'provena-web-production' ]]; then
+    root='apps/web'
+    build='pnpm --workspace-root build'
+  else
+    root='apps/workflows'
+    build='pnpm --workspace-root build:workflows'
+  fi
+  settings_file="$(mktemp)"
+  jq --null-input \
+    --arg root "${root}" \
+    --arg build "${build}" '
+    {
+      framework: "nextjs",
+      rootDirectory: $root,
+      buildCommand: $build,
+      installCommand: "corepack enable pnpm && pnpm install --frozen-lockfile",
+      nodeVersion: "24.x",
+      sourceFilesOutsideRootDirectory: true,
+      serverlessFunctionRegion: "iad1",
+      previewDeploymentsDisabled: true,
+      ssoProtection: {
+        deploymentType: "prod_deployment_urls_and_all_previews"
+      }
+    }
+  ' > "${settings_file}"
+  vercel api "/v9/projects/${project}" \
+    --method PATCH \
+    --input "${settings_file}" \
+    --scope provena1 \
+    --silent
+done
+```
+
+For each project, run the same three read-only checks enforced by the release:
+
+```sh
+export PROVENA_VERCEL_ORG_ID="$(
+  vercel api /v9/projects/provena-web-production \
+    --scope provena1 --raw | jq --exit-status --raw-output '.accountId'
+)"
+export PROVENA_WEB_PROJECT_ID="$(
+  vercel api /v9/projects/provena-web-production \
+    --scope provena1 --raw | jq --exit-status --raw-output '.id'
+)"
+export PROVENA_WORKFLOWS_PROJECT_ID="$(
+  vercel api /v9/projects/provena-workflows-production \
+    --scope provena1 --raw | jq --exit-status --raw-output '.id'
+)"
+for project in provena-web-production provena-workflows-production; do
+  if [[ "${project}" == 'provena-web-production' ]]; then
+    root='apps/web'
+    build='pnpm --workspace-root build'
+  else
+    root='apps/workflows'
+    build='pnpm --workspace-root build:workflows'
+  fi
+  vercel api "/v9/projects/${project}" --scope provena1 --raw | jq '{
+    name, accountId, framework, rootDirectory, buildCommand, installCommand,
+    nodeVersion, sourceFilesOutsideRootDirectory, serverlessFunctionRegion,
+    previewDeploymentsDisabled, link, ssoProtection
+  }' | jq --exit-status \
+    --arg project "${project}" \
+    --arg organization "${PROVENA_VERCEL_ORG_ID}" \
+    --arg root "${root}" \
+    --arg build "${build}" '
+    .name == $project and
+    .accountId == $organization and
+    .framework == "nextjs" and
+    .rootDirectory == $root and
+    .buildCommand == $build and
+    .installCommand == "corepack enable pnpm && pnpm install --frozen-lockfile" and
+    .nodeVersion == "24.x" and
+    .sourceFilesOutsideRootDirectory == true and
+    .serverlessFunctionRegion == "iad1" and
+    .previewDeploymentsDisabled == true and
+    .link == null and
+    .ssoProtection.deploymentType == "prod_deployment_urls_and_all_previews"
+  ' > /dev/null
+  vercel api "/v9/projects/${project}/domains" \
+    --scope provena1 --raw | jq --exit-status --arg project "${project}" '
+      (.domains | length) == 1 and
+      .domains[0].name == ($project + ".vercel.app") and
+      .domains[0].verified == true and
+      .domains[0].redirect == null
+    ' > /dev/null
+  vercel api "/v10/projects/${project}/env" \
+    --scope provena1 --raw | \
+    jq --exit-status '.envs == [] and .hiddenProductionEnvCount == 0' > /dev/null
+done
+```
+
+From a clean clone of merged `main`, install the frozen workspace, set
+`VERCEL_ORG_ID` and one exact `VERCEL_PROJECT_ID`, then use the pinned release
+CLI to pull, build, and deploy without any runtime value. Repeat for the other
+project:
+
+```sh
+corepack pnpm install --frozen-lockfile
+export VERCEL_CLI_VERSION='59.3.0'
+export VERCEL_ORG_ID="${PROVENA_VERCEL_ORG_ID}"
+export VERCEL_PROJECT_ID="${PROVENA_WEB_PROJECT_ID}"
+corepack pnpm dlx vercel@${VERCEL_CLI_VERSION} pull \
+  --yes --environment=production --scope provena1
+corepack pnpm dlx vercel@${VERCEL_CLI_VERSION} build --prod --scope provena1
+export PROVENA_WEB_BOOTSTRAP_URL="$(
+  corepack pnpm dlx vercel@${VERCEL_CLI_VERSION} deploy \
+    --prebuilt --prod --scope provena1
+)"
+
+export VERCEL_PROJECT_ID="${PROVENA_WORKFLOWS_PROJECT_ID}"
+corepack pnpm dlx vercel@${VERCEL_CLI_VERSION} pull \
+  --yes --environment=production --scope provena1
+corepack pnpm dlx vercel@${VERCEL_CLI_VERSION} build --prod --scope provena1
+export PROVENA_WORKFLOWS_BOOTSTRAP_URL="$(
+  corepack pnpm dlx vercel@${VERCEL_CLI_VERSION} deploy \
+    --prebuilt --prod --scope provena1
+)"
+```
+
+Both immutable URLs and both canonical origins must return exact liveness, and
+both immutable deployments must resolve to the recorded project and ID:
+
+```sh
+export VERCEL_PROJECT_ID="${PROVENA_WEB_PROJECT_ID}"
+corepack pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
+  --deployment="${PROVENA_WEB_BOOTSTRAP_URL}" --scope provena1 -- | \
+  jq --exit-status '. == {"status":"ok"}' > /dev/null
+export VERCEL_PROJECT_ID="${PROVENA_WORKFLOWS_PROJECT_ID}"
+corepack pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
+  --deployment="${PROVENA_WORKFLOWS_BOOTSTRAP_URL}" --scope provena1 -- | \
+  jq --exit-status '. == {"status":"ok"}' > /dev/null
+curl --fail --silent --show-error \
+  'https://provena-web-production.vercel.app/api/health' | \
+  jq --exit-status '. == {"status":"ok"}' > /dev/null
+curl --fail --silent --show-error \
+  'https://provena-workflows-production.vercel.app/api/health' | \
+  jq --exit-status '. == {"status":"ok"}' > /dev/null
+
+export PROVENA_WEB_BOOTSTRAP_ID="$(
+  export VERCEL_PROJECT_ID="${PROVENA_WEB_PROJECT_ID}"
+  vercel inspect "${PROVENA_WEB_BOOTSTRAP_URL}" \
+    --scope provena1 --json | jq --exit-status --raw-output \
+    --arg url "${PROVENA_WEB_BOOTSTRAP_URL}" '
+      select(
+        (.id | startswith("dpl_")) and
+        .readyState == "READY" and
+        .target == "production" and
+        .name == "provena-web-production" and
+        ("https://" + .url) == $url
+      ) | .id
+    '
+)"
+export PROVENA_WORKFLOWS_BOOTSTRAP_ID="$(
+  export VERCEL_PROJECT_ID="${PROVENA_WORKFLOWS_PROJECT_ID}"
+  vercel inspect "${PROVENA_WORKFLOWS_BOOTSTRAP_URL}" \
+    --scope provena1 --json | jq --exit-status --raw-output \
+    --arg url "${PROVENA_WORKFLOWS_BOOTSTRAP_URL}" '
+      select(
+        (.id | startswith("dpl_")) and
+        .readyState == "READY" and
+        .target == "production" and
+        .name == "provena-workflows-production" and
+        ("https://" + .url) == $url
+      ) | .id
+    '
+)"
+```
+
+Store the two IDs as nonsecret variables, the exact origins as variables, and
+the organization/project IDs as encrypted environment secrets. Read every
+value from the just-verified API response or shell variable; never transcribe
+an ID from UI text.
+
+```sh
+printf '%s' 'https://provena-web-production.vercel.app' | \
+  gh variable set VERCEL_WEB_ORIGIN \
+    --env production --repo "${PROVENA_REPOSITORY}"
+printf '%s' 'https://provena-workflows-production.vercel.app' | \
+  gh variable set VERCEL_WORKFLOWS_ORIGIN \
+    --env production --repo "${PROVENA_REPOSITORY}"
+printf '%s' "${PROVENA_WEB_BOOTSTRAP_ID}" | \
+  gh variable set VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID \
+    --env production --repo "${PROVENA_REPOSITORY}"
+printf '%s' "${PROVENA_WORKFLOWS_BOOTSTRAP_ID}" | \
+  gh variable set VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID \
+    --env production --repo "${PROVENA_REPOSITORY}"
+printf '%s' "${PROVENA_VERCEL_ORG_ID}" | \
+  gh secret set VERCEL_ORG_ID \
+    --env production --repo "${PROVENA_REPOSITORY}"
+printf '%s' "${PROVENA_WEB_PROJECT_ID}" | \
+  gh secret set VERCEL_WEB_PROJECT_ID \
+    --env production --repo "${PROVENA_REPOSITORY}"
+printf '%s' "${PROVENA_WORKFLOWS_PROJECT_ID}" | \
+  gh secret set VERCEL_WORKFLOWS_PROJECT_ID \
+    --env production --repo "${PROVENA_REPOSITORY}"
+```
+
+Both Vercel projects use the same checked settings as staging: Next.js, Node.js
+`24.x`, root `apps/web` or `apps/workflows`, the corresponding workspace build
+command, North Virginia function region `iad1`, frozen root install, source
+files outside the root, no Git link, no persistent custom environment values,
+disabled Git previews, and protected immutable deployment URLs. Each project
+owns exactly its matching `<project>.vercel.app` production domain.
+
+Before introducing runtime credentials, publish one credential-free liveness
+bootstrap for each project and record its immutable deployment ID. `/api/health`
+must return exact `200 {"status":"ok"}`. Workflow registration and both
+readiness endpoints remain unavailable until the first credentialed release.
+
+Do not create the production Supabase project until owners have selected the
+paid plan, backup/PITR policy, spend controls, and recovery ownership. Do not
+deploy the AWS backup foundation from a root-derived or expired AWS session.
+
+## Protected environment values
+
+Set these nonsecret `production` environment variables:
+
+- `SUPABASE_ORG_ID`, `SUPABASE_PROJECT_REF`, and
+  `SUPABASE_REGION=us-east-1`;
+- `STAGING_SUPABASE_PROJECT_REF`, copied from the protected staging inventory
+  solely to prove production targets a different project;
+- `NEXT_PUBLIC_SUPABASE_URL` and
+  `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`;
+- `VERCEL_WEB_ORIGIN=https://provena-web-production.vercel.app` and
+  `VERCEL_WORKFLOWS_ORIGIN=https://provena-workflows-production.vercel.app`;
+- both `VERCEL_*_BOOTSTRAP_DEPLOYMENT_ID` values;
+- `INNGEST_ENVIRONMENT=production`;
+- `SENTRY_ORG`, `SENTRY_WEB_PROJECT`, `SENTRY_WORKFLOWS_PROJECT`, and both
+  `SENTRY_*_OTLP_TRACES_ENDPOINT` values.
+
+Set these encrypted `production` environment secrets through protected prompts:
+
+- `SUPABASE_ACCESS_TOKEN`, `DIRECT_URL`, `WEB_DATABASE_URL`, and
+  `WORKER_DATABASE_URL`;
+- `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_WEB_PROJECT_ID`, and
+  `VERCEL_WORKFLOWS_PROJECT_ID`;
+- `HEALTHCHECK_TOKEN`, `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, and
+  `INNGEST_API_KEY`;
+- optional `INNGEST_SIGNING_KEY_FALLBACK` only during rotation;
+- `SENTRY_AUTH_TOKEN`, both `SENTRY_*_DSN` values, and both
+  `SENTRY_*_OTLP_HEADERS` values.
+
+Install the remaining nonsecret values and secrets only after their owning
+service has been verified. Commands without a pipe open a protected prompt and
+do not place the value in shell history:
+
+```sh
+printf '%s' 'production' | gh variable set INNGEST_ENVIRONMENT \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh variable set SENTRY_ORG \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh variable set SENTRY_WEB_PROJECT \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh variable set SENTRY_WORKFLOWS_PROJECT \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh variable set SENTRY_WEB_OTLP_TRACES_ENDPOINT \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh variable set SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT \
+  --env production --repo "${PROVENA_REPOSITORY}"
+
+gh secret set SUPABASE_ACCESS_TOKEN \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh secret set DIRECT_URL \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh secret set WEB_DATABASE_URL \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh secret set WORKER_DATABASE_URL \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh secret set VERCEL_TOKEN \
+  --env production --repo "${PROVENA_REPOSITORY}"
+openssl rand -hex 32 | gh secret set HEALTHCHECK_TOKEN \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh secret set INNGEST_EVENT_KEY \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh secret set INNGEST_SIGNING_KEY \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh secret set INNGEST_API_KEY \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh secret set SENTRY_AUTH_TOKEN \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh secret set SENTRY_WEB_DSN \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh secret set SENTRY_WORKFLOWS_DSN \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh secret set SENTRY_WEB_OTLP_HEADERS \
+  --env production --repo "${PROVENA_REPOSITORY}"
+gh secret set SENTRY_WORKFLOWS_OTLP_HEADERS \
+  --env production --repo "${PROVENA_REPOSITORY}"
+```
+
+Add `INNGEST_SIGNING_KEY_FALLBACK` through the same protected prompt only
+during an active signing-key rotation. Verify installed names, never values,
+with `gh variable list --env production` and
+`gh secret list --env production`.
+
+Never copy interactive CLI refresh credentials into GitHub. Record ownership,
+rotation, recovery, and expiry outside the repository.
+
+## First release
+
+Do not dispatch until every required value exists and the selected SHA has a
+successful protected staging deployment. The first run may set
+`bootstrap_foundation=true` only while both canonical project domains still
+resolve to the separately recorded bootstrap deployment IDs. Every later run
+uses `false` and requires normal authenticated readiness from both serving
+deployments.
+
+```sh
+export PROVENA_RELEASE_SHA="$(
+  gh api repos/provena-eng/provena-os/commits/main --jq '.sha'
+)"
+[[ "${PROVENA_RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
+gh workflow run deploy-production.yml \
+  --repo provena-eng/provena-os \
+  --ref main \
+  --field release_sha="${PROVENA_RELEASE_SHA}" \
+  --field bootstrap_foundation=true
+```
+
+Use `bootstrap_foundation=false` for every subsequent release.
+
+Approval, migration, deployment, Inngest sync, and rollback evidence stay in
+the protected workflow run. The generic canary is the only smoke path here;
+authenticated commands, callbacks, inbox/outbox behavior, and audit records
+arrive with their owning full-stack feature.
+
+## Rollback
+
+Never reverse an applied migration. On failure, the workflow restores a prior
+immutable deployment only when the configured project domain still points to
+its own candidate, verifies the recovered identity and health, and resyncs the
+prior workflow registry when necessary. A database mistake is repaired with a
+reviewed forward migration. Follow the staging runbook's first-release
+exception: after the initial Inngest sync has begun, retain the verified
+workflow candidate and recover its sync because the credential-free bootstrap
+cannot recreate a cloud registry.
+
+Provision and rehearse retained AWS backups separately through the
+[AWS production backup runbook](../aws/README.md); no AWS value belongs to this
+release environment.

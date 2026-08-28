@@ -1,0 +1,41 @@
+import "server-only";
+
+import { assertWorkflowsDeploymentBoundary } from "./internal/environment-boundary.ts";
+import { configuredEnvironmentNames } from "./internal/environment-inventory.ts";
+import {
+  parseWorkflowsEnv,
+  type WorkflowsConfig,
+} from "./internal/runtime-env.ts";
+
+export type { WorkflowsConfig } from "./internal/runtime-env.ts";
+
+function readEnvironment() {
+  return {
+    APP_ENV: process.env.APP_ENV,
+    APP_VERSION: process.env.APP_VERSION,
+    APP_ORIGIN: process.env.APP_ORIGIN,
+    LOG_LEVEL: process.env.LOG_LEVEL,
+    OTEL_SERVICE_NAME: process.env.OTEL_SERVICE_NAME,
+    WORKER_DATABASE_URL: process.env.WORKER_DATABASE_URL,
+    INNGEST_EVENT_KEY: process.env.INNGEST_EVENT_KEY,
+    INNGEST_SIGNING_KEY: process.env.INNGEST_SIGNING_KEY,
+    INNGEST_SIGNING_KEY_FALLBACK: process.env.INNGEST_SIGNING_KEY_FALLBACK,
+    HEALTHCHECK_TOKEN: process.env.HEALTHCHECK_TOKEN,
+    SENTRY_DSN: process.env.SENTRY_DSN,
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+      process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
+    OTEL_EXPORTER_OTLP_HEADERS: process.env.OTEL_EXPORTER_OTLP_HEADERS,
+    INNGEST_DEV: process.env.INNGEST_DEV,
+    INNGEST_BASE_URL: process.env.INNGEST_BASE_URL,
+  };
+}
+
+/** Validate the complete workflows runtime at its request composition root. */
+export function loadWorkflowsConfig(): WorkflowsConfig {
+  const config = parseWorkflowsEnv(readEnvironment());
+  assertWorkflowsDeploymentBoundary(
+    config.appEnv,
+    configuredEnvironmentNames(),
+  );
+  return config;
+}

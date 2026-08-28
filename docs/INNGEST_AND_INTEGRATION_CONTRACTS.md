@@ -1,8 +1,16 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Accepted foundation contract; provider capability gates remain before live use<br>
-**Last updated:** August 27, 2026<br>
+**Status:** Neutral workflow runtime implemented; the business functions, events, ingress, Slack, and provider contracts below remain feature-owned targets<br>
+**Last updated:** August 28, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md) and [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md)
+
+This document constrains future feature implementations. The infrastructure
+sequence may scaffold the separate workflow deployable, its signed registry,
+local Inngest tooling, and one PII-free platform canary. Every named business
+event/function below—including Company Brain, sourcing, messages, webhook
+processing, inbox/outbox dispatch, provider work, and Slack routes/manifests—is
+owned by the full-stack feature that introduces its database state and user
+behavior. None is a prerequisite for neutral infrastructure readiness.
 
 This document defines the durable-work and external-provider boundary. Inngest coordinates retries and waits; Supabase PostgreSQL remains the canonical source of truth.
 
@@ -15,40 +23,18 @@ apps/workflows/src/
 ├── app/api/inngest/route.ts
 └── inngest/
     ├── client.ts
-    ├── registry.ts
-    ├── shared.ts
-    └── functions/
-        ├── dispatch-outbox.ts
-        ├── process-webhook-inbox.ts
-        ├── generate-brain.ts
-        ├── generate-strategy.ts
-        ├── execute-sourcing-run.ts
-        ├── evaluate-candidates.ts
-        ├── enrich-published-candidates.ts
-        ├── execute-provider-command.ts
-        ├── classify-reply.ts
-        ├── draft-message.ts
-        ├── reconcile-provider.ts
-        └── recover-stale-work.ts
-
-packages/contracts/src/events/
-├── envelope.ts
-├── registry.ts
-└── *.ts
-
-packages/integrations/src/
-├── shared/
-├── slack/
-├── crust/
-├── instantly/
-├── heyreach/
-├── clay/
-├── openai/
-├── jd-extraction/
-└── company-research/
+    └── infrastructure-canary.ts
 ```
 
-`apps/workflows/src/app/api/inngest/route.ts` exports `GET`, `POST`, and `PUT` from `serve({ client, functions })`, uses the Node.js runtime, and contains no function definitions. `registry.ts` is the one reviewed list of deployed functions; a test fails when a function file is not registered.
+`apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
+`GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
+constructs the Inngest client, and delegates to `serve({ client, functions })`.
+The function list contains only the triggerless, PII-free
+`infrastructure-canary`; the process-level smoke test verifies that exact
+registry and invokes it through the local Inngest server. This deliberately
+small list needs no separate registry abstraction. A full-stack feature adds
+its event contracts and function files when it introduces the corresponding
+database state and behavior.
 
 ## Typed event registry
 
@@ -307,11 +293,12 @@ Required deterministic tests:
 - Slack signatures/replay limits and Connect action authorization use committed fixtures;
 - logs, traces, Inngest events, step results, and errors pass PII/secret redaction tests.
 
-## Foundation acceptance checklist
+## Feature integration acceptance checklist
 
-The workflow/integration foundation is ready for product code when:
+Apply the relevant items only when a full-stack feature introduces the named
+integration behavior:
 
-- the workflow app registers locally at `http://localhost:3001/api/inngest` and the Dev Server shows all foundation functions;
+- the workflow app registers locally at `http://127.0.0.1:3001/api/inngest` and the Dev Server shows the feature's reviewed functions;
 - one typed event traverses web command -> committed outbox -> immediate wake -> dispatcher -> consumer -> `job_runs` with one correlation ID;
 - disabling the wake still completes through the one-minute sweep;
 - all ingress routes verify raw bodies, deduplicate, acknowledge within budget, and normalize asynchronously;

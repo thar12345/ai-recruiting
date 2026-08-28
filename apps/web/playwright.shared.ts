@@ -27,13 +27,13 @@ export function createBrowserSuite({
 
   return defineConfig({
     testDir: "./e2e",
-    testIgnore,
-    testMatch,
+    ...(testIgnore === undefined ? {} : { testIgnore }),
+    ...(testMatch === undefined ? {} : { testMatch }),
     fullyParallel: true,
     forbidOnly: isCI,
     failOnFlakyTests: isCI,
     retries: isCI ? 2 : 0,
-    workers: isCI ? 1 : undefined,
+    ...(isCI ? { workers: 1 } : {}),
     outputDir: `test-results/${reportName}`,
     reporter: isCI
       ? [

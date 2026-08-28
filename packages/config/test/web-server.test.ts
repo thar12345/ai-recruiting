@@ -1,0 +1,292 @@
+import { describe, expect, it } from "vitest";
+
+import { parseWebServerEnv } from "../src/internal/runtime-env.js";
+import { hostedWebEnv, localWebEnv, omitEnvironmentKey } from "./fixtures.js";
+
+const webServerConfigKeys = [
+  "appEnv",
+  "appOrigin",
+  "appVersion",
+  "browserSentryDsn",
+  "databaseUrl",
+  "healthcheckToken",
+  "inngestDev",
+  "inngestEventKey",
+  "logLevel",
+  "otelExporterOtlpTracesEndpoint",
+  "otelExporterOtlpHeaders",
+  "otelServiceName",
+  "sentryDsn",
+  "supabasePublishableKey",
+  "supabaseUrl",
+  "workflowsOrigin",
+].sort();
+
+describe("web server environment", () => {
+  it("returns the exact frozen web-server configuration", () => {
+    const config = parseWebServerEnv({ ...hostedWebEnv, PATH: "/usr/bin" });
+
+    expect(Object.keys(config).sort()).toEqual(webServerConfigKeys);
+    expect(config).toMatchObject({
+      appEnv: "staging",
+      appOrigin: "https://staging.provena.example",
+      appVersion: "0123456789abcdef0123456789abcdef01234567",
+      browserSentryDsn: "https://public@example.invalid/1",
+      databaseUrl: hostedWebEnv.DATABASE_URL,
+      inngestDev: false,
+      logLevel: "info",
+      otelServiceName: "provena-web",
+      supabasePublishableKey: "sb_publishable_0123456789abcdefghijklmnop",
+      supabaseUrl: "https://staging-project.supabase.co",
+      workflowsOrigin: "https://workflows-staging.provena.example",
+    });
+    expect(Object.isFrozen(config)).toBe(true);
+  });
+
+  it("parses exact local Inngest development settings", () => {
+    const config = parseWebServerEnv(localWebEnv);
+
+    expect(config.inngestDev).toBe(true);
+    expect(config.inngestBaseUrl).toBe("http://127.0.0.1:8288");
+  });
+
+  it("allows telemetry to be absent locally", () => {
+    const config = parseWebServerEnv(
+      omitEnvironmentKey(
+        omitEnvironmentKey(
+          omitEnvironmentKey(
+            omitEnvironmentKey(localWebEnv, "NEXT_PUBLIC_SENTRY_DSN"),
+            "SENTRY_DSN",
+          ),
+          "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        ),
+        "OTEL_EXPORTER_OTLP_HEADERS",
+      ),
+    );
+
+    expect(config.sentryDsn).toBeUndefined();
+    expect(config.otelExporterOtlpTracesEndpoint).toBeUndefined();
+    expect(config.otelExporterOtlpHeaders).toBeUndefined();
+  });
+
+  it.each([
+    "APP_ENV",
+    "APP_ORIGIN",
+    "APP_VERSION",
+    "DATABASE_URL",
+    "HEALTHCHECK_TOKEN",
+    "INNGEST_EVENT_KEY",
+    "LOG_LEVEL",
+    "NEXT_PUBLIC_SENTRY_DSN",
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "OTEL_SERVICE_NAME",
+    "SENTRY_DSN",
+    "WORKFLOWS_ORIGIN",
+    "NEXT_PUBLIC_APP_ENV",
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    "NEXT_PUBLIC_SUPABASE_URL",
+  ])("requires %s", (key) => {
+    expect(() =>
+      parseWebServerEnv(omitEnvironmentKey(hostedWebEnv, key)),
+    ).toThrow();
+  });
+
+  it("requires the OTel endpoint and headers together when configured", () => {
+    expect(() =>
+      parseWebServerEnv(
+        omitEnvironmentKey(hostedWebEnv, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"),
+      ),
+    ).toThrow(/OTEL_EXPORTER_OTLP_TRACES_ENDPOINT/);
+  });
+
+  it.each(["local", "test"])(
+    "requires loopback HTTP origins in %s",
+    (appEnv) => {
+      expect(() =>
+        parseWebServerEnv({
+          ...localWebEnv,
+          APP_ENV: appEnv,
+          NEXT_PUBLIC_APP_ENV: appEnv,
+          APP_ORIGIN: "https://local.example",
+        }),
+      ).toThrow();
+    },
+  );
+
+  it.each(["staging", "production"])(
+    "requires canonical HTTPS origins in %s",
+    (appEnv) => {
+      for (const appOrigin of [
+        "http://staging.provena.example",
+        "https://staging.provena.example/",
+        "https://staging.provena.example/.",
+        "https://staging.provena.example:443",
+        "https://staging.provena.example.",
+        "https://staging.provena.example/path",
+      ]) {
+        expect(() =>
+          parseWebServerEnv({
+            ...hostedWebEnv,
+            APP_ENV: appEnv,
+            NEXT_PUBLIC_APP_ENV: appEnv,
+            APP_ORIGIN: appOrigin,
+          }),
+        ).toThrow();
+      }
+    },
+  );
+
+  it("requires a full lowercase Git SHA in hosted environments", () => {
+    for (const appVersion of [
+      "main",
+      "0123456",
+      "0123456789ABCDEF0123456789ABCDEF01234567",
+    ]) {
+      expect(() =>
+        parseWebServerEnv({ ...hostedWebEnv, APP_VERSION: appVersion }),
+      ).toThrow();
+    }
+  });
+
+  it("allows a human-readable version marker locally", () => {
+    expect(parseWebServerEnv(localWebEnv).appVersion).toBe("local");
+  });
+
+  it("requires a long readiness token when hosted", () => {
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        HEALTHCHECK_TOKEN: "short-hosted-token",
+      }),
+    ).toThrow(/HEALTHCHECK_TOKEN/);
+  });
+
+  it("compares web and workflow origins after URL normalization", () => {
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        APP_ORIGIN: "https://same.provena.example",
+        WORKFLOWS_ORIGIN: "https://same.provena.example",
+      }),
+    ).toThrow(/WORKFLOWS_ORIGIN/);
+  });
+
+  it("rejects every loopback address in hosted endpoints", () => {
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        WORKFLOWS_ORIGIN: "https://127.0.0.2",
+      }),
+    ).toThrow(/WORKFLOWS_ORIGIN/);
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        WORKFLOWS_ORIGIN: "https://probe.localhost",
+      }),
+    ).toThrow(/WORKFLOWS_ORIGIN/);
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "https://127.0.0.2/v1/traces",
+      }),
+    ).toThrow(/OTEL_EXPORTER_OTLP_TRACES_ENDPOINT/);
+  });
+
+  it("validates a populated local Sentry DSN", () => {
+    expect(() =>
+      parseWebServerEnv({ ...localWebEnv, SENTRY_DSN: "not-a-url" }),
+    ).toThrow(/SENTRY_DSN/);
+  });
+
+  it.each([
+    ["local", "info"],
+    ["test", "warn"],
+    ["staging", "debug"],
+    ["production", "debug"],
+  ])("rejects log level %s/%s", (appEnv, logLevel) => {
+    const base =
+      appEnv === "local" || appEnv === "test" ? localWebEnv : hostedWebEnv;
+
+    expect(() =>
+      parseWebServerEnv({
+        ...base,
+        APP_ENV: appEnv,
+        NEXT_PUBLIC_APP_ENV: appEnv,
+        LOG_LEVEL: logLevel,
+      }),
+    ).toThrow();
+  });
+
+  it("requires the web OTel service identity", () => {
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        OTEL_SERVICE_NAME: "provena-workflows",
+      }),
+    ).toThrow();
+  });
+
+  it("allows the reviewed transaction-pooler compatibility flag", () => {
+    const config = parseWebServerEnv({
+      ...hostedWebEnv,
+      DATABASE_URL: `${hostedWebEnv.DATABASE_URL}&pgbouncer=true`,
+    });
+
+    expect(config.databaseUrl).toContain("pgbouncer=true");
+  });
+
+  it.each([
+    "postgresql://provena_worker_login_blue.abcdefghijklmnopqrst:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require",
+    "postgresql://provena_web_login:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require",
+    "postgresql://provena_web_login_blue.abcdefghijklmnopqrst:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres",
+    "postgresql://provena_web_login_blue.abcdefghijklmnopqrst:test-only@localhost:6543/postgres?sslmode=require",
+    "postgresql://provena_web_login_blue.abcdefghijklmnopqrst:fake%2Dlocal%2Donly@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require",
+    "postgresql://provena_web_login_blue.abcdefghijklmnopqrst:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require&ssl=false",
+    "postgresql://provena_web_login_blue.abcdefghijklmnopqrst:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require&sslmode=disable",
+    "postgresql://provena_web_login_blue.abcdefghijklmnopqrst:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require&host=localhost",
+    "postgresql://provena_web_login_blue.abcdefghijklmnopqrst:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres/extra?sslmode=require",
+    "postgresql://provena_web_login_blue.abcdefghijklmnopqrst:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require#fragment",
+  ])("rejects an invalid hosted web database URL: %s", (databaseUrl) => {
+    expect(() =>
+      parseWebServerEnv({ ...hostedWebEnv, DATABASE_URL: databaseUrl }),
+    ).toThrow();
+  });
+
+  it.each([
+    "postgresql://provena_worker_login:test-only@127.0.0.1:54322/postgres",
+    "postgresql://provena_web_login:test-only@db.example.invalid:5432/postgres",
+    "postgresql://provena_web_login_blue:test-only@127.0.0.1:54322/postgres",
+    "postgresql://provena_web_login.evil:test-only@127.0.0.1:54322/postgres",
+    "postgresql://provena_web_login:test-only@127.0.0.1:54322/postgres?sslmode=require&sslmode=disable",
+  ])("rejects an invalid local web database URL: %s", (databaseUrl) => {
+    expect(() =>
+      parseWebServerEnv({ ...localWebEnv, DATABASE_URL: databaseUrl }),
+    ).toThrow();
+  });
+
+  it.each(["true", "0", "yes"])(
+    "rejects non-canonical INNGEST_DEV=%s",
+    (inngestDev) => {
+      expect(() =>
+        parseWebServerEnv({ ...localWebEnv, INNGEST_DEV: inngestDev }),
+      ).toThrow();
+    },
+  );
+
+  it("rejects local Inngest mode without its loopback endpoint", () => {
+    expect(() =>
+      parseWebServerEnv(omitEnvironmentKey(localWebEnv, "INNGEST_BASE_URL")),
+    ).toThrow();
+  });
+
+  it("rejects local-only Inngest settings in hosted environments", () => {
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        INNGEST_BASE_URL: "http://127.0.0.1:8288",
+        INNGEST_DEV: "1",
+      }),
+    ).toThrow();
+  });
+});

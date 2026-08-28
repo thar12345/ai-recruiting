@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const workflow = readFileSync(
+  fileURLToPath(
+    new URL("../../.github/workflows/backup-production.yml", import.meta.url),
+  ),
+  "utf8",
+);
+const databaseWorkflow = readFileSync(
+  fileURLToPath(
+    new URL("../../.github/workflows/database.yml", import.meta.url),
+  ),
+  "utf8",
+);
+
+test("runs daily and manually only through the protected backup environment", () => {
+  assert.match(workflow, /schedule:[\s\S]*cron: "17 5 \* \* \*"/u);
+  assert.match(workflow, /workflow_dispatch:/u);
+  assert.match(workflow, /environment: production-backup/u);
+  assert.match(workflow, /group: production-backup/u);
+  assert.match(workflow, /cancel-in-progress: false/u);
+  assert.match(workflow, /timeout-minutes: 30/u);
+  assert.match(workflow, /test "\$\{GITHUB_REF\}" = "refs\/heads\/main"/u);
+});
+
+test("uses only short-lived AWS OIDC destination credentials", () => {
+  assert.match(workflow, /id-token: write/u);
+  assert.match(
+    workflow,
+    /aws-actions\/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c/u,
+  );
+  assert.match(
+    workflow,
+    /role-to-assume: \$\{\{ vars\.AWS_BACKUP_ROLE_ARN \}\}/u,
+  );
+  assert.match(workflow, /unset-current-credentials: true/u);
+  assert.match(
+    workflow,
+    /Configure destination AWS credentials[\s\S]*id: destination_credentials[\s\S]*if: always\(\)/u,
+  );
+  const destinationSteps = workflow.slice(
+    workflow.indexOf("- name: Configure destination AWS credentials"),
+  );
+  assert.doesNotMatch(
+    destinationSteps,
+    /SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY/u,
+  );
+});
+
+test("reports each reachable workflow outcome to the external monitor", () => {
+  assert.match(
+    workflow,
+    /Report backup workflow result[\s\S]*if: always\(\) && steps\.destination_credentials\.outcome == 'success'/u,
+  );
+  assert.match(workflow, /JOB_STATUS: \$\{\{ job\.status \}\}/u);
+  assert.match(workflow, /aws cloudwatch put-metric-data/u);
+  assert.match(workflow, /--namespace Provena\/ProductionBackup/u);
+  assert.match(workflow, /MetricName=WorkflowFailure/u);
+  assert.match(workflow, /Name=Environment,Value=production/u);
+  assert.ok(
+    workflow.indexOf("- name: Record completion evidence") <
+      workflow.indexOf("- name: Report backup workflow result"),
+  );
+});
+
+test("captures, publishes, restores locally, and records completion in order", () => {
+  assert.match(workflow, /backup:production:create/u);
+  assert.match(workflow, /backup:production:publish/u);
+  assert.match(workflow, /Publish and round-trip production backup/u);
+  assert.match(
+    workflow,
+    /Prepare isolated local recovery target[\s\S]*pnpm local:setup/u,
+  );
+  assert.match(
+    workflow,
+    /Verify isolated production backup recovery[\s\S]*pnpm backup:production:verify --\s+"\$\{\{ steps\.capture\.outputs\.backup_id \}\}"/u,
+  );
+  assert.match(
+    workflow,
+    /completions\/\$\{\{ steps\.capture\.outputs\.backup_id \}\}[.]json/u,
+  );
+  assert.match(
+    workflow,
+    /Exact-version download, isolated PostgreSQL 17 restore, readability, and cleanup checks: passed/u,
+  );
+
+  const publishIndex = workflow.indexOf(
+    "- name: Publish and round-trip production backup",
+  );
+  const localSetupIndex = workflow.indexOf(
+    "- name: Prepare isolated local recovery target",
+  );
+  const recoveryIndex = workflow.indexOf(
+    "- name: Verify isolated production backup recovery",
+  );
+  const summaryIndex = workflow.indexOf("- name: Record completion evidence");
+  assert.ok(publishIndex < localSetupIndex);
+  assert.ok(localSetupIndex < recoveryIndex);
+  assert.ok(recoveryIndex < summaryIndex);
+});
+
+test("uses only destination configuration during isolated recovery", () => {
+  const recoveryStep = workflow.slice(
+    workflow.indexOf("- name: Verify isolated production backup recovery"),
+    workflow.indexOf("- name: Record completion evidence"),
+  );
+  assert.match(
+    recoveryStep,
+    /AWS_BACKUP_BUCKET: \$\{\{ vars\.AWS_BACKUP_BUCKET \}\}/u,
+  );
+  assert.match(
+    recoveryStep,
+    /AWS_BACKUP_KMS_KEY_ARN: \$\{\{ vars\.AWS_BACKUP_KMS_KEY_ARN \}\}/u,
+  );
+  assert.match(recoveryStep, /AWS_REGION: \$\{\{ vars\.AWS_REGION \}\}/u);
+  assert.doesNotMatch(recoveryStep, /BACKUP_DATABASE_URL/u);
+  assert.doesNotMatch(recoveryStep, /SUPABASE_STORAGE_S3_/u);
+});
+
+test("does not persist backup data as GitHub artifacts or delete retained objects", () => {
+  assert.doesNotMatch(workflow, /upload-artifact/u);
+  assert.doesNotMatch(workflow, /--delete|s3:Delete|rm -/u);
+});
+
+test("runs the real local recovery smoke in pull-request database CI", () => {
+  const setup = databaseWorkflow.indexOf(
+    "- name: Reset and provision local infrastructure",
+  );
+  const recovery = databaseWorkflow.indexOf(
+    "- name: Smoke-test isolated backup recovery",
+  );
+  const clean = databaseWorkflow.indexOf(
+    "- name: Verify repository stayed clean",
+  );
+  assert.match(
+    databaseWorkflow,
+    /Smoke-test isolated backup recovery[\s\S]*pnpm backup:recovery:smoke/u,
+  );
+  assert.ok(setup < recovery);
+  assert.ok(recovery < clean);
+});

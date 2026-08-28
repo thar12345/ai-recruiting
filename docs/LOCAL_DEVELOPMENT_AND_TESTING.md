@@ -1,9 +1,13 @@
 # Provena OS Local Development and Testing
 
-**Status:** Target foundation runbook; current repository commands are listed in the root README<br>
-**Last updated:** August 27, 2026
+**Status:** Current local database/application/workflow runbook; sections prefixed “Feature-owned” are future contracts<br>
+**Last updated:** August 28, 2026
 
-The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase, the Inngest Dev Server, synthetic fixtures, and fake adapters provide the default path.
+The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase and local service emulators provide the generic foundation path.
+
+The infrastructure sequence owns only generic services and developer tooling.
+Auth fixtures, provider fakes, authenticated product scenarios, and durable
+inbox/outbox behavior ship in the full-stack feature that needs them.
 
 ## Prerequisites
 
@@ -15,87 +19,152 @@ The completed foundation must be runnable from a clean clone without Supabase, I
 
 Do not require globally installed Supabase, Prisma, Inngest, or Vercel CLIs. Pin them in `package.json`/`pnpm-lock.yaml` and run through pnpm.
 
-## First-time setup
+## Current first-time setup
 
 From the repository root:
 
 ```sh
 corepack enable
 pnpm install --frozen-lockfile
-pnpm test:e2e:install
 pnpm local:setup
+pnpm local:health
 pnpm dev
 ```
 
-The target `pnpm dev` starts web, workflows, and the Inngest Dev Server with prefixed logs. Supabase remains a separately managed Docker stack so stopping application processes does not destroy local data.
+`pnpm local:setup` is the one-command database bootstrap. It starts the protected
+local Supabase stack, validates and generates the ignored Prisma client, resets
+the database from checked migrations and ordered seeds, provisions local
+web/worker login roles, verifies their effective access, and creates ignored
+root, web, and workflow environment files only when absent. It does not install Playwright,
+run pgTAP/drift/full repository gates, or create product data.
 
-`pnpm local:setup` copies `.env.example` only when the local file is absent, starts Supabase, resets it from migrations and seeds, provisions local web/worker login passwords, populates uncommitted app-specific environment files from `supabase status -o env`, and validates all local URLs. It refuses a non-local database target and never generates a real provider secret.
+Install Chromium separately with `pnpm test:e2e:install` before the first browser
+test. The combined development command starts the two apps and the pinned local
+Inngest server; it does not start or stop Supabase.
 
-## Local ports
+## Current automated database setup
 
-| Service                | URL/port                 |
-| ---------------------- | ------------------------ |
-| Next.js web            | <http://localhost:3000>  |
-| Next.js workflows      | <http://localhost:3001>  |
-| Supabase API           | <http://localhost:54321> |
-| Supabase PostgreSQL    | `localhost:54322`        |
-| Supabase Studio        | <http://localhost:54323> |
-| Supabase Inbucket      | <http://localhost:54324> |
-| Inngest Dev Server UI  | <http://localhost:8288>  |
-| Inngest Dev Server API | `localhost:8289`         |
+Supabase remains a separately managed Docker stack so stopping application
+processes does not destroy local data.
 
-These ports are checked into configuration. Change them in one reviewed configuration pass if a repository-wide collision exists; do not document per-developer alternatives as the default.
+`pnpm local:setup` uses only the repository-pinned CLI and exact worktree-owned
+Docker topology. It reads only the local API URL and publishable key from CLI
+status, provisions fixed `fake-local-only` passwords on the local loopback
+database, and validates both configuration projections before writing files.
+It never persists the owner database URL, JWT secret, service-role key, secret
+key, or raw CLI status.
 
-## Target root commands
+`pnpm local:health` is read-only with respect to Docker, PostgreSQL, and local
+environment files; its root wrapper regenerates the ignored Prisma client. It
+requires the exact stack to be running and proves both runtime logins report the
+checked schema revision, retain non-elevated attributes, have only their
+expected group membership and timeout defaults, and cannot read the protected
+schema-revision table directly. Both commands print fixed status text rather
+than credentials or connection errors.
 
-The foundation work must add these stable root scripts. Internal CLI flags may evolve, but contributors call these names:
+`pnpm dev` starts web, workflows, and the Inngest Dev Server together after
+regenerating the database client. One interrupt stops all three processes.
 
-| Command                           | Purpose                                                                           |
-| --------------------------------- | --------------------------------------------------------------------------------- |
-| `pnpm local:setup`                | initialize/reset the complete local foundation and app-specific environment files |
-| `pnpm dev`                        | run web, workflows, and local Inngest with fake providers                         |
-| `pnpm dev:web`                    | run only `apps/web` on 3000                                                       |
-| `pnpm dev:workflows`              | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                            |
-| `pnpm dev:inngest`                | run pinned Inngest Dev Server against `http://localhost:3001/api/inngest`         |
-| `pnpm supabase:start`             | start checked-in local Supabase stack                                             |
-| `pnpm supabase:stop`              | stop local stack without deleting volumes                                         |
-| `pnpm supabase:status`            | print local service status; never print secrets in CI logs                        |
-| `pnpm db:migration:new -- <name>` | create timestamped Supabase SQL migration                                         |
-| `pnpm db:reset`                   | destroy/recreate local DB from migrations and synthetic seeds                     |
-| `pnpm db:test`                    | pgTAP security/invariant tests                                                    |
-| `pnpm db:drift`                   | compare migrations, live local schema, and Prisma projection                      |
-| `pnpm db:generate`                | validate and generate Prisma client                                               |
-| `pnpm db:generate:check`          | prove generated output is current without modifying tree                          |
-| `pnpm test`                       | all fast unit/component tests                                                     |
-| `pnpm test:integration`           | repositories, protected commands, workflows, adapters                             |
-| `pnpm test:contracts`             | provider/webhook fixture contracts                                                |
-| `pnpm test:e2e`                   | production and development Playwright suites                                      |
-| `pnpm check`                      | formatting, lint, dependency rules, types, fast tests, both builds                |
-| `pnpm check:foundation`           | `check` plus clean DB replay/tests/drift and integration contracts                |
+## Current local ports
 
-All commands are non-interactive in CI. Destructive local commands print the target project/host and refuse any non-local connection string.
+| Service             | URL/port                 |
+| ------------------- | ------------------------ |
+| Next.js web         | <http://127.0.0.1:3000>  |
+| Supabase API        | <http://localhost:54321> |
+| Supabase PostgreSQL | `localhost:54322`        |
+| Supabase Studio     | <http://localhost:54323> |
+| Supabase Inbucket   | <http://localhost:54324> |
 
-## `.env.example` contract
+The workflow/Inngest runtime uses these additional ports:
 
-Commit one root `.env.example` with every local variable from [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), safe localhost values, and fake-provider markers. Do not include plausible token-shaped values; use explicit strings such as `fake-local-only`.
+| Service                   | URL/port                |
+| ------------------------- | ----------------------- |
+| Next.js workflows         | <http://127.0.0.1:3001> |
+| Inngest Dev Server UI/API | <http://127.0.0.1:8288> |
 
-The setup process writes:
+The current Supabase and workflow/Inngest ports are checked into configuration.
+The apps and primary Inngest HTTP server bind to loopback. The upstream CLI also
+opens wildcard Connect listeners on ports 8289, 50052, and 50053 that this
+fake-only scaffold does not use or populate with provider credentials. Change either set in
+one reviewed repository-wide pass if a collision exists; do not document
+per-developer alternatives as the default.
+
+## Current root command contract
+
+The table preserves the neutral root command contract. All entries below are
+implemented. Product features add provider, webhook, Auth, and
+business-integration commands only when those capabilities exist.
+
+| Command                               | Purpose                                                                           |
+| ------------------------------------- | --------------------------------------------------------------------------------- |
+| `pnpm local:setup`                    | initialize/reset generic local services and deployable environment files          |
+| `pnpm local:health`                   | verify topology and actual web/worker database access without mutation            |
+| `pnpm dev`                            | run web, workflows, and local Inngest together                                    |
+| `pnpm dev:web`                        | run only `apps/web` on 3000                                                       |
+| `pnpm dev:workflows`                  | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                            |
+| `pnpm dev:inngest`                    | run pinned Inngest Dev Server against `http://127.0.0.1:3001/api/inngest`         |
+| `pnpm supabase:start`                 | start checked-in local Supabase stack                                             |
+| `pnpm supabase:stop`                  | stop local stack without deleting volumes                                         |
+| `pnpm supabase:status`                | print local service status; never print secrets in CI logs                        |
+| `pnpm db:migration:new -- <name>`     | create timestamped Supabase SQL migration                                         |
+| `pnpm db:reset`                       | destroy/recreate the local DB from migrations and ordered seed files              |
+| `pnpm db:test`                        | run generic pgTAP migration, structure, and privilege contracts                   |
+| `pnpm db:drift`                       | compare migrations, live local schema, and Prisma projection                      |
+| `pnpm db:hosted:provision -- staging` | provision and verify the external generic staging database                        |
+| `pnpm db:validate`                    | validate the checked Prisma projection without database credentials               |
+| `pnpm db:generate`                    | validate and generate Prisma client                                               |
+| `pnpm db:generate:check`              | regenerate the ignored client twice and verify byte-for-byte determinism          |
+| `pnpm lint:migration-authority`       | reject Prisma migration artifacts and executable Prisma write/introspection paths |
+| `pnpm test`                           | all fast unit/component tests                                                     |
+| `pnpm test:integration`               | production-mode worker readiness, Inngest registry, and PII-free canary           |
+| `pnpm test:e2e`                       | production and development Playwright suites                                      |
+| `pnpm check`                          | Prisma generation, formatting, lint, dependency rules, types, tests, builds       |
+| `pnpm check:foundation`               | `check` plus clean DB replay/tests/drift, runtime roles, and workflow canary      |
+
+Implemented commands are non-interactive in CI. Local database commands are
+bound to the repository's fixed loopback target and accept no caller-supplied
+database URL. The hosted provisioning command is the release-only exception: it
+requires vendor authentication and protected values and is excluded from local
+setup, pull-request CI, and clean-clone acceptance.
+
+## Current local environment generation
+
+The root `.env.example` is already committed with safe localhost and explicit
+fake values. The setup command validates deployable-specific projections and
+writes only the variables permitted for the existing deployable. No example may
+contain a plausible token-shaped value.
+
+The setup process writes these files only when they are absent and uses mode
+`0600` at creation:
 
 ```text
-.env.local                       # orchestration scripts only
+.env.local                       # root web/worker orchestration projection
 apps/web/.env.local              # web-approved variables
-apps/workflows/.env.local        # workflow-approved variables
+apps/workflows/.env.local        # worker-approved variables
 ```
 
-All remain ignored. Each app's config schema rejects a variable that belongs exclusively to the other deployment when `APP_ENV` is hosted; local files may contain shared fake values only when the test harness needs them.
+All three remain ignored and existing developer files are preserved. The root
+file supports repository-level orchestration. The web file never receives the
+worker database URL, and the workflow file never receives the web database URL.
+`.env.example` is a reference contract, not input copied by
+the setup command. Existing files are preserved byte-for-byte and are not
+validated or refreshed; intentionally remove the exact ignored file before
+rerunning setup when regeneration is required. Each app's config schema rejects
+a variable that belongs exclusively to the other deployment when `APP_ENV` is
+hosted; local files may contain shared fake values only when the test harness
+needs them.
 
-## Authentication locally
+## Feature-owned local authentication contract
 
-Default automated tests do not call Google. Supabase local Auth fixtures create a verified synthetic `auth.users` record corresponding to the seeded active Member, then issue a test-only session through a helper available only when `APP_ENV=test`.
+The generic foundation creates no Auth user or Member fixture. When an
+authentication feature is implemented, its default automated tests must not
+call Google. That feature may create a verified synthetic local `auth.users`
+record corresponding to its seeded active Member and issue a test-only session
+through a helper available only when `APP_ENV=test`.
 
 For manual Google OAuth testing, a developer may configure a Google development OAuth client and local Supabase provider settings in uncommitted environment/config overrides. That optional path must never change committed defaults or use production client credentials.
 
-Tests must separately cover:
+The owning feature's tests must separately cover:
 
 - valid active allowlisted identity;
 - email present but revoked;
@@ -104,9 +173,12 @@ Tests must separately cover:
 - session bound to a different Member;
 - final-active-Member protection and session revocation behavior.
 
-## Fake provider system
+## Feature-owned fake provider contract
 
-`PROVIDER_MODE=fake` is the only default. `packages/testkit` implements the same application ports as real adapters and stores fixture interaction receipts for assertion.
+The generic foundation does not implement provider adapters or fakes. When a
+provider feature lands, `PROVIDER_MODE=fake` is its only default;
+`packages/testkit` must implement the same application ports as the real adapter
+and store fixture interaction receipts for assertion.
 
 Every provider fake supports:
 
@@ -119,25 +191,49 @@ Every provider fake supports:
 - duplicate and out-of-order webhook/poll result;
 - reconciliation after a lost callback.
 
-Provider fixtures live under `packages/integrations/test/fixtures/<provider>/`. They contain synthetic names/addresses, stable external IDs, a schema-version note, and the source provider API version. Real captured payloads are redacted and minimized before commit; raw production payloads are prohibited.
+Provider fixtures belong under
+`packages/integrations/test/fixtures/<provider>/` when that provider is
+implemented. They contain synthetic names/addresses, stable external IDs, a
+schema-version note, and the source provider API version. Real captured payloads
+are redacted and minimized before commit; raw production payloads are prohibited.
 
-To opt into a sandbox, a developer sets `PROVIDER_MODE=sandbox` in `apps/workflows/.env.local`, provides only the selected provider's development credential, and runs a path-filtered command such as `pnpm test:provider:slack`. Sandbox tests tag all created objects with a unique run ID and clean them up. They never target client Companies/campaigns.
+An owning feature may add a path-filtered sandbox command only after its
+capability gate is defined. Sandbox tests use only that provider's development
+credential, tag every created object with a unique run ID, clean it up, and
+never target client Companies or campaigns. No provider sandbox command exists
+in the generic foundation.
 
-## Normal development loop
+## Current development loop
 
-1. Start Supabase once with `pnpm supabase:start`.
-2. Start applications with `pnpm dev`.
-3. Open the web app, Supabase Studio, and Inngest UI at their fixed local ports.
-4. Develop against fake adapters and deterministic seed records.
-5. For schema work, create SQL migration, run `db:reset`, database tests, drift, and Prisma generation.
-6. For workflow work, invoke a typed event from the Inngest UI or checked-in fixture script and inspect persisted `job_runs`/outbox records.
-7. Run the narrow package tests while editing, then `pnpm check:foundation` before requesting review.
+1. Bootstrap Supabase and runtime configuration once with `pnpm local:setup`.
+2. Start the two apps and local Inngest server with `pnpm dev`.
+3. Open the web app, Inngest UI, and Supabase Studio at their fixed local ports.
+4. For schema work, create a SQL migration, record its timestamp and explicit
+   `minimum_runtime_revision` in `app.schema_revisions`, then run
+   `pnpm db:reset`, `pnpm db:test`, `pnpm db:drift`, and `pnpm db:generate`.
+5. Run the narrow package tests while editing, then `pnpm check` and
+   `pnpm test:e2e` before requesting review.
 
-Do not work around a failed local migration by editing the local database manually. Update migration/seed SQL and reset.
+Additive migrations retain the current compatibility floor. Advancing it is a
+contract release and is not performed by the current staging workflow. Do not
+work around a failed local migration by editing the local database or revision
+rows manually; update migration/seed SQL and reset.
+
+The neutral workflow runtime registers exactly one triggerless infrastructure
+canary. `pnpm test:integration` builds and starts the production workflow app
+and local Inngest server, verifies liveness and authenticated worker database
+readiness, verifies the registered app/function identity, invokes the canary,
+and waits for its exact non-sensitive output. `pnpm db:drift` starts Supabase if
+needed, holds the shared
+lifecycle lock while checking the applied migration state, protected schema
+diff, and Prisma projection, then bookends the proof with fresh migration and
+database-state reads. Fake adapters, deterministic product seeds, typed
+business events, and `job_runs`/inbox/outbox inspection are added only by their
+owning full-stack features.
 
 ## Testing pyramid and commands
 
-### Fast pull-request default
+### Current fast pull-request default
 
 - formatting and ESLint, including dependency/server-only restrictions;
 - all package/app `tsc --noEmit` checks and both Next source-transpilation builds;
@@ -146,17 +242,28 @@ Do not work around a failed local migration by editing the local database manual
 - both Next.js production builds;
 - Playwright routes/accessibility contracts.
 
+### Current neutral workflow runtime lane
+
+- workflow health and authenticated worker-database readiness;
+- Inngest SDK registration through the real Next.js route;
+- direct execution of the triggerless PII-free infrastructure canary;
+- exact app/function/run identity, completion state, and non-sensitive output.
+
 Vitest resolves the marker package `server-only` to a checked-in no-op test stub so server units can run outside Next.js. That alias is not the boundary proof: a dedicated Next.js build fixture intentionally imports a server-only package from a file containing `"use client"`, and CI passes only when that fixture fails with the expected server-to-client import error.
 
-### Database lane
+### Current database CI lane
 
 - clean Supabase startup and complete SQL replay;
-- pgTAP structure/grants/RLS/Auth/Storage/Vault/invariant tests;
-- TypeScript repository/protected-command tests against web and worker roles;
-- Prisma schema/generation drift;
-- previous-release snapshot upgrade.
+- local web/worker login provisioning and read-only runtime health checks;
+- pgTAP structure, grant, and migration tests;
+- migration-ledger, live-schema, and Prisma-projection drift verification;
+- a clean working-tree assertion after the complete replay.
 
-### Workflow/integration lane
+RLS, Auth, Storage, Vault, and product-table tests are added by the full-stack
+feature that creates those objects. Previous-release snapshot upgrade testing
+will join this lane after a released schema exists to snapshot.
+
+### Feature-owned workflow/integration lane
 
 - local Inngest Dev Server or SDK test harness;
 - outbox wake/sweep/crash/idempotency scenarios;
@@ -166,7 +273,11 @@ Vitest resolves the marker package `server-only` to a checked-in no-op test stub
 
 ### Browser lane
 
-Playwright uses seeded test Auth, never a production account. Cover login/unauthorized/access shell plus the first end-to-end vertical slice when implemented. Existing localization, development colour-book `404`, theme, and accessibility tests remain in the suite.
+Current Playwright tests require no Auth account and cover the route,
+localization, development colour-book `404`, theme, and accessibility contracts.
+When an Auth feature lands, its browser tests use only seeded synthetic Auth,
+never a production account, and add login/unauthorized/access-shell coverage
+with the first authenticated vertical slice.
 
 ## Test data and time
 
@@ -178,34 +289,50 @@ Playwright uses seeded test Auth, never a production account. Cover login/unauth
 
 ## CI parity
 
-Local and CI invoke the same root scripts. CI may use Docker caching but cannot replace the full Supabase stack with plain PostgreSQL. A local check that passes by skipping Auth/Storage/Vault is not foundation-complete.
+Current CI scans the complete Git history for committed secrets before invoking
+the same `pnpm check` and `pnpm test:e2e` scripts documented for local use. The
+scan redacts findings and permits only fingerprint-specific reviewed fake/example
+baselines. A separate database workflow runs on every pull request and push to
+`main`. Its separately reported steps run `pnpm local:setup`,
+`pnpm local:health`, `pnpm db:test`, and `pnpm db:drift` against the full local
+Supabase stack, then assert that no tracked or untracked non-ignored input
+changed. It also runs the neutral workflow runtime smoke after drift succeeds.
 
-Before upload, CI asserts `git diff --exit-code` after formatting checks, Prisma generation checks, message-catalog declarations, and builds. Generated changes may not be hidden in artifacts.
+The database lane pins Docker 29.7.2 because the GitHub-hosted Ubuntu 24.04
+image's bundled Docker release is below the repository's supported minimum. It
+uses no hosted Supabase account or application/provider secret. Auth hooks,
+Storage policies, Vault contracts, and their tests accrue only with the
+full-stack feature that owns them.
 
 ## Troubleshooting
 
-| Symptom                          | Safe action                                                                                                                |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Supabase containers fail         | `pnpm supabase:status`, inspect Docker capacity/ports, then `supabase:stop` and start; do not delete unrelated Docker data |
-| Migration reset fails            | fix the first failing checked-in migration against a clean local stack; never skip it                                      |
-| Prisma drift                     | inspect temporary introspection diff, update migration or reviewed Prisma projection, regenerate                           |
-| Auth loops                       | verify web origin/callback, proxy cookie write headers, local clock, and `requireMember()` result                          |
-| Inngest shows no functions       | confirm workflows on 3001, `INNGEST_DEV=1`, registry export, and Dev Server `-u` URL                                       |
-| Outbox remains pending           | invoke dispatcher, inspect claim lease/schema compatibility/job run; never mark published manually                         |
-| Fake provider unexpectedly sends | stop applications, verify `APP_ENV`/`PROVIDER_MODE`; hosted production config must reject fake/sandbox mismatches          |
-| Playwright state is stale        | reset database and clear only repository test artifacts/browser state                                                      |
+| Symptom                   | Safe action                                                                                                                                     |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Supabase containers fail  | `pnpm supabase:status`, inspect Docker capacity/ports, then `pnpm supabase:stop` and `pnpm supabase:start`; do not delete unrelated Docker data |
+| Migration reset fails     | fix the first failing checked-in migration against a clean local stack; never skip it                                                           |
+| Prisma drift              | inspect temporary introspection diff, update migration or reviewed Prisma projection, regenerate                                                |
+| Workflow runtime fails    | confirm ports 3001, 8288, 8289, 50052, and 50053 are free, run `pnpm local:health`, then rerun `pnpm test:integration`                          |
+| Playwright state is stale | reset database and clear only repository test artifacts/browser state                                                                           |
 
-## Clean-clone acceptance
+Feature-owned Auth, Inngest, inbox/outbox, and provider troubleshooting is added
+with the implementation that makes those failure modes possible.
 
-On a supported machine with Docker and no vendor login, the following must pass:
+## Current clean-clone acceptance
+
+On a supported machine with Docker and no vendor login, the current foundation
+is exercised with:
 
 ```sh
 corepack enable
 pnpm install --frozen-lockfile
-pnpm local:setup
 pnpm check:foundation
 pnpm test:e2e
 pnpm supabase:stop
 ```
 
-It must leave `git status --short` empty, make no external network call except dependency/container acquisition, send no email/Slack/LinkedIn action, and demonstrate one synthetic authenticated command plus inbox/outbox/Inngest workflow.
+`pnpm check:foundation` combines bootstrap/health, database replay/tests/drift,
+repository checks and both builds, and the neutral workflow canary. The
+clean-clone flow must leave `git status --short` empty, make no external network call except
+dependency/container acquisition, send no email/Slack/LinkedIn action, and prove
+only generic local services and infrastructure checks. Product workflows are
+not an infrastructure acceptance criterion.

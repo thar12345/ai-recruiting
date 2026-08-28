@@ -20,6 +20,11 @@ const localizationRuleIds = new Set([
 
 async function lintLocalization(source: string, filePath = "src/fixture.tsx") {
   const [result] = await eslint.lintText(source, { filePath });
+
+  if (result === undefined) {
+    throw new Error("ESLint did not return a lint result.");
+  }
+
   const fatalMessages = result.messages.filter(({ fatal }) => fatal);
 
   expect(fatalMessages).toEqual([]);

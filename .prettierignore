@@ -3,4 +3,9 @@ node_modules/
 coverage/
 playwright-report/
 test-results/
+/supabase/.branches/
+/supabase/.temp/
+/supabase/config.toml
+/supabase/**/*.sql
+/packages/database/src/generated/prisma/
 pnpm-lock.yaml

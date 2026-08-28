@@ -1,16 +1,48 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target reference architecture; only the Next.js application and application CI exist today<br>
-**Last updated:** August 27, 2026
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase/Inngest, both deployable shells, runtime logging/tracing/error instrumentation, application/database CI, hosted Supabase provisioning, protected additive staging/production releases, checked AWS backup foundation/execution/recovery monitoring, and manual hosted database-recovery automation are implemented<br>
+**Last updated:** August 28, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
+
+The topology below is the end-state boundary, not the current deployment
+inventory. Today the repository has the web app, package/configuration
+boundaries, a generic default-deny database foundation, protected local
+Supabase lifecycle commands, application/database CI, guarded hosted Supabase
+provisioning, retained S3/KMS backup-foundation IaC, protected production backup
+capture/publication, external backup-health alerting, and protected staging and
+production release paths. Only staging is backed by live web/workflow Vercel projects and liveness-only
+bootstrap deployments. Both Node deployables now have checked Pino,
+OpenTelemetry/Prisma, and Sentry instrumentation. Its checked release builds
+both candidates, proves both serving runtimes across one additive migration,
+verifies and cuts over the workflow project domain, syncs and runs the neutral
+hosted Inngest canary, then verifies and cuts over the web project domain. The
+live credentialed readiness/sync/telemetry path awaits the remaining protected
+Supabase, Vercel, readiness, Inngest, Sentry, and OTLP values plus a successful
+dispatch.
+The production release is code-complete but cannot run until the production
+GitHub environment and Supabase, Vercel, Inngest, Sentry, and OTLP resources and
+protected values exist. Backup execution is code-complete but not
+operational: there is no production Supabase project, no recorded live AWS
+deployment, and no values in the protected backup environment. The Inngest
+Cloud staging environment and keys do not yet exist.
+The hosted recovery path is likewise code-complete but inactive: its permanent
+no-traffic recovery Supabase project and `production-recovery` environment do
+not exist, no protected values are populated, and no hosted drill has run.
+Product tables, Auth membership and sign-in, Storage buckets,
+Vault credentials, Slack/provider ingress, inbox/outbox behavior, and business
+workflows remain feature-owned full-stack work. Their target placement is
+documented here so later features compose consistently, not so infrastructure
+PRs implement them early.
 
 ## Runtime topology
 
 ```mermaid
 flowchart LR
     BROWSER[Operator browser] --> WEB[Next.js web on Vercel]
+    BROWSER -. browser errors .-> TELEMETRY[Configured Sentry and OTLP backends]
     PROVIDERS[Slack and provider callbacks] --> WEB
+    WEB --> TELEMETRY
     WEB --> DB[(Supabase PostgreSQL)]
     WEB --> STORAGE[Supabase Auth and Storage]
     DB --> OUTBOX[Transactional outbox]
@@ -19,38 +51,50 @@ flowchart LR
     INNGEST --> HANDLERS[Signed job handlers on Vercel]
     HANDLERS --> DB
     HANDLERS --> PROVIDERS
+    HANDLERS --> TELEMETRY
     BACKUP[Protected scheduled backup workflow] --> DB
     BACKUP --> STORAGE
     BACKUP --> BACKUPSTORE[AWS S3 with SSE-KMS]
+    BACKUPSTORE --> RECOVERY[Manual protected database recovery drill]
+    RECOVERY --> RECOVERYDB[(No-traffic recovery Supabase PostgreSQL)]
+    BACKUPMONITOR[AWS backup monitor] --> BACKUPSTORE
+    BACKUPMONITOR --> BACKUPMETRICS[CloudWatch backup metrics]
+    BACKUP --> BACKUPMETRICS
+    BACKUPMETRICS --> ALERTS[Encrypted SNS email alerts]
     CONNECTOR[Optional persistent connector on Railway] --> DB
     CONNECTOR --> PROVIDERS
 ```
 
 Inngest Cloud stores orchestration state and invokes Provena-owned HTTP handlers; V1 function code runs on Vercel. Railway is not a default worker or Inngest handler tier. Add it only if the Slack or provider spike proves that production needs a continuous socket, stream, or other integration transport that cannot be expressed as bounded Inngest work. Revisit Inngest Connect only after a measured runtime constraint justifies moving handler execution.
 
-| Boundary                   | Responsibility                                                                                   |
-| -------------------------- | ------------------------------------------------------------------------------------------------ |
-| Vercel web                 | UI, authenticated commands, OAuth callbacks, signed webhook ingress, and shallow liveness        |
-| Vercel workflow handlers   | Bounded AI, sourcing, enrichment, provider actions, polling, reconciliation, and outbox dispatch |
-| Inngest Cloud              | Scheduling, durable execution state, retries, waits, concurrency, and signed handler invocation  |
-| Supabase                   | PostgreSQL source of truth, Google Auth, private Storage, backups, and managed data services     |
-| Optional Railway connector | A narrowly scoped persistent integration transport; no canonical state                           |
-| GitHub Actions release job | The single controlled migration execution and post-migration verification                        |
-| GitHub Actions backup job  | Read-only logical export and independent Storage copy to versioned, encrypted AWS S3             |
+| Boundary                    | Responsibility                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------ |
+| Vercel web                  | UI, authenticated commands, OAuth callbacks, signed webhook ingress, and shallow liveness        |
+| Vercel workflow handlers    | Bounded AI, sourcing, enrichment, provider actions, polling, reconciliation, and outbox dispatch |
+| Inngest Cloud               | Scheduling, durable execution state, retries, waits, concurrency, and signed handler invocation  |
+| Supabase                    | PostgreSQL source of truth, Google Auth, private Storage, backups, and managed data services     |
+| Optional Railway connector  | A narrowly scoped persistent integration transport; no canonical state                           |
+| GitHub Actions release job  | The single controlled migration execution and post-migration verification                        |
+| GitHub Actions backup job   | Read-only logical export and independent Storage copy to versioned, encrypted AWS S3             |
+| GitHub Actions recovery job | Manual current-schema database restore and cleanup in the dedicated no-traffic Supabase project  |
+| AWS backup monitor          | Hourly exact-version completion health/age metrics and owned encrypted email alarms              |
+| Sentry/OTLP backends        | Runtime errors/logs, release source maps, and OpenTelemetry spans after hosted activation        |
 
 The web and workflow handlers share source-export TypeScript packages compiled by Next.js, but are separate `apps/web` and `apps/workflows` Vercel projects in both staging and production before bulk or outbound provider execution credentials are introduced.
 
 ## Service and credential boundaries
 
-| Consumer                   | Allowed credentials                                                                                                                                                                                              | Must not receive                                                               |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Browser                    | Supabase publishable key for Auth                                                                                                                                                                                | Database URLs, server secret keys, provider tokens, migration credentials      |
-| Vercel web                 | Pooled `DATABASE_URL` for `provena_web`, Auth server configuration, inbound verification secrets, `INNGEST_EVENT_KEY`, and transient access to the single Slack-modal token through its protected Vault function | `WORKER_DATABASE_URL`, `DIRECT_URL`, bulk/outbound provider credentials        |
-| Vercel workflow handlers   | Pooled `WORKER_DATABASE_URL` for `provena_worker`, Inngest keys, and scoped provider execution credentials                                                                                                       | `DIRECT_URL`, browser-exposed variables                                        |
-| Inngest Cloud              | Event metadata and the information needed to invoke signed handlers                                                                                                                                              | Database credentials, provider secrets, PII-heavy workflow payloads            |
-| Optional Railway connector | A scoped worker or connector database role plus only its integration token                                                                                                                                       | Migration credentials, unrelated provider secrets                              |
-| Migration release          | `DIRECT_URL` and environment-specific role-provisioning secrets                                                                                                                                                  | Long-lived runtime traffic or browser exposure                                 |
-| Backup workflow            | Read-only `BACKUP_DATABASE_URL`, full-access source Storage S3 key, and AWS OIDC write role                                                                                                                      | Vault plaintext, DDL/runtime writes, provider credentials, long-lived AWS keys |
+| Consumer                   | Allowed credentials                                                                                                                                                                                                                               | Must not receive                                                                            |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Browser                    | Supabase publishable key for Auth and public web Sentry DSN                                                                                                                                                                                       | Database URLs, server/OTLP secrets, provider tokens, migration credentials                  |
+| Vercel web                 | Pooled `DATABASE_URL` for `provena_web`, runtime Sentry DSN/OTLP headers, Auth server configuration, inbound verification secrets, `INNGEST_EVENT_KEY`, and transient access to the single Slack-modal token through its protected Vault function | `WORKER_DATABASE_URL`, `DIRECT_URL`, Sentry build token, bulk/outbound provider credentials |
+| Vercel workflow handlers   | Pooled `WORKER_DATABASE_URL` for `provena_worker`, runtime Sentry DSN/OTLP headers, Inngest keys, and scoped provider execution credentials                                                                                                       | `DIRECT_URL`, browser-exposed variables, Sentry build token                                 |
+| Inngest Cloud              | Event metadata and the information needed to invoke signed handlers                                                                                                                                                                               | Database credentials, provider secrets, PII-heavy workflow payloads                         |
+| Optional Railway connector | A scoped worker or connector database role plus only its integration token                                                                                                                                                                        | Migration credentials, unrelated provider secrets                                           |
+| Release candidate builds   | Sentry auth token plus organization/project slugs, Vercel token, and browser-safe web build values                                                                                                                                                | Database URLs, Inngest keys, OTLP headers, provider credentials                             |
+| Migration release          | `DIRECT_URL` and environment-specific role-provisioning secrets                                                                                                                                                                                   | Long-lived runtime traffic or browser exposure                                              |
+| Backup workflow            | Read-only `BACKUP_DATABASE_URL`, full-access source Storage S3 key, and AWS OIDC write role                                                                                                                                                       | Vault plaintext, DDL/runtime writes, provider credentials, long-lived AWS keys              |
+| Recovery workflow          | Read-only AWS OIDC restore role, recovery owner `DIRECT_URL`, and three distinct Supabase project refs                                                                                                                                            | Production source credentials, AWS write access, runtime/product secrets, traffic cutover   |
 
 Inngest events contain durable record IDs, correlation/causation IDs, and payload schema versions. Candidate profiles, transcripts, messages, contact details, and other mutable or PII-heavy records stay in PostgreSQL and are reloaded by an authorized handler. Because Inngest persists step state, handlers also keep PII out of step inputs, names, return values, and thrown errors: a step consumes sensitive records internally and returns only durable IDs, non-sensitive control data, or a redacted summary.
 
@@ -88,43 +132,108 @@ Rate and concurrency keys use the narrowest business boundary that protects orde
 
 ## Local development and CI
 
-Local database work uses the complete Supabase CLI stack with checked-in configuration, the repository's single migration history, and deterministic synthetic fixtures. A plain PostgreSQL container is not an adequate substitute because migrations must exercise Supabase Auth roles/hooks, RLS, private schemas, and Storage policies. Inngest's local development server runs workflow handlers without a hosted Inngest account; provider adapters use fixtures until their integration spike begins.
+Local database work uses the complete Supabase CLI stack with checked-in configuration, the repository's single migration history, and ordered seed files that remain empty in the generic foundation. A plain PostgreSQL container is not an adequate substitute because later feature migrations must be able to exercise managed Supabase services as well as PostgreSQL schemas and roles. The generic foundation does not create Auth hooks, Storage policies, Vault contracts, or product fixtures. Deterministic synthetic fixtures and their checks arrive with their owning feature. The pinned local Inngest server registers only a triggerless infrastructure canary; business handlers and provider fixtures arrive with their vertical slices.
 
-The existing application CI remains authoritative for formatting, linting, types, tests, builds, browser contracts, and accessibility regression. Once database work begins, add a separate database lane that:
+The application CI remains authoritative for formatting, linting, types, tests,
+builds, browser contracts, and accessibility regression. A separate database
+CI lane runs on every pull request and push to `main` and:
 
 - starts a clean local Supabase stack and replays every migration;
-- upgrades a previous-release fixture as well as applying from zero;
-- checks migration/Prisma drift and generated types;
-- tests grants, RLS, Auth hooks, protected commands, constraints, append-only tables, and Storage policies;
-- runs synthetic webhook → inbox → outbox → Inngest-handler and recovery paths;
-- scans committed files and generated deployment configuration for secrets.
+- provisions and verifies the generic web and worker runtime logins;
+- tests generic grants, protected commands, and migration contracts with pgTAP;
+- checks migration-ledger, live-schema, and Prisma-projection drift;
+- builds and exercises the production workflow route, worker readiness, local
+  Inngest registration, and exact infrastructure-canary result;
+- verifies that the complete replay leaves checked inputs clean.
 
-Expensive provider-contract or AI smoke tests should be path-filtered and use deterministic fake credentials unless a protected integration environment is explicitly required.
+A previous-release upgrade fixture joins the database lane after a released
+schema exists to snapshot. Feature-owned RLS, Auth, Storage, and Vault checks
+join only after those objects exist.
+
+The workflow scaffold contains only a PII-free infrastructure canary.
+Webhook, inbox/outbox, business-handler, provider-contract, and recovery tests
+are added and path-filtered by the feature that owns them.
 
 ## Release and rollback
 
 Application processes never run migrations at startup. Supabase SQL is the sole migration authority under [ADR 0001](./adr/0001-supabase-sql-migrations.md). A production release is ordered:
 
-1. CI validates the application, clean migration replay, and previous-version upgrade.
+1. CI validates the application and clean migration replay; once a released schema snapshot exists, it also validates the previous-version upgrade.
 2. One GitHub Actions environment-protected job acquires the production release lock and runs the Supabase SQL migration command once through `DIRECT_URL`.
 3. The job verifies the expected schema revision and database security contract.
 4. Compatible Vercel deployments—and the optional connector, if it exists—receive traffic.
-5. A synthetic authenticated command and callback/outbox workflow smoke-test the release.
+5. The triggerless neutral infrastructure canary proves the generic workflow
+   registry and durable execution path. Authenticated product smoke paths arrive
+   with the full-stack feature that owns their tables and handlers.
 
-Schema changes use expand/backfill/contract releases so the previous application remains compatible during deployment. Each runtime declares the schema range it supports: readiness fails and background claims pause when the database is outside that range.
+Schema changes use expand/backfill/contract releases so the previous
+application remains compatible during deployment. Each runtime declares the
+schema range it supports; the database declares its physical head and minimum
+runtime revision. Readiness requires those windows to overlap. The checked
+staging and production workflows support additive migrations that retain the current floor,
+capture both serving deployments, and prove both remain compatible after the
+database advances. Each checks protected production-target candidates before
+promoting them to their configured project domains, then syncs and executes the triggerless
+hosted infrastructure canary. Advancing
+the floor for a contract/drop migration remains a separate future release
+capability.
 
-Rollback normally means restoring the previous application deployment while the compatible expanded schema remains in place. Database mistakes are repaired with a reviewed forward migration; production migration history is never edited or destructively rolled back. Provider reconciliation and expired leases recover interrupted work. Backup/PITR and Supabase Storage restoration are rehearsed separately before live PII becomes client-critical.
+Application rollback restores a previously verified immutable production
+deployment to the configured project domain while the compatible expanded
+schema remains in place. Database mistakes are repaired with a reviewed
+forward migration; production migration history is never edited or destructively
+rolled back. Provider reconciliation and expired leases recover interrupted
+work. Backup/PITR and Supabase Storage restoration are rehearsed separately
+before live PII becomes client-critical.
+
+The checked recovery drill is a separate manual control-plane path. It requires
+an exact backup ID plus a typed recovery-project ref, downloads exact retained
+versions, and preflights the current schema and classification before resetting
+the dedicated target. It restores only the data-only `app` archive, verifies
+schema, readability, zero Auth users/identities, and absence of login-capable
+`provena_*` roles, then resets the target again. Any classified Storage bucket
+fails before mutation. This is not Auth, Storage, Vault, runtime-login,
+external-configuration, application-cutover, or full-RTO recovery. Hard
+cancellation quarantines the recovery project until the runbook's manual reset
+verification succeeds.
 
 ## Health and observability
 
-- `/api/health` is the existing shallow process liveness endpoint and must not depend on providers.
-- Add a readiness endpoint when the database arrives. It reports only status and checks database reachability plus compatible schema revision.
-- Workflow health comes from stale `job_runs` heartbeats, outbox/inbox age, dead letters, sync-cursor lag, and scheduled canaries—not from web readiness.
-- A persistent connector exposes liveness/readiness and records a database-backed heartbeat or lease. Provider connectivity degradation raises an alert but does not take the web application out of service.
-- Production logs are structured JSON. Local logs remain human-readable. Request, correlation, causation, outbox, Inngest run, and provider IDs propagate across boundaries.
-- Redaction tests cover authorization headers, cookies, database URLs, provider tokens, personal emails, message bodies, transcripts, and raw callback payloads before Sentry, traces, or logs receive them.
+- Both deployables expose a shallow `/api/health` endpoint that does not depend on providers.
+- Each `/api/ready` endpoint requires its bearer token, uses the deployable's one-connection profile with one-second connection/query budgets, and reports readiness plus the database head/floor and compiled runtime min/max revisions. Both checked hosted releases gate both deployables before and after project-domain cutover.
+- The neutral workflow canary proves local durable execution and is the only function synced/invoked by the generic hosted release; it has no trigger, schedule, or payload. Feature-owned work adds its own health signals and runbook rather than inferring health from HTTP alone.
+- A shared Pino logger emits JSON when hosted and pretty output locally. The
+  readiness boundary validates or generates `request_id`/`correlation_id`;
+  Inngest middleware binds `inngest_run_id` to handler context and emits safe
+  run lifecycle events. Active OpenTelemetry context adds `trace_id`/`span_id`
+  to structured logs.
+- Both deployables register `@vercel/otel` only on Node.js, as the sole
+  OpenTelemetry provider, with automatic request/fetch and Prisma
+  instrumentation. Sentry captures server/browser/final-workflow errors, logs,
+  and releases while `skipOpenTelemetrySetup: true` prevents it from installing
+  a competing provider.
+- The release builds upload source maps using `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`,
+  and the app-specific `SENTRY_PROJECT`; these build-only inputs never enter a
+  runtime deployment. Runtime Sentry DSNs and OTLP endpoint/header pairs are
+  deployable-scoped.
+- Backup capture writes a completion object only after destination round-trip
+  and isolated recovery verification. An hourly AWS Lambda reads the newest
+  exact current version, publishes completion health/age, and routes unhealthy,
+  26-hour-stale, and reachable workflow-failure alarms through encrypted SNS to
+  a confirmed company email. The code is checked but not operational until the
+  AWS stack is deployed and its subscription and first real run are verified.
+- Shared tests cover concrete Pino credential/request-body redaction and Sentry
+  transport scrubbing for request bodies, cookies, queries, sensitive headers,
+  URL query/fragment data, and direct user identifiers. Feature-owned payload
+  surfaces extend these tests when they are introduced.
+- Local export is optional. Hosted telemetry values are required by config and
+  release preflight, but the first credentialed staging dispatch has not run.
+  No hosted ingestion, source-map symbolication, alerting, dashboards, or
+  retention settings have been verified or provisioned.
 
-Alert on callback signature failures, dead-letter or aging inbox/outbox work, stale workers/cursors, schema incompatibility, pending Slack posts, suppression/send-safety failures, warmup regressions, and bounce spikes.
+Application alerts are added by the full-stack feature that owns a measurable
+signal and runbook; this infrastructure capability does not pre-create
+product-specific monitors.
 
 ## Conditional Railway boundary
 

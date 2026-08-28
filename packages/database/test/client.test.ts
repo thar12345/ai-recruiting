@@ -1,0 +1,135 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const prismaClient = vi.hoisted(() => ({
+  disconnect: vi.fn<() => Promise<void>>(),
+  queryRaw: vi.fn(),
+}));
+
+vi.mock("@prisma/adapter-pg", () => ({
+  PrismaPg: class {},
+}));
+
+vi.mock("../src/generated/prisma/client.ts", () => ({
+  Prisma: {
+    TransactionIsolationLevel: { ReadCommitted: "ReadCommitted" },
+  },
+  PrismaClient: class {
+    readonly $disconnect = prismaClient.disconnect;
+    readonly $queryRaw = prismaClient.queryRaw;
+  },
+}));
+
+import {
+  createDatabase,
+  createDatabasePoolConfig,
+  RuntimeDatabaseError,
+} from "../src/client.js";
+
+const connectionString =
+  "postgresql://provena_web_login:test-only@127.0.0.1:54322/postgres?sslmode=disable";
+
+describe("runtime database client", () => {
+  beforeEach(() => {
+    prismaClient.disconnect.mockReset().mockResolvedValue(undefined);
+    prismaClient.queryRaw.mockReset();
+  });
+
+  it("uses the bounded interactive web pool profile", () => {
+    expect(createDatabasePoolConfig(connectionString, "web")).toEqual({
+      allowExitOnIdle: true,
+      application_name: "provena_web",
+      connectionString,
+      connectionTimeoutMillis: 10_000,
+      idle_in_transaction_session_timeout: 10_000,
+      idleTimeoutMillis: 30_000,
+      keepAlive: true,
+      lock_timeout: 2_000,
+      max: 3,
+      min: 0,
+      query_timeout: 10_000,
+      statement_timeout: 10_000,
+    });
+  });
+
+  it("uses one short-lived connection for readiness", () => {
+    expect(createDatabasePoolConfig(connectionString, "web-readiness")).toEqual(
+      {
+        allowExitOnIdle: true,
+        application_name: "provena_web_readiness",
+        connectionString,
+        connectionTimeoutMillis: 1_000,
+        idle_in_transaction_session_timeout: 1_000,
+        idleTimeoutMillis: 30_000,
+        keepAlive: true,
+        max: 1,
+        min: 0,
+        query_timeout: 1_000,
+        statement_timeout: 1_000,
+      },
+    );
+  });
+
+  it("identifies workflow readiness connections separately", () => {
+    expect(
+      createDatabasePoolConfig(connectionString, "worker-readiness"),
+    ).toMatchObject({
+      application_name: "provena_workflows_readiness",
+      connectionTimeoutMillis: 1_000,
+      max: 1,
+      query_timeout: 1_000,
+      statement_timeout: 1_000,
+    });
+  });
+
+  it("uses the bounded background-worker pool profile", () => {
+    const poolConfig = createDatabasePoolConfig(connectionString, "worker");
+    expect(poolConfig).toMatchObject({
+      application_name: "provena_workflows",
+      idle_in_transaction_session_timeout: 60_000,
+      max: 5,
+      query_timeout: 60_000,
+      statement_timeout: 60_000,
+    });
+    expect(poolConfig).not.toHaveProperty("lock_timeout");
+  });
+
+  it("constructs without connecting and closes idempotently", async () => {
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    expect(Object.isFrozen(database)).toBe(true);
+    await database.close();
+    await database.close();
+    await expect(database.checkSchemaCompatibility()).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+  });
+
+  it("returns independently owned handles", async () => {
+    const first = createDatabase(connectionString, { runtime: "web" });
+    const second = createDatabase(connectionString, { runtime: "web" });
+
+    expect(first).not.toBe(second);
+    await Promise.all([first.close(), second.close()]);
+  });
+
+  it("returns the database compatibility head and floor", async () => {
+    prismaClient.queryRaw.mockResolvedValue([
+      {
+        currentRevision: "20260828115502",
+        minimumRuntimeRevision: "20260827114317",
+      },
+    ]);
+    const database = createDatabase(connectionString, {
+      runtime: "web-readiness",
+    });
+
+    await expect(database.checkSchemaCompatibility()).resolves.toEqual({
+      currentRevision: "20260828115502",
+      minimumRuntimeRevision: "20260827114317",
+      status: "compatible",
+    });
+    expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
+
+    await database.close();
+  });
+});

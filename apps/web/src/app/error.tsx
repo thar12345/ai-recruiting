@@ -1,6 +1,8 @@
 "use client";
 
+import * as Sentry from "@sentry/nextjs";
 import { useTranslations } from "next-intl";
+import { useEffect } from "react";
 
 import { DocumentTitle } from "@/components/document-title";
 import { PageState } from "@/components/page-state";
@@ -11,8 +13,12 @@ type ErrorProps = {
   retry: () => void;
 };
 
-export default function Error({ retry }: ErrorProps) {
+export default function Error({ error, retry }: ErrorProps) {
   const t = useTranslations("AppState.error");
+
+  useEffect(() => {
+    Sentry.captureException(error);
+  }, [error]);
 
   return (
     <>

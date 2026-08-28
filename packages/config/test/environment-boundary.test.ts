@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  assertWebDeploymentBoundary,
+  assertWorkflowsDeploymentBoundary,
+} from "../src/internal/environment-boundary.js";
+
+const CONTROL_PLANE_ENVIRONMENT_NAMES = [
+  "INNGEST_API_KEY",
+  "SENTRY_AUTH_TOKEN",
+  "SENTRY_ORG",
+  "SENTRY_PROJECT",
+  "SENTRY_WEB_DSN",
+  "SENTRY_WEB_OTLP_TRACES_ENDPOINT",
+  "SENTRY_WEB_OTLP_HEADERS",
+  "SENTRY_WEB_PROJECT",
+  "SENTRY_WORKFLOWS_DSN",
+  "SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT",
+  "SENTRY_WORKFLOWS_OTLP_HEADERS",
+  "SENTRY_WORKFLOWS_PROJECT",
+  "SUPABASE_ACCESS_TOKEN",
+  "SUPABASE_ORG_ID",
+  "SUPABASE_PROJECT_REF",
+  "PRODUCTION_SUPABASE_PROJECT_REF",
+  "STAGING_SUPABASE_PROJECT_REF",
+  "SUPABASE_REGION",
+  "DIRECT_URL",
+  "WEB_DATABASE_URL",
+  "VERCEL_TOKEN",
+  "VERCEL_ORG_ID",
+  "VERCEL_WEB_PROJECT_ID",
+  "VERCEL_WORKFLOWS_PROJECT_ID",
+  "BACKUP_DATABASE_URL",
+  "SUPABASE_STORAGE_S3_ENDPOINT",
+  "SUPABASE_STORAGE_S3_REGION",
+  "SUPABASE_STORAGE_S3_ACCESS_KEY_ID",
+  "SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY",
+  "AWS_BACKUP_ROLE_ARN",
+  "AWS_RESTORE_ROLE_ARN",
+  "AWS_BACKUP_BUCKET",
+  "AWS_BACKUP_KMS_KEY_ARN",
+] as const;
+
+describe("deployment environment boundaries", () => {
+  it("ignores ordinary operating-system and platform metadata", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", [
+        "CI",
+        "NODE_ENV",
+        "PATH",
+        "VERCEL_ENV",
+        "VERCEL_REGION",
+        "AWS_PROFILE",
+        "AWS_REGION",
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", [
+        "CI",
+        "NODE_ENV",
+        "PATH",
+        "VERCEL_ENV",
+        "VERCEL_REGION",
+        "AWS_PROFILE",
+        "AWS_REGION",
+      ]),
+    ).not.toThrow();
+  });
+
+  it.each([
+    "WORKER_DATABASE_URL",
+    "INNGEST_SIGNING_KEY",
+    "INNGEST_SIGNING_KEY_FALLBACK",
+  ])("rejects workflow-only %s from hosted web", (name) => {
+    expect(() => assertWebDeploymentBoundary("staging", [name])).toThrow(name);
+  });
+
+  it.each(["DATABASE_URL", "WORKFLOWS_ORIGIN"])(
+    "rejects web-only %s from hosted workflows",
+    (name) => {
+      expect(() =>
+        assertWorkflowsDeploymentBoundary("production", [name]),
+      ).toThrow(name);
+    },
+  );
+
+  it("rejects public variables from hosted workflows", () => {
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("staging", [
+        "NEXT_PUBLIC_SUPABASE_URL",
+      ]),
+    ).toThrow("NEXT_PUBLIC_SUPABASE_URL");
+  });
+
+  it("rejects an unreviewed public variable from web in every environment", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("local", ["NEXT_PUBLIC_DATABASE_PASSWORD"]),
+    ).toThrow("NEXT_PUBLIC_DATABASE_PASSWORD");
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("test", [
+        "NEXT_PUBLIC_DATABASE_PASSWORD",
+      ]),
+    ).toThrow("NEXT_PUBLIC_DATABASE_PASSWORD");
+  });
+
+  it("allows the reviewed public variables in web", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", [
+        "NEXT_PUBLIC_APP_ENV",
+        "NEXT_PUBLIC_SENTRY_DSN",
+        "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+        "NEXT_PUBLIC_SUPABASE_URL",
+      ]),
+    ).not.toThrow();
+  });
+
+  it("allows a shared fake harness in local and test", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("local", [
+        "WORKER_DATABASE_URL",
+        "INNGEST_SIGNING_KEY",
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("test", [
+        "DATABASE_URL",
+        "NEXT_PUBLIC_SUPABASE_URL",
+        "WORKFLOWS_ORIGIN",
+      ]),
+    ).not.toThrow();
+  });
+
+  it.each(CONTROL_PLANE_ENVIRONMENT_NAMES)(
+    "rejects control-plane variable %s from every runtime",
+    (name) => {
+      expect(() => assertWebDeploymentBoundary("local", [name])).toThrow(name);
+      expect(() => assertWorkflowsDeploymentBoundary("test", [name])).toThrow(
+        name,
+      );
+    },
+  );
+});

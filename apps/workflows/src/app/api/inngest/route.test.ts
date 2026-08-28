@@ -1,0 +1,77 @@
+// @vitest-environment node
+
+import { NextRequest } from "next/server";
+import { describe, expect, it, vi } from "vitest";
+
+import { loadWorkflowsConfig } from "@provena/config/workflows";
+
+vi.mock("@provena/config/workflows", () => ({
+  loadWorkflowsConfig: vi.fn(() =>
+    Object.freeze({
+      appEnv: "local",
+      appOrigin: "http://127.0.0.1:3000",
+      appVersion: "local-development",
+      healthcheckToken: "fake-local-only",
+      inngestBaseUrl: "http://127.0.0.1:8288",
+      inngestDev: true,
+      inngestEventKey: "fake-local-only",
+      inngestSigningKey: "fake-local-only",
+      logLevel: "debug",
+      otelServiceName: "provena-workflows",
+      workerDatabaseUrl:
+        "postgresql://provena_worker_login:fake-local-only@127.0.0.1:54322/postgres?sslmode=disable",
+    }),
+  ),
+}));
+
+vi.mock("../../../observability", () => {
+  const logger = {
+    debug: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+  };
+
+  return {
+    workflowsLogger: {
+      ...logger,
+      child: vi.fn(() => logger),
+    },
+  };
+});
+
+import { GET } from "./route";
+
+describe("Inngest serve route", () => {
+  it("exposes exactly the infrastructure canary in local mode", async () => {
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    const body = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({
+      function_count: 1,
+      has_event_key: true,
+      has_signing_key: true,
+      mode: "dev",
+    });
+  });
+
+  it("returns a fixed unavailable response when runtime config is invalid", async () => {
+    vi.mocked(loadWorkflowsConfig).mockImplementationOnce(() => {
+      throw new Error("INNGEST_SIGNING_KEY=secret");
+    });
+
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest"),
+      undefined,
+    );
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ status: "unavailable" });
+  });
+});

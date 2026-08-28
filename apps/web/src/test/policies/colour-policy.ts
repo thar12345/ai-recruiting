@@ -2849,8 +2849,8 @@ function parseXmlOpeningTag(tagSource: string, offset: number): XmlOpeningTag {
     attributes.push({
       name: attributeName,
       offset: offset + nameStart,
-      value,
-      valueOffset,
+      ...(value === undefined ? {} : { value }),
+      ...(valueOffset === undefined ? {} : { valueOffset }),
     });
   }
 
@@ -3542,8 +3542,7 @@ export function auditColourPolicy({
   }
 
   if (requireFatalErrorFallback) {
-    for (let index = 0; index < fatalFallbacks.length; index += 1) {
-      const fallback = fatalFallbacks[index];
+    for (const [index, fallback] of fatalFallbacks.entries()) {
       const count = fatalCounts.get(String(index)) ?? 0;
 
       if (count !== 1) {

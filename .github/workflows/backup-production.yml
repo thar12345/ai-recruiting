@@ -1,0 +1,144 @@
+name: Backup production
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: production-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Backup production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production-backup
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require the protected default branch
+        run: test "${GITHUB_REF}" = "refs/heads/main"
+
+      - name: Set up Docker
+        uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1 # v5.4.0
+        with:
+          version: v29.7.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Enable repository-pinned pnpm
+        run: |
+          corepack enable pnpm
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+
+      - name: Restore pnpm store
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify AWS CLI
+        run: aws --version 2>&1 | grep --extended-regexp '^aws-cli/2[.]'
+
+      - name: Capture production source
+        id: capture
+        env:
+          APP_VERSION: ${{ github.sha }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.SUPABASE_STORAGE_S3_ACCESS_KEY_ID }}
+          AWS_REGION: ${{ vars.SUPABASE_STORAGE_S3_REGION }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY }}
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_STORAGE_S3_ACCESS_KEY_ID: ${{ secrets.SUPABASE_STORAGE_S3_ACCESS_KEY_ID }}
+          SUPABASE_STORAGE_S3_ENDPOINT: ${{ vars.SUPABASE_STORAGE_S3_ENDPOINT }}
+          SUPABASE_STORAGE_S3_REGION: ${{ vars.SUPABASE_STORAGE_S3_REGION }}
+          SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY: ${{ secrets.SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY }}
+        run: |
+          backup_date="$(date --utc +%Y-%m-%d)"
+          backup_id="${backup_date}/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          bundle="${RUNNER_TEMP}/provena-production-backup-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          pnpm backup:production:create -- "${backup_id}" "${bundle}"
+          echo "backup_id=${backup_id}" >> "${GITHUB_OUTPUT}"
+          echo "bundle=${bundle}" >> "${GITHUB_OUTPUT}"
+
+      - name: Configure destination AWS credentials
+        id: destination_credentials
+        if: always()
+        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_BACKUP_ROLE_ARN }}
+          role-session-name: provena-backup-${{ github.run_id }}
+          unset-current-credentials: true
+
+      - name: Publish and round-trip production backup
+        env:
+          AWS_BACKUP_BUCKET: ${{ vars.AWS_BACKUP_BUCKET }}
+          AWS_BACKUP_KMS_KEY_ARN: ${{ vars.AWS_BACKUP_KMS_KEY_ARN }}
+          AWS_BACKUP_ROLE_ARN: ${{ vars.AWS_BACKUP_ROLE_ARN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: >-
+          pnpm backup:production:publish --
+          "${{ steps.capture.outputs.backup_id }}"
+          "${{ steps.capture.outputs.bundle }}"
+
+      - name: Prepare isolated local recovery target
+        run: pnpm local:setup
+
+      - name: Verify isolated production backup recovery
+        env:
+          AWS_BACKUP_BUCKET: ${{ vars.AWS_BACKUP_BUCKET }}
+          AWS_BACKUP_KMS_KEY_ARN: ${{ vars.AWS_BACKUP_KMS_KEY_ARN }}
+          AWS_BACKUP_ROLE_ARN: ${{ vars.AWS_BACKUP_ROLE_ARN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: >-
+          pnpm backup:production:verify --
+          "${{ steps.capture.outputs.backup_id }}"
+
+      - name: Record completion evidence
+        run: |
+          {
+            echo "### Production backup"
+            echo
+            echo "- Git SHA: \`${GITHUB_SHA}\`"
+            echo "- Backup ID: \`${{ steps.capture.outputs.backup_id }}\`"
+            echo "- Completion key: \`completions/${{ steps.capture.outputs.backup_id }}.json\`"
+            echo "- Database, Storage, destination encryption, versioning, and round-trip checks: passed"
+            echo "- Exact-version download, isolated PostgreSQL 17 restore, readability, and cleanup checks: passed"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Report backup workflow result
+        if: always() && steps.destination_credentials.outcome == 'success'
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          workflow_failure=1
+          if test "${JOB_STATUS}" = "success"; then
+            workflow_failure=0
+          fi
+          aws cloudwatch put-metric-data \
+            --namespace Provena/ProductionBackup \
+            --metric-data "MetricName=WorkflowFailure,Dimensions=[{Name=Environment,Value=production}],Value=${workflow_failure},Unit=Count" \
+            --region "${{ vars.AWS_REGION }}"

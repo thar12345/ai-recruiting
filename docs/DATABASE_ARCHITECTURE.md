@@ -928,20 +928,20 @@ Transaction pooling does not support assumptions about session state, temporary 
 3. Never use any Prisma migrate or `db push` command. Production runs `supabase db push` exactly once from an environment-protected, concurrency-locked GitHub Actions release job using `DIRECT_URL`. Application build and startup commands never run migrations.
 4. Do not use the Supabase Table Editor or SQL Editor for unrecorded schema changes. Emergency SQL must be captured immediately as a migration and reconciled for drift.
 5. Run development migrations against local Supabase/Postgres with a disposable shadow/test database where the selected tool needs one, not the hosted production project.
-6. CI starts the complete local Supabase stack, applies every migration, seeds reference transition data, and runs Auth-hook, Storage-policy, constraint, grant, and RLS tests. A plain PostgreSQL container is insufficient for the managed-schema contract. CI also migrates a snapshot of the previous release to catch upgrade failures.
+6. CI starts the complete local Supabase stack, applies every migration, and runs the generic constraint, grant, and migration tests. As features add reference data, Auth hooks, Storage policies, and RLS, their owning tests join the same managed-stack lane; a plain PostgreSQL container is insufficient for that contract. CI also migrates a snapshot of the previous release once a released schema exists to snapshot.
 7. Destructive changes use expand/backfill/contract releases. Add nullable columns or new tables first, backfill in resumable jobs, switch reads/writes, then remove only after verification.
 8. Back up and rehearse restoration before the first production migration that stores real candidate PII.
 
 Recommended migration order is schemas/extensions → identity/core → immutable versioning → People/Candidacies/state functions → suppression → campaigns/messages → submissions/Slack → reliability tables → grants/RLS → seed/reference data.
 
-Release order is database first, then compatible application compute: CI proves clean replay and previous-version upgrade; the migration job acquires the release lock, applies and verifies the expected revision; compatible Vercel deployments and any optional connector then receive traffic; finally a synthetic command and callback/outbox path smoke-test the release. Each runtime declares the schema range it supports. Readiness fails and background claims pause outside that range, but no runtime attempts to repair the schema itself.
+Release order is database first, then compatible application compute: CI proves clean replay and, once a released schema fixture exists, previous-version upgrade; the migration job acquires the release lock, applies and verifies the expected revision; compatible Vercel deployments and any optional connector then receive traffic. Each runtime declares the schema range it supports. Readiness fails and background claims pause outside that range, but no runtime attempts to repair the schema itself. Feature-owned synthetic command and callback/outbox smoke tests join the release only after those paths exist.
 
 Use expand/backfill/contract so the prior application can run during rollout. Application rollback leaves the compatible expanded schema in place; database repair uses a reviewed forward migration rather than editing or reversing production history.
 
 ### Environments and seed data
 
 - Local, staging, and production use separate Supabase databases/projects and separate OAuth/provider credentials. V1 has no hosted pull-request database.
-- Local development uses the complete Supabase CLI stack with checked-in configuration and replays the sole Supabase SQL migration history. Local tests exercise the managed Auth roles/hooks, private schemas, RLS, and Storage policies rather than replacing Supabase with plain PostgreSQL.
+- Local development uses the complete Supabase CLI stack with checked-in configuration and replays the sole Supabase SQL migration history. Current tests exercise the generic private schemas and roles. Features add Auth-hook, RLS, and Storage-policy tests to the same managed stack when they create those objects; they do not replace Supabase with plain PostgreSQL.
 - Never copy production candidate PII into local or staging. Use deterministic synthetic Companies, Roles, People, messages, and provider fixtures.
 - Seed only migration-owned reference data such as transition definitions and reason-code defaults. Product/client data is not seed data.
 - Keep region alignment: the production database, Vercel compute that executes Inngest handlers, and any optional persistent connector should be as close as practical to the selected East US Supabase region. Inngest Cloud is the orchestration control plane, not the application compute location.
@@ -1056,11 +1056,11 @@ Before the first migration:
 
 After every migration:
 
-- Apply from zero in CI and to a previous-version fixture.
-- Run foreign-key, check, unique, RLS/grant, append-only, state-transition, suppression, idempotency, and metric-fixture tests.
+- Apply from zero in CI and, once a released schema snapshot exists, to that previous-version fixture.
+- Run the generic migration and grant contracts plus the constraint, RLS, state-transition, suppression, idempotency, and metric fixtures owned by objects the migration changes.
 - Verify Prisma generated types and migration drift.
-- Run representative dashboard/Triage query plans.
-- Smoke-test the expected schema revision plus a synthetic callback → inbox → outbox → Inngest-handler path.
+- Run representative query plans when the owning feature defines them.
+- Smoke-test the expected schema revision; the feature owning callback, inbox/outbox, and Inngest handling adds that end-to-end path when it exists.
 - Confirm rollback means a forward corrective migration or application rollback—not editing production history.
 
 ## Deliberately deferred extension boundaries

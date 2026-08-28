@@ -1,9 +1,16 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Accepted V1 operating contract; alerts and backup resources must exist before live data<br>
-**Last updated:** August 27, 2026
+**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local and checked hosted workflow canaries, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, manual hosted database-recovery automation, and external backup-health alerting are available, while the first credentialed hosted canary/telemetry runs, production hosted resources, live application telemetry ingestion and alerting, live backup resources, and the first hosted recovery execution remain pending<br>
+**Last updated:** August 28, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
+
+The infrastructure sequence owns neutral health/readiness, logging, release,
+backup, and recovery mechanisms. Product-specific alerts and runbooks for
+Slack, providers, Auth, Storage objects, Vault credentials, inbox/outbox, and
+business records become executable only with the full-stack feature that owns
+those resources. Their target handling remains documented here, but it does not
+claim those resources or workflows currently exist.
 
 ## Ownership and objectives
 
@@ -25,46 +32,76 @@ Provider outages do not make the web unhealthy. They make the affected connectio
 
 ## Health endpoints
 
-Both Vercel apps expose:
+Both current deployables expose:
 
-- `GET /api/health`: public liveness, no dependencies, returns `200 { "status": "ok", "service": "provena-web|provena-workflows", "version": "<sha>" }`. It never exposes environment variables, hostnames, provider state, or stack traces.
-- `GET /api/ready`: requires `Authorization: Bearer $HEALTHCHECK_TOKEN`; checks a one-second database query and exact schema compatibility. Returns `200 { "status": "ready", "schemaRevision": "..." }` or `503` with one safe reason code: `database_unreachable`, `schema_incompatible`, or `initializing`.
+- `GET /api/health`: public liveness with no dependencies. It returns exactly `200 { "status": "ok" }` and never exposes environment variables, hostnames, provider state, or stack traces.
+- `GET /api/ready`: requires `Authorization: Bearer $HEALTHCHECK_TOKEN`; checks the deployable's web or worker database login through a one-connection profile with one-second connection/query budgets and verifies that the compiled runtime window overlaps the database head/floor window. Success returns exactly `status`, `schemaRevision`, `minimumRuntimeSchemaRevision`, `runtimeMinimumSchemaRevision`, and `runtimeMaximumSchemaRevision`; failures return `401 { "status": "unauthorized" }` or `503` with one safe reason code: `database_unreachable`, `schema_incompatible`, or `initializing`.
 
-Workflow health is not inferred from HTTP alone. A scheduled canary writes a synthetic recovery-lane `job_runs` heartbeat every five minutes. Monitor outbox/inbox age, dead letters, provider cursor lag, and job heartbeat independently.
+Each hosted release checks both protected production-target candidates while
+the prior project deployments remain canonical. It cuts over workflows first,
+repeats liveness and readiness, verifies the cloud registry, and runs the
+triggerless infrastructure canary before cutting over and rechecking web. The checked path awaits its first
+credentialed dispatch.
+
+The current triggerless infrastructure canary proves only registry and durable
+execution plumbing and writes no product state. Workflow health is not inferred
+from HTTP alone: each feature that creates scheduled work, `job_runs`,
+inbox/outbox state, dead letters, or provider cursors also adds its own health
+signals and runbook.
 
 ## Logs, traces, and errors
 
-- Pino emits JSON in staging/production and readable logs locally.
-- Sentry captures web/browser/workflow errors and releases. OpenTelemetry exports request, database, workflow, and provider spans through each deployable's configured OTLP endpoint.
-- Propagate `request_id`, `correlation_id`, `causation_id`, `app_version`, `schema_revision`, `service`, `environment`, `member_id` or external actor opaque ID, `company_id`, `role_id`, `candidacy_id`, `outbox_event_id`, `inngest_run_id`, `provider`, and `provider_connection_id` when applicable.
-- Never attach personal email, phone, LinkedIn URL, message body, transcript/JD/profile text, raw webhook, cookies, authorization headers, database URLs, or provider credentials.
-- Hash IP addresses with a rotating environment-specific audit salt if retained. Do not log full client IPs by default.
-- Hosted logs retain 30 days, Sentry issues/traces 90 days initially, and database Audit Events at least one year pending legal policy. Shorten payload retention where possible.
+The shared `@provena/observability` package now provides the runtime baseline:
 
-Redaction is centralized and tested against nested objects, headers, URLs/query strings, thrown SDK errors, Inngest step results, and Sentry breadcrumbs. A failed redaction test blocks release.
+- Pino emits single-line JSON in hosted/test environments and readable pretty
+  output locally. Every entry has `time`, `level`, `event`, `service`,
+  `environment`, and `app_version`; active context adds `request_id`,
+  `correlation_id`, `inngest_run_id`, `trace_id`, and `span_id` when available.
+- Readiness requests accept only bounded, safe `x-request-id` and
+  `x-correlation-id` values and generate a UUID fallback. Inngest middleware
+  binds run/request identifiers to the function-handler context; its
+  start/complete/retry/final-failure events carry safe run metadata, and only a
+  final-attempt exception is reported to Sentry.
+- Central Pino redaction covers authorization/cookie fields, database URLs,
+  passwords, secrets, tokens, and request bodies. The Sentry transport scrubber
+  removes request bodies, cookies, query strings, sensitive headers, URL
+  query/fragment data, and direct user email/IP/username fields before export.
+- Both deployables initialize `@vercel/otel` only in the Node.js runtime. It is
+  the sole OpenTelemetry provider and supplies automatic request/fetch tracing
+  plus Prisma instrumentation. Sentry is initialized with
+  `skipOpenTelemetrySetup: true`, so it does not install a competing provider.
+- Sentry captures unhandled Next.js request errors, browser render/global
+  errors, final Inngest failures, Pino logs, and the immutable `APP_VERSION`
+  release. The Next.js build plugin uploads source maps and removes them from
+  the output artifact.
+
+Local Sentry/OTLP values are optional and empty by default. Hosted web and
+workflow configuration requires each app's Sentry DSN and paired OTLP endpoint
+and headers; hosted web also requires its browser DSN. Both release workflows
+check these before database mutation, but no credentialed hosted dispatch has
+occurred, so ingestion, source-map symbolication, trace continuity, quotas, or
+provider retention have not been verified. No general application dashboard,
+alert route, paging integration, or retention policy is provisioned by this
+capability.
+
+Feature code extends context and redaction only when it introduces a concrete
+boundary. It must not log personal contact data, message/profile/transcript
+content, provider payloads, cookies, authorization headers, database URLs, or
+credentials.
 
 ## Alerts
 
-Send warning alerts to `#provena-alerts` and email; critical alerts also page the designated on-duty owner. Every alert links a dashboard/query/runbook and contains environment plus correlation/provider IDs, not PII.
+No general application alert route, pager, dashboard, or threshold monitor has
+been provisioned or verified. This capability deliberately does not invent
+product-specific alert signals or thresholds before their owning full-stack
+features exist.
 
-| Signal                        | Warning                         | Critical                                                     |
-| ----------------------------- | ------------------------------- | ------------------------------------------------------------ |
-| web/workflow liveness         | 2 consecutive minutes           | 5 minutes or both apps unavailable                           |
-| readiness                     | 2 consecutive failures          | schema incompatibility after release or 5 minutes DB failure |
-| interactive outbox age        | 1 minute                        | 2 minutes                                                    |
-| any eligible outbox age/count | 2 minutes or 100 rows           | 10 minutes, 1,000 rows, or any dead letter                   |
-| webhook inbox age             | 2 minutes                       | 10 minutes or any interactive dead letter                    |
-| scheduled workflow canary     | 10 minutes stale                | 20 minutes stale                                             |
-| provider cursor               | 2x expected interval            | 30 minutes for replies/suppression; 2 hours otherwise        |
-| Slack card posting            | 2 retries or 2 minutes          | pending/failed 10 minutes                                    |
-| suppression/send safety       | any failed/unknown safety check | any send observed after a newer suppression                  |
-| bounce rate                   | above 3% rolling 24h per inbox  | 5% or provider/domain warning                                |
-| inbox warmup                  | ready -> non-ready regression   | sends attempted while non-ready                              |
-| callback signatures           | unusual 5-minute increase       | sustained attack/valid provider suddenly failing             |
-| database capacity             | 70% connections/storage         | 85% or transaction exhaustion                                |
-| error rate                    | 2% over 5 minutes               | 5% interactive over 5 minutes                                |
-
-Tune noisy thresholds only with recorded evidence; do not disable a safety alert to clear noise.
+The checked production-backup monitor currently implements the owned email path
+only: any reported workflow failure, invalid/unreadable completion, missing
+hourly health metric, or completion age of 26 hours enters alarm. That
+backup-specific path is independent of the new runtime instrumentation. Slack
+routing and paging remain unimplemented and must not be claimed until their
+company-owned destinations and escalation owners exist.
 
 ## Backup and restore policy
 
@@ -78,13 +115,280 @@ Before live PII:
 - quarterly, restore PostgreSQL and Storage into isolated non-production resources, reprovision runtime logins, rotate/revalidate dynamic credentials, and run the complete smoke suite;
 - backup deletion/object-lock policy and candidate-data retention are reviewed with counsel before production.
 
+The checked
+[`production-backup-foundation.json`](../infrastructure/aws/production-backup-foundation.json)
+implements the destination boundary: a retained, versioned, blocked-public S3
+bucket, dedicated rotating KMS key, separate SSE-S3 access-log bucket, exact
+GitHub OIDC write/verify role, and separately trusted read-only restore role.
+It also defines an hourly read-only Lambda monitor, 30-day logs, custom backup
+health metrics, three CloudWatch alarms, and an encrypted SNS email destination.
+Its [deployment runbook](../infrastructure/aws/README.md) requires a non-root
+company-account identity, pre-existing-resource inventory, a reviewed
+non-executed change set, termination protection, post-deploy verification, and
+drift detection. The OIDC prerequisite is already provisioned as an empty
+`production-backup` GitHub environment with one exact `main` branch policy.
+The effective `protect-main` ruleset has no bypass, requires PR-only updates and
+the latest `Verify` result, and blocks deletion and force pushes. Its approval
+count remains zero only while the repository has one write-capable owner; add a
+second reviewed owner and require one approval before live backup data.
+Until the AWS runbook records a successful live deployment, the AWS side is
+tooling rather than a provisioned resource. No production Supabase project
+exists yet, the local `browser-login` AWS session is expired and currently
+configured through a forbidden root identity, and the `production-backup`
+environment has zero variables and zero secrets. The foundation deliberately
+configures no backup-object expiration or Object Lock before the pending legal
+decision.
+
 Supabase database backups do not restore Storage object bytes or all external platform configuration. Maintain a recovery inventory for Auth provider settings/redirects/hooks, Storage bucket settings, Vault/root-key behavior, Vercel projects/variables, Inngest apps/keys, Slack manifest, and provider connections.
 
-`.github/workflows/backup-production.yml` implements the independent daily copy from a protected `production-backup` environment. It assumes an AWS role through GitHub OIDC; no long-lived AWS key is stored in GitHub. It exports `app` data through the read-only `provena_backup_login`, excluding Vault plaintext, and copies each private Supabase Storage bucket plus an object/checksum manifest from Supabase's server-only S3 endpoint into a date/run-prefixed destination. Supabase S3 access keys bypass Storage RLS and therefore exist only in this workflow environment. The job never uploads plaintext GitHub artifacts, never uses a destination `--delete`, verifies destination counts/checksums, and writes an SSE-KMS-protected completion manifest to an externally monitored backup prefix. A missed or failed daily completion alerts within 36 hours; GitHub cron timing alone is not considered proof of backup health.
+The checked [backup workflow](../.github/workflows/backup-production.yml) runs at
+`05:17 UTC` daily and supports manual dispatch from protected `main`. It exports
+classified `app` data through `provena_backup_login` with a pinned PostgreSQL
+17.6 `pg_dump` container, copies classified private Storage objects through
+Supabase's server-only S3 endpoint, and then discards the source AWS-compatible
+credentials before assuming the destination role through GitHub OIDC. Supabase
+S3 access keys bypass Storage RLS and therefore may exist only as secrets in
+this workflow environment. The workflow uploads no GitHub artifact and has no
+destination delete permission. After publication, it starts the checked local
+Supabase foundation and performs recovery verification using only short-lived
+AWS credentials and destination configuration; production database and Storage
+source secrets are not exposed to the recovery step.
 
-The source Storage S3 endpoint and access keys follow [Supabase's server-side S3 authentication contract](https://supabase.com/docs/guides/storage/s3/authentication). The restore drill rebuilds schema from migrations before importing logical data, restores object bytes separately, and reconciles them with `file_artifacts` and Storage metadata. If the export cannot finish within the protected runner's 30-minute budget as data grows, move the unchanged checked-in backup script to a scheduled AWS task and supersede this execution choice before relaxing the RPO.
+Every bundle contains a data-only custom PostgreSQL archive plus an exact
+manifest of schema/application revisions, table dispositions, Storage source
+keys and ETags, byte counts, and SHA-256 digests. Publication first verifies
+the destination role, versioning, public-access block, SSE-KMS configuration,
+and KMS key; it then writes to a fresh
+`runs/<YYYY-MM-DD>/<run-id>-<attempt>/` prefix, downloads the complete bundle,
+rechecks its manifest and checksums, and writes
+`completions/<YYYY-MM-DD>/<run-id>-<attempt>.json` last. The current generic
+classification marks only `app.schema_revisions` as migration-recreated and
+lists no Storage buckets, because infrastructure has created no product data
+or buckets. Every future `app` table and Storage bucket must be added to
+[`production-classification.json`](../infrastructure/backups/production-classification.json)
+by its owning full-stack feature. Local health and CI fail if any `app` table is
+unclassified; an exported RLS table must also grant the backup group `SELECT`
+and an explicit read-all backup policy.
 
-The checked-in backup manifest classifies every `app` table as migration/seed-recreated, exported, or deliberately excluded; CI fails when a new table has no classification. Independent restore applies migrations and reference seeds first, loads exported rows through a staging schema in dependency order, clears `members.auth_user_id` for fresh Google rebinding, and marks every dynamic Provider Connection disconnected with `credential_secret_ref = null` until it is reauthorized. These transformations are restore commands with Audit Events, not edits to the retained archive.
+Recovery verification downloads the exact versioned completion record and each
+recorded bundle object, then rechecks object sizes, version IDs, SSE-KMS key
+evidence, the manifest digest, and every file digest. It recreates the checked
+schema in a separate database inside the local PostgreSQL 17 stack, restores the
+logical archive, verifies restored tables are readable, and removes both the
+temporary database and downloaded files. This is executable evidence that the
+retained database bundle can be loaded. It materializes and verifies the
+classified Storage files but does not restore a hosted Supabase project,
+repopulate the Supabase Storage service, or perform feature-owned
+reconciliation. Pull-request database CI also creates a classified local
+archive, proves a successful restore, forces one archive failure, and requires
+both disposable databases to be removed.
+
+Independently of GitHub scheduling, the AWS monitor lists exact versioned
+completion keys every hour, reads the newest current version, and validates its
+identity, encryption key, and core completion fields. It publishes health and
+age without logging completion contents. The workflow publishes a separate
+success/failure metric after every outcome for which destination OIDC
+credentials remain reachable. The monitor's missing-health behavior covers a
+failed monitor; its 26-hour age threshold covers a hard-cancelled or otherwise
+unreported missed backup. The workflow-failure alarm is a one-minute edge
+notification with missing data treated as healthy; it does not emit an `OK`
+notification or substitute for completion health.
+
+### Bring up production backup execution
+
+Complete these steps in order:
+
+1. Create the paid production Supabase project in `us-east-1`, enable the
+   approved backup/PITR and TLS settings plus server-side Storage S3 access, and
+   apply the checked migration history. This project does not exist today.
+2. Select the stable same-account non-root recovery-operator role and a
+   company-owned alarm distribution email with primary and backup owners. Use
+   the [AWS runbook](../infrastructure/aws/README.md), run
+   `aws login --profile browser-login`, prove the caller is not root, and deploy
+   and verify the CloudFormation foundation. Confirm the SNS email subscription
+   and test the CloudWatch-to-SNS notification path. The live AWS foundation
+   does not exist today.
+3. Generate a distinct password for `provena_backup_login`, place it only in the
+   port-5432 TLS backup URL, and provision the login from a protected operator
+   shell. Inject both URLs from the approved secret store without printing them
+   or recording their values in shell history; the placeholders show the exact
+   required environment names:
+
+   ```sh
+   export SUPABASE_PROJECT_REF='<20-character-production-project-ref>'
+   export DIRECT_URL='<TLS owner direct-or-session URL on port 5432>'
+   export BACKUP_DATABASE_URL='<TLS provena_backup_login direct-or-session URL on port 5432>'
+   pnpm backup:database:provision -- production
+   ```
+
+   `DIRECT_URL` and `BACKUP_DATABASE_URL` must contain different passwords. The
+   command creates or normalizes one non-elevated, one-connection login, grants
+   only `provena_backup`, applies 25-minute statement, 5-second lock, and
+   5-minute idle-transaction limits, and verifies its real access and complete
+   database-table classification. It stores the login password as SCRAM-SHA-256
+   and never prints it.
+
+4. Populate the existing `production-backup` GitHub environment with exactly:
+
+   | Class   | Names                                                                                                                                                                    |
+   | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+   | Vars    | `SUPABASE_PROJECT_REF`, `SUPABASE_STORAGE_S3_ENDPOINT`, `SUPABASE_STORAGE_S3_REGION`, `AWS_BACKUP_ROLE_ARN`, `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_REGION` |
+   | Secrets | `BACKUP_DATABASE_URL`, `SUPABASE_STORAGE_S3_ACCESS_KEY_ID`, `SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY`                                                                      |
+
+   Use `AWS_REGION=us-east-1`,
+   `SUPABASE_STORAGE_S3_REGION=us-east-1`, and the exact endpoint
+   `https://<SUPABASE_PROJECT_REF>.storage.supabase.co/storage/v1/s3`. Store no
+   long-lived destination AWS access key; the workflow assumes
+   `AWS_BACKUP_ROLE_ARN` through OIDC. All four Storage settings are mandatory
+   even when the checked Storage classification is empty: capture always lists
+   the live buckets and requires an exact match.
+
+5. Trigger and watch the first protected run:
+
+   ```sh
+   gh workflow run backup-production.yml --ref main
+   gh run list --workflow backup-production.yml --branch main --limit 1
+   gh run watch '<run-id>' --exit-status
+   ```
+
+   Require a successful job summary, including isolated PostgreSQL 17 recovery,
+   the corresponding completion object in S3, a successful hourly monitor
+   invocation, and all three backup alarms in `OK` before treating execution as
+   operational. The workflow's internal commands are:
+
+   - `pnpm backup:production:create -- <backup-id> <absolute-output-directory>`
+   - `pnpm backup:production:publish -- <backup-id> <absolute-bundle-directory>`
+   - `pnpm backup:production:verify -- <backup-id>`
+
+   `<backup-id>` must be
+   `YYYY-MM-DD/<positive-run-id>-<positive-attempt>`. Use the protected workflow
+   for production so source and destination credentials remain separated.
+
+### Bring up hosted database recovery drills
+
+The checked [`recovery-drills.yml`](../.github/workflows/recovery-drills.yml)
+workflow is manual-only and database-only. Bring it up only after production
+backup execution has produced a retained bundle:
+
+1. Create a permanent, dedicated Supabase recovery project in `us-east-1` on a
+   plan suitable for the drill. It must be distinct from staging and production,
+   receive no application traffic, and contain no runtime, Auth-provider,
+   Storage-bucket, Vault, Inngest, Vercel, Slack, or provider credentials.
+2. Create the protected `production-recovery` GitHub environment through a
+   reviewed repository administration change, with custom deployment branches
+   and exactly one `main` branch policy. Verify that policy before deploying or
+   updating the checked AWS foundation with its exact `production-recovery`
+   GitHub OIDC trust. This environment and the recovery project do not exist
+   today. The private repository's current GitHub Team plan cannot enforce an
+   environment reviewer, so the workflow remains an explicit manual operator
+   action rather than evidence of two-person approval.
+3. Populate `production-recovery` with exactly these values:
+
+   | Class   | Names                                                                                                                                                                                             |
+   | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Vars    | `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_REGION`, `AWS_RESTORE_ROLE_ARN`, `PRODUCTION_SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `SUPABASE_PROJECT_REF`, `SUPABASE_REGION` |
+   | Secrets | `DIRECT_URL`                                                                                                                                                                                      |
+
+   Use `AWS_REGION=us-east-1` and `SUPABASE_REGION=us-east-1`.
+   `SUPABASE_PROJECT_REF` and the project-qualified, TLS-required owner
+   `DIRECT_URL` must identify the recovery project; the production and staging
+   ref variables identify only the two forbidden targets. Use the
+   CloudFormation `RestoreRoleArn` output for `AWS_RESTORE_ROLE_ARN`. Do not add
+   `SUPABASE_ACCESS_TOKEN`, source database/Storage credentials, application
+   runtime credentials, or long-lived AWS keys.
+
+4. Select one exact retained backup ID in
+   `YYYY-MM-DD/<positive-run-id>-<positive-attempt>` form. It must have been
+   created at the currently checked schema head and floor. Dispatch from current
+   `main`, typing the recovery ref a second time:
+
+   ```sh
+   gh workflow run recovery-drills.yml --ref main \
+     -f backup_id='<exact-backup-id>' \
+     -f confirm_recovery_project_ref='<20-character-recovery-project-ref>'
+   gh run list --workflow recovery-drills.yml --branch main --limit 1
+   gh run watch '<run-id>' --exit-status
+   ```
+
+5. Require the complete sequence to pass: download exact retained S3 object
+   versions with the read-only restore role; preflight the completion,
+   manifest, hashes, source project, current schema, classification, and typed
+   recovery ref; reset the recovery project from checked migrations; prove the
+   clean migration/classification/Storage baseline, zero Auth users/identities,
+   and absence of login-capable `provena_*` roles; restore the data-only `app`
+   archive with pinned PostgreSQL 17.6; verify migration state, schema, table
+   readability, and the same isolation boundary; then reset and verify the
+   recovery project again. The downloaded bundle is removed and no artifact is
+   uploaded.
+6. A hard cancellation can interrupt GitHub's `always()` cleanup. Until an
+   operator has rerun and verified the cleanup command below from a reviewed
+   protected shell, treat the recovery project as contaminated and do not use
+   it for another drill:
+
+   ```sh
+   export DIRECT_URL='<recovery owner direct-or-session TLS URL on port 5432>'
+   export PRODUCTION_SUPABASE_PROJECT_REF='<production-project-ref>'
+   export STAGING_SUPABASE_PROJECT_REF='<staging-project-ref>'
+   export SUPABASE_PROJECT_REF='<recovery-project-ref>'
+   export SUPABASE_REGION='us-east-1'
+   pnpm backup:production:restore:hosted -- cleanup \
+     '<recovery-project-ref>'
+   ```
+
+   If that command reports preserved Auth identities or login-capable
+   `provena_*` roles, do not weaken the isolation check. Recreate the dedicated
+   recovery project, or remove the contamination through a separately reviewed
+   Supabase administration change, before retrying cleanup verification.
+
+The preflight deliberately fails before any recovery-target mutation when the
+manifest or current checked classification contains a Storage bucket. The
+bundle format does not preserve enough bucket/service metadata to claim a
+hosted Storage restore. This drill proves only current-schema `app` database
+recovery in the dedicated project. It does not restore Auth, Storage service
+state, Vault/root keys, runtime logins, provider/platform configuration, or
+feature-owned reconciliation; it does not test production cutover and makes no
+full-RTO claim. Older-schema restore, Storage-service restore, complete Supabase
+disaster recovery, retention deletion, and Object Lock automation remain
+deferred. The 35-daily/12-monthly retention goal is therefore not yet enforced.
+Hosted runtime telemetry activation and general application alerting also
+remain separate from the implemented backup-specific monitor.
+
+A hosted restore must restore object bytes separately and reconcile them with
+feature-owned artifact metadata. If capture and local verification cannot
+finish within the protected runner's 30-minute budget as data grows, move these
+checked commands to a scheduled AWS task and supersede this execution choice
+before relaxing the RPO. Feature-owned restore rules—such as Auth rebinding or
+provider credential invalidation—must be reviewed restore commands with audit
+evidence, not edits to a retained archive.
+
+## Runbook: production backup alarm
+
+1. Record which alarm fired, its state-change time, the last successful backup
+   workflow run, and the newest completion key. Do not include completion
+   contents, source credentials, or database/Storage data in the incident log.
+2. For `provena-production-backup-workflow-failed`, inspect the protected
+   workflow's first failing step. A source capture failure and a destination or
+   recovery-verification failure have different owners; do not bypass the
+   failed check or write a completion marker manually.
+3. For `provena-production-backup-unhealthy`, invoke
+   `provena-production-backup-monitor` once and inspect only its fixed-field
+   CloudWatch log plus S3 version metadata. Check for a missing current object,
+   delete marker, overwrite, wrong SSE-KMS key, or malformed completion record.
+   Never delete a version or overwrite retained evidence during diagnosis.
+4. For `provena-production-backup-stale`, confirm the GitHub schedule and the
+   last completion time. Once the source and destination are healthy, dispatch
+   exactly one protected `main` run; concurrency prevents overlapping backups.
+5. A missing immediate workflow metric can mean hard cancellation or failed
+   OIDC configuration. A red workflow whose backup completed can also mean the
+   final metric publication itself failed; GitHub is the immediate detector for
+   that case. The hourly monitor is the backstop for backup health, not
+   permission to wait past the 26-hour alert.
+6. Resolve the incident only after a new workflow completes publication and
+   isolated recovery, the hourly monitor publishes healthy/fresh metrics, all
+   three alarms return to `OK`, and any completion-health/staleness recovery
+   notification reaches the owned email. The edge-triggered workflow-failure
+   alarm intentionally sends no `OK` email. Escalate a missed Storage RPO or
+   suspected deletion/overwrite through the standard incident sequence.
 
 ## Standard incident sequence
 
@@ -104,16 +408,18 @@ For every incident:
 1. Stop the release before the next deployable when a migration, readiness, sync, or smoke gate fails.
 2. Record Git SHA, schema revision, Vercel deployment IDs, and failing check.
 3. If migration did not apply, fix and rerun the protected release; do not deploy apps expecting it.
-4. If an additive migration applied but workflows/web failed, leave the expanded schema, promote the previous compatible deployment, and pause new triggers outside its schema range.
+4. If an additive migration applied but workflows/web failed, leave the expanded schema and keep the prior deployment that the release already re-proved against the new database window. The failure handler restores a moved project domain only when it still points to this run's candidate and verifies the recovery target; if that fails, manually run `vercel rollback` for the prior immutable production URL. On the first release after Inngest sync was attempted, it retains the verified workflow candidate and retries sync because the bootstrap cannot restore an unsynced Cloud registry; web still rolls back. Pause new triggers outside the recovered range.
 5. Resync the previous workflow `/api/inngest` registry when function configuration changed.
-6. Run readiness plus synthetic outbox workflow. Reopen traffic only when both pass.
+6. Run both readiness probes and the neutral infrastructure canary, plus any
+   feature-owned smoke paths that exist. Reopen traffic only when all applicable
+   checks pass.
 7. Repair database mistakes with a reviewed forward migration. Never delete/edit a production migration row.
 
 ## Runbook: schema incompatibility
 
-1. Confirm database revision and each deployed app's supported min/max from `/api/ready`/release manifest.
+1. Confirm the database head/floor and each deployed app's supported min/max from `/api/ready` and the release summary.
 2. Pause worker claims automatically; keep liveness available.
-3. Promote a deployment whose range includes the database, or apply the missing reviewed migration through the release workflow.
+3. Roll the configured project domain back to a previously served immutable production deployment whose range includes the database, or apply the missing reviewed migration through the release workflow. Verify the exact restored deployment ID.
 4. Do not change compatibility constants or revision rows manually merely to make readiness green.
 5. Verify grants/RLS/protected functions and run the synthetic command/workflow before resuming claims.
 

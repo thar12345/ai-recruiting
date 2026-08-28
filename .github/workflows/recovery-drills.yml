@@ -1,0 +1,178 @@
+name: Recover production backup
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_id:
+        description: Exact retained production backup ID to recover
+        required: true
+        type: string
+      confirm_recovery_project_ref:
+        description: Type the dedicated recovery Supabase project ref
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: production-recovery
+  cancel-in-progress: false
+
+jobs:
+  recovery:
+    name: Recover production backup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: production-recovery
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authorize the dedicated recovery target
+        env:
+          CONFIRM_RECOVERY_PROJECT_REF: ${{ inputs.confirm_recovery_project_ref }}
+          RECOVERY_SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+        run: |
+          test "${GITHUB_REF}" = "refs/heads/main"
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          test "${CONFIRM_RECOVERY_PROJECT_REF}" = "${RECOVERY_SUPABASE_PROJECT_REF}"
+
+      - name: Set up Docker
+        uses: docker/setup-docker-action@77e84dbf09b47d1e29270283c22f16145aa85ca1 # v5.4.0
+        with:
+          version: v29.7.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Enable repository-pinned pnpm
+        run: |
+          corepack enable pnpm
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+
+      - name: Restore pnpm store
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify AWS CLI
+        run: aws --version 2>&1 | grep --extended-regexp '^aws-cli/2[.]'
+
+      - name: Configure read-only AWS restore credentials
+        id: restore_credentials
+        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          output-credentials: true
+          output-env-credentials: false
+          role-to-assume: ${{ vars.AWS_RESTORE_ROLE_ARN }}
+          role-session-name: provena-recovery-${{ github.run_id }}
+          unset-current-credentials: true
+
+      - name: Download exact retained backup
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.restore_credentials.outputs.aws-access-key-id }}
+          AWS_BACKUP_BUCKET: ${{ vars.AWS_BACKUP_BUCKET }}
+          AWS_BACKUP_KMS_KEY_ARN: ${{ vars.AWS_BACKUP_KMS_KEY_ARN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          AWS_RESTORE_ROLE_ARN: ${{ vars.AWS_RESTORE_ROLE_ARN }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.restore_credentials.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.restore_credentials.outputs.aws-session-token }}
+          BACKUP_ID: ${{ inputs.backup_id }}
+          BUNDLE_DIRECTORY: ${{ runner.temp }}/provena-production-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+        run: >-
+          pnpm backup:production:download --
+          "${BACKUP_ID}" "${BUNDLE_DIRECTORY}"
+
+      - name: Preflight hosted recovery
+        id: preflight
+        env:
+          BACKUP_ID: ${{ inputs.backup_id }}
+          BUNDLE_DIRECTORY: ${{ runner.temp }}/provena-production-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+          CONFIRM_RECOVERY_PROJECT_REF: ${{ inputs.confirm_recovery_project_ref }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+          STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+        run: >-
+          pnpm backup:production:restore:hosted -- preflight
+          "${BACKUP_ID}" "${BUNDLE_DIRECTORY}" "${CONFIRM_RECOVERY_PROJECT_REF}"
+
+      - name: Restore and verify the hosted database backup
+        id: restore
+        env:
+          BACKUP_ID: ${{ inputs.backup_id }}
+          BUNDLE_DIRECTORY: ${{ runner.temp }}/provena-production-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+          CONFIRM_RECOVERY_PROJECT_REF: ${{ inputs.confirm_recovery_project_ref }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+          STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+        run: >-
+          pnpm backup:production:restore:hosted -- restore
+          "${BACKUP_ID}" "${BUNDLE_DIRECTORY}" "${CONFIRM_RECOVERY_PROJECT_REF}"
+
+      - name: Reset and verify the recovery target
+        id: cleanup
+        if: ${{ always() && steps.preflight.outcome == 'success' }}
+        env:
+          CONFIRM_RECOVERY_PROJECT_REF: ${{ inputs.confirm_recovery_project_ref }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+          STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+        run: >-
+          pnpm backup:production:restore:hosted -- cleanup
+          "${CONFIRM_RECOVERY_PROJECT_REF}"
+
+      - name: Remove the downloaded recovery bundle
+        id: remove_bundle
+        if: ${{ always() }}
+        env:
+          BUNDLE_DIRECTORY: ${{ runner.temp }}/provena-production-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          case "${BUNDLE_DIRECTORY}" in
+            "${RUNNER_TEMP}"/provena-production-recovery-*) ;;
+            *) exit 1 ;;
+          esac
+          rm -rf -- "${BUNDLE_DIRECTORY}"
+
+      - name: Record successful recovery evidence
+        if: ${{ steps.restore.outcome == 'success' && steps.cleanup.outcome == 'success' && steps.remove_bundle.outcome == 'success' }}
+        env:
+          BACKUP_ID: ${{ inputs.backup_id }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+          RECOVERY_SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+        run: |
+          {
+            echo "### Production database recovery drill passed"
+            echo "- Backup ID: \`${BACKUP_ID}\`"
+            echo "- Repository revision: \`${GITHUB_SHA}\`"
+            echo "- Source project: \`${PRODUCTION_SUPABASE_PROJECT_REF}\`"
+            echo "- Recovery project: \`${RECOVERY_SUPABASE_PROJECT_REF}\`"
+            echo "- Exact retained object versions and checksums: verified"
+            echo "- Hosted database restore and readback: verified"
+            echo "- Storage buckets and objects: 0 (required by preflight)"
+            echo "- Auth users/identities and login-capable Provena roles: 0"
+            echo "- Recovery target cleanup: verified"
+          } >> "${GITHUB_STEP_SUMMARY}"

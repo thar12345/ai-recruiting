@@ -1,0 +1,176 @@
+import { PrismaPg } from "@prisma/adapter-pg";
+import type { PoolConfig } from "pg";
+
+import {
+  Prisma,
+  PrismaClient,
+  type PrismaClient as GeneratedPrismaClient,
+} from "./generated/prisma/client.ts";
+import {
+  evaluateSchemaCompatibility,
+  type SchemaCompatibility,
+} from "./schema-compatibility.ts";
+
+export type DatabaseRuntime =
+  "web-readiness" | "worker-readiness" | "web" | "worker";
+
+export interface CreateDatabaseOptions {
+  readonly onError?: () => void;
+  readonly runtime: DatabaseRuntime;
+}
+
+export interface Database {
+  readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
+  readonly close: () => Promise<void>;
+}
+
+const idleTimeoutMilliseconds = 30_000;
+const lockTimeoutMilliseconds = 2_000;
+const runtimeFailureMessage = "The runtime database is unavailable.";
+
+export class RuntimeDatabaseError extends Error {
+  constructor() {
+    super(runtimeFailureMessage);
+    this.name = "RuntimeDatabaseError";
+  }
+}
+
+function runtimeSettings(runtime: DatabaseRuntime) {
+  if (runtime === "web-readiness" || runtime === "worker-readiness") {
+    return {
+      applicationName:
+        runtime === "web-readiness"
+          ? "provena_web_readiness"
+          : "provena_workflows_readiness",
+      connectionTimeout: 1_000,
+      idleTransactionTimeout: 1_000,
+      maximumConnections: 1,
+      statementTimeout: 1_000,
+      transactionMaxWait: 1_000,
+      transactionTimeout: 1_000,
+    };
+  }
+
+  return runtime === "web"
+    ? {
+        applicationName: "provena_web",
+        connectionTimeout: 10_000,
+        idleTransactionTimeout: 10_000,
+        maximumConnections: 3,
+        statementTimeout: 10_000,
+        transactionMaxWait: 2_000,
+        transactionTimeout: 10_000,
+      }
+    : {
+        applicationName: "provena_workflows",
+        connectionTimeout: 10_000,
+        idleTransactionTimeout: 60_000,
+        maximumConnections: 5,
+        statementTimeout: 60_000,
+        transactionMaxWait: 2_000,
+        transactionTimeout: 60_000,
+      };
+}
+
+/** The exact node-postgres pool contract used by the Prisma adapter. */
+export function createDatabasePoolConfig(
+  connectionString: string,
+  runtime: DatabaseRuntime,
+): Readonly<PoolConfig> {
+  const settings = runtimeSettings(runtime);
+  const poolConfig: PoolConfig = {
+    allowExitOnIdle: true,
+    application_name: settings.applicationName,
+    connectionString,
+    connectionTimeoutMillis: settings.connectionTimeout,
+    idle_in_transaction_session_timeout: settings.idleTransactionTimeout,
+    idleTimeoutMillis: idleTimeoutMilliseconds,
+    keepAlive: true,
+    max: settings.maximumConnections,
+    min: 0,
+    query_timeout: settings.statementTimeout,
+    statement_timeout: settings.statementTimeout,
+  };
+  if (runtime === "web") poolConfig.lock_timeout = lockTimeoutMilliseconds;
+  return Object.freeze(poolConfig);
+}
+
+function reportPoolError(callback: (() => void) | undefined): void {
+  try {
+    callback?.();
+  } catch {
+    // A reporting hook must not turn an idle connection failure into a crash.
+  }
+}
+
+/**
+ * Construct one server-runtime Prisma client backed by a deliberately small
+ * node-postgres pool. Callers own the returned handle and must close it.
+ */
+export function createDatabase(
+  connectionString: string,
+  options: CreateDatabaseOptions,
+): Database {
+  const poolConfig = createDatabasePoolConfig(
+    connectionString,
+    options.runtime,
+  );
+  const settings = runtimeSettings(options.runtime);
+  let client: GeneratedPrismaClient;
+  try {
+    const adapter = new PrismaPg(poolConfig, {
+      onPoolError: () => reportPoolError(options.onError),
+      schema: "app",
+    });
+    client = new PrismaClient({
+      adapter,
+      errorFormat: "minimal",
+      transactionOptions: {
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+        maxWait: settings.transactionMaxWait,
+        timeout: settings.transactionTimeout,
+      },
+    });
+  } catch {
+    throw new RuntimeDatabaseError();
+  }
+
+  let closed = false;
+  let closing: Promise<void> | undefined;
+  const database = Object.freeze({
+    checkSchemaCompatibility: async (): Promise<SchemaCompatibility> => {
+      if (closed) throw new RuntimeDatabaseError();
+      try {
+        const rows = await client.$queryRaw<
+          readonly {
+            readonly currentRevision: string | null;
+            readonly minimumRuntimeRevision: string | null;
+          }[]
+        >`select current_revision as "currentRevision", minimum_runtime_revision as "minimumRuntimeRevision" from private.current_schema_state()`;
+        if (
+          !Array.isArray(rows) ||
+          rows.length !== 1 ||
+          (typeof rows[0]?.currentRevision !== "string" &&
+            rows[0]?.currentRevision !== null) ||
+          (typeof rows[0]?.minimumRuntimeRevision !== "string" &&
+            rows[0]?.minimumRuntimeRevision !== null)
+        ) {
+          throw new RuntimeDatabaseError();
+        }
+        return evaluateSchemaCompatibility(rows[0]);
+      } catch {
+        throw new RuntimeDatabaseError();
+      }
+    },
+    close: async (): Promise<void> => {
+      if (closing !== undefined) return closing;
+      closed = true;
+      closing = client.$disconnect().catch(() => {
+        throw new RuntimeDatabaseError();
+      });
+      return closing;
+    },
+  } satisfies Database);
+
+  return database;
+}

@@ -1,11 +1,25 @@
 packages:
   - "apps/*"
+  - "packages/*"
 
 allowBuilds:
   "@parcel/watcher": false
+  "@prisma/client@7.10.0": false
+  "@prisma/engines@7.10.0": true
+  "@sentry/cli": true
   "@swc/core": false
+  esbuild: true
+  inngest-cli: true
+  "prisma@7.10.0": false
+  "protobufjs@7.6.6": false
   sharp: false
   unrs-resolver: false
+
+overrides:
+  # Inngest CLI 1.44 accepts the patched archive reader outside its declared range.
+  "inngest-cli@1.44.0>adm-zip": "0.6.0"
+  # Prisma 7.10 pins a version affected by GHSA-ggr8-5vv4-36mx.
+  "@prisma/config@7.10.0>deepmerge-ts": "8.0.2"
 
 minimumReleaseAgeExclude:
   - "@next/env@16.3.3"

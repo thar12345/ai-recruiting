@@ -1,0 +1,591 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { Client } from "pg";
+
+import type {
+  HostedDatabaseProvisioningConfig,
+  HostedEnvironment,
+} from "../../packages/config/src/release.js";
+import type { MigrationFile } from "./migration-contract.js";
+import {
+  hostedRuntimeProvisioningSql,
+  runHostedDatabaseProvisioningCli,
+  sslEnforcementIsEnabled,
+  verifyHostedReleaseCompatibility,
+  verifyHostedProject,
+  verifySslEnforcement,
+} from "./provision-hosted-database.js";
+
+const projectRef = "abcdefghijklmnopqrst";
+const organizationId = "bcdefghijklmnopqrstu";
+const directUrl = `postgresql://postgres.${projectRef}:owner-secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require`;
+
+const config: HostedDatabaseProvisioningConfig = Object.freeze({
+  directUrl,
+  environment: "staging",
+  organizationId,
+  projectRef,
+  region: "us-east-1",
+  slot: "blue",
+  web: Object.freeze({
+    connectionString: `postgresql://provena_web_login_blue.${projectRef}:web-secret@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require`,
+    login: "provena_web_login_blue",
+    password: "web-secret",
+    runtime: "web",
+  }),
+  worker: Object.freeze({
+    connectionString: `postgresql://provena_worker_login_blue.${projectRef}:worker-secret@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require`,
+    login: "provena_worker_login_blue",
+    password: "worker-secret",
+    runtime: "worker",
+  }),
+});
+
+function projectOutput(
+  overrides: Readonly<Record<string, unknown>> = {},
+): string {
+  return JSON.stringify([
+    {
+      database: { postgres_engine: "17" },
+      id: projectRef,
+      organization_id: organizationId,
+      region: "us-east-1",
+      status: "ACTIVE_HEALTHY",
+      ...overrides,
+    },
+  ]);
+}
+
+const sslOutput = JSON.stringify({
+  appliedSuccessfully: true,
+  currentConfig: { database: true },
+});
+const inventory: readonly MigrationFile[] = Object.freeze([
+  Object.freeze({
+    filename: "20260827114317_create_database_foundations.sql",
+    name: "create_database_foundations",
+    statements: Object.freeze(["select 1"]),
+    version: "20260827114317",
+  }),
+  Object.freeze({
+    filename: "20260828111059_add_staged_schema_compatibility.sql",
+    name: "add_staged_schema_compatibility",
+    statements: Object.freeze(["select 2"]),
+    version: "20260828111059",
+  }),
+  Object.freeze({
+    filename: "20260828115502_enable_production_backups.sql",
+    name: "enable_production_backups",
+    statements: Object.freeze(["select 3"]),
+    version: "20260828115502",
+  }),
+]);
+
+test("accepts a pristine hosted project without querying an absent migration ledger", async () => {
+  const descriptors = {
+    connect: Object.getOwnPropertyDescriptor(Client.prototype, "connect"),
+    end: Object.getOwnPropertyDescriptor(Client.prototype, "end"),
+    query: Object.getOwnPropertyDescriptor(Client.prototype, "query"),
+  };
+  const queries: string[] = [];
+
+  Object.defineProperties(Client.prototype, {
+    connect: {
+      configurable: true,
+      value: async () => undefined,
+      writable: true,
+    },
+    end: {
+      configurable: true,
+      value: async () => undefined,
+      writable: true,
+    },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        queries.push(sql);
+        return {
+          rows: [
+            {
+              has_migration_ledger: false,
+              has_revision_table: false,
+              has_state_function: false,
+            },
+          ],
+        };
+      },
+      writable: true,
+    },
+  });
+
+  try {
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(
+        {
+          ...config,
+          directUrl: config.directUrl.replace(
+            "sslmode=require",
+            "sslmode=verify-full",
+          ),
+        },
+        inventory,
+      ),
+    );
+    assert.equal(queries.length, 1);
+    assert.doesNotMatch(queries[0]!, /from supabase_migrations/u);
+  } finally {
+    for (const [name, descriptor] of Object.entries(descriptors)) {
+      if (descriptor === undefined)
+        Reflect.deleteProperty(Client.prototype, name);
+      else Object.defineProperty(Client.prototype, name, descriptor);
+    }
+  }
+});
+
+test("runs the complete hosted staging provisioning sequence", async () => {
+  const calls: Array<{
+    readonly arguments: readonly string[];
+    readonly capture: boolean;
+  }> = [];
+  const messages: string[] = [];
+  const pollTimeouts: number[] = [];
+  let provisioned = false;
+  let preflighted = false;
+  let sslReads = 0;
+  let sslWaits = 0;
+  let time = 0;
+
+  const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
+    loadConfig: () => config,
+    nowMilliseconds: () => time,
+    provisionAndVerify: async (received, receivedInventory) => {
+      assert.equal(received, config);
+      assert.equal(receivedInventory, inventory);
+      provisioned = true;
+    },
+    readInventory: async () => inventory,
+    runSupabase: (arguments_, capture, timeoutMilliseconds) => {
+      calls.push({ arguments: [...arguments_], capture });
+      if (timeoutMilliseconds !== undefined) {
+        pollTimeouts.push(timeoutMilliseconds);
+      }
+      if (arguments_[0] === "projects") {
+        return { status: 0, stdout: projectOutput() };
+      }
+      if (arguments_[1] === "get") {
+        sslReads += 1;
+        return {
+          status: 0,
+          stdout:
+            sslReads === 1
+              ? JSON.stringify({
+                  appliedSuccessfully: true,
+                  currentConfig: { database: false },
+                })
+              : sslReads === 2
+                ? JSON.stringify({
+                    appliedSuccessfully: false,
+                    currentConfig: { database: true },
+                  })
+                : sslOutput,
+        };
+      }
+      return { status: 0 };
+    },
+    stderr: (message) => messages.push(message),
+    stdout: (message) => messages.push(message),
+    verifyReleaseCompatibility: async (received, receivedInventory) => {
+      assert.equal(received, config);
+      assert.equal(receivedInventory, inventory);
+      preflighted = true;
+    },
+    waitForSsl: async (milliseconds) => {
+      sslWaits += 1;
+      time += milliseconds;
+    },
+  });
+
+  assert.equal(exitCode, 0);
+  assert.equal(preflighted, true);
+  assert.equal(provisioned, true);
+  assert.deepEqual(calls, [
+    {
+      arguments: ["projects", "list", "--output", "json"],
+      capture: true,
+    },
+    {
+      arguments: [
+        "ssl-enforcement",
+        "get",
+        "--project-ref",
+        projectRef,
+        "--output",
+        "json",
+        "--experimental",
+      ],
+      capture: true,
+    },
+    {
+      arguments: [
+        "ssl-enforcement",
+        "update",
+        "--project-ref",
+        projectRef,
+        "--enable-db-ssl-enforcement",
+        "--experimental",
+        "--yes",
+      ],
+      capture: false,
+    },
+    {
+      arguments: [
+        "ssl-enforcement",
+        "get",
+        "--project-ref",
+        projectRef,
+        "--output",
+        "json",
+        "--experimental",
+      ],
+      capture: true,
+    },
+    {
+      arguments: [
+        "ssl-enforcement",
+        "get",
+        "--project-ref",
+        projectRef,
+        "--output",
+        "json",
+        "--experimental",
+      ],
+      capture: true,
+    },
+    {
+      arguments: [
+        "db",
+        "push",
+        "--db-url",
+        directUrl,
+        "--skip-vault",
+        "--yes",
+        "--dry-run",
+      ],
+      capture: false,
+    },
+    {
+      arguments: ["db", "push", "--db-url", directUrl, "--skip-vault", "--yes"],
+      capture: false,
+    },
+    {
+      arguments: ["test", "db", "--db-url", directUrl],
+      capture: false,
+    },
+  ]);
+  assert.equal(sslWaits, 1);
+  assert.deepEqual(pollTimeouts, [10_000, 10_000]);
+  assert.deepEqual(messages, ["Hosted staging database provisioning passed."]);
+  assert.equal(
+    calls.some(({ arguments: values }) =>
+      values.some((value) =>
+        ["config", "--include-roles", "--include-seed"].includes(value),
+      ),
+    ),
+    false,
+  );
+});
+
+test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
+  let calls = 0;
+  const loadedEnvironments: HostedEnvironment[] = [];
+  const messages: string[] = [];
+  const dependencies = {
+    loadConfig: (environment: HostedEnvironment) => {
+      loadedEnvironments.push(environment);
+      return { ...config, environment };
+    },
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => undefined,
+    readInventory: async () => inventory,
+    runSupabase: (arguments_: readonly string[]) => {
+      calls += 1;
+      return arguments_[0] === "projects"
+        ? { status: 0, stdout: projectOutput() }
+        : arguments_[1] === "get"
+          ? { status: 0, stdout: sslOutput }
+          : { status: 0 };
+    },
+    stderr: (message: string) => messages.push(message),
+    stdout: (message: string) => messages.push(message),
+    verifyReleaseCompatibility: async () => undefined,
+    waitForSsl: async () => undefined,
+  };
+
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(["--", "staging"], dependencies),
+    0,
+  );
+  assert.equal(calls, 5);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(["production"], dependencies),
+    0,
+  );
+  assert.equal(calls, 10);
+  assert.deepEqual(loadedEnvironments, ["staging", "production"]);
+  assert.deepEqual(messages.slice(0, 2), [
+    "Hosted staging database provisioning passed.",
+    "Hosted production database provisioning passed.",
+  ]);
+
+  assert.equal(await runHostedDatabaseProvisioningCli([], dependencies), 2);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(["development"], dependencies),
+    2,
+  );
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "unexpected"],
+      dependencies,
+    ),
+    2,
+  );
+  assert.equal(calls, 10);
+  assert.deepEqual(loadedEnvironments, ["staging", "production"]);
+  assert.deepEqual(messages.slice(2), [
+    "Usage: pnpm db:hosted:provision -- <staging|production>",
+    "Usage: pnpm db:hosted:provision -- <staging|production>",
+    "Usage: pnpm db:hosted:provision -- <staging|production>",
+  ]);
+});
+
+test("stops before contacting Supabase when config resolves another target", async () => {
+  let calls = 0;
+  const messages: string[] = [];
+  const exitCode = await runHostedDatabaseProvisioningCli(["production"], {
+    loadConfig: () => config,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => undefined,
+    readInventory: async () => inventory,
+    runSupabase: () => {
+      calls += 1;
+      return { status: 0 };
+    },
+    stderr: (message) => messages.push(message),
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async () => undefined,
+    waitForSsl: async () => undefined,
+  });
+
+  assert.equal(exitCode, 1);
+  assert.equal(calls, 0);
+  assert.deepEqual(messages, [
+    "Hosted production database provisioning failed.",
+  ]);
+});
+
+test("stops before mutation when the hosted target is not exact", async () => {
+  let calls = 0;
+  let provisioned = false;
+  const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
+    loadConfig: () => config,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      provisioned = true;
+    },
+    readInventory: async () => inventory,
+    runSupabase: () => {
+      calls += 1;
+      return { status: 0, stdout: projectOutput({ region: "us-west-2" }) };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async () => undefined,
+    waitForSsl: async () => undefined,
+  });
+
+  assert.equal(exitCode, 1);
+  assert.equal(calls, 1);
+  assert.equal(provisioned, false);
+});
+
+test("stops before contacting Supabase when migration inputs are unavailable", async () => {
+  let calls = 0;
+  const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
+    loadConfig: () => config,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => undefined,
+    readInventory: () => Promise.reject(new Error("uncommitted")),
+    runSupabase: () => {
+      calls += 1;
+      return { status: 0 };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async () => undefined,
+    waitForSsl: async () => undefined,
+  });
+
+  assert.equal(exitCode, 1);
+  assert.equal(calls, 0);
+});
+
+test("rejects an incompatible hosted schema before any mutable command", async () => {
+  const calls: string[][] = [];
+  let provisioned = false;
+  const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
+    loadConfig: () => config,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      provisioned = true;
+    },
+    readInventory: async () => inventory,
+    runSupabase: (arguments_) => {
+      calls.push([...arguments_]);
+      return { status: 0, stdout: projectOutput() };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async () => {
+      throw new Error("incompatible");
+    },
+    waitForSsl: async () => undefined,
+  });
+
+  assert.equal(exitCode, 1);
+  assert.deepEqual(calls, [["projects", "list", "--output", "json"]]);
+  assert.equal(provisioned, false);
+});
+
+test("stops when TLS enforcement cannot be proved", async () => {
+  let calls = 0;
+  let provisioned = false;
+  let waits = 0;
+  let time = 0;
+  const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
+    loadConfig: () => config,
+    nowMilliseconds: () => time,
+    provisionAndVerify: async () => {
+      provisioned = true;
+    },
+    readInventory: async () => inventory,
+    runSupabase: (arguments_) => {
+      calls += 1;
+      if (arguments_[0] === "projects") {
+        return { status: 0, stdout: projectOutput() };
+      }
+      if (arguments_[1] === "get") {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            appliedSuccessfully: true,
+            currentConfig: { database: false },
+          }),
+        };
+      }
+      return { status: 0 };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async () => undefined,
+    waitForSsl: async (milliseconds) => {
+      waits += 1;
+      time += milliseconds;
+    },
+  });
+
+  assert.equal(exitCode, 1);
+  assert.equal(calls, 63);
+  assert.equal(waits, 60);
+  assert.equal(provisioned, false);
+});
+
+test("stops when migration, runtime, or database tests fail", async () => {
+  for (const failurePoint of [
+    "dry-run",
+    "apply",
+    "runtime",
+    "database-test",
+  ] as const) {
+    let migrationCalls = 0;
+    let provisioned = false;
+    const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
+      loadConfig: () => config,
+      nowMilliseconds: () => 0,
+      provisionAndVerify: async () => {
+        provisioned = true;
+        if (failurePoint === "runtime") throw new Error("unavailable");
+      },
+      readInventory: async () => inventory,
+      runSupabase: (arguments_) => {
+        if (arguments_[0] === "projects") {
+          return { status: 0, stdout: projectOutput() };
+        }
+        if (arguments_[1] === "get") {
+          return { status: 0, stdout: sslOutput };
+        }
+        if (arguments_[0] === "db") {
+          migrationCalls += 1;
+          if (failurePoint === "dry-run" && migrationCalls === 1) {
+            return { status: 1 };
+          }
+          if (failurePoint === "apply" && migrationCalls === 2) {
+            return { status: 1 };
+          }
+        }
+        if (failurePoint === "database-test" && arguments_[0] === "test") {
+          return { status: 1 };
+        }
+        return { status: 0 };
+      },
+      stderr: () => undefined,
+      stdout: () => undefined,
+      verifyReleaseCompatibility: async () => undefined,
+      waitForSsl: async () => undefined,
+    });
+
+    assert.equal(exitCode, 1);
+    assert.equal(provisioned, failurePoint === "runtime");
+    assert.equal(migrationCalls, failurePoint === "dry-run" ? 1 : 2);
+  }
+});
+
+test("validates project and SSL management responses", () => {
+  verifyHostedProject(projectOutput(), config);
+  verifySslEnforcement(sslOutput);
+  assert.equal(sslEnforcementIsEnabled(sslOutput), true);
+
+  for (const output of [
+    projectOutput({ organization_id: "zzzzzzzzzzzzzzzzzzzz" }),
+    projectOutput({ status: "PAUSED" }),
+    projectOutput({ database: { postgres_engine: "16" } }),
+    "{}",
+  ]) {
+    assert.throws(() => verifyHostedProject(output, config));
+  }
+  for (const output of [
+    JSON.stringify({
+      appliedSuccessfully: false,
+      currentConfig: { database: true },
+    }),
+    JSON.stringify({
+      appliedSuccessfully: true,
+      currentConfig: { database: false },
+    }),
+    "[]",
+  ]) {
+    assert.throws(() => verifySslEnforcement(output));
+  }
+});
+
+test("builds only the selected hosted runtime login slot", () => {
+  const blue = hostedRuntimeProvisioningSql("blue");
+  const green = hostedRuntimeProvisioningSql("green");
+
+  assert.match(blue, /provena_web_login_blue/u);
+  assert.match(blue, /provena_worker_login_blue/u);
+  assert.doesNotMatch(blue, /login_green|provena_backup_login/u);
+  assert.match(green, /provena_web_login_green/u);
+  assert.match(green, /provena_worker_login_green/u);
+  assert.doesNotMatch(green, /login_blue|provena_backup_login/u);
+});
