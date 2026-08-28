@@ -1,7 +1,14 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "Provena production backup destination, encryption, access logging, and least-privilege AWS roles.",
+  "Description": "Provena production backup destination, encryption, access logging, least-privilege AWS roles, and external backup-health alerting.",
   "Parameters": {
+    "AlarmNotificationEmail": {
+      "Type": "String",
+      "AllowedPattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+      "MaxLength": 254,
+      "MinLength": 3,
+      "Description": "Company-owned distribution email that receives and confirms production backup alarms."
+    },
     "CreateGitHubOidcProvider": {
       "Type": "String",
       "Default": "true",
@@ -387,6 +394,461 @@
         }
       }
     },
+    "AlarmKey": {
+      "Type": "AWS::KMS::Key",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "Description": "Encrypts production backup alarm notifications.",
+        "Enabled": true,
+        "EnableKeyRotation": true,
+        "RotationPeriodInDays": 365,
+        "KeySpec": "SYMMETRIC_DEFAULT",
+        "KeyUsage": "ENCRYPT_DECRYPT",
+        "MultiRegion": false,
+        "PendingWindowInDays": 30,
+        "KeyPolicy": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "EnableAccountAdministration",
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+                }
+              },
+              "Action": "kms:*",
+              "Resource": "*"
+            },
+            {
+              "Sid": "AllowCloudWatchAlarmEncryption",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "cloudwatch.amazonaws.com"
+              },
+              "Action": ["kms:Decrypt", "kms:GenerateDataKey*"],
+              "Resource": "*",
+              "Condition": {
+                "ArnLike": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:provena-production-backup-*"
+                  }
+                },
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                }
+              }
+            },
+            {
+              "Sid": "AllowSnsTopicEncryption",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "sns.amazonaws.com"
+              },
+              "Action": ["kms:Decrypt", "kms:GenerateDataKey*"],
+              "Resource": "*",
+              "Condition": {
+                "ArnLike": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:provena-production-backup-alarms"
+                  }
+                },
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  },
+                  "kms:EncryptionContext:aws:sns:topicArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:provena-production-backup-alarms"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Tags": [
+          {
+            "Key": "Application",
+            "Value": "provena-os"
+          },
+          {
+            "Key": "Environment",
+            "Value": "production-backup"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          }
+        ]
+      }
+    },
+    "AlarmTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "DisplayName": "Provena production backup alarms",
+        "KmsMasterKeyId": {
+          "Fn::GetAtt": ["AlarmKey", "Arn"]
+        },
+        "SignatureVersion": "2",
+        "TopicName": "provena-production-backup-alarms",
+        "Tags": [
+          {
+            "Key": "Application",
+            "Value": "provena-os"
+          },
+          {
+            "Key": "Environment",
+            "Value": "production-backup"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          }
+        ]
+      }
+    },
+    "AlarmTopicPolicy": {
+      "Type": "AWS::SNS::TopicPolicy",
+      "Properties": {
+        "Topics": [
+          {
+            "Ref": "AlarmTopic"
+          }
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "AllowCloudWatchAlarmsToPublish",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "cloudwatch.amazonaws.com"
+              },
+              "Action": "sns:Publish",
+              "Resource": {
+                "Ref": "AlarmTopic"
+              },
+              "Condition": {
+                "ArnLike": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:provena-production-backup-*"
+                  }
+                },
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "AlarmEmailSubscription": {
+      "Type": "AWS::SNS::Subscription",
+      "Properties": {
+        "Endpoint": {
+          "Ref": "AlarmNotificationEmail"
+        },
+        "Protocol": "email",
+        "TopicArn": {
+          "Ref": "AlarmTopic"
+        }
+      }
+    },
+    "BackupMonitorLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/provena-production-backup-monitor",
+        "RetentionInDays": 30,
+        "Tags": [
+          {
+            "Key": "Application",
+            "Value": "provena-os"
+          },
+          {
+            "Key": "Environment",
+            "Value": "production-backup"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          }
+        ]
+      }
+    },
+    "BackupMonitorRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "Description": "Reads completion evidence and emits production backup health metrics.",
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "MonitorProductionBackups",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Sid": "ListCompletionVersions",
+                  "Effect": "Allow",
+                  "Action": "s3:ListBucketVersions",
+                  "Resource": {
+                    "Fn::GetAtt": ["BackupBucket", "Arn"]
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "s3:prefix": "completions/"
+                    }
+                  }
+                },
+                {
+                  "Sid": "ReadCompletionVersions",
+                  "Effect": "Allow",
+                  "Action": "s3:GetObjectVersion",
+                  "Resource": {
+                    "Fn::Sub": "${BackupBucket.Arn}/completions/*"
+                  }
+                },
+                {
+                  "Sid": "DecryptCompletionVersions",
+                  "Effect": "Allow",
+                  "Action": "kms:Decrypt",
+                  "Resource": {
+                    "Fn::GetAtt": ["BackupKey", "Arn"]
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "kms:ViaService": {
+                        "Fn::Sub": "s3.${AWS::Region}.${AWS::URLSuffix}"
+                      },
+                      "kms:EncryptionContext:aws:s3:arn": {
+                        "Fn::GetAtt": ["BackupBucket", "Arn"]
+                      }
+                    }
+                  }
+                },
+                {
+                  "Sid": "WriteBackupHealthMetrics",
+                  "Effect": "Allow",
+                  "Action": "cloudwatch:PutMetricData",
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "cloudwatch:namespace": "Provena/ProductionBackup"
+                    }
+                  }
+                },
+                {
+                  "Sid": "WriteMonitorLogs",
+                  "Effect": "Allow",
+                  "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/provena-production-backup-monitor:log-stream:*"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Application",
+            "Value": "provena-os"
+          },
+          {
+            "Key": "Environment",
+            "Value": "production-backup"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          }
+        ]
+      }
+    },
+    "BackupMonitorFunction": {
+      "Type": "AWS::Lambda::Function",
+      "DependsOn": "BackupMonitorLogGroup",
+      "Properties": {
+        "Code": {
+          "ZipFile": "import json\nimport logging\nimport os\nimport re\nfrom datetime import datetime, timezone\n\nimport boto3\n\nBUCKET = os.environ[\"BACKUP_BUCKET\"]\nKMS_KEY_ARN = os.environ[\"BACKUP_KMS_KEY_ARN\"]\nNAMESPACE = \"Provena/ProductionBackup\"\nDIMENSIONS = [{\"Name\": \"Environment\", \"Value\": \"production\"}]\nKEY_PATTERN = re.compile(\n    r\"^completions/(\\d{4}-\\d{2}-\\d{2}/[1-9]\\d*-[1-9]\\d*)\\.json$\"\n)\nMAX_COMPLETION_BYTES = 8 * 1024 * 1024\n\ns3 = boto3.client(\"s3\")\ncloudwatch = boto3.client(\"cloudwatch\")\nlogger = logging.getLogger()\nlogger.setLevel(logging.INFO)\n\n\ndef publish(healthy, age_seconds=None):\n    metrics = [\n        {\n            \"MetricName\": \"CompletionHealthy\",\n            \"Dimensions\": DIMENSIONS,\n            \"Value\": healthy,\n            \"Unit\": \"Count\",\n        }\n    ]\n    if age_seconds is not None:\n        metrics.append(\n            {\n                \"MetricName\": \"CompletionAgeSeconds\",\n                \"Dimensions\": DIMENSIONS,\n                \"Value\": age_seconds,\n                \"Unit\": \"Seconds\",\n            }\n        )\n    cloudwatch.put_metric_data(Namespace=NAMESPACE, MetricData=metrics)\n\n\ndef latest_completion():\n    current_versions = []\n    current_deletes = []\n    version_counts = {}\n    paginator = s3.get_paginator(\"list_object_versions\")\n    for page in paginator.paginate(Bucket=BUCKET, Prefix=\"completions/\"):\n        for version in page.get(\"Versions\", []):\n            key = version.get(\"Key\", \"\")\n            if KEY_PATTERN.fullmatch(key):\n                version_counts[key] = version_counts.get(key, 0) + 1\n                if version.get(\"IsLatest\") is True:\n                    current_versions.append(version)\n        for marker in page.get(\"DeleteMarkers\", []):\n            key = marker.get(\"Key\", \"\")\n            if KEY_PATTERN.fullmatch(key) and marker.get(\"IsLatest\") is True:\n                current_deletes.append(marker)\n\n    if not current_versions:\n        raise RuntimeError(\"no current production backup completion exists\")\n    newest = max(current_versions, key=lambda item: item[\"LastModified\"])\n    if current_deletes and max(\n        item[\"LastModified\"] for item in current_deletes\n    ) >= newest[\"LastModified\"]:\n        raise RuntimeError(\"the newest production backup completion was deleted\")\n    if version_counts.get(newest[\"Key\"]) != 1:\n        raise RuntimeError(\"the newest production backup completion was overwritten\")\n    return newest\n\n\ndef completion_age_seconds():\n    version = latest_completion()\n    match = KEY_PATTERN.fullmatch(version[\"Key\"])\n    if match is None:\n        raise RuntimeError(\"invalid production backup completion key\")\n    backup_id = match.group(1)\n    response = s3.get_object(\n        Bucket=BUCKET,\n        Key=version[\"Key\"],\n        VersionId=version[\"VersionId\"],\n    )\n    content_length = response.get(\"ContentLength\")\n    if (\n        response.get(\"VersionId\") != version[\"VersionId\"]\n        or response.get(\"ServerSideEncryption\") != \"aws:kms\"\n        or response.get(\"SSEKMSKeyId\") != KMS_KEY_ARN\n        or type(content_length) is not int\n        or content_length <= 0\n        or content_length > MAX_COMPLETION_BYTES\n    ):\n        raise RuntimeError(\"invalid production backup completion object\")\n\n    body = response[\"Body\"].read(MAX_COMPLETION_BYTES + 1)\n    if len(body) != content_length:\n        raise RuntimeError(\"incomplete production backup completion object\")\n    completion = json.loads(body)\n    objects = completion.get(\"objects\")\n    if (\n        completion.get(\"formatVersion\") != 1\n        or completion.get(\"status\") != \"complete\"\n        or completion.get(\"backupId\") != backup_id\n        or completion.get(\"runPrefix\") != f\"runs/{backup_id}\"\n        or completion.get(\"manifestKey\") != f\"runs/{backup_id}/manifest.json\"\n        or type(completion.get(\"objectCount\")) is not int\n        or not isinstance(objects, list)\n        or completion[\"objectCount\"] != len(objects)\n    ):\n        raise RuntimeError(\"invalid production backup completion record\")\n\n    age_seconds = (\n        datetime.now(timezone.utc) - version[\"LastModified\"]\n    ).total_seconds()\n    if age_seconds < -300:\n        raise RuntimeError(\"production backup completion is future dated\")\n    return max(age_seconds, 0)\n\n\ndef handler(event, context):\n    try:\n        age_seconds = completion_age_seconds()\n        publish(1, age_seconds)\n        logger.info(\n            json.dumps(\n                {\n                    \"ageSeconds\": round(age_seconds),\n                    \"event\": \"production_backup_monitor\",\n                    \"status\": \"healthy\",\n                }\n            )\n        )\n    except Exception:\n        logger.exception(\n            json.dumps(\n                {\n                    \"event\": \"production_backup_monitor\",\n                    \"status\": \"unhealthy\",\n                }\n            )\n        )\n        try:\n            publish(0)\n        except Exception:\n            logger.exception(\"production backup health metric publication failed\")\n            raise\n"
+        },
+        "Description": "Checks the newest retained production backup completion and publishes health metrics.",
+        "Environment": {
+          "Variables": {
+            "BACKUP_BUCKET": {
+              "Ref": "BackupBucket"
+            },
+            "BACKUP_KMS_KEY_ARN": {
+              "Fn::GetAtt": ["BackupKey", "Arn"]
+            }
+          }
+        },
+        "FunctionName": "provena-production-backup-monitor",
+        "Handler": "index.handler",
+        "MemorySize": 256,
+        "ReservedConcurrentExecutions": 1,
+        "Role": {
+          "Fn::GetAtt": ["BackupMonitorRole", "Arn"]
+        },
+        "Runtime": "python3.14",
+        "Timeout": 30,
+        "Tags": [
+          {
+            "Key": "Application",
+            "Value": "provena-os"
+          },
+          {
+            "Key": "Environment",
+            "Value": "production-backup"
+          },
+          {
+            "Key": "ManagedBy",
+            "Value": "cloudformation"
+          }
+        ]
+      }
+    },
+    "BackupMonitorSchedule": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Description": "Checks production backup completion health every hour.",
+        "Name": "provena-production-backup-monitor",
+        "ScheduleExpression": "cron(47 * * * ? *)",
+        "State": "ENABLED",
+        "Targets": [
+          {
+            "Arn": {
+              "Fn::GetAtt": ["BackupMonitorFunction", "Arn"]
+            },
+            "Id": "BackupMonitor",
+            "RetryPolicy": {
+              "MaximumEventAgeInSeconds": 3600,
+              "MaximumRetryAttempts": 2
+            }
+          }
+        ]
+      }
+    },
+    "BackupMonitorInvokePermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": {
+          "Ref": "BackupMonitorFunction"
+        },
+        "Principal": "events.amazonaws.com",
+        "SourceArn": {
+          "Fn::GetAtt": ["BackupMonitorSchedule", "Arn"]
+        }
+      }
+    },
+    "BackupCompletionUnhealthyAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [
+          {
+            "Ref": "AlarmTopic"
+          }
+        ],
+        "AlarmDescription": "The newest retained production backup completion is missing, unreadable, deleted, overwritten, or malformed. https://github.com/provena-eng/provena-os/blob/main/docs/OPERATIONS_RUNBOOKS.md#runbook-production-backup-alarm",
+        "AlarmName": "provena-production-backup-unhealthy",
+        "ComparisonOperator": "LessThanThreshold",
+        "DatapointsToAlarm": 1,
+        "Dimensions": [
+          {
+            "Name": "Environment",
+            "Value": "production"
+          }
+        ],
+        "EvaluationPeriods": 1,
+        "MetricName": "CompletionHealthy",
+        "Namespace": "Provena/ProductionBackup",
+        "OKActions": [
+          {
+            "Ref": "AlarmTopic"
+          }
+        ],
+        "Period": 3600,
+        "Statistic": "Minimum",
+        "Threshold": 1,
+        "TreatMissingData": "breaching"
+      }
+    },
+    "BackupCompletionStaleAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [
+          {
+            "Ref": "AlarmTopic"
+          }
+        ],
+        "AlarmDescription": "No verified production backup completion has been written for 26 hours. https://github.com/provena-eng/provena-os/blob/main/docs/OPERATIONS_RUNBOOKS.md#runbook-production-backup-alarm",
+        "AlarmName": "provena-production-backup-stale",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "DatapointsToAlarm": 1,
+        "Dimensions": [
+          {
+            "Name": "Environment",
+            "Value": "production"
+          }
+        ],
+        "EvaluationPeriods": 1,
+        "MetricName": "CompletionAgeSeconds",
+        "Namespace": "Provena/ProductionBackup",
+        "OKActions": [
+          {
+            "Ref": "AlarmTopic"
+          }
+        ],
+        "Period": 3600,
+        "Statistic": "Maximum",
+        "Threshold": 93600,
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "BackupWorkflowFailureAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmActions": [
+          {
+            "Ref": "AlarmTopic"
+          }
+        ],
+        "AlarmDescription": "The protected production backup workflow reported a failed or cancelled run. https://github.com/provena-eng/provena-os/blob/main/docs/OPERATIONS_RUNBOOKS.md#runbook-production-backup-alarm",
+        "AlarmName": "provena-production-backup-workflow-failed",
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "DatapointsToAlarm": 1,
+        "Dimensions": [
+          {
+            "Name": "Environment",
+            "Value": "production"
+          }
+        ],
+        "EvaluationPeriods": 1,
+        "MetricName": "WorkflowFailure",
+        "Namespace": "Provena/ProductionBackup",
+        "Period": 60,
+        "Statistic": "Maximum",
+        "Threshold": 1,
+        "TreatMissingData": "notBreaching"
+      }
+    },
     "GitHubBackupRole": {
       "Type": "AWS::IAM::Role",
       "Properties": {
@@ -484,6 +946,17 @@
                   "Action": "kms:DescribeKey",
                   "Resource": {
                     "Fn::GetAtt": ["BackupKey", "Arn"]
+                  }
+                },
+                {
+                  "Sid": "WriteBackupWorkflowMetric",
+                  "Effect": "Allow",
+                  "Action": "cloudwatch:PutMetricData",
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "cloudwatch:namespace": "Provena/ProductionBackup"
+                    }
                   }
                 }
               ]
@@ -599,6 +1072,12 @@
     }
   },
   "Outputs": {
+    "AlarmTopicArn": {
+      "Description": "Encrypted destination for production backup alarm and recovery notifications.",
+      "Value": {
+        "Ref": "AlarmTopic"
+      }
+    },
     "BackupBucketName": {
       "Description": "Versioned SSE-KMS backup destination.",
       "Value": {

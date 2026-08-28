@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked AWS backup foundation and execution workflow, protected staging web deployment, authenticated readiness gate, additive schema-release protocol, and canonical liveness-only bootstrap release are available; a production Supabase project, live AWS backup stack, backup environment values, hosted database/readiness credentials, automated staging releases, contract migrations, workflow deployable, production release, backup alerting, and restore automation remain pending<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked AWS backup foundation/execution/alerting, protected staging web deployment, authenticated readiness gate, additive schema-release protocol, and canonical liveness-only bootstrap release are available; a production Supabase project, live AWS backup stack, backup environment values, hosted database/readiness credentials, automated staging releases, contract migrations, workflow deployable, production release, and hosted restore automation remain pending<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -228,14 +228,16 @@ workflow reaches `main` through the existing PR stack.
 The checked
 [`production-backup-foundation.json`](../infrastructure/aws/production-backup-foundation.json)
 creates only the independent destination, dedicated encryption key, access-log
-bucket, and write/verify plus read-only restore roles. Its GitHub trust is bound
+bucket, write/verify plus read-only restore roles, and an independently
+scheduled completion monitor with encrypted email alarms. Its GitHub trust is bound
 to this repository's immutable owner/repository IDs and the exact
 `production-backup` environment subject. Follow the adjacent
 [deployment runbook](../infrastructure/aws/README.md) and record the stack
 outputs before mapping them to `AWS_BACKUP_BUCKET`,
 `AWS_BACKUP_KMS_KEY_ARN`, `AWS_BACKUP_ROLE_ARN`, and `AWS_REGION`. The template
-does not create the GitHub environment, its values, the checked backup workflow,
-or a Supabase backup login.
+requires a company-owned alarm distribution email whose SNS subscription an
+owner confirms after deployment. It does not create the GitHub environment, its
+values, the checked backup workflow, or a Supabase backup login.
 
 ## Environment validation
 
@@ -274,7 +276,7 @@ Maintain these workflows:
 | `database.yml`          | every PR and push to `main`                   | current local replay, runtime health, pgTAP, drift, and cleanliness     |
 | `deploy-staging.yml`    | manual dispatch of `main`                     | current protected migration and web candidate/promote/readiness release |
 | `deploy-production.yml` | manual `workflow_dispatch` with immutable SHA | verify SHA passed staging, environment approval, migrate/deploy/smoke   |
-| `backup-production.yml` | daily cron plus manual dispatch               | logical `app` export and Storage copy/manifest to versioned S3          |
+| `backup-production.yml` | daily cron plus manual dispatch               | verified logical/Storage backup plus immediate workflow-outcome metric  |
 | `recovery-drills.yml`   | monthly; full restore quarterly               | synthetic failures and isolated database/Storage restore verification   |
 
 Pin every Action to a full commit SHA. Use least-privilege permissions, `persist-credentials: false`, frozen pnpm installs, dependency audit, secret scanning, and a concurrency group per target environment.
@@ -300,11 +302,18 @@ environment. It has a 30-minute budget and does the following in order:
 5. uploads to a new `runs/<YYYY-MM-DD>/<run-id>-<attempt>/` prefix without
    delete permission, downloads the complete bundle, rechecks its manifest and
    checksums, and writes
-   `completions/<YYYY-MM-DD>/<run-id>-<attempt>.json` last.
+   `completions/<YYYY-MM-DD>/<run-id>-<attempt>.json` last;
+6. restores the exact retained versions into an isolated local PostgreSQL 17
+   database, verifies readability and cleanup, then reports workflow success or
+   failure to the backup-specific CloudWatch namespace.
 
-The workflow never publishes the bundle as a GitHub artifact. Its successful
-job summary and completion object are execution evidence, but no external
-missed-run monitor consumes that completion prefix yet.
+The workflow never publishes the bundle as a GitHub artifact. An AWS Lambda
+scheduled independently at minute 47 of every hour reads the newest exact
+current completion version, validates its core record and SSE-KMS key, and
+publishes health plus age. CloudWatch sends encrypted email alarms for an
+unhealthy/missing monitor signal, a completion 26 hours old, or a reported
+workflow failure. Hard cancellation or failed destination OIDC can prevent the
+immediate workflow metric; the hourly completion monitor remains the backstop.
 
 `pnpm db:hosted:provision -- staging` provides both the manual hosted database
 capability and the first mutating step in the staging web release; it does not
@@ -398,7 +407,9 @@ deployed. The configured `browser-login` AWS session is expired and its current
 login configuration resolves through the root identity, which the AWS runbook
 forbids; select and authenticate a non-root company role before any change set.
 The `production-backup` GitHub environment exists with the exact `main` branch
-policy but contains zero variables and zero secrets.
+policy but contains zero variables and zero secrets. A company-owned alarm
+distribution email and its primary/backup owners must also be selected before
+the stack can be deployed and the SNS subscription confirmed.
 
 Each production platform must have MFA, two recovery-capable Provena owners, least-privilege service identities, spend alerts, and documented ownership before its credentials enter GitHub/Vercel.
 

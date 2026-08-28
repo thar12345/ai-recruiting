@@ -1,6 +1,6 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase, application/database CI, hosted Supabase provisioning, protected additive staging releases/readiness gating, and checked AWS backup foundation/execution are implemented<br>
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase, application/database CI, hosted Supabase provisioning, protected additive staging releases/readiness gating, and checked AWS backup foundation/execution/recovery monitoring are implemented<br>
 **Last updated:** August 28, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
@@ -10,7 +10,7 @@ inventory. Today the repository has the web app, package/configuration
 boundaries, a generic default-deny database foundation, protected local
 Supabase lifecycle commands, application/database CI, guarded hosted Supabase
 provisioning, retained S3/KMS backup-foundation IaC, protected production backup
-capture/publication, and a protected web-only staging release path backed by a
+capture/publication, external backup-health alerting, and a protected web-only staging release path backed by a
 live Vercel project and liveness-only bootstrap deployment. Its checked release
 path gates promotion on authenticated database reachability and a head/floor
 compatibility window, and re-proves the serving deployment after an additive
@@ -43,6 +43,10 @@ flowchart LR
     BACKUP[Protected scheduled backup workflow] --> DB
     BACKUP --> STORAGE
     BACKUP --> BACKUPSTORE[AWS S3 with SSE-KMS]
+    BACKUPMONITOR[AWS backup monitor] --> BACKUPSTORE
+    BACKUPMONITOR --> BACKUPMETRICS[CloudWatch backup metrics]
+    BACKUP --> BACKUPMETRICS
+    BACKUPMETRICS --> ALERTS[Encrypted SNS email alerts]
     CONNECTOR[Optional persistent connector on Railway] --> DB
     CONNECTOR --> PROVIDERS
 ```
@@ -58,6 +62,7 @@ Inngest Cloud stores orchestration state and invokes Provena-owned HTTP handlers
 | Optional Railway connector | A narrowly scoped persistent integration transport; no canonical state                           |
 | GitHub Actions release job | The single controlled migration execution and post-migration verification                        |
 | GitHub Actions backup job  | Read-only logical export and independent Storage copy to versioned, encrypted AWS S3             |
+| AWS backup monitor         | Hourly exact-version completion health/age metrics and owned encrypted email alarms              |
 
 The web and workflow handlers share source-export TypeScript packages compiled by Next.js, but are separate `apps/web` and `apps/workflows` Vercel projects in both staging and production before bulk or outbound provider execution credentials are introduced.
 
@@ -163,7 +168,12 @@ before live PII becomes client-critical.
 - Workflow health comes from stale `job_runs` heartbeats, outbox/inbox age, dead letters, sync-cursor lag, and scheduled canaries—not from web readiness.
 - A persistent connector exposes liveness/readiness and records a database-backed heartbeat or lease. Provider connectivity degradation raises an alert but does not take the web application out of service.
 - Web readiness failures already emit one fixed-field JSON event without raw errors or credentials. General structured logging, tracing, and error reporting remain a separate infrastructure capability; future request, correlation, causation, outbox, Inngest run, and provider IDs propagate only when their owning paths exist.
-- Backup capture writes a completion object only after destination round-trip verification; no external missed-run monitor or backup alert consumes it yet.
+- Backup capture writes a completion object only after destination round-trip
+  and isolated recovery verification. An hourly AWS Lambda reads the newest
+  exact current version, publishes completion health/age, and routes unhealthy,
+  26-hour-stale, and reachable workflow-failure alarms through encrypted SNS to
+  a confirmed company email. The code is checked but not operational until the
+  AWS stack is deployed and its subscription and first real run are verified.
 - The future shared redaction layer must test authorization headers, cookies, database URLs, provider tokens, personal emails, message bodies, transcripts, and raw callback payloads before Sentry, traces, or general logs receive them.
 
 Alert on callback signature failures, dead-letter or aging inbox/outbox work, stale workers/cursors, schema incompatibility, pending Slack posts, suppression/send-safety failures, warmup regressions, and bounce spikes.

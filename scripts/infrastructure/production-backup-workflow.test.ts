@@ -37,12 +37,32 @@ test("uses only short-lived AWS OIDC destination credentials", () => {
     /role-to-assume: \$\{\{ vars\.AWS_BACKUP_ROLE_ARN \}\}/u,
   );
   assert.match(workflow, /unset-current-credentials: true/u);
+  assert.match(
+    workflow,
+    /Configure destination AWS credentials[\s\S]*id: destination_credentials[\s\S]*if: always\(\)/u,
+  );
   const destinationSteps = workflow.slice(
     workflow.indexOf("- name: Configure destination AWS credentials"),
   );
   assert.doesNotMatch(
     destinationSteps,
     /SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY/u,
+  );
+});
+
+test("reports each reachable workflow outcome to the external monitor", () => {
+  assert.match(
+    workflow,
+    /Report backup workflow result[\s\S]*if: always\(\) && steps\.destination_credentials\.outcome == 'success'/u,
+  );
+  assert.match(workflow, /JOB_STATUS: \$\{\{ job\.status \}\}/u);
+  assert.match(workflow, /aws cloudwatch put-metric-data/u);
+  assert.match(workflow, /--namespace Provena\/ProductionBackup/u);
+  assert.match(workflow, /MetricName=WorkflowFailure/u);
+  assert.match(workflow, /Name=Environment,Value=production/u);
+  assert.ok(
+    workflow.indexOf("- name: Record completion evidence") <
+      workflow.indexOf("- name: Report backup workflow result"),
   );
 });
 

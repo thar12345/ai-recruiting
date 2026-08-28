@@ -84,6 +84,8 @@ jobs:
           echo "bundle=${bundle}" >> "${GITHUB_OUTPUT}"
 
       - name: Configure destination AWS credentials
+        id: destination_credentials
+        if: always()
         uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
         with:
           aws-region: ${{ vars.AWS_REGION }}
@@ -126,3 +128,17 @@ jobs:
             echo "- Database, Storage, destination encryption, versioning, and round-trip checks: passed"
             echo "- Exact-version download, isolated PostgreSQL 17 restore, readability, and cleanup checks: passed"
           } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Report backup workflow result
+        if: always() && steps.destination_credentials.outcome == 'success'
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          workflow_failure=1
+          if test "${JOB_STATUS}" = "success"; then
+            workflow_failure=0
+          fi
+          aws cloudwatch put-metric-data \
+            --namespace Provena/ProductionBackup \
+            --metric-data "MetricName=WorkflowFailure,Dimensions=[{Name=Environment,Value=production}],Value=${workflow_failure},Unit=Count" \
+            --region "${{ vars.AWS_REGION }}"

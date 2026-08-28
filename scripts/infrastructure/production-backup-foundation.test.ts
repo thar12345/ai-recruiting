@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -61,16 +62,29 @@ test("defines only the production backup foundation resources and outputs", () =
   assert.deepEqual(Object.keys(template.Resources).sort(), [
     "AccessLogBucket",
     "AccessLogBucketPolicy",
+    "AlarmEmailSubscription",
+    "AlarmKey",
+    "AlarmTopic",
+    "AlarmTopicPolicy",
     "BackupBucket",
     "BackupBucketPolicy",
+    "BackupCompletionStaleAlarm",
+    "BackupCompletionUnhealthyAlarm",
     "BackupKey",
     "BackupKeyAlias",
+    "BackupMonitorFunction",
+    "BackupMonitorInvokePermission",
+    "BackupMonitorLogGroup",
+    "BackupMonitorRole",
+    "BackupMonitorSchedule",
+    "BackupWorkflowFailureAlarm",
     "GitHubBackupRole",
     "GitHubOidcProvider",
     "RestoreRole",
   ]);
   assert.deepEqual(Object.keys(template.Outputs).sort(), [
     "AccessLogBucketName",
+    "AlarmTopicArn",
     "BackupBucketArn",
     "BackupBucketName",
     "BackupKmsAlias",
@@ -81,6 +95,7 @@ test("defines only the production backup foundation resources and outputs", () =
     "RestoreRoleArn",
   ]);
   assert.deepEqual(Object.keys(template.Parameters).sort(), [
+    "AlarmNotificationEmail",
     "CreateGitHubOidcProvider",
     "RestorePrincipalRolePath",
   ]);
@@ -92,6 +107,7 @@ test("retains encrypted, private, versioned backups with separate access logs", 
     template.Resources.GitHubOidcProvider,
     template.Resources.BackupKey,
     template.Resources.BackupKeyAlias,
+    template.Resources.AlarmKey,
     template.Resources.AccessLogBucket,
     template.Resources.AccessLogBucketPolicy,
     template.Resources.BackupBucket,
@@ -225,4 +241,143 @@ test("keeps backup and restore roles least privilege", () => {
   assert.match(bucketPolicy, /DenyInsecureTransport/);
   assert.match(bucketPolicy, /DenyUploadsWithoutKms/);
   assert.match(bucketPolicy, /DenyUploadsWithWrongKmsKey/);
+});
+
+test("checks retained completion evidence hourly with least privilege", () => {
+  const monitor = template.Resources.BackupMonitorFunction;
+  const role = template.Resources.BackupMonitorRole;
+  const schedule = template.Resources.BackupMonitorSchedule;
+  const permission = template.Resources.BackupMonitorInvokePermission;
+  const logs = template.Resources.BackupMonitorLogGroup;
+  assert.ok(monitor && role && schedule && permission && logs);
+
+  assert.equal(
+    monitor.Properties.FunctionName,
+    "provena-production-backup-monitor",
+  );
+  assert.equal(monitor.Properties.Runtime, "python3.14");
+  assert.equal(monitor.Properties.Handler, "index.handler");
+  assert.equal(monitor.Properties.MemorySize, 256);
+  assert.equal(monitor.Properties.Timeout, 30);
+  assert.equal(monitor.Properties.ReservedConcurrentExecutions, 1);
+  assert.equal(schedule.Properties.ScheduleExpression, "cron(47 * * * ? *)");
+  assert.equal(schedule.Properties.State, "ENABLED");
+  const targets = array(schedule.Properties.Targets);
+  assert.equal(object(targets[0]).Id, "BackupMonitor");
+  assert.deepEqual(object(targets[0]).RetryPolicy, {
+    MaximumEventAgeInSeconds: 3600,
+    MaximumRetryAttempts: 2,
+  });
+  assert.equal(logs.Properties.RetentionInDays, 30);
+  assert.match(JSON.stringify(permission.Properties), /BackupMonitorSchedule/);
+
+  assert.deepEqual([...actions(role)].sort(), [
+    "cloudwatch:PutMetricData",
+    "kms:Decrypt",
+    "logs:CreateLogStream",
+    "logs:PutLogEvents",
+    "s3:GetObjectVersion",
+    "s3:ListBucketVersions",
+  ]);
+  const policy = JSON.stringify(role.Properties.Policies);
+  assert.match(policy, /completions\//);
+  assert.match(policy, /Provena\/ProductionBackup/);
+  assert.match(policy, /cloudwatch:namespace/);
+  assert.match(policy, /kms:ViaService/);
+  assert.doesNotMatch(policy, /s3:Delete|s3:\*|kms:\*/);
+
+  const code = object(monitor.Properties.Code).ZipFile;
+  assert.equal(typeof code, "string");
+  const compilation = spawnSync(
+    "python3",
+    ["-c", "import sys; compile(sys.stdin.read(), '<monitor>', 'exec')"],
+    { encoding: "utf8", input: code as string },
+  );
+  assert.equal(compilation.status, 0, compilation.stderr);
+  assert.match(code as string, /list_object_versions/);
+  assert.match(code as string, /VersionId/);
+  assert.match(code as string, /CompletionHealthy/);
+  assert.match(code as string, /CompletionAgeSeconds/);
+  assert.match(code as string, /MAX_COMPLETION_BYTES = 8 \* 1024 \* 1024/);
+});
+
+test("routes encrypted backup alarms to one confirmed company email", () => {
+  const key = template.Resources.AlarmKey;
+  const topic = template.Resources.AlarmTopic;
+  const policy = template.Resources.AlarmTopicPolicy;
+  const subscription = template.Resources.AlarmEmailSubscription;
+  assert.ok(key && topic && policy && subscription);
+
+  assert.equal(key.DeletionPolicy, "Retain");
+  assert.equal(key.UpdateReplacePolicy, "Retain");
+  assert.equal(key.Properties.EnableKeyRotation, true);
+  assert.match(JSON.stringify(topic.Properties.KmsMasterKeyId), /AlarmKey/);
+  assert.equal(topic.Properties.SignatureVersion, "2");
+  assert.equal(subscription.Properties.Protocol, "email");
+  assert.match(
+    JSON.stringify(subscription.Properties.Endpoint),
+    /AlarmNotificationEmail/,
+  );
+
+  const keyPolicy = JSON.stringify(key.Properties.KeyPolicy);
+  const topicPolicy = JSON.stringify(policy.Properties.PolicyDocument);
+  for (const document of [keyPolicy, topicPolicy]) {
+    assert.match(document, /cloudwatch\.amazonaws\.com/);
+    assert.match(document, /aws:SourceAccount/);
+    assert.match(document, /provena-production-backup-\*/);
+  }
+  assert.match(keyPolicy, /kms:GenerateDataKey\*/);
+  assert.match(keyPolicy, /sns\.amazonaws\.com/);
+  assert.match(keyPolicy, /kms:EncryptionContext:aws:sns:topicArn/);
+  assert.match(topicPolicy, /sns:Publish/);
+});
+
+test("alerts on unhealthy, stale, and failed production backups", () => {
+  const unhealthy = template.Resources.BackupCompletionUnhealthyAlarm;
+  const stale = template.Resources.BackupCompletionStaleAlarm;
+  const workflow = template.Resources.BackupWorkflowFailureAlarm;
+  assert.ok(unhealthy && stale && workflow);
+
+  assert.deepEqual(unhealthy.Properties, {
+    AlarmActions: [{ Ref: "AlarmTopic" }],
+    AlarmDescription:
+      "The newest retained production backup completion is missing, unreadable, deleted, overwritten, or malformed. https://github.com/provena-eng/provena-os/blob/main/docs/OPERATIONS_RUNBOOKS.md#runbook-production-backup-alarm",
+    AlarmName: "provena-production-backup-unhealthy",
+    ComparisonOperator: "LessThanThreshold",
+    DatapointsToAlarm: 1,
+    Dimensions: [{ Name: "Environment", Value: "production" }],
+    EvaluationPeriods: 1,
+    MetricName: "CompletionHealthy",
+    Namespace: "Provena/ProductionBackup",
+    OKActions: [{ Ref: "AlarmTopic" }],
+    Period: 3600,
+    Statistic: "Minimum",
+    Threshold: 1,
+    TreatMissingData: "breaching",
+  });
+  assert.equal(stale.Properties.MetricName, "CompletionAgeSeconds");
+  assert.equal(stale.Properties.Threshold, 93_600);
+  assert.equal(stale.Properties.TreatMissingData, "notBreaching");
+  assert.deepEqual(stale.Properties.AlarmActions, [{ Ref: "AlarmTopic" }]);
+  assert.deepEqual(stale.Properties.OKActions, [{ Ref: "AlarmTopic" }]);
+  assert.equal(workflow.Properties.MetricName, "WorkflowFailure");
+  assert.equal(workflow.Properties.Threshold, 1);
+  assert.equal(workflow.Properties.Period, 60);
+  assert.equal(workflow.Properties.TreatMissingData, "notBreaching");
+  assert.deepEqual(workflow.Properties.AlarmActions, [{ Ref: "AlarmTopic" }]);
+  assert.equal("OKActions" in workflow.Properties, false);
+
+  for (const alarm of [unhealthy, stale, workflow]) {
+    assert.match(
+      String(alarm.Properties.AlarmDescription),
+      /OPERATIONS_RUNBOOKS[.]md#runbook-production-backup-alarm/,
+    );
+  }
+
+  const backupRolePolicy = JSON.stringify(
+    template.Resources.GitHubBackupRole?.Properties.Policies,
+  );
+  assert.match(backupRolePolicy, /cloudwatch:PutMetricData/);
+  assert.match(backupRolePolicy, /cloudwatch:namespace/);
+  assert.match(backupRolePolicy, /Provena\/ProductionBackup/);
 });

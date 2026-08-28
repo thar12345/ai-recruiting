@@ -8,7 +8,10 @@ The CloudFormation stack creates only:
 - a separate retained SSE-S3 bucket for S3 server access logs;
 - a GitHub Actions role that can upload and verify, but cannot delete, backups;
 - a read-only restore role trusted by one exact same-account recovery role; and
-- the GitHub Actions OIDC provider when the account does not already have one.
+- the GitHub Actions OIDC provider when the account does not already have one;
+- an hourly read-only completion monitor with 30-day logs; and
+- encrypted CloudWatch alarms delivered to one company-owned email distribution
+  list through SNS.
 
 The template is
 [`production-backup-foundation.json`](./production-backup-foundation.json). Its
@@ -38,6 +41,11 @@ name, without the `arn:aws:iam::<account-id>:role/` prefix, are the required
 `RestorePrincipalRolePath` parameter. The template constructs the ARN with the
 deploying account ID, so cross-account restore trust cannot be supplied.
 
+Select a company-owned alert distribution email with a named primary and backup
+owner. The exact address is the required `AlarmNotificationEmail` parameter.
+One owner must accept the SNS confirmation email after deployment; an
+unconfirmed subscription receives no alarms and is a failed deployment check.
+
 If the account requires an IAM permissions boundary, a CloudFormation service
 role, mandatory tags beyond the checked template, or an Organizations service
 control policy exception, add that reviewed account contract before deploying.
@@ -57,6 +65,7 @@ export PROVENA_AWS_PROFILE=browser-login
 export PROVENA_AWS_REGION=us-east-1
 export PROVENA_AWS_STACK=provena-production-backup-foundation
 export PROVENA_RESTORE_PRINCIPAL_ROLE_PATH='<optional-path>/<recovery-operator-role>'
+export PROVENA_ALARM_NOTIFICATION_EMAIL='<company-owned-alert-distribution@example.com>'
 
 aws sts get-caller-identity \
   --profile "$PROVENA_AWS_PROFILE" \
@@ -221,6 +230,7 @@ aws cloudformation create-change-set \
   --template-body file://infrastructure/aws/production-backup-foundation.json \
   --parameters \
     "ParameterKey=CreateGitHubOidcProvider,ParameterValue=${PROVENA_CREATE_GITHUB_OIDC_PROVIDER}" \
+    "ParameterKey=AlarmNotificationEmail,ParameterValue=${PROVENA_ALARM_NOTIFICATION_EMAIL}" \
     "ParameterKey=RestorePrincipalRolePath,ParameterValue=${PROVENA_RESTORE_PRINCIPAL_ROLE_PATH}" \
   --tags \
     Key=Application,Value=provena-os \
@@ -297,6 +307,111 @@ aws kms get-key-rotation-status \
   --key-id alias/provena-production-backup
 ```
 
+Retrieve the alarm topic output, confirm its email subscription, and inspect
+the monitor and alarms:
+
+```sh
+export PROVENA_ALARM_TOPIC_ARN="$(aws cloudformation describe-stacks \
+  --profile "$PROVENA_AWS_PROFILE" \
+  --region "$PROVENA_AWS_REGION" \
+  --stack-name "$PROVENA_AWS_STACK" \
+  --query "Stacks[0].Outputs[?OutputKey=='AlarmTopicArn'].OutputValue | [0]" \
+  --output text)"
+
+aws sns list-subscriptions-by-topic \
+  --profile "$PROVENA_AWS_PROFILE" \
+  --region "$PROVENA_AWS_REGION" \
+  --topic-arn "$PROVENA_ALARM_TOPIC_ARN" \
+  --query 'Subscriptions[].{Protocol:Protocol,Endpoint:Endpoint,Status:SubscriptionArn}'
+aws events describe-rule \
+  --profile "$PROVENA_AWS_PROFILE" \
+  --region "$PROVENA_AWS_REGION" \
+  --name provena-production-backup-monitor
+aws lambda get-function-configuration \
+  --profile "$PROVENA_AWS_PROFILE" \
+  --region "$PROVENA_AWS_REGION" \
+  --function-name provena-production-backup-monitor \
+  --query '{State:State,Runtime:Runtime,Timeout:Timeout,LastUpdateStatus:LastUpdateStatus}'
+aws cloudwatch describe-alarms \
+  --profile "$PROVENA_AWS_PROFILE" \
+  --region "$PROVENA_AWS_REGION" \
+  --alarm-name-prefix provena-production-backup- \
+  --query 'MetricAlarms[].{Name:AlarmName,State:StateValue,Metric:MetricName,Missing:TreatMissingData}'
+```
+
+Open the AWS confirmation email and accept it, then repeat
+`list-subscriptions-by-topic`. Require one `email` subscription whose endpoint
+exactly matches `PROVENA_ALARM_NOTIFICATION_EMAIL` and whose status is an ARN,
+not `PendingConfirmation`. Exercise the real CloudWatch-to-encrypted-SNS path
+and confirm both test state-change messages arrive:
+
+```sh
+aws cloudwatch set-alarm-state \
+  --profile "$PROVENA_AWS_PROFILE" \
+  --region "$PROVENA_AWS_REGION" \
+  --alarm-name provena-production-backup-unhealthy \
+  --state-value OK \
+  --state-reason 'Notification-path test reset; no production recovery claim'
+aws cloudwatch set-alarm-state \
+  --profile "$PROVENA_AWS_PROFILE" \
+  --region "$PROVENA_AWS_REGION" \
+  --alarm-name provena-production-backup-unhealthy \
+  --state-value ALARM \
+  --state-reason 'Notification-path test only; no production backup failure'
+```
+
+The next scheduled metric evaluation replaces the temporary test state.
+
+Exercise the real workflow-failure metric rather than only forcing alarm state.
+Publish `1`, require an `ALARM` state/history entry and email, then publish `0`
+and require the alarm to return to `OK`:
+
+```sh
+aws cloudwatch put-metric-data \
+  --profile "$PROVENA_AWS_PROFILE" \
+  --region "$PROVENA_AWS_REGION" \
+  --namespace Provena/ProductionBackup \
+  --metric-data 'MetricName=WorkflowFailure,Dimensions=[{Name=Environment,Value=production}],Value=1,Unit=Count'
+aws cloudwatch describe-alarms \
+  --profile "$PROVENA_AWS_PROFILE" \
+  --region "$PROVENA_AWS_REGION" \
+  --alarm-names provena-production-backup-workflow-failed \
+  --query 'MetricAlarms[0].{State:StateValue,Reason:StateReason}'
+aws cloudwatch put-metric-data \
+  --profile "$PROVENA_AWS_PROFILE" \
+  --region "$PROVENA_AWS_REGION" \
+  --namespace Provena/ProductionBackup \
+  --metric-data 'MetricName=WorkflowFailure,Dimensions=[{Name=Environment,Value=production}],Value=0,Unit=Count'
+aws cloudwatch describe-alarm-history \
+  --profile "$PROVENA_AWS_PROFILE" \
+  --region "$PROVENA_AWS_REGION" \
+  --alarm-name provena-production-backup-workflow-failed \
+  --history-item-type StateUpdate \
+  --max-records 10 \
+  --query 'AlarmHistoryItems[].{Time:Timestamp,Summary:HistorySummary}'
+```
+
+Repeat the read-only state/history commands as CloudWatch evaluates each
+one-minute period. The failure alarm is an edge notification: missing data is
+healthy and it intentionally has no `OK` notification. Actual backup recovery
+is proven by a later successful protected run plus the completion-health and
+freshness alarms, which do send `OK` notifications.
+
+The hourly monitor reads only exact versioned `completions/` objects, validates
+the newest current completion record and its SSE-KMS key, and publishes
+`CompletionHealthy` plus `CompletionAgeSeconds` in
+`Provena/ProductionBackup`. The unhealthy alarm treats a missing health metric
+as a failure; the stale alarm fires at 26 hours. The protected backup workflow
+also publishes `WorkflowFailure=0|1`, so a reachable failed run alerts without
+waiting for the stale threshold. Hard cancellation or an AWS credential failure
+can prevent that immediate metric; the independent hourly monitor remains the
+backstop.
+
+The monitor accepts completion records up to 8 MiB and has 256 MiB of memory.
+If the completion inventory approaches that bound or the protected workflow's
+30-minute budget, revise the execution and monitor limits together before a
+valid backup can be misclassified.
+
 Start a drift detection and inspect its final result:
 
 ```sh
@@ -328,16 +443,18 @@ and run the checked workflow once manually. The backup publisher validates this
 stack's account, region, versioning, public-access block, KMS key, and assumed
 role again on every run.
 
-Backup execution, classification, and exact-version recovery verification in an
-isolated local PostgreSQL database are checked in. Completion alerting,
-missed-run observability, hosted Supabase/Storage recovery exercises, and
-retention deletion are not implemented. A successful local verification is not
-evidence that those deferred hosted capabilities exist.
+Backup execution, classification, exact-version recovery verification in an
+isolated local PostgreSQL database, and external completion/failure alerting are
+checked in. Hosted Supabase/Storage recovery exercises and retention deletion
+are not implemented. Until this stack is deployed, the email subscription is
+confirmed, and a real protected backup run clears the alarms, the checked
+monitor remains code rather than operational evidence.
 
 ## Retained-resource warning
 
-The backup bucket, access-log bucket, both bucket policies, KMS key and alias,
-and stack-created OIDC provider use both `DeletionPolicy: Retain` and
+The backup bucket, access-log bucket, both bucket policies, backup KMS key and
+alias, alarm KMS key, and stack-created OIDC provider use both
+`DeletionPolicy: Retain` and
 `UpdateReplacePolicy: Retain`. Deleting the stack or replacing one of those
 resources does not delete the retained AWS resource, its security policy, or
 its data. The KMS key has a 30-day pending-deletion window, but this template

@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web liveness, authenticated database readiness, the AWS backup destination template, protected production backup capture/publication, and isolated local database recovery verification are available, while live backup resources and credentials, general observability, backup alerting, and hosted recovery execution are not yet implemented<br>
+**Status:** Target V1 operating contract; web liveness, authenticated database readiness, the AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, and external backup-health alerting are available, while live backup resources and credentials, general application observability, and hosted recovery execution are not yet implemented<br>
 **Last updated:** August 28, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -69,6 +69,12 @@ breadcrumbs. A failed redaction test blocks release once those surfaces exist.
 
 Send warning alerts to `#provena-alerts` and email; critical alerts also page the designated on-duty owner. Every alert links a dashboard/query/runbook and contains environment plus correlation/provider IDs, not PII.
 
+The checked production-backup monitor currently implements the owned email path
+only: any reported workflow failure, invalid/unreadable completion, missing
+hourly health metric, or completion age of 26 hours enters alarm. Slack routing
+and paging remain part of the general observability capability and must not be
+claimed until their company-owned destinations and escalation owners exist.
+
 | Signal                        | Warning                         | Critical                                                     |
 | ----------------------------- | ------------------------------- | ------------------------------------------------------------ |
 | web/workflow liveness         | 2 consecutive minutes           | 5 minutes or both apps unavailable                           |
@@ -105,6 +111,8 @@ The checked
 implements the destination boundary: a retained, versioned, blocked-public S3
 bucket, dedicated rotating KMS key, separate SSE-S3 access-log bucket, exact
 GitHub OIDC write/verify role, and separately trusted read-only restore role.
+It also defines an hourly read-only Lambda monitor, 30-day logs, custom backup
+health metrics, three CloudWatch alarms, and an encrypted SNS email destination.
 Its [deployment runbook](../infrastructure/aws/README.md) requires a non-root
 company-account identity, pre-existing-resource inventory, a reviewed
 non-executed change set, termination protection, post-deploy verification, and
@@ -166,6 +174,17 @@ reconciliation. Pull-request database CI also creates a classified local
 archive, proves a successful restore, forces one archive failure, and requires
 both disposable databases to be removed.
 
+Independently of GitHub scheduling, the AWS monitor lists exact versioned
+completion keys every hour, reads the newest current version, and validates its
+identity, encryption key, and core completion fields. It publishes health and
+age without logging completion contents. The workflow publishes a separate
+success/failure metric after every outcome for which destination OIDC
+credentials remain reachable. The monitor's missing-health behavior covers a
+failed monitor; its 26-hour age threshold covers a hard-cancelled or otherwise
+unreported missed backup. The workflow-failure alarm is a one-minute edge
+notification with missing data treated as healthy; it does not emit an `OK`
+notification or substitute for completion health.
+
 ### Bring up production backup execution
 
 Complete these steps in order:
@@ -173,11 +192,13 @@ Complete these steps in order:
 1. Create the paid production Supabase project in `us-east-1`, enable the
    approved backup/PITR and TLS settings plus server-side Storage S3 access, and
    apply the checked migration history. This project does not exist today.
-2. Select the stable same-account non-root recovery-operator role required by
+2. Select the stable same-account non-root recovery-operator role and a
+   company-owned alarm distribution email with primary and backup owners. Use
    the [AWS runbook](../infrastructure/aws/README.md), run
    `aws login --profile browser-login`, prove the caller is not root, and deploy
-   and verify the CloudFormation foundation. The live AWS foundation does not
-   exist today.
+   and verify the CloudFormation foundation. Confirm the SNS email subscription
+   and test the CloudWatch-to-SNS notification path. The live AWS foundation
+   does not exist today.
 3. Generate a distinct password for `provena_backup_login`, place it only in the
    port-5432 TLS backup URL, and provision the login from a protected operator
    shell. Inject both URLs from the approved secret store without printing them
@@ -222,7 +243,8 @@ Complete these steps in order:
    ```
 
    Require a successful job summary, including isolated PostgreSQL 17 recovery,
-   and the corresponding completion object in S3 before treating execution as
+   the corresponding completion object in S3, a successful hourly monitor
+   invocation, and all three backup alarms in `OK` before treating execution as
    operational. The workflow's internal commands are:
 
    - `pnpm backup:production:create -- <backup-id> <absolute-output-directory>`
@@ -233,15 +255,14 @@ Complete these steps in order:
    `YYYY-MM-DD/<positive-run-id>-<positive-attempt>`. Use the protected workflow
    for production so source and destination credentials remain separated.
 
-Three capabilities remain explicitly deferred. There is no hosted Supabase or
+Two capabilities remain explicitly deferred. There is no hosted Supabase or
 Storage-service restore drill yet; the restore runbooks below remain target
-procedures for hosted recovery rather than a claim that local verification is a
-production cutover exercise. There is no external monitor or missed-run/failure
-alert for the completion prefix yet, so GitHub cron timing alone is not proof of
-backup health; alerting and general observability are a later infrastructure
-capability. There is no retention deletion or Object Lock automation, and the
-publisher deliberately cannot delete objects, pending the legal retention
-decision. The 35-daily/12-monthly retention goal therefore is not yet enforced.
+procedures for hosted recovery rather than a claim that local verification is
+a production cutover exercise. There is no retention deletion or Object Lock
+automation, and the publisher deliberately cannot delete objects, pending the
+legal retention decision. The 35-daily/12-monthly retention goal therefore is
+not yet enforced. General application observability remains separate from the
+implemented backup-specific monitor.
 
 A hosted restore must restore object bytes separately and reconcile them with
 feature-owned artifact metadata. If capture and local verification cannot
@@ -250,6 +271,35 @@ checked commands to a scheduled AWS task and supersede this execution choice
 before relaxing the RPO. Feature-owned restore rules—such as Auth rebinding or
 provider credential invalidation—must be reviewed restore commands with audit
 evidence, not edits to a retained archive.
+
+## Runbook: production backup alarm
+
+1. Record which alarm fired, its state-change time, the last successful backup
+   workflow run, and the newest completion key. Do not include completion
+   contents, source credentials, or database/Storage data in the incident log.
+2. For `provena-production-backup-workflow-failed`, inspect the protected
+   workflow's first failing step. A source capture failure and a destination or
+   recovery-verification failure have different owners; do not bypass the
+   failed check or write a completion marker manually.
+3. For `provena-production-backup-unhealthy`, invoke
+   `provena-production-backup-monitor` once and inspect only its fixed-field
+   CloudWatch log plus S3 version metadata. Check for a missing current object,
+   delete marker, overwrite, wrong SSE-KMS key, or malformed completion record.
+   Never delete a version or overwrite retained evidence during diagnosis.
+4. For `provena-production-backup-stale`, confirm the GitHub schedule and the
+   last completion time. Once the source and destination are healthy, dispatch
+   exactly one protected `main` run; concurrency prevents overlapping backups.
+5. A missing immediate workflow metric can mean hard cancellation or failed
+   OIDC configuration. A red workflow whose backup completed can also mean the
+   final metric publication itself failed; GitHub is the immediate detector for
+   that case. The hourly monitor is the backstop for backup health, not
+   permission to wait past the 26-hour alert.
+6. Resolve the incident only after a new workflow completes publication and
+   isolated recovery, the hourly monitor publishes healthy/fresh metrics, all
+   three alarms return to `OK`, and any completion-health/staleness recovery
+   notification reaches the owned email. The edge-triggered workflow-failure
+   alarm intentionally sends no `OK` email. Escalate a missed Storage RPO or
+   suspected deletion/overwrite through the standard incident sequence.
 
 ## Standard incident sequence
 

@@ -16,11 +16,13 @@ hosted readiness awaits the remaining credentials; automated releases also
 await the checked staged-compatibility protocol. A protected daily production
 backup workflow, read-only database-login provisioner, checked data
 classification, encrypted S3 publication/round-trip verification, and isolated
-local PostgreSQL recovery verification are also implemented. They are not
+local PostgreSQL recovery verification are also implemented. An independently
+scheduled AWS monitor and encrypted email alarms check completion health, age,
+and reachable workflow failures. They are not
 operational yet: there is no production Supabase project or live AWS backup
 stack, and the `production-backup` GitHub environment has no variables or
-secrets. The infrastructure sequence still owns general observability, backup
-alerting, and hosted recovery exercises.
+secrets. The infrastructure sequence still owns general application
+observability and hosted recovery exercises.
 PRD tables and workflows, Auth users/sign-in/providers, Storage buckets and
 policies, Vault/provider credentials, Slack configuration, inbox/outbox
 behavior, provider adapters, and business APIs or UI are delivered with the
@@ -241,7 +243,9 @@ the checked schema in an isolated local PostgreSQL 17 database, restores the
 logical data, verifies that restored tables are readable, and removes the
 isolated database and temporary files. This automated check materializes and
 verifies Storage backup files but does not restore a hosted Supabase project or
-repopulate a Storage service. Follow the
+repopulate a Storage service. The same stack checks the newest exact completion
+version hourly and routes unreadable, missing, stale, and reported workflow
+failures through CloudWatch and encrypted SNS email. Follow the
 [backup runbook](docs/OPERATIONS_RUNBOOKS.md) for the exact provisioning order
 and protected environment contract. Local development and pull-request CI
 require no AWS account.
