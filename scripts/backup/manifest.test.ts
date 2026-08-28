@@ -7,11 +7,43 @@ import test from "node:test";
 import {
   createBackupFileRecord,
   isBackupId,
+  parseProductionBackupCompletion,
   parseProductionBackupManifest,
   verifyProductionBackupBundle,
   writeProductionBackupManifest,
+  type ProductionBackupCompletion,
   type ProductionBackupManifest,
 } from "./manifest.js";
+
+function completionFixture(): ProductionBackupCompletion {
+  const backupId = "2026-08-28/1234-1";
+  const runPrefix = `runs/${backupId}`;
+  return {
+    appVersion: "a".repeat(40),
+    backupId,
+    completedAt: "2026-08-28T12:00:00.000Z",
+    formatVersion: 1,
+    manifestKey: `${runPrefix}/manifest.json`,
+    manifestSha256: "b".repeat(64),
+    objectCount: 2,
+    objects: [
+      {
+        bytes: 7,
+        key: `${runPrefix}/database/app-data.dump`,
+        versionId: "database-version",
+      },
+      {
+        bytes: 1024,
+        key: `${runPrefix}/manifest.json`,
+        versionId: "manifest-version",
+      },
+    ],
+    projectRef: "abcdefghijklmnopqrst",
+    runPrefix,
+    schemaRevision: "20260828115502",
+    status: "complete",
+  };
+}
 
 async function fixture(): Promise<{
   readonly manifest: ProductionBackupManifest;
@@ -99,4 +131,62 @@ test("accepts only date and immutable run-attempt backup IDs", () => {
   assert.equal(isBackupId("2026-08-28/1234-1"), true);
   assert.equal(isBackupId("2026-08-28/latest"), false);
   assert.equal(isBackupId("../1234-1"), false);
+});
+
+test("parses a self-consistent production backup completion record", () => {
+  const completion = completionFixture();
+  assert.deepEqual(parseProductionBackupCompletion(completion), completion);
+});
+
+test("rejects malformed production backup completion fields", () => {
+  const completion = completionFixture();
+  for (const invalid of [
+    { ...completion, unexpected: true },
+    { ...completion, appVersion: "A".repeat(40) },
+    { ...completion, backupId: "../1234-1" },
+    { ...completion, completedAt: "2026-08-28T12:00:00Z" },
+    { ...completion, manifestSha256: "B".repeat(64) },
+    { ...completion, objectCount: 1 },
+    { ...completion, projectRef: "ABCDefghijklmnopqrst" },
+    { ...completion, schemaRevision: "2026082811550" },
+    { ...completion, status: "pending" },
+  ]) {
+    assert.throws(() => parseProductionBackupCompletion(invalid));
+  }
+});
+
+test("rejects inconsistent production backup completion evidence", () => {
+  const completion = completionFixture();
+  const [database, manifest] = completion.objects;
+  assert.ok(database !== undefined && manifest !== undefined);
+  for (const invalid of [
+    { ...completion, runPrefix: "runs/2026-08-28/9999-1" },
+    {
+      ...completion,
+      manifestKey: `${completion.runPrefix}/other-manifest.json`,
+    },
+    { ...completion, objects: [database] },
+    { ...completion, objects: [manifest, database] },
+    {
+      ...completion,
+      objects: [database, { ...manifest, key: database.key }],
+    },
+    {
+      ...completion,
+      objects: [{ ...database, bytes: Number.MAX_SAFE_INTEGER + 1 }, manifest],
+    },
+    {
+      ...completion,
+      objects: [{ ...database, versionId: "" }, manifest],
+    },
+    {
+      ...completion,
+      objects: [
+        database,
+        { ...manifest, key: `${completion.runPrefix}/../manifest.json` },
+      ],
+    },
+  ]) {
+    assert.throws(() => parseProductionBackupCompletion(invalid));
+  }
 });

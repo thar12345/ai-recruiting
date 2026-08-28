@@ -9,6 +9,12 @@ const workflow = readFileSync(
   ),
   "utf8",
 );
+const databaseWorkflow = readFileSync(
+  fileURLToPath(
+    new URL("../../.github/workflows/database.yml", import.meta.url),
+  ),
+  "utf8",
+);
 
 test("runs daily and manually only through the protected backup environment", () => {
   assert.match(workflow, /schedule:[\s\S]*cron: "17 5 \* \* \*"/u);
@@ -40,14 +46,79 @@ test("uses only short-lived AWS OIDC destination credentials", () => {
   );
 });
 
-test("captures, publishes, verifies, and records completion without GitHub artifacts or deletion", () => {
+test("captures, publishes, restores locally, and records completion in order", () => {
   assert.match(workflow, /backup:production:create/u);
   assert.match(workflow, /backup:production:publish/u);
   assert.match(workflow, /Publish and round-trip production backup/u);
   assert.match(
     workflow,
+    /Prepare isolated local recovery target[\s\S]*pnpm local:setup/u,
+  );
+  assert.match(
+    workflow,
+    /Verify isolated production backup recovery[\s\S]*pnpm backup:production:verify --\s+"\$\{\{ steps\.capture\.outputs\.backup_id \}\}"/u,
+  );
+  assert.match(
+    workflow,
     /completions\/\$\{\{ steps\.capture\.outputs\.backup_id \}\}[.]json/u,
   );
+  assert.match(
+    workflow,
+    /Exact-version download, isolated PostgreSQL 17 restore, readability, and cleanup checks: passed/u,
+  );
+
+  const publishIndex = workflow.indexOf(
+    "- name: Publish and round-trip production backup",
+  );
+  const localSetupIndex = workflow.indexOf(
+    "- name: Prepare isolated local recovery target",
+  );
+  const recoveryIndex = workflow.indexOf(
+    "- name: Verify isolated production backup recovery",
+  );
+  const summaryIndex = workflow.indexOf("- name: Record completion evidence");
+  assert.ok(publishIndex < localSetupIndex);
+  assert.ok(localSetupIndex < recoveryIndex);
+  assert.ok(recoveryIndex < summaryIndex);
+});
+
+test("uses only destination configuration during isolated recovery", () => {
+  const recoveryStep = workflow.slice(
+    workflow.indexOf("- name: Verify isolated production backup recovery"),
+    workflow.indexOf("- name: Record completion evidence"),
+  );
+  assert.match(
+    recoveryStep,
+    /AWS_BACKUP_BUCKET: \$\{\{ vars\.AWS_BACKUP_BUCKET \}\}/u,
+  );
+  assert.match(
+    recoveryStep,
+    /AWS_BACKUP_KMS_KEY_ARN: \$\{\{ vars\.AWS_BACKUP_KMS_KEY_ARN \}\}/u,
+  );
+  assert.match(recoveryStep, /AWS_REGION: \$\{\{ vars\.AWS_REGION \}\}/u);
+  assert.doesNotMatch(recoveryStep, /BACKUP_DATABASE_URL/u);
+  assert.doesNotMatch(recoveryStep, /SUPABASE_STORAGE_S3_/u);
+});
+
+test("does not persist backup data as GitHub artifacts or delete retained objects", () => {
   assert.doesNotMatch(workflow, /upload-artifact/u);
   assert.doesNotMatch(workflow, /--delete|s3:Delete|rm -/u);
+});
+
+test("runs the real local recovery smoke in pull-request database CI", () => {
+  const setup = databaseWorkflow.indexOf(
+    "- name: Reset and provision local infrastructure",
+  );
+  const recovery = databaseWorkflow.indexOf(
+    "- name: Smoke-test isolated backup recovery",
+  );
+  const clean = databaseWorkflow.indexOf(
+    "- name: Verify repository stayed clean",
+  );
+  assert.match(
+    databaseWorkflow,
+    /Smoke-test isolated backup recovery[\s\S]*pnpm backup:recovery:smoke/u,
+  );
+  assert.ok(setup < recovery);
+  assert.ok(recovery < clean);
 });

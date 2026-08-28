@@ -8,6 +8,8 @@
     "backup:database:provision": "tsx scripts/backup/provision-database-login.ts",
     "backup:production:create": "tsx scripts/backup/create-production-backup.ts",
     "backup:production:publish": "tsx scripts/backup/publish-production-backup.ts",
+    "backup:production:verify": "tsx scripts/backup/verify-production-backup-recovery.ts",
+    "backup:recovery:smoke": "tsx scripts/backup/verify-production-backup-recovery.smoke.ts",
     "local:setup": "pnpm db:generate && tsx scripts/local/setup.ts",
     "local:health": "pnpm db:generate && tsx scripts/local/health.ts",
     "lint": "pnpm lint:code && pnpm lint:dependencies && pnpm lint:architecture",

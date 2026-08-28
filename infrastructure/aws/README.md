@@ -328,10 +328,11 @@ and run the checked workflow once manually. The backup publisher validates this
 stack's account, region, versioning, public-access block, KMS key, and assumed
 role again on every run.
 
-Backup execution and classification are checked in. Completion alerting and
-missed-run observability, executable restore drills, and retention deletion are
-not implemented. A successful upload is not evidence that those deferred
-capabilities exist.
+Backup execution, classification, and exact-version recovery verification in an
+isolated local PostgreSQL database are checked in. Completion alerting,
+missed-run observability, hosted Supabase/Storage recovery exercises, and
+retention deletion are not implemented. A successful local verification is not
+evidence that those deferred hosted capabilities exist.
 
 ## Retained-resource warning
 

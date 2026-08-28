@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web liveness, authenticated database readiness, the AWS backup destination template, and protected production backup capture/publication are available, while live backup resources and credentials, general observability, backup alerting, and recovery/restore automation are not yet implemented<br>
+**Status:** Target V1 operating contract; web liveness, authenticated database readiness, the AWS backup destination template, protected production backup capture/publication, and isolated local database recovery verification are available, while live backup resources and credentials, general observability, backup alerting, and hosted recovery execution are not yet implemented<br>
 **Last updated:** August 28, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -132,7 +132,10 @@ Supabase's server-only S3 endpoint, and then discards the source AWS-compatible
 credentials before assuming the destination role through GitHub OIDC. Supabase
 S3 access keys bypass Storage RLS and therefore may exist only as secrets in
 this workflow environment. The workflow uploads no GitHub artifact and has no
-destination delete permission.
+destination delete permission. After publication, it starts the checked local
+Supabase foundation and performs recovery verification using only short-lived
+AWS credentials and destination configuration; production database and Storage
+source secrets are not exposed to the recovery step.
 
 Every bundle contains a data-only custom PostgreSQL archive plus an exact
 manifest of schema/application revisions, table dispositions, Storage source
@@ -149,6 +152,19 @@ or buckets. Every future `app` table and Storage bucket must be added to
 by its owning full-stack feature. Local health and CI fail if any `app` table is
 unclassified; an exported RLS table must also grant the backup group `SELECT`
 and an explicit read-all backup policy.
+
+Recovery verification downloads the exact versioned completion record and each
+recorded bundle object, then rechecks object sizes, version IDs, SSE-KMS key
+evidence, the manifest digest, and every file digest. It recreates the checked
+schema in a separate database inside the local PostgreSQL 17 stack, restores the
+logical archive, verifies restored tables are readable, and removes both the
+temporary database and downloaded files. This is executable evidence that the
+retained database bundle can be loaded. It materializes and verifies the
+classified Storage files but does not restore a hosted Supabase project,
+repopulate the Supabase Storage service, or perform feature-owned
+reconciliation. Pull-request database CI also creates a classified local
+archive, proves a successful restore, forces one archive failure, and requires
+both disposable databases to be removed.
 
 ### Bring up production backup execution
 
@@ -205,33 +221,35 @@ Complete these steps in order:
    gh run watch '<run-id>' --exit-status
    ```
 
-   Require a successful job summary and the corresponding completion object in
-   S3 before treating execution as operational. The workflow's internal
-   capture and publish commands are
-   `pnpm backup:production:create -- <backup-id> <absolute-output-directory>`
-   and
-   `pnpm backup:production:publish -- <backup-id> <absolute-bundle-directory>`;
+   Require a successful job summary, including isolated PostgreSQL 17 recovery,
+   and the corresponding completion object in S3 before treating execution as
+   operational. The workflow's internal commands are:
+
+   - `pnpm backup:production:create -- <backup-id> <absolute-output-directory>`
+   - `pnpm backup:production:publish -- <backup-id> <absolute-bundle-directory>`
+   - `pnpm backup:production:verify -- <backup-id>`
+
    `<backup-id>` must be
    `YYYY-MM-DD/<positive-run-id>-<positive-attempt>`. Use the protected workflow
    for production so source and destination credentials remain separated.
 
-Three capabilities remain explicitly deferred. There is no automated restore
-or isolated restore drill yet; the restore runbooks below are target procedures,
-not executable proof. There is no external monitor or missed-run/failure alert
-for the completion prefix yet, so GitHub cron timing alone is not proof of
+Three capabilities remain explicitly deferred. There is no hosted Supabase or
+Storage-service restore drill yet; the restore runbooks below remain target
+procedures for hosted recovery rather than a claim that local verification is a
+production cutover exercise. There is no external monitor or missed-run/failure
+alert for the completion prefix yet, so GitHub cron timing alone is not proof of
 backup health; alerting and general observability are a later infrastructure
 capability. There is no retention deletion or Object Lock automation, and the
 publisher deliberately cannot delete objects, pending the legal retention
 decision. The 35-daily/12-monthly retention goal therefore is not yet enforced.
 
-The restore implementation must rebuild schema from migrations before importing
-logical data, restore object bytes separately, and reconcile them with
-feature-owned artifact metadata. If capture cannot finish within the protected
-runner's 30-minute budget as data grows, move these checked commands to a
-scheduled AWS task and supersede this execution choice before relaxing the RPO.
-Feature-owned restore rules—such as Auth rebinding or provider credential
-invalidation—must be reviewed restore commands with audit evidence, not edits
-to a retained archive.
+A hosted restore must restore object bytes separately and reconcile them with
+feature-owned artifact metadata. If capture and local verification cannot
+finish within the protected runner's 30-minute budget as data grows, move these
+checked commands to a scheduled AWS task and supersede this execution choice
+before relaxing the RPO. Feature-owned restore rules—such as Auth rebinding or
+provider credential invalidation—must be reviewed restore commands with audit
+evidence, not edits to a retained archive.
 
 ## Standard incident sequence
 

@@ -336,7 +336,9 @@ export async function publishProductionBackup(
       manifestKey,
       manifestSha256: manifestDigest.sha256,
       objectCount: evidence.length,
-      objects: evidence,
+      objects: [...evidence].sort((left, right) =>
+        left.key < right.key ? -1 : left.key > right.key ? 1 : 0,
+      ),
       projectRef: manifest.projectRef,
       runPrefix,
       schemaRevision: manifest.schema.currentRevision,

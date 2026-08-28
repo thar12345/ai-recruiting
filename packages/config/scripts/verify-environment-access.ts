@@ -68,6 +68,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/backup/verify-production-backup-recovery.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/database/provision-hosted-database.ts",
     new Set(["argv", "execPath", "exitCode"]),
   ],

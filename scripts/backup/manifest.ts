@@ -42,6 +42,27 @@ export interface ProductionBackupManifest {
   readonly storageBuckets: readonly BackupStorageBucket[];
 }
 
+export interface ProductionBackupObjectEvidence {
+  readonly bytes: number;
+  readonly key: string;
+  readonly versionId: string;
+}
+
+export interface ProductionBackupCompletion {
+  readonly appVersion: string;
+  readonly backupId: string;
+  readonly completedAt: string;
+  readonly formatVersion: 1;
+  readonly manifestKey: string;
+  readonly manifestSha256: string;
+  readonly objectCount: number;
+  readonly objects: readonly ProductionBackupObjectEvidence[];
+  readonly projectRef: string;
+  readonly runPrefix: string;
+  readonly schemaRevision: string;
+  readonly status: "complete";
+}
+
 const backupIdPattern = /^\d{4}-\d{2}-\d{2}\/[1-9]\d*-[1-9]\d*$/u;
 const sha256Pattern = /^[0-9a-f]{64}$/u;
 const revisionPattern = /^\d{14}$/u;
@@ -264,6 +285,106 @@ export function parseProductionBackupManifest(
       minimumRuntimeRevision: value.schema.minimumRuntimeRevision,
     },
     storageBuckets,
+  };
+}
+
+export function parseProductionBackupCompletion(
+  value: unknown,
+): ProductionBackupCompletion {
+  if (
+    !object(value) ||
+    !exactKeys(value, [
+      "appVersion",
+      "backupId",
+      "completedAt",
+      "formatVersion",
+      "manifestKey",
+      "manifestSha256",
+      "objectCount",
+      "objects",
+      "projectRef",
+      "runPrefix",
+      "schemaRevision",
+      "status",
+    ]) ||
+    value.formatVersion !== 1 ||
+    value.status !== "complete" ||
+    typeof value.appVersion !== "string" ||
+    !appVersionPattern.test(value.appVersion) ||
+    typeof value.backupId !== "string" ||
+    !backupIdPattern.test(value.backupId) ||
+    typeof value.completedAt !== "string" ||
+    new Date(value.completedAt).toISOString() !== value.completedAt ||
+    typeof value.manifestSha256 !== "string" ||
+    !sha256Pattern.test(value.manifestSha256) ||
+    !Number.isSafeInteger(value.objectCount) ||
+    !Array.isArray(value.objects) ||
+    value.objectCount !== value.objects.length ||
+    typeof value.projectRef !== "string" ||
+    !projectPattern.test(value.projectRef) ||
+    typeof value.schemaRevision !== "string" ||
+    !revisionPattern.test(value.schemaRevision)
+  ) {
+    throw new Error("Invalid backup completion record.");
+  }
+
+  const runPrefix = `runs/${value.backupId}`;
+  const manifestKey = `${runPrefix}/manifest.json`;
+  if (value.runPrefix !== runPrefix || value.manifestKey !== manifestKey) {
+    throw new Error("Invalid backup completion record.");
+  }
+
+  const objects = value.objects.map((entry) => {
+    if (
+      !object(entry) ||
+      !exactKeys(entry, ["bytes", "key", "versionId"]) ||
+      !Number.isSafeInteger(entry.bytes) ||
+      (entry.bytes as number) < 0 ||
+      typeof entry.key !== "string" ||
+      typeof entry.versionId !== "string" ||
+      entry.versionId.length === 0 ||
+      entry.versionId === "null"
+    ) {
+      throw new Error("Invalid backup completion record.");
+    }
+    const relativeKey = entry.key.slice(runPrefix.length + 1);
+    if (
+      !entry.key.startsWith(`${runPrefix}/`) ||
+      (relativeKey !== "database/app-data.dump" &&
+        relativeKey !== "manifest.json" &&
+        !storageArchivePattern.test(relativeKey))
+    ) {
+      throw new Error("Invalid backup completion record.");
+    }
+    return {
+      bytes: entry.bytes as number,
+      key: entry.key,
+      versionId: entry.versionId,
+    };
+  });
+  const objectKeys = objects.map(({ key }) => key);
+  if (
+    new Set(objectKeys).size !== objectKeys.length ||
+    objectKeys.join("\n") !== [...objectKeys].sort().join("\n") ||
+    !objectKeys.includes(`${runPrefix}/database/app-data.dump`) ||
+    !objectKeys.includes(manifestKey)
+  ) {
+    throw new Error("Invalid backup completion record.");
+  }
+
+  return {
+    appVersion: value.appVersion,
+    backupId: value.backupId,
+    completedAt: value.completedAt,
+    formatVersion: 1,
+    manifestKey,
+    manifestSha256: value.manifestSha256,
+    objectCount: value.objectCount as number,
+    objects,
+    projectRef: value.projectRef,
+    runPrefix,
+    schemaRevision: value.schemaRevision,
+    status: "complete",
   };
 }
 

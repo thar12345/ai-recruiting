@@ -15,11 +15,12 @@ bootstrap deployment and a checked authenticated database-readiness gate. Live
 hosted readiness awaits the remaining credentials; automated releases also
 await the checked staged-compatibility protocol. A protected daily production
 backup workflow, read-only database-login provisioner, checked data
-classification, and encrypted S3 publication/round-trip verification are also
-implemented. They are not operational yet: there is no production Supabase
-project or live AWS backup stack, and the `production-backup` GitHub environment
-has no variables or secrets. The infrastructure sequence still owns general
-observability, backup alerting, and recovery/restore automation.
+classification, encrypted S3 publication/round-trip verification, and isolated
+local PostgreSQL recovery verification are also implemented. They are not
+operational yet: there is no production Supabase project or live AWS backup
+stack, and the `production-backup` GitHub environment has no variables or
+secrets. The infrastructure sequence still owns general observability, backup
+alerting, and hosted recovery exercises.
 PRD tables and workflows, Auth users/sign-in/providers, Storage buckets and
 policies, Vault/provider credentials, Slack configuration, inbox/outbox
 behavior, provider adapters, and business APIs or UI are delivered with the
@@ -206,6 +207,7 @@ Run these commands from the repository root:
 | `pnpm backup:database:provision -- production`                | Provision and verify the read-only production backup login  |
 | `pnpm backup:production:create -- <id> <absolute-directory>`  | Capture one classified database/Storage bundle              |
 | `pnpm backup:production:publish -- <id> <absolute-directory>` | Publish, verify, and round-trip one bundle to retained S3   |
+| `pnpm backup:production:verify -- <id>`                       | Verify one retained bundle in an isolated local database    |
 | `pnpm db:reset`                                               | Rebuild only the local database from migrations and seeds   |
 | `pnpm db:test`                                                | Start local Supabase if needed and run its pgTAP tests      |
 | `pnpm format`                                                 | Format supported files with Prettier                        |
@@ -232,9 +234,16 @@ CloudFormation change-set procedure in
 S3/KMS destination and its narrowly scoped roles, not any Supabase product
 resources. The checked backup workflow captures only explicitly classified
 `app` data and Storage buckets, publishes without delete permission, verifies a
-complete destination round trip, and writes its completion record last. Follow
-the [backup runbook](docs/OPERATIONS_RUNBOOKS.md) for the exact provisioning
-order and protected environment contract. Local development and pull-request CI
+complete destination round trip, and writes its completion record last. It then
+downloads the recorded object versions using only destination credentials,
+rechecks the manifest, hashes, sizes, version IDs, and SSE-KMS evidence, rebuilds
+the checked schema in an isolated local PostgreSQL 17 database, restores the
+logical data, verifies that restored tables are readable, and removes the
+isolated database and temporary files. This automated check materializes and
+verifies Storage backup files but does not restore a hosted Supabase project or
+repopulate a Storage service. Follow the
+[backup runbook](docs/OPERATIONS_RUNBOOKS.md) for the exact provisioning order
+and protected environment contract. Local development and pull-request CI
 require no AWS account.
 
 Workspace packages export reviewed TypeScript source directly. Import them only

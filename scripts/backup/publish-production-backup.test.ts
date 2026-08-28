@@ -14,6 +14,7 @@ import type { ProductionBackupDestinationConfig } from "../../packages/config/sr
 
 import {
   createBackupFileRecord,
+  parseProductionBackupCompletion,
   writeProductionBackupManifest,
 } from "./manifest.js";
 import { publishProductionBackup } from "./publish-production-backup.js";
@@ -138,10 +139,19 @@ test("round-trips every encrypted object before uploading completion last", asyn
   const root = mkdtempSync(path.join(tmpdir(), "provena-publish-backup-"));
   try {
     mkdirSync(path.join(root, "database"));
+    mkdirSync(path.join(root, "storage", "documents"), { recursive: true });
     writeFileSync(path.join(root, "database", "app-data.dump"), "archive");
+    writeFileSync(
+      path.join(root, "storage", "documents", "00000000.bin"),
+      "stored",
+    );
     const database = await createBackupFileRecord(
       root,
       "database/app-data.dump",
+    );
+    const stored = await createBackupFileRecord(
+      root,
+      "storage/documents/00000000.bin",
     );
     await writeProductionBackupManifest(root, {
       appVersion: "a".repeat(40),
@@ -152,14 +162,28 @@ test("round-trips every encrypted object before uploading completion last", asyn
         excludedTables: ["app.schema_revisions"],
         exportedTables: [],
       },
-      files: [database],
+      files: [database, stored],
       formatVersion: 1,
       projectRef: "abcdefghijklmnopqrst",
       schema: {
         currentRevision: "20260828115502",
         minimumRuntimeRevision: "20260827114317",
       },
-      storageBuckets: [],
+      storageBuckets: [
+        {
+          disposition: "exported",
+          name: "documents",
+          objects: [
+            {
+              archivePath: stored.path,
+              bytes: stored.bytes,
+              etag: '"etag"',
+              key: "original.txt",
+              sha256: stored.sha256,
+            },
+          ],
+        },
+      ],
     });
     const runner = new FakeAwsRunner();
     await publishProductionBackup(
@@ -172,6 +196,7 @@ test("round-trips every encrypted object before uploading completion last", asyn
 
     assert.deepEqual(runner.uploads, [
       "runs/2026-08-28/1234-1/database/app-data.dump",
+      "runs/2026-08-28/1234-1/storage/documents/00000000.bin",
       "runs/2026-08-28/1234-1/manifest.json",
       "completions/2026-08-28/1234-1.json",
     ]);
@@ -179,13 +204,23 @@ test("round-trips every encrypted object before uploading completion last", asyn
       runner.calls.some(({ arguments_ }) => arguments_.includes("--delete")),
       false,
     );
-    const completion = JSON.parse(
-      runner.objects
-        .get("completions/2026-08-28/1234-1.json")
-        ?.toString("utf8") ?? "null",
-    ) as Record<string, unknown>;
+    const completion = parseProductionBackupCompletion(
+      JSON.parse(
+        runner.objects
+          .get("completions/2026-08-28/1234-1.json")
+          ?.toString("utf8") ?? "null",
+      ) as unknown,
+    );
     assert.equal(completion.status, "complete");
-    assert.equal(completion.objectCount, 2);
+    assert.equal(completion.objectCount, 3);
+    assert.deepEqual(
+      completion.objects.map(({ key }) => key),
+      [
+        "runs/2026-08-28/1234-1/database/app-data.dump",
+        "runs/2026-08-28/1234-1/manifest.json",
+        "runs/2026-08-28/1234-1/storage/documents/00000000.bin",
+      ],
+    );
   } finally {
     rmSync(root, { force: true, recursive: true });
   }

@@ -102,6 +102,19 @@ jobs:
           "${{ steps.capture.outputs.backup_id }}"
           "${{ steps.capture.outputs.bundle }}"
 
+      - name: Prepare isolated local recovery target
+        run: pnpm local:setup
+
+      - name: Verify isolated production backup recovery
+        env:
+          AWS_BACKUP_BUCKET: ${{ vars.AWS_BACKUP_BUCKET }}
+          AWS_BACKUP_KMS_KEY_ARN: ${{ vars.AWS_BACKUP_KMS_KEY_ARN }}
+          AWS_BACKUP_ROLE_ARN: ${{ vars.AWS_BACKUP_ROLE_ARN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: >-
+          pnpm backup:production:verify --
+          "${{ steps.capture.outputs.backup_id }}"
+
       - name: Record completion evidence
         run: |
           {
@@ -111,4 +124,5 @@ jobs:
             echo "- Backup ID: \`${{ steps.capture.outputs.backup_id }}\`"
             echo "- Completion key: \`completions/${{ steps.capture.outputs.backup_id }}.json\`"
             echo "- Database, Storage, destination encryption, versioning, and round-trip checks: passed"
+            echo "- Exact-version download, isolated PostgreSQL 17 restore, readability, and cleanup checks: passed"
           } >> "${GITHUB_STEP_SUMMARY}"
