@@ -39,9 +39,11 @@ export const localSupabaseSmtpPort = 54_324;
 export const localSupabaseStudioPort = 54_323;
 
 const statusMaxBufferBytes = 64 * 1_024;
+const schemaDiffMaxBufferBytes = 16 * 1_024 * 1_024;
 const operationTimeoutMilliseconds: Readonly<
   Record<LocalSupabaseOperation, number>
 > = {
+  diff: 10 * 60 * 1_000,
   reset: 10 * 60 * 1_000,
   start: 30 * 60 * 1_000,
   status: 30_000,
@@ -54,9 +56,10 @@ const knownProcessSignals = new Set(
 );
 
 export type LocalSupabaseOperation =
-  "reset" | "start" | "status" | "stop" | "test";
+  "diff" | "reset" | "start" | "status" | "stop" | "test";
 
 const localSupabaseOperations = new Set<LocalSupabaseOperation>([
+  "diff",
   "reset",
   "start",
   "status",
@@ -126,6 +129,21 @@ function operationArguments(
 ): readonly string[] {
   const command = (() => {
     switch (operation) {
+      case "diff":
+        return [
+          "--output-format",
+          "json",
+          "db",
+          "diff",
+          "--from",
+          "migrations",
+          "--to",
+          "local",
+          "--schema",
+          "app,private",
+          "--use-pg-delta",
+          "--strict-coverage",
+        ];
       case "start":
         return ["start"];
       case "stop":
@@ -166,6 +184,12 @@ function operationOptions(
     timeout: timeout ?? operationTimeoutMilliseconds[operation],
   };
   switch (operation) {
+    case "diff":
+      return {
+        ...base,
+        maxBuffer: schemaDiffMaxBufferBytes,
+        stdio: ["ignore", "pipe", "ignore"],
+      };
     case "start":
       return { ...base, stdio: ["ignore", "ignore", "ignore"] };
     case "status":
@@ -474,6 +498,16 @@ export function prepareLocalSupabaseRuntime(
     () => active,
     false,
   );
+  const schemaDiffSpawn = protectedSpawn(
+    spawn,
+    ownedIdentity,
+    Object.freeze({
+      ...environment,
+      SUPABASE_USE_PG_DELTA_NEXT: "1",
+    }),
+    () => active,
+    true,
+  );
   let docker: PreparedLocalDockerRuntime;
   try {
     const network = createLocalDockerNetworkLifecycle(ownedIdentity, {
@@ -519,7 +553,11 @@ export function prepareLocalSupabaseRuntime(
       }
       return spawnOptions === null
         ? fixedSpawnFailure()
-        : (operation === "status" ? capturedSpawn : quietSpawn)(
+        : (operation === "status"
+            ? capturedSpawn
+            : operation === "diff"
+              ? schemaDiffSpawn
+              : quietSpawn)(
             executable,
             operationArguments(ownedIdentity, operation),
             spawnOptions,

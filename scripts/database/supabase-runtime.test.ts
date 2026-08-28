@@ -232,6 +232,7 @@ test("pins one identity, home, endpoint, and execution profile", (t) => {
         PATH: "/runtime/bin",
         Supabase_Access_Token: "must-not-be-forwarded",
         SUPABASE_PROJECT_ID: "other-project",
+        SUPABASE_USE_PG_DELTA_NEXT: "0",
       });
       return suppliedEnvironment;
     },
@@ -317,6 +318,25 @@ test("pins one identity, home, endpoint, and execution profile", (t) => {
   callerIdentity.networkId = "mutated-network";
 
   const operations = [
+    [
+      "diff",
+      [
+        "--output-format",
+        "json",
+        "db",
+        "diff",
+        "--from",
+        "migrations",
+        "--to",
+        "local",
+        "--schema",
+        "app,private",
+        "--use-pg-delta",
+        "--strict-coverage",
+      ],
+      600_000,
+      ["ignore", "pipe", "ignore"],
+    ],
     ["start", ["start"], 1_800_000, ["ignore", "ignore", "ignore"]],
     [
       "stop",
@@ -354,7 +374,9 @@ test("pins one identity, home, endpoint, and execution profile", (t) => {
     assert.equal(command.status, 0);
     assert.equal(
       command.stdout,
-      operation === "status" ? "captured command output" : null,
+      operation === "diff" || operation === "status"
+        ? "captured command output"
+        : null,
     );
   }
 
@@ -380,10 +402,18 @@ test("pins one identity, home, endpoint, and execution profile", (t) => {
       call.options.env?.SUPABASE_PROJECT_ID,
       runtime.identity.projectId,
     );
+    assert.equal(
+      call.options.env?.SUPABASE_USE_PG_DELTA_NEXT,
+      operation[0] === "diff" ? "1" : undefined,
+    );
     assert.equal(call.options.killSignal, "SIGKILL");
     assert.equal(call.options.timeout, operation[2]);
     assert.deepEqual(call.options.stdio, operation[3]);
-    if (operation[0] === "status") assert.equal(call.options.maxBuffer, 65_536);
+    if (operation[0] === "diff") {
+      assert.equal(call.options.maxBuffer, 16 * 1_024 * 1_024);
+    } else if (operation[0] === "status") {
+      assert.equal(call.options.maxBuffer, 65_536);
+    }
   }
 
   assert.equal(runtime.dispose(), true);
@@ -817,6 +847,7 @@ test("rejects invalid operations and snapshots timeout exactly once", (t) => {
   assertPrepared(preparation);
   const preparedCallCount = harness.calls.length;
   for (const [operation, timeout] of [
+    ["diff", 600_001],
     ["start", 1_800_001],
     ["stop", 120_001],
     ["status", 30_001],
@@ -868,7 +899,7 @@ test("snapshots results and redacts thrown, returned, and malformed failures", (
     | "none"
     | "return"
     | "signal"
-    | "status-failure"
+    | "command-failure"
     | "throw" = "none";
   const reads = { error: 0, signal: 0, status: 0, stdout: 0 };
   const harness = createHarness(t, {
@@ -885,7 +916,7 @@ test("snapshots results and redacts thrown, returned, and malformed failures", (
           stdout: "sensitive returned output",
         };
       }
-      if (failureMode === "status-failure") {
+      if (failureMode === "command-failure") {
         return {
           signal: null,
           status: 1,
@@ -932,16 +963,23 @@ test("snapshots results and redacts thrown, returned, and malformed failures", (
   assert.equal(preparation.runtime.runSupabase("status").status, 0);
   assert.deepEqual(reads, { error: 1, signal: 1, status: 1, stdout: 1 });
 
-  failureMode = "status-failure";
+  failureMode = "command-failure";
   const failedStatus = preparation.runtime.runSupabase("status");
   assert.equal(failedStatus.status, 1);
   assert.equal(failedStatus.stdout, null);
+  const failedDiff = preparation.runtime.runSupabase("diff");
+  assert.equal(failedDiff.status, 1);
+  assert.equal(failedDiff.stdout, null);
 
   failureMode = "signal";
   const interrupted = preparation.runtime.runSupabase("status");
   assert.equal(interrupted.signal, "SIGTERM");
   assert.equal(interrupted.status, null);
   assert.equal(interrupted.stdout, null);
+  const interruptedDiff = preparation.runtime.runSupabase("diff");
+  assert.equal(interruptedDiff.signal, "SIGTERM");
+  assert.equal(interruptedDiff.status, null);
+  assert.equal(interruptedDiff.stdout, null);
 
   failureMode = "bad-signal";
   const invalidSignal = preparation.runtime.runSupabase("status");
@@ -961,7 +999,7 @@ test("snapshots results and redacts thrown, returned, and malformed failures", (
   assert.doesNotMatch(thrown.error?.message ?? "", /sensitive/u);
 
   failureMode = "return";
-  const returned = preparation.runtime.runSupabase("status");
+  const returned = preparation.runtime.runSupabase("diff");
   assert.deepEqual(Object.keys(returned).sort(), [
     "error",
     "signal",
