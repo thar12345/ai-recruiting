@@ -5,10 +5,10 @@ Internal recruiting operations software with a Slack-native client experience. T
 Implemented infrastructure currently includes workspace boundaries, validated
 configuration, the generic Supabase schemas and roles, protected local lifecycle
 tooling, database checks, bounded runtime database access, one-command local
-bootstrap, runtime health verification, and application CI. The infrastructure
-sequence also owns the still-planned neutral deployment and operations
-scaffolding. PRD tables and workflows, Auth users/sign-in/providers, Storage
-buckets and policies, Vault/provider credentials, Slack configuration,
+bootstrap, runtime health verification, and application/database CI. The
+infrastructure sequence also owns the still-planned neutral deployment and
+operations scaffolding. PRD tables and workflows, Auth users/sign-in/providers,
+Storage buckets and policies, Vault/provider credentials, Slack configuration,
 inbox/outbox behavior, provider adapters, and business APIs or UI are delivered
 with the full-stack feature that first needs them. Target architecture documents
 describe those later contracts; they are not an instruction to pre-build
@@ -178,7 +178,10 @@ Run these commands from the repository root:
 | `pnpm format:check`               | Verify Prettier formatting without changing files           |
 | `pnpm check`                      | Verify generation, format, lint, types, tests, and build    |
 
-Run `pnpm check` and `pnpm test:e2e` before opening a pull request.
+Run `pnpm check` and `pnpm test:e2e` before opening a pull request. Database
+foundation changes should also pass `pnpm local:setup`, `pnpm local:health`,
+`pnpm db:test`, and `pnpm db:drift`. A separate workflow runs those database
+checks on every pull request and push to `main`.
 
 Workspace packages export reviewed TypeScript source directly. Import them only
 through declared `@provena/<package>` exports; imports into another package's

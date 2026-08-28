@@ -234,13 +234,17 @@ owning full-stack features.
 
 Vitest resolves the marker package `server-only` to a checked-in no-op test stub so server units can run outside Next.js. That alias is not the boundary proof: a dedicated Next.js build fixture intentionally imports a server-only package from a file containing `"use client"`, and CI passes only when that fixture fails with the expected server-to-client import error.
 
-### Target database CI lane
+### Current database CI lane
 
 - clean Supabase startup and complete SQL replay;
-- pgTAP structure/grant/migration tests, with RLS/Auth/Storage/Vault tests added by the feature that creates those objects;
-- TypeScript repository/protected-command tests against web and worker roles;
-- Prisma schema/generation drift;
-- previous-release snapshot upgrade.
+- local web/worker login provisioning and read-only runtime health checks;
+- pgTAP structure, grant, and migration tests;
+- migration-ledger, live-schema, and Prisma-projection drift verification;
+- a clean working-tree assertion after the complete replay.
+
+RLS, Auth, Storage, Vault, and product-table tests are added by the full-stack
+feature that creates those objects. Previous-release snapshot upgrade testing
+will join this lane after a released schema exists to snapshot.
 
 ### Feature-owned workflow/integration lane
 
@@ -269,15 +273,17 @@ with the first authenticated vertical slice.
 ## CI parity
 
 Current CI invokes the same `pnpm check` and `pnpm test:e2e` scripts documented
-for local use. It does not yet start Supabase. The planned database lane will
-invoke the protected root database scripts and may use Docker caching, but it
-cannot replace the full Supabase stack with plain PostgreSQL. Auth hooks,
+for local use. A separate database workflow runs on every pull request and push
+to `main`. Its separately reported steps run `pnpm local:setup`,
+`pnpm local:health`, `pnpm db:test`, and `pnpm db:drift` against the full local
+Supabase stack, then assert that no tracked or untracked non-ignored input
+changed.
+
+The database lane pins Docker 29.7.2 because the GitHub-hosted Ubuntu 24.04
+image's bundled Docker release is below the repository's supported minimum. It
+uses no hosted Supabase account or application/provider secret. Auth hooks,
 Storage policies, Vault contracts, and their tests accrue only with the
 full-stack feature that owns them.
-
-Current CI checks formatting and deterministic ignored Prisma generation. The
-planned database lane will additionally assert that checked-in inputs remain
-clean after replay, drift checks, generation, and builds.
 
 ## Troubleshooting
 
@@ -308,9 +314,9 @@ pnpm test:e2e
 pnpm supabase:stop
 ```
 
-The future `pnpm check:foundation` command will combine the explicit database
-and repository gates. The clean-clone flow must leave `git status --short`
-empty, make no external network call except dependency/container acquisition,
-send no email/Slack/LinkedIn action, and prove only generic local services and
-infrastructure checks. Product workflows are not an infrastructure acceptance
-criterion.
+The future `pnpm check:foundation` command will combine the database, repository,
+and neutral workflow-canary gates after that deployable exists. The clean-clone
+flow must leave `git status --short` empty, make no external network call except
+dependency/container acquisition, send no email/Slack/LinkedIn action, and prove
+only generic local services and infrastructure checks. Product workflows are
+not an infrastructure acceptance criterion.

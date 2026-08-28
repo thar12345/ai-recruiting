@@ -434,18 +434,22 @@ tests their actual connection contract after `pnpm local:setup` provisions them.
 
 ## CI and release
 
-The database CI lane performs:
+The current database CI lane performs these separately reported steps on every
+pull request and push to `main`:
 
 ```sh
-pnpm supabase:start
-pnpm db:reset
+pnpm local:setup
+pnpm local:health
 pnpm db:test
 pnpm db:drift
-pnpm db:generate:check
-pnpm test:database
 ```
 
-It then restores the previous-release schema fixture, applies current migrations, and runs the same verification to prove upgrade compatibility.
+Together they start and reset the full local Supabase stack, provision and
+health-check runtime logins, run pgTAP, and prove
+migration/live-schema/Prisma-projection drift. CI also requires a clean
+tracked/untracked status afterward. A previous-release restore/upgrade fixture
+will be added when a released schema exists to snapshot; it is not simulated
+against the initial foundation migration.
 
 Staging and production release jobs:
 

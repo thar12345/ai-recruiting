@@ -203,17 +203,22 @@ Validation rules include:
 
 Maintain these workflows:
 
-| Workflow                    | Trigger                                       | Responsibility                                                             |
-| --------------------------- | --------------------------------------------- | -------------------------------------------------------------------------- |
-| `ci.yml`                    | PR and `main`                                 | current formatting/lint/types/unit/build/e2e checks                        |
-| `database.yml`              | PR and `main` when database paths change      | local Supabase replay, pgTAP, Prisma drift/generate, prior-version upgrade |
-| `integration-contracts.yml` | PR/path filtered                              | fake webhook/outbox/Inngest/provider contracts; no live side effects       |
-| `deploy-staging.yml`        | push to `main`                                | protected staging migration, workflows/web deployment, sync, smoke         |
-| `deploy-production.yml`     | manual `workflow_dispatch` with immutable SHA | verify SHA passed staging, environment approval, migrate/deploy/smoke      |
-| `backup-production.yml`     | daily cron plus manual dispatch               | logical `app` export and Storage copy/manifest to versioned S3             |
-| `recovery-drills.yml`       | monthly; full restore quarterly               | synthetic failures and isolated database/Storage restore verification      |
+| Workflow                | Trigger                                       | Responsibility                                                        |
+| ----------------------- | --------------------------------------------- | --------------------------------------------------------------------- |
+| `ci.yml`                | PR and `main`                                 | current formatting/lint/types/unit/build/e2e checks                   |
+| `database.yml`          | every PR and push to `main`                   | current local replay, runtime health, pgTAP, drift, and cleanliness   |
+| `deploy-staging.yml`    | push to `main`                                | protected staging migration, workflows/web deployment, sync, smoke    |
+| `deploy-production.yml` | manual `workflow_dispatch` with immutable SHA | verify SHA passed staging, environment approval, migrate/deploy/smoke |
+| `backup-production.yml` | daily cron plus manual dispatch               | logical `app` export and Storage copy/manifest to versioned S3        |
+| `recovery-drills.yml`   | monthly; full restore quarterly               | synthetic failures and isolated database/Storage restore verification |
 
 Pin every Action to a full commit SHA. Use least-privilege permissions, `persist-credentials: false`, frozen pnpm installs, dependency audit, secret scanning, and a concurrency group per target environment.
+
+The current `database.yml` workflow uses no repository secret. It pins Docker
+29.7.2 on the Ubuntu 24.04 runner, installs the locked workspace, and separately
+runs `pnpm local:setup`, `pnpm local:health`, `pnpm db:test`, and
+`pnpm db:drift`. It then proves checked inputs stayed clean. Previous-release
+upgrades join this workflow once a released schema snapshot exists.
 
 ## Release sequence
 

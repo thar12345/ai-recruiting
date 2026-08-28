@@ -1,17 +1,17 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase, and application CI foundations are implemented<br>
-**Last updated:** August 27, 2026
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase, and application/database CI foundations are implemented<br>
+**Last updated:** August 28, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
 
 The topology below is the end-state boundary, not the current deployment
 inventory. Today the repository has the web app, package/configuration
 boundaries, a generic default-deny database foundation, protected local
-Supabase lifecycle commands, and application CI. It does not yet contain the
-workflow deployable, hosted release/backup workflows, or provisioned hosted
-resources. Product tables, Auth membership and sign-in, Storage buckets, Vault
-credentials, Slack/provider ingress, inbox/outbox behavior, and business
+Supabase lifecycle commands, and application/database CI. It does not yet
+contain the workflow deployable, hosted release/backup workflows, or provisioned
+hosted resources. Product tables, Auth membership and sign-in, Storage buckets,
+Vault credentials, Slack/provider ingress, inbox/outbox behavior, and business
 workflows remain feature-owned full-stack work. Their target placement is
 documented here so later features compose consistently, not so infrastructure
 PRs implement them early.
@@ -101,13 +101,19 @@ Rate and concurrency keys use the narrowest business boundary that protects orde
 
 Local database work uses the complete Supabase CLI stack with checked-in configuration, the repository's single migration history, and ordered seed files that remain empty in the generic foundation. A plain PostgreSQL container is not an adequate substitute because later feature migrations must be able to exercise managed Supabase services as well as PostgreSQL schemas and roles. The generic foundation does not create Auth hooks, Storage policies, Vault contracts, or product fixtures. Deterministic synthetic fixtures and their checks arrive with their owning feature. The planned Inngest local server similarly starts with an infrastructure-only canary; business handlers and provider fixtures arrive with their vertical slices.
 
-The existing application CI remains authoritative for formatting, linting, types, tests, builds, browser contracts, and accessibility regression. A planned separate database CI lane will:
+The application CI remains authoritative for formatting, linting, types, tests,
+builds, browser contracts, and accessibility regression. A separate database
+CI lane runs on every pull request and push to `main` and:
 
-- start a clean local Supabase stack and replay every migration;
-- upgrade a previous-release fixture as well as applying from zero;
-- check migration/Prisma drift and generated types;
-- test the generic grants, protected commands, migration contract, and schema projection, plus feature-owned RLS/Auth/Storage checks only after those objects exist;
-- scan committed files and generated deployment configuration for secrets.
+- starts a clean local Supabase stack and replays every migration;
+- provisions and verifies the generic web and worker runtime logins;
+- tests generic grants, protected commands, and migration contracts with pgTAP;
+- checks migration-ledger, live-schema, and Prisma-projection drift;
+- verifies that the complete replay leaves checked inputs clean.
+
+A previous-release upgrade fixture joins the database lane after a released
+schema exists to snapshot. Feature-owned RLS, Auth, Storage, and Vault checks
+join only after those objects exist.
 
 The workflow scaffold will initially add only a PII-free infrastructure canary.
 Webhook, inbox/outbox, business-handler, provider-contract, and recovery tests
@@ -117,7 +123,7 @@ are added and path-filtered by the feature that owns them.
 
 Application processes never run migrations at startup. Supabase SQL is the sole migration authority under [ADR 0001](./adr/0001-supabase-sql-migrations.md). A production release is ordered:
 
-1. CI validates the application, clean migration replay, and previous-version upgrade.
+1. CI validates the application and clean migration replay; once a released schema snapshot exists, it also validates the previous-version upgrade.
 2. One GitHub Actions environment-protected job acquires the production release lock and runs the Supabase SQL migration command once through `DIRECT_URL`.
 3. The job verifies the expected schema revision and database security contract.
 4. Compatible Vercel deployments—and the optional connector, if it exists—receive traffic.
