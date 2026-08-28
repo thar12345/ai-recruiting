@@ -17,9 +17,10 @@ datasource db {
 }`;
 
 const protectedRevision = `model SchemaRevision {
-  revision  String   @id
-  appliedAt DateTime @map("applied_at")
-  releaseSha String? @map("release_sha")
+  revision               String   @id
+  appliedAt              DateTime @map("applied_at")
+  releaseSha             String?  @map("release_sha")
+  minimumRuntimeRevision String   @map("minimum_runtime_revision")
 
   @@map("schema_revisions")
   @@schema("app")

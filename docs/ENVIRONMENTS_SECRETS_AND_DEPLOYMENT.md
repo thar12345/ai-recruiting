@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked AWS backup foundation, protected staging web deployment, authenticated readiness gate, and canonical liveness-only bootstrap release are available; hosted database/readiness credentials, staged schema compatibility, automated staging releases, workflow deployable, production release, and live AWS stack remain pending<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked AWS backup foundation, protected staging web deployment, authenticated readiness gate, additive schema-release protocol, and canonical liveness-only bootstrap release are available; hosted database/readiness credentials, automated staging releases, contract migrations, workflow deployable, production release, and live AWS stack remain pending<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -166,6 +166,8 @@ feature-owned and is not emitted by this command.
 | `VERCEL_TOKEN`                          | expiring access token scoped to the Provena team                             |
 | `VERCEL_ORG_ID`                         | Provena Vercel organization                                                  |
 | `VERCEL_WEB_PROJECT_ID`                 | environment's web project                                                    |
+| `VERCEL_WEB_ORIGIN`                     | canonical environment web origin                                             |
+| `VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID`    | immutable, nonsecret first-release bootstrap deployment; staging only        |
 | `VERCEL_WORKFLOWS_PROJECT_ID`           | environment's workflow project                                               |
 | `INNGEST_SIGNING_KEY`                   | sync deployed functions if required by the chosen sync command               |
 | `SMOKE_TEST_MEMBER_EMAIL`               | synthetic allowlisted staging user; production uses controlled service check |
@@ -275,8 +277,11 @@ The live `provena-web-staging` Vercel project has no Git connection, uses
 production target represents Provena staging. Standard Deployment Protection
 keeps generated candidate URLs private but leaves the promoted alias public for
 liveness and future external callbacks. The checked workflow resolves that
-exact secret-backed project, provisions the database, builds a candidate,
-checks it through authenticated `vercel curl`, promotes it, and checks the
+exact secret-backed project, builds a candidate, captures and
+compatibility-checks the currently serving deployment, preflights and
+provisions the database, then rechecks that same deployment before uploading
+the candidate. It checks the candidate through authenticated `vercel curl`,
+promotes it, and checks the
 canonical origin resolves to that exact candidate before checking public
 liveness. The checked deployment supplies only `APP_ENV`, `APP_VERSION`, the
 web runtime `DATABASE_URL`, and `HEALTHCHECK_TOKEN` to the candidate, then
@@ -286,10 +291,13 @@ are live; hosted readiness has not run because its secrets are absent. The
 workflow remains manual-only until a dispatch succeeds with the protected
 Supabase owner/runtime URLs, `HEALTHCHECK_TOKEN`, and an expiring
 Provena-team-scoped Vercel token; interactive CLI refresh credentials are not
-copied into GitHub. The first credentialed run may install the existing
-foundation for the database-independent bootstrap. Keep the workflow manual and
-do not use it for another migration until the staged schema-compatibility
-protocol is implemented and verified; only then add the `main` push trigger. See
+copied into GitHub. The first credentialed run may install the foundation for
+the database-independent bootstrap only when the dispatch explicitly enables
+`bootstrap_foundation` and the canonical deployment matches the recorded
+bootstrap deployment ID. The hosted preflight permits safe retries from an
+empty, legacy-foundation, or already-current compatible database. Keep the
+workflow manual until one protected release succeeds; only then consider a
+`main` push trigger. See
 the [staging deployment runbook](../infrastructure/vercel/README.md).
 
 This is deliberately web-only. `apps/workflows`, Inngest sync, general
@@ -305,22 +313,21 @@ For staging and production:
 1. Check out the exact SHA and repeat required CI/database checks.
 2. Acquire `release-<environment>` concurrency; production obtains human environment approval.
 3. Validate all target IDs and fetch environment settings without printing secret values.
-4. Run the Supabase migration dry-run/review, then the single `db push` using `DIRECT_URL`.
-5. Verify exact schema revision and database security contract.
-6. Build `apps/workflows`, deploy a staged production candidate with `vercel deploy --prebuilt --prod --skip-domain`, verify its deployment URL, promote it with `vercel promote`, and sync `/api/inngest` with that Inngest environment.
-7. Verify workflow liveness/readiness and run the outbox canary.
-8. Build `apps/web`, deploy with the same `--prod --skip-domain` candidate flow, verify it, promote it, and verify liveness/readiness on the canonical origin.
-9. Run an authenticated synthetic command plus signed fixture callback -> inbox -> outbox -> workflow path. Production smoke uses designated non-client synthetic records and disables provider delivery.
-10. Record release SHA, schema revision, Vercel deployment IDs, Inngest sync result, and smoke result in the GitHub deployment summary and `audit_events`.
+4. Build candidates, capture the serving deployment identities, and prove their runtime ranges overlap the checked target database window.
+5. Preflight the current hosted compatibility floor, run the Supabase migration dry-run/review, then the single `db push` using `DIRECT_URL`.
+6. Verify the exact database head/floor and security contract, then recheck the same serving deployment identities before uploading candidates.
+7. Deploy `apps/workflows` as a staged production candidate with `vercel deploy --prebuilt --prod --skip-domain`, verify its deployment URL, promote it with `vercel promote`, and sync `/api/inngest` with that Inngest environment.
+8. Verify workflow liveness/readiness and run the outbox canary.
+9. Deploy `apps/web` with the same prebuilt candidate flow, verify it, promote it, and verify liveness/readiness on the canonical origin.
+10. Run an authenticated synthetic command plus signed fixture callback -> inbox -> outbox -> workflow path. Production smoke uses designated non-client synthetic records and disables provider delivery.
+11. Record release SHA, database window, runtime ranges, prior/candidate deployment IDs, Inngest sync result, and smoke result in the GitHub deployment summary and `audit_events`.
 
-The sequence above is the target once staged schema compatibility is implemented.
-The current exact-revision contract does not yet prove that the previously
-serving deployment accepts a newly applied revision, so the current staging
-workflow must not introduce a second migration. Deployments receive traffic only
-after readiness passes. Once the protocol exists, if workflows fail after an
-additive migration, keep the prior verified compatible workflow deployment and
-do not deploy web. If web fails, roll back to its prior compatible deployment;
-the additive schema remains.
+The checked web-only workflow implements this ordering for additive migrations.
+If a candidate fails after an additive migration, the prior deployment remains
+canonical and has already been re-proved against the expanded schema. The
+database remains forward-applied. Contract/drop migration automation is still
+deferred: advancing the compatibility floor requires a separate release after
+old deployments and queued work are retired.
 
 ## Rollback
 

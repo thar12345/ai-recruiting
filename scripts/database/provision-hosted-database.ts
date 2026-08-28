@@ -10,7 +10,10 @@ import {
   type HostedDatabaseSlot,
 } from "../../packages/config/src/release.js";
 import { createDatabase } from "../../packages/database/src/client.js";
-import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
+import {
+  MAX_SCHEMA_REVISION,
+  MINIMUM_RUNTIME_SCHEMA_REVISION,
+} from "../../packages/database/src/schema-compatibility.js";
 import { readCheckedMigrationInventory } from "./checked-migration-inventory.js";
 import { verifyLocalDatabaseState } from "./local-database-state.js";
 import type {
@@ -46,6 +49,10 @@ interface HostedDatabaseProvisioningDependencies {
   ) => SupabaseCommandResult;
   readonly stderr: (message: string) => void;
   readonly stdout: (message: string) => void;
+  readonly verifyReleaseCompatibility: (
+    config: HostedDatabaseProvisioningConfig,
+    inventory: readonly MigrationFile[],
+  ) => Promise<void>;
   readonly waitForSsl: (milliseconds: number) => Promise<void>;
 }
 
@@ -69,11 +76,18 @@ interface RuntimeProfile {
 }
 
 interface RuntimeHealthRow {
+  readonly current_revision: string | null;
   readonly idle_transaction_timeout_ms: number;
   readonly lock_timeout_ms: number;
   readonly login: string;
-  readonly revision: string | null;
+  readonly minimum_runtime_revision: string | null;
   readonly statement_timeout_ms: number;
+}
+
+interface HostedSchemaDiscoveryRow {
+  readonly has_migration_ledger: boolean;
+  readonly has_revision_table: boolean;
+  readonly has_state_function: boolean;
 }
 
 interface RoleRow {
@@ -105,6 +119,110 @@ export class HostedDatabaseProvisioningError extends Error {
 
 function fail(): never {
   throw new HostedDatabaseProvisioningError();
+}
+
+export async function verifyHostedReleaseCompatibility(
+  config: HostedDatabaseProvisioningConfig,
+  inventory: readonly MigrationFile[],
+): Promise<void> {
+  const versions = inventory.map(({ version }) => version);
+  if (
+    !versions.includes(MAX_SCHEMA_REVISION) ||
+    !versions.includes(MINIMUM_RUNTIME_SCHEMA_REVISION)
+  ) {
+    fail();
+  }
+
+  const client = new Client({
+    application_name: "provena_hosted_release_preflight",
+    connectionString: config.directUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  try {
+    await client.connect();
+    const discovery = await client.query<HostedSchemaDiscoveryRow>(
+      `select
+        pg_catalog.to_regclass(
+          'supabase_migrations.schema_migrations'
+        ) is not null as has_migration_ledger,
+        pg_catalog.to_regclass('app.schema_revisions') is not null
+          as has_revision_table,
+        pg_catalog.to_regprocedure('private.current_schema_state()') is not null
+          as has_state_function`,
+    );
+    const discovered = discovery.rows[0];
+    if (discovery.rows.length !== 1 || discovered === undefined) fail();
+
+    if (!discovered.has_revision_table) {
+      if (discovered.has_state_function) fail();
+      if (discovered.has_migration_ledger) {
+        const applied = await client.query<{ checked_migration_count: number }>(
+          `select pg_catalog.count(*)::integer as checked_migration_count
+           from supabase_migrations.schema_migrations as migration
+           where migration.version = any($1::text[])`,
+          [versions],
+        );
+        if (
+          applied.rows.length !== 1 ||
+          applied.rows[0]?.checked_migration_count !== 0
+        ) {
+          fail();
+        }
+      }
+      return;
+    }
+
+    if (!discovered.has_migration_ledger) fail();
+
+    if (discovered.has_state_function) {
+      const state = await client.query<{
+        current_revision: string | null;
+        minimum_runtime_revision: string | null;
+      }>(
+        `select state.current_revision, state.minimum_runtime_revision
+         from private.current_schema_state() as state`,
+      );
+      const row = state.rows[0];
+      if (
+        state.rows.length !== 1 ||
+        row === undefined ||
+        row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
+        typeof row.current_revision !== "string" ||
+        !versions.includes(row.current_revision)
+      ) {
+        fail();
+      }
+      return;
+    }
+
+    const legacy = await client.query<{
+      current_revision: string | null;
+      maximum_revision: string | null;
+      minimum_revision: string | null;
+      revision_count: number;
+    }>(
+      `select
+        private.current_schema_revision() as current_revision,
+        pg_catalog.count(*)::integer as revision_count,
+        pg_catalog.min(revision.revision) as minimum_revision,
+        pg_catalog.max(revision.revision) as maximum_revision
+       from app.schema_revisions as revision`,
+    );
+    const row = legacy.rows[0];
+    if (
+      legacy.rows.length !== 1 ||
+      row === undefined ||
+      row.revision_count !== 1 ||
+      row.current_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
+      row.minimum_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
+      row.maximum_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION
+    ) {
+      fail();
+    }
+  } finally {
+    await client.end();
+  }
 }
 
 function parsedJson(output: string): unknown {
@@ -339,10 +457,14 @@ async function verifyMigrationState(
        from app.schema_revisions as revision
        order by revision.revision collate pg_catalog."C" asc`,
     );
-    const currentRevision = await client.query<{
+    const currentState = await client.query<{
       current_revision: string | null;
-    }>("select private.current_schema_revision() as current_revision");
-    if (currentRevision.rows.length !== 1) fail();
+      minimum_runtime_revision: string | null;
+    }>(
+      `select state.current_revision, state.minimum_runtime_revision
+       from private.current_schema_state() as state`,
+    );
+    if (currentState.rows.length !== 1) fail();
 
     const normalizedRevisions = revisions.rows.map((revision) => {
       if (
@@ -359,8 +481,10 @@ async function verifyMigrationState(
     });
 
     const snapshot: DatabaseMigrationState = Object.freeze({
-      currentRevision: currentRevision.rows[0]?.current_revision ?? null,
+      currentRevision: currentState.rows[0]?.current_revision ?? null,
       history: ledger.rows,
+      minimumRuntimeRevision:
+        currentState.rows[0]?.minimum_runtime_revision ?? null,
       revisions: normalizedRevisions,
     });
     verifyLocalDatabaseState(inventory, snapshot);
@@ -459,7 +583,8 @@ async function verifyRuntime(profile: RuntimeProfile): Promise<void> {
     const compatibility = await database.checkSchemaCompatibility();
     if (
       compatibility.status !== "compatible" ||
-      compatibility.revision !== MAX_SCHEMA_REVISION
+      compatibility.currentRevision !== MAX_SCHEMA_REVISION ||
+      compatibility.minimumRuntimeRevision !== MINIMUM_RUNTIME_SCHEMA_REVISION
     ) {
       fail();
     }
@@ -478,19 +603,22 @@ async function verifyRuntime(profile: RuntimeProfile): Promise<void> {
     const result = await client.query<RuntimeHealthRow>(
       `select
         current_user::text as login,
-        private.current_schema_revision() as revision,
+        state.current_revision,
+        state.minimum_runtime_revision,
         (extract(epoch from current_setting('statement_timeout')::interval) * 1000)::integer
           as statement_timeout_ms,
         (extract(epoch from current_setting('lock_timeout')::interval) * 1000)::integer
           as lock_timeout_ms,
         (extract(epoch from current_setting('idle_in_transaction_session_timeout')::interval) * 1000)::integer
-          as idle_transaction_timeout_ms`,
+          as idle_transaction_timeout_ms
+       from private.current_schema_state() as state`,
     );
     const row = result.rows[0];
     if (
       result.rows.length !== 1 ||
       row?.login !== profile.login ||
-      row.revision !== MAX_SCHEMA_REVISION ||
+      row.current_revision !== MAX_SCHEMA_REVISION ||
+      row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
       row.statement_timeout_ms !== profile.statementTimeout ||
       row.lock_timeout_ms !== profile.lockTimeout ||
       row.idle_transaction_timeout_ms !== profile.idleTransactionTimeout
@@ -638,6 +766,7 @@ export async function runHostedDatabaseProvisioningCli(
       ),
       config,
     );
+    await dependencies.verifyReleaseCompatibility(config, inventory);
 
     const sslStatusArguments = [
       "ssl-enforcement",
@@ -754,6 +883,7 @@ if (
     runSupabase,
     stderr: (message) => console.error(message),
     stdout: (message) => console.log(message),
+    verifyReleaseCompatibility: verifyHostedReleaseCompatibility,
     waitForSsl: (milliseconds) =>
       new Promise((resolve) => {
         setTimeout(resolve, milliseconds);

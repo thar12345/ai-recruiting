@@ -32,8 +32,8 @@ const historyReadFailureMessage =
   "The local Supabase migration ledger is unreadable.";
 const revisionsReadFailureMessage =
   "The local schema compatibility revisions are unreadable.";
-const currentRevisionReadFailureMessage =
-  "The current local schema revision is unreadable.";
+const currentSchemaStateReadFailureMessage =
+  "The current local schema compatibility state is unreadable.";
 const transactionCloseFailureMessage =
   "The local database verification transaction could not be closed.";
 const connectionCloseFailureMessage =
@@ -141,14 +141,21 @@ order by revision.revision collate pg_catalog."C" asc
 limit 10001
 `.trim();
 
-const currentRevisionSql = `
-with current_revision as materialized (
-  select private.current_schema_revision() as value
+const currentSchemaStateSql = `
+with current_state as materialized (
+  select state.current_revision, state.minimum_runtime_revision
+  from private.current_schema_state() as state
 )
-select current_revision.value as current_revision
-from current_revision
-where current_revision.value is null
-  or pg_catalog.octet_length(current_revision.value) <= 14
+select current_state.current_revision, current_state.minimum_runtime_revision
+from current_state
+where (
+    current_state.current_revision is null
+    or pg_catalog.octet_length(current_state.current_revision) <= 14
+  )
+  and (
+    current_state.minimum_runtime_revision is null
+    or pg_catalog.octet_length(current_state.minimum_runtime_revision) <= 14
+  )
 `.trim();
 
 export interface LocalDatabaseStateQueryResult {
@@ -745,28 +752,38 @@ async function readRevisions(
   return freezeLocalSupabaseAsyncResult(revisions);
 }
 
-async function readCurrentRevision(
-  client: CapturedClient,
-): Promise<string | null> {
+async function readCurrentSchemaState(client: CapturedClient): Promise<{
+  readonly currentRevision: string | null;
+  readonly minimumRuntimeRevision: string | null;
+}> {
   const row = singleRecordRow(
     await queryRows(
       client,
-      currentRevisionSql,
+      currentSchemaStateSql,
       1,
-      currentRevisionReadFailureMessage,
+      currentSchemaStateReadFailureMessage,
     ),
-    currentRevisionReadFailureMessage,
+    currentSchemaStateReadFailureMessage,
   );
   const currentRevision = dataValue(row, "current_revision");
+  const minimumRuntimeRevision = dataValue(row, "minimum_runtime_revision");
   if (
     (typeof currentRevision !== "string" && currentRevision !== null) ||
     (typeof currentRevision === "string" &&
       (currentRevision.length > maximumMigrationVersionBytes ||
-        utf8Bytes(currentRevision) > maximumMigrationVersionBytes))
+        utf8Bytes(currentRevision) > maximumMigrationVersionBytes)) ||
+    (typeof minimumRuntimeRevision !== "string" &&
+      minimumRuntimeRevision !== null) ||
+    (typeof minimumRuntimeRevision === "string" &&
+      (minimumRuntimeRevision.length > maximumMigrationVersionBytes ||
+        utf8Bytes(minimumRuntimeRevision) > maximumMigrationVersionBytes))
   ) {
-    throw failure(currentRevisionReadFailureMessage);
+    throw failure(currentSchemaStateReadFailureMessage);
   }
-  return currentRevision;
+  return freezeLocalSupabaseAsyncResult({
+    currentRevision,
+    minimumRuntimeRevision,
+  });
 }
 
 function fixedReadFailure(caught: unknown): LocalDatabaseStateReadError {
@@ -832,10 +849,12 @@ export async function readLocalDatabaseState(
 
     const revisionBounds = await readRevisionBounds(client);
     const revisions = await readRevisions(client, revisionBounds);
-    const currentRevision = await readCurrentRevision(client);
+    const { currentRevision, minimumRuntimeRevision } =
+      await readCurrentSchemaState(client);
     state = freezeLocalSupabaseAsyncResult({
       currentRevision,
       history,
+      minimumRuntimeRevision,
       revisions,
     });
   } catch (caught) {

@@ -35,7 +35,7 @@ Provider outages do not make the web unhealthy. They make the affected connectio
 The current web deployable exposes:
 
 - `GET /api/health`: public liveness with no dependencies. It returns exactly `200 { "status": "ok" }` and never exposes environment variables, hostnames, provider state, or stack traces.
-- `GET /api/ready`: requires `Authorization: Bearer $HEALTHCHECK_TOKEN`; checks the database through a one-connection profile with one-second connection/query budgets and verifies the exact compiled schema range. It returns `200 { "status": "ready", "schemaRevision": "..." }`, `401 { "status": "unauthorized" }`, or `503` with one safe reason code: `database_unreachable`, `schema_incompatible`, or `initializing`.
+- `GET /api/ready`: requires `Authorization: Bearer $HEALTHCHECK_TOKEN`; checks the database through a one-connection profile with one-second connection/query budgets and verifies that the compiled runtime window overlaps the database head/floor window. Success returns exactly `status`, `schemaRevision`, `minimumRuntimeSchemaRevision`, `runtimeMinimumSchemaRevision`, and `runtimeMaximumSchemaRevision`; failures return `401 { "status": "unauthorized" }` or `503` with one safe reason code: `database_unreachable`, `schema_incompatible`, or `initializing`.
 
 The staging release checks protected candidate liveness and readiness before
 promotion, proves the canonical alias resolves to that candidate, then repeats
@@ -144,14 +144,14 @@ For every incident:
 1. Stop the release before the next deployable when a migration, readiness, sync, or smoke gate fails.
 2. Record Git SHA, schema revision, Vercel deployment IDs, and failing check.
 3. If migration did not apply, fix and rerun the protected release; do not deploy apps expecting it.
-4. If an additive migration applied but workflows/web failed, leave the expanded schema, use the platform rollback operation only for a previously verified deployment whose declared range includes the current revision, and pause new triggers outside that range. The current staging workflow must not introduce a second migration until the staged compatibility protocol exists.
+4. If an additive migration applied but workflows/web failed, leave the expanded schema and keep the prior deployment that the release already re-proved against the new database window. Use the platform rollback operation only for a previously verified compatible deployment and pause new triggers outside its range.
 5. Resync the previous workflow `/api/inngest` registry when function configuration changed.
 6. Run readiness plus synthetic outbox workflow. Reopen traffic only when both pass.
 7. Repair database mistakes with a reviewed forward migration. Never delete/edit a production migration row.
 
 ## Runbook: schema incompatibility
 
-1. Confirm database revision and each deployed app's supported min/max from `/api/ready`/release manifest.
+1. Confirm the database head/floor and each deployed app's supported min/max from `/api/ready` and the release summary.
 2. Pause worker claims automatically; keep liveness available.
 3. Roll back to a previously served deployment whose range includes the database, or apply the missing reviewed migration through the release workflow. Use `vercel rollback`, not `vercel promote`, for a deployment that already served traffic.
 4. Do not change compatibility constants or revision rows manually merely to make readiness green.

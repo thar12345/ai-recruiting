@@ -10,6 +10,8 @@ export {
 export {
   evaluateSchemaCompatibility,
   MAX_SCHEMA_REVISION,
+  MINIMUM_RUNTIME_SCHEMA_REVISION,
   MIN_SCHEMA_REVISION,
+  type DatabaseSchemaState,
   type SchemaCompatibility,
 } from "./schema-compatibility.ts";

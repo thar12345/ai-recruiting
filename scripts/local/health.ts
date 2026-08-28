@@ -3,7 +3,10 @@ import { pathToFileURL } from "node:url";
 import { Client } from "pg";
 
 import { createDatabase } from "../../packages/database/src/client.js";
-import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
+import {
+  MAX_SCHEMA_REVISION,
+  MINIMUM_RUNTIME_SCHEMA_REVISION,
+} from "../../packages/database/src/schema-compatibility.js";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
@@ -152,13 +155,14 @@ const runtimeProfiles: readonly RuntimeProfile[] = [
 ];
 
 interface RuntimeHealthRow {
+  readonly current_revision: string | null;
   readonly direct_membership_count: number;
   readonly effective_membership_count: number;
   readonly expected_direct_membership: boolean;
   readonly idle_transaction_timeout_ms: number;
   readonly lock_timeout_ms: number;
   readonly login: string;
-  readonly revision: string | null;
+  readonly minimum_runtime_revision: string | null;
   readonly role_bypass_rls: boolean;
   readonly role_can_login: boolean;
   readonly role_connection_limit: number;
@@ -225,7 +229,8 @@ async function verifyRuntimeProfile(profile: RuntimeProfile): Promise<void> {
     const compatibility = await database.checkSchemaCompatibility();
     if (
       compatibility.status !== "compatible" ||
-      compatibility.revision !== MAX_SCHEMA_REVISION
+      compatibility.currentRevision !== MAX_SCHEMA_REVISION ||
+      compatibility.minimumRuntimeRevision !== MINIMUM_RUNTIME_SCHEMA_REVISION
     ) {
       throw new LocalFoundationHealthError();
     }
@@ -244,7 +249,8 @@ async function verifyRuntimeProfile(profile: RuntimeProfile): Promise<void> {
     const result = await client.query<RuntimeHealthRow>(
       `select
         current_user::text as login,
-        private.current_schema_revision() as revision,
+        state.current_revision,
+        state.minimum_runtime_revision,
         login_role.rolcanlogin as role_can_login,
         login_role.rolsuper as role_superuser,
         login_role.rolcreatedb as role_create_database,
@@ -286,6 +292,7 @@ async function verifyRuntimeProfile(profile: RuntimeProfile): Promise<void> {
         (extract(epoch from current_setting('idle_in_transaction_session_timeout')::interval) * 1000)::integer
           as idle_transaction_timeout_ms
       from pg_catalog.pg_roles as login_role
+      cross join private.current_schema_state() as state
       where login_role.rolname = current_user`,
       [profile.group],
     );
@@ -293,7 +300,8 @@ async function verifyRuntimeProfile(profile: RuntimeProfile): Promise<void> {
     if (
       result.rows.length !== 1 ||
       row?.login !== profile.login ||
-      row.revision !== MAX_SCHEMA_REVISION ||
+      row.current_revision !== MAX_SCHEMA_REVISION ||
+      row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
       row.role_can_login !== true ||
       row.role_superuser !== false ||
       row.role_create_database !== false ||

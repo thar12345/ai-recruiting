@@ -209,12 +209,16 @@ in the generic foundation.
 1. Bootstrap Supabase and runtime configuration once with `pnpm local:setup`.
 2. Start the web app with `pnpm dev`.
 3. Open the web app and Supabase Studio at their fixed local ports.
-4. For schema work, create a SQL migration, run `pnpm db:reset`,
-   `pnpm db:test`, `pnpm db:drift`, and `pnpm db:generate`.
+4. For schema work, create a SQL migration, record its timestamp and explicit
+   `minimum_runtime_revision` in `app.schema_revisions`, then run
+   `pnpm db:reset`, `pnpm db:test`, `pnpm db:drift`, and `pnpm db:generate`.
 5. Run the narrow package tests while editing, then `pnpm check` and
    `pnpm test:e2e` before requesting review.
 
-Do not work around a failed local migration by editing the local database manually. Update migration/seed SQL and reset.
+Additive migrations retain the current compatibility floor. Advancing it is a
+contract release and is not performed by the current staging workflow. Do not
+work around a failed local migration by editing the local database or revision
+rows manually; update migration/seed SQL and reset.
 
 The target workflow/Inngest loop is added by a later infrastructure PR.
 `pnpm db:drift` is available now: it starts Supabase if needed, holds the shared

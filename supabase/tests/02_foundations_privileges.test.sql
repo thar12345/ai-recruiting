@@ -1,6 +1,6 @@
 begin;
 
-select plan(27);
+select plan(34);
 
 select is(
   (
@@ -264,12 +264,49 @@ select ok(
   'no API or backup role may execute the revision function'
 );
 
+select ok(
+  has_function_privilege(
+    'provena_web',
+    'private.current_schema_state()',
+    'EXECUTE'
+  ),
+  'the web role may execute the schema state function'
+);
+
+select ok(
+  has_function_privilege(
+    'provena_worker',
+    'private.current_schema_state()',
+    'EXECUTE'
+  ),
+  'the worker role may execute the schema state function'
+);
+
+select ok(
+  (
+    select pg_catalog.bool_and(
+      not has_function_privilege(
+        role_name,
+        'private.current_schema_state()',
+        'EXECUTE'
+      )
+    )
+    from unnest(
+      array[
+        'anon',
+        'authenticated',
+        'service_role',
+        'authenticator',
+        'provena_backup'
+      ]
+    ) as role_names(role_name)
+  ),
+  'no API or backup role may execute the schema state function'
+);
+
 set local search_path = public, app, pg_catalog, extensions;
 create table public.schema_revisions (revision text primary key);
 insert into public.schema_revisions (revision) values ('99999999999999');
-
-select pg_catalog.max(revision) as expected_revision
-from app.schema_revisions \gset
 
 set local role provena_migrator;
 grant select on table app.schema_revisions to provena_web;
@@ -279,14 +316,29 @@ grant provena_web to postgres with inherit false, set true;
 set local role provena_web;
 select
   private.current_schema_revision() as web_revision,
+  schema_state.current_revision as web_current_revision,
+  schema_state.minimum_runtime_revision as web_minimum_runtime_revision,
   (select pg_catalog.count(*) from app.schema_revisions) as web_visible_revisions
+from private.current_schema_state() as schema_state
 \gset
 reset role;
 
 select is(
   :'web_revision'::text,
-  :'expected_revision'::text,
-  'the web role reaches the qualified revision function despite a hostile search path'
+  '20260827114317',
+  'the legacy web check returns the effective foundation runtime floor'
+);
+
+select is(
+  :'web_current_revision'::text,
+  '20260828111059',
+  'the web role reads the staged database head through the schema state function'
+);
+
+select is(
+  :'web_minimum_runtime_revision'::text,
+  '20260827114317',
+  'the web role reads the foundation runtime floor through the schema state function'
 );
 
 select is(
@@ -297,13 +349,30 @@ select is(
 
 grant provena_worker to postgres with inherit false, set true;
 set local role provena_worker;
-select private.current_schema_revision() as worker_revision \gset
+select
+  private.current_schema_revision() as worker_revision,
+  schema_state.current_revision as worker_current_revision,
+  schema_state.minimum_runtime_revision as worker_minimum_runtime_revision
+from private.current_schema_state() as schema_state
+\gset
 reset role;
 
 select is(
   :'worker_revision'::text,
-  :'expected_revision'::text,
-  'the worker role reaches the qualified revision function despite a hostile search path'
+  '20260827114317',
+  'the legacy worker check returns the effective foundation runtime floor'
+);
+
+select is(
+  :'worker_current_revision'::text,
+  '20260828111059',
+  'the worker role reads the staged database head through the schema state function'
+);
+
+select is(
+  :'worker_minimum_runtime_revision'::text,
+  '20260827114317',
+  'the worker role reads the foundation runtime floor through the schema state function'
 );
 
 set local role provena_migrator;

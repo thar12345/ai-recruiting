@@ -3,7 +3,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadWebReadinessConfig } from "@provena/config/web-readiness";
-import { createDatabase, type Database } from "@provena/database";
+import {
+  createDatabase,
+  MAX_SCHEMA_REVISION,
+  MIN_SCHEMA_REVISION,
+  type Database,
+} from "@provena/database";
 
 import { GET } from "./route";
 
@@ -13,6 +18,8 @@ vi.mock("@provena/config/web-readiness", () => ({
 
 vi.mock("@provena/database", () => ({
   createDatabase: vi.fn(),
+  MAX_SCHEMA_REVISION: "20260828111059",
+  MIN_SCHEMA_REVISION: "20260828111059",
 }));
 
 const config = Object.freeze({
@@ -23,7 +30,8 @@ const config = Object.freeze({
   healthcheckToken: "test-only-healthcheck-token",
 } as const);
 
-const revision = "20260827114317";
+const revision = MAX_SCHEMA_REVISION;
+const minimumRuntimeRevision = "20260827114317";
 const loadConfig = vi.mocked(loadWebReadinessConfig);
 const createRuntimeDatabase = vi.mocked(createDatabase);
 
@@ -76,13 +84,23 @@ describe("web readiness route", () => {
   );
 
   it("returns the compatible schema revision and closes the database", async () => {
-    const database = databaseHandle({ revision, status: "compatible" });
+    const database = databaseHandle({
+      currentRevision: revision,
+      minimumRuntimeRevision,
+      status: "compatible",
+    });
     createRuntimeDatabase.mockReturnValue(database);
 
     const response = await GET(readinessRequest());
 
     expect(response.status).toBe(200);
-    await expectJson(response, { schemaRevision: revision, status: "ready" });
+    await expectJson(response, {
+      minimumRuntimeSchemaRevision: minimumRuntimeRevision,
+      runtimeMaximumSchemaRevision: MAX_SCHEMA_REVISION,
+      runtimeMinimumSchemaRevision: MIN_SCHEMA_REVISION,
+      schemaRevision: revision,
+      status: "ready",
+    });
     expect(createRuntimeDatabase).toHaveBeenCalledWith(config.databaseUrl, {
       runtime: "readiness",
     });
@@ -117,7 +135,11 @@ describe("web readiness route", () => {
   });
 
   it("maps a database failure to one safe response and still closes", async () => {
-    const database = databaseHandle({ revision, status: "compatible" });
+    const database = databaseHandle({
+      currentRevision: revision,
+      minimumRuntimeRevision,
+      status: "compatible",
+    });
     vi.mocked(database.checkSchemaCompatibility).mockRejectedValue(
       new Error("postgresql://secret@database.invalid"),
     );
@@ -137,7 +159,11 @@ describe("web readiness route", () => {
   });
 
   it("treats a failed database close as unavailable", async () => {
-    const database = databaseHandle({ revision, status: "compatible" });
+    const database = databaseHandle({
+      currentRevision: revision,
+      minimumRuntimeRevision,
+      status: "compatible",
+    });
     vi.mocked(database.close).mockRejectedValue(new Error("close failed"));
     createRuntimeDatabase.mockReturnValue(database);
     vi.spyOn(console, "error").mockImplementation(() => undefined);

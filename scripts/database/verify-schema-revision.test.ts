@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   MAX_SCHEMA_REVISION,
   MIN_SCHEMA_REVISION,
+  MINIMUM_RUNTIME_SCHEMA_REVISION,
 } from "../../packages/database/src/schema-compatibility.js";
 import {
   SchemaRevisionContractError,
@@ -21,13 +22,15 @@ function migration(version: string): MigrationFile {
 }
 
 test("accepts a compiled range whose max is the latest checked migration", () => {
-  assert.doesNotThrow(() =>
-    verifySchemaRevisionBounds([
-      migration(MIN_SCHEMA_REVISION),
-      ...(MIN_SCHEMA_REVISION === MAX_SCHEMA_REVISION
-        ? []
-        : [migration(MAX_SCHEMA_REVISION)]),
+  const versions = [
+    ...new Set([
+      MIN_SCHEMA_REVISION,
+      MINIMUM_RUNTIME_SCHEMA_REVISION,
+      MAX_SCHEMA_REVISION,
     ]),
+  ].sort();
+  assert.doesNotThrow(() =>
+    verifySchemaRevisionBounds(versions.map(migration)),
   );
 });
 

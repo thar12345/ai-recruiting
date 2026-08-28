@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { MINIMUM_RUNTIME_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
 import type { LocalSupabaseSessionPreparation } from "./local-supabase-session.js";
 import type { LocalSupabaseTopologyVerification } from "./local-supabase-topology.js";
 import {
@@ -38,9 +39,10 @@ datasource db {
 }
 `;
 const protectedRevision = `model SchemaRevision {
-  revision   String   @id
-  appliedAt  DateTime @map("applied_at")
-  releaseSha String?  @map("release_sha")
+  revision               String   @id
+  appliedAt              DateTime @map("applied_at")
+  releaseSha             String?  @map("release_sha")
+  minimumRuntimeRevision String   @map("minimum_runtime_revision")
 
   @@map("schema_revisions")
   @@schema("app")
@@ -93,6 +95,7 @@ function state(statement = "select 1;"): DatabaseMigrationState {
         version,
       }),
     ]),
+    minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
     revisions: Object.freeze([
       Object.freeze({ releaseSha: null, revision: version }),
     ]),

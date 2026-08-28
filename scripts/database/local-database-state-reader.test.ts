@@ -30,6 +30,7 @@ interface RevisionRow {
 interface FixtureState {
   readonly currentRevision: unknown;
   readonly history: readonly unknown[];
+  readonly minimumRuntimeRevision: unknown;
   readonly revisions: readonly unknown[];
 }
 
@@ -50,6 +51,7 @@ interface ClientFixture {
 const validState: FixtureState = {
   currentRevision: version,
   history: [{ name, statements: [...statements], version }],
+  minimumRuntimeRevision: version,
   revisions: [{ release_sha_is_null: true, revision: version }],
 };
 
@@ -151,8 +153,13 @@ function defaultQueryResult(
   if (sql.includes("from app.schema_revisions")) {
     return selectResult(state.revisions);
   }
-  if (sql.includes("private.current_schema_revision")) {
-    return selectResult([{ current_revision: state.currentRevision }]);
+  if (sql.includes("private.current_schema_state")) {
+    return selectResult([
+      {
+        current_revision: state.currentRevision,
+        minimum_runtime_revision: state.minimumRuntimeRevision,
+      },
+    ]);
   }
   if (sql.startsWith("BEGIN")) return controlResult("BEGIN");
   if (sql.startsWith("SET")) return controlResult("SET");
@@ -219,6 +226,7 @@ test("captures one frozen state and composes with the pure verifier", async () =
   assert.deepEqual(state, {
     currentRevision: version,
     history: [{ name, statements: [...statements], version }],
+    minimumRuntimeRevision: version,
     revisions: [{ releaseSha: null, revision: version }],
   });
   assert.doesNotThrow(() => verifyLocalDatabaseState([migration], state));
@@ -290,7 +298,7 @@ test("uses one exact repeatable-read transaction and the narrow owner role", asy
   );
   assert.match(
     currentQuery,
-    /with current_revision as materialized.*private\.current_schema_revision\(\).*octet_length.*<= 14/u,
+    /with current_state as materialized.*private\.current_schema_state\(\).*minimum_runtime_revision.*octet_length.*<= 14/u,
   );
 });
 
@@ -487,20 +495,25 @@ test("rejects revision bounds, non-null release metadata, and malformed current 
         ),
     },
     {
-      expected: /current local schema revision is unreadable/u,
+      expected: /schema compatibility state is unreadable/u,
       query: (sql, defaultResult) =>
         Promise.resolve(
-          sql.includes("private.current_schema_revision")
+          sql.includes("private.current_schema_state")
             ? selectResult([])
             : defaultResult,
         ),
     },
     {
-      expected: /current local schema revision is unreadable/u,
+      expected: /schema compatibility state is unreadable/u,
       query: (sql, defaultResult) =>
         Promise.resolve(
-          sql.includes("private.current_schema_revision")
-            ? selectResult([{ current_revision: `${version}0` }])
+          sql.includes("private.current_schema_state")
+            ? selectResult([
+                {
+                  current_revision: `${version}0`,
+                  minimum_runtime_revision: version,
+                },
+              ])
             : defaultResult,
         ),
     },
@@ -854,10 +867,15 @@ test("applies constant-time string limits before UTF-8 byte scans", async () => 
       ]),
     },
     {
-      expected: /current local schema revision is unreadable/u,
+      expected: /schema compatibility state is unreadable/u,
       expectedScans: 0,
-      matches: (sql) => sql.includes("private.current_schema_revision"),
-      result: selectResult([{ current_revision: `${version}0` }]),
+      matches: (sql) => sql.includes("private.current_schema_state"),
+      result: selectResult([
+        {
+          current_revision: `${version}0`,
+          minimum_runtime_revision: version,
+        },
+      ]),
     },
   ];
 
@@ -985,6 +1003,7 @@ test("returns an owned snapshot detached from mutable adapter rows", async () =>
     databaseClient({
       currentRevision: version,
       history: [mutableHistory],
+      minimumRuntimeRevision: version,
       revisions: [mutableRevision],
     }).client,
   );
@@ -995,6 +1014,7 @@ test("returns an owned snapshot detached from mutable adapter rows", async () =>
   assert.deepEqual(snapshot, {
     currentRevision: version,
     history: [{ name, statements: [...statements], version }],
+    minimumRuntimeRevision: version,
     revisions: [{ releaseSha: null, revision: version }],
   });
 });

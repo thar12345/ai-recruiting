@@ -3,6 +3,7 @@ import {
   isLocalSupabaseProxy,
   sinkRejectedLocalSupabasePromise,
 } from "./local-supabase-async-boundary.js";
+import { MINIMUM_RUNTIME_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
 import {
   isValidMigrationVersion,
   type MigrationFile,
@@ -22,6 +23,8 @@ const revisionsFailureMessage =
   "The local schema revisions do not match checked migrations.";
 const currentRevisionFailureMessage =
   "The current local schema revision is not the latest checked migration.";
+const minimumRuntimeRevisionFailureMessage =
+  "The local schema compatibility floor does not match the checked release.";
 const snapshotFailureMessage =
   "The local database migration snapshot is unreadable.";
 
@@ -39,6 +42,7 @@ export interface CompatibilityRevision {
 export interface DatabaseMigrationState {
   readonly currentRevision: string | null;
   readonly history: readonly AppliedMigration[];
+  readonly minimumRuntimeRevision: string | null;
   readonly revisions: readonly CompatibilityRevision[];
 }
 
@@ -286,10 +290,12 @@ export function verifyLocalDatabaseState(
   const history = ownData(snapshot, "history");
   const revisions = ownData(snapshot, "revisions");
   const currentRevision = ownData(snapshot, "currentRevision");
+  const minimumRuntimeRevision = ownData(snapshot, "minimumRuntimeRevision");
   if (
     history.state !== "value" ||
     revisions.state !== "value" ||
-    currentRevision.state !== "value"
+    currentRevision.state !== "value" ||
+    minimumRuntimeRevision.state !== "value"
   ) {
     fail(snapshotFailureMessage);
   }
@@ -298,5 +304,8 @@ export function verifyLocalDatabaseState(
   verifyRevisions(expected, revisions.value);
   if (currentRevision.value !== expected.at(-1)?.version) {
     fail(currentRevisionFailureMessage);
+  }
+  if (minimumRuntimeRevision.value !== MINIMUM_RUNTIME_SCHEMA_REVISION) {
+    fail(minimumRuntimeRevisionFailureMessage);
   }
 }

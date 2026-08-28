@@ -1,4 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const prismaClient = vi.hoisted(() => ({
+  disconnect: vi.fn<() => Promise<void>>(),
+  queryRaw: vi.fn(),
+}));
+
+vi.mock("@prisma/adapter-pg", () => ({
+  PrismaPg: class {},
+}));
+
+vi.mock("../src/generated/prisma/client.ts", () => ({
+  Prisma: {
+    TransactionIsolationLevel: { ReadCommitted: "ReadCommitted" },
+  },
+  PrismaClient: class {
+    readonly $disconnect = prismaClient.disconnect;
+    readonly $queryRaw = prismaClient.queryRaw;
+  },
+}));
 
 import {
   createDatabase,
@@ -10,6 +29,11 @@ const connectionString =
   "postgresql://provena_web_login:test-only@127.0.0.1:54322/postgres?sslmode=disable";
 
 describe("runtime database client", () => {
+  beforeEach(() => {
+    prismaClient.disconnect.mockReset().mockResolvedValue(undefined);
+    prismaClient.queryRaw.mockReset();
+  });
+
   it("uses the bounded interactive web pool profile", () => {
     expect(createDatabasePoolConfig(connectionString, "web")).toEqual({
       allowExitOnIdle: true,
@@ -72,5 +96,24 @@ describe("runtime database client", () => {
 
     expect(first).not.toBe(second);
     await Promise.all([first.close(), second.close()]);
+  });
+
+  it("returns the database compatibility head and floor", async () => {
+    prismaClient.queryRaw.mockResolvedValue([
+      {
+        currentRevision: "20260828111059",
+        minimumRuntimeRevision: "20260827114317",
+      },
+    ]);
+    const database = createDatabase(connectionString, { runtime: "readiness" });
+
+    await expect(database.checkSchemaCompatibility()).resolves.toEqual({
+      currentRevision: "20260828111059",
+      minimumRuntimeRevision: "20260827114317",
+      status: "compatible",
+    });
+    expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
+
+    await database.close();
   });
 });

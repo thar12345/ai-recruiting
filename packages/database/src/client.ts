@@ -138,16 +138,22 @@ export function createDatabase(
       if (closed) throw new RuntimeDatabaseError();
       try {
         const rows = await client.$queryRaw<
-          readonly { readonly revision: string | null }[]
-        >`select private.current_schema_revision() as revision`;
+          readonly {
+            readonly currentRevision: string | null;
+            readonly minimumRuntimeRevision: string | null;
+          }[]
+        >`select current_revision as "currentRevision", minimum_runtime_revision as "minimumRuntimeRevision" from private.current_schema_state()`;
         if (
           !Array.isArray(rows) ||
           rows.length !== 1 ||
-          (typeof rows[0]?.revision !== "string" && rows[0]?.revision !== null)
+          (typeof rows[0]?.currentRevision !== "string" &&
+            rows[0]?.currentRevision !== null) ||
+          (typeof rows[0]?.minimumRuntimeRevision !== "string" &&
+            rows[0]?.minimumRuntimeRevision !== null)
         ) {
           throw new RuntimeDatabaseError();
         }
-        return evaluateSchemaCompatibility(rows[0].revision);
+        return evaluateSchemaCompatibility(rows[0]);
       } catch {
         throw new RuntimeDatabaseError();
       }

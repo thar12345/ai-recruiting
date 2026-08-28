@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { Client } from "pg";
+
 import type { HostedDatabaseProvisioningConfig } from "../../packages/config/src/release.js";
 import type { MigrationFile } from "./migration-contract.js";
 import {
   hostedRuntimeProvisioningSql,
   runHostedDatabaseProvisioningCli,
   sslEnforcementIsEnabled,
+  verifyHostedReleaseCompatibility,
   verifyHostedProject,
   verifySslEnforcement,
 } from "./provision-hosted-database.js";
@@ -62,7 +65,74 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 1"]),
     version: "20260827114317",
   }),
+  Object.freeze({
+    filename: "20260828111059_add_staged_schema_compatibility.sql",
+    name: "add_staged_schema_compatibility",
+    statements: Object.freeze(["select 2"]),
+    version: "20260828111059",
+  }),
 ]);
+
+test("accepts a pristine hosted project without querying an absent migration ledger", async () => {
+  const descriptors = {
+    connect: Object.getOwnPropertyDescriptor(Client.prototype, "connect"),
+    end: Object.getOwnPropertyDescriptor(Client.prototype, "end"),
+    query: Object.getOwnPropertyDescriptor(Client.prototype, "query"),
+  };
+  const queries: string[] = [];
+
+  Object.defineProperties(Client.prototype, {
+    connect: {
+      configurable: true,
+      value: async () => undefined,
+      writable: true,
+    },
+    end: {
+      configurable: true,
+      value: async () => undefined,
+      writable: true,
+    },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        queries.push(sql);
+        return {
+          rows: [
+            {
+              has_migration_ledger: false,
+              has_revision_table: false,
+              has_state_function: false,
+            },
+          ],
+        };
+      },
+      writable: true,
+    },
+  });
+
+  try {
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(
+        {
+          ...config,
+          directUrl: config.directUrl.replace(
+            "sslmode=require",
+            "sslmode=verify-full",
+          ),
+        },
+        inventory,
+      ),
+    );
+    assert.equal(queries.length, 1);
+    assert.doesNotMatch(queries[0]!, /from supabase_migrations/u);
+  } finally {
+    for (const [name, descriptor] of Object.entries(descriptors)) {
+      if (descriptor === undefined)
+        Reflect.deleteProperty(Client.prototype, name);
+      else Object.defineProperty(Client.prototype, name, descriptor);
+    }
+  }
+});
 
 test("runs the complete hosted staging provisioning sequence", async () => {
   const calls: Array<{
@@ -72,6 +142,7 @@ test("runs the complete hosted staging provisioning sequence", async () => {
   const messages: string[] = [];
   const pollTimeouts: number[] = [];
   let provisioned = false;
+  let preflighted = false;
   let sslReads = 0;
   let sslWaits = 0;
   let time = 0;
@@ -115,6 +186,11 @@ test("runs the complete hosted staging provisioning sequence", async () => {
     },
     stderr: (message) => messages.push(message),
     stdout: (message) => messages.push(message),
+    verifyReleaseCompatibility: async (received, receivedInventory) => {
+      assert.equal(received, config);
+      assert.equal(receivedInventory, inventory);
+      preflighted = true;
+    },
     waitForSsl: async (milliseconds) => {
       sslWaits += 1;
       time += milliseconds;
@@ -122,6 +198,7 @@ test("runs the complete hosted staging provisioning sequence", async () => {
   });
 
   assert.equal(exitCode, 0);
+  assert.equal(preflighted, true);
   assert.equal(provisioned, true);
   assert.deepEqual(calls, [
     {
@@ -227,6 +304,7 @@ test("accepts pnpm's explicit separator and rejects every other target", async (
     },
     stderr: () => undefined,
     stdout: () => undefined,
+    verifyReleaseCompatibility: async () => undefined,
     waitForSsl: async () => undefined,
   };
 
@@ -259,6 +337,7 @@ test("stops before mutation when the hosted target is not exact", async () => {
     },
     stderr: () => undefined,
     stdout: () => undefined,
+    verifyReleaseCompatibility: async () => undefined,
     waitForSsl: async () => undefined,
   });
 
@@ -280,11 +359,39 @@ test("stops before contacting Supabase when migration inputs are unavailable", a
     },
     stderr: () => undefined,
     stdout: () => undefined,
+    verifyReleaseCompatibility: async () => undefined,
     waitForSsl: async () => undefined,
   });
 
   assert.equal(exitCode, 1);
   assert.equal(calls, 0);
+});
+
+test("rejects an incompatible hosted schema before any mutable command", async () => {
+  const calls: string[][] = [];
+  let provisioned = false;
+  const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
+    loadConfig: () => config,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      provisioned = true;
+    },
+    readInventory: async () => inventory,
+    runSupabase: (arguments_) => {
+      calls.push([...arguments_]);
+      return { status: 0, stdout: projectOutput() };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async () => {
+      throw new Error("incompatible");
+    },
+    waitForSsl: async () => undefined,
+  });
+
+  assert.equal(exitCode, 1);
+  assert.deepEqual(calls, [["projects", "list", "--output", "json"]]);
+  assert.equal(provisioned, false);
 });
 
 test("stops when TLS enforcement cannot be proved", async () => {
@@ -317,6 +424,7 @@ test("stops when TLS enforcement cannot be proved", async () => {
     },
     stderr: () => undefined,
     stdout: () => undefined,
+    verifyReleaseCompatibility: async () => undefined,
     waitForSsl: async (milliseconds) => {
       waits += 1;
       time += milliseconds;
@@ -369,6 +477,7 @@ test("stops when migration, runtime, or database tests fail", async () => {
       },
       stderr: () => undefined,
       stdout: () => undefined,
+      verifyReleaseCompatibility: async () => undefined,
       waitForSsl: async () => undefined,
     });
 

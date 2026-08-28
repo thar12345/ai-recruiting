@@ -1,9 +1,9 @@
 # Vercel staging web deployment
 
 **Status:** The staging web project, canonical liveness-only deployment,
-protected GitHub environment, and checked authenticated readiness release gate
-are available; hosted readiness and automated releases are pending the remaining
-protected credentials and a staged schema-compatibility release protocol<br>
+protected GitHub environment, authenticated readiness gate, and additive
+schema-release protocol are available; hosted readiness and automated releases
+are pending the remaining protected credentials<br>
 **Last verified:** August 28, 2026
 
 This capability deploys only the existing `apps/web` application. It does not
@@ -37,9 +37,12 @@ secrets.
 The GitHub `staging` environment has one exact custom deployment branch policy
 for `main`. It currently stores the known Supabase organization, project, and
 region plus the canonical web origin as variables and the Vercel organization
-and web-project identifiers as secrets. Values remain in the platform inventory
-rather than source control. The canonical `/api/health` contract has one live
-bootstrap promotion and returns `200 { "status": "ok" }` without Vercel login.
+and web-project identifiers as secrets. Its nonsecret
+`VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID` records the one live database-independent
+bootstrap allowed by the first protected release. Values remain in the
+platform inventory rather than source control. The canonical `/api/health`
+contract has one live bootstrap promotion and returns
+`200 { "status": "ok" }` without Vercel login.
 
 The environment still needs these secrets before the checked workflow can run:
 
@@ -63,6 +66,7 @@ gh secret set DIRECT_URL --env staging --repo provena-eng/provena-os
 gh secret set WEB_DATABASE_URL --env staging --repo provena-eng/provena-os
 gh secret set WORKER_DATABASE_URL --env staging --repo provena-eng/provena-os
 openssl rand -hex 32 | gh secret set HEALTHCHECK_TOKEN --env staging --repo provena-eng/provena-os
+gh variable set VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID --env staging --repo provena-eng/provena-os
 ```
 
 Record token ownership and expiry in the company password manager/infrastructure
@@ -75,20 +79,22 @@ substitute for this automation identity.
 an explicit manual dispatch of `main`, enforced by the environment's exact
 branch policy, with one non-cancelling staging concurrency group. It:
 
-1. installs the frozen repository and resolves the exact Vercel project before
-   any database mutation;
-2. provisions and verifies the generic hosted database through
-   `pnpm db:hosted:provision -- staging`;
-3. builds the web deployable through the root contract, including deterministic
-   Prisma generation;
-4. uploads a production-target candidate with only the four readiness runtime
+1. installs the frozen repository and resolves the exact Vercel project;
+2. reads the checked database/runtime windows and builds the web deployable
+   through the root contract before database mutation;
+3. captures the currently serving deployment ID and proves its runtime range
+   overlaps the target database window;
+4. preflights, provisions, and verifies the generic hosted database through
+   `pnpm db:hosted:provision -- staging`, then proves the same deployment is
+   still canonical and compatible with the expanded schema;
+5. uploads a production-target candidate with only the four readiness runtime
    values and without assigning the canonical domain;
-5. checks the protected candidate liveness and authenticated database/schema
+6. checks the protected candidate liveness and authenticated database/schema
    readiness with `vercel curl` before promotion;
-6. promotes it, waits until the canonical origin resolves to that exact
+7. promotes it, waits until the canonical origin resolves to that exact
    deployment, and repeats public liveness plus bearer-authenticated readiness;
-7. records the immutable Git SHA, deployment URL, origin, schema revision, and
-   results in the GitHub job summary.
+8. records the immutable Git SHA, prior/candidate deployment IDs, database
+   window, runtime ranges, origin, and results in the GitHub job summary.
 
 The live no-bypass ruleset currently requires the `Verify` pull-request check.
 The database workflow runs in the stacked database-CI change, but add its
@@ -96,11 +102,12 @@ The database workflow runs in the stacked database-CI change, but add its
 reaches `main` and before this deployment change can merge. The release job does
 not duplicate either check. Keep release dispatch manual until every protected
 secret above is present and one manual release passes. The first credentialed
-run may install the existing foundation because the current canonical bootstrap
-has no database dependency. After that run, do not dispatch this workflow for a
-new migration or add the `main` push trigger until a checked staged
-schema-compatibility protocol proves the serving and rollback deployments remain
-compatible. The release gate is deliberately infrastructure readiness only; it
+run may enable the `bootstrap_foundation` dispatch input because the workflow
+requires the recorded bootstrap deployment ID and the hosted preflight accepts
+only an empty, legacy-foundation, or already-current compatible database.
+Subsequent additive migrations use the normal path. Do not advance the
+compatibility floor until a separate contract-release capability exists. The
+release gate is deliberately infrastructure readiness only; it
 creates no authenticated product smoke path or general observability stack.
 
 ## Inspect without revealing values

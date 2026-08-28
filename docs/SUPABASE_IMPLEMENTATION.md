@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; local database foundation, drift verification, runtime access and web readiness, bootstrap/health, CI, and hosted staging provisioning tooling are available<br>
+**Status:** Accepted design contract; local database foundation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, and additive-release compatibility are available<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority
 
@@ -17,7 +17,8 @@ the infrastructure PR stack.
 supabase/
 ├── config.toml                       # local Auth, Storage, API, mail, and database configuration
 ├── migrations/
-│   └── 20260827114317_create_database_foundations.sql
+│   ├── 20260827114317_create_database_foundations.sql
+│   └── 20260828111059_add_staged_schema_compatibility.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -171,8 +172,14 @@ set search_path = '';
 
 -- Fully qualified feature DDL and explicit grants belong here.
 
-insert into app.schema_revisions (revision)
-values ('YYYYMMDDHHMMSS');
+insert into app.schema_revisions (
+  revision,
+  minimum_runtime_revision
+)
+values (
+  'YYYYMMDDHHMMSS',
+  '<current-effective-floor-for-an-additive-migration>'
+);
 
 reset search_path;
 reset role;
@@ -182,6 +189,11 @@ commit;
 Platform administration that cannot run as `provena_migrator`, such as enabling
 a reviewed extension, stays narrowly isolated before `SET ROLE` in the same
 migration.
+
+The floor is never implicit: additive migrations retain the current effective
+floor. A contract migration uses its own reviewed revision only through the
+separate contract-release process; never lower a recorded floor to make a
+rollback appear healthy.
 
 ## Local `config.toml` and seeds
 
@@ -212,28 +224,52 @@ never seeded, and staging fixtures may not contain production exports.
 
 The first migration creates `app.schema_revisions`:
 
-| Column        | Rule                                          |
-| ------------- | --------------------------------------------- |
-| `revision`    | migration timestamp string; primary key       |
-| `applied_at`  | database clock                                |
-| `release_sha` | nullable in local/CI; set by release workflow |
+| Column                     | Rule                                                        |
+| -------------------------- | ----------------------------------------------------------- |
+| `revision`                 | physical migration timestamp; primary key                   |
+| `minimum_runtime_revision` | oldest application revision retained by this database shape |
+| `applied_at`               | database clock                                              |
+| `release_sha`              | nullable in local/CI; set by release workflow               |
 
-Every migration appends its own timestamp. `private.current_schema_revision()` returns the maximum revision through a security-definer function that exposes no other schema information.
+Every migration appends its timestamp and an explicit compatibility floor in
+the same transaction as its DDL. `private.current_schema_state()` returns the
+physical head and the effective floor (the maximum recorded floor) through a
+security-definer function. The legacy `private.current_schema_revision()`
+returns only that effective floor so the foundation deployment remains ready
+after the additive compatibility migration.
 
 Each deployable compiles two constants from `packages/database/src/schema-compatibility.ts`:
 
 ```ts
 export const MIN_SCHEMA_REVISION = "<oldest-compatible-migration>";
 export const MAX_SCHEMA_REVISION = "<newest-tested-migration>";
+export const MINIMUM_RUNTIME_SCHEMA_REVISION = "<database-compatibility-floor>";
 ```
 
-Readiness fails with `schema_incompatible` outside that inclusive range. The
-release workflow compares the exact expected latest migration after `db push`;
-it never accepts “at least this revision” accidentally.
+The application window `[MIN_SCHEMA_REVISION, MAX_SCHEMA_REVISION]` is ready
+only when it overlaps the database window
+`[minimum_runtime_revision, current_revision]`. The release workflow still
+requires the exact checked head and floor after `db push`; runtime overlap does
+not weaken release verification.
+
+The first window-aware runtime starts at the compatibility-protocol migration,
+because that migration creates `current_schema_state()`. The immutable legacy
+foundation deployment bridges the transition through
+`current_schema_revision()`; new code does not claim it can start against a
+database that lacks the state function it calls.
 
 `pnpm lint:schema-compatibility` verifies that the maximum is the newest
-checked migration, that the minimum is present, and that the inclusive range
-is ordered. This static check needs neither Docker nor database credentials.
+checked migration, that the application minimum and database floor are present,
+and that both windows are ordered. This static check needs neither Docker nor
+database credentials.
+
+An additive migration retains the current floor. The hosted preflight permits
+an empty bootstrap database, the legacy foundation state, or an already-current
+compatible state, and otherwise stops before SSL or migration mutation. A
+contract/drop migration advances the floor only in a later protected release
+after the serving applications and queued work no longer require the old
+shape; contract-release automation is intentionally not part of this
+infrastructure capability.
 
 ## Runtime roles and logins
 
@@ -285,8 +321,9 @@ Migration-owned objects have an owner that runtime logins cannot inherit. Defaul
 
 The infrastructure projection intentionally contains zero models.
 `app.schema_revisions` is protected platform metadata exposed through
-`private.current_schema_revision()`, and no feature-owned query table exists
-yet. Validation and generation therefore need no database credentials. Run
+`private.current_schema_revision()` and `private.current_schema_state()`, and no
+feature-owned query table exists yet. Validation and generation therefore need
+no database credentials. Run
 `pnpm db:validate`, `pnpm db:generate`, or `pnpm db:generate:check`; the last
 command performs two clean generations and compares every ignored output byte.
 
@@ -382,6 +419,7 @@ High-risk operations use typed wrappers over schema-qualified protected function
 - `private.check_contact_safety(...)`
 - `private.store_provider_secret(...)`, `private.read_provider_secret(...)`, and `private.revoke_provider_secret(...)`
 - `private.current_schema_revision()`
+- `private.current_schema_state()`
 
 Functions use explicit scalar/JSON arguments validated again in SQL, fixed search paths, narrow execute grants, optimistic versions/idempotency keys, and atomic Audit/Event/Outbox writes. They return stable table-shaped results versioned by TypeScript schemas. No route issues free-form raw SQL.
 
@@ -447,11 +485,12 @@ pnpm db:drift
 ```
 
 Together they start and reset the full local Supabase stack, provision and
-health-check runtime logins, run pgTAP, and prove
+health-check runtime logins, run pgTAP (including legacy-floor and head/floor
+transition checks), and prove
 migration/live-schema/Prisma-projection drift. CI also requires a clean
-tracked/untracked status afterward. A previous-release restore/upgrade fixture
-will be added when a released schema exists to snapshot; it is not simulated
-against the initial foundation migration.
+tracked/untracked status afterward. A reusable previous-release snapshot lane
+remains future work; the checked second migration and pgTAP contract directly
+exercise the foundation-to-additive transition during every clean replay.
 
 The implemented hosted operator command currently accepts only `staging`:
 

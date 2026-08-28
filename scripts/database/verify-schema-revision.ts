@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import {
   MAX_SCHEMA_REVISION,
   MIN_SCHEMA_REVISION,
+  MINIMUM_RUNTIME_SCHEMA_REVISION,
 } from "../../packages/database/src/schema-compatibility.js";
 import { readCheckedMigrationInventory } from "./checked-migration-inventory.js";
 import type { MigrationFile } from "./migration-contract.js";
@@ -26,7 +27,9 @@ export function verifySchemaRevisionBounds(
     versions.length === 0 ||
     latest !== MAX_SCHEMA_REVISION ||
     !versions.includes(MIN_SCHEMA_REVISION) ||
-    MIN_SCHEMA_REVISION > MAX_SCHEMA_REVISION
+    !versions.includes(MINIMUM_RUNTIME_SCHEMA_REVISION) ||
+    MIN_SCHEMA_REVISION > MAX_SCHEMA_REVISION ||
+    MINIMUM_RUNTIME_SCHEMA_REVISION > MAX_SCHEMA_REVISION
   ) {
     throw new SchemaRevisionContractError();
   }

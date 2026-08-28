@@ -2,6 +2,12 @@ name: Deploy staging
 
 on:
   workflow_dispatch:
+    inputs:
+      bootstrap_foundation:
+        description: Allow the recorded database-independent bootstrap deployment
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -83,16 +89,33 @@ jobs:
               .ssoProtection.deploymentType == "prod_deployment_urls_and_all_previews"
             ' > /dev/null
 
-      - name: Provision hosted database foundation
-        env:
-          DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
-          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
-          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
-          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
-        run: pnpm db:hosted:provision -- staging
+      - name: Read checked schema contract
+        id: schema
+        run: |
+          contract_file="${RUNNER_TEMP}/staging-schema-contract.json"
+          pnpm exec tsx -e '
+            import {
+              MAX_SCHEMA_REVISION,
+              MIN_SCHEMA_REVISION,
+              MINIMUM_RUNTIME_SCHEMA_REVISION,
+            } from "./packages/database/src/schema-compatibility.ts";
+            process.stdout.write(JSON.stringify({
+              head: MAX_SCHEMA_REVISION,
+              minimumRuntime: MINIMUM_RUNTIME_SCHEMA_REVISION,
+              runtimeMaximum: MAX_SCHEMA_REVISION,
+              runtimeMinimum: MIN_SCHEMA_REVISION,
+            }));
+          ' > "${contract_file}"
+          jq --exit-status '
+            (keys | sort) == ["head", "minimumRuntime", "runtimeMaximum", "runtimeMinimum"] and
+            ([.[]] | all(type == "string" and test("^[0-9]{14}$"))) and
+            .minimumRuntime <= .head and
+            .runtimeMinimum <= .runtimeMaximum
+          ' "${contract_file}" > /dev/null
+          echo "head=$(jq --raw-output '.head' "${contract_file}")" >> "${GITHUB_OUTPUT}"
+          echo "minimum_runtime=$(jq --raw-output '.minimumRuntime' "${contract_file}")" >> "${GITHUB_OUTPUT}"
+          echo "runtime_maximum=$(jq --raw-output '.runtimeMaximum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
+          echo "runtime_minimum=$(jq --raw-output '.runtimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
 
       - name: Build staging candidate
         env:
@@ -103,6 +126,219 @@ jobs:
         run: >-
           pnpm dlx vercel@${VERCEL_CLI_VERSION} build --prod
           --token="${VERCEL_TOKEN}"
+
+      - name: Capture canonical staging deployment
+        id: previous
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+        run: |
+          canonical_origin="${VERCEL_WEB_ORIGIN%/}"
+          deployment_file="${RUNNER_TEMP}/staging-web-previous-deployment.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${canonical_origin}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${deployment_file}"
+          deployment_id="$(jq --exit-status --raw-output '
+            select(
+              (.id | type == "string" and startswith("dpl_")) and
+              .readyState == "READY" and
+              .target == "production" and
+              (.url | type == "string" and endswith(".vercel.app"))
+            ) | .id
+          ' "${deployment_file}")"
+          deployment_url="$(jq --exit-status --raw-output '.url | "https://" + .' "${deployment_file}")"
+          test -n "${deployment_id}"
+          test -n "${deployment_url}"
+          echo "id=${deployment_id}" >> "${GITHUB_OUTPUT}"
+          echo "url=${deployment_url}" >> "${GITHUB_OUTPUT}"
+
+      - name: Preflight serving deployment compatibility
+        id: previous_readiness
+        env:
+          BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+          PREVIOUS_DEPLOYMENT_URL: ${{ steps.previous.outputs.url }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          response_file="${RUNNER_TEMP}/staging-web-previous-readiness.json"
+          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/ready \
+            --deployment="${PREVIOUS_DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --silent \
+            --show-error \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${response_file}" \
+            --write-out "%{http_code}")"
+
+          if [[ "${http_status}" == "200" ]]; then
+            serving_window="$(jq --exit-status --compact-output \
+              --arg target_head "${TARGET_SCHEMA_HEAD}" \
+              --arg target_floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" '
+              if (keys | sort) == ["schemaRevision", "status"] and
+                .status == "ready" and
+                (.schemaRevision | type == "string" and test("^[0-9]{14}$"))
+              then {
+                format: "legacy",
+                maximum: .schemaRevision,
+                minimum: .schemaRevision
+              }
+              elif (keys | sort) == [
+                "minimumRuntimeSchemaRevision",
+                "runtimeMaximumSchemaRevision",
+                "runtimeMinimumSchemaRevision",
+                "schemaRevision",
+                "status"
+              ] and
+                .status == "ready" and
+                ([
+                  .minimumRuntimeSchemaRevision,
+                  .runtimeMaximumSchemaRevision,
+                  .runtimeMinimumSchemaRevision,
+                  .schemaRevision
+                ] | all(type == "string" and test("^[0-9]{14}$"))) and
+                .minimumRuntimeSchemaRevision <= .schemaRevision and
+                .runtimeMinimumSchemaRevision <= .runtimeMaximumSchemaRevision
+              then {
+                format: "window",
+                maximum: .runtimeMaximumSchemaRevision,
+                minimum: .runtimeMinimumSchemaRevision
+              }
+              else empty end |
+              select(.minimum <= $target_head and .maximum >= $target_floor)
+            ' "${response_file}")"
+            test -n "${serving_window}"
+            echo "format=$(jq --raw-output '.format' <<< "${serving_window}")" >> "${GITHUB_OUTPUT}"
+            echo "runtime_maximum=$(jq --raw-output '.maximum' <<< "${serving_window}")" >> "${GITHUB_OUTPUT}"
+            echo "runtime_minimum=$(jq --raw-output '.minimum' <<< "${serving_window}")" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          test "${BOOTSTRAP_FOUNDATION}" = "true"
+          test -n "${BOOTSTRAP_DEPLOYMENT_ID}"
+          test "${PREVIOUS_DEPLOYMENT_ID}" = "${BOOTSTRAP_DEPLOYMENT_ID}"
+          health_file="${RUNNER_TEMP}/staging-web-bootstrap-health.json"
+          health_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
+            --deployment="${PREVIOUS_DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --silent \
+            --show-error \
+            --fail-with-body \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --output "${health_file}" \
+            --write-out "%{http_code}")"
+          test "${health_status}" = "200"
+          jq --exit-status '. == {"status":"ok"}' "${health_file}" > /dev/null
+          echo "format=bootstrap" >> "${GITHUB_OUTPUT}"
+          echo "runtime_maximum=database-independent" >> "${GITHUB_OUTPUT}"
+          echo "runtime_minimum=database-independent" >> "${GITHUB_OUTPUT}"
+
+      - name: Provision hosted database
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+        run: |
+          canonical_origin="${VERCEL_WEB_ORIGIN%/}"
+          deployment_file="${RUNNER_TEMP}/staging-web-before-database.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${canonical_origin}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${deployment_file}"
+          jq --exit-status --arg previous_id "${PREVIOUS_DEPLOYMENT_ID}" '
+            .id == $previous_id and .readyState == "READY"
+          ' "${deployment_file}" > /dev/null
+          pnpm db:hosted:provision -- staging
+
+      - name: Recheck serving deployment after migration
+        env:
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          PREVIOUS_DEPLOYMENT_FORMAT: ${{ steps.previous_readiness.outputs.format }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+          PREVIOUS_RUNTIME_MAXIMUM: ${{ steps.previous_readiness.outputs.runtime_maximum }}
+          PREVIOUS_RUNTIME_MINIMUM: ${{ steps.previous_readiness.outputs.runtime_minimum }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+        run: |
+          canonical_origin="${VERCEL_WEB_ORIGIN%/}"
+          deployment_file="${RUNNER_TEMP}/staging-web-previous-after-migration.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${canonical_origin}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${deployment_file}"
+          jq --exit-status --arg previous_id "${PREVIOUS_DEPLOYMENT_ID}" '
+            .id == $previous_id and .readyState == "READY"
+          ' "${deployment_file}" > /dev/null
+
+          if [[ "${PREVIOUS_DEPLOYMENT_FORMAT}" == "bootstrap" ]]; then
+            response_file="${RUNNER_TEMP}/staging-web-bootstrap-after-migration.json"
+            http_status="$(curl --silent --show-error \
+              --fail-with-body \
+              --connect-timeout 10 \
+              --max-time 30 \
+              --output "${response_file}" \
+              --write-out "%{http_code}" \
+              "${canonical_origin}/api/health")"
+            test "${http_status}" = "200"
+            jq --exit-status '. == {"status":"ok"}' "${response_file}" > /dev/null
+            exit 0
+          fi
+
+          response_file="${RUNNER_TEMP}/staging-web-previous-after-migration-readiness.json"
+          http_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${response_file}" \
+            --write-out "%{http_code}" \
+            "${canonical_origin}/api/ready")"
+          test "${http_status}" = "200"
+
+          if [[ "${PREVIOUS_DEPLOYMENT_FORMAT}" == "legacy" ]]; then
+            jq --exit-status --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" '
+              (keys | sort) == ["schemaRevision", "status"] and
+              .status == "ready" and
+              .schemaRevision == $floor
+            ' "${response_file}" > /dev/null
+          else
+            jq --exit-status \
+              --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
+              --arg head "${TARGET_SCHEMA_HEAD}" \
+              --arg runtime_maximum "${PREVIOUS_RUNTIME_MAXIMUM}" \
+              --arg runtime_minimum "${PREVIOUS_RUNTIME_MINIMUM}" '
+              (keys | sort) == [
+                "minimumRuntimeSchemaRevision",
+                "runtimeMaximumSchemaRevision",
+                "runtimeMinimumSchemaRevision",
+                "schemaRevision",
+                "status"
+              ] and
+              .status == "ready" and
+              .minimumRuntimeSchemaRevision == $floor and
+              .runtimeMaximumSchemaRevision == $runtime_maximum and
+              .runtimeMinimumSchemaRevision == $runtime_minimum and
+              .schemaRevision == $head
+            ' "${response_file}" > /dev/null
+          fi
 
       - name: Deploy staging candidate
         id: deploy
@@ -158,10 +394,13 @@ jobs:
           jq --exit-status '. == {"status":"ok"}' "${response_file}" > /dev/null
 
       - name: Check staging candidate readiness
-        id: readiness
         env:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -183,15 +422,24 @@ jobs:
             --output "${response_file}" \
             --write-out "%{http_code}")"
           test "${http_status}" = "200"
-          schema_revision="$(jq --exit-status --raw-output '
-            select(
-              (keys | sort) == ["schemaRevision", "status"] and
-              .status == "ready" and
-              (.schemaRevision | type == "string" and test("^[0-9]{14}$"))
-            ) | .schemaRevision
-          ' "${response_file}")"
-          test -n "${schema_revision}"
-          echo "schema_revision=${schema_revision}" >> "${GITHUB_OUTPUT}"
+          jq --exit-status \
+            --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
+            --arg head "${TARGET_SCHEMA_HEAD}" \
+            --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
+            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
+            (keys | sort) == [
+              "minimumRuntimeSchemaRevision",
+              "runtimeMaximumSchemaRevision",
+              "runtimeMinimumSchemaRevision",
+              "schemaRevision",
+              "status"
+            ] and
+            .status == "ready" and
+            .minimumRuntimeSchemaRevision == $floor and
+            .runtimeMaximumSchemaRevision == $runtime_maximum and
+            .runtimeMinimumSchemaRevision == $runtime_minimum and
+            .schemaRevision == $head
+          ' "${response_file}" > /dev/null
 
       - name: Record staging candidate identity
         id: candidate
@@ -273,8 +521,11 @@ jobs:
 
       - name: Check canonical staging readiness
         env:
-          EXPECTED_SCHEMA_REVISION: ${{ steps.readiness.outputs.schema_revision }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
         run: |
           canonical_origin="${VERCEL_WEB_ORIGIN%/}"
@@ -291,10 +542,23 @@ jobs:
             --write-out "%{http_code}" \
             "${canonical_origin}/api/ready")"
           test "${http_status}" = "200"
-          jq --exit-status --arg schema_revision "${EXPECTED_SCHEMA_REVISION}" '
-            (keys | sort) == ["schemaRevision", "status"] and
+          jq --exit-status \
+            --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
+            --arg head "${TARGET_SCHEMA_HEAD}" \
+            --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
+            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
+            (keys | sort) == [
+              "minimumRuntimeSchemaRevision",
+              "runtimeMaximumSchemaRevision",
+              "runtimeMinimumSchemaRevision",
+              "schemaRevision",
+              "status"
+            ] and
             .status == "ready" and
-            .schemaRevision == $schema_revision
+            .minimumRuntimeSchemaRevision == $floor and
+            .runtimeMaximumSchemaRevision == $runtime_maximum and
+            .runtimeMinimumSchemaRevision == $runtime_minimum and
+            .schemaRevision == $head
           ' "${response_file}" > /dev/null
 
       - name: Record deployment evidence
@@ -306,9 +570,12 @@ jobs:
             echo "### Staging web deployment"
             echo
             echo "- Git SHA: \`${GITHUB_SHA}\`"
+            echo "- Previous deployment ID: \`${{ steps.previous.outputs.id }}\`"
+            echo "- Previous runtime range: \`${{ steps.previous_readiness.outputs.runtime_minimum }}..${{ steps.previous_readiness.outputs.runtime_maximum }}\`"
             echo "- Candidate: ${DEPLOYMENT_URL}"
             echo "- Candidate deployment ID: \`${{ steps.candidate.outputs.id }}\`"
             echo "- Canonical origin: ${VERCEL_WEB_ORIGIN}"
-            echo "- Schema revision: \`${{ steps.readiness.outputs.schema_revision }}\`"
+            echo "- Database compatibility window: \`${{ steps.schema.outputs.minimum_runtime }}..${{ steps.schema.outputs.head }}\`"
+            echo "- Candidate runtime range: \`${{ steps.schema.outputs.runtime_minimum }}..${{ steps.schema.outputs.runtime_maximum }}\`"
             echo "- Candidate and canonical liveness/readiness: passed"
           } >> "${GITHUB_STEP_SUMMARY}"

@@ -4,7 +4,12 @@ import {
   loadWebReadinessConfig,
   type WebReadinessConfig,
 } from "@provena/config/web-readiness";
-import { createDatabase, type Database } from "@provena/database";
+import {
+  createDatabase,
+  MAX_SCHEMA_REVISION,
+  MIN_SCHEMA_REVISION,
+  type Database,
+} from "@provena/database";
 
 export const runtime = "nodejs";
 
@@ -106,7 +111,10 @@ export async function GET(request: Request): Promise<Response> {
 
   return Response.json(
     {
-      schemaRevision: compatibility.revision,
+      minimumRuntimeSchemaRevision: compatibility.minimumRuntimeRevision,
+      runtimeMaximumSchemaRevision: MAX_SCHEMA_REVISION,
+      runtimeMinimumSchemaRevision: MIN_SCHEMA_REVISION,
+      schemaRevision: compatibility.currentRevision,
       status: "ready",
     },
     { status: 200, headers: responseHeaders },

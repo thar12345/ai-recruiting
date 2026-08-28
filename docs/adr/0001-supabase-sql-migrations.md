@@ -26,6 +26,8 @@ Dashboard SQL is not a third authority. Emergency production SQL must be convert
 
 - Supabase-specific security and managed-schema behavior can be tested with the same tool that releases it.
 - Every schema change must update SQL, database tests, and the Prisma projection in one pull request.
+- Every migration records its physical revision and explicit minimum runtime
+  revision atomically with its DDL; additive releases retain the current floor.
 - Prisma convenience migration commands are unavailable, but schema ownership is unambiguous.
 - Application startup never performs DDL.
 

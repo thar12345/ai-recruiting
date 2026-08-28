@@ -6,6 +6,7 @@ import {
   type DatabaseMigrationState,
   verifyLocalDatabaseState,
 } from "./local-database-state.js";
+import { MINIMUM_RUNTIME_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
 import type { MigrationFile } from "./migration-contract.js";
 
 const firstMigration: MigrationFile = {
@@ -32,6 +33,7 @@ function matchingState(
       statements: [...statements],
       version,
     })),
+    minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
     revisions: checked.map(({ version }) => ({
       releaseSha: null,
       revision: version,
@@ -131,6 +133,25 @@ test("requires the current projection to equal the latest checked revision", () 
           currentRevision,
         }),
       /current local schema revision/u,
+    );
+  }
+});
+
+test("requires the compatibility floor to match the checked release", () => {
+  const baseline = matchingState();
+  for (const minimumRuntimeRevision of [
+    null,
+    "99999999999999",
+    1,
+    "planted-sensitive-value",
+  ]) {
+    assertFixedFailure(
+      () =>
+        verifyLocalDatabaseState(migrations, {
+          ...baseline,
+          minimumRuntimeRevision,
+        }),
+      /compatibility floor/u,
     );
   }
 });

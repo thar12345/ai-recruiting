@@ -1,6 +1,6 @@
 begin;
 
-select plan(27);
+select plan(41);
 
 select has_schema('app', 'the application schema exists');
 select has_schema('private', 'the protected-function schema exists');
@@ -84,7 +84,8 @@ select is(
   '[
     {"name": "revision", "type": "text", "not_null": true, "default": null},
     {"name": "applied_at", "type": "timestamp with time zone", "not_null": true, "default": "transaction_timestamp()"},
-    {"name": "release_sha", "type": "text", "not_null": false, "default": null}
+    {"name": "release_sha", "type": "text", "not_null": false, "default": null},
+    {"name": "minimum_runtime_revision", "type": "text", "not_null": true, "default": null}
   ]'::jsonb,
   'the revision table has only the infrastructure compatibility columns'
 );
@@ -111,6 +112,48 @@ select ok(
         like '%revision ~ ''^[0-9]{14}$''%'
   ),
   'revision values must use the fourteen-digit migration timestamp format'
+);
+
+select ok(
+  exists (
+    select 1
+    from pg_catalog.pg_constraint as constraint_row
+    where constraint_row.conrelid = 'app.schema_revisions'::pg_catalog.regclass
+      and constraint_row.conname =
+        'schema_revisions_minimum_runtime_revision_format'
+      and constraint_row.contype = 'c'
+      and pg_catalog.pg_get_constraintdef(constraint_row.oid)
+        like '%minimum_runtime_revision ~ ''^[0-9]{14}$''%'
+  ),
+  'minimum runtime revisions use the migration timestamp format'
+);
+
+select ok(
+  exists (
+    select 1
+    from pg_catalog.pg_constraint as constraint_row
+    where constraint_row.conrelid = 'app.schema_revisions'::pg_catalog.regclass
+      and constraint_row.conname =
+        'schema_revisions_minimum_runtime_revision_order'
+      and constraint_row.contype = 'c'
+      and pg_catalog.pg_get_constraintdef(constraint_row.oid)
+        like '%minimum_runtime_revision <= revision%'
+  ),
+  'a compatibility floor cannot be newer than its database revision'
+);
+
+select ok(
+  exists (
+    select 1
+    from pg_catalog.pg_constraint as constraint_row
+    where constraint_row.conrelid = 'app.schema_revisions'::pg_catalog.regclass
+      and constraint_row.conname =
+        'schema_revisions_minimum_runtime_revision_applied'
+      and constraint_row.contype = 'f'
+      and constraint_row.confrelid =
+        'app.schema_revisions'::pg_catalog.regclass
+  ),
+  'a compatibility floor must identify an applied database revision'
 );
 
 select ok(
@@ -146,9 +189,21 @@ select ok(
     select 1
     from app.schema_revisions
     where revision = '20260827114317'
+      and minimum_runtime_revision = '20260827114317'
       and release_sha is null
   ),
-  'the foundation migration records its own local revision'
+  'the foundation migration records its own compatibility floor'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.schema_revisions
+    where revision = '20260828111059'
+      and minimum_runtime_revision = '20260827114317'
+      and release_sha is null
+  ),
+  'the staged compatibility migration preserves the foundation runtime floor'
 );
 
 select ok(
@@ -171,6 +226,36 @@ select ok(
     from supabase_migrations.schema_migrations as migration
   ),
   'every compatibility revision identifies an applied Supabase migration'
+);
+
+select ok(
+  not exists (
+    select 1
+    from (
+      select
+        revision.minimum_runtime_revision,
+        pg_catalog.lag(revision.minimum_runtime_revision) over (
+          order by revision.revision
+        ) as previous_minimum_runtime_revision
+      from app.schema_revisions as revision
+    ) as ordered_revisions
+    where ordered_revisions.previous_minimum_runtime_revision is not null
+      and ordered_revisions.minimum_runtime_revision
+        < ordered_revisions.previous_minimum_runtime_revision
+  ),
+  'compatibility floors never move backwards across applied revisions'
+);
+
+select ok(
+  not exists (
+    select 1
+    from app.schema_revisions as revision
+    left join app.schema_revisions as minimum_runtime_revision
+      on minimum_runtime_revision.revision =
+        revision.minimum_runtime_revision
+    where minimum_runtime_revision.revision is null
+  ),
+  'every recorded compatibility floor is an applied revision'
 );
 
 select is(
@@ -265,6 +350,106 @@ select is(
   ),
   true,
   'the revision function reads from the fully qualified revision table'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from pg_catalog.pg_proc as function_row
+    inner join pg_catalog.pg_namespace as namespace
+      on namespace.oid = function_row.pronamespace
+    where namespace.nspname = 'private'
+      and function_row.proname = 'current_schema_state'
+      and function_row.pronargs = 0
+  ),
+  1,
+  'the schema state function exists with no arguments'
+);
+
+select is(
+  (
+    select function_owner.rolname
+    from pg_catalog.pg_proc as function_row
+    inner join pg_catalog.pg_namespace as namespace
+      on namespace.oid = function_row.pronamespace
+    inner join pg_catalog.pg_roles as function_owner
+      on function_owner.oid = function_row.proowner
+    where namespace.nspname = 'private'
+      and function_row.proname = 'current_schema_state'
+      and function_row.pronargs = 0
+  ),
+  'provena_migrator',
+  'the schema state function has the non-login migration owner'
+);
+
+select is(
+  (
+    select pg_catalog.pg_get_function_result(function_row.oid)
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid =
+      'private.current_schema_state()'::pg_catalog.regprocedure
+  ),
+  'TABLE(current_revision text, minimum_runtime_revision text)',
+  'the schema state function returns the database head and runtime floor'
+);
+
+select is(
+  (
+    select language.lanname
+    from pg_catalog.pg_proc as function_row
+    inner join pg_catalog.pg_language as language
+      on language.oid = function_row.prolang
+    where function_row.oid =
+      'private.current_schema_state()'::pg_catalog.regprocedure
+  ),
+  'sql',
+  'the schema state function uses SQL'
+);
+
+select is(
+  (
+    select function_row.provolatile
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid =
+      'private.current_schema_state()'::pg_catalog.regprocedure
+  ),
+  's'::"char",
+  'the schema state function is stable'
+);
+
+select ok(
+  (
+    select function_row.prosecdef
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid =
+      'private.current_schema_state()'::pg_catalog.regprocedure
+  ),
+  'the schema state function is security-definer'
+);
+
+select is(
+  (
+    select function_row.proconfig
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid =
+      'private.current_schema_state()'::pg_catalog.regprocedure
+  ),
+  array['search_path=""']::text[],
+  'the schema state function has an empty search path'
+);
+
+select is(
+  (
+    select pg_catalog.strpos(
+      pg_catalog.lower(pg_catalog.pg_get_functiondef(function_row.oid)),
+      'from app.schema_revisions'
+    ) > 0
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid =
+      'private.current_schema_state()'::pg_catalog.regprocedure
+  ),
+  true,
+  'the schema state function reads from the qualified revision table'
 );
 
 select is(
