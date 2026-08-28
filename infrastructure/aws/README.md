@@ -15,6 +15,15 @@ The template is
 fixed stack name is `provena-production-backup-foundation` and its deterministic
 bucket names include the target AWS account ID and region.
 
+**Live status (August 28, 2026):** this template has not been deployed. The
+configured `browser-login` AWS session is expired and its current login
+configuration resolves through the root identity, which this runbook forbids.
+The protected backup workflow exists in the repository, but no production
+Supabase project exists and the `production-backup` GitHub environment contains
+zero variables and zero secrets. Do not treat the checked template or workflow
+as a functioning backup until every verification below and one complete manual
+workflow run succeed.
+
 ## Decisions required before the first deployment
 
 Use the company-controlled AWS account, not a personal account. The account
@@ -36,7 +45,9 @@ Do not bypass it from an administrator session.
 
 ## Preflight
 
-Authenticate both CLIs, then use explicit target values on every AWS command:
+Authenticate both CLIs, then use explicit target values on every AWS command.
+The existing AWS session must be refreshed and changed to an approved non-root
+company role before continuing:
 
 ```sh
 aws login --profile browser-login
@@ -306,10 +317,21 @@ Repeat the final read-only command until `DetectionStatus` is
 `DETECTION_COMPLETE`, then require `StackDriftStatus` to be `IN_SYNC`. The AWS
 CLI has no CloudFormation drift-detection waiter.
 
-Do not upload production data merely to test this foundation. Backup execution,
-the Supabase read-only backup login, source Storage credentials, retention
-classification, completion alerts, and restore drills arrive in separate
-infrastructure capabilities.
+Do not upload production data merely to test this foundation. After the stack
+is verified, copy its exact `BackupBucketName`, `BackupKmsKeyArn`, and
+`GitHubBackupRoleArn` outputs into the protected environment variables
+`AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, and `AWS_BACKUP_ROLE_ARN`, and set
+`AWS_REGION=us-east-1`. Then follow the
+[backup bring-up runbook](../../docs/OPERATIONS_RUNBOOKS.md#bring-up-production-backup-execution)
+to provision `provena_backup_login`, add the production Supabase/Storage values,
+and run the checked workflow once manually. The backup publisher validates this
+stack's account, region, versioning, public-access block, KMS key, and assumed
+role again on every run.
+
+Backup execution and classification are checked in. Completion alerting and
+missed-run observability, executable restore drills, and retention deletion are
+not implemented. A successful upload is not evidence that those deferred
+capabilities exist.
 
 ## Retained-resource warning
 
@@ -323,5 +345,5 @@ never schedules deletion.
 The backup bucket deliberately has no object-expiration rule and no Object Lock.
 The checked operations policy requires 35 daily and 12 monthly snapshots, but
 automated deletion and immutable retention remain pending legal review. The
-future backup execution owns those prefixes and cannot receive delete
-permissions until that decision is recorded.
+checked backup execution owns `runs/` and `completions/` prefixes and has no
+delete permission. Do not add deletion until that decision is recorded.

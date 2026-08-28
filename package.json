@@ -5,6 +5,9 @@
   "scripts": {
     "dev": "pnpm db:generate && pnpm --filter @provena/web dev",
     "build": "pnpm db:generate && pnpm --filter @provena/web build",
+    "backup:database:provision": "tsx scripts/backup/provision-database-login.ts",
+    "backup:production:create": "tsx scripts/backup/create-production-backup.ts",
+    "backup:production:publish": "tsx scripts/backup/publish-production-backup.ts",
     "local:setup": "pnpm db:generate && tsx scripts/local/setup.ts",
     "local:health": "pnpm db:generate && tsx scripts/local/health.ts",
     "lint": "pnpm lint:code && pnpm lint:dependencies && pnpm lint:architecture",

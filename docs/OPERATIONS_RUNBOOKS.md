@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web liveness and authenticated database readiness plus the AWS backup destination template are available, while general observability, alerting, backup execution, and recovery automation are not yet implemented<br>
+**Status:** Target V1 operating contract; web liveness, authenticated database readiness, the AWS backup destination template, and protected production backup capture/publication are available, while live backup resources and credentials, general observability, backup alerting, and recovery/restore automation are not yet implemented<br>
 **Last updated:** August 28, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -115,16 +115,123 @@ the latest `Verify` result, and blocks deletion and force pushes. Its approval
 count remains zero only while the repository has one write-capable owner; add a
 second reviewed owner and require one approval before live backup data.
 Until the AWS runbook records a successful live deployment, the AWS side is
-tooling rather than a provisioned resource. It deliberately configures no
-backup-object expiration or Object Lock before the pending legal decision.
+tooling rather than a provisioned resource. No production Supabase project
+exists yet, the local `browser-login` AWS session is expired and currently
+configured through a forbidden root identity, and the `production-backup`
+environment has zero variables and zero secrets. The foundation deliberately
+configures no backup-object expiration or Object Lock before the pending legal
+decision.
 
 Supabase database backups do not restore Storage object bytes or all external platform configuration. Maintain a recovery inventory for Auth provider settings/redirects/hooks, Storage bucket settings, Vault/root-key behavior, Vercel projects/variables, Inngest apps/keys, Slack manifest, and provider connections.
 
-The planned `.github/workflows/backup-production.yml` will implement the independent daily copy from a protected `production-backup` environment; it does not exist yet. It will assume an AWS role through GitHub OIDC, with no long-lived AWS key stored in GitHub. It must export classified `app` data through the read-only `provena_backup_login`, exclude Vault plaintext, and copy each classified private Supabase Storage bucket plus an object/checksum manifest from Supabase's server-only S3 endpoint into a date/run-prefixed destination. Supabase S3 access keys bypass Storage RLS and therefore may exist only in this workflow environment. The job must never upload plaintext GitHub artifacts or use a destination `--delete`; it must verify destination counts/checksums and write an SSE-KMS-protected completion manifest to an externally monitored backup prefix. A missed or failed daily completion must alert within 36 hours; GitHub cron timing alone is not proof of backup health.
+The checked [backup workflow](../.github/workflows/backup-production.yml) runs at
+`05:17 UTC` daily and supports manual dispatch from protected `main`. It exports
+classified `app` data through `provena_backup_login` with a pinned PostgreSQL
+17.6 `pg_dump` container, copies classified private Storage objects through
+Supabase's server-only S3 endpoint, and then discards the source AWS-compatible
+credentials before assuming the destination role through GitHub OIDC. Supabase
+S3 access keys bypass Storage RLS and therefore may exist only as secrets in
+this workflow environment. The workflow uploads no GitHub artifact and has no
+destination delete permission.
 
-The source Storage S3 endpoint and access keys follow [Supabase's server-side S3 authentication contract](https://supabase.com/docs/guides/storage/s3/authentication). The restore drill rebuilds schema from migrations before importing logical data, restores object bytes separately, and reconciles them with feature-owned artifact metadata. If the export cannot finish within the protected runner's 30-minute budget as data grows, move the same planned checked-in backup script to a scheduled AWS task and supersede this execution choice before relaxing the RPO.
+Every bundle contains a data-only custom PostgreSQL archive plus an exact
+manifest of schema/application revisions, table dispositions, Storage source
+keys and ETags, byte counts, and SHA-256 digests. Publication first verifies
+the destination role, versioning, public-access block, SSE-KMS configuration,
+and KMS key; it then writes to a fresh
+`runs/<YYYY-MM-DD>/<run-id>-<attempt>/` prefix, downloads the complete bundle,
+rechecks its manifest and checksums, and writes
+`completions/<YYYY-MM-DD>/<run-id>-<attempt>.json` last. The current generic
+classification marks only `app.schema_revisions` as migration-recreated and
+lists no Storage buckets, because infrastructure has created no product data
+or buckets. Every future `app` table and Storage bucket must be added to
+[`production-classification.json`](../infrastructure/backups/production-classification.json)
+by its owning full-stack feature. Local health and CI fail if any `app` table is
+unclassified; an exported RLS table must also grant the backup group `SELECT`
+and an explicit read-all backup policy.
 
-The planned backup manifest must classify every future `app` table as migration/seed-recreated, exported, or deliberately excluded; CI must fail when a new table has no classification. Feature-owned restore rules—such as Auth rebinding or provider credential invalidation—are added with the tables and integrations they govern. These transformations must be reviewed restore commands with audit evidence, not edits to the retained archive.
+### Bring up production backup execution
+
+Complete these steps in order:
+
+1. Create the paid production Supabase project in `us-east-1`, enable the
+   approved backup/PITR and TLS settings plus server-side Storage S3 access, and
+   apply the checked migration history. This project does not exist today.
+2. Select the stable same-account non-root recovery-operator role required by
+   the [AWS runbook](../infrastructure/aws/README.md), run
+   `aws login --profile browser-login`, prove the caller is not root, and deploy
+   and verify the CloudFormation foundation. The live AWS foundation does not
+   exist today.
+3. Generate a distinct password for `provena_backup_login`, place it only in the
+   port-5432 TLS backup URL, and provision the login from a protected operator
+   shell. Inject both URLs from the approved secret store without printing them
+   or recording their values in shell history; the placeholders show the exact
+   required environment names:
+
+   ```sh
+   export SUPABASE_PROJECT_REF='<20-character-production-project-ref>'
+   export DIRECT_URL='<TLS owner direct-or-session URL on port 5432>'
+   export BACKUP_DATABASE_URL='<TLS provena_backup_login direct-or-session URL on port 5432>'
+   pnpm backup:database:provision -- production
+   ```
+
+   `DIRECT_URL` and `BACKUP_DATABASE_URL` must contain different passwords. The
+   command creates or normalizes one non-elevated, one-connection login, grants
+   only `provena_backup`, applies 25-minute statement, 5-second lock, and
+   5-minute idle-transaction limits, and verifies its real access and complete
+   database-table classification. It stores the login password as SCRAM-SHA-256
+   and never prints it.
+
+4. Populate the existing `production-backup` GitHub environment with exactly:
+
+   | Class   | Names                                                                                                                                                                    |
+   | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+   | Vars    | `SUPABASE_PROJECT_REF`, `SUPABASE_STORAGE_S3_ENDPOINT`, `SUPABASE_STORAGE_S3_REGION`, `AWS_BACKUP_ROLE_ARN`, `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_REGION` |
+   | Secrets | `BACKUP_DATABASE_URL`, `SUPABASE_STORAGE_S3_ACCESS_KEY_ID`, `SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY`                                                                      |
+
+   Use `AWS_REGION=us-east-1`,
+   `SUPABASE_STORAGE_S3_REGION=us-east-1`, and the exact endpoint
+   `https://<SUPABASE_PROJECT_REF>.storage.supabase.co/storage/v1/s3`. Store no
+   long-lived destination AWS access key; the workflow assumes
+   `AWS_BACKUP_ROLE_ARN` through OIDC. All four Storage settings are mandatory
+   even when the checked Storage classification is empty: capture always lists
+   the live buckets and requires an exact match.
+
+5. Trigger and watch the first protected run:
+
+   ```sh
+   gh workflow run backup-production.yml --ref main
+   gh run list --workflow backup-production.yml --branch main --limit 1
+   gh run watch '<run-id>' --exit-status
+   ```
+
+   Require a successful job summary and the corresponding completion object in
+   S3 before treating execution as operational. The workflow's internal
+   capture and publish commands are
+   `pnpm backup:production:create -- <backup-id> <absolute-output-directory>`
+   and
+   `pnpm backup:production:publish -- <backup-id> <absolute-bundle-directory>`;
+   `<backup-id>` must be
+   `YYYY-MM-DD/<positive-run-id>-<positive-attempt>`. Use the protected workflow
+   for production so source and destination credentials remain separated.
+
+Three capabilities remain explicitly deferred. There is no automated restore
+or isolated restore drill yet; the restore runbooks below are target procedures,
+not executable proof. There is no external monitor or missed-run/failure alert
+for the completion prefix yet, so GitHub cron timing alone is not proof of
+backup health; alerting and general observability are a later infrastructure
+capability. There is no retention deletion or Object Lock automation, and the
+publisher deliberately cannot delete objects, pending the legal retention
+decision. The 35-daily/12-monthly retention goal therefore is not yet enforced.
+
+The restore implementation must rebuild schema from migrations before importing
+logical data, restore object bytes separately, and reconcile them with
+feature-owned artifact metadata. If capture cannot finish within the protected
+runner's 30-minute budget as data grows, move these checked commands to a
+scheduled AWS task and supersede this execution choice before relaxing the RPO.
+Feature-owned restore rules—such as Auth rebinding or provider credential
+invalidation—must be reviewed restore commands with audit evidence, not edits
+to a retained archive.
 
 ## Standard incident sequence
 

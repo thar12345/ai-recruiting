@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; local database foundation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, and additive-release compatibility are available<br>
+**Status:** Accepted design contract; local database foundation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, additive-release compatibility, and the production backup database boundary are available<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority
 
@@ -18,7 +18,8 @@ supabase/
 ├── config.toml                       # local Auth, Storage, API, mail, and database configuration
 ├── migrations/
 │   ├── 20260827114317_create_database_foundations.sql
-│   └── 20260828111059_add_staged_schema_compatibility.sql
+│   ├── 20260828111059_add_staged_schema_compatibility.sql
+│   └── 20260828115502_enable_production_backups.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -60,6 +61,13 @@ scripts/local/
 ├── environment.ts                    # validated ignored local environment projections
 ├── health.ts                         # local login provisioning and read-only runtime checks
 └── setup.ts                          # one-command local reset/provision/bootstrap
+
+scripts/backup/
+├── classification.ts                 # exact database/Storage coverage gate
+├── provision-database-login.ts       # production-only backup login provisioning/proof
+├── create-production-backup.ts       # classified PostgreSQL/Storage capture
+├── manifest.ts                       # strict bundle manifest and checksum verification
+└── publish-production-backup.ts      # encrypted S3 publication and complete round trip
 ```
 
 Later infrastructure PRs compose hosted provisioning into release tooling.
@@ -275,12 +283,12 @@ infrastructure capability.
 
 Migrations create privilege-group roles with `NOLOGIN`:
 
-| Group role         | Purpose                                                                                     |
-| ------------------ | ------------------------------------------------------------------------------------------- |
-| `provena_web`      | server-side web database connection; feature migrations grant its exact surface             |
-| `provena_worker`   | background-worker database connection; feature migrations grant its exact surface           |
-| `provena_migrator` | non-login owner for Provena schemas and objects; assumed only by reviewed migrations        |
-| `provena_backup`   | future read-only backup connection; tables must be explicitly classified before it can read |
+| Group role         | Purpose                                                                                              |
+| ------------------ | ---------------------------------------------------------------------------------------------------- |
+| `provena_web`      | server-side web database connection; feature migrations grant its exact surface                      |
+| `provena_worker`   | background-worker database connection; feature migrations grant its exact surface                    |
+| `provena_migrator` | non-login owner for Provena schemas and objects; assumed only by reviewed migrations                 |
+| `provena_backup`   | read-only backup connection; exported tables require explicit grants, classification, and RLS policy |
 
 Provisioning grants exactly one group role to each `LOGIN` role. Local uses
 stable web/worker login names and the committed `fake-local-only` password:
@@ -312,6 +320,48 @@ and leaves the opposite slot untouched. The command does not create
 `provena_migrator_login` or `provena_backup_login`; backup access remains owned
 by the independent backup capability. Slot promotion, rollback-window
 preservation, and retirement remain deployment/secrets work.
+
+### Production backup login and classification
+
+The backup migration adds `app.current_backup_schema_state()`, a
+`SECURITY DEFINER` function that exposes only the checked head and compatibility
+floor to `provena_backup`. The group still has no `private` schema usage and no
+direct `SELECT` on `app.schema_revisions`. The credential-bearing login DDL and
+password do not enter migrations.
+
+After the checked migration history has been applied to the production project,
+an operator provisions the credential-bearing login with the exact environment
+names below. Load both URLs from the approved secret store without printing or
+recording their values in shell history:
+
+```sh
+export SUPABASE_PROJECT_REF='<20-character-production-project-ref>'
+export DIRECT_URL='<TLS owner direct-or-session URL on port 5432>'
+export BACKUP_DATABASE_URL='<TLS provena_backup_login direct-or-session URL on port 5432>'
+pnpm backup:database:provision -- production
+```
+
+The owner and backup passwords must differ. The command accepts only the
+literal `production` target; creates or normalizes `provena_backup_login` with
+one connection, no elevated attributes, and only `provena_backup` membership;
+sets 25-minute statement, 5-second lock, and 5-minute idle-transaction limits;
+then reconnects through `BACKUP_DATABASE_URL` to prove the role, schema state,
+forbidden metadata access, and complete database-table classification. It
+rejects direct or session URLs that are not port 5432, project-qualified, and
+TLS-enabled.
+
+[`production-classification.json`](../infrastructure/backups/production-classification.json)
+is the exhaustive inventory for every physical `app` table and every managed
+Storage bucket. A database table is `migration-recreated`, `exported`, or
+`excluded`; a Storage bucket is `exported` or `excluded`. Local health, backup
+login provisioning, and capture reject an unclassified `app` table; capture
+also lists the live Storage buckets and requires their names to match the
+checked inventory exactly, even when it is empty. An exported RLS table must
+explicitly grant `SELECT` to `provena_backup` and provide that group a read-all
+`SELECT` policy. The current infrastructure-only inventory contains only
+migration-recreated `app.schema_revisions` and no Storage bucket. Feature
+migrations update this inventory, grants, policies, and restore rules with the
+feature-owned table or bucket.
 
 Migration-owned objects have an owner that runtime logins cannot inherit. Default privileges revoke from `PUBLIC`, `anon`, `authenticated`, and `service_role`, then explicitly grant the minimum runtime surface. RLS is enabled on every `app` table even though Prisma's login-role access is authorized primarily by application guards and database commands.
 

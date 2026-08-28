@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./backup": "./src/backup.ts",
     "./web-public": "./src/web-public.ts",
     "./web-server": "./src/web-server.ts",
     "./web-readiness": "./src/web-readiness.ts",

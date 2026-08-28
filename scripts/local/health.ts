@@ -17,6 +17,11 @@ import {
   type LocalEnvironmentBundle,
   type LocalSupabasePublicEnvironment,
 } from "./environment.js";
+import {
+  readDatabaseTableInventory,
+  readProductionBackupClassification,
+  verifyDatabaseBackupClassification,
+} from "../backup/classification.js";
 
 const healthFailureMessage = "The local infrastructure health check failed.";
 
@@ -214,6 +219,36 @@ async function provisionRuntimeLogins(): Promise<void> {
   }
 }
 
+async function verifyBackupClassification(): Promise<void> {
+  const client = new Client({
+    application_name: "provena_local_backup_classification",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  try {
+    await client.connect();
+    const classification = readProductionBackupClassification();
+    verifyDatabaseBackupClassification(
+      classification,
+      await readDatabaseTableInventory(client),
+    );
+    const storage = await client.query<{ readonly name: string }>(
+      `select bucket.id::text as name
+       from storage.buckets as bucket
+       order by bucket.id collate pg_catalog."C" asc`,
+    );
+    if (
+      storage.rows.map(({ name }) => name).join("\n") !==
+      classification.storageBuckets.map(({ name }) => name).join("\n")
+    ) {
+      throw new Error("The production backup classification is incomplete.");
+    }
+  } finally {
+    await client.end();
+  }
+}
+
 function hasSqlState(error: unknown, code: string): boolean {
   return (
     typeof error === "object" &&
@@ -358,6 +393,7 @@ export async function verifyLocalFoundation(
     bundle = createLocalEnvironmentBundle(publicEnvironment);
 
     if (options.provision === true) await provisionRuntimeLogins();
+    await verifyBackupClassification();
     for (const profile of runtimeProfiles) await verifyRuntimeProfile(profile);
     await requireReadyTopology(prepared.session.runtime);
   } catch {

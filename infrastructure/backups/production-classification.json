@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "databaseTables": [
+    {
+      "name": "app.schema_revisions",
+      "disposition": "migration-recreated"
+    }
+  ],
+  "storageBuckets": []
+}

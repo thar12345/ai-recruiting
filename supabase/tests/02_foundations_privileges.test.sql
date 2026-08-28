@@ -1,6 +1,6 @@
 begin;
 
-select plan(34);
+select plan(38);
 
 select is(
   (
@@ -304,6 +304,38 @@ select ok(
   'no API or backup role may execute the schema state function'
 );
 
+select ok(
+  has_function_privilege(
+    'provena_backup',
+    'app.current_backup_schema_state()',
+    'EXECUTE'
+  ),
+  'the backup role may execute the backup schema state function'
+);
+
+select ok(
+  (
+    select pg_catalog.bool_and(
+      not has_function_privilege(
+        role_name,
+        'app.current_backup_schema_state()',
+        'EXECUTE'
+      )
+    )
+    from unnest(
+      array[
+        'anon',
+        'authenticated',
+        'service_role',
+        'authenticator',
+        'provena_web',
+        'provena_worker'
+      ]
+    ) as role_names(role_name)
+  ),
+  'no API, web, or worker role may execute the backup schema state function'
+);
+
 set local search_path = public, app, pg_catalog, extensions;
 create table public.schema_revisions (revision text primary key);
 insert into public.schema_revisions (revision) values ('99999999999999');
@@ -331,8 +363,8 @@ select is(
 
 select is(
   :'web_current_revision'::text,
-  '20260828111059',
-  'the web role reads the staged database head through the schema state function'
+  '20260828115502',
+  'the web role reads the current database head through the schema state function'
 );
 
 select is(
@@ -365,14 +397,35 @@ select is(
 
 select is(
   :'worker_current_revision'::text,
-  '20260828111059',
-  'the worker role reads the staged database head through the schema state function'
+  '20260828115502',
+  'the worker role reads the current database head through the schema state function'
 );
 
 select is(
   :'worker_minimum_runtime_revision'::text,
   '20260827114317',
   'the worker role reads the foundation runtime floor through the schema state function'
+);
+
+grant provena_backup to postgres with inherit false, set true;
+set local role provena_backup;
+select
+  backup_state.current_revision as backup_current_revision,
+  backup_state.minimum_runtime_revision as backup_minimum_runtime_revision
+from app.current_backup_schema_state() as backup_state
+\gset
+reset role;
+
+select is(
+  :'backup_current_revision'::text,
+  '20260828115502',
+  'the backup role reads the current database head through its narrow function'
+);
+
+select is(
+  :'backup_minimum_runtime_revision'::text,
+  '20260827114317',
+  'the backup role reads the runtime floor without private-schema or table access'
 );
 
 set local role provena_migrator;

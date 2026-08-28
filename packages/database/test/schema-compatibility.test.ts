@@ -44,8 +44,8 @@ describe("schema compatibility", () => {
       minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
     },
     {
-      currentRevision: "20260828111100",
-      minimumRuntimeRevision: "20260828111100",
+      currentRevision: "20260828115503",
+      minimumRuntimeRevision: "20260828115503",
     },
     {
       currentRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,

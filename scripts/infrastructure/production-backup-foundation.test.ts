@@ -175,6 +175,9 @@ test("keeps backup and restore roles least privilege", () => {
   const backupActions = actions(backupRole);
   assert.ok(backupActions.includes("s3:PutObject"));
   assert.ok(backupActions.includes("s3:GetObject"));
+  assert.ok(backupActions.includes("s3:GetBucketPublicAccessBlock"));
+  assert.ok(backupActions.includes("s3:GetBucketVersioning"));
+  assert.ok(backupActions.includes("s3:GetEncryptionConfiguration"));
   assert.ok(backupActions.includes("kms:Encrypt"));
   assert.ok(backupActions.includes("kms:Decrypt"));
   assert.equal(

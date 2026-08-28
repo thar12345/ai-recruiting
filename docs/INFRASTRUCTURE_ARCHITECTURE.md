@@ -1,6 +1,6 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase, application/database CI, hosted Supabase provisioning, protected additive staging releases/readiness gating, and the checked AWS backup foundation are implemented<br>
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase, application/database CI, hosted Supabase provisioning, protected additive staging releases/readiness gating, and checked AWS backup foundation/execution are implemented<br>
 **Last updated:** August 28, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
@@ -9,14 +9,17 @@ The topology below is the end-state boundary, not the current deployment
 inventory. Today the repository has the web app, package/configuration
 boundaries, a generic default-deny database foundation, protected local
 Supabase lifecycle commands, application/database CI, guarded hosted Supabase
-provisioning, retained S3/KMS backup-foundation IaC, and a protected web-only
-staging release path backed by a live Vercel project and liveness-only bootstrap
-deployment. Its checked release path gates promotion on authenticated database
-reachability and a head/floor compatibility window, and re-proves the serving
-deployment after an additive migration before uploading its replacement. The
-live hosted readiness probe and automated database-to-web releases await the
-remaining credentials and a successful protected dispatch. It does not yet contain the workflow
-deployable, production or backup workflows, or a recorded live AWS deployment.
+provisioning, retained S3/KMS backup-foundation IaC, protected production backup
+capture/publication, and a protected web-only staging release path backed by a
+live Vercel project and liveness-only bootstrap deployment. Its checked release
+path gates promotion on authenticated database reachability and a head/floor
+compatibility window, and re-proves the serving deployment after an additive
+migration before uploading its replacement. The live hosted readiness probe
+and automated database-to-web releases await the remaining credentials and a
+successful protected dispatch. Backup execution is code-complete but not
+operational: there is no production Supabase project, no recorded live AWS
+deployment, and no values in the protected backup environment. It also does not
+yet contain the application workflow deployable or production release workflow.
 Product tables, Auth membership and sign-in, Storage buckets,
 Vault credentials, Slack/provider ingress, inbox/outbox behavior, and business
 workflows remain feature-owned full-stack work. Their target placement is
@@ -160,6 +163,7 @@ before live PII becomes client-critical.
 - Workflow health comes from stale `job_runs` heartbeats, outbox/inbox age, dead letters, sync-cursor lag, and scheduled canaries—not from web readiness.
 - A persistent connector exposes liveness/readiness and records a database-backed heartbeat or lease. Provider connectivity degradation raises an alert but does not take the web application out of service.
 - Web readiness failures already emit one fixed-field JSON event without raw errors or credentials. General structured logging, tracing, and error reporting remain a separate infrastructure capability; future request, correlation, causation, outbox, Inngest run, and provider IDs propagate only when their owning paths exist.
+- Backup capture writes a completion object only after destination round-trip verification; no external missed-run monitor or backup alert consumes it yet.
 - The future shared redaction layer must test authorization headers, cookies, database URLs, provider tokens, personal emails, message bodies, transcripts, and raw callback payloads before Sentry, traces, or general logs receive them.
 
 Alert on callback signature failures, dead-letter or aging inbox/outbox work, stale workers/cursors, schema incompatibility, pending Slack posts, suppression/send-safety failures, warmup regressions, and bounce spikes.

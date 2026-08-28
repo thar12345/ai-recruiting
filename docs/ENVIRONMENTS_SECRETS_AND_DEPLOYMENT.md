@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked AWS backup foundation, protected staging web deployment, authenticated readiness gate, additive schema-release protocol, and canonical liveness-only bootstrap release are available; hosted database/readiness credentials, automated staging releases, contract migrations, workflow deployable, production release, and live AWS stack remain pending<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked AWS backup foundation and execution workflow, protected staging web deployment, authenticated readiness gate, additive schema-release protocol, and canonical liveness-only bootstrap release are available; a production Supabase project, live AWS backup stack, backup environment values, hosted database/readiness credentials, automated staging releases, contract migrations, workflow deployable, production release, backup alerting, and restore automation remain pending<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -182,6 +182,29 @@ feature-owned and is not emitted by this command.
 | `AWS_BACKUP_KMS_KEY_ARN`                | destination encryption key                                                   |
 | `AWS_REGION`                            | `us-east-1`                                                                  |
 
+For the checked `backup-production.yml` workflow, configure the
+`production-backup` environment with these exact classes:
+
+| Class                      | Names                                                                                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GitHub environment vars    | `SUPABASE_PROJECT_REF`, `SUPABASE_STORAGE_S3_ENDPOINT`, `SUPABASE_STORAGE_S3_REGION`, `AWS_BACKUP_ROLE_ARN`, `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_REGION` |
+| GitHub environment secrets | `BACKUP_DATABASE_URL`, `SUPABASE_STORAGE_S3_ACCESS_KEY_ID`, `SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY`                                                                      |
+| Workflow-injected value    | `APP_VERSION`, set to the exact 40-character `github.sha`                                                                                                                |
+
+`BACKUP_DATABASE_URL` must identify `provena_backup_login` on the exact
+production project through the direct endpoint or a port-5432 session pooler,
+with TLS required. The Storage endpoint is exactly
+`https://<SUPABASE_PROJECT_REF>.storage.supabase.co/storage/v1/s3`, and the
+Storage keys are server-only credentials that bypass Storage RLS. The AWS role,
+bucket, and KMS key must belong to one account in `us-east-1`; GitHub obtains
+temporary destination credentials through OIDC, so no long-lived AWS access key
+is stored in GitHub.
+
+All four Supabase Storage settings—the endpoint, region, access-key ID, and
+secret access key—are mandatory even while `storageBuckets` is empty. Capture
+always lists the live project's buckets and requires that exact inventory to
+match the checked classification.
+
 GitHub `staging`, `production`, and `production-backup` environments isolate
 values. The live `staging` and `production-backup` environments each have one
 exact custom deployment branch policy for `main`; `production-backup` currently
@@ -211,8 +234,8 @@ to this repository's immutable owner/repository IDs and the exact
 [deployment runbook](../infrastructure/aws/README.md) and record the stack
 outputs before mapping them to `AWS_BACKUP_BUCKET`,
 `AWS_BACKUP_KMS_KEY_ARN`, `AWS_BACKUP_ROLE_ARN`, and `AWS_REGION`. The template
-does not create the GitHub environment, its secrets, the backup workflow, or a
-Supabase backup login.
+does not create the GitHub environment, its values, the checked backup workflow,
+or a Supabase backup login.
 
 ## Environment validation
 
@@ -224,6 +247,7 @@ Supabase backup login.
 @provena/config/web-readiness
 @provena/config/workflows
 @provena/config/release
+@provena/config/backup
 @provena/config/test
 ```
 
@@ -260,6 +284,27 @@ The current `database.yml` workflow uses no repository secret. It pins Docker
 runs `pnpm local:setup`, `pnpm local:health`, `pnpm db:test`, and
 `pnpm db:drift`. It then proves checked inputs stayed clean. Previous-release
 upgrades join this workflow once a released schema snapshot exists.
+
+The checked `backup-production.yml` workflow runs daily at `05:17 UTC` and on
+manual dispatch, only from `main`, in the protected `production-backup`
+environment. It has a 30-minute budget and does the following in order:
+
+1. captures the exact classified `app` data through `provena_backup_login` with
+   the pinned PostgreSQL 17.6 `pg_dump` container;
+2. copies every object in each classified exported Supabase Storage bucket
+   through the server-only S3 endpoint and records source keys, ETags, byte
+   counts, and SHA-256 digests;
+3. replaces the source Storage credentials with an AWS OIDC session;
+4. verifies the destination account/role, bucket region/versioning/public-access
+   block, and exact KMS key before writing;
+5. uploads to a new `runs/<YYYY-MM-DD>/<run-id>-<attempt>/` prefix without
+   delete permission, downloads the complete bundle, rechecks its manifest and
+   checksums, and writes
+   `completions/<YYYY-MM-DD>/<run-id>-<attempt>.json` last.
+
+The workflow never publishes the bundle as a GitHub artifact. Its successful
+job summary and completion object are execution evidence, but no external
+missed-run monitor consumes that completion prefix yet.
 
 `pnpm db:hosted:provision -- staging` provides both the manual hosted database
 capability and the first mutating step in the staging web release; it does not
@@ -344,6 +389,16 @@ no longer reference the old shape.
 ## External account prerequisites
 
 The code foundation and local stack need only Git, Node/pnpm, Docker, and the repository. Hosted staging/production requires company-controlled Supabase, Vercel, Inngest, Sentry, Google OAuth, and Slack accounts. Crust, Instantly, HeyReach, OpenAI, and optional Clay accounts are required only when implementing/testing their real adapters. AWS is required before live data for the independent backup copy defined in [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
+
+As of August 28, 2026, backup execution is checked but cannot run against live
+resources. The only Supabase project in the account inventory is staging; a
+paid production project with the required backup/PITR policy and server-side S3
+access has not been created. The AWS CloudFormation foundation has not been
+deployed. The configured `browser-login` AWS session is expired and its current
+login configuration resolves through the root identity, which the AWS runbook
+forbids; select and authenticate a non-root company role before any change set.
+The `production-backup` GitHub environment exists with the exact `main` branch
+policy but contains zero variables and zero secrets.
 
 Each production platform must have MFA, two recovery-capable Provena owners, least-privilege service identities, spend alerts, and documented ownership before its credentials enter GitHub/Vercel.
 

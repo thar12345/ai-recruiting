@@ -1,6 +1,6 @@
 begin;
 
-select plan(41);
+select plan(51);
 
 select has_schema('app', 'the application schema exists');
 select has_schema('private', 'the protected-function schema exists');
@@ -204,6 +204,34 @@ select ok(
       and release_sha is null
   ),
   'the staged compatibility migration preserves the foundation runtime floor'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.schema_revisions
+    where revision = '20260828115502'
+      and minimum_runtime_revision = '20260827114317'
+      and release_sha is null
+  ),
+  'the production backup migration preserves the foundation runtime floor'
+);
+
+select is(
+  (
+    select pg_catalog.jsonb_build_object(
+      'count', pg_catalog.count(*),
+      'current_revision', pg_catalog.max(revision),
+      'minimum_runtime_revision', pg_catalog.max(minimum_runtime_revision)
+    )
+    from app.schema_revisions
+  ),
+  '{
+    "count": 3,
+    "current_revision": "20260828115502",
+    "minimum_runtime_revision": "20260827114317"
+  }'::jsonb,
+  'the revision ledger records the expected database head and runtime floor'
 );
 
 select ok(
@@ -450,6 +478,106 @@ select is(
   ),
   true,
   'the schema state function reads from the qualified revision table'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from pg_catalog.pg_proc as function_row
+    inner join pg_catalog.pg_namespace as namespace
+      on namespace.oid = function_row.pronamespace
+    where namespace.nspname = 'app'
+      and function_row.proname = 'current_backup_schema_state'
+      and function_row.pronargs = 0
+  ),
+  1,
+  'the backup schema state function exists with no arguments'
+);
+
+select is(
+  (
+    select function_owner.rolname
+    from pg_catalog.pg_proc as function_row
+    inner join pg_catalog.pg_namespace as namespace
+      on namespace.oid = function_row.pronamespace
+    inner join pg_catalog.pg_roles as function_owner
+      on function_owner.oid = function_row.proowner
+    where namespace.nspname = 'app'
+      and function_row.proname = 'current_backup_schema_state'
+      and function_row.pronargs = 0
+  ),
+  'provena_migrator',
+  'the backup schema state function has the non-login migration owner'
+);
+
+select is(
+  (
+    select pg_catalog.pg_get_function_result(function_row.oid)
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid =
+      'app.current_backup_schema_state()'::pg_catalog.regprocedure
+  ),
+  'TABLE(current_revision text, minimum_runtime_revision text)',
+  'the backup schema state function returns the database head and runtime floor'
+);
+
+select is(
+  (
+    select language.lanname
+    from pg_catalog.pg_proc as function_row
+    inner join pg_catalog.pg_language as language
+      on language.oid = function_row.prolang
+    where function_row.oid =
+      'app.current_backup_schema_state()'::pg_catalog.regprocedure
+  ),
+  'sql',
+  'the backup schema state function uses SQL'
+);
+
+select is(
+  (
+    select function_row.provolatile
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid =
+      'app.current_backup_schema_state()'::pg_catalog.regprocedure
+  ),
+  's'::"char",
+  'the backup schema state function is stable'
+);
+
+select ok(
+  (
+    select function_row.prosecdef
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid =
+      'app.current_backup_schema_state()'::pg_catalog.regprocedure
+  ),
+  'the backup schema state function is security-definer'
+);
+
+select is(
+  (
+    select function_row.proconfig
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid =
+      'app.current_backup_schema_state()'::pg_catalog.regprocedure
+  ),
+  array['search_path=""']::text[],
+  'the backup schema state function has an empty search path'
+);
+
+select is(
+  (
+    select pg_catalog.strpos(
+      pg_catalog.lower(pg_catalog.pg_get_functiondef(function_row.oid)),
+      'from app.schema_revisions'
+    ) > 0
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid =
+      'app.current_backup_schema_state()'::pg_catalog.regprocedure
+  ),
+  true,
+  'the backup schema state function reads from the qualified revision table'
 );
 
 select is(
