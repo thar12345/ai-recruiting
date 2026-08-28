@@ -1,0 +1,493 @@
+const topLevelBlockKinds = new Set([
+  "datasource",
+  "enum",
+  "generator",
+  "model",
+  "view",
+]);
+const projectionBlockKinds = new Set(["enum", "model", "view"]);
+const protectedRevisionIdentity = "model:app.schema_revisions";
+const maximumSchemaLength = 4 * 1024 * 1024;
+const maximumBlockCount = 10_000;
+const prismaIdentifierStart = /^\p{L}$/u;
+const prismaIdentifierContinuation = /^(?:\p{L}|[0-9_])$/u;
+const prismaSpaceSeparator = /^\p{Zs}$/u;
+
+interface TopLevelBlock {
+  readonly body: string;
+  readonly canonical: string;
+  readonly kind: string;
+  readonly name: string;
+}
+
+interface ProjectionBlock extends TopLevelBlock {
+  readonly identity: string;
+}
+
+export class PrismaProjectionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PrismaProjectionError";
+  }
+}
+
+function malformedSchema(): PrismaProjectionError {
+  return new PrismaProjectionError(
+    "The formatted Prisma schema could not be verified safely.",
+  );
+}
+
+function normalizedSchema(value: string): string {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > maximumSchemaLength ||
+    value.includes("\0") ||
+    value.includes("\f") ||
+    value.startsWith("\uFEFF")
+  ) {
+    throw malformedSchema();
+  }
+
+  return value.replace(/\r\n?/gu, "\n");
+}
+
+function codePointAt(value: string, index: number): string | undefined {
+  const codePoint = value.codePointAt(index);
+  return codePoint === undefined ? undefined : String.fromCodePoint(codePoint);
+}
+
+function isIdentifierStart(character: string | undefined): boolean {
+  return character !== undefined && prismaIdentifierStart.test(character);
+}
+
+function isIdentifierContinuation(character: string | undefined): boolean {
+  return (
+    character !== undefined && prismaIdentifierContinuation.test(character)
+  );
+}
+
+function identifierAt(
+  schema: string,
+  start: number,
+): { readonly end: number; readonly value: string } | undefined {
+  const first = codePointAt(schema, start);
+  if (first === undefined || !isIdentifierStart(first)) return undefined;
+  let end = start + first.length;
+  let character = codePointAt(schema, end);
+  while (character !== undefined && isIdentifierContinuation(character)) {
+    end += character.length;
+    character = codePointAt(schema, end);
+  }
+  return { end, value: schema.slice(start, end) };
+}
+
+function configurationNameAt(
+  schema: string,
+  start: number,
+): { readonly end: number; readonly value: string } | undefined {
+  let end = start;
+  let character = codePointAt(schema, end);
+  while (
+    character !== undefined &&
+    !isWhitespace(character) &&
+    character !== "{" &&
+    character !== "}" &&
+    !schema.startsWith("//", end) &&
+    !schema.startsWith("/*", end)
+  ) {
+    end += character.length;
+    character = codePointAt(schema, end);
+  }
+
+  return end === start ? undefined : { end, value: schema.slice(start, end) };
+}
+
+function isWhitespace(character: string | undefined): boolean {
+  return (
+    character === "\t" ||
+    character === "\n" ||
+    (character !== undefined && prismaSpaceSeparator.test(character))
+  );
+}
+
+function skipTrivia(schema: string, start: number): number {
+  let index = start;
+  while (index < schema.length) {
+    let character = codePointAt(schema, index);
+    while (character !== undefined && isWhitespace(character)) {
+      index += character.length;
+      character = codePointAt(schema, index);
+    }
+
+    if (schema.startsWith("//", index)) {
+      const newline = schema.indexOf("\n", index + 2);
+      index = newline < 0 ? schema.length : newline + 1;
+      continue;
+    }
+    if (schema.startsWith("/*", index)) {
+      const closing = schema.indexOf("*/", index + 2);
+      if (closing < 0) throw malformedSchema();
+      index = closing + 2;
+      continue;
+    }
+    return index;
+  }
+  return index;
+}
+
+function blockEnd(schema: string, openingBrace: number): number | undefined {
+  let depth = 0;
+  let inBlockComment = false;
+  let inLineComment = false;
+  let inString = false;
+  let escaped = false;
+
+  for (let index = openingBrace; index < schema.length; index += 1) {
+    const character = schema[index];
+    const next = schema[index + 1];
+
+    if (inLineComment) {
+      if (character === "\n") inLineComment = false;
+      continue;
+    }
+
+    if (inBlockComment) {
+      if (character === "*" && next === "/") {
+        inBlockComment = false;
+        index += 1;
+      }
+      continue;
+    }
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (character === "\\") {
+        escaped = true;
+      } else if (character === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (character === "/" && next === "/") {
+      inLineComment = true;
+      index += 1;
+      continue;
+    }
+    if (character === "/" && next === "*") {
+      inBlockComment = true;
+      index += 1;
+      continue;
+    }
+    if (character === '"') {
+      inString = true;
+      continue;
+    }
+    if (character === "{") {
+      depth += 1;
+      continue;
+    }
+    if (character === "}") {
+      depth -= 1;
+      if (depth === 0) return index + 1;
+      if (depth < 0) return undefined;
+    }
+  }
+
+  return undefined;
+}
+
+export function parsePrismaBlocks(schema: string): readonly TopLevelBlock[] {
+  const normalized = normalizedSchema(schema);
+  const blocks: TopLevelBlock[] = [];
+  let index = skipTrivia(normalized, 0);
+
+  while (index < normalized.length) {
+    const kind = identifierAt(normalized, index);
+    if (kind === undefined || !topLevelBlockKinds.has(kind.value)) {
+      throw malformedSchema();
+    }
+
+    const nameStart = skipTrivia(normalized, kind.end);
+    const name =
+      kind.value === "generator" || kind.value === "datasource"
+        ? configurationNameAt(normalized, nameStart)
+        : identifierAt(normalized, nameStart);
+    if (name === undefined) throw malformedSchema();
+
+    const openingBrace = skipTrivia(normalized, name.end);
+    if (normalized[openingBrace] !== "{") throw malformedSchema();
+
+    const end = blockEnd(normalized, openingBrace);
+    if (end === undefined) throw malformedSchema();
+
+    blocks.push(
+      Object.freeze({
+        body: normalized.slice(openingBrace + 1, end - 1),
+        canonical: normalized.slice(index, end).trim(),
+        kind: kind.value,
+        name: name.value,
+      }),
+    );
+    if (blocks.length > maximumBlockCount) throw malformedSchema();
+    index = skipTrivia(normalized, end);
+  }
+
+  return Object.freeze(blocks);
+}
+
+function verifyScaffolding(blocks: readonly TopLevelBlock[]): void {
+  const generators = blocks.filter(({ kind }) => kind === "generator");
+  const datasources = blocks.filter(({ kind }) => kind === "datasource");
+  if (generators.length !== 1 || datasources.length !== 1) {
+    throw new PrismaProjectionError(
+      "The Prisma query projection must contain one generator and one datasource.",
+    );
+  }
+}
+
+function commentMaskedBody(body: string): string {
+  const masked = new Uint16Array(body.length);
+  for (let index = 0; index < body.length; index += 1) {
+    masked[index] = body.charCodeAt(index);
+  }
+
+  let escaped = false;
+  let inString = false;
+  let index = 0;
+
+  while (index < body.length) {
+    const character = body[index];
+    const next = body[index + 1];
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (character === "\\") {
+        escaped = true;
+      } else if (character === '"') {
+        inString = false;
+      }
+      index += 1;
+      continue;
+    }
+
+    if (character === '"') {
+      inString = true;
+      index += 1;
+      continue;
+    }
+    if (character === "/" && next === "/") {
+      const newline = body.indexOf("\n", index + 2);
+      const end = newline < 0 ? body.length : newline;
+      masked.fill(32, index, end);
+      index = end;
+      continue;
+    }
+    if (character === "/" && next === "*") {
+      const closing = body.indexOf("*/", index + 2);
+      if (closing < 0) throw malformedSchema();
+      const end = closing + 2;
+      for (let commentIndex = index; commentIndex < end; commentIndex += 1) {
+        if (masked[commentIndex] !== 10) masked[commentIndex] = 32;
+      }
+      index = end;
+      continue;
+    }
+    index += 1;
+  }
+
+  if (inString) throw malformedSchema();
+  const chunks: string[] = [];
+  const chunkSize = 16 * 1024;
+  for (let start = 0; start < masked.length; start += chunkSize) {
+    chunks.push(
+      String.fromCharCode(...masked.subarray(start, start + chunkSize)),
+    );
+  }
+  return chunks.join("");
+}
+
+function decodedDirective(
+  maskedBody: string,
+  directive: "map" | "schema",
+): string | undefined {
+  const horizontalWhitespace = String.raw`[\t\p{Zs}]`;
+  const namedArgument =
+    directive === "map"
+      ? `(?:name${horizontalWhitespace}*:${horizontalWhitespace}*)?`
+      : "";
+  const occurrencePattern = new RegExp(
+    `^${horizontalWhitespace}*@@${directive}\\b.*$`,
+    "gmu",
+  );
+  const validPattern = new RegExp(
+    `^${horizontalWhitespace}*@@${directive}\\(${horizontalWhitespace}*${namedArgument}(?<value>"(?:\\\\.|[^"\\\\\n])*")${horizontalWhitespace}*\\)${horizontalWhitespace}*$`,
+    "mu",
+  );
+
+  let occurrence: RegExpExecArray | undefined;
+  while (true) {
+    const match = occurrencePattern.exec(maskedBody);
+    if (match === null) break;
+    if (occurrence !== undefined) {
+      throw new PrismaProjectionError(
+        "A Prisma projection block has an invalid database mapping.",
+      );
+    }
+    occurrence = match;
+  }
+
+  if (occurrence === undefined) return undefined;
+  const literal = validPattern.exec(occurrence[0])?.groups?.value;
+  if (literal === undefined) {
+    throw new PrismaProjectionError(
+      "A Prisma projection block has an invalid database mapping.",
+    );
+  }
+
+  try {
+    const decoded: unknown = JSON.parse(literal);
+    if (
+      typeof decoded !== "string" ||
+      decoded.length === 0 ||
+      decoded.includes("\0")
+    ) {
+      throw new Error("invalid mapping");
+    }
+    return decoded;
+  } catch {
+    throw new PrismaProjectionError(
+      "A Prisma projection block has an invalid database mapping.",
+    );
+  }
+}
+
+function hasBlockDirective(maskedBody: string, directive: string): boolean {
+  const horizontalWhitespace = String.raw`[\t\p{Zs}]`;
+  return new RegExp(`^${horizontalWhitespace}*@@${directive}\\b`, "mu").test(
+    maskedBody,
+  );
+}
+
+function compareIdentity(left: ProjectionBlock, right: ProjectionBlock) {
+  if (left.identity < right.identity) return -1;
+  if (left.identity > right.identity) return 1;
+  return 0;
+}
+
+function projectionBlocks(schema: string): readonly ProjectionBlock[] {
+  const topLevelBlocks = parsePrismaBlocks(schema);
+  verifyScaffolding(topLevelBlocks);
+
+  const blocks: ProjectionBlock[] = [];
+  const databaseIdentities = new Set<string>();
+  const logicalIdentities = new Set<string>();
+
+  for (const block of topLevelBlocks) {
+    if (!projectionBlockKinds.has(block.kind)) continue;
+    const maskedBody = commentMaskedBody(block.body);
+    if (hasBlockDirective(maskedBody, "ignore")) {
+      throw new PrismaProjectionError(
+        "Ignored Prisma blocks are not allowed in the checked query projection.",
+      );
+    }
+    if (logicalIdentities.has(block.name)) {
+      throw new PrismaProjectionError(
+        "The Prisma projection contains a duplicate Client identity.",
+      );
+    }
+    logicalIdentities.add(block.name);
+
+    const databaseSchema = decodedDirective(maskedBody, "schema");
+    if (databaseSchema !== "app") {
+      throw new PrismaProjectionError(
+        "Every Prisma projection block must map to the app schema.",
+      );
+    }
+
+    const physicalName = decodedDirective(maskedBody, "map") ?? block.name;
+    const databaseIdentity = `${databaseSchema}.${physicalName}`;
+    const identity = `${block.kind}:${databaseSchema}.${physicalName}`;
+    if (databaseIdentities.has(databaseIdentity)) {
+      throw new PrismaProjectionError(
+        "The Prisma projection contains a duplicate database identity.",
+      );
+    }
+    databaseIdentities.add(databaseIdentity);
+    blocks.push(Object.freeze({ ...block, identity }));
+  }
+
+  return Object.freeze(blocks.sort(compareIdentity));
+}
+
+function projectionsMatch(
+  left: readonly ProjectionBlock[],
+  right: readonly ProjectionBlock[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every(
+      (block, index) =>
+        block.identity === right[index]?.identity &&
+        block.canonical === right[index]?.canonical,
+    )
+  );
+}
+
+function withoutProtectedRevision(
+  blocks: readonly ProjectionBlock[],
+): readonly ProjectionBlock[] {
+  const protectedBlocks = blocks.filter(
+    ({ identity }) => identity === protectedRevisionIdentity,
+  );
+  if (protectedBlocks.length !== 1) {
+    throw new PrismaProjectionError(
+      "Local introspection must contain exactly the protected app.schema_revisions model.",
+    );
+  }
+
+  return Object.freeze(
+    blocks.filter(({ identity }) => identity !== protectedRevisionIdentity),
+  );
+}
+
+/**
+ * Compares schemas that the repository-pinned Prisma CLI has already accepted
+ * and formatted. Both live schemas must come from independent relational
+ * re-introspection runs seeded from the exact checked schema. Callers must not
+ * use `db pull --force` or a scaffold-only schema: those modes discard reviewed
+ * Client mappings and metadata that this exact query-projection contract keeps.
+ *
+ * This bounded parser verifies the comparison boundary; it is not a complete
+ * Prisma Schema Language validator. The activating caller must prove the input
+ * provenance above before invoking it.
+ */
+export function verifyPrismaProjection(
+  checkedSchema: string,
+  firstEnrichedLiveSchema: string,
+  secondEnrichedLiveSchema: string,
+): void {
+  const checked = projectionBlocks(checkedSchema);
+  if (checked.some(({ identity }) => identity === protectedRevisionIdentity)) {
+    throw new PrismaProjectionError(
+      "The protected revision table must not be exposed through Prisma Client.",
+    );
+  }
+
+  const firstLive = projectionBlocks(firstEnrichedLiveSchema);
+  const secondLive = projectionBlocks(secondEnrichedLiveSchema);
+  if (!projectionsMatch(firstLive, secondLive)) {
+    throw new PrismaProjectionError(
+      "Repeated Prisma introspection produced different query projections.",
+    );
+  }
+
+  if (!projectionsMatch(checked, withoutProtectedRevision(firstLive))) {
+    throw new PrismaProjectionError(
+      "The checked Prisma query projection does not match the migrated app schema.",
+    );
+  }
+}
