@@ -1,0 +1,1982 @@
+name: Deploy production
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Exact current main SHA already released successfully to staging
+        required: true
+        type: string
+      bootstrap_foundation:
+        description: Allow the recorded database-independent bootstrap deployment
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  deployments: read
+
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release production foundation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      VERCEL_CLI_VERSION: "59.3.0"
+
+    steps:
+      - name: Authorize staged production release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
+        run: |
+          test "${GITHUB_REF}" = "refs/heads/main"
+          [[ "${RELEASE_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          test "${RELEASE_SHA}" = "${GITHUB_SHA}"
+          [[ "${PRODUCTION_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
+          [[ "${STAGING_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
+          test "${PRODUCTION_SUPABASE_PROJECT_REF}" != "${STAGING_SUPABASE_PROJECT_REF}"
+
+          deployments_file="${RUNNER_TEMP}/production-release-staging-deployments.json"
+          curl --fail-with-body --silent --show-error --location --get \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            --data-urlencode "sha=${RELEASE_SHA}" \
+            --data-urlencode "environment=staging" \
+            --data-urlencode "per_page=100" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/deployments" \
+            --output "${deployments_file}"
+          jq --exit-status --arg sha "${RELEASE_SHA}" '
+            type == "array" and
+            length > 0 and
+            all(.[]; .sha == $sha and .environment == "staging")
+          ' "${deployments_file}" > /dev/null
+
+          staged_release=false
+          while IFS= read -r deployment_id; do
+            statuses_file="${RUNNER_TEMP}/production-release-staging-statuses-${deployment_id}.json"
+            curl --fail-with-body --silent --show-error --location \
+              --header "Accept: application/vnd.github+json" \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/deployments/${deployment_id}/statuses?per_page=100" \
+              --output "${statuses_file}"
+            if jq --exit-status '
+              type == "array" and any(.[]; .state == "success")
+            ' "${statuses_file}" > /dev/null; then
+              staged_release=true
+              break
+            fi
+          done < <(jq --raw-output '.[].id' "${deployments_file}")
+          test "${staged_release}" = "true"
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          ref: ${{ inputs.release_sha }}
+
+      - name: Verify exact release checkout
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: test "$(git rev-parse HEAD)" = "${RELEASE_SHA}"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Enable repository-pinned pnpm
+        run: |
+          corepack enable pnpm
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+
+      - name: Restore pnpm store
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Pull production web project settings
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: >-
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} pull --yes --environment=production
+          --token="${VERCEL_TOKEN}"
+
+      - name: Verify production project boundary
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
+            "/v9/projects/${VERCEL_PROJECT_ID}" \
+            --raw \
+            --token="${VERCEL_TOKEN}" | \
+            jq --exit-status --arg organization "${VERCEL_ORG_ID}" '
+              .name == "provena-web-production" and
+              .accountId == $organization and
+              .framework == "nextjs" and
+              .rootDirectory == "apps/web" and
+              .buildCommand == "pnpm --workspace-root build" and
+              .installCommand == "corepack enable pnpm && pnpm install --frozen-lockfile" and
+              .nodeVersion == "24.x" and
+              .sourceFilesOutsideRootDirectory == true and
+              .serverlessFunctionRegion == "iad1" and
+              .previewDeploymentsDisabled == true and
+              .link == null and
+              .ssoProtection.deploymentType == "prod_deployment_urls_and_all_previews"
+            ' > /dev/null
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
+            "/v9/projects/${VERCEL_PROJECT_ID}/domains" \
+            --raw \
+            --token="${VERCEL_TOKEN}" | \
+            jq --exit-status '
+              (.domains | length) == 1 and
+              .domains[0].name == "provena-web-production.vercel.app" and
+              .domains[0].verified == true and
+              .domains[0].redirect == null
+            ' > /dev/null
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
+            "/v10/projects/${VERCEL_PROJECT_ID}/env" \
+            --raw \
+            --token="${VERCEL_TOKEN}" | \
+            jq --exit-status '
+              .envs == [] and .hiddenProductionEnvCount == 0
+            ' > /dev/null
+
+      - name: Read checked schema contract
+        id: schema
+        run: |
+          contract_file="${RUNNER_TEMP}/production-schema-contract.json"
+          pnpm exec tsx -e '
+            import {
+              MAX_SCHEMA_REVISION,
+              MIN_SCHEMA_REVISION,
+              MINIMUM_RUNTIME_SCHEMA_REVISION,
+            } from "./packages/database/src/schema-compatibility.ts";
+            process.stdout.write(JSON.stringify({
+              head: MAX_SCHEMA_REVISION,
+              minimumRuntime: MINIMUM_RUNTIME_SCHEMA_REVISION,
+              runtimeMaximum: MAX_SCHEMA_REVISION,
+              runtimeMinimum: MIN_SCHEMA_REVISION,
+            }));
+          ' > "${contract_file}"
+          jq --exit-status '
+            (keys | sort) == ["head", "minimumRuntime", "runtimeMaximum", "runtimeMinimum"] and
+            ([.[]] | all(type == "string" and test("^[0-9]{14}$"))) and
+            .minimumRuntime <= .head and
+            .runtimeMinimum <= .runtimeMaximum
+          ' "${contract_file}" > /dev/null
+          echo "head=$(jq --raw-output '.head' "${contract_file}")" >> "${GITHUB_OUTPUT}"
+          echo "minimum_runtime=$(jq --raw-output '.minimumRuntime' "${contract_file}")" >> "${GITHUB_OUTPUT}"
+          echo "runtime_maximum=$(jq --raw-output '.runtimeMaximum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
+          echo "runtime_minimum=$(jq --raw-output '.runtimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
+
+      - name: Build production web candidate
+        env:
+          APP_VERSION: ${{ inputs.release_sha }}
+          NEXT_PUBLIC_APP_ENV: production
+          NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_WEB_PROJECT }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: >-
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} build --prod
+          --token="${VERCEL_TOKEN}"
+
+      - name: Retain production web candidate
+        run: |
+          test -d .vercel/output
+          test ! -e "${RUNNER_TEMP}/production-web-vercel"
+          mv .vercel "${RUNNER_TEMP}/production-web-vercel"
+
+      - name: Pull production workflow project settings
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: >-
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} pull --yes --environment=production
+          --token="${VERCEL_TOKEN}"
+
+      - name: Verify production workflow project boundary
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
+            "/v9/projects/${VERCEL_PROJECT_ID}" \
+            --raw \
+            --token="${VERCEL_TOKEN}" | \
+            jq --exit-status --arg organization "${VERCEL_ORG_ID}" '
+              .name == "provena-workflows-production" and
+              .accountId == $organization and
+              .framework == "nextjs" and
+              .rootDirectory == "apps/workflows" and
+              .buildCommand == "pnpm --workspace-root build:workflows" and
+              .installCommand == "corepack enable pnpm && pnpm install --frozen-lockfile" and
+              .nodeVersion == "24.x" and
+              .sourceFilesOutsideRootDirectory == true and
+              .serverlessFunctionRegion == "iad1" and
+              .previewDeploymentsDisabled == true and
+              .link == null and
+              .ssoProtection.deploymentType == "prod_deployment_urls_and_all_previews"
+            ' > /dev/null
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
+            "/v9/projects/${VERCEL_PROJECT_ID}/domains" \
+            --raw \
+            --token="${VERCEL_TOKEN}" | \
+            jq --exit-status '
+              (.domains | length) == 1 and
+              .domains[0].name == "provena-workflows-production.vercel.app" and
+              .domains[0].verified == true and
+              .domains[0].redirect == null
+            ' > /dev/null
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
+            "/v10/projects/${VERCEL_PROJECT_ID}/env" \
+            --raw \
+            --token="${VERCEL_TOKEN}" | \
+            jq --exit-status '
+              .envs == [] and .hiddenProductionEnvCount == 0
+            ' > /dev/null
+
+      - name: Build production workflow candidate
+        env:
+          APP_VERSION: ${{ inputs.release_sha }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_WORKFLOWS_PROJECT }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: >-
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} build --prod
+          --token="${VERCEL_TOKEN}"
+
+      - name: Preflight production release configuration
+        env:
+          APP_ENV: production
+          APP_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+          APP_VERSION: ${{ inputs.release_sha }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
+          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
+          INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
+          LOG_LEVEL: info
+          NEXT_PUBLIC_APP_ENV: production
+          NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_WEB_DSN: ${{ secrets.SENTRY_WEB_DSN }}
+          SENTRY_WEB_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WEB_OTLP_TRACES_ENDPOINT }}
+          SENTRY_WEB_OTLP_HEADERS: ${{ secrets.SENTRY_WEB_OTLP_HEADERS }}
+          SENTRY_WEB_PROJECT: ${{ vars.SENTRY_WEB_PROJECT }}
+          SENTRY_WORKFLOWS_DSN: ${{ secrets.SENTRY_WORKFLOWS_DSN }}
+          SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT }}
+          SENTRY_WORKFLOWS_OTLP_HEADERS: ${{ secrets.SENTRY_WORKFLOWS_OTLP_HEADERS }}
+          SENTRY_WORKFLOWS_PROJECT: ${{ vars.SENTRY_WORKFLOWS_PROJECT }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+        run: |
+          test -n "${SUPABASE_ACCESS_TOKEN}"
+          test -n "${SENTRY_AUTH_TOKEN}"
+          test -n "${SENTRY_ORG}"
+          test -n "${NEXT_PUBLIC_SENTRY_DSN}"
+          test -n "${SENTRY_WEB_DSN}"
+          test -n "${SENTRY_WEB_OTLP_TRACES_ENDPOINT}"
+          test -n "${SENTRY_WEB_OTLP_HEADERS}"
+          test -n "${SENTRY_WEB_PROJECT}"
+          test -n "${SENTRY_WORKFLOWS_DSN}"
+          test -n "${SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT}"
+          test -n "${SENTRY_WORKFLOWS_OTLP_HEADERS}"
+          test -n "${SENTRY_WORKFLOWS_PROJECT}"
+          test "${NEXT_PUBLIC_SUPABASE_URL}" = "https://${SUPABASE_PROJECT_REF}.supabase.co"
+          pnpm exec tsx -e '
+            import { loadHostedDatabaseProvisioningConfig } from "@provena/config/release";
+            import {
+              parseWebServerEnv,
+              parseWorkflowsEnv,
+            } from "./packages/config/src/internal/runtime-env.ts";
+
+            loadHostedDatabaseProvisioningConfig("production");
+            parseWebServerEnv({
+              ...process.env,
+              DATABASE_URL: process.env.WEB_DATABASE_URL,
+              SENTRY_DSN: process.env.SENTRY_WEB_DSN,
+              OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+                process.env.SENTRY_WEB_OTLP_TRACES_ENDPOINT,
+              OTEL_EXPORTER_OTLP_HEADERS:
+                process.env.SENTRY_WEB_OTLP_HEADERS,
+              OTEL_SERVICE_NAME: "provena-web",
+            });
+            parseWorkflowsEnv({
+              ...process.env,
+              SENTRY_DSN: process.env.SENTRY_WORKFLOWS_DSN,
+              OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+                process.env.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT,
+              OTEL_EXPORTER_OTLP_HEADERS:
+                process.env.SENTRY_WORKFLOWS_OTLP_HEADERS,
+              OTEL_SERVICE_NAME: "provena-workflows",
+            });
+          '
+
+      - name: Preflight production Inngest API
+        env:
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+        run: |
+          test "${INNGEST_ENVIRONMENT}" = "production"
+          test -n "${INNGEST_API_KEY}"
+          response_file="${RUNNER_TEMP}/production-inngest-preflight.json"
+          http_status="$(curl --silent --show-error \
+            --retry 3 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${INNGEST_API_KEY}" \
+            --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+            --output "${response_file}" \
+            --write-out "%{http_code}" \
+            "https://api.inngest.com/v2/apps/provena-workflows")"
+          case "${http_status}" in 200|404) ;; *) exit 1 ;; esac
+
+      - name: Capture canonical production web deployment
+        id: previous
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+        run: |
+          canonical_origin="${VERCEL_WEB_ORIGIN%/}"
+          test "${canonical_origin}" = "https://provena-web-production.vercel.app"
+          deployment_file="${RUNNER_TEMP}/production-web-previous-deployment.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${canonical_origin}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${deployment_file}"
+          deployment_id="$(jq --exit-status --raw-output '
+            select(
+              (.id | type == "string" and startswith("dpl_")) and
+              .readyState == "READY" and
+              .target == "production" and
+              .name == "provena-web-production" and
+              (.url | type == "string" and endswith(".vercel.app"))
+            ) | .id
+          ' "${deployment_file}")"
+          deployment_url="$(jq --exit-status --raw-output '.url | "https://" + .' "${deployment_file}")"
+          test -n "${deployment_id}"
+          test -n "${deployment_url}"
+          echo "id=${deployment_id}" >> "${GITHUB_OUTPUT}"
+          echo "url=${deployment_url}" >> "${GITHUB_OUTPUT}"
+
+      - name: Capture canonical production workflow deployment
+        id: previous_workflows
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+        run: |
+          canonical_origin="${VERCEL_WORKFLOWS_ORIGIN%/}"
+          test "${canonical_origin}" = "https://provena-workflows-production.vercel.app"
+          deployment_file="${RUNNER_TEMP}/production-workflows-previous-deployment.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${canonical_origin}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${deployment_file}"
+          deployment_id="$(jq --exit-status --raw-output '
+            select(
+              (.id | type == "string" and startswith("dpl_")) and
+              .readyState == "READY" and
+              .target == "production" and
+              .name == "provena-workflows-production" and
+              (.url | type == "string" and endswith(".vercel.app"))
+            ) | .id
+          ' "${deployment_file}")"
+          deployment_url="$(jq --exit-status --raw-output '.url | "https://" + .' "${deployment_file}")"
+          test -n "${deployment_id}"
+          test -n "${deployment_url}"
+          echo "id=${deployment_id}" >> "${GITHUB_OUTPUT}"
+          echo "url=${deployment_url}" >> "${GITHUB_OUTPUT}"
+
+      - name: Preflight serving web deployment compatibility
+        id: previous_readiness
+        env:
+          BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+          PREVIOUS_DEPLOYMENT_URL: ${{ steps.previous.outputs.url }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          response_file="${RUNNER_TEMP}/production-web-previous-readiness.json"
+          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/ready \
+            --deployment="${PREVIOUS_DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --silent \
+            --show-error \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${response_file}" \
+            --write-out "%{http_code}")"
+
+          if [[ "${http_status}" == "200" ]]; then
+            serving_window="$(jq --exit-status --compact-output \
+              --arg target_head "${TARGET_SCHEMA_HEAD}" \
+              --arg target_floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" '
+              if (keys | sort) == ["schemaRevision", "status"] and
+                .status == "ready" and
+                (.schemaRevision | type == "string" and test("^[0-9]{14}$"))
+              then {
+                format: "legacy",
+                maximum: .schemaRevision,
+                minimum: .schemaRevision
+              }
+              elif (keys | sort) == [
+                "minimumRuntimeSchemaRevision",
+                "runtimeMaximumSchemaRevision",
+                "runtimeMinimumSchemaRevision",
+                "schemaRevision",
+                "status"
+              ] and
+                .status == "ready" and
+                ([
+                  .minimumRuntimeSchemaRevision,
+                  .runtimeMaximumSchemaRevision,
+                  .runtimeMinimumSchemaRevision,
+                  .schemaRevision
+                ] | all(type == "string" and test("^[0-9]{14}$"))) and
+                .minimumRuntimeSchemaRevision <= .schemaRevision and
+                .runtimeMinimumSchemaRevision <= .runtimeMaximumSchemaRevision
+              then {
+                format: "window",
+                maximum: .runtimeMaximumSchemaRevision,
+                minimum: .runtimeMinimumSchemaRevision
+              }
+              else empty end |
+              select(.minimum <= $target_head and .maximum >= $target_floor)
+            ' "${response_file}")"
+            test -n "${serving_window}"
+            echo "format=$(jq --raw-output '.format' <<< "${serving_window}")" >> "${GITHUB_OUTPUT}"
+            echo "runtime_maximum=$(jq --raw-output '.maximum' <<< "${serving_window}")" >> "${GITHUB_OUTPUT}"
+            echo "runtime_minimum=$(jq --raw-output '.minimum' <<< "${serving_window}")" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          test "${BOOTSTRAP_FOUNDATION}" = "true"
+          test -n "${BOOTSTRAP_DEPLOYMENT_ID}"
+          test "${PREVIOUS_DEPLOYMENT_ID}" = "${BOOTSTRAP_DEPLOYMENT_ID}"
+          health_file="${RUNNER_TEMP}/production-web-bootstrap-health.json"
+          health_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
+            --deployment="${PREVIOUS_DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --silent \
+            --show-error \
+            --fail-with-body \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --output "${health_file}" \
+            --write-out "%{http_code}")"
+          test "${health_status}" = "200"
+          jq --exit-status '. == {"status":"ok"}' "${health_file}" > /dev/null
+          echo "format=bootstrap" >> "${GITHUB_OUTPUT}"
+          echo "runtime_maximum=database-independent" >> "${GITHUB_OUTPUT}"
+          echo "runtime_minimum=database-independent" >> "${GITHUB_OUTPUT}"
+
+      - name: Preflight serving workflow deployment compatibility
+        id: previous_workflows_readiness
+        env:
+          BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous_workflows.outputs.id }}
+          PREVIOUS_DEPLOYMENT_URL: ${{ steps.previous_workflows.outputs.url }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          response_file="${RUNNER_TEMP}/production-workflows-previous-readiness.json"
+          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/ready \
+            --deployment="${PREVIOUS_DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --silent \
+            --show-error \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${response_file}" \
+            --write-out "%{http_code}")"
+
+          if [[ "${http_status}" == "200" ]]; then
+            serving_window="$(jq --exit-status --compact-output \
+              --arg target_head "${TARGET_SCHEMA_HEAD}" \
+              --arg target_floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" '
+              if (keys | sort) == [
+                "minimumRuntimeSchemaRevision",
+                "runtimeMaximumSchemaRevision",
+                "runtimeMinimumSchemaRevision",
+                "schemaRevision",
+                "status"
+              ] and
+                .status == "ready" and
+                ([
+                  .minimumRuntimeSchemaRevision,
+                  .runtimeMaximumSchemaRevision,
+                  .runtimeMinimumSchemaRevision,
+                  .schemaRevision
+                ] | all(type == "string" and test("^[0-9]{14}$"))) and
+                .minimumRuntimeSchemaRevision <= .schemaRevision and
+                .runtimeMinimumSchemaRevision <= .runtimeMaximumSchemaRevision
+              then {
+                maximum: .runtimeMaximumSchemaRevision,
+                minimum: .runtimeMinimumSchemaRevision
+              }
+              else empty end |
+              select(.minimum <= $target_head and .maximum >= $target_floor)
+            ' "${response_file}")"
+            test -n "${serving_window}"
+            echo "format=window" >> "${GITHUB_OUTPUT}"
+            echo "runtime_maximum=$(jq --raw-output '.maximum' <<< "${serving_window}")" >> "${GITHUB_OUTPUT}"
+            echo "runtime_minimum=$(jq --raw-output '.minimum' <<< "${serving_window}")" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          test "${BOOTSTRAP_FOUNDATION}" = "true"
+          test -n "${BOOTSTRAP_DEPLOYMENT_ID}"
+          test "${PREVIOUS_DEPLOYMENT_ID}" = "${BOOTSTRAP_DEPLOYMENT_ID}"
+          test "${http_status}" = "503"
+          jq --exit-status '. == {"reason":"initializing","status":"unavailable"}' \
+            "${response_file}" > /dev/null
+
+          health_file="${RUNNER_TEMP}/production-workflows-bootstrap-health.json"
+          health_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
+            --deployment="${PREVIOUS_DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --silent \
+            --show-error \
+            --fail-with-body \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --output "${health_file}" \
+            --write-out "%{http_code}")"
+          test "${health_status}" = "200"
+          jq --exit-status '. == {"status":"ok"}' "${health_file}" > /dev/null
+
+          registry_file="${RUNNER_TEMP}/production-workflows-bootstrap-registry.json"
+          registry_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/inngest \
+            --deployment="${PREVIOUS_DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --silent \
+            --show-error \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --output "${registry_file}" \
+            --write-out "%{http_code}")"
+          test "${registry_status}" = "503"
+          jq --exit-status '. == {"status":"unavailable"}' \
+            "${registry_file}" > /dev/null
+          echo "format=bootstrap" >> "${GITHUB_OUTPUT}"
+          echo "runtime_maximum=database-independent" >> "${GITHUB_OUTPUT}"
+          echo "runtime_minimum=database-independent" >> "${GITHUB_OUTPUT}"
+
+      - name: Provision hosted database
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+        run: |
+          canonical_origin="${VERCEL_WEB_ORIGIN%/}"
+          deployment_file="${RUNNER_TEMP}/production-web-before-database.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${canonical_origin}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${deployment_file}"
+          jq --exit-status --arg previous_id "${PREVIOUS_DEPLOYMENT_ID}" '
+            .id == $previous_id and .readyState == "READY"
+          ' "${deployment_file}" > /dev/null
+          pnpm db:hosted:provision -- production
+
+      - name: Recheck serving web deployment after migration
+        env:
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          PREVIOUS_DEPLOYMENT_FORMAT: ${{ steps.previous_readiness.outputs.format }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+          PREVIOUS_RUNTIME_MAXIMUM: ${{ steps.previous_readiness.outputs.runtime_maximum }}
+          PREVIOUS_RUNTIME_MINIMUM: ${{ steps.previous_readiness.outputs.runtime_minimum }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+        run: |
+          canonical_origin="${VERCEL_WEB_ORIGIN%/}"
+          deployment_file="${RUNNER_TEMP}/production-web-previous-after-migration.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${canonical_origin}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${deployment_file}"
+          jq --exit-status --arg previous_id "${PREVIOUS_DEPLOYMENT_ID}" '
+            .id == $previous_id and .readyState == "READY"
+          ' "${deployment_file}" > /dev/null
+
+          if [[ "${PREVIOUS_DEPLOYMENT_FORMAT}" == "bootstrap" ]]; then
+            response_file="${RUNNER_TEMP}/production-web-bootstrap-after-migration.json"
+            http_status="$(curl --silent --show-error \
+              --fail-with-body \
+              --connect-timeout 10 \
+              --max-time 30 \
+              --output "${response_file}" \
+              --write-out "%{http_code}" \
+              "${canonical_origin}/api/health")"
+            test "${http_status}" = "200"
+            jq --exit-status '. == {"status":"ok"}' "${response_file}" > /dev/null
+            exit 0
+          fi
+
+          response_file="${RUNNER_TEMP}/production-web-previous-after-migration-readiness.json"
+          http_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${response_file}" \
+            --write-out "%{http_code}" \
+            "${canonical_origin}/api/ready")"
+          test "${http_status}" = "200"
+
+          if [[ "${PREVIOUS_DEPLOYMENT_FORMAT}" == "legacy" ]]; then
+            jq --exit-status --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" '
+              (keys | sort) == ["schemaRevision", "status"] and
+              .status == "ready" and
+              .schemaRevision == $floor
+            ' "${response_file}" > /dev/null
+          else
+            jq --exit-status \
+              --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
+              --arg head "${TARGET_SCHEMA_HEAD}" \
+              --arg runtime_maximum "${PREVIOUS_RUNTIME_MAXIMUM}" \
+              --arg runtime_minimum "${PREVIOUS_RUNTIME_MINIMUM}" '
+              (keys | sort) == [
+                "minimumRuntimeSchemaRevision",
+                "runtimeMaximumSchemaRevision",
+                "runtimeMinimumSchemaRevision",
+                "schemaRevision",
+                "status"
+              ] and
+              .status == "ready" and
+              .minimumRuntimeSchemaRevision == $floor and
+              .runtimeMaximumSchemaRevision == $runtime_maximum and
+              .runtimeMinimumSchemaRevision == $runtime_minimum and
+              .schemaRevision == $head
+            ' "${response_file}" > /dev/null
+          fi
+
+      - name: Recheck serving workflow deployment after migration
+        env:
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          PREVIOUS_DEPLOYMENT_FORMAT: ${{ steps.previous_workflows_readiness.outputs.format }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous_workflows.outputs.id }}
+          PREVIOUS_RUNTIME_MAXIMUM: ${{ steps.previous_workflows_readiness.outputs.runtime_maximum }}
+          PREVIOUS_RUNTIME_MINIMUM: ${{ steps.previous_workflows_readiness.outputs.runtime_minimum }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+        run: |
+          canonical_origin="${VERCEL_WORKFLOWS_ORIGIN%/}"
+          deployment_file="${RUNNER_TEMP}/production-workflows-previous-after-migration.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${canonical_origin}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${deployment_file}"
+          jq --exit-status --arg previous_id "${PREVIOUS_DEPLOYMENT_ID}" '
+            .id == $previous_id and .readyState == "READY"
+          ' "${deployment_file}" > /dev/null
+
+          if [[ "${PREVIOUS_DEPLOYMENT_FORMAT}" == "bootstrap" ]]; then
+            response_file="${RUNNER_TEMP}/production-workflows-bootstrap-after-migration.json"
+            http_status="$(curl --silent --show-error \
+              --fail-with-body \
+              --connect-timeout 10 \
+              --max-time 30 \
+              --output "${response_file}" \
+              --write-out "%{http_code}" \
+              "${canonical_origin}/api/health")"
+            test "${http_status}" = "200"
+            jq --exit-status '. == {"status":"ok"}' "${response_file}" > /dev/null
+            exit 0
+          fi
+
+          response_file="${RUNNER_TEMP}/production-workflows-previous-after-migration-readiness.json"
+          http_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${response_file}" \
+            --write-out "%{http_code}" \
+            "${canonical_origin}/api/ready")"
+          test "${http_status}" = "200"
+          jq --exit-status \
+            --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
+            --arg head "${TARGET_SCHEMA_HEAD}" \
+            --arg runtime_maximum "${PREVIOUS_RUNTIME_MAXIMUM}" \
+            --arg runtime_minimum "${PREVIOUS_RUNTIME_MINIMUM}" '
+            (keys | sort) == [
+              "minimumRuntimeSchemaRevision",
+              "runtimeMaximumSchemaRevision",
+              "runtimeMinimumSchemaRevision",
+              "schemaRevision",
+              "status"
+            ] and
+            .status == "ready" and
+            .minimumRuntimeSchemaRevision == $floor and
+            .runtimeMaximumSchemaRevision == $runtime_maximum and
+            .runtimeMinimumSchemaRevision == $runtime_minimum and
+            .schemaRevision == $head
+          ' "${response_file}" > /dev/null
+
+      - name: Deploy production workflow candidate
+        id: deploy_workflows
+        env:
+          APP_VERSION: ${{ inputs.release_sha }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
+          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
+          INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
+          SENTRY_DSN: ${{ secrets.SENTRY_WORKFLOWS_DSN }}
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT }}
+          OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.SENTRY_WORKFLOWS_OTLP_HEADERS }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+        run: |
+          deployment_url="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} deploy \
+            --prebuilt \
+            --prod \
+            --skip-domain \
+            --env="APP_ENV=production" \
+            --env="APP_VERSION=${APP_VERSION}" \
+            --env="APP_ORIGIN=${VERCEL_WEB_ORIGIN%/}" \
+            --env="LOG_LEVEL=info" \
+            --env="OTEL_SERVICE_NAME=provena-workflows" \
+            --env="SENTRY_DSN=${SENTRY_DSN}" \
+            --env="OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT}" \
+            --env="OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS}" \
+            --env="WORKER_DATABASE_URL=${WORKER_DATABASE_URL}" \
+            --env="INNGEST_EVENT_KEY=${INNGEST_EVENT_KEY}" \
+            --env="INNGEST_SIGNING_KEY=${INNGEST_SIGNING_KEY}" \
+            --env="INNGEST_SIGNING_KEY_FALLBACK=${INNGEST_SIGNING_KEY_FALLBACK}" \
+            --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
+            --meta="githubCommitSha=${APP_VERSION}" \
+            --token="${VERCEL_TOKEN}")"
+          case "${deployment_url}" in
+            https://*.vercel.app) ;;
+            *)
+              echo "Vercel did not return an expected workflow deployment URL." >&2
+              exit 1
+              ;;
+          esac
+          echo "url=${deployment_url}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check production workflow candidate
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          health_file="${RUNNER_TEMP}/production-workflows-candidate-health.json"
+          health_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
+            --deployment="${DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --fail-with-body \
+            --silent \
+            --show-error \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --output "${health_file}" \
+            --write-out "%{http_code}")"
+          test "${health_status}" = "200"
+          jq --exit-status '. == {"status":"ok"}' "${health_file}" > /dev/null
+
+          readiness_file="${RUNNER_TEMP}/production-workflows-candidate-readiness.json"
+          readiness_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/ready \
+            --deployment="${DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --fail-with-body \
+            --silent \
+            --show-error \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${readiness_file}" \
+            --write-out "%{http_code}")"
+          test "${readiness_status}" = "200"
+          jq --exit-status \
+            --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
+            --arg head "${TARGET_SCHEMA_HEAD}" \
+            --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
+            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
+            (keys | sort) == [
+              "minimumRuntimeSchemaRevision",
+              "runtimeMaximumSchemaRevision",
+              "runtimeMinimumSchemaRevision",
+              "schemaRevision",
+              "status"
+            ] and
+            .status == "ready" and
+            .minimumRuntimeSchemaRevision == $floor and
+            .runtimeMaximumSchemaRevision == $runtime_maximum and
+            .runtimeMinimumSchemaRevision == $runtime_minimum and
+            .schemaRevision == $head
+          ' "${readiness_file}" > /dev/null
+
+          registry_file="${RUNNER_TEMP}/production-workflows-candidate-registry.json"
+          registry_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/inngest \
+            --deployment="${DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --fail-with-body \
+            --silent \
+            --show-error \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Accept: application/json" \
+            --output "${registry_file}" \
+            --write-out "%{http_code}")"
+          test "${registry_status}" = "200"
+          jq --exit-status '
+            .function_count == 1 and
+            .has_event_key == true and
+            .has_signing_key == true and
+            .mode == "cloud"
+          ' "${registry_file}" > /dev/null
+
+      - name: Record production workflow candidate identity
+        id: workflows_candidate
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous_workflows.outputs.id }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+        run: |
+          candidate_id="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${DEPLOYMENT_URL}" \
+            --json \
+            --token="${VERCEL_TOKEN}" | \
+            jq --exit-status --raw-output --arg deployment_url "${DEPLOYMENT_URL}" '
+              select(
+                (.id | type == "string" and startswith("dpl_")) and
+                .readyState == "READY" and
+                .target == "production" and
+                .name == "provena-workflows-production" and
+                ("https://" + .url) == $deployment_url
+              ) | .id
+            ')"
+          test -n "${candidate_id}"
+
+          canonical_file="${RUNNER_TEMP}/production-workflows-before-cutover.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${VERCEL_WORKFLOWS_ORIGIN%/}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${canonical_file}"
+          jq --exit-status --arg previous_id "${PREVIOUS_DEPLOYMENT_ID}" '
+            .id == $previous_id and .readyState == "READY"
+          ' "${canonical_file}" > /dev/null
+          echo "id=${candidate_id}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cut over production workflow project domain
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: >-
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} promote
+          "${DEPLOYMENT_URL}" --yes --token="${VERCEL_TOKEN}"
+
+      - name: Check canonical production workflow
+        id: workflows_canonical
+        env:
+          CANDIDATE_DEPLOYMENT_ID: ${{ steps.workflows_candidate.outputs.id }}
+          CANDIDATE_DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+        run: |
+          canonical_origin="${VERCEL_WORKFLOWS_ORIGIN%/}"
+          deployment_file="${RUNNER_TEMP}/production-workflows-canonical.json"
+          cut_over=false
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+              "${canonical_origin}" \
+              --json \
+              --token="${VERCEL_TOKEN}" > "${deployment_file}" && \
+              jq --exit-status \
+                --arg candidate_id "${CANDIDATE_DEPLOYMENT_ID}" \
+                --arg candidate_url "${CANDIDATE_DEPLOYMENT_URL}" '
+                .id == $candidate_id and
+                (.id | type == "string" and startswith("dpl_")) and
+                .readyState == "READY" and
+                .target == "production" and
+                .name == "provena-workflows-production" and
+                ("https://" + .url) == $candidate_url
+              ' "${deployment_file}" > /dev/null; then
+              cut_over=true
+              break
+            fi
+            if [[ "${attempt}" != "12" ]]; then sleep 5; fi
+          done
+          test "${cut_over}" = true
+          echo "id=$(jq --raw-output '.id' "${deployment_file}")" >> "${GITHUB_OUTPUT}"
+          echo "url=$(jq --raw-output '.url | "https://" + .' "${deployment_file}")" >> "${GITHUB_OUTPUT}"
+
+          health_file="${RUNNER_TEMP}/production-workflows-canonical-health.json"
+          health_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --output "${health_file}" \
+            --write-out "%{http_code}" \
+            "${canonical_origin}/api/health")"
+          test "${health_status}" = "200"
+          jq --exit-status '. == {"status":"ok"}' "${health_file}" > /dev/null
+
+          readiness_file="${RUNNER_TEMP}/production-workflows-canonical-readiness.json"
+          readiness_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${readiness_file}" \
+            --write-out "%{http_code}" \
+            "${canonical_origin}/api/ready")"
+          test "${readiness_status}" = "200"
+          jq --exit-status \
+            --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
+            --arg head "${TARGET_SCHEMA_HEAD}" \
+            --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
+            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
+            (keys | sort) == [
+              "minimumRuntimeSchemaRevision",
+              "runtimeMaximumSchemaRevision",
+              "runtimeMinimumSchemaRevision",
+              "schemaRevision",
+              "status"
+            ] and
+            .status == "ready" and
+            .minimumRuntimeSchemaRevision == $floor and
+            .runtimeMaximumSchemaRevision == $runtime_maximum and
+            .runtimeMinimumSchemaRevision == $runtime_minimum and
+            .schemaRevision == $head
+          ' "${readiness_file}" > /dev/null
+
+          registry_file="${RUNNER_TEMP}/production-workflows-canonical-registry.json"
+          registry_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Accept: application/json" \
+            --output "${registry_file}" \
+            --write-out "%{http_code}" \
+            "${canonical_origin}/api/inngest")"
+          test "${registry_status}" = "200"
+          jq --exit-status '
+            .function_count == 1 and
+            .has_event_key == true and
+            .has_signing_key == true and
+            .mode == "cloud"
+          ' "${registry_file}" > /dev/null
+
+      - name: Sync and verify production workflow registry
+        id: inngest_sync
+        env:
+          APP_VERSION: ${{ inputs.release_sha }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+        run: |
+          test "${INNGEST_ENVIRONMENT}" = "production"
+          canonical_url="${VERCEL_WORKFLOWS_ORIGIN%/}/api/inngest"
+          sync_file="${RUNNER_TEMP}/production-inngest-sync.json"
+          sync_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --retry 3 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 60 \
+            --request POST \
+            --header="Authorization: Bearer ${INNGEST_API_KEY}" \
+            --header="Content-Type: application/json" \
+            --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+            --data="$(jq --null-input --compact-output --arg url "${canonical_url}" '{url:$url}')" \
+            --output "${sync_file}" \
+            --write-out "%{http_code}" \
+            "https://api.inngest.com/v2/apps/provena-workflows/syncs")"
+          test "${sync_status}" = "200"
+          jq --exit-status '
+            .data.appId == "provena-workflows" and
+            (.data.status == "success" or .data.status == "duplicate")
+          ' "${sync_file}" > /dev/null
+
+          app_file="${RUNNER_TEMP}/production-inngest-app.json"
+          curl --silent --show-error \
+            --fail-with-body \
+            --retry 3 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${INNGEST_API_KEY}" \
+            --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+            --output "${app_file}" \
+            "https://api.inngest.com/v2/apps/provena-workflows"
+          jq --exit-status \
+            --arg app_version "${APP_VERSION}" \
+            --arg url "${canonical_url}" '
+            .data.id == "provena-workflows" and
+            .data.functionCount == 1 and
+            .data.isArchived == false and
+            .data.latestSync.appVersion == $app_version and
+            .data.latestSync.url == $url and
+            (.data.latestSync.status == "success" or
+              .data.latestSync.status == "duplicate")
+          ' "${app_file}" > /dev/null
+
+          functions_file="${RUNNER_TEMP}/production-inngest-functions.json"
+          curl --silent --show-error \
+            --fail-with-body \
+            --retry 3 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${INNGEST_API_KEY}" \
+            --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+            --output "${functions_file}" \
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=2"
+          jq --exit-status '
+            (.data | length) == 1 and
+            .data[0].app.id == "provena-workflows" and
+            .data[0].id == "infrastructure-canary" and
+            .data[0].slug == "infrastructure-canary" and
+            .data[0].isArchived == false and
+            .data[0].isPaused == false and
+            (.data[0].triggers | length) == 0 and
+            .page.hasMore == false
+          ' "${functions_file}" > /dev/null
+
+      - name: Run hosted infrastructure canary
+        env:
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+        run: |
+          test "${INNGEST_ENVIRONMENT}" = "production"
+          invoke_file="${RUNNER_TEMP}/production-inngest-canary-invoke.json"
+          invoke_status="$(curl --silent --show-error \
+            --retry 3 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --request POST \
+            --header="Authorization: Bearer ${INNGEST_API_KEY}" \
+            --header="Content-Type: application/json" \
+            --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+            --data="$(jq --null-input --compact-output \
+              --arg key "production-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+              '{data:{},idempotencyKey:$key}')" \
+            --output "${invoke_file}" \
+            --write-out "%{http_code}" \
+            "https://api.inngest.com/v2/apps/provena-workflows/functions/infrastructure-canary/invoke")"
+          case "${invoke_status}" in 201|202|409) ;; *) exit 1 ;; esac
+          run_id="$(jq --exit-status --raw-output '
+            .data.runId | select(type == "string" and length > 0)
+          ' "${invoke_file}")"
+
+          run_file="${RUNNER_TEMP}/production-inngest-canary-run.json"
+          completed=false
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+            run_http_status="$(curl --silent --show-error \
+              --retry 3 \
+              --retry-all-errors \
+              --retry-delay 2 \
+              --connect-timeout 10 \
+              --max-time 30 \
+              --header="Authorization: Bearer ${INNGEST_API_KEY}" \
+              --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+              --output "${run_file}" \
+              --write-out "%{http_code}" \
+              "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"
+            if [[ "${run_http_status}" == "404" ]]; then
+              if [[ "${attempt}" != "30" ]]; then sleep 2; fi
+              continue
+            fi
+            test "${run_http_status}" = "200"
+            run_status="$(jq --exit-status --raw-output '.data.status' "${run_file}")"
+            if [[ "${run_status}" == "COMPLETED" ]]; then
+              jq --exit-status '
+                .data.app.id == "provena-workflows" and
+                .data.function.id == "infrastructure-canary" and
+                .data.output == {"status":"ok"}
+              ' "${run_file}" > /dev/null
+              completed=true
+              break
+            fi
+            case "${run_status}" in FAILED|CANCELLED) exit 1 ;; esac
+            if [[ "${attempt}" != "30" ]]; then sleep 2; fi
+          done
+          test "${completed}" = true
+
+      - name: Restore production web candidate
+        run: |
+          test -d .vercel/output
+          test -d "${RUNNER_TEMP}/production-web-vercel/output"
+          test ! -e "${RUNNER_TEMP}/production-workflows-vercel"
+          mv .vercel "${RUNNER_TEMP}/production-workflows-vercel"
+          mv "${RUNNER_TEMP}/production-web-vercel" .vercel
+
+      - name: Deploy production web candidate
+        id: deploy
+        env:
+          APP_VERSION: ${{ inputs.release_sha }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
+          NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WEB_OTLP_TRACES_ENDPOINT }}
+          OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.SENTRY_WEB_OTLP_HEADERS }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
+        run: |
+          deployment_url="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} deploy \
+            --prebuilt \
+            --prod \
+            --skip-domain \
+            --env="APP_ENV=production" \
+            --env="APP_VERSION=${APP_VERSION}" \
+            --env="APP_ORIGIN=${VERCEL_WEB_ORIGIN%/}" \
+            --env="WORKFLOWS_ORIGIN=${VERCEL_WORKFLOWS_ORIGIN%/}" \
+            --env="LOG_LEVEL=info" \
+            --env="OTEL_SERVICE_NAME=provena-web" \
+            --env="SENTRY_DSN=${SENTRY_DSN}" \
+            --env="OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT}" \
+            --env="OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS}" \
+            --env="DATABASE_URL=${WEB_DATABASE_URL}" \
+            --env="INNGEST_EVENT_KEY=${INNGEST_EVENT_KEY}" \
+            --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
+            --env="NEXT_PUBLIC_APP_ENV=production" \
+            --env="NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN}" \
+            --env="NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}" \
+            --env="NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}" \
+            --token="${VERCEL_TOKEN}")"
+          case "${deployment_url}" in
+            https://*.vercel.app) ;;
+            *)
+              echo "Vercel did not return an expected deployment URL." >&2
+              exit 1
+              ;;
+          esac
+          echo "url=${deployment_url}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check production web candidate liveness
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          response_file="${RUNNER_TEMP}/production-web-candidate-health.json"
+          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
+            --deployment="${DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --fail-with-body \
+            --silent \
+            --show-error \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --output "${response_file}" \
+            --write-out "%{http_code}")"
+          test "${http_status}" = "200"
+          jq --exit-status '. == {"status":"ok"}' "${response_file}" > /dev/null
+
+      - name: Check production web candidate readiness
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          response_file="${RUNNER_TEMP}/production-web-candidate-readiness.json"
+          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/ready \
+            --deployment="${DEPLOYMENT_URL}" \
+            --token="${VERCEL_TOKEN}" \
+            -- \
+            --fail-with-body \
+            --silent \
+            --show-error \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${response_file}" \
+            --write-out "%{http_code}")"
+          test "${http_status}" = "200"
+          jq --exit-status \
+            --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
+            --arg head "${TARGET_SCHEMA_HEAD}" \
+            --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
+            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
+            (keys | sort) == [
+              "minimumRuntimeSchemaRevision",
+              "runtimeMaximumSchemaRevision",
+              "runtimeMinimumSchemaRevision",
+              "schemaRevision",
+              "status"
+            ] and
+            .status == "ready" and
+            .minimumRuntimeSchemaRevision == $floor and
+            .runtimeMaximumSchemaRevision == $runtime_maximum and
+            .runtimeMinimumSchemaRevision == $runtime_minimum and
+            .schemaRevision == $head
+          ' "${response_file}" > /dev/null
+
+      - name: Record production web candidate identity
+        id: candidate
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+        run: |
+          candidate_id="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${DEPLOYMENT_URL}" \
+            --json \
+            --token="${VERCEL_TOKEN}" | \
+            jq --exit-status --raw-output --arg deployment_url "${DEPLOYMENT_URL}" '
+              select(
+                (.id | type == "string" and startswith("dpl_")) and
+                .readyState == "READY" and
+                .target == "production" and
+                .name == "provena-web-production" and
+                ("https://" + .url) == $deployment_url
+              ) | .id
+            ')"
+          test -n "${candidate_id}"
+
+          canonical_file="${RUNNER_TEMP}/production-web-before-cutover.json"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${VERCEL_WEB_ORIGIN%/}" \
+            --json \
+            --token="${VERCEL_TOKEN}" > "${canonical_file}"
+          jq --exit-status --arg previous_id "${PREVIOUS_DEPLOYMENT_ID}" '
+            .id == $previous_id and .readyState == "READY"
+          ' "${canonical_file}" > /dev/null
+          echo "id=${candidate_id}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cut over production web project domain
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: >-
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} promote
+          "${DEPLOYMENT_URL}" --yes --token="${VERCEL_TOKEN}"
+
+      - name: Check canonical production web liveness
+        id: web_canonical
+        env:
+          CANDIDATE_DEPLOYMENT_ID: ${{ steps.candidate.outputs.id }}
+          CANDIDATE_DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+        run: |
+          test -n "${VERCEL_WEB_ORIGIN}"
+          canonical_origin="${VERCEL_WEB_ORIGIN%/}"
+          canonical_deployment_file="${RUNNER_TEMP}/production-web-canonical-deployment.json"
+          cut_over=false
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+              "${canonical_origin}" \
+              --json \
+              --token="${VERCEL_TOKEN}" > "${canonical_deployment_file}" && \
+              jq --exit-status \
+                --arg candidate_id "${CANDIDATE_DEPLOYMENT_ID}" \
+                --arg candidate_url "${CANDIDATE_DEPLOYMENT_URL}" '
+                  .id == $candidate_id and
+                  (.id | type == "string" and startswith("dpl_")) and
+                  .readyState == "READY" and
+                  .target == "production" and
+                  .name == "provena-web-production" and
+                  ("https://" + .url) == $candidate_url
+                ' "${canonical_deployment_file}" > /dev/null; then
+              cut_over=true
+              break
+            fi
+            if [[ "${attempt}" != "12" ]]; then sleep 5; fi
+          done
+          test "${cut_over}" = true
+          echo "id=$(jq --raw-output '.id' "${canonical_deployment_file}")" >> "${GITHUB_OUTPUT}"
+          echo "url=$(jq --raw-output '.url | "https://" + .' "${canonical_deployment_file}")" >> "${GITHUB_OUTPUT}"
+
+          response_file="${RUNNER_TEMP}/production-web-canonical-health.json"
+          http_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --output "${response_file}" \
+            --write-out "%{http_code}" \
+            "${canonical_origin}/api/health")"
+          test "${http_status}" = "200"
+          jq --exit-status '. == {"status":"ok"}' "${response_file}" > /dev/null
+
+      - name: Check canonical production web readiness
+        env:
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+        run: |
+          canonical_origin="${VERCEL_WEB_ORIGIN%/}"
+          response_file="${RUNNER_TEMP}/production-web-canonical-readiness.json"
+          http_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${response_file}" \
+            --write-out "%{http_code}" \
+            "${canonical_origin}/api/ready")"
+          test "${http_status}" = "200"
+          jq --exit-status \
+            --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
+            --arg head "${TARGET_SCHEMA_HEAD}" \
+            --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
+            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
+            (keys | sort) == [
+              "minimumRuntimeSchemaRevision",
+              "runtimeMaximumSchemaRevision",
+              "runtimeMinimumSchemaRevision",
+              "schemaRevision",
+              "status"
+            ] and
+            .status == "ready" and
+            .minimumRuntimeSchemaRevision == $floor and
+            .runtimeMaximumSchemaRevision == $runtime_maximum and
+            .runtimeMinimumSchemaRevision == $runtime_minimum and
+            .schemaRevision == $head
+          ' "${response_file}" > /dev/null
+
+      - name: Record deployment evidence
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+          WORKFLOW_DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
+        run: |
+          {
+            echo "### Production release"
+            echo
+            echo "- Git SHA: \`${{ inputs.release_sha }}\`"
+            echo "- Database compatibility window: \`${{ steps.schema.outputs.minimum_runtime }}..${{ steps.schema.outputs.head }}\`"
+            echo "- Previous workflow deployment ID: \`${{ steps.previous_workflows.outputs.id }}\`"
+            echo "- Previous workflow runtime range: \`${{ steps.previous_workflows_readiness.outputs.runtime_minimum }}..${{ steps.previous_workflows_readiness.outputs.runtime_maximum }}\`"
+            echo "- Workflow candidate: ${WORKFLOW_DEPLOYMENT_URL}"
+            echo "- Workflow candidate deployment ID: \`${{ steps.workflows_candidate.outputs.id }}\`"
+            echo "- Canonical workflow deployment ID: \`${{ steps.workflows_canonical.outputs.id }}\`"
+            echo "- Canonical workflow origin: ${VERCEL_WORKFLOWS_ORIGIN}"
+            echo "- Workflow liveness, readiness, registry sync, and infrastructure canary: passed"
+            echo "- Previous web deployment ID: \`${{ steps.previous.outputs.id }}\`"
+            echo "- Previous web runtime range: \`${{ steps.previous_readiness.outputs.runtime_minimum }}..${{ steps.previous_readiness.outputs.runtime_maximum }}\`"
+            echo "- Web candidate: ${DEPLOYMENT_URL}"
+            echo "- Web candidate deployment ID: \`${{ steps.candidate.outputs.id }}\`"
+            echo "- Canonical web deployment ID: \`${{ steps.web_canonical.outputs.id }}\`"
+            echo "- Canonical web origin: ${VERCEL_WEB_ORIGIN}"
+            echo "- Candidate runtime range: \`${{ steps.schema.outputs.runtime_minimum }}..${{ steps.schema.outputs.runtime_maximum }}\`"
+            echo "- Web liveness and readiness: passed"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Restore canonical deployments after failure
+        id: recovery
+        if: ${{ failure() && steps.previous.outputs.id != '' && steps.previous_workflows.outputs.id != '' }}
+        env:
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+          INNGEST_SYNC_OUTCOME: ${{ steps.inngest_sync.outcome }}
+          PREVIOUS_WEB_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+          PREVIOUS_WEB_DEPLOYMENT_URL: ${{ steps.previous.outputs.url }}
+          PREVIOUS_WORKFLOW_DEPLOYMENT_ID: ${{ steps.previous_workflows.outputs.id }}
+          PREVIOUS_WORKFLOW_FORMAT: ${{ steps.previous_workflows_readiness.outputs.format }}
+          PREVIOUS_WORKFLOW_DEPLOYMENT_URL: ${{ steps.previous_workflows.outputs.url }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+          VERCEL_WORKFLOWS_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          WEB_CANDIDATE_DEPLOYMENT_ID: ${{ steps.candidate.outputs.id }}
+          WORKFLOW_CANDIDATE_DEPLOYMENT_ID: ${{ steps.workflows_candidate.outputs.id }}
+        run: |
+          recovery_failed=false
+          registry_resynced=false
+
+          export VERCEL_PROJECT_ID="${VERCEL_WEB_PROJECT_ID}"
+          web_file="${RUNNER_TEMP}/production-web-recovery-current.json"
+          web_restored=false
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+              "${VERCEL_WEB_ORIGIN%/}" \
+              --json \
+              --token="${VERCEL_TOKEN}" > "${web_file}" && \
+              web_current_id="$(jq --exit-status --raw-output '
+                select(
+                  .readyState == "READY" and
+                  .target == "production" and
+                  .name == "provena-web-production"
+                ) | .id
+              ' "${web_file}")"; then
+              if [[ "${web_current_id}" == "${PREVIOUS_WEB_DEPLOYMENT_ID}" ]]; then
+                web_restored=true
+                break
+              fi
+              if [[ -n "${WEB_CANDIDATE_DEPLOYMENT_ID}" && \
+                "${web_current_id}" == "${WEB_CANDIDATE_DEPLOYMENT_ID}" ]]; then
+                pnpm dlx vercel@${VERCEL_CLI_VERSION} rollback \
+                  "${PREVIOUS_WEB_DEPLOYMENT_URL}" \
+                  --yes \
+                  --token="${VERCEL_TOKEN}" || true
+              else
+                echo "Refusing to replace an unexpected canonical web deployment." >&2
+                recovery_failed=true
+                break
+              fi
+            fi
+            if [[ "${attempt}" != "12" ]]; then sleep 5; fi
+          done
+          if [[ "${web_restored}" != "true" ]]; then
+            recovery_failed=true
+          fi
+
+          export VERCEL_PROJECT_ID="${VERCEL_WORKFLOWS_PROJECT_ID}"
+          workflow_recovery_id="${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}"
+          retain_workflow_candidate=false
+          case "${INNGEST_SYNC_OUTCOME}" in
+            success|failure)
+              if [[ "${PREVIOUS_WORKFLOW_FORMAT}" == "bootstrap" ]]; then
+                if [[ -n "${WORKFLOW_CANDIDATE_DEPLOYMENT_ID}" ]]; then
+                  workflow_recovery_id="${WORKFLOW_CANDIDATE_DEPLOYMENT_ID}"
+                  retain_workflow_candidate=true
+                else
+                  recovery_failed=true
+                fi
+              fi
+              ;;
+          esac
+          workflows_file="${RUNNER_TEMP}/production-workflows-recovery-current.json"
+          workflows_recovered=false
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+              "${VERCEL_WORKFLOWS_ORIGIN%/}" \
+              --json \
+              --token="${VERCEL_TOKEN}" > "${workflows_file}" && \
+              workflows_current_id="$(jq --exit-status --raw-output '
+                select(
+                  .readyState == "READY" and
+                  .target == "production" and
+                  .name == "provena-workflows-production"
+                ) | .id
+              ' "${workflows_file}")"; then
+              if [[ "${workflows_current_id}" == "${workflow_recovery_id}" ]]; then
+                workflows_recovered=true
+                break
+              fi
+              if [[ "${retain_workflow_candidate}" == "false" && \
+                -n "${WORKFLOW_CANDIDATE_DEPLOYMENT_ID}" && \
+                "${workflows_current_id}" == "${WORKFLOW_CANDIDATE_DEPLOYMENT_ID}" ]]; then
+                pnpm dlx vercel@${VERCEL_CLI_VERSION} rollback \
+                  "${PREVIOUS_WORKFLOW_DEPLOYMENT_URL}" \
+                  --yes \
+                  --token="${VERCEL_TOKEN}" || true
+              else
+                echo "Refusing to replace an unexpected canonical workflow deployment." >&2
+                recovery_failed=true
+                break
+              fi
+            fi
+            if [[ "${attempt}" != "12" ]]; then sleep 5; fi
+          done
+          if [[ "${workflows_recovered}" != "true" ]]; then
+            recovery_failed=true
+          fi
+
+          if [[ "${workflows_recovered}" == "true" ]]; then
+            case "${INNGEST_SYNC_OUTCOME}" in
+              success|failure)
+                sync_file="${RUNNER_TEMP}/production-inngest-recovery-sync.json"
+                if sync_status="$(curl --silent --show-error \
+                  --retry 3 \
+                  --retry-all-errors \
+                  --retry-delay 2 \
+                  --connect-timeout 10 \
+                  --max-time 60 \
+                  --request POST \
+                  --header="Authorization: Bearer ${INNGEST_API_KEY}" \
+                  --header="Content-Type: application/json" \
+                  --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+                  --data="$(jq --null-input --compact-output \
+                    --arg url "${VERCEL_WORKFLOWS_ORIGIN%/}/api/inngest" \
+                    '{url:$url}')" \
+                  --output "${sync_file}" \
+                  --write-out "%{http_code}" \
+                  "https://api.inngest.com/v2/apps/provena-workflows/syncs")"; then
+                  :
+                else
+                  sync_status="000"
+                  recovery_failed=true
+                fi
+                if [[ "${sync_status}" != "200" ]] || ! jq --exit-status '
+                  .data.appId == "provena-workflows" and
+                  (.data.status == "success" or .data.status == "duplicate")
+                ' "${sync_file}" > /dev/null; then
+                  recovery_failed=true
+                else
+                  registry_resynced=true
+                fi
+                ;;
+            esac
+          fi
+
+          {
+            echo "### Production release recovery"
+            echo
+            echo "- Previous web deployment ID: \`${PREVIOUS_WEB_DEPLOYMENT_ID}\`"
+            echo "- Previous workflow deployment ID: \`${PREVIOUS_WORKFLOW_DEPLOYMENT_ID}\`"
+            echo "- Recovered workflow deployment ID: \`${workflow_recovery_id}\`"
+            if [[ "${retain_workflow_candidate}" == "true" ]]; then
+              echo "- First-release workflow candidate retained after Inngest sync was attempted."
+            fi
+            if [[ "${recovery_failed}" == "false" ]]; then
+              echo "- Canonical deployment identities restored after release failure."
+            else
+              echo "- Automatic canonical recovery failed; operator intervention is required."
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+          echo "registry_resynced=${registry_resynced}" >> "${GITHUB_OUTPUT}"
+          echo "retained_workflow_candidate=${retain_workflow_candidate}" >> "${GITHUB_OUTPUT}"
+          echo "workflow_deployment_id=${workflow_recovery_id}" >> "${GITHUB_OUTPUT}"
+          test "${recovery_failed}" = false
+
+      - name: Verify recovered production service
+        if: ${{ failure() && steps.recovery.outcome == 'success' }}
+        env:
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+          PREVIOUS_WEB_FORMAT: ${{ steps.previous_readiness.outputs.format }}
+          PREVIOUS_WEB_RUNTIME_MAXIMUM: ${{ steps.previous_readiness.outputs.runtime_maximum }}
+          PREVIOUS_WEB_RUNTIME_MINIMUM: ${{ steps.previous_readiness.outputs.runtime_minimum }}
+          PREVIOUS_WORKFLOW_FORMAT: ${{ steps.previous_workflows_readiness.outputs.format }}
+          PREVIOUS_WORKFLOW_RUNTIME_MAXIMUM: ${{ steps.previous_workflows_readiness.outputs.runtime_maximum }}
+          PREVIOUS_WORKFLOW_RUNTIME_MINIMUM: ${{ steps.previous_workflows_readiness.outputs.runtime_minimum }}
+          RECOVERED_WORKFLOW_DEPLOYMENT_ID: ${{ steps.recovery.outputs.workflow_deployment_id }}
+          REGISTRY_RESYNCED: ${{ steps.recovery.outputs.registry_resynced }}
+          RETAINED_WORKFLOW_CANDIDATE: ${{ steps.recovery.outputs.retained_workflow_candidate }}
+          TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
+          TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
+          VERCEL_WORKFLOWS_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          PREVIOUS_WEB_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
+        run: |
+          export VERCEL_PROJECT_ID="${VERCEL_WEB_PROJECT_ID}"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${VERCEL_WEB_ORIGIN%/}" \
+            --json \
+            --token="${VERCEL_TOKEN}" | \
+            jq --exit-status \
+              --arg deployment_id "${PREVIOUS_WEB_DEPLOYMENT_ID}" '
+              .id == $deployment_id and
+              .readyState == "READY" and
+              .target == "production" and
+              .name == "provena-web-production"
+            ' > /dev/null
+
+          web_health_file="${RUNNER_TEMP}/production-web-recovery-health.json"
+          web_health_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --output "${web_health_file}" \
+            --write-out "%{http_code}" \
+            "${VERCEL_WEB_ORIGIN%/}/api/health")"
+          test "${web_health_status}" = "200"
+          jq --exit-status '. == {"status":"ok"}' \
+            "${web_health_file}" > /dev/null
+
+          web_readiness_file="${RUNNER_TEMP}/production-web-recovery-readiness.json"
+          web_readiness_status="$(curl --silent --show-error \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${web_readiness_file}" \
+            --write-out "%{http_code}" \
+            "${VERCEL_WEB_ORIGIN%/}/api/ready")"
+          case "${PREVIOUS_WEB_FORMAT}" in
+            bootstrap)
+              test "${web_readiness_status}" = "503"
+              jq --exit-status \
+                '. == {"reason":"initializing","status":"unavailable"}' \
+                "${web_readiness_file}" > /dev/null
+              ;;
+            legacy)
+              test "${web_readiness_status}" = "200"
+              jq --exit-status --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" '
+                (keys | sort) == ["schemaRevision", "status"] and
+                .status == "ready" and .schemaRevision == $floor
+              ' "${web_readiness_file}" > /dev/null
+              ;;
+            window)
+              test "${web_readiness_status}" = "200"
+              jq --exit-status \
+                --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
+                --arg head "${TARGET_SCHEMA_HEAD}" \
+                --arg runtime_maximum "${PREVIOUS_WEB_RUNTIME_MAXIMUM}" \
+                --arg runtime_minimum "${PREVIOUS_WEB_RUNTIME_MINIMUM}" '
+                (keys | sort) == [
+                  "minimumRuntimeSchemaRevision",
+                  "runtimeMaximumSchemaRevision",
+                  "runtimeMinimumSchemaRevision",
+                  "schemaRevision",
+                  "status"
+                ] and
+                .status == "ready" and
+                .minimumRuntimeSchemaRevision == $floor and
+                .runtimeMaximumSchemaRevision == $runtime_maximum and
+                .runtimeMinimumSchemaRevision == $runtime_minimum and
+                .schemaRevision == $head
+              ' "${web_readiness_file}" > /dev/null
+              ;;
+            *) exit 1 ;;
+          esac
+
+          export VERCEL_PROJECT_ID="${VERCEL_WORKFLOWS_PROJECT_ID}"
+          pnpm dlx vercel@${VERCEL_CLI_VERSION} inspect \
+            "${VERCEL_WORKFLOWS_ORIGIN%/}" \
+            --json \
+            --token="${VERCEL_TOKEN}" | \
+            jq --exit-status \
+              --arg deployment_id "${RECOVERED_WORKFLOW_DEPLOYMENT_ID}" '
+              .id == $deployment_id and
+              .readyState == "READY" and
+              .target == "production" and
+              .name == "provena-workflows-production"
+            ' > /dev/null
+
+          workflow_health_file="${RUNNER_TEMP}/production-workflows-recovery-health.json"
+          workflow_health_status="$(curl --silent --show-error \
+            --fail-with-body \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --output "${workflow_health_file}" \
+            --write-out "%{http_code}" \
+            "${VERCEL_WORKFLOWS_ORIGIN%/}/api/health")"
+          test "${workflow_health_status}" = "200"
+          jq --exit-status '. == {"status":"ok"}' \
+            "${workflow_health_file}" > /dev/null
+
+          recovered_workflow_format="${PREVIOUS_WORKFLOW_FORMAT}"
+          recovered_workflow_runtime_maximum="${PREVIOUS_WORKFLOW_RUNTIME_MAXIMUM}"
+          recovered_workflow_runtime_minimum="${PREVIOUS_WORKFLOW_RUNTIME_MINIMUM}"
+          if [[ "${RETAINED_WORKFLOW_CANDIDATE}" == "true" ]]; then
+            recovered_workflow_format=window
+            recovered_workflow_runtime_maximum="${TARGET_RUNTIME_MAXIMUM}"
+            recovered_workflow_runtime_minimum="${TARGET_RUNTIME_MINIMUM}"
+          fi
+
+          workflow_readiness_file="${RUNNER_TEMP}/production-workflows-recovery-readiness.json"
+          workflow_readiness_status="$(curl --silent --show-error \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --output "${workflow_readiness_file}" \
+            --write-out "%{http_code}" \
+            "${VERCEL_WORKFLOWS_ORIGIN%/}/api/ready")"
+          if [[ "${recovered_workflow_format}" == "bootstrap" ]]; then
+            test "${workflow_readiness_status}" = "503"
+            jq --exit-status \
+              '. == {"reason":"initializing","status":"unavailable"}' \
+              "${workflow_readiness_file}" > /dev/null
+          else
+            test "${recovered_workflow_format}" = "window"
+            test "${workflow_readiness_status}" = "200"
+            jq --exit-status \
+              --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
+              --arg head "${TARGET_SCHEMA_HEAD}" \
+              --arg runtime_maximum "${recovered_workflow_runtime_maximum}" \
+              --arg runtime_minimum "${recovered_workflow_runtime_minimum}" '
+              (keys | sort) == [
+                "minimumRuntimeSchemaRevision",
+                "runtimeMaximumSchemaRevision",
+                "runtimeMinimumSchemaRevision",
+                "schemaRevision",
+                "status"
+              ] and
+              .status == "ready" and
+              .minimumRuntimeSchemaRevision == $floor and
+              .runtimeMaximumSchemaRevision == $runtime_maximum and
+              .runtimeMinimumSchemaRevision == $runtime_minimum and
+              .schemaRevision == $head
+            ' "${workflow_readiness_file}" > /dev/null
+          fi
+
+          registry_file="${RUNNER_TEMP}/production-workflows-recovery-registry.json"
+          registry_status="$(curl --silent --show-error \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --header="Accept: application/json" \
+            --output "${registry_file}" \
+            --write-out "%{http_code}" \
+            "${VERCEL_WORKFLOWS_ORIGIN%/}/api/inngest")"
+          if [[ "${recovered_workflow_format}" == "bootstrap" ]]; then
+            test "${registry_status}" = "503"
+            jq --exit-status '. == {"status":"unavailable"}' \
+              "${registry_file}" > /dev/null
+          else
+            test "${registry_status}" = "200"
+            jq --exit-status '
+              .function_count == 1 and
+              .has_event_key == true and
+              .has_signing_key == true and
+              .mode == "cloud"
+            ' "${registry_file}" > /dev/null
+          fi
+
+          if [[ "${REGISTRY_RESYNCED}" == "true" ]]; then
+            test "${INNGEST_ENVIRONMENT}" = "production"
+            functions_file="${RUNNER_TEMP}/production-inngest-recovery-functions.json"
+            curl --silent --show-error \
+              --fail-with-body \
+              --retry 3 \
+              --retry-all-errors \
+              --retry-delay 2 \
+              --connect-timeout 10 \
+              --max-time 30 \
+              --header="Authorization: Bearer ${INNGEST_API_KEY}" \
+              --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+              --output "${functions_file}" \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=2"
+            jq --exit-status '
+              (.data | length) == 1 and
+              .data[0].app.id == "provena-workflows" and
+              .data[0].id == "infrastructure-canary" and
+              .data[0].slug == "infrastructure-canary" and
+              .data[0].isArchived == false and
+              .data[0].isPaused == false and
+              (.data[0].triggers | length) == 0 and
+              .page.hasMore == false
+            ' "${functions_file}" > /dev/null
+
+            invoke_file="${RUNNER_TEMP}/production-inngest-recovery-canary-invoke.json"
+            invoke_status="$(curl --silent --show-error \
+              --retry 3 \
+              --retry-all-errors \
+              --retry-delay 2 \
+              --connect-timeout 10 \
+              --max-time 30 \
+              --request POST \
+              --header="Authorization: Bearer ${INNGEST_API_KEY}" \
+              --header="Content-Type: application/json" \
+              --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+              --data="$(jq --null-input --compact-output \
+                --arg key "production-recovery-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+                '{data:{},idempotencyKey:$key}')" \
+              --output "${invoke_file}" \
+              --write-out "%{http_code}" \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions/infrastructure-canary/invoke")"
+            case "${invoke_status}" in 201|202|409) ;; *) exit 1 ;; esac
+            run_id="$(jq --exit-status --raw-output '
+              .data.runId | select(type == "string" and length > 0)
+            ' "${invoke_file}")"
+
+            run_file="${RUNNER_TEMP}/production-inngest-recovery-canary-run.json"
+            completed=false
+            for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+              run_http_status="$(curl --silent --show-error \
+                --retry 3 \
+                --retry-all-errors \
+                --retry-delay 2 \
+                --connect-timeout 10 \
+                --max-time 30 \
+                --header="Authorization: Bearer ${INNGEST_API_KEY}" \
+                --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+                --output "${run_file}" \
+                --write-out "%{http_code}" \
+                "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"
+              if [[ "${run_http_status}" == "404" ]]; then
+                if [[ "${attempt}" != "30" ]]; then sleep 2; fi
+                continue
+              fi
+              test "${run_http_status}" = "200"
+              run_status="$(jq --exit-status --raw-output '.data.status' "${run_file}")"
+              if [[ "${run_status}" == "COMPLETED" ]]; then
+                jq --exit-status '
+                  .data.app.id == "provena-workflows" and
+                  .data.function.id == "infrastructure-canary" and
+                  .data.output == {"status":"ok"}
+                ' "${run_file}" > /dev/null
+                completed=true
+                break
+              fi
+              case "${run_status}" in FAILED|CANCELLED) exit 1 ;; esac
+              if [[ "${attempt}" != "30" ]]; then sleep 2; fi
+            done
+            test "${completed}" = true
+          else
+            test "${REGISTRY_RESYNCED}" = "false"
+          fi
+
+          {
+            echo "### Production release recovery verification"
+            echo
+            echo "- Canonical web identity, liveness, and readiness: passed"
+            echo "- Canonical workflow identity, liveness, readiness, and registry: passed"
+            if [[ "${REGISTRY_RESYNCED}" == "true" ]]; then
+              echo "- Recovered Inngest registry and infrastructure canary: passed"
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"

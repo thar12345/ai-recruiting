@@ -3,7 +3,10 @@ import test from "node:test";
 
 import { Client } from "pg";
 
-import type { HostedDatabaseProvisioningConfig } from "../../packages/config/src/release.js";
+import type {
+  HostedDatabaseProvisioningConfig,
+  HostedEnvironment,
+} from "../../packages/config/src/release.js";
 import type { MigrationFile } from "./migration-contract.js";
 import {
   hostedRuntimeProvisioningSql,
@@ -293,10 +296,15 @@ test("runs the complete hosted staging provisioning sequence", async () => {
   );
 });
 
-test("accepts pnpm's explicit separator and rejects every other target", async () => {
+test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
   let calls = 0;
+  const loadedEnvironments: HostedEnvironment[] = [];
+  const messages: string[] = [];
   const dependencies = {
-    loadConfig: () => config,
+    loadConfig: (environment: HostedEnvironment) => {
+      loadedEnvironments.push(environment);
+      return { ...config, environment };
+    },
     nowMilliseconds: () => 0,
     provisionAndVerify: async () => undefined,
     readInventory: async () => inventory,
@@ -308,8 +316,8 @@ test("accepts pnpm's explicit separator and rejects every other target", async (
           ? { status: 0, stdout: sslOutput }
           : { status: 0 };
     },
-    stderr: () => undefined,
-    stdout: () => undefined,
+    stderr: (message: string) => messages.push(message),
+    stdout: (message: string) => messages.push(message),
     verifyReleaseCompatibility: async () => undefined,
     waitForSsl: async () => undefined,
   };
@@ -321,10 +329,59 @@ test("accepts pnpm's explicit separator and rejects every other target", async (
   assert.equal(calls, 5);
   assert.equal(
     await runHostedDatabaseProvisioningCli(["production"], dependencies),
+    0,
+  );
+  assert.equal(calls, 10);
+  assert.deepEqual(loadedEnvironments, ["staging", "production"]);
+  assert.deepEqual(messages.slice(0, 2), [
+    "Hosted staging database provisioning passed.",
+    "Hosted production database provisioning passed.",
+  ]);
+
+  assert.equal(await runHostedDatabaseProvisioningCli([], dependencies), 2);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(["development"], dependencies),
     2,
   );
-  assert.equal(await runHostedDatabaseProvisioningCli([], dependencies), 2);
-  assert.equal(calls, 5);
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "unexpected"],
+      dependencies,
+    ),
+    2,
+  );
+  assert.equal(calls, 10);
+  assert.deepEqual(loadedEnvironments, ["staging", "production"]);
+  assert.deepEqual(messages.slice(2), [
+    "Usage: pnpm db:hosted:provision -- <staging|production>",
+    "Usage: pnpm db:hosted:provision -- <staging|production>",
+    "Usage: pnpm db:hosted:provision -- <staging|production>",
+  ]);
+});
+
+test("stops before contacting Supabase when config resolves another target", async () => {
+  let calls = 0;
+  const messages: string[] = [];
+  const exitCode = await runHostedDatabaseProvisioningCli(["production"], {
+    loadConfig: () => config,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => undefined,
+    readInventory: async () => inventory,
+    runSupabase: () => {
+      calls += 1;
+      return { status: 0 };
+    },
+    stderr: (message) => messages.push(message),
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async () => undefined,
+    waitForSsl: async () => undefined,
+  });
+
+  assert.equal(exitCode, 1);
+  assert.equal(calls, 0);
+  assert.deepEqual(messages, [
+    "Hosted production database provisioning failed.",
+  ]);
 });
 
 test("stops before mutation when the hosted target is not exact", async () => {

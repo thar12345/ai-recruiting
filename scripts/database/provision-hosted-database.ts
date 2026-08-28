@@ -7,6 +7,7 @@ import { Client } from "pg";
 import {
   loadHostedDatabaseProvisioningConfig,
   type HostedDatabaseProvisioningConfig,
+  type HostedEnvironment,
   type HostedDatabaseSlot,
 } from "../../packages/config/src/release.js";
 import { createDatabase } from "../../packages/database/src/client.js";
@@ -24,7 +25,7 @@ import type {
 import type { MigrationFile } from "./migration-contract.js";
 import { repositoryRoot, supabaseCliEntrypoint } from "./supabase-cli.js";
 
-const failureMessage = "Hosted staging database provisioning failed.";
+const failureMessage = "Hosted database provisioning failed.";
 const sslPollDeadlineMilliseconds = 5 * 60_000;
 const sslPollIntervalMilliseconds = 5_000;
 const sslPollRequestTimeoutMilliseconds = 10_000;
@@ -35,7 +36,9 @@ interface SupabaseCommandResult {
 }
 
 interface HostedDatabaseProvisioningDependencies {
-  readonly loadConfig: () => HostedDatabaseProvisioningConfig;
+  readonly loadConfig: (
+    environmentName: HostedEnvironment,
+  ) => HostedDatabaseProvisioningConfig;
   readonly nowMilliseconds: () => number;
   readonly provisionAndVerify: (
     config: HostedDatabaseProvisioningConfig,
@@ -746,16 +749,21 @@ export async function runHostedDatabaseProvisioningCli(
   arguments_: readonly string[],
   dependencies: HostedDatabaseProvisioningDependencies,
 ): Promise<number> {
+  const normalized = normalizedArguments(arguments_);
+  const environmentName = normalized[0];
   if (
-    normalizedArguments(arguments_).length !== 1 ||
-    normalizedArguments(arguments_)[0] !== "staging"
+    normalized.length !== 1 ||
+    (environmentName !== "staging" && environmentName !== "production")
   ) {
-    dependencies.stderr("Usage: pnpm db:hosted:provision -- staging");
+    dependencies.stderr(
+      "Usage: pnpm db:hosted:provision -- <staging|production>",
+    );
     return 2;
   }
 
   try {
-    const config = dependencies.loadConfig();
+    const config = dependencies.loadConfig(environmentName);
+    if (config.environment !== environmentName) fail();
     const inventory = await dependencies.readInventory();
     verifyHostedProject(
       captured(
@@ -833,10 +841,14 @@ export async function runHostedDatabaseProvisioningCli(
       fail();
     }
     await dependencies.provisionAndVerify(config, inventory);
-    dependencies.stdout("Hosted staging database provisioning passed.");
+    dependencies.stdout(
+      `Hosted ${environmentName} database provisioning passed.`,
+    );
     return 0;
   } catch {
-    dependencies.stderr(failureMessage);
+    dependencies.stderr(
+      `Hosted ${environmentName} database provisioning failed.`,
+    );
     return 1;
   }
 }
@@ -876,7 +888,8 @@ if (
   import.meta.url === pathToFileURL(invokedModule).href
 ) {
   void runHostedDatabaseProvisioningCli(process.argv.slice(2), {
-    loadConfig: () => loadHostedDatabaseProvisioningConfig("staging"),
+    loadConfig: (environmentName) =>
+      loadHostedDatabaseProvisioningConfig(environmentName),
     nowMilliseconds: () => performance.now(),
     provisionAndVerify: provisionAndVerifyHostedDatabase,
     readInventory: readCommittedDatabaseInputs,

@@ -542,10 +542,11 @@ tracked/untracked status afterward. A reusable previous-release snapshot lane
 remains future work; the checked second migration and pgTAP contract directly
 exercise the foundation-to-additive transition during every clean replay.
 
-The implemented hosted operator command currently accepts only `staging`:
+The hosted operator command accepts one explicit protected target:
 
 ```sh
 pnpm db:hosted:provision -- staging
+pnpm db:hosted:provision -- production
 ```
 
 It requires an authenticated repository-pinned Supabase CLI and exactly
@@ -568,9 +569,9 @@ forbidden metadata access through both real pooled connections. The
 rollback-scoped pgTAP suite rechecks the generic schema, ownership, grants, RLS,
 role graph, and default privileges on the hosted database. The command does not
 push `supabase/config.toml`, a roles file, or seeds, and does not create Auth,
-Storage, Vault, backup, opposite-slot, or product-owned resources. The checked
-staging release invokes this command exactly once before workflow/web
-project-domain cutover; production support remains a subsequent infrastructure capability.
+Storage, Vault, backup, opposite-slot, or product-owned resources. Each checked
+hosted release invokes the matching target exactly once before workflow/web
+project-domain cutover. The production path has no implicit or default target.
 
 Staging and production release jobs:
 
@@ -616,6 +617,7 @@ Supabase infrastructure is ready for product code only when a clean clone can ru
 - generate Prisma and pass SQL/Prisma drift detection;
 - pass generic role, grant, RLS, and security-definer tests;
 - expose a compatible schema revision to both deployables;
-- introduce a new staging migration only through the future checked
-  staged-compatibility sequence, never the current exact-revision release;
+- introduce a new additive hosted migration only through the checked
+  staged-compatibility sequence; floor-advancing contract/drop releases remain
+  a separate future capability;
 - restore a backup into a separate test project and reprovision runtime credentials according to [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).

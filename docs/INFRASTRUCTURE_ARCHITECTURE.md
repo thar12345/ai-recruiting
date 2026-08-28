@@ -1,6 +1,6 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase/Inngest, both deployable shells, runtime logging/tracing/error instrumentation, application/database CI, hosted Supabase provisioning, combined additive staging release/readiness/Inngest gating, and checked AWS backup foundation/execution/recovery monitoring are implemented<br>
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase/Inngest, both deployable shells, runtime logging/tracing/error instrumentation, application/database CI, hosted Supabase provisioning, protected additive staging/production releases, and checked AWS backup foundation/execution/recovery monitoring are implemented<br>
 **Last updated:** August 28, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
@@ -10,8 +10,8 @@ inventory. Today the repository has the web app, package/configuration
 boundaries, a generic default-deny database foundation, protected local
 Supabase lifecycle commands, application/database CI, guarded hosted Supabase
 provisioning, retained S3/KMS backup-foundation IaC, protected production backup
-capture/publication, external backup-health alerting, and one protected staging
-release path backed by live web/workflow Vercel projects and liveness-only
+capture/publication, external backup-health alerting, and protected staging and
+production release paths. Only staging is backed by live web/workflow Vercel projects and liveness-only
 bootstrap deployments. Both Node deployables now have checked Pino,
 OpenTelemetry/Prisma, and Sentry instrumentation. Its checked release builds
 both candidates, proves both serving runtimes across one additive migration,
@@ -20,11 +20,12 @@ hosted Inngest canary, then verifies and cuts over the web project domain. The
 live credentialed readiness/sync/telemetry path awaits the remaining protected
 Supabase, Vercel, readiness, Inngest, Sentry, and OTLP values plus a successful
 dispatch.
-Backup execution is code-complete but not
+The production release is code-complete but cannot run until the production
+GitHub environment and Supabase, Vercel, Inngest, Sentry, and OTLP resources and
+protected values exist. Backup execution is code-complete but not
 operational: there is no production Supabase project, no recorded live AWS
 deployment, and no values in the protected backup environment. The Inngest
-Cloud staging environment and keys and the production release workflow do not
-yet exist.
+Cloud staging environment and keys do not yet exist.
 Product tables, Auth membership and sign-in, Storage buckets,
 Vault credentials, Slack/provider ingress, inbox/outbox behavior, and business
 workflows remain feature-owned full-stack work. Their target placement is
@@ -154,15 +155,17 @@ Application processes never run migrations at startup. Supabase SQL is the sole 
 2. One GitHub Actions environment-protected job acquires the production release lock and runs the Supabase SQL migration command once through `DIRECT_URL`.
 3. The job verifies the expected schema revision and database security contract.
 4. Compatible Vercel deployments—and the optional connector, if it exists—receive traffic.
-5. A synthetic authenticated command and callback/outbox workflow smoke-test the release.
+5. The triggerless neutral infrastructure canary proves the generic workflow
+   registry and durable execution path. Authenticated product smoke paths arrive
+   with the full-stack feature that owns their tables and handlers.
 
 Schema changes use expand/backfill/contract releases so the previous
 application remains compatible during deployment. Each runtime declares the
 schema range it supports; the database declares its physical head and minimum
 runtime revision. Readiness requires those windows to overlap. The checked
-staging workflow supports additive migrations that retain the current floor,
-captures both serving deployments, and proves both remain compatible after the
-database advances. It checks protected production-target candidates before
+staging and production workflows support additive migrations that retain the current floor,
+capture both serving deployments, and prove both remain compatible after the
+database advances. Each checks protected production-target candidates before
 promoting them to their configured project domains, then syncs and executes the triggerless
 hosted infrastructure canary. Advancing
 the floor for a contract/drop migration remains a separate future release
@@ -179,7 +182,7 @@ before live PII becomes client-critical.
 ## Health and observability
 
 - Both deployables expose a shallow `/api/health` endpoint that does not depend on providers.
-- Each `/api/ready` endpoint requires its bearer token, uses the deployable's one-connection profile with one-second connection/query budgets, and reports readiness plus the database head/floor and compiled runtime min/max revisions. The checked staging release gates both deployables before and after project-domain cutover.
+- Each `/api/ready` endpoint requires its bearer token, uses the deployable's one-connection profile with one-second connection/query budgets, and reports readiness plus the database head/floor and compiled runtime min/max revisions. Both checked hosted releases gate both deployables before and after project-domain cutover.
 - The neutral workflow canary proves local durable execution and is the only function synced/invoked by the generic hosted release; it has no trigger, schedule, or payload. Feature-owned work adds its own health signals and runbook rather than inferring health from HTTP alone.
 - A shared Pino logger emits JSON when hosted and pretty output locally. The
   readiness boundary validates or generates `request_id`/`correlation_id`;

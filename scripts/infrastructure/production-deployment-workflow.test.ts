@@ -1,0 +1,447 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const workflow = readFileSync(
+  fileURLToPath(
+    new URL("../../.github/workflows/deploy-production.yml", import.meta.url),
+  ),
+  "utf8",
+);
+
+function step(name: string, nextName: string): string {
+  const start = workflow.indexOf(`- name: ${name}`);
+  const end = workflow.indexOf(`- name: ${nextName}`, start);
+  assert.notEqual(start, -1, `missing step: ${name}`);
+  assert.notEqual(end, -1, `missing next step: ${nextName}`);
+  return workflow.slice(start, end);
+}
+
+test("keeps one protected manual production release boundary", () => {
+  assert.match(workflow, /workflow_dispatch:/u);
+  assert.match(workflow, /release_sha:/u);
+  assert.match(workflow, /environment: production/u);
+  assert.match(workflow, /deployments: read/u);
+  assert.match(workflow, /group: release-production/u);
+  assert.match(workflow, /cancel-in-progress: false/u);
+  assert.match(workflow, /VERCEL_WEB_PROJECT_ID/u);
+  assert.match(workflow, /VERCEL_WORKFLOWS_PROJECT_ID/u);
+  assert.match(workflow, /provena-web-production/u);
+  assert.match(workflow, /provena-workflows-production/u);
+  assert.equal(
+    workflow.match(/\/v9\/projects\/\$\{VERCEL_PROJECT_ID\}\/domains/gu)
+      ?.length,
+    2,
+  );
+  assert.equal(workflow.match(/\([.]domains \| length\) == 1/gu)?.length, 2);
+  assert.equal(
+    workflow.match(/\/v10\/projects\/\$\{VERCEL_PROJECT_ID\}\/env/gu)?.length,
+    2,
+  );
+  assert.equal(
+    workflow.match(/[.]envs == \[\] and [.]hiddenProductionEnvCount == 0/gu)
+      ?.length,
+    2,
+  );
+});
+
+test("releases only an immutable main commit that passed staging", () => {
+  const authorization = step(
+    "Authorize staged production release",
+    "Check out repository",
+  );
+  assert.match(authorization, /GITHUB_REF.*refs\/heads\/main/u);
+  assert.match(authorization, /\^\[0-9a-f\]\{40\}\$/u);
+  assert.match(authorization, /RELEASE_SHA.*GITHUB_SHA/u);
+  assert.doesNotMatch(authorization, /\/compare\//u);
+  assert.match(authorization, /STAGING_SUPABASE_PROJECT_REF/u);
+  assert.match(
+    authorization,
+    /PRODUCTION_SUPABASE_PROJECT_REF.*!=.*STAGING_SUPABASE_PROJECT_REF/u,
+  );
+  assert.match(authorization, /environment=staging/u);
+  assert.match(authorization, /deployments\/\$\{deployment_id\}\/statuses/u);
+  assert.match(authorization, /[.]state == "success"/u);
+
+  const checkout = step(
+    "Check out repository",
+    "Verify exact release checkout",
+  );
+  assert.match(checkout, /ref: \$\{\{ inputs[.]release_sha \}\}/u);
+  assert.ok(
+    workflow.indexOf("- name: Authorize staged production release") <
+      workflow.indexOf("- name: Check out repository"),
+  );
+  assert.ok(
+    workflow.indexOf("- name: Verify exact release checkout") <
+      workflow.indexOf("- name: Install dependencies"),
+  );
+  assert.doesNotMatch(workflow, /github[.]sha/u);
+});
+
+test("migrates once before cutting over workflows and then web", () => {
+  const orderedSteps = [
+    "Build production web candidate",
+    "Retain production web candidate",
+    "Build production workflow candidate",
+    "Preflight production release configuration",
+    "Preflight production Inngest API",
+    "Preflight serving web deployment compatibility",
+    "Preflight serving workflow deployment compatibility",
+    "Provision hosted database",
+    "Recheck serving web deployment after migration",
+    "Recheck serving workflow deployment after migration",
+    "Deploy production workflow candidate",
+    "Check production workflow candidate",
+    "Cut over production workflow project domain",
+    "Sync and verify production workflow registry",
+    "Run hosted infrastructure canary",
+    "Restore production web candidate",
+    "Deploy production web candidate",
+    "Cut over production web project domain",
+    "Record deployment evidence",
+  ];
+  const indexes = orderedSteps.map((name) =>
+    workflow.indexOf(`- name: ${name}`),
+  );
+  assert.equal(
+    indexes.every((index) => index >= 0),
+    true,
+  );
+  assert.deepEqual(
+    indexes,
+    [...indexes].sort((left, right) => left - right),
+  );
+  assert.equal(
+    workflow.match(/pnpm db:hosted:provision -- production/gu)?.length,
+    1,
+  );
+});
+
+test("verifies staged production candidates before either canonical cutover", () => {
+  const workflowDeploy = step(
+    "Deploy production workflow candidate",
+    "Check production workflow candidate",
+  );
+  const webDeploy = step(
+    "Deploy production web candidate",
+    "Check production web candidate liveness",
+  );
+  for (const deployment of [workflowDeploy, webDeploy]) {
+    assert.match(deployment, /vercel@\$\{VERCEL_CLI_VERSION\} deploy/u);
+    assert.match(deployment, /--prebuilt/u);
+    assert.match(deployment, /--prod/u);
+    assert.match(deployment, /--skip-domain/u);
+  }
+  assert.equal(
+    workflow.match(/pull --yes --environment=production/gu)?.length,
+    2,
+  );
+  assert.equal(
+    workflow.match(/vercel@\$\{VERCEL_CLI_VERSION\} build --prod/gu)?.length,
+    2,
+  );
+  assert.match(workflow, /\.target == "production"/u);
+  assert.match(workflow, /production-workflows-before-cutover[.]json/u);
+  assert.match(workflow, /production-web-before-cutover[.]json/u);
+  assert.match(
+    workflow,
+    /https:\/\/provena-workflows-production[.]vercel[.]app/u,
+  );
+  assert.match(workflow, /https:\/\/provena-web-production[.]vercel[.]app/u);
+  const workflowCutover = step(
+    "Cut over production workflow project domain",
+    "Check canonical production workflow",
+  );
+  const webCutover = step(
+    "Cut over production web project domain",
+    "Check canonical production web liveness",
+  );
+  assert.match(workflowCutover, /vercel@\$\{VERCEL_CLI_VERSION\} promote/u);
+  assert.match(webCutover, /vercel@\$\{VERCEL_CLI_VERSION\} promote/u);
+  assert.match(workflowCutover, /--yes/u);
+  assert.match(webCutover, /--yes/u);
+  assert.equal(workflow.match(/[.]id == \$candidate_id/gu)?.length, 2);
+  assert.equal(
+    workflow.match(/\("https:\/\/" \+ [.]url\) == \$candidate_url/gu)?.length,
+    2,
+  );
+  assert.doesNotMatch(workflow, /vercel@\$\{VERCEL_CLI_VERSION\} alias set/u);
+});
+
+test("injects only the workflow runtime's generic infrastructure values", () => {
+  const deployment = step(
+    "Deploy production workflow candidate",
+    "Check production workflow candidate",
+  );
+  const runtimeNames = [...deployment.matchAll(/--env="([^=]+)=/gu)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(runtimeNames.sort(), [
+    "APP_ENV",
+    "APP_ORIGIN",
+    "APP_VERSION",
+    "HEALTHCHECK_TOKEN",
+    "INNGEST_EVENT_KEY",
+    "INNGEST_SIGNING_KEY",
+    "INNGEST_SIGNING_KEY_FALLBACK",
+    "LOG_LEVEL",
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    "OTEL_SERVICE_NAME",
+    "SENTRY_DSN",
+    "WORKER_DATABASE_URL",
+  ]);
+  assert.match(
+    deployment,
+    /SENTRY_DSN: \$\{\{ secrets[.]SENTRY_WORKFLOWS_DSN \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: \$\{\{ vars[.]SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /OTEL_EXPORTER_OTLP_HEADERS: \$\{\{ secrets[.]SENTRY_WORKFLOWS_OTLP_HEADERS \}\}/u,
+  );
+  assert.doesNotMatch(deployment, /SENTRY_WEB_(?:DSN|OTLP)/u);
+  assert.doesNotMatch(
+    deployment,
+    /--env="(?:DIRECT_URL|INNGEST_API_KEY|SENTRY_AUTH_TOKEN|SENTRY_ORG|SENTRY_PROJECT|VERCEL_TOKEN|WEB_DATABASE_URL)=/u,
+  );
+});
+
+test("builds and deploys the complete generic web runtime projection", () => {
+  const build = step(
+    "Build production web candidate",
+    "Retain production web candidate",
+  );
+  assert.match(build, /NEXT_PUBLIC_APP_ENV: production/u);
+  assert.match(
+    build,
+    /NEXT_PUBLIC_SENTRY_DSN: \$\{\{ secrets[.]SENTRY_WEB_DSN \}\}/u,
+  );
+  assert.match(build, /NEXT_PUBLIC_SUPABASE_URL: \$\{\{/u);
+  assert.match(build, /NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: \$\{\{/u);
+  assert.match(
+    build,
+    /SENTRY_AUTH_TOKEN: \$\{\{ secrets[.]SENTRY_AUTH_TOKEN \}\}/u,
+  );
+  assert.match(build, /SENTRY_ORG: \$\{\{ vars[.]SENTRY_ORG \}\}/u);
+  assert.match(build, /SENTRY_PROJECT: \$\{\{ vars[.]SENTRY_WEB_PROJECT \}\}/u);
+  assert.doesNotMatch(build, /--build-env/u);
+
+  const deployment = step(
+    "Deploy production web candidate",
+    "Check production web candidate liveness",
+  );
+  const runtimeNames = [...deployment.matchAll(/--env="([^=]+)=/gu)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(runtimeNames.sort(), [
+    "APP_ENV",
+    "APP_ORIGIN",
+    "APP_VERSION",
+    "DATABASE_URL",
+    "HEALTHCHECK_TOKEN",
+    "INNGEST_EVENT_KEY",
+    "LOG_LEVEL",
+    "NEXT_PUBLIC_APP_ENV",
+    "NEXT_PUBLIC_SENTRY_DSN",
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    "NEXT_PUBLIC_SUPABASE_URL",
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    "OTEL_SERVICE_NAME",
+    "SENTRY_DSN",
+    "WORKFLOWS_ORIGIN",
+  ]);
+  assert.match(deployment, /SENTRY_DSN: \$\{\{ secrets[.]SENTRY_WEB_DSN \}\}/u);
+  assert.match(
+    deployment,
+    /OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: \$\{\{ vars[.]SENTRY_WEB_OTLP_TRACES_ENDPOINT \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /OTEL_EXPORTER_OTLP_HEADERS: \$\{\{ secrets[.]SENTRY_WEB_OTLP_HEADERS \}\}/u,
+  );
+  assert.doesNotMatch(deployment, /SENTRY_WORKFLOWS_(?:DSN|OTLP)/u);
+  assert.doesNotMatch(
+    deployment,
+    /--env="(?:DIRECT_URL|INNGEST_API_KEY|SENTRY_AUTH_TOKEN|SENTRY_ORG|SENTRY_PROJECT|VERCEL_TOKEN|WORKER_DATABASE_URL)=/u,
+  );
+});
+
+test("builds workflow source maps without exposing release credentials", () => {
+  const build = step(
+    "Build production workflow candidate",
+    "Preflight production release configuration",
+  );
+  assert.match(
+    build,
+    /SENTRY_AUTH_TOKEN: \$\{\{ secrets[.]SENTRY_AUTH_TOKEN \}\}/u,
+  );
+  assert.match(build, /SENTRY_ORG: \$\{\{ vars[.]SENTRY_ORG \}\}/u);
+  assert.match(
+    build,
+    /SENTRY_PROJECT: \$\{\{ vars[.]SENTRY_WORKFLOWS_PROJECT \}\}/u,
+  );
+
+  for (const [name, nextName] of [
+    [
+      "Deploy production workflow candidate",
+      "Check production workflow candidate",
+    ],
+    [
+      "Deploy production web candidate",
+      "Check production web candidate liveness",
+    ],
+  ] as const) {
+    const deployment = step(name, nextName);
+    assert.doesNotMatch(
+      deployment,
+      /--env="(?:SENTRY_AUTH_TOKEN|SENTRY_ORG|SENTRY_PROJECT)=/u,
+    );
+  }
+});
+
+test("syncs the exact neutral registry and runs its hosted canary", () => {
+  const sync = step(
+    "Sync and verify production workflow registry",
+    "Run hosted infrastructure canary",
+  );
+  assert.match(sync, /INNGEST_API_KEY: \$\{\{ secrets[.]INNGEST_API_KEY \}\}/u);
+  assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "production"/u);
+  assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
+  assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
+  assert.match(sync, /\.data[.]functionCount == 1/u);
+  assert.match(sync, /\.data\[0\][.]id == "infrastructure-canary"/u);
+  assert.match(sync, /\([.]data\[0\][.]triggers \| length\) == 0/u);
+
+  const canary = step(
+    "Run hosted infrastructure canary",
+    "Restore production web candidate",
+  );
+  assert.match(canary, /functions\/infrastructure-canary\/invoke/u);
+  assert.match(canary, /201\|202\|409/u);
+  assert.match(canary, /includeOutput=true/u);
+  assert.match(canary, /[.]data[.]output == \{"status":"ok"\}/u);
+});
+
+test("preflights hosted credentials and restores exact deployments on failure", () => {
+  const preflight = step(
+    "Preflight production release configuration",
+    "Preflight production Inngest API",
+  );
+  assert.match(
+    preflight,
+    /loadHostedDatabaseProvisioningConfig\("production"\)/u,
+  );
+  assert.match(preflight, /parseWebServerEnv/u);
+  assert.match(preflight, /parseWorkflowsEnv/u);
+  for (const requiredName of [
+    "NEXT_PUBLIC_SENTRY_DSN",
+    "SENTRY_AUTH_TOKEN",
+    "SENTRY_ORG",
+    "SENTRY_WEB_DSN",
+    "SENTRY_WEB_OTLP_TRACES_ENDPOINT",
+    "SENTRY_WEB_OTLP_HEADERS",
+    "SENTRY_WEB_PROJECT",
+    "SENTRY_WORKFLOWS_DSN",
+    "SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT",
+    "SENTRY_WORKFLOWS_OTLP_HEADERS",
+    "SENTRY_WORKFLOWS_PROJECT",
+  ]) {
+    assert.match(
+      preflight,
+      new RegExp(`test -n "\\$\\{${requiredName}\\}"`, "u"),
+    );
+  }
+  assert.match(preflight, /SENTRY_DSN: process[.]env[.]SENTRY_WEB_DSN/u);
+  assert.match(preflight, /process[.]env[.]SENTRY_WEB_OTLP_TRACES_ENDPOINT/u);
+  assert.match(preflight, /process[.]env[.]SENTRY_WEB_OTLP_HEADERS/u);
+  assert.match(preflight, /SENTRY_DSN: process[.]env[.]SENTRY_WORKFLOWS_DSN/u);
+  assert.match(
+    preflight,
+    /process[.]env[.]SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT/u,
+  );
+  assert.match(preflight, /process[.]env[.]SENTRY_WORKFLOWS_OTLP_HEADERS/u);
+  assert.ok(
+    workflow.indexOf("- name: Preflight production release configuration") <
+      workflow.indexOf("- name: Provision hosted database"),
+  );
+
+  const inngestPreflight = step(
+    "Preflight production Inngest API",
+    "Capture canonical production web deployment",
+  );
+  assert.match(
+    inngestPreflight,
+    /test "\$\{INNGEST_ENVIRONMENT\}" = "production"/u,
+  );
+  assert.match(inngestPreflight, /v2\/apps\/provena-workflows/u);
+  assert.match(inngestPreflight, /200\|404/u);
+
+  const recoveryStart = workflow.indexOf(
+    "- name: Restore canonical deployments after failure",
+  );
+  assert.notEqual(recoveryStart, -1);
+  const recovery = workflow.slice(recoveryStart);
+  assert.match(recovery, /if: \$\{\{ failure\(\)/u);
+  assert.match(recovery, /PREVIOUS_WEB_DEPLOYMENT_URL/u);
+  assert.match(recovery, /PREVIOUS_WORKFLOW_DEPLOYMENT_URL/u);
+  assert.match(recovery, /WEB_CANDIDATE_DEPLOYMENT_ID/u);
+  assert.match(recovery, /WORKFLOW_CANDIDATE_DEPLOYMENT_ID/u);
+  assert.equal(
+    recovery.match(/vercel@\$\{VERCEL_CLI_VERSION\} rollback/gu)?.length,
+    2,
+  );
+  assert.doesNotMatch(recovery, /vercel@\$\{VERCEL_CLI_VERSION\} alias set/u);
+  assert.match(recovery, /PREVIOUS_WORKFLOW_FORMAT/u);
+  assert.match(recovery, /"\$\{PREVIOUS_WORKFLOW_FORMAT\}" == "bootstrap"/u);
+  assert.match(recovery, /retain_workflow_candidate=true/u);
+  assert.match(
+    recovery,
+    /if \[\[ "\$\{workflows_recovered\}" == "true" \]\]; then/u,
+  );
+  assert.match(recovery, /production-inngest-recovery-sync[.]json/u);
+  assert.match(
+    recovery,
+    /if \[\[ "\$\{recovery_failed\}" == "false" \]\]; then[\s\S]*Canonical deployment identities restored/u,
+  );
+  assert.match(recovery, /Automatic canonical recovery failed/u);
+
+  const verificationStart = workflow.indexOf(
+    "- name: Verify recovered production service",
+  );
+  assert.notEqual(verificationStart, -1);
+  const verification = workflow.slice(verificationStart);
+  assert.match(verification, /steps[.]recovery[.]outcome == 'success'/u);
+  assert.match(verification, /PREVIOUS_WEB_DEPLOYMENT_ID/u);
+  assert.match(verification, /RECOVERED_WORKFLOW_DEPLOYMENT_ID/u);
+  assert.equal(verification.match(/\/api\/health/gu)?.length, 2);
+  assert.equal(verification.match(/\/api\/ready/gu)?.length, 2);
+  assert.match(verification, /\/api\/inngest/u);
+  assert.match(
+    verification,
+    /legacy\)[\s\S]*--arg floor "\$\{TARGET_SCHEMA_MINIMUM_RUNTIME\}"[\s\S]*[.]schemaRevision == \$floor/u,
+  );
+  assert.match(verification, /REGISTRY_RESYNCED/u);
+  assert.match(verification, /functions\/infrastructure-canary\/invoke/u);
+  assert.match(verification, /[.]data[.]output == \{"status":"ok"\}/u);
+});
+
+test("allows only the two recorded liveness bootstraps", () => {
+  assert.match(workflow, /VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID/u);
+  assert.match(workflow, /VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID/u);
+  assert.equal(
+    workflow.match(/test "\$\{BOOTSTRAP_FOUNDATION\}" = "true"/gu)?.length,
+    2,
+  );
+  assert.match(
+    workflow,
+    /\. == \{"reason":"initializing","status":"unavailable"\}/u,
+  );
+  assert.match(workflow, /\. == \{"status":"unavailable"\}/u);
+});

@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, both staging Vercel projects/bootstraps, and the combined additive database/workflow/web release are available; hosted telemetry credentials and ingestion verification, a production Supabase project, live AWS backup stack, remaining protected hosted credentials, first automated staging dispatch, Inngest Cloud staging keys, contract migrations, production release, and hosted restore automation remain pending<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, staging Vercel projects/bootstraps, and protected additive staging/production releases are available; hosted telemetry credentials and ingestion verification, production hosted resources, the live AWS backup stack, remaining protected hosted credentials, first automated staging/production dispatches, Inngest Cloud keys, contract migrations, and hosted restore automation remain pending<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -171,6 +171,7 @@ feature-owned and is not emitted by this command.
 | `SUPABASE_ACCESS_TOKEN`                    | staging or production project management/release                             |
 | `SUPABASE_ORG_ID`                          | exact organization that owns the target project                              |
 | `SUPABASE_PROJECT_REF`                     | exact target project                                                         |
+| `STAGING_SUPABASE_PROJECT_REF`             | production-only inequality check against the protected staging inventory     |
 | `SUPABASE_REGION`                          | exact target region; currently `us-east-1`                                   |
 | `DIRECT_URL`                               | target owner URL via direct or port-5432 session mode; TLS required          |
 | `WEB_DATABASE_URL`                         | active-slot web login through port-6543 transaction mode                     |
@@ -181,11 +182,11 @@ feature-owned and is not emitted by this command.
 | `VERCEL_ORG_ID`                            | Provena Vercel organization                                                  |
 | `VERCEL_WEB_PROJECT_ID`                    | environment's web project                                                    |
 | `VERCEL_WEB_ORIGIN`                        | canonical environment web origin                                             |
-| `VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID`       | immutable, nonsecret first-release bootstrap deployment; staging only        |
+| `VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID`       | immutable, nonsecret first-release bootstrap deployment                      |
 | `VERCEL_WORKFLOWS_PROJECT_ID`              | environment's workflow project                                               |
 | `VERCEL_WORKFLOWS_ORIGIN`                  | canonical environment workflow origin                                        |
-| `VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID` | immutable, nonsecret workflow bootstrap; staging only                        |
-| `INNGEST_ENVIRONMENT`                      | exact custom environment slug; `staging` in staging                          |
+| `VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID` | immutable, nonsecret workflow bootstrap                                      |
+| `INNGEST_ENVIRONMENT`                      | exact custom environment slug matching the release target                    |
 | `INNGEST_EVENT_KEY`                        | workflow runtime event key                                                   |
 | `INNGEST_SIGNING_KEY`                      | workflow invocation signature verification                                   |
 | `INNGEST_SIGNING_KEY_FALLBACK`             | optional workflow signing-key rotation overlap                               |
@@ -212,8 +213,8 @@ feature-owned and is not emitted by this command.
 | `AWS_BACKUP_KMS_KEY_ARN`                   | destination encryption key                                                   |
 | `AWS_REGION`                               | `us-east-1`                                                                  |
 
-For `deploy-staging.yml`, add the observability inputs to the protected
-`staging` environment with these exact classes:
+For `deploy-staging.yml` and `deploy-production.yml`, add the observability
+inputs to the matching protected environment with these exact classes:
 
 | Class                      | Names                                                                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -255,8 +256,12 @@ has no secrets or variables. Staging contains the known Supabase identifiers,
 both Vercel project identifiers/origins/bootstrap IDs, and
 `INNGEST_ENVIRONMENT=staging`, while its database URLs, Supabase/Vercel access,
 readiness token, Inngest keys, and every Sentry/OTLP name above remain pending.
-The production environment arrives with its release capability, and production
-releases require reviewer approval. The scheduled backup environment cannot
+The production release capability is checked, but its GitHub environment and
+hosted resources are not live yet. The private repository's current GitHub Team
+plan cannot enforce required environment reviewers; upgrade to GitHub
+Enterprise Cloud before creating the environment, adding values, or dispatching
+a release through the checked workflow. It must retain an exact `main` branch
+policy. The scheduled backup environment cannot
 require a daily human approval, so its default-branch restriction is enforced
 by that branch policy and its dedicated environment subject in the AWS OIDC
 trust policy; pull requests and arbitrary refs cannot obtain its future secrets
@@ -316,14 +321,14 @@ Validation rules include:
 
 Maintain these workflows:
 
-| Workflow                | Trigger                                       | Responsibility                                                            |
-| ----------------------- | --------------------------------------------- | ------------------------------------------------------------------------- |
-| `ci.yml`                | PR and `main`                                 | current formatting/lint/types/unit/build/e2e checks                       |
-| `database.yml`          | every PR and push to `main`                   | current local replay, runtime health, pgTAP, drift, and cleanliness       |
-| `deploy-staging.yml`    | manual dispatch of `main`                     | migrate once; verify/cut over workflows then web; sync/run neutral canary |
-| `deploy-production.yml` | manual `workflow_dispatch` with immutable SHA | verify SHA passed staging, environment approval, migrate/deploy/smoke     |
-| `backup-production.yml` | daily cron plus manual dispatch               | verified logical/Storage backup plus immediate workflow-outcome metric    |
-| `recovery-drills.yml`   | monthly; full restore quarterly               | synthetic failures and isolated database/Storage restore verification     |
+| Workflow                | Trigger                                        | Responsibility                                                              |
+| ----------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
+| `ci.yml`                | PR and `main`                                  | current formatting/lint/types/unit/build/e2e checks                         |
+| `database.yml`          | every PR and push to `main`                    | current local replay, runtime health, pgTAP, drift, and cleanliness         |
+| `deploy-staging.yml`    | manual dispatch of `main`                      | migrate once; verify/cut over workflows then web; sync/run neutral canary   |
+| `deploy-production.yml` | manual dispatch of current `main` with its SHA | approve; verify same SHA passed staging; migrate/deploy; run neutral canary |
+| `backup-production.yml` | daily cron plus manual dispatch                | verified logical/Storage backup plus immediate workflow-outcome metric      |
+| `recovery-drills.yml`   | monthly; full restore quarterly                | synthetic failures and isolated database/Storage restore verification       |
 
 Pin every Action to a full commit SHA. Use least-privilege permissions, `persist-credentials: false`, frozen pnpm installs, dependency audit, secret scanning, and a concurrency group per target environment.
 
@@ -362,9 +367,10 @@ unhealthy/missing monitor signal, a completion 26 hours old, or a reported
 workflow failure. Hard cancellation or failed destination OIDC can prevent the
 immediate workflow metric; the hourly completion monitor remains the backstop.
 
-`pnpm db:hosted:provision -- staging` provides both the manual hosted database
-capability and the first mutating step in the combined staging release; it does not
-accept production. `@provena/config/release` reads exactly
+`pnpm db:hosted:provision -- <staging|production>` provides the manual hosted
+database capability and the first mutating step in each combined release. It
+requires exactly one target and never defaults to production.
+`@provena/config/release` reads exactly
 `SUPABASE_ORG_ID`, `SUPABASE_PROJECT_REF`, `SUPABASE_REGION`, `DIRECT_URL`,
 `WEB_DATABASE_URL`, and `WORKER_DATABASE_URL`, keeps them release-only, and
 validates the owner target plus project-qualified, TLS-enabled, same-slot
@@ -383,12 +389,12 @@ the workflow bootstrap has no runtime configuration and returns fixed
 unavailable responses from readiness and registration until the first
 credentialed release.
 
-The combined checked workflow builds both protected production-target
-candidates before mutation, captures and compatibility-checks both serving
-deployments, provisions the database once, and rechecks both unchanged project
-domains. It verifies the workflow candidate, promotes that exact
+Both combined checked workflows build protected production-target
+candidates before mutation, capture and compatibility-check both serving
+deployments, provision the database once, and recheck both unchanged project
+domains. Each verifies the workflow candidate, promotes that exact
 production-target deployment to the workflow domain, syncs the canonical route with the exact
-Inngest staging environment, runs the triggerless infrastructure canary, and
+matching Inngest environment, runs the triggerless infrastructure canary, and
 finally verifies and cuts over web. Production-target candidates retain their
 deployment-scoped build and runtime values. Vercel may advance a generated
 team alias during `--prod --skip-domain`, so no service consumes it; the
@@ -403,22 +409,28 @@ own DSN/OTLP values (plus the web public DSN); build-only Sentry credentials are
 not forwarded through `vercel deploy --env`.
 
 Hosted readiness and Inngest sync have not run because their protected values
-are absent. Keep the workflow manual until one protected dispatch succeeds.
+are absent. Keep both workflows manual until their first protected dispatch succeeds.
 The first run may enable `bootstrap_foundation` only when both canonical
 deployments match their separately recorded bootstrap IDs. Interactive CLI
 refresh credentials are not copied into GitHub. See the
-[staging deployment runbook](../infrastructure/vercel/README.md). General
-application alerting and hosted telemetry verification, production release,
-and authenticated product smoke paths remain separate capabilities.
+[staging deployment runbook](../infrastructure/vercel/README.md) and
+[production release runbook](../infrastructure/vercel/PRODUCTION_RELEASE.md).
+General application alerting, hosted telemetry verification, and authenticated
+product smoke paths remain separate capabilities.
 
 ## Release sequence
 
-Vercel Git deployments are disabled for the four hosted projects. GitHub Actions deploys with the pinned Vercel CLI so migration order is enforceable.
+Vercel Git deployments are disabled for both live staging projects and must be
+disabled on both future production projects. GitHub Actions deploys with the
+pinned Vercel CLI so migration order is enforceable.
 
 For staging and production:
 
-1. Check out the exact SHA and repeat required CI/database checks.
-2. Acquire `release-<environment>` concurrency; production obtains human environment approval.
+1. Acquire `release-<environment>` concurrency; the production environment
+   gates its entire job on human approval and an exact `main` branch policy.
+2. Staging checks out `main`; production requires an exact 40-character SHA
+   equal to the current `main` tip with a successful GitHub `staging`
+   environment deployment, then checks out and verifies that exact commit.
 3. Validate all target IDs and fetch environment settings without printing secret values.
 4. Build candidates and upload their Sentry release source maps, capture the serving deployment identities, and prove their runtime ranges overlap the checked target database window.
 5. Preflight the current hosted compatibility floor, run the Supabase migration dry-run/review, then the single `db push` using `DIRECT_URL`.
@@ -426,10 +438,16 @@ For staging and production:
 7. Deploy `apps/workflows` as a protected production-target candidate with `vercel deploy --prebuilt --prod --skip-domain`, verify its immutable URL while the configured project domain remains unchanged, promote that exact deployment without rebuilding, and sync `/api/inngest` with that Inngest environment.
 8. Verify workflow liveness/readiness/registration and run the neutral infrastructure canary; feature-owned releases add their own smoke paths.
 9. Deploy `apps/web` with the same protected production-target flow, verify it while the prior project deployment remains canonical, promote the exact candidate, and verify liveness/readiness on the canonical origin.
-10. Run an authenticated synthetic command plus signed fixture callback -> inbox -> outbox -> workflow path. Production smoke uses designated non-client synthetic records and disables provider delivery.
-11. Record release SHA, database window, runtime ranges, prior/candidate deployment IDs, Inngest sync result, and smoke result in the GitHub deployment summary and `audit_events`.
+10. Record release SHA, database window, runtime ranges, prior/candidate
+    deployment IDs, Inngest sync result, and neutral canary result in the GitHub
+    deployment summary.
 
-The checked staging workflow implements this ordering through the neutral
+An authenticated synthetic command plus signed fixture callback, inbox/outbox,
+and audit-event evidence arrives with the full-stack feature that owns those
+records. The generic infrastructure release does not invent product tables or
+product smoke paths.
+
+Both checked workflows implement this ordering through the neutral
 infrastructure canary for additive migrations. If a candidate fails after an
 additive migration, the prior deployment remains canonical and has already
 been re-proved against the expanded schema. The database remains
@@ -456,6 +474,12 @@ Vercel, Inngest, and Sentry accounts. Google OAuth, Slack, and provider accounts
 are required only by their owning full-stack product features. AWS is required
 before live data for the independent backup copy defined in
 [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
+
+The private repository currently uses GitHub Team. GitHub's
+[deployment environment rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
+make required reviewers available on that plan only for public repositories.
+The checked production workflow therefore requires GitHub Enterprise Cloud; a
+manual self-dispatch is not a second person's approval.
 
 The installed local `sentry-cli` is authenticated with an `org:ci` token only.
 That scope is suitable for checked release/source-map work once organization

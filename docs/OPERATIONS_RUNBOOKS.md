@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local and checked hosted workflow canaries, structured runtime logging, Node tracing/error instrumentation, the combined staging release, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, and external backup-health alerting are available, while the first credentialed hosted canary/telemetry run, live application telemetry ingestion and alerting, live backup resources, and hosted recovery execution remain pending<br>
+**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local and checked hosted workflow canaries, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, and external backup-health alerting are available, while the first credentialed hosted canary/telemetry runs, production hosted resources, live application telemetry ingestion and alerting, live backup resources, and hosted recovery execution remain pending<br>
 **Last updated:** August 28, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -37,7 +37,7 @@ Both current deployables expose:
 - `GET /api/health`: public liveness with no dependencies. It returns exactly `200 { "status": "ok" }` and never exposes environment variables, hostnames, provider state, or stack traces.
 - `GET /api/ready`: requires `Authorization: Bearer $HEALTHCHECK_TOKEN`; checks the deployable's web or worker database login through a one-connection profile with one-second connection/query budgets and verifies that the compiled runtime window overlaps the database head/floor window. Success returns exactly `status`, `schemaRevision`, `minimumRuntimeSchemaRevision`, `runtimeMinimumSchemaRevision`, and `runtimeMaximumSchemaRevision`; failures return `401 { "status": "unauthorized" }` or `503` with one safe reason code: `database_unreachable`, `schema_incompatible`, or `initializing`.
 
-The staging release checks both protected production-target candidates while
+Each hosted release checks both protected production-target candidates while
 the prior project deployments remain canonical. It cuts over workflows first,
 repeats liveness and readiness, verifies the cloud registry, and runs the
 triggerless infrastructure canary before cutting over and rechecking web. The checked path awaits its first
@@ -77,8 +77,8 @@ The shared `@provena/observability` package now provides the runtime baseline:
 
 Local Sentry/OTLP values are optional and empty by default. Hosted web and
 workflow configuration requires each app's Sentry DSN and paired OTLP endpoint
-and headers; hosted web also requires its browser DSN. The staging workflow
-checks these before database mutation, but no credentialed staging dispatch has
+and headers; hosted web also requires its browser DSN. Both release workflows
+check these before database mutation, but no credentialed hosted dispatch has
 occurred, so ingestion, source-map symbolication, trace continuity, quotas, or
 provider retention have not been verified. No general application dashboard,
 alert route, paging integration, or retention policy is provisioned by this

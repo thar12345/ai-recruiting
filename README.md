@@ -19,7 +19,12 @@ migrates once, verifies and cuts over the workflow project domain, syncs and run
 the neutral hosted Inngest canary, then verifies and cuts over the web project
 domain. Live credentialed readiness and
 Inngest sync, Sentry/OTLP ingestion, and source-map publication await the
-remaining protected values and first manual dispatch. A
+remaining protected values and first manual dispatch. A separate protected
+production release accepts only an immutable current `main` SHA with a
+successful staging environment deployment, then applies the same
+database/workflow/web ordering behind the target production approval gate. Its
+hosted resources and protected values are not live, and the private repository's
+current GitHub Team plan cannot enforce environment reviewers. A
 protected daily production
 backup workflow, read-only database-login provisioner, checked data
 classification, encrypted S3 publication/round-trip verification, and isolated
@@ -29,7 +34,7 @@ and reachable workflow failures. They are not
 operational yet: there is no production Supabase project or live AWS backup
 stack, and the `production-backup` GitHub environment has no variables or
 secrets. The infrastructure sequence still owns general application
-observability activation, production provisioning/deployment, and hosted
+observability activation, production resource activation, and hosted
 recovery exercises. No hosted application telemetry, application alert route,
 or retention policy has been verified yet.
 PRD tables and workflows, Auth users/sign-in/providers, Storage buckets and
@@ -53,6 +58,7 @@ behavior in infrastructure pull requests.
 - [Operations runbooks](docs/OPERATIONS_RUNBOOKS.md) — health, alerts, backup, recovery, and incidents
 - [AWS production backup foundation](infrastructure/aws/README.md) — inventory, reviewed deployment, and verification runbook
 - [Vercel staging release](infrastructure/vercel/README.md) — live projects, protected secrets, combined release, and rollback
+- [Vercel production release](infrastructure/vercel/PRODUCTION_RELEASE.md) — immutable staged-SHA gate, hosted inventory, and rollback
 - [Architecture decisions](docs/adr/README.md) — accepted scaffold-blocking decisions and their consequences
 - [Localization](docs/LOCALIZATION.md) and [colour system](docs/COLOUR_SYSTEM.md) — frontend content and design-token contracts
 
@@ -222,6 +228,7 @@ Run these commands from the repository root:
 | `pnpm db:generate:check`                                      | Verify deterministic Prisma client generation               |
 | `pnpm db:drift`                                               | Verify migrations, live schemas, and the Prisma projection  |
 | `pnpm db:hosted:provision -- staging`                         | Provision and verify the generic hosted staging database    |
+| `pnpm db:hosted:provision -- production`                      | Provision and verify the generic hosted production database |
 | `pnpm backup:database:provision -- production`                | Provision and verify the read-only production backup login  |
 | `pnpm backup:production:create -- <id> <absolute-directory>`  | Capture one classified database/Storage bundle              |
 | `pnpm backup:production:publish -- <id> <absolute-directory>` | Publish, verify, and round-trip one bundle to retained S3   |
@@ -238,8 +245,8 @@ foundation changes should also pass `pnpm local:setup`, `pnpm local:health`,
 `pnpm db:test`, and `pnpm db:drift`. A separate workflow runs those database
 checks on every pull request and push to `main`.
 
-`pnpm db:hosted:provision -- staging` is an operator command, not part of local
-setup or pull-request CI. It requires the exact hosted project identifiers,
+`pnpm db:hosted:provision -- <staging|production>` is an operator command, not
+part of local setup or pull-request CI. It requires one explicit target plus the exact hosted project identifiers,
 owner and pooled runtime URLs, and an authenticated Supabase CLI. The command
 validates the healthy PostgreSQL 17 target, enables database TLS enforcement
 when needed, dry-runs and applies only checked SQL migrations, provisions one
