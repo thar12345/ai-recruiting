@@ -1,4 +1,5 @@
 import { freezeLocalSupabaseAsyncResult } from "./local-supabase-async-boundary.js";
+import { localSupabaseCommandSucceeded } from "./local-supabase-command-result.js";
 import {
   captureLocalSupabasePropertyReader,
   hasOwnLocalSupabaseProperty,
@@ -163,46 +164,6 @@ function captureStartResult(
   }
 }
 
-function startSucceeded(value: unknown): boolean {
-  try {
-    if (!isPropertyContainer(value)) {
-      return false;
-    }
-    const readError = captureLocalSupabasePropertyReader(
-      value,
-      "error",
-      "skip",
-      "inherited",
-    );
-    const readSignal = captureLocalSupabasePropertyReader(value, "signal");
-    const readStatus = captureLocalSupabasePropertyReader(value, "status");
-    const readStdout = captureLocalSupabasePropertyReader(
-      value,
-      "stdout",
-      "skip",
-    );
-    const suppliedError = readError();
-    const suppliedSignal = readSignal();
-    const suppliedStatus = readStatus();
-    const suppliedStdout = readStdout();
-    const keys = sortedKeys(value);
-    if (
-      !isLocalSupabaseRecordShape(value) ||
-      !keysMatch(keys, ["signal", "status", "stdout"]) ||
-      suppliedError.state !== "missing" ||
-      suppliedSignal.state !== "value" ||
-      suppliedStatus.state !== "value" ||
-      (suppliedStdout.state !== "value" && suppliedStdout.state !== "skipped")
-    ) {
-      return false;
-    }
-    return suppliedSignal.value === null && suppliedStatus.value === 0;
-  } catch (caught) {
-    sinkRejectedLocalSupabasePromise(caught);
-    return false;
-  }
-}
-
 async function removeAndProveAbsent(
   context: LocalSupabaseLifecycleContext,
 ): Promise<boolean> {
@@ -233,7 +194,9 @@ async function executeStart(
   if (!networkCreated) return failure("docker");
 
   if (!context.identityIsCurrent()) return failure("identity");
-  const started = startSucceeded(context.runtime.runSupabase("start"));
+  const started = localSupabaseCommandSucceeded(
+    context.runtime.runSupabase("start"),
+  );
   const afterStart = await context.verifyTopology();
   if (started && topologyHasState(afterStart) && afterStart.state === "ready") {
     return readyResult;
