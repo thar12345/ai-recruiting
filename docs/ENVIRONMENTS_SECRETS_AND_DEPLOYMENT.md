@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, neutral workflow runtime, checked AWS backup foundation/execution/alerting, both staging Vercel projects/bootstraps, and the combined additive database/workflow/web release are available; a production Supabase project, live AWS backup stack, protected hosted credentials, first automated staging dispatch, Inngest Cloud staging keys, contract migrations, production release, and hosted restore automation remain pending<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, both staging Vercel projects/bootstraps, and the combined additive database/workflow/web release are available; hosted telemetry credentials and ingestion verification, a production Supabase project, live AWS backup stack, remaining protected hosted credentials, first automated staging dispatch, Inngest Cloud staging keys, contract migrations, production release, and hosted restore automation remain pending<br>
 **Last updated:** August 28, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -96,44 +96,48 @@ Feature flags default false, are parsed as exact strings, and may never bypass s
 
 ### `apps/web` secrets
 
-| Variable                      | Purpose                                                                                                                     |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                | active blue/green `provena_web_login_*` Supavisor transaction URL                                                           |
-| `INNGEST_EVENT_KEY`           | sends versioned best-effort outbox-wake events only by application policy; does not authenticate `/api/inngest` invocations |
-| `SLACK_SIGNING_SECRET`        | raw-body verification for Events API/interactivity                                                                          |
-| `INSTANTLY_WEBHOOK_SECRET`    | raw-body verification if the selected Instantly contract provides one                                                       |
-| `HEALTHCHECK_TOKEN`           | at least 64 characters; bearer token for `/api/ready`                                                                       |
-| `SENTRY_DSN`                  | server error/trace destination                                                                                              |
-| `NEXT_PUBLIC_SENTRY_DSN`      | browser error destination; safe to expose by design                                                                         |
-| `SENTRY_AUTH_TOKEN`           | build-time source-map upload only; scoped to project/release                                                                |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | trace exporter endpoint                                                                                                     |
-| `OTEL_EXPORTER_OTLP_HEADERS`  | exporter authorization header; never log                                                                                    |
+| Variable                             | Purpose                                                                                                                     |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                       | active blue/green `provena_web_login_*` Supavisor transaction URL                                                           |
+| `INNGEST_EVENT_KEY`                  | sends versioned best-effort outbox-wake events only by application policy; does not authenticate `/api/inngest` invocations |
+| `SLACK_SIGNING_SECRET`               | raw-body verification for Events API/interactivity                                                                          |
+| `INSTANTLY_WEBHOOK_SECRET`           | raw-body verification if the selected Instantly contract provides one                                                       |
+| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                                                                       |
+| `SENTRY_DSN`                         | server error and structured-log destination                                                                                 |
+| `NEXT_PUBLIC_SENTRY_DSN`             | browser error destination; safe to expose by design                                                                         |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                                                                     |
+| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization header; never log                                                                                    |
 
 The Slack bot token is not a web environment variable. The verified Slack interaction path may call the narrow database credential accessor required to open the Approve/Pass decision modals; other web code cannot retrieve it.
 
 ### `apps/workflows` secrets
 
-| Variable                       | Purpose                                                              |
-| ------------------------------ | -------------------------------------------------------------------- |
-| `WORKER_DATABASE_URL`          | active blue/green `provena_worker_login_*` Supavisor transaction URL |
-| `INNGEST_EVENT_KEY`            | publish typed events                                                 |
-| `INNGEST_SIGNING_KEY`          | verify signed Inngest runtime invocations                            |
-| `INNGEST_SIGNING_KEY_FALLBACK` | zero-downtime signing-key rotation                                   |
-| `OPENAI_API_KEY`               | system OpenAI credential until per-connection credentials exist      |
-| `CRUST_API_KEY`                | Crust search/enrichment credential                                   |
-| `INSTANTLY_API_KEY`            | global Instantly API credential where the provider requires one      |
-| `HEYREACH_API_KEY`             | read-only polling credential where scoped account auth is static     |
-| `CLAY_API_KEY`                 | optional; absent unless fallback is enabled                          |
-| `HEALTHCHECK_TOKEN`            | at least 64 characters; bearer token for `/api/ready`                |
-| `SENTRY_DSN`                   | workflow error/trace destination                                     |
-| `SENTRY_AUTH_TOKEN`            | build-time source maps only                                          |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`  | trace exporter endpoint                                              |
-| `OTEL_EXPORTER_OTLP_HEADERS`   | exporter authorization                                               |
+| Variable                             | Purpose                                                              |
+| ------------------------------------ | -------------------------------------------------------------------- |
+| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL |
+| `INNGEST_EVENT_KEY`                  | publish typed events                                                 |
+| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                            |
+| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                   |
+| `OPENAI_API_KEY`                     | system OpenAI credential until per-connection credentials exist      |
+| `CRUST_API_KEY`                      | Crust search/enrichment credential                                   |
+| `INSTANTLY_API_KEY`                  | global Instantly API credential where the provider requires one      |
+| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static     |
+| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                          |
+| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                |
+| `SENTRY_DSN`                         | workflow error and structured-log destination                        |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                              |
+| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                               |
 
-Sentry and OTLP settings are optional while no exporter is installed. When
-configured, their URLs and paired OTLP endpoint/headers are still validated.
-The observability capability must install and verify exporters before making
-these values a hosted boot requirement; placeholder values are not acceptable.
+Sentry and OTLP export are optional in `local` and `test`; empty local values
+disable export while Pino continues to emit readable logs. In `staging` and
+`production`, each server projection requires `SENTRY_DSN` and the paired
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`/`OTEL_EXPORTER_OTLP_HEADERS`. Hosted web also
+requires `NEXT_PUBLIC_SENTRY_DSN`. Placeholder values are not acceptable.
+
+`SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and `SENTRY_PROJECT` are build-only inputs
+to the Sentry Next.js plugin. They upload release source maps for the exact
+`APP_VERSION`, and the uploaded maps are deleted from the build artifact. These
+three names are forbidden from runtime projections and Vercel `--env` input.
 
 If a provider issues per-Company/OAuth credentials, remove that credential from static variables and store it in Vault. Config validation rejects `FEATURE_CLAY_FALLBACK=true` without `CLAY_API_KEY` and rejects production with any `FAKE_*` adapter mode.
 
@@ -188,6 +192,16 @@ feature-owned and is not emitted by this command.
 | `INNGEST_API_KEY`                          | environment-scoped release-only sync/invoke/read API credential              |
 | `SMOKE_TEST_MEMBER_EMAIL`                  | synthetic allowlisted staging user; production uses controlled service check |
 | `HEALTHCHECK_TOKEN`                        | readiness/smoke bearer token                                                 |
+| `SENTRY_AUTH_TOKEN`                        | build-only release/source-map credential; never runtime                      |
+| `SENTRY_ORG`                               | build-only Sentry organization slug                                          |
+| `SENTRY_WEB_PROJECT`                       | web project slug mapped to build-only `SENTRY_PROJECT`                       |
+| `SENTRY_WORKFLOWS_PROJECT`                 | workflow project slug mapped to build-only `SENTRY_PROJECT`                  |
+| `SENTRY_WEB_DSN`                           | web server/browser DSN forwarded under runtime-standard names                |
+| `SENTRY_WORKFLOWS_DSN`                     | workflow server DSN forwarded as `SENTRY_DSN`                                |
+| `SENTRY_WEB_OTLP_TRACES_ENDPOINT`          | web OTLP endpoint forwarded under the standard runtime name                  |
+| `SENTRY_WEB_OTLP_HEADERS`                  | secret web OTLP authorization headers                                        |
+| `SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT`    | workflow OTLP endpoint forwarded under the standard runtime name             |
+| `SENTRY_WORKFLOWS_OTLP_HEADERS`            | secret workflow OTLP authorization headers                                   |
 | `BACKUP_DATABASE_URL`                      | read-only `provena_backup_login` connection; backup workflow only            |
 | `SUPABASE_STORAGE_S3_ENDPOINT`             | server-only Storage S3 endpoint; backup workflow only                        |
 | `SUPABASE_STORAGE_S3_REGION`               | source Storage S3 region                                                     |
@@ -197,6 +211,19 @@ feature-owned and is not emitted by this command.
 | `AWS_BACKUP_BUCKET`                        | exact destination bucket name                                                |
 | `AWS_BACKUP_KMS_KEY_ARN`                   | destination encryption key                                                   |
 | `AWS_REGION`                               | `us-east-1`                                                                  |
+
+For `deploy-staging.yml`, add the observability inputs to the protected
+`staging` environment with these exact classes:
+
+| Class                      | Names                                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| GitHub environment vars    | `SENTRY_ORG`, `SENTRY_WEB_PROJECT`, `SENTRY_WORKFLOWS_PROJECT`, `SENTRY_WEB_OTLP_TRACES_ENDPOINT`, `SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT` |
+| GitHub environment secrets | `SENTRY_AUTH_TOKEN`, `SENTRY_WEB_DSN`, `SENTRY_WORKFLOWS_DSN`, `SENTRY_WEB_OTLP_HEADERS`, `SENTRY_WORKFLOWS_OTLP_HEADERS`                  |
+
+The web build and runtime both derive `NEXT_PUBLIC_SENTRY_DSN` from
+`SENTRY_WEB_DSN`; there is no separate GitHub value with the public runtime
+name. Each app receives only its own DSN and OTLP pair. The release preflight
+requires every name above before database mutation.
 
 For the checked `backup-production.yml` workflow, configure the
 `production-backup` environment with these exact classes:
@@ -227,8 +254,8 @@ exact custom deployment branch policy for `main`; `production-backup` currently
 has no secrets or variables. Staging contains the known Supabase identifiers,
 both Vercel project identifiers/origins/bootstrap IDs, and
 `INNGEST_ENVIRONMENT=staging`, while its database URLs, Supabase/Vercel access,
-readiness token, and Inngest keys remain pending. The
-production environment arrives with its release capability, and production
+readiness token, Inngest keys, and every Sentry/OTLP name above remain pending.
+The production environment arrives with its release capability, and production
 releases require reviewer approval. The scheduled backup environment cannot
 require a daily human approval, so its default-branch restriction is enforced
 by that branch policy and its dedicated environment subject in the AWS OIDC
@@ -282,7 +309,7 @@ Validation rules include:
 - optional provider secret must match its enabled feature flag;
 - hosted database URLs must identify the expected active blue/green login prefix and TLS mode;
 - hosted provisioning binds PostgreSQL 17 to the exact organization, project ref, and region;
-- optional telemetry values are validated when present, including paired OTLP endpoint/headers;
+- Sentry and paired OTLP values are optional locally and required in hosted projections;
 - `APP_VERSION` must be a full Git SHA in hosted environments.
 
 ## GitHub Actions workflows
@@ -368,14 +395,21 @@ team alias during `--prod --skip-domain`, so no service consumes it; the
 configured project domains move only when the release promotes the verified
 production deployment.
 
+Before mutation, the workflow also requires and validates both deployables'
+Sentry DSNs and OTLP pairs. Each candidate build receives
+`SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and the matching project slug so the Sentry
+plugin can publish release source maps. Candidate runtimes receive only their
+own DSN/OTLP values (plus the web public DSN); build-only Sentry credentials are
+not forwarded through `vercel deploy --env`.
+
 Hosted readiness and Inngest sync have not run because their protected values
 are absent. Keep the workflow manual until one protected dispatch succeeds.
 The first run may enable `bootstrap_foundation` only when both canonical
 deployments match their separately recorded bootstrap IDs. Interactive CLI
 refresh credentials are not copied into GitHub. See the
 [staging deployment runbook](../infrastructure/vercel/README.md). General
-observability, production release, and authenticated product smoke paths remain
-separate capabilities.
+application alerting and hosted telemetry verification, production release,
+and authenticated product smoke paths remain separate capabilities.
 
 ## Release sequence
 
@@ -386,7 +420,7 @@ For staging and production:
 1. Check out the exact SHA and repeat required CI/database checks.
 2. Acquire `release-<environment>` concurrency; production obtains human environment approval.
 3. Validate all target IDs and fetch environment settings without printing secret values.
-4. Build candidates, capture the serving deployment identities, and prove their runtime ranges overlap the checked target database window.
+4. Build candidates and upload their Sentry release source maps, capture the serving deployment identities, and prove their runtime ranges overlap the checked target database window.
 5. Preflight the current hosted compatibility floor, run the Supabase migration dry-run/review, then the single `db push` using `DIRECT_URL`.
 6. Verify the exact database head/floor and security contract, then recheck the same serving deployment identities before uploading candidates.
 7. Deploy `apps/workflows` as a protected production-target candidate with `vercel deploy --prebuilt --prod --skip-domain`, verify its immutable URL while the configured project domain remains unchanged, promote that exact deployment without rebuilding, and sync `/api/inngest` with that Inngest environment.
@@ -418,11 +452,18 @@ no longer reference the old shape.
 
 The code foundation and local stack need only Git, Node/pnpm, Docker, and the
 repository. The generic hosted release requires company-controlled Supabase,
-Vercel, and Inngest accounts. Sentry is required only when the observability
-capability installs its exporter; Google OAuth, Slack, and provider accounts are
-required only by their owning full-stack product features. AWS is required
+Vercel, Inngest, and Sentry accounts. Google OAuth, Slack, and provider accounts
+are required only by their owning full-stack product features. AWS is required
 before live data for the independent backup copy defined in
 [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
+
+The installed local `sentry-cli` is authenticated with an `org:ci` token only.
+That scope is suitable for checked release/source-map work once organization
+and project slugs are supplied, but `sentry-cli organizations list` currently
+returns `403`; it cannot discover, verify, or provision the required projects.
+An authorized Sentry owner must create or confirm the web and workflow projects
+and provide read/admin access for inventory or provisioning before hosted
+observability can be treated as complete.
 
 As of August 28, 2026, backup execution is checked but cannot run against live
 resources. The only Supabase project in the account inventory is staging; a

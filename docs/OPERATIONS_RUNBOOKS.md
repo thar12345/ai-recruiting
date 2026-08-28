@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local and checked hosted workflow canaries, the combined staging release, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, and external backup-health alerting are available, while the first credentialed hosted canary run, live backup resources, general application observability, and hosted recovery execution remain pending<br>
+**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local and checked hosted workflow canaries, structured runtime logging, Node tracing/error instrumentation, the combined staging release, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, and external backup-health alerting are available, while the first credentialed hosted canary/telemetry run, live application telemetry ingestion and alerting, live backup resources, and hosted recovery execution remain pending<br>
 **Last updated:** August 28, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -51,53 +51,57 @@ signals and runbook.
 
 ## Logs, traces, and errors
 
-The current readiness paths emit one JSON failure event with only timestamp,
-level, event, service, validated environment/version (or the fixed `unknown`
-sentinel while initializing), and safe reason code. It never forwards the
-configuration exception, request authorization, database URL, or driver error.
-General observability remains a later infrastructure capability.
+The shared `@provena/observability` package now provides the runtime baseline:
 
-The remaining target is:
+- Pino emits single-line JSON in hosted/test environments and readable pretty
+  output locally. Every entry has `time`, `level`, `event`, `service`,
+  `environment`, and `app_version`; active context adds `request_id`,
+  `correlation_id`, `inngest_run_id`, `trace_id`, and `span_id` when available.
+- Readiness requests accept only bounded, safe `x-request-id` and
+  `x-correlation-id` values and generate a UUID fallback. Inngest middleware
+  binds run/request identifiers to the function-handler context; its
+  start/complete/retry/final-failure events carry safe run metadata, and only a
+  final-attempt exception is reported to Sentry.
+- Central Pino redaction covers authorization/cookie fields, database URLs,
+  passwords, secrets, tokens, and request bodies. The Sentry transport scrubber
+  removes request bodies, cookies, query strings, sensitive headers, URL
+  query/fragment data, and direct user email/IP/username fields before export.
+- Both deployables initialize `@vercel/otel` only in the Node.js runtime. It is
+  the sole OpenTelemetry provider and supplies automatic request/fetch tracing
+  plus Prisma instrumentation. Sentry is initialized with
+  `skipOpenTelemetrySetup: true`, so it does not install a competing provider.
+- Sentry captures unhandled Next.js request errors, browser render/global
+  errors, final Inngest failures, Pino logs, and the immutable `APP_VERSION`
+  release. The Next.js build plugin uploads source maps and removes them from
+  the output artifact.
 
-- Pino emits JSON in staging/production and readable logs locally.
-- Sentry captures web/browser/workflow errors and releases. OpenTelemetry exports request, database, workflow, and provider spans through each deployable's configured OTLP endpoint.
-- Propagate `request_id`, `correlation_id`, `causation_id`, `app_version`, `schema_revision`, `service`, `environment`, `member_id` or external actor opaque ID, `company_id`, `role_id`, `candidacy_id`, `outbox_event_id`, `inngest_run_id`, `provider`, and `provider_connection_id` when applicable.
-- Never attach personal email, phone, LinkedIn URL, message body, transcript/JD/profile text, raw webhook, cookies, authorization headers, database URLs, or provider credentials.
-- Hash IP addresses with a rotating environment-specific audit salt if retained. Do not log full client IPs by default.
-- Hosted logs retain 30 days, Sentry issues/traces 90 days initially, and database Audit Events at least one year pending legal policy. Shorten payload retention where possible.
+Local Sentry/OTLP values are optional and empty by default. Hosted web and
+workflow configuration requires each app's Sentry DSN and paired OTLP endpoint
+and headers; hosted web also requires its browser DSN. The staging workflow
+checks these before database mutation, but no credentialed staging dispatch has
+occurred, so ingestion, source-map symbolication, trace continuity, quotas, or
+provider retention have not been verified. No general application dashboard,
+alert route, paging integration, or retention policy is provisioned by this
+capability.
 
-The future shared redaction layer is tested against nested objects, headers,
-URLs/query strings, thrown SDK errors, Inngest step results, and Sentry
-breadcrumbs. A failed redaction test blocks release once those surfaces exist.
+Feature code extends context and redaction only when it introduces a concrete
+boundary. It must not log personal contact data, message/profile/transcript
+content, provider payloads, cookies, authorization headers, database URLs, or
+credentials.
 
 ## Alerts
 
-Send warning alerts to `#provena-alerts` and email; critical alerts also page the designated on-duty owner. Every alert links a dashboard/query/runbook and contains environment plus correlation/provider IDs, not PII.
+No general application alert route, pager, dashboard, or threshold monitor has
+been provisioned or verified. This capability deliberately does not invent
+product-specific alert signals or thresholds before their owning full-stack
+features exist.
 
 The checked production-backup monitor currently implements the owned email path
 only: any reported workflow failure, invalid/unreadable completion, missing
-hourly health metric, or completion age of 26 hours enters alarm. Slack routing
-and paging remain part of the general observability capability and must not be
-claimed until their company-owned destinations and escalation owners exist.
-
-| Signal                        | Warning                         | Critical                                                     |
-| ----------------------------- | ------------------------------- | ------------------------------------------------------------ |
-| web/workflow liveness         | 2 consecutive minutes           | 5 minutes or both apps unavailable                           |
-| readiness                     | 2 consecutive failures          | schema incompatibility after release or 5 minutes DB failure |
-| interactive outbox age        | 1 minute                        | 2 minutes                                                    |
-| any eligible outbox age/count | 2 minutes or 100 rows           | 10 minutes, 1,000 rows, or any dead letter                   |
-| webhook inbox age             | 2 minutes                       | 10 minutes or any interactive dead letter                    |
-| scheduled workflow canary     | 10 minutes stale                | 20 minutes stale                                             |
-| provider cursor               | 2x expected interval            | 30 minutes for replies/suppression; 2 hours otherwise        |
-| Slack card posting            | 2 retries or 2 minutes          | pending/failed 10 minutes                                    |
-| suppression/send safety       | any failed/unknown safety check | any send observed after a newer suppression                  |
-| bounce rate                   | above 3% rolling 24h per inbox  | 5% or provider/domain warning                                |
-| inbox warmup                  | ready -> non-ready regression   | sends attempted while non-ready                              |
-| callback signatures           | unusual 5-minute increase       | sustained attack/valid provider suddenly failing             |
-| database capacity             | 70% connections/storage         | 85% or transaction exhaustion                                |
-| error rate                    | 2% over 5 minutes               | 5% interactive over 5 minutes                                |
-
-Tune noisy thresholds only with recorded evidence; do not disable a safety alert to clear noise.
+hourly health metric, or completion age of 26 hours enters alarm. That
+backup-specific path is independent of the new runtime instrumentation. Slack
+routing and paging remain unimplemented and must not be claimed until their
+company-owned destinations and escalation owners exist.
 
 ## Backup and restore policy
 
@@ -266,8 +270,9 @@ procedures for hosted recovery rather than a claim that local verification is
 a production cutover exercise. There is no retention deletion or Object Lock
 automation, and the publisher deliberately cannot delete objects, pending the
 legal retention decision. The 35-daily/12-monthly retention goal therefore is
-not yet enforced. General application observability remains separate from the
-implemented backup-specific monitor.
+not yet enforced. Hosted runtime telemetry activation and general application
+alerting remain pending and separate from the implemented backup-specific
+monitor.
 
 A hosted restore must restore object bytes separately and reconcile them with
 feature-owned artifact metadata. If capture and local verification cannot

@@ -32,17 +32,34 @@ describe("web readiness environment", () => {
     expect(Object.isFrozen(config)).toBe(true);
   });
 
-  it.each(["APP_ENV", "APP_VERSION", "DATABASE_URL", "HEALTHCHECK_TOKEN"])(
-    "requires %s",
-    (key) => {
-      expect(() =>
-        parseWebReadinessEnv(omitEnvironmentKey(hostedWebEnv, key)),
-      ).toThrow();
-    },
-  );
+  it.each([
+    "APP_ENV",
+    "APP_VERSION",
+    "DATABASE_URL",
+    "HEALTHCHECK_TOKEN",
+    "NEXT_PUBLIC_SENTRY_DSN",
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "SENTRY_DSN",
+  ])("requires %s", (key) => {
+    expect(() =>
+      parseWebReadinessEnv(omitEnvironmentKey(hostedWebEnv, key)),
+    ).toThrow();
+  });
 
   it("accepts the local web runtime projection", () => {
-    expect(parseWebReadinessEnv(localWebEnv)).toMatchObject({
+    const environment = omitEnvironmentKey(
+      omitEnvironmentKey(
+        omitEnvironmentKey(
+          omitEnvironmentKey(localWebEnv, "NEXT_PUBLIC_SENTRY_DSN"),
+          "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        ),
+        "OTEL_EXPORTER_OTLP_HEADERS",
+      ),
+      "SENTRY_DSN",
+    );
+
+    expect(parseWebReadinessEnv(environment)).toMatchObject({
       appEnv: "local",
       appVersion: "local",
       databaseUrl: localWebEnv.DATABASE_URL,

@@ -6,6 +6,7 @@ allowBuilds:
   "@parcel/watcher": false
   "@prisma/client@7.10.0": false
   "@prisma/engines@7.10.0": true
+  "@sentry/cli": true
   "@swc/core": false
   esbuild: true
   inngest-cli: true

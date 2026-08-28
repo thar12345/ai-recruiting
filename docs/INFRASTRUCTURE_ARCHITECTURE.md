@@ -1,6 +1,6 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase/Inngest, both deployable shells, application/database CI, hosted Supabase provisioning, combined additive staging release/readiness/Inngest gating, and checked AWS backup foundation/execution/recovery monitoring are implemented<br>
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase/Inngest, both deployable shells, runtime logging/tracing/error instrumentation, application/database CI, hosted Supabase provisioning, combined additive staging release/readiness/Inngest gating, and checked AWS backup foundation/execution/recovery monitoring are implemented<br>
 **Last updated:** August 28, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
@@ -12,12 +12,14 @@ Supabase lifecycle commands, application/database CI, guarded hosted Supabase
 provisioning, retained S3/KMS backup-foundation IaC, protected production backup
 capture/publication, external backup-health alerting, and one protected staging
 release path backed by live web/workflow Vercel projects and liveness-only
-bootstrap deployments. Its checked release builds both candidates, proves both
-serving runtimes across one additive migration, verifies and cuts over the
-workflow project domain, syncs and runs the neutral hosted Inngest canary, then
-verifies and cuts over the web project domain.
-The live credentialed readiness/sync path awaits the remaining protected
-Supabase, Vercel, readiness, and Inngest values plus a successful dispatch.
+bootstrap deployments. Both Node deployables now have checked Pino,
+OpenTelemetry/Prisma, and Sentry instrumentation. Its checked release builds
+both candidates, proves both serving runtimes across one additive migration,
+verifies and cuts over the workflow project domain, syncs and runs the neutral
+hosted Inngest canary, then verifies and cuts over the web project domain. The
+live credentialed readiness/sync/telemetry path awaits the remaining protected
+Supabase, Vercel, readiness, Inngest, Sentry, and OTLP values plus a successful
+dispatch.
 Backup execution is code-complete but not
 operational: there is no production Supabase project, no recorded live AWS
 deployment, and no values in the protected backup environment. The Inngest
@@ -34,7 +36,9 @@ PRs implement them early.
 ```mermaid
 flowchart LR
     BROWSER[Operator browser] --> WEB[Next.js web on Vercel]
+    BROWSER -. browser errors .-> TELEMETRY[Configured Sentry and OTLP backends]
     PROVIDERS[Slack and provider callbacks] --> WEB
+    WEB --> TELEMETRY
     WEB --> DB[(Supabase PostgreSQL)]
     WEB --> STORAGE[Supabase Auth and Storage]
     DB --> OUTBOX[Transactional outbox]
@@ -43,6 +47,7 @@ flowchart LR
     INNGEST --> HANDLERS[Signed job handlers on Vercel]
     HANDLERS --> DB
     HANDLERS --> PROVIDERS
+    HANDLERS --> TELEMETRY
     BACKUP[Protected scheduled backup workflow] --> DB
     BACKUP --> STORAGE
     BACKUP --> BACKUPSTORE[AWS S3 with SSE-KMS]
@@ -66,20 +71,22 @@ Inngest Cloud stores orchestration state and invokes Provena-owned HTTP handlers
 | GitHub Actions release job | The single controlled migration execution and post-migration verification                        |
 | GitHub Actions backup job  | Read-only logical export and independent Storage copy to versioned, encrypted AWS S3             |
 | AWS backup monitor         | Hourly exact-version completion health/age metrics and owned encrypted email alarms              |
+| Sentry/OTLP backends       | Runtime errors/logs, release source maps, and OpenTelemetry spans after hosted activation        |
 
 The web and workflow handlers share source-export TypeScript packages compiled by Next.js, but are separate `apps/web` and `apps/workflows` Vercel projects in both staging and production before bulk or outbound provider execution credentials are introduced.
 
 ## Service and credential boundaries
 
-| Consumer                   | Allowed credentials                                                                                                                                                                                              | Must not receive                                                               |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Browser                    | Supabase publishable key for Auth                                                                                                                                                                                | Database URLs, server secret keys, provider tokens, migration credentials      |
-| Vercel web                 | Pooled `DATABASE_URL` for `provena_web`, Auth server configuration, inbound verification secrets, `INNGEST_EVENT_KEY`, and transient access to the single Slack-modal token through its protected Vault function | `WORKER_DATABASE_URL`, `DIRECT_URL`, bulk/outbound provider credentials        |
-| Vercel workflow handlers   | Pooled `WORKER_DATABASE_URL` for `provena_worker`, Inngest keys, and scoped provider execution credentials                                                                                                       | `DIRECT_URL`, browser-exposed variables                                        |
-| Inngest Cloud              | Event metadata and the information needed to invoke signed handlers                                                                                                                                              | Database credentials, provider secrets, PII-heavy workflow payloads            |
-| Optional Railway connector | A scoped worker or connector database role plus only its integration token                                                                                                                                       | Migration credentials, unrelated provider secrets                              |
-| Migration release          | `DIRECT_URL` and environment-specific role-provisioning secrets                                                                                                                                                  | Long-lived runtime traffic or browser exposure                                 |
-| Backup workflow            | Read-only `BACKUP_DATABASE_URL`, full-access source Storage S3 key, and AWS OIDC write role                                                                                                                      | Vault plaintext, DDL/runtime writes, provider credentials, long-lived AWS keys |
+| Consumer                   | Allowed credentials                                                                                                                                                                                                                               | Must not receive                                                                            |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Browser                    | Supabase publishable key for Auth and public web Sentry DSN                                                                                                                                                                                       | Database URLs, server/OTLP secrets, provider tokens, migration credentials                  |
+| Vercel web                 | Pooled `DATABASE_URL` for `provena_web`, runtime Sentry DSN/OTLP headers, Auth server configuration, inbound verification secrets, `INNGEST_EVENT_KEY`, and transient access to the single Slack-modal token through its protected Vault function | `WORKER_DATABASE_URL`, `DIRECT_URL`, Sentry build token, bulk/outbound provider credentials |
+| Vercel workflow handlers   | Pooled `WORKER_DATABASE_URL` for `provena_worker`, runtime Sentry DSN/OTLP headers, Inngest keys, and scoped provider execution credentials                                                                                                       | `DIRECT_URL`, browser-exposed variables, Sentry build token                                 |
+| Inngest Cloud              | Event metadata and the information needed to invoke signed handlers                                                                                                                                                                               | Database credentials, provider secrets, PII-heavy workflow payloads                         |
+| Optional Railway connector | A scoped worker or connector database role plus only its integration token                                                                                                                                                                        | Migration credentials, unrelated provider secrets                                           |
+| Release candidate builds   | Sentry auth token plus organization/project slugs, Vercel token, and browser-safe web build values                                                                                                                                                | Database URLs, Inngest keys, OTLP headers, provider credentials                             |
+| Migration release          | `DIRECT_URL` and environment-specific role-provisioning secrets                                                                                                                                                                                   | Long-lived runtime traffic or browser exposure                                              |
+| Backup workflow            | Read-only `BACKUP_DATABASE_URL`, full-access source Storage S3 key, and AWS OIDC write role                                                                                                                                                       | Vault plaintext, DDL/runtime writes, provider credentials, long-lived AWS keys              |
 
 Inngest events contain durable record IDs, correlation/causation IDs, and payload schema versions. Candidate profiles, transcripts, messages, contact details, and other mutable or PII-heavy records stay in PostgreSQL and are reloaded by an authorized handler. Because Inngest persists step state, handlers also keep PII out of step inputs, names, return values, and thrown errors: a step consumes sensitive records internally and returns only durable IDs, non-sensitive control data, or a redacted summary.
 
@@ -173,18 +180,39 @@ before live PII becomes client-critical.
 
 - Both deployables expose a shallow `/api/health` endpoint that does not depend on providers.
 - Each `/api/ready` endpoint requires its bearer token, uses the deployable's one-connection profile with one-second connection/query budgets, and reports readiness plus the database head/floor and compiled runtime min/max revisions. The checked staging release gates both deployables before and after project-domain cutover.
-- The neutral workflow canary proves local durable execution and is the only function synced/invoked by the generic hosted release; it has no trigger, schedule, or payload. Feature-owned workflow health later adds `job_runs` heartbeats, inbox/outbox age, dead letters, and cursor lag rather than inferring health from HTTP alone.
-- A persistent connector exposes liveness/readiness and records a database-backed heartbeat or lease. Provider connectivity degradation raises an alert but does not take the web application out of service.
-- Web readiness failures already emit one fixed-field JSON event without raw errors or credentials. General structured logging, tracing, and error reporting remain a separate infrastructure capability; future request, correlation, causation, outbox, Inngest run, and provider IDs propagate only when their owning paths exist.
+- The neutral workflow canary proves local durable execution and is the only function synced/invoked by the generic hosted release; it has no trigger, schedule, or payload. Feature-owned work adds its own health signals and runbook rather than inferring health from HTTP alone.
+- A shared Pino logger emits JSON when hosted and pretty output locally. The
+  readiness boundary validates or generates `request_id`/`correlation_id`;
+  Inngest middleware binds `inngest_run_id` to handler context and emits safe
+  run lifecycle events. Active OpenTelemetry context adds `trace_id`/`span_id`
+  to structured logs.
+- Both deployables register `@vercel/otel` only on Node.js, as the sole
+  OpenTelemetry provider, with automatic request/fetch and Prisma
+  instrumentation. Sentry captures server/browser/final-workflow errors, logs,
+  and releases while `skipOpenTelemetrySetup: true` prevents it from installing
+  a competing provider.
+- The release builds upload source maps using `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`,
+  and the app-specific `SENTRY_PROJECT`; these build-only inputs never enter a
+  runtime deployment. Runtime Sentry DSNs and OTLP endpoint/header pairs are
+  deployable-scoped.
 - Backup capture writes a completion object only after destination round-trip
   and isolated recovery verification. An hourly AWS Lambda reads the newest
   exact current version, publishes completion health/age, and routes unhealthy,
   26-hour-stale, and reachable workflow-failure alarms through encrypted SNS to
   a confirmed company email. The code is checked but not operational until the
   AWS stack is deployed and its subscription and first real run are verified.
-- The future shared redaction layer must test authorization headers, cookies, database URLs, provider tokens, personal emails, message bodies, transcripts, and raw callback payloads before Sentry, traces, or general logs receive them.
+- Shared tests cover concrete Pino credential/request-body redaction and Sentry
+  transport scrubbing for request bodies, cookies, queries, sensitive headers,
+  URL query/fragment data, and direct user identifiers. Feature-owned payload
+  surfaces extend these tests when they are introduced.
+- Local export is optional. Hosted telemetry values are required by config and
+  release preflight, but the first credentialed staging dispatch has not run.
+  No hosted ingestion, source-map symbolication, alerting, dashboards, or
+  retention settings have been verified or provisioned.
 
-Alert on callback signature failures, dead-letter or aging inbox/outbox work, stale workers/cursors, schema incompatibility, pending Slack posts, suppression/send-safety failures, warmup regressions, and bounce spikes.
+Application alerts are added by the full-stack feature that owns a measurable
+signal and runbook; this infrastructure capability does not pre-create
+product-specific monitors.
 
 ## Conditional Railway boundary
 

@@ -39,7 +39,7 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "INNGEST_EVENT_KEY",
   "HEALTHCHECK_TOKEN",
   "SENTRY_DSN",
-  "OTEL_EXPORTER_OTLP_ENDPOINT",
+  "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
   "INNGEST_DEV",
   "INNGEST_BASE_URL",
@@ -57,7 +57,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "INNGEST_SIGNING_KEY_FALLBACK",
   "HEALTHCHECK_TOKEN",
   "SENTRY_DSN",
-  "OTEL_EXPORTER_OTLP_ENDPOINT",
+  "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
   "INNGEST_DEV",
   "INNGEST_BASE_URL",
@@ -74,7 +74,7 @@ const webServerSchema = z.object({
   INNGEST_EVENT_KEY: nonEmptyStringSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   SENTRY_DSN: optionalStringSchema,
-  OTEL_EXPORTER_OTLP_ENDPOINT: optionalStringSchema,
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
   INNGEST_DEV: z.literal("1").optional(),
   INNGEST_BASE_URL: optionalStringSchema,
@@ -92,7 +92,7 @@ const workflowsSchema = z.object({
   INNGEST_SIGNING_KEY_FALLBACK: optionalStringSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   SENTRY_DSN: optionalStringSchema,
-  OTEL_EXPORTER_OTLP_ENDPOINT: optionalStringSchema,
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
   INNGEST_DEV: z.literal("1").optional(),
   INNGEST_BASE_URL: optionalStringSchema,
@@ -112,7 +112,7 @@ export interface WebServerConfig {
   readonly inngestEventKey: string;
   readonly healthcheckToken: string;
   readonly sentryDsn?: string;
-  readonly otelExporterOtlpEndpoint?: string;
+  readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
   readonly inngestDev: boolean;
   readonly inngestBaseUrl?: string;
@@ -130,7 +130,7 @@ export interface WorkflowsConfig {
   readonly inngestSigningKeyFallback?: string;
   readonly healthcheckToken: string;
   readonly sentryDsn?: string;
-  readonly otelExporterOtlpEndpoint?: string;
+  readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
   readonly inngestDev: boolean;
   readonly inngestBaseUrl?: string;
@@ -231,7 +231,8 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     INNGEST_EVENT_KEY: environment.INNGEST_EVENT_KEY,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     SENTRY_DSN: environment.SENTRY_DSN,
-    OTEL_EXPORTER_OTLP_ENDPOINT: environment.OTEL_EXPORTER_OTLP_ENDPOINT,
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+      environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
     OTEL_EXPORTER_OTLP_HEADERS: environment.OTEL_EXPORTER_OTLP_HEADERS,
     INNGEST_DEV: environment.INNGEST_DEV,
     INNGEST_BASE_URL: environment.INNGEST_BASE_URL,
@@ -244,7 +245,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     parsed.APP_ORIGIN,
     parsed.LOG_LEVEL,
     parsed.SENTRY_DSN,
-    parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
+    parsed.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
     parsed.OTEL_EXPORTER_OTLP_HEADERS,
     issues,
   );
@@ -268,7 +269,6 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
       configIssue("NEXT_PUBLIC_APP_ENV", "must equal APP_ENV for the web app"),
     );
   }
-
   pushIssue(
     issues,
     validateRuntimeDatabaseUrl(
@@ -316,10 +316,11 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),
-    ...(parsed.OTEL_EXPORTER_OTLP_ENDPOINT === undefined
+    ...(parsed.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT === undefined
       ? {}
       : {
-          otelExporterOtlpEndpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
+          otelExporterOtlpTracesEndpoint:
+            parsed.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
         }),
     ...(parsed.OTEL_EXPORTER_OTLP_HEADERS === undefined
       ? {}
@@ -345,7 +346,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     INNGEST_SIGNING_KEY_FALLBACK: environment.INNGEST_SIGNING_KEY_FALLBACK,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     SENTRY_DSN: environment.SENTRY_DSN,
-    OTEL_EXPORTER_OTLP_ENDPOINT: environment.OTEL_EXPORTER_OTLP_ENDPOINT,
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+      environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
     OTEL_EXPORTER_OTLP_HEADERS: environment.OTEL_EXPORTER_OTLP_HEADERS,
     INNGEST_DEV: environment.INNGEST_DEV,
     INNGEST_BASE_URL: environment.INNGEST_BASE_URL,
@@ -358,7 +360,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     parsed.APP_ORIGIN,
     parsed.LOG_LEVEL,
     parsed.SENTRY_DSN,
-    parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
+    parsed.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
     parsed.OTEL_EXPORTER_OTLP_HEADERS,
     issues,
   );
@@ -417,10 +419,11 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),
-    ...(parsed.OTEL_EXPORTER_OTLP_ENDPOINT === undefined
+    ...(parsed.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT === undefined
       ? {}
       : {
-          otelExporterOtlpEndpoint: parsed.OTEL_EXPORTER_OTLP_ENDPOINT,
+          otelExporterOtlpTracesEndpoint:
+            parsed.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
         }),
     ...(parsed.OTEL_EXPORTER_OTLP_HEADERS === undefined
       ? {}

@@ -1,6 +1,6 @@
 # Provena OS TypeScript Architecture
 
-**Status:** Accepted target contract; both deployables, workspace/config boundaries, generic runtime database access, and the neutral workflow runtime are implemented<br>
+**Status:** Accepted target contract; both deployables, workspace/config boundaries, generic runtime database access, the neutral workflow runtime, and runtime logging/tracing/error instrumentation are implemented<br>
 **Last updated:** August 28, 2026<br>
 **Authority:** [MVP PRD](./PRD.md), then accepted [ADRs](./adr/README.md)
 
@@ -22,6 +22,8 @@ provena-os/
 ├── apps/
 │   ├── web/                         # existing Next.js operator app and signed ingress
 │   │   ├── src/app/
+│   │   ├── src/instrumentation.ts   # Node OTel + server Sentry composition
+│   │   ├── src/instrumentation-client.ts
 │   │   ├── src/features/            # UI composition by product surface
 │   │   ├── src/lib/auth/
 │   │   ├── src/lib/supabase/
@@ -32,6 +34,7 @@ provena-os/
 │       ├── src/app/api/health/route.ts
 │       ├── src/app/api/ready/route.ts
 │       ├── src/app/api/inngest/route.ts
+│       ├── src/instrumentation.ts   # Node OTel + server Sentry composition
 │       └── src/inngest/
 │           ├── client.ts
 │           └── infrastructure-canary.ts
@@ -70,7 +73,7 @@ Do not add a service for each product domain. Companies, Roles, sourcing, outrea
 | `packages/database`      | `application` repository ports, `domain`, generated Prisma client                                                                                                         | React, Next.js, provider SDKs                                                    |
 | `packages/integrations`  | `application` ports, `contracts`, `domain`, provider SDKs                                                                                                                 | React, Next.js, direct UI imports                                                |
 | `packages/config`        | Zod                                                                                                                                                                       | Product modules and deployable code                                              |
-| `packages/observability` | OpenTelemetry, Pino, Sentry adapters                                                                                                                                      | Domain decisions or provider-specific business behavior                          |
+| `packages/observability` | OpenTelemetry context, Pino, safe Sentry event scrubbing                                                                                                                  | Domain decisions or provider-specific business behavior                          |
 | `packages/testkit`       | Any package's public test contract                                                                                                                                        | Production deployables importing `testkit`                                       |
 | `apps/web`               | public exports from `application`, `contracts`, `database`, `config/web-*`, `observability`, web components, and only `@provena/integrations/<provider>/ingress` subpaths | workflow functions, provider execution adapters, or an integrations package root |
 | `apps/workflows`         | public exports from all server packages and `config/workflows`                                                                                                            | React UI or browser-only modules                                                 |
@@ -217,9 +220,30 @@ The existing frontend policies remain mandatory:
 
 ## Observability context
 
-`packages/observability` uses `AsyncLocalStorage` on Node.js to carry `requestId`, `correlationId`, `causationId`, actor kind/opaque ID, Role/Company IDs when non-sensitive, outbox ID, Inngest run ID, and provider connection ID. Every deployable initializes Sentry and OpenTelemetry from `instrumentation.ts` and obtains its logger from this package.
+`packages/observability` uses `AsyncLocalStorage` on Node.js for the currently
+implemented `request_id`, `correlation_id`, and optional `inngest_run_id`.
+Readiness routes create this context from bounded safe request headers with UUID
+fallbacks; workflow middleware binds it to the Inngest run. Pino automatically
+adds the active context and valid OpenTelemetry `trace_id`/`span_id`.
 
-Use Pino JSON in hosted environments and pretty logs locally. Redaction is configured centrally and covered by tests. Feature code does not instantiate console loggers, Sentry clients, or OpenTelemetry exporters directly.
+Pino emits JSON outside local development and pretty logs locally. Central
+tests cover context propagation, stable service/environment/version fields,
+credential/request-body redaction, and Sentry transport scrubbing. Add future
+actor, domain, outbox, or provider fields only with the full-stack boundary
+that owns them and its redaction tests.
+
+Each deployable's `instrumentation.ts` registers `@vercel/otel` only when
+`NEXT_RUNTIME=nodejs`, with automatic instrumentation and
+`PrismaInstrumentation`. This is the sole OpenTelemetry provider. The same
+composition root loads server Sentry with `skipOpenTelemetrySetup: true`; web
+also initializes browser Sentry from `instrumentation-client.ts`. Next request
+errors, web render/global errors, and final Inngest failures are captured.
+
+Sentry release/source-map upload occurs only during the Next.js build. The
+protected workflow maps `SENTRY_ORG`, an app-specific project slug, and
+`SENTRY_AUTH_TOKEN` to the build, then excludes those values from the deployed
+runtime. Feature code uses the shared logger/context and does not instantiate
+console loggers, Sentry clients, or OpenTelemetry exporters directly.
 
 ## Testing contract
 
@@ -246,7 +270,9 @@ TypeScript infrastructure is ready for product code only when:
 - environment schemas fail fast for missing or cross-deploy secrets;
 - database composition works with both web and worker roles;
 - the workflow app serves a signed empty/platform registry and a PII-free local infrastructure canary completes;
-- structured logs/traces propagate one correlation ID through deployable health and infrastructure-canary boundaries;
+- readiness logs attach validated/generated correlation IDs, workflow handlers
+  receive run-scoped correlation context, and active Node spans add trace/span
+  IDs;
 - current localization, colour, unit, browser, and accessibility checks still pass;
 - `pnpm check:foundation` runs all static, database, integration, and build gates documented in [Local Development and Testing](./LOCAL_DEVELOPMENT_AND_TESTING.md).
 

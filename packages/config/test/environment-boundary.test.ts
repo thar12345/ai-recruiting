@@ -7,6 +7,17 @@ import {
 
 const CONTROL_PLANE_ENVIRONMENT_NAMES = [
   "INNGEST_API_KEY",
+  "SENTRY_AUTH_TOKEN",
+  "SENTRY_ORG",
+  "SENTRY_PROJECT",
+  "SENTRY_WEB_DSN",
+  "SENTRY_WEB_OTLP_TRACES_ENDPOINT",
+  "SENTRY_WEB_OTLP_HEADERS",
+  "SENTRY_WEB_PROJECT",
+  "SENTRY_WORKFLOWS_DSN",
+  "SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT",
+  "SENTRY_WORKFLOWS_OTLP_HEADERS",
+  "SENTRY_WORKFLOWS_PROJECT",
   "SUPABASE_ACCESS_TOKEN",
   "SUPABASE_ORG_ID",
   "SUPABASE_PROJECT_REF",
@@ -38,7 +49,6 @@ describe("deployment environment boundaries", () => {
         "VERCEL_REGION",
         "AWS_PROFILE",
         "AWS_REGION",
-        "SENTRY_AUTH_TOKEN",
       ]),
     ).not.toThrow();
     expect(() =>
@@ -50,7 +60,6 @@ describe("deployment environment boundaries", () => {
         "VERCEL_REGION",
         "AWS_PROFILE",
         "AWS_REGION",
-        "SENTRY_AUTH_TOKEN",
       ]),
     ).not.toThrow();
   });

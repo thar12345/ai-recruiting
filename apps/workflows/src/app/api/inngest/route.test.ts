@@ -24,6 +24,22 @@ vi.mock("@provena/config/workflows", () => ({
   ),
 }));
 
+vi.mock("../../../observability", () => {
+  const logger = {
+    debug: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+  };
+
+  return {
+    workflowsLogger: {
+      ...logger,
+      child: vi.fn(() => logger),
+    },
+  };
+});
+
 import { GET } from "./route";
 
 describe("Inngest serve route", () => {

@@ -148,12 +148,28 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "INNGEST_SIGNING_KEY",
     "INNGEST_SIGNING_KEY_FALLBACK",
     "LOG_LEVEL",
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
+    "SENTRY_DSN",
     "WORKER_DATABASE_URL",
   ]);
+  assert.match(
+    deployment,
+    /SENTRY_DSN: \$\{\{ secrets[.]SENTRY_WORKFLOWS_DSN \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: \$\{\{ vars[.]SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /OTEL_EXPORTER_OTLP_HEADERS: \$\{\{ secrets[.]SENTRY_WORKFLOWS_OTLP_HEADERS \}\}/u,
+  );
+  assert.doesNotMatch(deployment, /SENTRY_WEB_(?:DSN|OTLP)/u);
   assert.doesNotMatch(
     deployment,
-    /--env="(?:DIRECT_URL|INNGEST_API_KEY|VERCEL_TOKEN|WEB_DATABASE_URL)=/u,
+    /--env="(?:DIRECT_URL|INNGEST_API_KEY|SENTRY_AUTH_TOKEN|SENTRY_ORG|SENTRY_PROJECT|VERCEL_TOKEN|WEB_DATABASE_URL)=/u,
   );
 });
 
@@ -163,8 +179,18 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "Retain staging web candidate",
   );
   assert.match(build, /NEXT_PUBLIC_APP_ENV: staging/u);
+  assert.match(
+    build,
+    /NEXT_PUBLIC_SENTRY_DSN: \$\{\{ secrets[.]SENTRY_WEB_DSN \}\}/u,
+  );
   assert.match(build, /NEXT_PUBLIC_SUPABASE_URL: \$\{\{/u);
   assert.match(build, /NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: \$\{\{/u);
+  assert.match(
+    build,
+    /SENTRY_AUTH_TOKEN: \$\{\{ secrets[.]SENTRY_AUTH_TOKEN \}\}/u,
+  );
+  assert.match(build, /SENTRY_ORG: \$\{\{ vars[.]SENTRY_ORG \}\}/u);
+  assert.match(build, /SENTRY_PROJECT: \$\{\{ vars[.]SENTRY_WEB_PROJECT \}\}/u);
   assert.doesNotMatch(build, /--build-env/u);
 
   const deployment = step(
@@ -183,11 +209,56 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "INNGEST_EVENT_KEY",
     "LOG_LEVEL",
     "NEXT_PUBLIC_APP_ENV",
+    "NEXT_PUBLIC_SENTRY_DSN",
     "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
     "NEXT_PUBLIC_SUPABASE_URL",
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
+    "SENTRY_DSN",
     "WORKFLOWS_ORIGIN",
   ]);
+  assert.match(deployment, /SENTRY_DSN: \$\{\{ secrets[.]SENTRY_WEB_DSN \}\}/u);
+  assert.match(
+    deployment,
+    /OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: \$\{\{ vars[.]SENTRY_WEB_OTLP_TRACES_ENDPOINT \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /OTEL_EXPORTER_OTLP_HEADERS: \$\{\{ secrets[.]SENTRY_WEB_OTLP_HEADERS \}\}/u,
+  );
+  assert.doesNotMatch(deployment, /SENTRY_WORKFLOWS_(?:DSN|OTLP)/u);
+  assert.doesNotMatch(
+    deployment,
+    /--env="(?:DIRECT_URL|INNGEST_API_KEY|SENTRY_AUTH_TOKEN|SENTRY_ORG|SENTRY_PROJECT|VERCEL_TOKEN|WORKER_DATABASE_URL)=/u,
+  );
+});
+
+test("builds workflow source maps without exposing release credentials", () => {
+  const build = step(
+    "Build staging workflow candidate",
+    "Preflight staging release configuration",
+  );
+  assert.match(
+    build,
+    /SENTRY_AUTH_TOKEN: \$\{\{ secrets[.]SENTRY_AUTH_TOKEN \}\}/u,
+  );
+  assert.match(build, /SENTRY_ORG: \$\{\{ vars[.]SENTRY_ORG \}\}/u);
+  assert.match(
+    build,
+    /SENTRY_PROJECT: \$\{\{ vars[.]SENTRY_WORKFLOWS_PROJECT \}\}/u,
+  );
+
+  for (const [name, nextName] of [
+    ["Deploy staging workflow candidate", "Check staging workflow candidate"],
+    ["Deploy staging web candidate", "Check staging web candidate liveness"],
+  ] as const) {
+    const deployment = step(name, nextName);
+    assert.doesNotMatch(
+      deployment,
+      /--env="(?:SENTRY_AUTH_TOKEN|SENTRY_ORG|SENTRY_PROJECT)=/u,
+    );
+  }
 });
 
 test("syncs the exact neutral registry and runs its hosted canary", () => {
@@ -221,6 +292,37 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(preflight, /loadHostedDatabaseProvisioningConfig\("staging"\)/u);
   assert.match(preflight, /parseWebServerEnv/u);
   assert.match(preflight, /parseWorkflowsEnv/u);
+  for (const requiredName of [
+    "NEXT_PUBLIC_SENTRY_DSN",
+    "SENTRY_AUTH_TOKEN",
+    "SENTRY_ORG",
+    "SENTRY_WEB_DSN",
+    "SENTRY_WEB_OTLP_TRACES_ENDPOINT",
+    "SENTRY_WEB_OTLP_HEADERS",
+    "SENTRY_WEB_PROJECT",
+    "SENTRY_WORKFLOWS_DSN",
+    "SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT",
+    "SENTRY_WORKFLOWS_OTLP_HEADERS",
+    "SENTRY_WORKFLOWS_PROJECT",
+  ]) {
+    assert.match(
+      preflight,
+      new RegExp(`test -n "\\$\\{${requiredName}\\}"`, "u"),
+    );
+  }
+  assert.match(preflight, /SENTRY_DSN: process[.]env[.]SENTRY_WEB_DSN/u);
+  assert.match(preflight, /process[.]env[.]SENTRY_WEB_OTLP_TRACES_ENDPOINT/u);
+  assert.match(preflight, /process[.]env[.]SENTRY_WEB_OTLP_HEADERS/u);
+  assert.match(preflight, /SENTRY_DSN: process[.]env[.]SENTRY_WORKFLOWS_DSN/u);
+  assert.match(
+    preflight,
+    /process[.]env[.]SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT/u,
+  );
+  assert.match(preflight, /process[.]env[.]SENTRY_WORKFLOWS_OTLP_HEADERS/u);
+  assert.ok(
+    workflow.indexOf("- name: Preflight staging release configuration") <
+      workflow.indexOf("- name: Provision hosted database"),
+  );
 
   const inngestPreflight = step(
     "Preflight staging Inngest API",

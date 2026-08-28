@@ -32,7 +32,7 @@ const sharedEnvironment = {
   INNGEST_EVENT_KEY: "fake-local-only",
   HEALTHCHECK_TOKEN: "fake-local-only",
   SENTRY_DSN: "",
-  OTEL_EXPORTER_OTLP_ENDPOINT: "",
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "",
   OTEL_EXPORTER_OTLP_HEADERS: "",
 } as const;
 

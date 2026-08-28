@@ -7,6 +7,10 @@ import Loading from "@/app/loading";
 import type { AppMessages } from "@/i18n/messages";
 import { renderWithIntl } from "@/test/render-with-intl";
 
+const captureException = vi.hoisted(() => vi.fn());
+
+vi.mock("@sentry/nextjs", () => ({ captureException }));
+
 const markers = {
   loading: "[loading-marker]",
   code: "[error-code-marker]",
@@ -47,8 +51,9 @@ describe("localized application states", () => {
 
   it("renders and operates the error state from the active catalog", () => {
     const retry = vi.fn();
+    const error = new Error("fixture");
 
-    renderWithIntl(<ErrorState error={new Error("fixture")} retry={retry} />, {
+    renderWithIntl(<ErrorState error={error} retry={retry} />, {
       locale: "es",
       messages: markerMessages,
     });
@@ -58,6 +63,7 @@ describe("localized application states", () => {
     expect(alert).toHaveTextContent(markers.title);
     expect(alert).toHaveTextContent(markers.description);
     expect(document.title).toBe(markers.documentTitle);
+    expect(captureException).toHaveBeenCalledWith(error);
 
     fireEvent.click(screen.getByRole("button", { name: markers.retry }));
 

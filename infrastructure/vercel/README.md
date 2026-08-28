@@ -3,7 +3,7 @@
 **Status:** Both staging Vercel projects and their liveness-only bootstrap
 deployments are live; the combined database/workflow/web release is checked but
 cannot run until the remaining protected Supabase, Vercel, readiness, and
-Inngest credentials are supplied<br>
+Inngest, Sentry, and OTLP credentials are supplied<br>
 **Last verified:** August 28, 2026
 
 This capability owns generic staging deployment infrastructure only. It does
@@ -35,15 +35,18 @@ aliases must not be used by the other runtime, Inngest, monitors, or operators.
 Neither project stores persistent custom runtime values. The release passes
 only deployment-scoped values. Web receives its origins/service identity,
 public Supabase build/runtime values, `DATABASE_URL`, `INNGEST_EVENT_KEY`, and
-`HEALTHCHECK_TOKEN`. Workflows receives its generic runtime identity,
-`WORKER_DATABASE_URL`, the Inngest event/signing keys, and the same readiness
-token. Release-only values such as `DIRECT_URL`, `VERCEL_TOKEN`,
-`SUPABASE_ACCESS_TOKEN`, and `INNGEST_API_KEY` never enter a Vercel runtime.
+`HEALTHCHECK_TOKEN`, its Sentry server/browser DSN, and its OTLP endpoint/header
+pair. Workflows receives its generic runtime identity, `WORKER_DATABASE_URL`,
+the Inngest event/signing keys, the same readiness token, and its own Sentry/OTLP
+values. Release-only values such as `DIRECT_URL`, `VERCEL_TOKEN`,
+`SUPABASE_ACCESS_TOKEN`, `INNGEST_API_KEY`, `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`,
+and `SENTRY_PROJECT` never enter a Vercel runtime.
 
 The GitHub `staging` environment permits only `main`. It records both canonical
 origins, both immutable bootstrap deployment IDs, the Supabase target/public
 URL/publishable key, and the exact `INNGEST_ENVIRONMENT=staging` value. The
 Vercel organization and both project IDs are encrypted environment secrets.
+No Sentry or OTLP variable/secret is installed there yet.
 
 Both canonical bootstrap deployments return exact
 `200 { "status": "ok" }` from `/api/health`. The workflow bootstrap was built
@@ -62,13 +65,25 @@ The checked release still needs these GitHub `staging` environment secrets:
 - one generated `HEALTHCHECK_TOKEN` of at least 64 characters;
 - staging `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, and
   environment-scoped `INNGEST_API_KEY`;
-- `INNGEST_SIGNING_KEY_FALLBACK` only while rotating a signing key.
+- `INNGEST_SIGNING_KEY_FALLBACK` only while rotating a signing key;
+- `SENTRY_AUTH_TOKEN`, `SENTRY_WEB_DSN`, `SENTRY_WORKFLOWS_DSN`,
+  `SENTRY_WEB_OTLP_HEADERS`, and `SENTRY_WORKFLOWS_OTLP_HEADERS`.
+
+It also needs these exact GitHub `staging` environment variables:
+
+- `SENTRY_ORG`;
+- `SENTRY_WEB_PROJECT` and `SENTRY_WORKFLOWS_PROJECT`;
+- `SENTRY_WEB_OTLP_TRACES_ENDPOINT` and `SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT`.
 
 An Inngest organization owner must first create or select the `staging` custom
 environment and issue its runtime and API keys. The authenticated local Inngest
 CLI is not a Cloud provisioning identity. Sentry and OTLP values remain
-optional until the separate observability capability installs working
-exporters; do not use fake telemetry values to satisfy configuration.
+required for hosted release now that the exporters are installed; do not use
+fake telemetry values to satisfy configuration. The current local
+`sentry-cli` token has only `org:ci`; `sentry-cli organizations list` returns
+`403`, so it cannot discover, verify, or provision the web/workflow projects.
+An authorized Sentry owner must first create or confirm those projects and
+provide their slugs, DSNs, OTLP client endpoints/headers, and a release token.
 
 Enter values directly through protected prompts so they do not enter shell
 history:
@@ -82,8 +97,18 @@ gh secret set WORKER_DATABASE_URL --env staging --repo provena-eng/provena-os
 gh secret set INNGEST_EVENT_KEY --env staging --repo provena-eng/provena-os
 gh secret set INNGEST_SIGNING_KEY --env staging --repo provena-eng/provena-os
 gh secret set INNGEST_API_KEY --env staging --repo provena-eng/provena-os
+gh secret set SENTRY_AUTH_TOKEN --env staging --repo provena-eng/provena-os
+gh secret set SENTRY_WEB_DSN --env staging --repo provena-eng/provena-os
+gh secret set SENTRY_WORKFLOWS_DSN --env staging --repo provena-eng/provena-os
+gh secret set SENTRY_WEB_OTLP_HEADERS --env staging --repo provena-eng/provena-os
+gh secret set SENTRY_WORKFLOWS_OTLP_HEADERS --env staging --repo provena-eng/provena-os
 openssl rand -hex 32 | gh secret set HEALTHCHECK_TOKEN --env staging --repo provena-eng/provena-os
 ```
+
+Set the five nonsecret Sentry values with `gh variable set --env staging` after
+the project inventory is confirmed. The release maps `SENTRY_WEB_DSN` to both
+web `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN`; there is no separate GitHub
+`NEXT_PUBLIC_SENTRY_DSN` value.
 
 Do not copy interactive Vercel/Supabase refresh credentials into GitHub. Record
 credential ownership and expiry in the company password manager/infrastructure
@@ -95,8 +120,10 @@ inventory.
 an explicit manual dispatch of `main`, through one non-cancelling
 `release-staging` lock. It:
 
-1. installs the frozen workspace, verifies both exact Vercel projects, and
-   builds protected production-target candidates before database mutation;
+1. installs the frozen workspace, verifies both exact Vercel projects,
+   requires both apps' Sentry/OTLP configuration, builds protected
+   production-target candidates, and uploads release source maps before
+   database mutation;
 2. captures both serving deployment IDs and proves both runtime ranges overlap
    the checked target database window;
 3. provisions the generic hosted database exactly once with
@@ -131,8 +158,9 @@ The first credentialed run may enable `bootstrap_foundation` only while both
 canonical deployments match their recorded bootstrap IDs. Later runs require
 normal authenticated readiness. Keep the release manual until every value
 above exists and one protected dispatch passes. Contract/drop migrations,
-production deployment, general observability, and product smoke paths remain
-separate capabilities.
+production deployment, hosted telemetry/alerting verification, and product
+smoke paths remain separate capabilities. Do not dispatch staging until every
+protected value in this section exists.
 
 ## Inspect without revealing values
 

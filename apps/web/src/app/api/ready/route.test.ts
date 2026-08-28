@@ -10,6 +10,8 @@ import {
   type Database,
 } from "@provena/database";
 
+import { webLogger } from "@/observability";
+
 import { GET } from "./route";
 
 vi.mock("@provena/config/web-readiness", () => ({
@@ -20,6 +22,10 @@ vi.mock("@provena/database", () => ({
   createDatabase: vi.fn(),
   MAX_SCHEMA_REVISION: "20260828115502",
   MIN_SCHEMA_REVISION: "20260828111059",
+}));
+
+vi.mock("@/observability", () => ({
+  webLogger: { error: vi.fn() },
 }));
 
 const config = Object.freeze({
@@ -34,6 +40,7 @@ const revision = MAX_SCHEMA_REVISION;
 const minimumRuntimeRevision = "20260827114317";
 const loadConfig = vi.mocked(loadWebReadinessConfig);
 const createRuntimeDatabase = vi.mocked(createDatabase);
+const logger = vi.mocked(webLogger);
 
 function readinessRequest(token: string = config.healthcheckToken): Request {
   return new Request("https://staging.provena.example/api/ready", {
@@ -111,8 +118,6 @@ describe("web readiness route", () => {
   it("reports an incompatible schema after closing the database", async () => {
     const database = databaseHandle({ status: "incompatible" });
     createRuntimeDatabase.mockReturnValue(database);
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-
     const response = await GET(readinessRequest());
 
     expect(response.status).toBe(503);
@@ -121,16 +126,9 @@ describe("web readiness route", () => {
       status: "unavailable",
     });
     expect(database.close).toHaveBeenCalledOnce();
-    expect(log).toHaveBeenCalledWith(
-      JSON.stringify({
-        app_version: config.appVersion,
-        environment: config.appEnv,
-        event: "readiness_failed",
-        level: "error",
-        reason: "schema_incompatible",
-        service: "provena-web",
-        timestamp: "2026-08-28T12:00:00.000Z",
-      }),
+    expect(logger.error).toHaveBeenCalledWith(
+      { reason: "schema_incompatible" },
+      "readiness_failed",
     );
   });
 
@@ -144,8 +142,6 @@ describe("web readiness route", () => {
       new Error("postgresql://secret@database.invalid"),
     );
     createRuntimeDatabase.mockReturnValue(database);
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-
     const response = await GET(readinessRequest());
 
     expect(response.status).toBe(503);
@@ -154,8 +150,8 @@ describe("web readiness route", () => {
       status: "unavailable",
     });
     expect(database.close).toHaveBeenCalledOnce();
-    expect(log).toHaveBeenCalledOnce();
-    expect(log.mock.calls[0]?.join(" ")).not.toContain("secret");
+    expect(logger.error).toHaveBeenCalledOnce();
+    expect(logger.error.mock.calls[0]).not.toContain("secret");
   });
 
   it("treats a failed database close as unavailable", async () => {
@@ -166,8 +162,6 @@ describe("web readiness route", () => {
     });
     vi.mocked(database.close).mockRejectedValue(new Error("close failed"));
     createRuntimeDatabase.mockReturnValue(database);
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-
     const response = await GET(readinessRequest());
 
     expect(response.status).toBe(503);
@@ -182,8 +176,6 @@ describe("web readiness route", () => {
     loadConfig.mockImplementation(() => {
       throw new Error("DATABASE_URL=postgresql://secret");
     });
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-
     const response = await GET(readinessRequest());
 
     expect(response.status).toBe(503);
@@ -192,17 +184,10 @@ describe("web readiness route", () => {
       status: "unavailable",
     });
     expect(createRuntimeDatabase).not.toHaveBeenCalled();
-    expect(log).toHaveBeenCalledWith(
-      JSON.stringify({
-        app_version: "unknown",
-        environment: "unknown",
-        event: "readiness_failed",
-        level: "error",
-        reason: "initializing",
-        service: "provena-web",
-        timestamp: "2026-08-28T12:00:00.000Z",
-      }),
+    expect(logger.error).toHaveBeenCalledWith(
+      { reason: "initializing" },
+      "readiness_failed",
     );
-    expect(log.mock.calls[0]?.join(" ")).not.toContain("secret");
+    expect(logger.error.mock.calls[0]).not.toContain("secret");
   });
 });

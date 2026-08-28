@@ -24,7 +24,7 @@ const sharedHostedEnv = {
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   INNGEST_EVENT_KEY: "test-only-inngest-event-key",
   LOG_LEVEL: "info",
-  OTEL_EXPORTER_OTLP_ENDPOINT: "https://otel.example.invalid/v1/traces",
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "https://otel.example.invalid/v1/traces",
   OTEL_EXPORTER_OTLP_HEADERS: "authorization=test-only",
   SENTRY_DSN: "https://server@example.invalid/1",
 } satisfies EnvironmentFixture;
@@ -56,7 +56,7 @@ const sharedLocalEnv = {
   INNGEST_DEV: "1",
   INNGEST_EVENT_KEY: "test-only-inngest-event-key",
   LOG_LEVEL: "debug",
-  OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318/v1/traces",
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://127.0.0.1:4318/v1/traces",
   OTEL_EXPORTER_OTLP_HEADERS: "authorization=test-only",
   SENTRY_DSN: "https://server@example.invalid/1",
 } satisfies EnvironmentFixture;

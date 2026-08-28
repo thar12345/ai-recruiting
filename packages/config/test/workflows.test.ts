@@ -17,7 +17,7 @@ const workflowsConfigKeys = [
   "inngestSigningKey",
   "inngestSigningKeyFallback",
   "logLevel",
-  "otelExporterOtlpEndpoint",
+  "otelExporterOtlpTracesEndpoint",
   "otelExporterOtlpHeaders",
   "otelServiceName",
   "sentryDsn",
@@ -53,19 +53,19 @@ describe("workflows environment", () => {
     expect(config.inngestSigningKeyFallback).toBeUndefined();
   });
 
-  it("allows telemetry to be absent until exporters are installed", () => {
+  it("allows telemetry to be absent locally", () => {
     const config = parseWorkflowsEnv(
       omitEnvironmentKey(
         omitEnvironmentKey(
-          omitEnvironmentKey(hostedWorkflowsEnv, "SENTRY_DSN"),
-          "OTEL_EXPORTER_OTLP_ENDPOINT",
+          omitEnvironmentKey(localWorkflowsEnv, "SENTRY_DSN"),
+          "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
         ),
         "OTEL_EXPORTER_OTLP_HEADERS",
       ),
     );
 
     expect(config.sentryDsn).toBeUndefined();
-    expect(config.otelExporterOtlpEndpoint).toBeUndefined();
+    expect(config.otelExporterOtlpTracesEndpoint).toBeUndefined();
     expect(config.otelExporterOtlpHeaders).toBeUndefined();
   });
 
@@ -84,7 +84,10 @@ describe("workflows environment", () => {
     "INNGEST_EVENT_KEY",
     "INNGEST_SIGNING_KEY",
     "LOG_LEVEL",
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_SERVICE_NAME",
+    "SENTRY_DSN",
     "WORKER_DATABASE_URL",
   ])("requires %s", (key) => {
     expect(() =>
@@ -97,7 +100,7 @@ describe("workflows environment", () => {
       parseWorkflowsEnv(
         omitEnvironmentKey(hostedWorkflowsEnv, "OTEL_EXPORTER_OTLP_HEADERS"),
       ),
-    ).toThrow(/OTEL_EXPORTER_OTLP_ENDPOINT/);
+    ).toThrow(/OTEL_EXPORTER_OTLP_TRACES_ENDPOINT/);
   });
 
   it("requires the workflows OTel service identity", () => {
@@ -174,7 +177,8 @@ describe("workflows environment", () => {
     expect(() =>
       parseWorkflowsEnv({
         ...localWorkflowsEnv,
-        OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel.example.invalid/v1/traces",
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+          "http://otel.example.invalid/v1/traces",
       }),
     ).toThrow();
     expect(() =>
@@ -189,8 +193,8 @@ describe("workflows environment", () => {
     expect(() =>
       parseWorkflowsEnv({
         ...hostedWorkflowsEnv,
-        OTEL_EXPORTER_OTLP_ENDPOINT: "https://127.0.0.2/v1/traces",
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "https://127.0.0.2/v1/traces",
       }),
-    ).toThrow(/OTEL_EXPORTER_OTLP_ENDPOINT/);
+    ).toThrow(/OTEL_EXPORTER_OTLP_TRACES_ENDPOINT/);
   });
 });

@@ -138,8 +138,12 @@ jobs:
         env:
           APP_VERSION: ${{ github.sha }}
           NEXT_PUBLIC_APP_ENV: staging
+          NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_WEB_PROJECT }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -207,6 +211,9 @@ jobs:
       - name: Build staging workflow candidate
         env:
           APP_VERSION: ${{ github.sha }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_WORKFLOWS_PROJECT }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -226,8 +233,19 @@ jobs:
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           LOG_LEVEL: info
           NEXT_PUBLIC_APP_ENV: staging
+          NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_WEB_DSN: ${{ secrets.SENTRY_WEB_DSN }}
+          SENTRY_WEB_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WEB_OTLP_TRACES_ENDPOINT }}
+          SENTRY_WEB_OTLP_HEADERS: ${{ secrets.SENTRY_WEB_OTLP_HEADERS }}
+          SENTRY_WEB_PROJECT: ${{ vars.SENTRY_WEB_PROJECT }}
+          SENTRY_WORKFLOWS_DSN: ${{ secrets.SENTRY_WORKFLOWS_DSN }}
+          SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT }}
+          SENTRY_WORKFLOWS_OTLP_HEADERS: ${{ secrets.SENTRY_WORKFLOWS_OTLP_HEADERS }}
+          SENTRY_WORKFLOWS_PROJECT: ${{ vars.SENTRY_WORKFLOWS_PROJECT }}
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
@@ -237,6 +255,17 @@ jobs:
           WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
         run: |
           test -n "${SUPABASE_ACCESS_TOKEN}"
+          test -n "${SENTRY_AUTH_TOKEN}"
+          test -n "${SENTRY_ORG}"
+          test -n "${NEXT_PUBLIC_SENTRY_DSN}"
+          test -n "${SENTRY_WEB_DSN}"
+          test -n "${SENTRY_WEB_OTLP_TRACES_ENDPOINT}"
+          test -n "${SENTRY_WEB_OTLP_HEADERS}"
+          test -n "${SENTRY_WEB_PROJECT}"
+          test -n "${SENTRY_WORKFLOWS_DSN}"
+          test -n "${SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT}"
+          test -n "${SENTRY_WORKFLOWS_OTLP_HEADERS}"
+          test -n "${SENTRY_WORKFLOWS_PROJECT}"
           test "${NEXT_PUBLIC_SUPABASE_URL}" = "https://${SUPABASE_PROJECT_REF}.supabase.co"
           pnpm exec tsx -e '
             import { loadHostedDatabaseProvisioningConfig } from "@provena/config/release";
@@ -249,10 +278,20 @@ jobs:
             parseWebServerEnv({
               ...process.env,
               DATABASE_URL: process.env.WEB_DATABASE_URL,
+              SENTRY_DSN: process.env.SENTRY_WEB_DSN,
+              OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+                process.env.SENTRY_WEB_OTLP_TRACES_ENDPOINT,
+              OTEL_EXPORTER_OTLP_HEADERS:
+                process.env.SENTRY_WEB_OTLP_HEADERS,
               OTEL_SERVICE_NAME: "provena-web",
             });
             parseWorkflowsEnv({
               ...process.env,
+              SENTRY_DSN: process.env.SENTRY_WORKFLOWS_DSN,
+              OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+                process.env.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT,
+              OTEL_EXPORTER_OTLP_HEADERS:
+                process.env.SENTRY_WORKFLOWS_OTLP_HEADERS,
               OTEL_SERVICE_NAME: "provena-workflows",
             });
           '
@@ -697,6 +736,9 @@ jobs:
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
+          SENTRY_DSN: ${{ secrets.SENTRY_WORKFLOWS_DSN }}
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT }}
+          OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.SENTRY_WORKFLOWS_OTLP_HEADERS }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -712,6 +754,9 @@ jobs:
             --env="APP_ORIGIN=${VERCEL_WEB_ORIGIN%/}" \
             --env="LOG_LEVEL=info" \
             --env="OTEL_SERVICE_NAME=provena-workflows" \
+            --env="SENTRY_DSN=${SENTRY_DSN}" \
+            --env="OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT}" \
+            --env="OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS}" \
             --env="WORKER_DATABASE_URL=${WORKER_DATABASE_URL}" \
             --env="INNGEST_EVENT_KEY=${INNGEST_EVENT_KEY}" \
             --env="INNGEST_SIGNING_KEY=${INNGEST_SIGNING_KEY}" \
@@ -1124,8 +1169,12 @@ jobs:
           APP_VERSION: ${{ github.sha }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
+          NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WEB_OTLP_TRACES_ENDPOINT }}
+          OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.SENTRY_WEB_OTLP_HEADERS }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -1143,10 +1192,14 @@ jobs:
             --env="WORKFLOWS_ORIGIN=${VERCEL_WORKFLOWS_ORIGIN%/}" \
             --env="LOG_LEVEL=info" \
             --env="OTEL_SERVICE_NAME=provena-web" \
+            --env="SENTRY_DSN=${SENTRY_DSN}" \
+            --env="OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT}" \
+            --env="OTEL_EXPORTER_OTLP_HEADERS=${OTEL_EXPORTER_OTLP_HEADERS}" \
             --env="DATABASE_URL=${WEB_DATABASE_URL}" \
             --env="INNGEST_EVENT_KEY=${INNGEST_EVENT_KEY}" \
             --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
             --env="NEXT_PUBLIC_APP_ENV=staging" \
+            --env="NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN}" \
             --env="NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}" \
             --env="NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}" \
             --token="${VERCEL_TOKEN}")"

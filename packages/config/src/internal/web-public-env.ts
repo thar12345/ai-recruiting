@@ -214,7 +214,14 @@ export function parseWebPublicEnv(environment: Environment): WebPublicConfig {
     ),
   );
 
-  if (parsed.NEXT_PUBLIC_SENTRY_DSN !== undefined) {
+  if (
+    isHosted(parsed.NEXT_PUBLIC_APP_ENV) &&
+    parsed.NEXT_PUBLIC_SENTRY_DSN === undefined
+  ) {
+    issues.push(
+      configIssue("NEXT_PUBLIC_SENTRY_DSN", "is required when hosted"),
+    );
+  } else if (parsed.NEXT_PUBLIC_SENTRY_DSN !== undefined) {
     pushIssue(
       issues,
       validatePublicSentryDsn(

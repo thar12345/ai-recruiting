@@ -7,7 +7,10 @@ configuration, the generic Supabase schemas and roles, protected local lifecycle
 tooling, database checks, bounded runtime database access, one-command local
 bootstrap, runtime health verification, a neutral local Inngest runtime with an
 end-to-end infrastructure canary, application/database CI, and a guarded
-hosted Supabase staging provisioner. A checked CloudFormation foundation also
+hosted Supabase staging provisioner. The runtime observability foundation is
+also checked: both Node deployables use centrally redacted Pino logs, Vercel
+OpenTelemetry with Prisma spans, and Sentry error/release instrumentation;
+local exporters remain optional. A checked CloudFormation foundation also
 defines the retained AWS backup destination, encryption, logging, and
 least-privilege roles; its live deployment is tracked separately from the
 template. The protected staging environment now has separate live web and
@@ -15,7 +18,8 @@ workflow Vercel projects, liveness-only bootstraps, and one checked release that
 migrates once, verifies and cuts over the workflow project domain, syncs and runs
 the neutral hosted Inngest canary, then verifies and cuts over the web project
 domain. Live credentialed readiness and
-Inngest sync await the remaining protected values and first manual dispatch. A
+Inngest sync, Sentry/OTLP ingestion, and source-map publication await the
+remaining protected values and first manual dispatch. A
 protected daily production
 backup workflow, read-only database-login provisioner, checked data
 classification, encrypted S3 publication/round-trip verification, and isolated
@@ -25,8 +29,9 @@ and reachable workflow failures. They are not
 operational yet: there is no production Supabase project or live AWS backup
 stack, and the `production-backup` GitHub environment has no variables or
 secrets. The infrastructure sequence still owns general application
-observability, production provisioning/deployment, and hosted recovery
-exercises.
+observability activation, production provisioning/deployment, and hosted
+recovery exercises. No hosted application telemetry, application alert route,
+or retention policy has been verified yet.
 PRD tables and workflows, Auth users/sign-in/providers, Storage buckets and
 policies, Vault/provider credentials, Slack configuration, inbox/outbox
 behavior, provider adapters, and business APIs or UI are delivered with the
@@ -278,6 +283,14 @@ values their probes need so invalid runtime state maps to a safe response. Only 
 `NEXT_PUBLIC_*` values can enter browser code. Database URLs must use the
 correct local or hosted runtime login, and configuration errors never include
 secret values.
+
+Local setup writes empty Sentry/OTLP values, which disables export while
+retaining pretty Pino logs. Hosted web and workflow configuration requires a
+deployable-specific `SENTRY_DSN` plus paired
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`/`OTEL_EXPORTER_OTLP_HEADERS`; hosted web also
+requires `NEXT_PUBLIC_SENTRY_DSN`. The protected release supplies Sentry's
+organization, project, and auth token only to the build that uploads source
+maps. Those build-only credentials never enter a Vercel runtime deployment.
 
 The root `.env.example` is a safe reference contract, not an application
 environment file. `pnpm local:setup` validates the local projections and creates

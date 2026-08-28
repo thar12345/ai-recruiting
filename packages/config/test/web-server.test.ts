@@ -13,7 +13,7 @@ const webServerConfigKeys = [
   "inngestDev",
   "inngestEventKey",
   "logLevel",
-  "otelExporterOtlpEndpoint",
+  "otelExporterOtlpTracesEndpoint",
   "otelExporterOtlpHeaders",
   "otelServiceName",
   "sentryDsn",
@@ -50,19 +50,22 @@ describe("web server environment", () => {
     expect(config.inngestBaseUrl).toBe("http://127.0.0.1:8288");
   });
 
-  it("allows telemetry to be absent until exporters are installed", () => {
+  it("allows telemetry to be absent locally", () => {
     const config = parseWebServerEnv(
       omitEnvironmentKey(
         omitEnvironmentKey(
-          omitEnvironmentKey(hostedWebEnv, "SENTRY_DSN"),
-          "OTEL_EXPORTER_OTLP_ENDPOINT",
+          omitEnvironmentKey(
+            omitEnvironmentKey(localWebEnv, "NEXT_PUBLIC_SENTRY_DSN"),
+            "SENTRY_DSN",
+          ),
+          "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
         ),
         "OTEL_EXPORTER_OTLP_HEADERS",
       ),
     );
 
     expect(config.sentryDsn).toBeUndefined();
-    expect(config.otelExporterOtlpEndpoint).toBeUndefined();
+    expect(config.otelExporterOtlpTracesEndpoint).toBeUndefined();
     expect(config.otelExporterOtlpHeaders).toBeUndefined();
   });
 
@@ -74,7 +77,11 @@ describe("web server environment", () => {
     "HEALTHCHECK_TOKEN",
     "INNGEST_EVENT_KEY",
     "LOG_LEVEL",
+    "NEXT_PUBLIC_SENTRY_DSN",
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_SERVICE_NAME",
+    "SENTRY_DSN",
     "WORKFLOWS_ORIGIN",
     "NEXT_PUBLIC_APP_ENV",
     "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
@@ -88,9 +95,9 @@ describe("web server environment", () => {
   it("requires the OTel endpoint and headers together when configured", () => {
     expect(() =>
       parseWebServerEnv(
-        omitEnvironmentKey(hostedWebEnv, "OTEL_EXPORTER_OTLP_ENDPOINT"),
+        omitEnvironmentKey(hostedWebEnv, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"),
       ),
-    ).toThrow(/OTEL_EXPORTER_OTLP_ENDPOINT/);
+    ).toThrow(/OTEL_EXPORTER_OTLP_TRACES_ENDPOINT/);
   });
 
   it.each(["local", "test"])(
@@ -181,9 +188,9 @@ describe("web server environment", () => {
     expect(() =>
       parseWebServerEnv({
         ...hostedWebEnv,
-        OTEL_EXPORTER_OTLP_ENDPOINT: "https://127.0.0.2/v1/traces",
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "https://127.0.0.2/v1/traces",
       }),
-    ).toThrow(/OTEL_EXPORTER_OTLP_ENDPOINT/);
+    ).toThrow(/OTEL_EXPORTER_OTLP_TRACES_ENDPOINT/);
   });
 
   it("validates a populated local Sentry DSN", () => {

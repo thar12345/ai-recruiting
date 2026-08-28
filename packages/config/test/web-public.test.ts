@@ -48,9 +48,9 @@ describe("web public environment", () => {
     );
   });
 
-  it("allows browser telemetry to be absent until it is installed", () => {
+  it("allows browser telemetry to be absent locally", () => {
     const config = parseWebPublicEnv(
-      omitEnvironmentKey(hostedWebPublicEnv, "NEXT_PUBLIC_SENTRY_DSN"),
+      omitEnvironmentKey(localWebPublicEnv, "NEXT_PUBLIC_SENTRY_DSN"),
     );
 
     expect(config.sentryDsn).toBeUndefined();
@@ -104,6 +104,7 @@ describe("web public environment", () => {
 
   it.each([
     "NEXT_PUBLIC_APP_ENV",
+    "NEXT_PUBLIC_SENTRY_DSN",
     "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
     "NEXT_PUBLIC_SUPABASE_URL",
   ])("requires %s", (key) => {

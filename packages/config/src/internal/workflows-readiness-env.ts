@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   appEnvSchema,
   nonEmptyStringSchema,
+  optionalStringSchema,
   type AppEnv,
   type Environment,
 } from "./base.ts";
@@ -15,6 +16,7 @@ import {
 import {
   validateHealthcheckToken,
   validateRuntimeDatabaseUrl,
+  validateTelemetry,
   validateVersion,
 } from "./primitives.ts";
 
@@ -23,6 +25,9 @@ export const WORKFLOWS_READINESS_ENVIRONMENT_NAMES = [
   "APP_VERSION",
   "WORKER_DATABASE_URL",
   "HEALTHCHECK_TOKEN",
+  "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+  "OTEL_EXPORTER_OTLP_HEADERS",
+  "SENTRY_DSN",
 ] as const;
 
 const workflowsReadinessSchema = z.object({
@@ -30,6 +35,9 @@ const workflowsReadinessSchema = z.object({
   APP_VERSION: nonEmptyStringSchema,
   WORKER_DATABASE_URL: nonEmptyStringSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
+  OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
+  SENTRY_DSN: optionalStringSchema,
 });
 
 export interface WorkflowsReadinessConfig {
@@ -48,6 +56,10 @@ export function parseWorkflowsReadinessEnv(
     APP_VERSION: environment.APP_VERSION,
     WORKER_DATABASE_URL: environment.WORKER_DATABASE_URL,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+      environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
+    OTEL_EXPORTER_OTLP_HEADERS: environment.OTEL_EXPORTER_OTLP_HEADERS,
+    SENTRY_DSN: environment.SENTRY_DSN,
   });
   if (!result.success) {
     throw new ConfigValidationError(scope, issuesFromZod(result.error));
@@ -67,6 +79,13 @@ export function parseWorkflowsReadinessEnv(
   ]) {
     if (issue !== undefined) issues.push(issue);
   }
+  validateTelemetry(
+    parsed.APP_ENV,
+    parsed.SENTRY_DSN,
+    parsed.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
+    parsed.OTEL_EXPORTER_OTLP_HEADERS,
+    issues,
+  );
   throwForIssues(scope, issues);
 
   return Object.freeze({

@@ -118,9 +118,49 @@ function expectedNames(
 const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ["apps/web/playwright.dev.config.ts", new Set(["CI"])],
   ["apps/web/playwright.shared.ts", new Set(["CI"])],
+  [
+    "apps/web/src/instrumentation-client.ts",
+    new Set(["NEXT_PUBLIC_APP_ENV", "NEXT_PUBLIC_SENTRY_DSN"]),
+  ],
+  [
+    "apps/web/src/instrumentation.ts",
+    new Set([
+      "APP_ENV",
+      "APP_VERSION",
+      "NEXT_RUNTIME",
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    ]),
+  ],
+  [
+    "apps/web/src/observability.ts",
+    new Set(["APP_ENV", "APP_VERSION", "LOG_LEVEL"]),
+  ],
+  [
+    "apps/web/src/sentry.server.config.ts",
+    new Set(["APP_ENV", "APP_VERSION", "SENTRY_DSN"]),
+  ],
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/i18n/actions.ts", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
+  [
+    "apps/workflows/src/instrumentation.ts",
+    new Set([
+      "APP_ENV",
+      "APP_VERSION",
+      "NEXT_RUNTIME",
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    ]),
+  ],
+  [
+    "apps/workflows/src/observability.ts",
+    new Set(["APP_ENV", "APP_VERSION", "LOG_LEVEL"]),
+  ],
+  [
+    "apps/workflows/src/sentry.server.config.ts",
+    new Set(["APP_ENV", "APP_VERSION", "SENTRY_DSN"]),
+  ],
   [
     "packages/config/src/backup.ts",
     expectedNames(

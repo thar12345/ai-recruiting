@@ -10,6 +10,8 @@ import {
   type Database,
 } from "@provena/database";
 
+import { workflowsLogger } from "../../../observability";
+
 import { GET } from "./route";
 
 vi.mock("@provena/config/workflows-readiness", () => ({
@@ -22,6 +24,10 @@ vi.mock("@provena/database", () => ({
   MIN_SCHEMA_REVISION: "20260828111059",
 }));
 
+vi.mock("../../../observability", () => ({
+  workflowsLogger: { error: vi.fn() },
+}));
+
 const config = Object.freeze({
   appEnv: "staging",
   appVersion: "0123456789abcdef0123456789abcdef01234567",
@@ -32,6 +38,7 @@ const config = Object.freeze({
 
 const loadConfig = vi.mocked(loadWorkflowsReadinessConfig);
 const createRuntimeDatabase = vi.mocked(createDatabase);
+const logger = vi.mocked(workflowsLogger);
 
 function readinessRequest(token: string = config.healthcheckToken): Request {
   return new Request("https://workflows-staging.provena.example/api/ready", {
@@ -100,7 +107,6 @@ describe("workflows readiness route", () => {
     createRuntimeDatabase.mockImplementation(() => {
       throw new Error("postgresql://secret@database.invalid");
     });
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
     const response = await GET(readinessRequest());
 
@@ -109,14 +115,13 @@ describe("workflows readiness route", () => {
       reason: "database_unreachable",
       status: "unavailable",
     });
-    expect(log).toHaveBeenCalledOnce();
-    expect(log.mock.calls[0]?.join(" ")).not.toContain("secret");
+    expect(logger.error).toHaveBeenCalledOnce();
+    expect(logger.error.mock.calls[0]).not.toContain("secret");
   });
 
   it("reports incompatible schema state after closing the database", async () => {
     const database = databaseHandle({ status: "incompatible" });
     createRuntimeDatabase.mockReturnValue(database);
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
     const response = await GET(readinessRequest());
 
@@ -126,16 +131,9 @@ describe("workflows readiness route", () => {
       status: "unavailable",
     });
     expect(database.close).toHaveBeenCalledOnce();
-    expect(log).toHaveBeenCalledWith(
-      JSON.stringify({
-        app_version: config.appVersion,
-        environment: config.appEnv,
-        event: "readiness_failed",
-        level: "error",
-        reason: "schema_incompatible",
-        service: "provena-workflows",
-        timestamp: "2026-08-28T12:00:00.000Z",
-      }),
+    expect(logger.error).toHaveBeenCalledWith(
+      { reason: "schema_incompatible" },
+      "readiness_failed",
     );
   });
 
@@ -143,7 +141,6 @@ describe("workflows readiness route", () => {
     loadConfig.mockImplementation(() => {
       throw new Error("WORKER_DATABASE_URL=postgresql://secret");
     });
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
     const response = await GET(readinessRequest());
 
@@ -153,6 +150,10 @@ describe("workflows readiness route", () => {
       status: "unavailable",
     });
     expect(createRuntimeDatabase).not.toHaveBeenCalled();
-    expect(log.mock.calls[0]?.join(" ")).not.toContain("secret");
+    expect(logger.error).toHaveBeenCalledWith(
+      { reason: "initializing" },
+      "readiness_failed",
+    );
+    expect(logger.error.mock.calls[0]).not.toContain("secret");
   });
 });

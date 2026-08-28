@@ -10,6 +10,12 @@ import {
   MIN_SCHEMA_REVISION,
   type Database,
 } from "@provena/database";
+import {
+  contextFromHeaders,
+  runWithObservabilityContext,
+} from "@provena/observability";
+
+import { workflowsLogger } from "../../../observability";
 
 export const runtime = "nodejs";
 
@@ -49,24 +55,11 @@ function isAuthorized(request: Request, expectedToken: string): boolean {
   return timingSafeEqual(expectedDigest, presentedDigest);
 }
 
-function logFailure(
-  reason: ReadinessFailureReason,
-  config?: WorkflowsReadinessConfig,
-): void {
-  console.error(
-    JSON.stringify({
-      app_version: config?.appVersion ?? "unknown",
-      environment: config?.appEnv ?? "unknown",
-      event: "readiness_failed",
-      level: "error",
-      reason,
-      service: "provena-workflows",
-      timestamp: new Date().toISOString(),
-    }),
-  );
+function logFailure(reason: ReadinessFailureReason): void {
+  workflowsLogger.error({ reason }, "readiness_failed");
 }
 
-export async function GET(request: Request): Promise<Response> {
+async function checkReadiness(request: Request): Promise<Response> {
   let config: WorkflowsReadinessConfig;
   try {
     config = loadWorkflowsReadinessConfig();
@@ -102,12 +95,12 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   if (databaseFailure || compatibility === undefined) {
-    logFailure("database_unreachable", config);
+    logFailure("database_unreachable");
     return failureResponse("database_unreachable");
   }
 
   if (compatibility.status === "incompatible") {
-    logFailure("schema_incompatible", config);
+    logFailure("schema_incompatible");
     return failureResponse("schema_incompatible");
   }
 
@@ -120,5 +113,11 @@ export async function GET(request: Request): Promise<Response> {
       status: "ready",
     },
     { status: 200, headers: responseHeaders },
+  );
+}
+
+export async function GET(request: Request): Promise<Response> {
+  return runWithObservabilityContext(contextFromHeaders(request.headers), () =>
+    checkReadiness(request),
   );
 }

@@ -27,6 +27,9 @@ describe("workflows readiness environment", () => {
     "APP_ENV",
     "APP_VERSION",
     "HEALTHCHECK_TOKEN",
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "SENTRY_DSN",
     "WORKER_DATABASE_URL",
   ])("requires %s", (key) => {
     expect(() =>
@@ -35,7 +38,18 @@ describe("workflows readiness environment", () => {
   });
 
   it("accepts the local worker projection", () => {
-    expect(parseWorkflowsReadinessEnv(localWorkflowsEnv)).toMatchObject({
+    const environment = omitEnvironmentKey(
+      omitEnvironmentKey(
+        omitEnvironmentKey(
+          localWorkflowsEnv,
+          "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        ),
+        "OTEL_EXPORTER_OTLP_HEADERS",
+      ),
+      "SENTRY_DSN",
+    );
+
+    expect(parseWorkflowsReadinessEnv(environment)).toMatchObject({
       appEnv: "local",
       databaseUrl: localWorkflowsEnv.WORKER_DATABASE_URL,
     });
