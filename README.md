@@ -65,6 +65,7 @@ files, roles/grants, and pgTAP harness replay cleanly with:
 pnpm supabase:start
 pnpm db:reset
 pnpm db:test
+pnpm db:drift
 pnpm supabase:status
 ```
 
@@ -85,8 +86,11 @@ their owning full-stack features.
 The repository also pins the Prisma CLI, client, PostgreSQL adapter, and driver.
 `pnpm db:validate` and `pnpm db:generate` need no database URL or running stack;
 `pnpm db:generate:check` regenerates the ignored client twice and verifies that
-the bytes are deterministic. The checked `app` projection intentionally has no
-models until a full-stack feature introduces its first queryable product table.
+the bytes are deterministic. `pnpm db:drift` starts the local stack if needed,
+then compares the checked migrations with both the live migration ledgers and
+schemas and verifies the checked Prisma projection. The checked `app`
+projection intentionally has no models until a full-stack feature introduces
+its first queryable product table.
 
 Run the unit test suite once with `pnpm test`, or keep Vitest running during
 development with `pnpm test:watch`.
@@ -141,6 +145,7 @@ Run these commands from the repository root:
 | `pnpm db:validate`                | Validate the checked Prisma query projection without a DB   |
 | `pnpm db:generate`                | Validate and regenerate the ignored Prisma client           |
 | `pnpm db:generate:check`          | Verify deterministic Prisma client generation               |
+| `pnpm db:drift`                   | Verify migrations, live schemas, and the Prisma projection  |
 | `pnpm db:reset`                   | Rebuild only the local database from migrations and seeds   |
 | `pnpm db:test`                    | Start local Supabase if needed and run its pgTAP tests      |
 | `pnpm format`                     | Format supported files with Prettier                        |

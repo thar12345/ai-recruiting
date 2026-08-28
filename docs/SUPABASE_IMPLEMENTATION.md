@@ -48,10 +48,11 @@ scripts/database/
 ├── local-prisma-introspection.ts     # isolated pinned local projection reads
 ├── local-prisma-schema-check.ts      # credential-free temporary schema checks
 ├── prisma-projection.ts              # pure checked/live projection contract
+├── verify-drift.ts                   # locked migration/schema/projection proof
 └── verify-migration-authority.ts     # rejects a competing Prisma DDL history
 ```
 
-Later infrastructure PRs add the generic runtime client and database
+Later infrastructure PRs add the generic runtime client and remaining database
 verification tooling below. Feature-owned repositories and SQL wrappers live
 beside their feature when it is implemented.
 
@@ -61,7 +62,6 @@ packages/database/src/
 └── schema-compatibility.ts
 
 scripts/database/
-├── verify-drift.ts
 ├── verify-schema-revision.ts
 ├── provision-runtime-logins.ts
 └── snapshot-previous-release.ts
@@ -110,20 +110,22 @@ invokes it twice from separate private schemas seeded from the exact checked
 schema; the command accepts no database URL argument and never overwrites the
 checked file. The authority gate pins the complete reviewed source fingerprint,
 so changing any URL validation, CLI provenance, workspace, environment, bound,
-or control-flow behavior requires an explicit exception review. A later drift
+or control-flow behavior requires an explicit exception review. The drift
 command composes that runtime with the pure projection verifier.
 
 The protected Supabase `db diff` runtime returns JSON only. Its pure output
 contract accepts the pinned `pg-delta` engine, the exact ordered `app` and
 `private` schema scope, and an empty diff; malformed, unsuccessful, or nonempty
-results fail with fixed messages that never replay SQL.
+results fail with fixed messages that never replay SQL. `pnpm db:drift`
+composes this check with migration-state and Prisma-projection verification
+while one local lifecycle lock remains held.
 
 The checked migration adapter reads working-tree SQL only after proving that
 the command root is the exact repository root and that every strictly parsed
 migration path is Git-tracked and not ignored. Git runs without a shell, with
 bounded execution and output, and without ambient `GIT_*` routing or config
 selectors. The adapter is read-only and does not acquire the Supabase lifecycle
-lock, inspect Docker, or connect to PostgreSQL; the later drift composer owns
+lock, inspect Docker, or connect to PostgreSQL; the drift composer owns
 those checks and rereads the inventory before reporting success.
 
 The local database verification URL is derived without invoking Supabase
@@ -146,7 +148,7 @@ fails closed if the module-captured `Object.prototype` parent, extensibility,
 own keys, or descriptors change before credentials reach the pinned driver.
 This is a targeted guard for the dedicated CLI's trusted, repository-pinned
 module graph, not arbitrary in-process isolation. Creating this adapter is
-still not ownership proof. Only the later drift composer may connect it while
+still not ownership proof. Only the drift composer may connect it while
 holding the shared lifecycle lock after an exact `ready` topology check, and
 that composer must recheck identity and topology before success.
 
@@ -254,8 +256,7 @@ yet. Validation and generation therefore need no database credentials. Run
 `pnpm db:validate`, `pnpm db:generate`, or `pnpm db:generate:check`; the last
 command performs two clean generations and compares every ignored output byte.
 
-After a feature migration adds a queryable model and the later drift tooling is
-available:
+After a feature migration adds a queryable model:
 
 1. reset a disposable local Supabase database;
 2. run the drift script, which introspects that local database to a temporary file;

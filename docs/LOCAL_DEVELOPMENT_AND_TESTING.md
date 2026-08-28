@@ -178,10 +178,13 @@ in the generic foundation.
 
 Do not work around a failed local migration by editing the local database manually. Update migration/seed SQL and reset.
 
-The target workflow/Inngest loop and `pnpm db:drift` are added by later
-infrastructure PRs. Fake adapters, deterministic product seeds, typed business
-events, and `job_runs`/inbox/outbox inspection are added only by their owning
-full-stack features.
+The target workflow/Inngest loop is added by a later infrastructure PR.
+`pnpm db:drift` is available now: it starts Supabase if needed, holds the shared
+lifecycle lock while checking the applied migration state, protected schema
+diff, and Prisma projection, then bookends the proof with fresh migration and
+database-state reads. Fake adapters, deterministic product seeds, typed
+business events, and `job_runs`/inbox/outbox inspection are added only by their
+owning full-stack features.
 
 ## Testing pyramid and commands
 
