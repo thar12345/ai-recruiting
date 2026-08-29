@@ -315,10 +315,15 @@ Hosted runtime logins use blue/green slots (`provena_web_login_blue` /
 `provena_worker_login_green`) so a password can rotate without breaking warm
 instances or the rollback deployment. Passwords never appear in migrations.
 `pnpm db:hosted:provision -- staging` reads generated passwords from protected
-operator input and creates or normalizes exactly the selected same-slot web and
-worker pair through the owner `DIRECT_URL`. It grants each login only its
-matching group, applies the runtime timeout defaults, and verifies both actual
-pooled URLs. It refuses elevated or unexpectedly connected pre-existing roles
+operator input and creates exactly the selected same-slot web and worker pair,
+or normalizes their non-secret settings when that slot already exists, through
+the owner `DIRECT_URL`. A password is assigned when its slot is created or when
+an explicitly retired `NOLOGIN` slot is reactivated. Reruns preserve an active
+`LOGIN` slot's existing verifier so warm Supavisor pools are not disrupted.
+Credential changes retire and reuse the inactive slot rather than mutating an
+active login. The command grants each login only its matching group, applies the
+runtime timeout defaults, and verifies both actual pooled URLs. It refuses
+elevated or unexpectedly connected pre-existing roles
 and leaves the opposite slot untouched. The command does not create
 `provena_migrator_login` or `provena_backup_login`; backup access remains owned
 by the independent backup capability. Slot promotion, rollback-window
@@ -601,10 +606,12 @@ status, and PostgreSQL 17 engine. It reads database TLS enforcement, enabling
 it only when disabled and polling its status for at most five minutes; that
 one-time setting change can briefly reboot the database. It then runs only
 committed, checked migrations with
-`--skip-vault --yes --dry-run` before the real push, creates or normalizes only
-the selected runtime-login pair, and verifies the exact migration ledger and
-schema revisions, role shape and timeouts, generic schema compatibility, and
-forbidden metadata access through both real pooled connections. The
+`--skip-vault --yes --dry-run` before the real push, creates the selected
+runtime-login pair or normalizes its non-secret settings without rewriting an
+active password verifier; a retired `NOLOGIN` slot may receive its replacement
+credential. The command verifies the exact migration ledger and schema
+revisions, role shape and timeouts, generic schema compatibility, and forbidden
+metadata access through both real pooled connections. The
 rollback-scoped pgTAP suite rechecks the generic schema, ownership, grants, RLS,
 role graph, and default privileges on the hosted database. The command does not
 push `supabase/config.toml`, a roles file, or seeds, and does not create Auth,
@@ -619,7 +626,7 @@ Staging and production release jobs:
 3. run a dry-run/diff review command;
 4. execute `supabase db push --db-url "$DIRECT_URL"` once;
 5. verify the exact schema revision, role attributes, grants, and RLS baseline;
-6. provision/verify runtime login passwords if changed;
+6. provision an absent or retired runtime-login slot, or verify the active slot;
 7. allow compatible workflow/web deployment;
 8. run infrastructure readiness and deployment smoke checks.
 

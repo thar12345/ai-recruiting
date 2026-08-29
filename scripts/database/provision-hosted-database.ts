@@ -398,15 +398,32 @@ begin
       from pg_catalog.pg_roles as role_row
       where role_row.rolname = mapping.login_name
     ) then
-      execute pg_catalog.format('create role %I', mapping.login_name);
+      execute pg_catalog.format(
+        'create role %I with login nocreatedb nocreaterole inherit connection limit -1 password %L valid until %L',
+        mapping.login_name,
+        pg_catalog.current_setting(mapping.password_setting),
+        'infinity'
+      );
+    elsif exists (
+      select 1
+      from pg_catalog.pg_roles as role_row
+      where role_row.rolname = mapping.login_name
+        and not role_row.rolcanlogin
+    ) then
+      execute pg_catalog.format(
+        'alter role %I with login nocreatedb nocreaterole inherit connection limit -1 password %L valid until %L',
+        mapping.login_name,
+        pg_catalog.current_setting(mapping.password_setting),
+        'infinity'
+      );
+    else
+      execute pg_catalog.format(
+        'alter role %I with login nocreatedb nocreaterole inherit connection limit -1 valid until %L',
+        mapping.login_name,
+        'infinity'
+      );
     end if;
 
-    execute pg_catalog.format(
-      'alter role %I with login nocreatedb nocreaterole inherit connection limit -1 password %L valid until %L',
-      mapping.login_name,
-      pg_catalog.current_setting(mapping.password_setting),
-      'infinity'
-    );
     execute pg_catalog.format('alter role %I reset all', mapping.login_name);
   end loop;
 end
