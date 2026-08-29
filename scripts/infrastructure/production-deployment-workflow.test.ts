@@ -22,6 +22,14 @@ test("uses curl-compatible long option arguments", () => {
   assert.doesNotMatch(workflow, /--(?:data|header)=/u);
 });
 
+test("keeps Vercel curl options with their owning parser", () => {
+  const commands = workflow.match(
+    /pnpm dlx vercel@\$\{VERCEL_CLI_VERSION\} --token "\$\{VERCEL_TOKEN\}" curl [^\n]+ \\\n\s+--deployment "[^"]+" \\/gu,
+  );
+  assert.equal(commands?.length, 10);
+  assert.doesNotMatch(workflow, /vercel@\$\{VERCEL_CLI_VERSION\} curl/u);
+});
+
 test("keeps one protected manual production release boundary", () => {
   assert.match(workflow, /workflow_dispatch:/u);
   assert.match(workflow, /release_sha:/u);

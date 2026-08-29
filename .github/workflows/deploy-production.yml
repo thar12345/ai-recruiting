@@ -448,9 +448,8 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           response_file="${RUNNER_TEMP}/production-web-previous-readiness.json"
-          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/ready \
-            --deployment="${PREVIOUS_DEPLOYMENT_URL}" \
-            --token="${VERCEL_TOKEN}" \
+          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} --token "${VERCEL_TOKEN}" curl /api/ready \
+            --deployment "${PREVIOUS_DEPLOYMENT_URL}" \
             -- \
             --silent \
             --show-error \
@@ -507,9 +506,8 @@ jobs:
           test -n "${BOOTSTRAP_DEPLOYMENT_ID}"
           test "${PREVIOUS_DEPLOYMENT_ID}" = "${BOOTSTRAP_DEPLOYMENT_ID}"
           health_file="${RUNNER_TEMP}/production-web-bootstrap-health.json"
-          health_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
-            --deployment="${PREVIOUS_DEPLOYMENT_URL}" \
-            --token="${VERCEL_TOKEN}" \
+          health_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} --token "${VERCEL_TOKEN}" curl /api/health \
+            --deployment "${PREVIOUS_DEPLOYMENT_URL}" \
             -- \
             --silent \
             --show-error \
@@ -539,9 +537,8 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           response_file="${RUNNER_TEMP}/production-workflows-previous-readiness.json"
-          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/ready \
-            --deployment="${PREVIOUS_DEPLOYMENT_URL}" \
-            --token="${VERCEL_TOKEN}" \
+          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} --token "${VERCEL_TOKEN}" curl /api/ready \
+            --deployment "${PREVIOUS_DEPLOYMENT_URL}" \
             -- \
             --silent \
             --show-error \
@@ -593,9 +590,8 @@ jobs:
             "${response_file}" > /dev/null
 
           health_file="${RUNNER_TEMP}/production-workflows-bootstrap-health.json"
-          health_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
-            --deployment="${PREVIOUS_DEPLOYMENT_URL}" \
-            --token="${VERCEL_TOKEN}" \
+          health_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} --token "${VERCEL_TOKEN}" curl /api/health \
+            --deployment "${PREVIOUS_DEPLOYMENT_URL}" \
             -- \
             --silent \
             --show-error \
@@ -608,9 +604,8 @@ jobs:
           jq --exit-status '. == {"status":"ok"}' "${health_file}" > /dev/null
 
           registry_file="${RUNNER_TEMP}/production-workflows-bootstrap-registry.json"
-          registry_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/inngest \
-            --deployment="${PREVIOUS_DEPLOYMENT_URL}" \
-            --token="${VERCEL_TOKEN}" \
+          registry_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} --token "${VERCEL_TOKEN}" curl /api/inngest \
+            --deployment "${PREVIOUS_DEPLOYMENT_URL}" \
             -- \
             --silent \
             --show-error \
@@ -846,9 +841,8 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           health_file="${RUNNER_TEMP}/production-workflows-candidate-health.json"
-          health_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
-            --deployment="${DEPLOYMENT_URL}" \
-            --token="${VERCEL_TOKEN}" \
+          health_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} --token "${VERCEL_TOKEN}" curl /api/health \
+            --deployment "${DEPLOYMENT_URL}" \
             -- \
             --fail-with-body \
             --silent \
@@ -864,9 +858,8 @@ jobs:
           jq --exit-status '. == {"status":"ok"}' "${health_file}" > /dev/null
 
           readiness_file="${RUNNER_TEMP}/production-workflows-candidate-readiness.json"
-          readiness_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/ready \
-            --deployment="${DEPLOYMENT_URL}" \
-            --token="${VERCEL_TOKEN}" \
+          readiness_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} --token "${VERCEL_TOKEN}" curl /api/ready \
+            --deployment "${DEPLOYMENT_URL}" \
             -- \
             --fail-with-body \
             --silent \
@@ -900,9 +893,8 @@ jobs:
           ' "${readiness_file}" > /dev/null
 
           registry_file="${RUNNER_TEMP}/production-workflows-candidate-registry.json"
-          registry_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/inngest \
-            --deployment="${DEPLOYMENT_URL}" \
-            --token="${VERCEL_TOKEN}" \
+          registry_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} --token "${VERCEL_TOKEN}" curl /api/inngest \
+            --deployment "${DEPLOYMENT_URL}" \
             -- \
             --fail-with-body \
             --silent \
@@ -1280,9 +1272,8 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           response_file="${RUNNER_TEMP}/production-web-candidate-health.json"
-          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/health \
-            --deployment="${DEPLOYMENT_URL}" \
-            --token="${VERCEL_TOKEN}" \
+          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} --token "${VERCEL_TOKEN}" curl /api/health \
+            --deployment "${DEPLOYMENT_URL}" \
             -- \
             --fail-with-body \
             --silent \
@@ -1310,9 +1301,8 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           response_file="${RUNNER_TEMP}/production-web-candidate-readiness.json"
-          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/ready \
-            --deployment="${DEPLOYMENT_URL}" \
-            --token="${VERCEL_TOKEN}" \
+          http_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} --token "${VERCEL_TOKEN}" curl /api/ready \
+            --deployment "${DEPLOYMENT_URL}" \
             -- \
             --fail-with-body \
             --silent \
