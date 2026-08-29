@@ -8,4 +8,5 @@ test-results/
 /supabase/config.toml
 /supabase/**/*.sql
 /packages/database/src/generated/prisma/
+/docs/design_handoff_provena_os/
 pnpm-lock.yaml
