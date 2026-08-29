@@ -772,6 +772,7 @@ jobs:
         env:
           DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
@@ -832,6 +833,8 @@ jobs:
             .schemaRevision == $head
           ' "${readiness_file}" > /dev/null
 
+          registry_signature="$(printf '%s' "${INNGEST_SIGNING_KEY}" | \
+            pnpm exec tsx scripts/infrastructure/create-inngest-get-signature.ts)"
           registry_file="${RUNNER_TEMP}/staging-workflows-candidate-registry.json"
           registry_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/inngest \
             --deployment "${DEPLOYMENT_URL}" \
@@ -845,10 +848,12 @@ jobs:
             --connect-timeout 10 \
             --max-time 30 \
             --header "Accept: application/json" \
+            --header "X-Inngest-Signature: ${registry_signature}" \
             --output "${registry_file}" \
             --write-out "%{http_code}")"
           test "${registry_status}" = "200"
           jq --exit-status '
+            .authentication_succeeded == true and
             .function_count == 1 and
             .has_event_key == true and
             .has_signing_key == true and
@@ -906,6 +911,7 @@ jobs:
           CANDIDATE_DEPLOYMENT_ID: ${{ steps.workflows_candidate.outputs.id }}
           CANDIDATE_DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
@@ -986,6 +992,8 @@ jobs:
             .schemaRevision == $head
           ' "${readiness_file}" > /dev/null
 
+          registry_signature="$(printf '%s' "${INNGEST_SIGNING_KEY}" | \
+            pnpm exec tsx scripts/infrastructure/create-inngest-get-signature.ts)"
           registry_file="${RUNNER_TEMP}/staging-workflows-canonical-registry.json"
           registry_status="$(curl --silent --show-error \
             --fail-with-body \
@@ -995,11 +1003,13 @@ jobs:
             --connect-timeout 10 \
             --max-time 30 \
             --header "Accept: application/json" \
+            --header "X-Inngest-Signature: ${registry_signature}" \
             --output "${registry_file}" \
             --write-out "%{http_code}" \
             "${canonical_origin}/api/inngest")"
           test "${registry_status}" = "200"
           jq --exit-status '
+            .authentication_succeeded == true and
             .function_count == 1 and
             .has_event_key == true and
             .has_signing_key == true and
