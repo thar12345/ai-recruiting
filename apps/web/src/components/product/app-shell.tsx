@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentType } from "react";
+import { useSyncExternalStore, type ComponentType } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -73,8 +73,17 @@ const navigationItems: readonly NavigationItem[] = [
   },
 ] as const;
 
+const subscribe = () => () => undefined;
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const t = useTranslations("Product.Shell");
+  const mounted = useSyncExternalStore(
+    subscribe,
+    getClientSnapshot,
+    getServerSnapshot,
+  );
 
   return (
     <SidebarProvider>
@@ -106,7 +115,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <SidebarMenu>
             <SidebarMenuItem>
               <DropdownMenu>
-                <DropdownMenuTrigger render={<SidebarMenuButton size="lg" />}>
+                <DropdownMenuTrigger
+                  render={<SidebarMenuButton size="lg" />}
+                  disabled={!mounted}
+                >
                   <Avatar size="sm">
                     <AvatarFallback>{t("memberInitials")}</AvatarFallback>
                   </Avatar>

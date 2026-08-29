@@ -10,6 +10,8 @@ const wcagTags = [
   "best-practice",
 ];
 
+const animationSettleTimeoutMs = 1_000;
+
 type AccessibilityOptions = {
   attachmentName: string;
   include?: string;
@@ -23,6 +25,21 @@ export async function expectNoAccessibilityViolations({
   page,
   testInfo,
 }: AccessibilityOptions) {
+  await page.evaluate(async (timeoutMs) => {
+    const finiteAnimations = document.getAnimations().filter((animation) => {
+      const endTime = animation.effect?.getComputedTiming().endTime;
+
+      return animation.playState === "running" && Number.isFinite(endTime);
+    });
+
+    await Promise.race([
+      Promise.allSettled(
+        finiteAnimations.map((animation) => animation.finished),
+      ),
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }, animationSettleTimeoutMs);
+
   const builder = new AxeBuilder({ page }).withTags(wcagTags);
 
   if (include) {
