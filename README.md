@@ -4,11 +4,6 @@ Internal recruiting operations software with a Slack-native client experience.
 The monorepo contains a Next.js web app, a separate workflow app, shared
 TypeScript packages, and a local Supabase stack.
 
-Local feature development is ready and requires no hosted-service accounts.
-Product tables, authentication, provider integrations, and business workflows
-are added as complete vertical slices. Hosted environment activation and
-operations are documented separately.
-
 ## Quick start
 
 ### Requirements
