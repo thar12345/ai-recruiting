@@ -1,7 +1,7 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-recovery automation, staging Vercel projects/bootstraps, and protected additive staging/production releases are available; hosted telemetry credentials and ingestion verification, production and recovery hosted resources, the live AWS backup stack, remaining protected hosted credentials, first staging/production dispatches, the first hosted recovery drill, Inngest Cloud keys, contract migrations, and complete Supabase/Storage disaster recovery remain pending<br>
-**Last updated:** August 28, 2026<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-recovery automation, staging Vercel projects and a successful credentialed staging run through the additive-release workflow, and protected staging/production release paths are available; hosted telemetry ingestion verification, production and recovery hosted resources, the live AWS backup stack, the first production dispatch and hosted recovery drill, contract migrations, and complete Supabase/Storage disaster recovery remain pending<br>
+**Last updated:** August 29, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
 This document defines environment isolation, every boot-time variable, and the release order. It complements [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) and [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md).
@@ -273,16 +273,18 @@ the same AWS account; the role has only the checked read/decrypt surface. This
 environment receives no `SUPABASE_ACCESS_TOKEN`, production source database or
 Storage credentials, runtime/product secrets, or long-lived AWS credentials.
 
-GitHub `staging`, `production`, `production-backup`, and
-`production-recovery` environments isolate values. The live `staging` and
-`production-backup` environments each have one exact custom deployment branch
-policy for `main`; `production-backup` currently has no secrets or variables.
+GitHub environment boundaries isolate staging, production, backup, and recovery
+values. The live `staging` and `production-backup` environments each have one
+exact custom deployment branch policy for `main`; `production-backup` currently
+has no secrets or variables.
 `production-recovery` does not exist and must be created by a reviewed
 repository administration change with the same exact `main` policy before its
-OIDC trust is deployed. Staging contains the known Supabase identifiers, both
-Vercel project identifiers/origins/bootstrap IDs, and
-`INNGEST_ENVIRONMENT=staging`, while its database URLs, Supabase/Vercel access,
-readiness token, Inngest keys, and every Sentry/OTLP name above remain pending.
+OIDC trust is deployed. Staging contains every value required by the current
+foundation release workflow, including its database URLs, platform access,
+readiness token, Inngest keys, and Sentry/OTLP configuration. Feature-owned
+product/provider values remain absent until their owning features ship. The
+optional `INNGEST_SIGNING_KEY_FALLBACK` is correctly absent outside a
+signing-key rotation.
 The production release capability is checked, but its GitHub environment and
 hosted resources are not live yet. The private repository's current GitHub Team
 plan cannot enforce required environment reviewers; upgrade to GitHub
@@ -454,10 +456,20 @@ Git connection, use their separate app roots with source outside the root,
 Node.js 24, and `iad1`. Their production targets represent Provena staging.
 Standard Deployment Protection keeps immutable candidate URLs private while
 the configured project production domains remain public for liveness and
-signed callbacks. Both projects have liveness-only bootstrap deployments behind those domains;
-the workflow bootstrap has no runtime configuration and returns fixed
-unavailable responses from readiness and registration until the first
-credentialed release.
+signed callbacks. Their recorded credential-free bootstrap IDs remain
+first-release evidence, but the configured domains now serve promoted,
+database-backed deployments.
+
+On August 29, 2026, staging workflow
+[run 33233289031](https://github.com/provena-eng/provena-os/actions/runs/33233289031)
+released commit `6c302ee6b6577c85b4fabff3d0be7dca21e30e7c`. It provisioned the hosted
+database and found its migrations already current. The release kept the prior
+database-independent web bootstrap healthy, verified the prior workflow
+runtime, validated both new candidates at schema head, promoted them, synced
+the `provena-workflows` Inngest registry, completed the triggerless
+infrastructure canary, and passed both apps' liveness and authenticated
+readiness checks. GitHub deployment `6152216090` reported success at
+`2026-08-29T04:18:22Z`.
 
 Both combined checked workflows build protected production-target
 candidates before mutation, capture and compatibility-check both serving
@@ -478,11 +490,12 @@ plugin can publish release source maps. Candidate runtimes receive only their
 own DSN/OTLP values (plus the web public DSN); build-only Sentry credentials are
 not forwarded through `vercel deploy --env`.
 
-Hosted readiness and Inngest sync have not run because their protected values
-are absent. Keep both workflows manual until their first protected dispatch succeeds.
-The first run may enable `bootstrap_foundation` only when both canonical
-deployments match their separately recorded bootstrap IDs. Interactive CLI
-refresh credentials are not copied into GitHub. See the
+Staging readiness, Inngest sync, and the infrastructure canary passed in the
+recorded release. Keep both release workflows manual. Future staging dispatches
+must leave `bootstrap_foundation=false`; a first production run may enable it
+only when both production domains still match their separately recorded
+bootstrap IDs. Interactive CLI refresh credentials are not copied into GitHub.
+See the
 [staging deployment runbook](../infrastructure/vercel/README.md) and
 [production release runbook](../infrastructure/vercel/PRODUCTION_RELEASE.md).
 General application alerting, hosted telemetry verification, and authenticated
@@ -551,15 +564,15 @@ make required reviewers available on that plan only for public repositories.
 The checked production workflow therefore requires GitHub Enterprise Cloud; a
 manual self-dispatch is not a second person's approval.
 
-The installed local `sentry-cli` is authenticated with an `org:ci` token only.
-That scope is suitable for checked release/source-map work once organization
-and project slugs are supplied, but `sentry-cli organizations list` currently
-returns `403`; it cannot discover, verify, or provision the required projects.
-An authorized Sentry owner must create or confirm the web and workflow projects
-and provide read/admin access for inventory or provisioning before hosted
-observability can be treated as complete.
+An authorized owner supplied the staging Sentry project, DSN, OTLP, and release
+configuration accepted by the successful checked release. The installed local
+`sentry-cli` remains authenticated with an `org:ci` token only;
+`sentry-cli organizations list` returns `403`, so it is not an inventory or
+administration identity. The release result does not independently prove event
+or trace ingestion, source-map symbolication, dashboards, alerting, quotas, or
+retention, so hosted observability is not yet treated as operationally complete.
 
-As of August 28, 2026, backup execution is checked but cannot run against live
+As of August 29, 2026, backup execution is checked but cannot run against live
 resources. The only Supabase project in the account inventory is staging; a
 paid production project with the required backup/PITR policy and server-side S3
 access has not been created. The AWS CloudFormation foundation has not been

@@ -194,15 +194,17 @@ pnpm check:foundation
 
 This command resets the local database and verifies migrations, pgTAP, drift,
 runtime database access, formatting, architecture, types, tests, both builds,
-and the local Inngest canary. CI runs the same application and database lanes.
+and the local Inngest canary. Database CI additionally smoke-tests isolated
+backup recovery before asserting that the worktree stayed clean.
 
 ## Hosted environments
 
 Local feature development and CI do not depend on hosted accounts. Hosted
-staging currently has liveness-only bootstraps; its credentialed database-backed
-release has not run. Production, hosted telemetry, backups, and recovery are
-not operational yet. Check the deployment and operations documents below for
-the current activation status.
+staging completed its first credentialed, database-backed release on August 29,
+2026: both apps passed authenticated readiness, the Inngest registry synced, and
+the infrastructure canary completed. Production, live telemetry verification,
+backups, and recovery are not operational yet. Check the deployment and
+operations documents below for the current activation status and run evidence.
 
 ## Documentation
 
