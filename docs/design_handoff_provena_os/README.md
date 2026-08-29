@@ -1,0 +1,88 @@
+# Handoff: Provena OS — V1 Wireframes (full CPL journey)
+
+## Overview
+Production-intent wireframes for Provena OS V1 — an internal AI-native recruiting tool where a CPL (client partner lead) takes a role from a client's Slack ask through sourcing, review, outreach, reply triage, client approval in Slack, and post-approval handoff. ~40 screens organized as 10 phases in the exact order a CPL lives them.
+
+**Division of truth (team decision):** this wireframe is the source of truth for SCREEN requirements — layout, placement, which controls exist where. The PRD remains the source of truth for FUNCTIONAL requirements (gates, suppression rules, state machine, sync behavior). Where the two disagree on screen details, follow the wireframe. Requirement IDs (V1-XXX-n) are cited on every screen label and in the BUILD NOTES so you can trace back to the PRD.
+
+## About the Design Files
+`Provena OS Wireframes.dc.html` is a design reference created in HTML (open it in a browser with `support.js` and `uploads/` alongside). It is NOT production code — recreate these screens in the target codebase's environment (e.g. React) using its own component patterns. In this copy the dev-facing **BUILD NOTES are visible** under every screen: routes, API behavior, gating rules, interaction specs. Read them — they are the implementation contract.
+
+## Fidelity
+**High-fidelity.** Layout, hierarchy, copy, and interaction states are intentional; recreate them faithfully. Exact colors/typography below are the intended system.
+
+## How to read the document
+- Screens flow top-to-bottom in CPL journey order; a dark intro card at the top has a clickable phase index.
+- Every screen has a stable id badge (2a … 4f) — use these ids in commits/discussion.
+- Arrows between screens name the click (or system event) that causes the transition.
+- **Phase 4 (Outreach) and Phase 5 (Triage) are ONE screen each shown in multiple states** — the card/pane skeleton never moves; only contents change per state. Build them as one route with state-driven rendering, not separate pages.
+- Text starting with `#` is an annotation for the reader — never render it in the product.
+- Names: Hayk G. is the signed-in CPL; Warp is the pilot client; all candidate data is sample data telling one consistent story (Dana Fox approved → introduced, Jordan Reyes passed, etc.).
+
+## Screen index
+| id | screen |
+|----|--------|
+| 2a | V1-SCR-1 — Login (+ not-authorized state) |
+| 2b | V1-SCR-2 — App shell |
+| 2c | V1-SCR-3 — Roles home (default after login) |
+| 2m | V1-INT-1/3 — The ask arrives in the client Slack |
+| 2d | V1-SCR-4 — Create Role (modal over Roles home) |
+| 2r | V1-SCR-6 — Overview, fresh Draft: add the intake transcript (V1-INT-18) |
+| 2n | V1-INT-18…22 — Overview after extraction: review & approve the Brain |
+| 2f | V1-SCR-7 — Role: Sourcing tab |
+| 2g | V1-SCR-8 — Review Queue (focus mode inside the shell) |
+| 2s | State 1 · V1-OUT-1/2/3 — fresh Outreach tab + Order-domain modal |
+| 2o | State 2 · V1-OUT-5/26 — warming: progress, safe-to-send date, cap ramp |
+| 2i | State 3 · V1-SCR-10 — warmed: sequence editor expanded + preview |
+| 2t | Publish modal · V1-OUT-16 — select from the Ready pool |
+| 2u | State 4 · V1-OUT-17/18/19 — published: enrichment results, all gates green |
+| 2v | State 5 · V1-OUT-20…25 — live: member statuses, publish more, suppression |
+| 2w | The publish-more loop · V1-OUT-16/17 — same modal, mid-flight |
+| 2x | After publish-more — still state 5: transient batch banner, new members at step 1 |
+| 2y | Side flow · V1-OUT-25 — Add to suppression list (modal) |
+| 2j | State 1 · V1-TRI-1…6 — inbox: Interested email reply open |
+| 2z | State 2 · V1-TRI-9/10/11 — submit-note composer (modal) |
+| 3a | State 3 · V1-TRI-7/8 — Reply: compose from the campaign inbox, agent draft |
+| 3b | State 4a · V1-TRI-12 — Auto-reply: one-click re-queue |
+| 3d | State 4b · V1-TRI-13/14/15 — Other tab: the manual-handling list |
+| 3e | State 4c · V1-TRI-2 + V1-OUT-22 — Not interested tab: close out + suppress |
+| 3c | State 5 · V1-TRI-16…21 — LinkedIn reply: copy-to-HeyReach send |
+| 3f | State 5b · V1-TRI-17 — Unmatched tab: link a stray LinkedIn reply by hand |
+| 4a | V1-CLI-1/2/3/12 — the submission card + its thread |
+| 4b | V1-CLI-4/5/6 — the Pass modal: feedback is required |
+| 4c | V1-CLI-7/8 — decided cards: approved + passed states |
+| 4d | V1-CLI-9/10/11 — OS side: pending ages, the 3-day nudge, the review toggle |
+| 4e | V1-SCH-1/2/3 — the intro draft on the candidate’s thread |
+| 4f | V1-SCH-4/5 — the kanban: stage dropdown open |
+| 2e | V1-SCR-5 + 6 — Role header & Overview tab |
+| 2h | V1-SCR-9 — Role: Candidates tab (drawer open) |
+| 2k | V1-SCR-12 — Company page |
+| 2l | V1-SCR-13 — Settings |
+| 2g | ) clickable" · "show the empty states for a brand-new workspace" · "riff on the Roles table density" |
+
+## Key screens-as-states
+- **Role Overview** (2r → 2n → 2e → 4d) is one screen: fresh Draft → Brain extracted → Active → with pending-nudge. Same cards always render (Role properties · transcript · Role Brain · Publish checklist · This week · Company Brain · Submissions · Post-approval kanban), with empty states before data exists.
+- **Outreach tab** (2s → 2o → 2i → 2u → 2v): four cards in fixed order — Sending setup · Sequence · Members · Launch. Setup and Sequence cards are disclosures (▼ collapsed one-liner / ▲ expanded). Launch shows the two PRD hard gates only.
+- **Triage** (2j, 3a, 3b, 3d, 3e, 3c, 3f): label tabs (Interested / Not interested / Auto-reply / Other / Unmatched) · grouped reply list · full thread · the constant four-button action row (Submit / Decline / Reply / Not Interested) on every tab. Tab-specific one-click actions render as banners inside the thread, never replacing the row.
+- **Slack screens** (2m, 4a, 4b, 4c) use real Slack Connect chrome — these specify the Provena agent's card/modal payloads, not OS screens.
+
+## Design tokens
+- Font: Instrument Sans (UI), ui-monospace for ids/variables
+- Ink: #1c1917 · muted #7a746a · faint #a49d92
+- Background: page #faf9f7 · cards #fff · subtle fill #fbfaf8 / #f3f1ec
+- Borders: #e8e4dd / #efece6
+- Brand bronze: #96693f (primary buttons, links, active tab underline) · dark sidebar #2c2620–#211d18 · accent text on dark #e8b98a
+- Status: green #31693a / #e5efe4 · amber #93610f / #f7ecd7 · red #a03830 / #fbf3f2 · info-blue tags for tiers/LinkedIn
+- Radius: cards 10–12px · buttons 8px · pills 99px; shadows subtle (0 4px 14px rgba(28,25,23,.08))
+- Type scale: page title 18/700 · card heading (s-h3) ~13/700 · body 12.5px · annotations 11–11.5px
+
+## Candidate pipeline states (build exactly, per PRD §3.0)
+Surfaced → CPL-Approved / CPL-Rejected(reason) → Published → In-Sequence → Replied(label) → Submitted → Client-Approved / Client-Passed(feedback) → Introduced → Scheduled → Interviewing → Offer. Every transition timestamped to the event log.
+
+## Assets
+- `uploads/provena-logo.png` — Provena logo (sidebar). Icons are inline SVG (feather-style, 1.8 stroke).
+
+## Files
+- `Provena OS Wireframes.dc.html` — all screens (BUILD NOTES visible in this copy)
+- `support.js` — runtime the HTML file needs to render; keep next to it
+- `uploads/provena-logo.png`
