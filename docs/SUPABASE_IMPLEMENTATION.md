@@ -329,6 +329,11 @@ and leaves the opposite slot untouched. The command does not create
 by the independent backup capability. Slot promotion, rollback-window
 preservation, and retirement remain deployment/secrets work.
 
+Supavisor may reject the first transaction-pool connection after a retired
+slot receives a new verifier while it refreshes its cached validation secret.
+Hosted verification primes that connection and retries exactly once, only for
+PostgreSQL `28P01`; any second rejection or different failure aborts the release.
+
 ### Production backup login and classification
 
 The backup migration adds `app.current_backup_schema_state()`, a
