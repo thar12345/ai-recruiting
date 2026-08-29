@@ -40,6 +40,22 @@ function vercelCurlCommands(): string[] {
   return commands;
 }
 
+function assertSignedRegistryProbe(source: string): void {
+  assert.match(
+    source,
+    /INNGEST_SIGNING_KEY: \$\{\{ secrets[.]INNGEST_SIGNING_KEY \}\}/u,
+  );
+  assert.match(
+    source,
+    /printf '%s' "\$\{INNGEST_SIGNING_KEY\}" \| \\\n\s+pnpm exec tsx scripts\/infrastructure\/create-inngest-get-signature[.]ts/u,
+  );
+  assert.match(
+    source,
+    /--header "X-Inngest-Signature: \$\{registry_signature\}"/u,
+  );
+  assert.match(source, /[.]authentication_succeeded == true/u);
+}
+
 test("uses curl-compatible long option arguments", () => {
   assert.doesNotMatch(workflow, /--(?:data|header)=/u);
 });
@@ -52,6 +68,37 @@ test("keeps Vercel auth out of forwarded curl arguments", () => {
     assert.match(command, /\n\s+-- \\/u);
     assert.doesNotMatch(command, /--token/u);
   }
+});
+
+test("authenticates cloud Inngest registry probes", () => {
+  assertSignedRegistryProbe(
+    step(
+      "Check staging workflow candidate",
+      "Record staging workflow candidate identity",
+    ),
+  );
+  assertSignedRegistryProbe(
+    step(
+      "Check canonical staging workflow",
+      "Sync and verify staging workflow registry",
+    ),
+  );
+  assert.doesNotMatch(
+    step(
+      "Preflight serving workflow deployment compatibility",
+      "Provision hosted database",
+    ),
+    /X-Inngest-Signature/u,
+  );
+  assert.equal(
+    workflow.match(/create-inngest-get-signature[.]ts/gu)?.length,
+    2,
+  );
+  assert.equal(workflow.match(/X-Inngest-Signature/gu)?.length, 2);
+  assert.doesNotMatch(
+    workflow,
+    /create-inngest-get-signature[.]ts\s+"\$\{INNGEST_SIGNING_KEY\}"/u,
+  );
 });
 
 test("keeps one protected manual staging release boundary", () => {
