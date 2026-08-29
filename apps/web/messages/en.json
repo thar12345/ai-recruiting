@@ -31,6 +31,990 @@
       "home": "Return home"
     }
   },
+  "Product": {
+    "Common": {
+      "cancel": "Cancel",
+      "close": "Close",
+      "edit": "Edit",
+      "remove": "Remove"
+    },
+    "Shell": {
+      "appName": "Provena OS",
+      "navigationLabel": "Primary navigation",
+      "roles": "Roles",
+      "triage": "Triage",
+      "companies": "Companies",
+      "settings": "Settings",
+      "unreadCount": "{count, number}",
+      "memberInitials": "HG",
+      "memberName": "Hayk G.",
+      "signOut": "Sign out",
+      "mobile": {
+        "title": "Navigation",
+        "description": "Navigate between Provena OS workspaces.",
+        "toggle": "Open navigation",
+        "close": "Close navigation"
+      }
+    },
+    "Auth": {
+      "appName": "Provena OS",
+      "signIn": "Sign in with Google",
+      "signOut": "Sign out",
+      "notAuthorized": {
+        "eyebrow": "Access restricted",
+        "title": "You're not authorized",
+        "description": "This Google account isn't on the Provena member list."
+      }
+    },
+    "Roles": {
+      "title": "Roles",
+      "tabs": {
+        "active": "Active {count, number}",
+        "draft": "Draft {count, number}",
+        "archived": "Archived {count, number}"
+      },
+      "table": {
+        "title": "Active roles",
+        "description": "The current operating book and delivery health for each role.",
+        "columns": {
+          "role": "Role",
+          "company": "Company",
+          "health": "Health",
+          "contacted": "Contacted",
+          "inSequence": "In sequence",
+          "assignee": "Assignee"
+        },
+        "healthApproved": "{approved, number} / {target, number} approved this week",
+        "healthSubmitted": "{submitted, number} submitted · {pending, plural, =0 {none pending} one {# pending · {days, number}d} other {# pending · {days, number}d}}"
+      },
+      "empty": {
+        "draft": {
+          "title": "No draft roles",
+          "description": "Roles being prepared will appear here until their setup is complete."
+        },
+        "archived": {
+          "title": "No archived roles",
+          "description": "Filled or cancelled roles will remain available here as history."
+        }
+      },
+      "create": {
+        "trigger": "New Role",
+        "title": "New Role",
+        "description": "Start with a company and role title. Everything else can be completed later.",
+        "createCompanyOption": "+ Create new company inline",
+        "company": {
+          "label": "Company *",
+          "required": "Select or create a company.",
+          "placeholder": "Search companies",
+          "empty": "No company found.",
+          "triggerLabel": "Open company options",
+          "clearLabel": "Clear company",
+          "newName": "New company name *",
+          "newDomain": "Company website *",
+          "researchDescription": "Creating the draft also starts Company Brain research from this domain."
+        },
+        "roleTitle": {
+          "label": "Role title *"
+        },
+        "managerName": {
+          "label": "Hiring manager name"
+        },
+        "managerEmail": {
+          "label": "Hiring manager email"
+        },
+        "jd": {
+          "label": "Job description",
+          "placeholder": "Paste the job description or a public URL"
+        },
+        "scheduling": {
+          "label": "Scheduling link",
+          "placeholder": "https://cal.com/…"
+        },
+        "slack": {
+          "label": "Slack channel",
+          "placeholder": "#warp-recruiting"
+        },
+        "target": {
+          "label": "Weekly approval target",
+          "description": "Defaults to three client-approved candidates each week."
+        },
+        "upload": {
+          "label": "Do-not-contact CSV",
+          "description": "Optional · emails and LinkedIn URLs are added to company suppression."
+        },
+        "discard": {
+          "title": "Discard this role draft?",
+          "description": "Your unsaved changes will be lost.",
+          "keepEditing": "Keep editing",
+          "confirm": "Discard changes"
+        },
+        "submit": "Create as Draft"
+      }
+    },
+    "Role": {
+      "header": {
+        "breadcrumbLabel": "Role breadcrumb",
+        "status": {
+          "active": "Active",
+          "draft": "Draft",
+          "paused": "Paused",
+          "archived": "Archived"
+        },
+        "tabsLabel": "Role sections",
+        "tabs": {
+          "overview": "Overview",
+          "sourcing": "Sourcing",
+          "candidates": "Candidates",
+          "outreach": "Outreach"
+        }
+      },
+      "overview": {
+        "label": "Role overview",
+        "summaryLabel": "Role readiness and health",
+        "properties": {
+          "title": "Role properties",
+          "description": "Select any field to edit",
+          "fields": {
+            "company": "Company",
+            "hiringManager": "Hiring manager",
+            "jobDescription": "Job description",
+            "schedulingLink": "Scheduling link",
+            "slackChannel": "Slack channel",
+            "weeklyTarget": "Weekly target",
+            "clientReview": "Client review"
+          },
+          "hiringManagerValue": "{name} · {email}",
+          "weeklyTargetValue": "{count, number} approved / week",
+          "clientReviewOn": "On",
+          "openLink": "Open {label}",
+          "editProperty": "Edit {label}",
+          "valueLabel": "{label} value",
+          "cancelEdit": "Cancel",
+          "saveProperty": "Save"
+        },
+        "transcript": {
+          "title": "Intake transcript",
+          "sourceHint": "From your {source} recording",
+          "dropTitle": "Drop the transcript file",
+          "dropDescription": ".txt · .md · .vtt — or paste below",
+          "chooseFile": "Choose file",
+          "pasteLabel": "Paste transcript",
+          "pastePlaceholder": "Paste the intake transcript here…",
+          "extract": "Extract Role Brain",
+          "extractionHelp": "Extraction creates a reviewable draft. Nothing is approved automatically.",
+          "uploadedSummary": "{source} transcript · pasted {date} · {wordCount, number} words",
+          "approvedBadge": "Brain v{version, number}",
+          "extractedBadge": "Draft extracted",
+          "approvedDescription": "The approved transcript source for the current Role Brain.",
+          "extractedDescription": "Extraction is complete. Review the Role Brain below before approval.",
+          "reextract": "Re-extract transcript"
+        },
+        "brain": {
+          "title": "Role Brain",
+          "emptyTitle": "Waiting for extraction",
+          "emptyDescription": "Add an intake transcript, then extract it to create a structured Role Brain for review.",
+          "approvedDescription": "Approved criteria used for sourcing, review, and candidate submissions.",
+          "draftDescription": "Review the extracted criteria and approve them before publishing candidates.",
+          "approvedBadge": "Approved (v{version, number})",
+          "draftBadge": "Draft · needs review",
+          "sourceLabel": "View transcript source for {item}",
+          "sections": {
+            "mustHaves": "Must-haves",
+            "niceToHaves": "Nice-to-haves",
+            "antiPatterns": "Anti-patterns",
+            "targetBackgrounds": "Target backgrounds",
+            "sellPoints": "Sell-points",
+            "compBand": "Comp band",
+            "location": "Location",
+            "seniority": "Seniority"
+          },
+          "compMissingTitle": "Comp band is missing",
+          "compMissingDescription": "Add the approved range before outreach copy is finalized.",
+          "approve": "Approve Role Brain",
+          "approveHelp": "Approval locks this version for downstream sourcing and outreach.",
+          "versionNote": "Edits after approval create a new draft version.",
+          "editSection": "Edit {section}",
+          "sectionValueLabel": "{section} values",
+          "cancelEdit": "Cancel",
+          "saveSection": "Save",
+          "source": {
+            "title": "Transcript source",
+            "description": "Lines {start, number}–{end, number} from {source}",
+            "excerptLabel": "Transcript source excerpt"
+          },
+          "approvalDialog": {
+            "title": "Approve this Role Brain?",
+            "description": "Version {version, number} will become the approved source for sourcing, review, and outreach.",
+            "cancel": "Keep reviewing",
+            "confirm": "Approve Role Brain",
+            "close": "Close approval dialog"
+          }
+        },
+        "checklist": {
+          "title": "Publish checklist",
+          "description": "Complete every prerequisite before candidates enter outreach.",
+          "items": {
+            "jobDescription": "Job description",
+            "slackChannel": "Slack channel",
+            "warmedInbox": "Warmed inbox",
+            "brainApproved": "Role Brain approved"
+          },
+          "fromUrl": "Added from public URL",
+          "warmingRemaining": "{days, number} days remaining",
+          "warmingSafeDate": "Safe to send {date}",
+          "brainVersion": "Version {version, number}",
+          "approveBelow": "Approve below",
+          "needsTranscript": "Add a transcript first",
+          "complete": "Complete",
+          "incomplete": "Incomplete",
+          "fix": "Fix",
+          "fixItem": "Fix {item}"
+        },
+        "thisWeek": {
+          "title": "This week",
+          "description": "Delivery progress against the client target.",
+          "approvedValue": "{approved, number} / {target, number}",
+          "approvedVsTarget": "Approved vs target",
+          "submitted": "Submitted",
+          "pending": "Pending client decision"
+        },
+        "companyBrain": {
+          "title": "Company Brain",
+          "description": "Shared context for every role at {company}.",
+          "ready": "Ready",
+          "summary": "Company research, positioning, competitors, and reusable candidate sell-points.",
+          "view": "View Company Brain"
+        },
+        "submissions": {
+          "title": "Submissions",
+          "description": "Candidates shared with the client for a decision.",
+          "emptyTitle": "No submissions yet",
+          "emptyDescription": "Submitted candidates and client decisions will appear here.",
+          "submittedToday": "Submitted today at {time}",
+          "submittedYesterday": "Submitted yesterday",
+          "submittedOn": "Submitted {date}",
+          "outcomes": {
+            "approved": "Approved · {age}",
+            "passed": "Passed",
+            "pending": "Pending · {age}"
+          },
+          "nudgeTitle": "{candidate} has been pending for {days, number} business days",
+          "copyForSlack": "Copy nudge for Slack",
+          "moreDecided": "+{count, number} more decided"
+        },
+        "pipeline": {
+          "title": "Interview pipeline",
+          "description": "Client-approved candidates after the manual introduction.",
+          "stages": {
+            "introduced": "Introduced",
+            "scheduled": "Scheduled",
+            "interviewing": "Interviewing",
+            "offer": "Offer"
+          },
+          "columnTitle": "{stage} · {count, number}",
+          "empty": "No candidates in this stage",
+          "stageLabel": "Open pipeline details for {candidate}",
+          "details": {
+            "introduced": "Introduced {time} · {note}",
+            "scheduled": "{time} with {interviewer}",
+            "interviewing": "{round}"
+          }
+        }
+      },
+      "sourcing": {
+        "actions": {
+          "approve": "Approve",
+          "dismiss": "Dismiss",
+          "edit": "Edit"
+        },
+        "agent": {
+          "title": "Sourcing agent",
+          "confirmationHint": "Material changes always require confirmation.",
+          "messageLabel": "Message the sourcing agent",
+          "messagePlaceholder": "Ask for a strategy adjustment…",
+          "send": "Send",
+          "messages": {
+            "request": "Prioritize early-stage fintech SDRs with strong outbound ownership.",
+            "proposal": "I can raise early-stage growth and outbound-heavy experience to High, while keeping fintech at Medium. Apply this to Strategy v3?",
+            "confirm": "Yes, apply it.",
+            "applied": "Applied to Strategy v3. Your feedback was saved for future runs."
+          }
+        },
+        "expand": {
+          "title": "The agent found a possible search expansion",
+          "description": "{count, number} CPL rejections point to strong candidates being excluded by the current tenure filter."
+        },
+        "import": {
+          "title": "Import candidates",
+          "description": "Add externally sourced profiles to the same scoring and suppression workflow.",
+          "scoringBadge": "Scored with Brain v2",
+          "csvLabel": "Candidate CSV",
+          "csvHelp": "Upload names, companies, roles, and LinkedIn URLs.",
+          "linkedinLabel": "LinkedIn URLs",
+          "linkedinPlaceholder": "Paste one LinkedIn URL per line",
+          "linkedinHelp": "Every imported profile is checked against company suppression.",
+          "queueHint": "Imports are queued as a new sourcing run.",
+          "action": "Import and score"
+        },
+        "results": {
+          "title": "Run {number, number} · {date}",
+          "summary": "{pulled, number} pulled · {suppressed, number} suppressed · {tierOne, number} Tier 1 · {tierTwo, number} Tier 2 · {tierThree, number} Tier 3",
+          "reviewBatch": "Review {count, number}",
+          "adjustmentTitle": "Rejection pattern detected",
+          "adjustmentDescription": "After {rejections, number} similar rejections, the agent recommends widening the tenure midpoint.",
+          "tableCaption": "Candidates from the selected sourcing run",
+          "columns": {
+            "candidate": "Candidate",
+            "currentRole": "Current role",
+            "tier": "Tier",
+            "score": "Score",
+            "why": "Why"
+          },
+          "currentRole": "{role} · {company}",
+          "tier": "Tier {tier, number}",
+          "visibleSummary": "Showing {shown, number} representative candidates of {total, number} results",
+          "showTierThree": "Show {shown, number} of {total, number} Tier 3 candidates",
+          "hideTierThree": "Hide Tier 3 sample"
+        },
+        "runs": {
+          "title": "Sourcing runs",
+          "batchLabel": "Batch size",
+          "batchOption": "{count, number} candidates",
+          "run": "Run sourcing",
+          "listTitle": "Run history",
+          "listDescription": "Each run keeps its original strategy and Brain version.",
+          "listLabel": "Select a sourcing run",
+          "runName": "Run {number, number}",
+          "runSummary": "{pulled, number} pulled · {tierOne, number} T1 · {tierTwo, number} T2",
+          "brainVersion": "Role Brain v{version, number}"
+        },
+        "strategy": {
+          "title": "Sourcing strategy",
+          "description": "Strategy v{strategyVersion, number} · Brain v{brainVersion, number} · reviewed by {reviewer}",
+          "generate": "Generate strategy",
+          "filtersTitle": "Search filters",
+          "filtersHelp": "Filters define the pool; criteria determine how each profile is ranked.",
+          "filters": {
+            "title": "SDR OR BDR",
+            "location": "US · ET/CT",
+            "industry": "Fintech or B2B SaaS",
+            "tenure": "1–4 years in seat",
+            "companySize": "20–500 employees"
+          },
+          "criteriaTitle": "Scoring criteria",
+          "criteria": {
+            "earlyStageGrowth": "Early-stage growth experience",
+            "outboundHeavy": "Outbound-heavy motion",
+            "fintechDomain": "Fintech domain knowledge",
+            "promotedInSeat": "Promoted within the seat",
+            "currentAe": "Currently an AE"
+          },
+          "weights": {
+            "high": "High",
+            "medium": "Medium",
+            "heavyPenalty": "Heavy penalty"
+          },
+          "reviewed": "CPL reviewed",
+          "version": "Strategy v{version, number}",
+          "feedbackSaved": "Feedback saved for the next run"
+        }
+      },
+      "review": {
+        "actions": {
+          "approve": "Approve",
+          "reject": "Reject",
+          "skip": "Skip"
+        },
+        "card": {
+          "tier": "Tier {tier, number}",
+          "tierScore": "{score, number} · Tier {tier, number}",
+          "currentRole": "{role} at {company} · {tenure}",
+          "linkedin": "View LinkedIn",
+          "whyTitle": "Why this candidate",
+          "matchedTitle": "Matched criteria",
+          "missedTitle": "Missed criteria",
+          "criteria": {
+            "earlyStageGrowth": "Early-stage growth experience",
+            "outboundHeavy": "Outbound-heavy motion",
+            "fintechDomain": "Fintech domain knowledge",
+            "promotedInSeat": "Promoted within the seat",
+            "tenureOutsideMidpoint": "Tenure falls outside the preferred midpoint"
+          }
+        },
+        "rejection": {
+          "title": "Rejection feedback",
+          "description": "Choose at least one reason or add detail so future rankings can improve.",
+          "required": "Required",
+          "reasonLegend": "Rejection reasons",
+          "reasons": {
+            "alreadyAe": "Already an AE",
+            "tooSenior": "Too senior",
+            "tooJunior": "Too junior",
+            "wrongIndustry": "Wrong industry",
+            "tenureTooLong": "Tenure too long",
+            "exactRole": "Not in the exact role",
+            "agencyOnly": "Agency-only background"
+          },
+          "detailLabel": "Additional rejection detail",
+          "detailPlaceholder": "Add optional context…",
+          "feedbackHint": "Feedback adjusts future sourcing runs only after review.",
+          "saveNext": "Save and next"
+        },
+        "table": {
+          "title": "Batch review",
+          "description": "Scan the full batch and apply tier-level actions with confirmation.",
+          "remaining": "{count, number} remaining",
+          "caption": "Candidates awaiting CPL review",
+          "columns": {
+            "candidate": "Candidate",
+            "company": "Company",
+            "tier": "Tier",
+            "score": "Score",
+            "why": "Why"
+          },
+          "confirmHint": "Bulk actions always require confirmation.",
+          "rejectTierThree": "Reject all Tier 3",
+          "approveTierOne": "Approve all Tier 1",
+          "confirmation": {
+            "close": "Close confirmation dialog",
+            "cancel": "Cancel",
+            "rejectTitle": "Reject all Tier 3 candidates?",
+            "rejectDescription": "This rejects every Tier 3 candidate in the selected batch and records the decision for future sourcing feedback.",
+            "rejectConfirm": "Reject all Tier 3",
+            "approveTitle": "Approve all Tier 1 candidates?",
+            "approveDescription": "This moves every Tier 1 candidate in the selected batch into the CPL-approved pool.",
+            "approveConfirm": "Approve all Tier 1"
+          }
+        },
+        "topbar": {
+          "exit": "Exit Run {run, number}",
+          "breadcrumb": "{company} · {role}",
+          "progress": "Candidate {current, number} of {total, number}",
+          "tableView": "Table view",
+          "focusView": "Focus view"
+        }
+      },
+      "candidates": {
+        "actions": {
+          "changeStateLabel": "Change candidate state",
+          "exportHeyReach": "Export to HeyReach",
+          "suppress": "Suppress candidate"
+        },
+        "contact": {
+          "title": "Contact",
+          "verified": "Verified",
+          "verifiedBadge": "Contact verified",
+          "pending": "Pending enrichment",
+          "notEnriched": "Not enriched yet",
+          "enrichedAtPublish": "Contact data is enriched at publish time."
+        },
+        "delivery": {
+          "linkedinOnly": "LinkedIn only"
+        },
+        "drawer": {
+          "close": "Close candidate details",
+          "linkedin": "View LinkedIn",
+          "profileMeta": "{role} at {company} · {tenure}",
+          "reasonTitle": "Why this candidate",
+          "summaryTitle": "Profile summary"
+        },
+        "filters": {
+          "label": "Filter candidates by pipeline state",
+          "all": "All {count, number}",
+          "surfaced": "Surfaced {count, number}",
+          "cplApproved": "CPL-approved {count, number}",
+          "inSequence": "In sequence {count, number}",
+          "replied": "Replied {count, number}",
+          "submitted": "Submitted {count, number}",
+          "clientApproved": "Client-approved {count, number}",
+          "more": "More states",
+          "moreLabel": "Filter by another pipeline state"
+        },
+        "messages": {
+          "title": "Messages",
+          "channels": {
+            "email": "Email",
+            "linkedin": "LinkedIn",
+            "slack": "Slack"
+          },
+          "empty": "No messages yet",
+          "emptyDescription": "Email and LinkedIn replies, plus Slack client decisions, will appear here.",
+          "emptyBadge": "Waiting for activity",
+          "syncTitle": "Conversation sync",
+          "syncDescription": "Email, LinkedIn, and Slack activity is read-only here and attached to the candidate record."
+        },
+        "replyLabels": {
+          "interested": "Replied · Interested",
+          "notInterested": "Replied · Not interested",
+          "autoReply": "Replied · Auto-reply",
+          "other": "Replied · Other"
+        },
+        "suppression": {
+          "title": "Suppress {candidate}?",
+          "description": "This prevents contact for this and future roles at {company}.",
+          "impactTitle": "Company-wide suppression",
+          "impactDescription": "The candidate remains in the audit trail, but all active sequences stop.",
+          "confirm": "Suppress candidate"
+        },
+        "states": {
+          "surfaced": "Surfaced",
+          "cplApproved": "CPL-approved",
+          "cplRejected": "CPL-rejected",
+          "published": "Published",
+          "inSequence": "In sequence",
+          "inSequenceStep": "In sequence · step {step, number}",
+          "replied": "Replied",
+          "repliedInterested": "Replied · interested",
+          "submitted": "Submitted",
+          "clientApproved": "Client-approved",
+          "clientPassed": "Client-passed",
+          "introduced": "Introduced",
+          "scheduled": "Scheduled",
+          "interviewing": "Interviewing",
+          "offer": "Offer"
+        },
+        "table": {
+          "title": "Candidates",
+          "descriptionAll": "Every candidate across the role pipeline.",
+          "descriptionFiltered": "Candidates currently in {state}.",
+          "total": "{count, number} total",
+          "caption": "Candidates in the selected pipeline state",
+          "columns": {
+            "candidate": "Candidate",
+            "companyRole": "Company · role",
+            "tier": "Tier",
+            "state": "State"
+          },
+          "openCandidate": "Open details for {name}",
+          "companyRole": "{company} · {role}",
+          "emptyTitle": "No candidates in this state",
+          "emptyDescription": "Choose another filter to see the rest of the pipeline.",
+          "clearFilter": "Show all candidates",
+          "showing": "Showing {count, number}",
+          "rowHint": "Select a candidate name to open details"
+        },
+        "tierScore": "{score, number} · Tier {tier, number}",
+        "timeline": {
+          "title": "Pipeline timeline"
+        }
+      }
+    },
+    "Companies": {
+      "title": "Companies",
+      "description": "Client context, roles, sending infrastructure, and suppression.",
+      "status": {
+        "active": "Active"
+      },
+      "table": {
+        "title": "Client companies",
+        "description": "Companies with active or historical recruiting work.",
+        "columns": {
+          "company": "Company",
+          "status": "Status",
+          "roles": "Roles",
+          "infrastructure": "Sending infrastructure",
+          "actions": "Actions"
+        },
+        "infrastructure": "{domains, plural, one {# domain} other {# domains}} · {inboxes, plural, one {# warmed inbox} other {# warmed inboxes}}"
+      },
+      "open": "Open company",
+      "empty": {
+        "title": "No companies yet",
+        "description": "Create a company while starting the first role."
+      }
+    },
+    "Company": {
+      "status": {
+        "active": "Active"
+      },
+      "brain": {
+        "title": "Company Brain",
+        "description": "A fixed research summary used across every role.",
+        "save": "Save Brain",
+        "editLabel": "Edit {section}",
+        "sections": {
+          "whatTheyDo": "What they do",
+          "stageFunding": "Stage and funding",
+          "competitors": "Competitors",
+          "talentPool": "Talent pool",
+          "sellPoints": "Candidate sell-points"
+        }
+      },
+      "roles": {
+        "title": "Roles",
+        "description": "Current work for this company.",
+        "columns": {
+          "role": "Role",
+          "status": "Status",
+          "health": "Health",
+          "actions": "Actions"
+        },
+        "health": "{approved, number} / {target, number} approved this week",
+        "open": "Open role"
+      },
+      "infrastructure": {
+        "title": "Sending infrastructure",
+        "description": "Reusable domains and one warmed inbox per active campaign.",
+        "order": "Order new domain",
+        "ordered": "Ordered {date}",
+        "warmed": "Warmed",
+        "warming": "Warming",
+        "safeDate": "Safe to send {date}",
+        "cap": "{count, number}/day cap",
+        "unassigned": "Warm spare · unassigned"
+      },
+      "suppression": {
+        "title": "Suppression list",
+        "description": "Checked independently when candidates surface and again before send.",
+        "searchLabel": "Search suppression list",
+        "searchPlaceholder": "Search name, email, or LinkedIn URL",
+        "form": {
+          "name": "Name",
+          "identifier": "Email or LinkedIn URL",
+          "submit": "Add to suppression"
+        }
+      }
+    },
+    "Settings": {
+      "title": "Settings",
+      "members": {
+        "title": "Member allowlist",
+        "description": "Only active Google emails on this list can access Provena OS.",
+        "form": {
+          "email": "Google email",
+          "placeholder": "name@provena.ai",
+          "submit": "Add member"
+        }
+      },
+      "connections": {
+        "connected": "Connected",
+        "healthy": "Healthy",
+        "instantly": {
+          "name": "Instantly",
+          "description": "Sending domains, inbox warmup, campaigns, and email replies."
+        },
+        "heyReach": {
+          "name": "HeyReach",
+          "description": "Read-only LinkedIn reply sync and campaign exports."
+        },
+        "slack": {
+          "name": "Slack — Provena agent",
+          "description": "Submission cards, client decisions, and Connect thread sync.",
+          "channels": "Slack Connect channels",
+          "connect": "Connect",
+          "invite": {
+            "title": "Add a new client",
+            "description": "Invite the Provena-owned app to the shared Connect channel, then select that channel on the role.",
+            "copy": "Copy invite instructions"
+          }
+        }
+      }
+    },
+    "Outreach": {
+      "title": "Outreach",
+      "actions": {
+        "addInbox": "Add inbox",
+        "addStep": "Add step",
+        "addSuppression": "Add suppression",
+        "cancel": "Cancel",
+        "closeDialog": "Close dialog",
+        "dismiss": "Dismiss",
+        "edit": "Edit",
+        "exportHeyReach": "Export LinkedIn-only",
+        "launch": "Launch campaign",
+        "orderDomain": "Order domain",
+        "pause": "Pause campaign",
+        "publishCandidates": "Publish candidates",
+        "publishMore": "Publish more"
+      },
+      "statuses": {
+        "available": "Available",
+        "copyReviewed": "Copy reviewed",
+        "live": "Live",
+        "sending": "Sending",
+        "warmed": "Warmed",
+        "warming": "Warming"
+      },
+      "email": {
+        "from": "From",
+        "to": "To",
+        "subject": "Subject",
+        "senderAddress": "{sender} <{email}>"
+      },
+      "cards": {
+        "sending": {
+          "title": "Sending setup",
+          "noDomainDescription": "{company} does not have a sending domain for this role yet.",
+          "leadTimeTitle": "Allow time for warmup",
+          "leadTimeDescription": "A new domain and inbox typically need about three weeks of warmup before launch.",
+          "domainTitle": "Sending domain · {domain}",
+          "orderedDescription": "Ordered {date} · two inboxes are warming",
+          "campaignDescription": "Ready for {sender} to send from {inbox}.",
+          "liveDescription": "{sender} is sending from {inbox}.",
+          "dailyCap": "{sent, number} / {total, number} sent today",
+          "toggle": "Toggle sending setup details",
+          "warmupValue": "{percent, number}% · safe {date}",
+          "warmedTitle": "Primary inbox warmed on {date}",
+          "warmedDescription": "{inbox} remains available as a warmed spare.",
+          "capLabel": "Daily send cap",
+          "capRamping": "Ramping from {from, number} to {to, number} per day",
+          "capReady": "{count, number} per day",
+          "senderLabel": "Sender identity"
+        },
+        "sequence": {
+          "remove": "Remove step {step, number}",
+          "title": "Sequence · {count, number} steps",
+          "description": "Reviewed campaign copy · version {version, number}",
+          "toggle": "Toggle sequence editor",
+          "editorHint": "Personalization variables are resolved when a candidate enters the sequence.",
+          "stepTitle": "Step {step, number}",
+          "day": "Day {day, number}",
+          "reorder": "Reorder step {step, number}",
+          "subject": "Subject",
+          "body": "Message",
+          "breakupDescription": "The final step closes the loop without adding pressure.",
+          "previewTitle": "Candidate preview",
+          "previewDescription": "Preview the exact email with personalization resolved.",
+          "previewCandidate": "Preview candidate",
+          "previewFooter": "Previewing step {step, number} of {count, number} for {candidate}"
+        },
+        "members": {
+          "title": "Campaign members · {count, number}",
+          "batchTitle": "{count, number} candidates published",
+          "batchDescription": "Contact enrichment finished in {minutes, number} minutes.",
+          "verifiedEmails": "Verified emails",
+          "linkedinOnly": "LinkedIn only",
+          "rateValue": "{percent, number}%",
+          "hitRate": "Email hit rate",
+          "queuedToday": "Queued today",
+          "tableCaption": "Candidates currently in the outreach campaign",
+          "columns": {
+            "candidate": "Candidate",
+            "step": "Step",
+            "lastSend": "Last send",
+            "status": "Status"
+          },
+          "statuses": {
+            "inSequence": {
+              "label": "In sequence",
+              "description": "Next step queued"
+            },
+            "replied": {
+              "label": "Replied",
+              "description": "Moved to triage"
+            },
+            "completed": {
+              "label": "Completed",
+              "description": "Sequence finished"
+            },
+            "bounced": {
+              "label": "Bounced",
+              "description": "Sending stopped"
+            },
+            "unsubscribed": {
+              "label": "Unsubscribed",
+              "description": "Suppressed automatically"
+            }
+          },
+          "enrichmentComplete": "Contact enrichment completed in {duration}",
+          "liveReadyPool": "{count, number} more CPL-approved candidates are ready to publish.",
+          "readyDescription": "{count, number} CPL-approved candidates are ready for contact enrichment.",
+          "waitingDescription": "{count, number} approved candidates are waiting for a warmed inbox.",
+          "willEnterSequence": "Will enter sequence",
+          "verificationFailed": "Email verification failed",
+          "linkedinDescription": "{count, number} LinkedIn-only candidates can be exported to HeyReach."
+        },
+        "suppression": {
+          "title": "Suppression",
+          "description": "Every candidate is checked against {company} suppression before each send."
+        },
+        "launch": {
+          "title": "Launch",
+          "description": "Both gates must pass before sending can begin.",
+          "liveDescription": "The campaign is live and sending within the configured daily cap.",
+          "gatesLegend": "Campaign launch gates",
+          "gates": {
+            "warmedInbox": "Warmed inbox",
+            "candidatesPublished": "Candidates published"
+          },
+          "states": {
+            "noDomain": "No domain ordered",
+            "warming": "Warming · safe {date}",
+            "inboxReady": "Ready · {inbox}",
+            "needsWarmedInbox": "Needs a warmed inbox",
+            "nonePublished": "No candidates published",
+            "published": "{count, number} candidates ready"
+          },
+          "liveFooter": "Pause prevents future sends; replies continue to sync.",
+          "readyFooter": "All launch gates are complete.",
+          "oneGateRemaining": "Publish candidates to unlock launch.",
+          "lockedFooter": "Complete sending setup and publish candidates to unlock launch."
+        }
+      },
+      "dialogs": {
+        "order": {
+          "title": "Order sending domain",
+          "description": "Create dedicated sending infrastructure for {company}.",
+          "fields": {
+            "domain": "Domain",
+            "domainDescription": "Availability is checked before the order is placed.",
+            "inboxes": "Inboxes",
+            "inboxesDescription": "Use one primary inbox and keep one warmed spare.",
+            "sendsAs": "Sends as",
+            "sendsAsDescription": "This name and address appear in every outbound email."
+          },
+          "warmupTitle": "Warmup starts after provisioning",
+          "warmupDescription": "The domain cannot launch until at least one inbox reaches its safe send date.",
+          "confirm": "Order domain and inboxes"
+        },
+        "publish": {
+          "title": "Publish candidates",
+          "description": "{count, number} CPL-approved candidates are ready for contact enrichment.",
+          "liveDescription": "Add up to {count, number} more candidates to the live campaign.",
+          "selectionLegend": "Choose candidates to publish",
+          "selectAll": "Select all recommended candidates · {count, number}",
+          "candidateMeta": "{role} at {company}",
+          "tier": "Tier {tier, number}",
+          "enrichmentNote": "Publishing {count, number} candidates starts contact enrichment. Verified emails enter the launch-ready pool.",
+          "liveEnrichmentNote": "Publishing {count, number} candidates starts enrichment immediately. Verified emails join the live sequence automatically.",
+          "confirm": "Publish {count, number} candidates"
+        },
+        "suppression": {
+          "title": "Add company suppression",
+          "description": "Prevent this person from being contacted for any current or future {company} role.",
+          "fields": {
+            "name": "Name",
+            "email": "Email",
+            "linkedin": "LinkedIn URL",
+            "linkedinPlaceholder": "https://www.linkedin.com/in/…",
+            "identifierDescription": "Provide an email, a LinkedIn URL, or both.",
+            "reason": "Reason"
+          },
+          "noticeTitle": "Company-wide suppression",
+          "noticeDescription": "This record is checked when candidates surface and again immediately before every send.",
+          "confirm": "Add to suppression"
+        }
+      }
+    },
+    "Triage": {
+      "title": "Triage",
+      "description": "Review every reply, take the next action, and keep the candidate record in sync.",
+      "channels": {
+        "email": "Email",
+        "linkedin": "LinkedIn"
+      },
+      "labels": {
+        "interested": "Interested",
+        "notInterested": "Not interested",
+        "autoReply": "Auto-reply",
+        "other": "Other",
+        "unmatched": "Unmatched"
+      },
+      "tabs": {
+        "ariaLabel": "Reply categories",
+        "interested": "Interested {count, number}",
+        "notInterested": "Not interested {count, number}",
+        "autoReply": "Auto-reply {count, number}",
+        "other": "Other {count, number}",
+        "unmatched": "Unmatched {count, number}"
+      },
+      "list": {
+        "ariaLabel": "Reply inbox",
+        "groupLabel": "{company} · {role}"
+      },
+      "thread": {
+        "candidateMeta": "{role} at {company} · candidate for {roleName} at {roleCompany}",
+        "clientApproved": "Approved by client",
+        "label": "Label",
+        "labelControl": "Change reply label for {candidate}",
+        "messageFrom": "Message from {sender}",
+        "unmatchedMeta": "LinkedIn reply with no matched candidate record"
+      },
+      "actions": {
+        "cancel": "Cancel",
+        "closeDialog": "Close dialog",
+        "copyReply": "Copy reply",
+        "decline": "Decline",
+        "discardDraft": "Discard draft",
+        "editDraft": "Edit draft",
+        "footerDescription": "Actions update the candidate state and remain visible in the timeline.",
+        "footerLabel": "Candidate reply actions",
+        "link": "Link",
+        "notInterested": "Not interested",
+        "reply": "Reply",
+        "requeue": "Requeue after return",
+        "sendReply": "Send reply",
+        "sendIntro": "Send intro",
+        "submit": "Submit to client",
+        "updateEmail": "Update candidate email"
+      },
+      "composer": {
+        "agentDraft": "Agent draft",
+        "emailTitle": "Reply by email",
+        "emailDescription": "Send from {inbox}. Review the draft before sending.",
+        "linkedinTitle": "Reply on LinkedIn",
+        "linkedinDescription": "Copy the approved response, then send it in HeyReach.",
+        "replyLabel": "Reply message"
+      },
+      "intro": {
+        "approval": {
+          "title": "{approver} approved the introduction",
+          "description": "{time} · Note: “{note}” — the OS notified you and drafted the introduction below."
+        },
+        "draft": {
+          "title": "Introduction draft",
+          "description": "From {inbox} in the existing thread, grounded in the approved role details and client note.",
+          "badge": "Draft — review before sending",
+          "body": "{candidate} — great news: {approver} would love to meet you. Easiest path is her calendar — <schedulingLink>{schedulingUrl}</schedulingLink> ({slotNote}). She’ll cover comp ({comp}), the outbound charter, and anything else you want to dig into.",
+          "signoff": "— {sender}",
+          "manualReview": "Nothing sends automatically. Review every introduction before sending."
+        }
+      },
+      "dialogs": {
+        "submit": {
+          "title": "Submit {candidate} to {company}",
+          "description": "Review the grounded note before posting the candidate to the {company} Slack channel.",
+          "noteLabel": "Submission note",
+          "noteDescription": "Keep the note concise, evidence-based, and useful for a client decision.",
+          "groundedTitle": "Grounding checked",
+          "groundedDescription": "The draft uses only candidate profile details and reply evidence.",
+          "confirm": "Submit to {company}"
+        }
+      },
+      "sources": {
+        "profile": "Candidate profile",
+        "reply": "Candidate reply"
+      },
+      "notices": {
+        "autoReply": {
+          "title": "Out-of-office reply detected",
+          "description": "Pause {candidate}'s sequence and requeue the next step after the return date."
+        },
+        "newAddress": {
+          "title": "New email address detected",
+          "description": "Update {candidate}'s candidate record before continuing the conversation."
+        },
+        "agentDraft": {
+          "title": "A grounded reply draft is ready",
+          "description": "The draft uses the approved comp, location, and scheduling details from the Role Brain."
+        },
+        "linkedin": {
+          "title": "LinkedIn replies are read-only",
+          "description": "Review the agent draft here, then copy it into HeyReach to send."
+        }
+      },
+      "linker": {
+        "title": "Link to a candidate",
+        "description": "Search active role candidates and attach this unmatched LinkedIn reply.",
+        "requiredTitle": "Link this reply before triage",
+        "requiredDescription": "Submit, Decline, Reply, and Not interested unlock only after this reply is linked to a candidate.",
+        "searchLabel": "Search candidates",
+        "searchPlaceholder": "Search by name or company",
+        "candidateMeta": "{company} · {role}",
+        "footer": "Linking preserves the original reply and adds it to the candidate timeline."
+      }
+    }
+  },
   "DesignSystem": {
     "documentTitle": "Colour book – Provena OS",
     "eyebrow": "Development only",
