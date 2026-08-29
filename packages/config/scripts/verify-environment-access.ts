@@ -158,7 +158,6 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
     new Set(["APP_ENV", "APP_VERSION", "SENTRY_DSN"]),
   ],
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
-  ["apps/web/src/i18n/actions.ts", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
   [
     "apps/workflows/src/instrumentation.ts",

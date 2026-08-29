@@ -15,7 +15,6 @@ type MessageModule = {
 
 const messageLoaders = {
   en: () => import("../../messages/en.json"),
-  es: () => import("../../messages/es.json"),
 } satisfies Record<AppLocale, () => Promise<MessageModule>>;
 
 export async function loadMessages(locale: AppLocale): Promise<AppMessages> {

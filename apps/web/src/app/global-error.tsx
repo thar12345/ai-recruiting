@@ -1,10 +1,9 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 
-import { getClientLocale } from "@/i18n/client-locale";
-import { defaultLocale, localeDirections, type AppLocale } from "@/i18n/config";
+import { defaultLocale, localeDirections } from "@/i18n/config";
 import { globalErrorCopy } from "@/i18n/global-error-copy";
 
 type GlobalErrorProps = {
@@ -12,28 +11,15 @@ type GlobalErrorProps = {
   retry: () => void;
 };
 
-function subscribeToLocale() {
-  return () => undefined;
-}
-
-function getServerLocale(): AppLocale {
-  return defaultLocale;
-}
-
 export default function GlobalError({ error, retry }: GlobalErrorProps) {
-  const locale = useSyncExternalStore<AppLocale>(
-    subscribeToLocale,
-    getClientLocale,
-    getServerLocale,
-  );
-  const copy = globalErrorCopy[locale];
+  const copy = globalErrorCopy;
 
   useEffect(() => {
     Sentry.captureException(error);
   }, [error]);
 
   return (
-    <html lang={locale} dir={localeDirections[locale]}>
+    <html lang={defaultLocale} dir={localeDirections[defaultLocale]}>
       <title>{copy.documentTitle}</title>
       <meta name="color-scheme" content="light dark" />
       <body

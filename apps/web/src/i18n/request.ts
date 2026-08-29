@@ -1,23 +1,13 @@
-import { cookies } from "next/headers";
 import { getRequestConfig } from "next-intl/server";
 
-import {
-  isAppLocale,
-  localeCookieName,
-  resolveAppLocale,
-  timeZone,
-} from "@/i18n/config";
+import { defaultLocale, timeZone } from "@/i18n/config";
 import { formats } from "@/i18n/formats";
 import { loadMessages, toNextIntlMessages } from "@/i18n/messages";
 
-export default getRequestConfig(async ({ locale: requestedLocale }) => {
-  const locale = isAppLocale(requestedLocale)
-    ? requestedLocale
-    : resolveAppLocale((await cookies()).get(localeCookieName)?.value);
-
+export default getRequestConfig(async () => {
   return {
-    locale,
-    messages: toNextIntlMessages(await loadMessages(locale)),
+    locale: defaultLocale,
+    messages: toNextIntlMessages(await loadMessages(defaultLocale)),
     formats,
     timeZone,
   };
