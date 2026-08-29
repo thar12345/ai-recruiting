@@ -122,7 +122,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
 
 const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["apps/web/e2e/app.spec.ts", new Set(["getComputedStyle", "localStorage"])],
-  ["apps/web/e2e/design-system.dev.spec.ts", new Set(["localStorage"])],
+  [
+    "apps/web/e2e/design-system.dev.spec.ts",
+    new Set(["getComputedStyle", "localStorage"]),
+  ],
   [
     "apps/web/src/components/ui/sidebar.tsx",
     new Set(["addEventListener", "removeEventListener"]),

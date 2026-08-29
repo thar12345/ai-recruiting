@@ -1,6 +1,59 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 import { expectNoAccessibilityViolations } from "./accessibility";
+
+function contrastRatio(foreground: string, background: string) {
+  const luminance = (value: string) => {
+    const channels = value
+      .match(/[\d.]+/g)
+      ?.slice(0, 3)
+      .map(Number);
+
+    if (!channels || channels.length !== 3) {
+      throw new Error(`Unable to parse computed colour: ${value}`);
+    }
+
+    const [red, green, blue] = channels.map((channel) => {
+      const normalized = channel / 255;
+      return normalized <= 0.04045
+        ? normalized / 12.92
+        : ((normalized + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+
+    return red * 0.2126 + green * 0.7152 + blue * 0.0722;
+  };
+  const lighter = Math.max(luminance(foreground), luminance(background));
+  const darker = Math.min(luminance(foreground), luminance(background));
+
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+async function primaryButtonContrast(page: Page) {
+  const button = page.getByRole("button", { name: "Default", exact: true });
+  const colours = await button.evaluate((element) => {
+    const styles = window.getComputedStyle(element);
+
+    return {
+      background: styles.backgroundColor,
+      foreground: styles.color,
+    };
+  });
+
+  return contrastRatio(colours.foreground, colours.background);
+}
+
+async function computedBackground(page: Page, label: string) {
+  return page
+    .getByText(label, { exact: true })
+    .locator("..")
+    .evaluate((element) => window.getComputedStyle(element).backgroundColor);
+}
+
+async function computedButtonBackground(page: Page) {
+  return page
+    .getByRole("button", { name: "Default", exact: true })
+    .evaluate((element) => window.getComputedStyle(element).backgroundColor);
+}
 
 test("colour book supports accessible light and dark themes", async ({
   page,
@@ -22,6 +75,119 @@ test("colour book supports accessible light and dark themes", async ({
 
   await expect(themeButton).toBeEnabled();
   await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await expect(page.locator('[data-typography="display-title"]')).toHaveCSS(
+    "font-size",
+    "30px",
+  );
+  await expect(page.locator('[data-typography="display-title"]')).toHaveCSS(
+    "font-weight",
+    "600",
+  );
+  await expect(page.locator('[data-typography="brand-title"]')).toHaveCSS(
+    "font-size",
+    "20px",
+  );
+  await expect(page.locator('[data-typography="overlay-title"]')).toHaveCSS(
+    "font-size",
+    "16px",
+  );
+  await expect(page.locator('[data-typography="page-title"]')).toHaveCSS(
+    "font-family",
+    /Instrument Sans/,
+  );
+  await expect(page.locator('[data-typography="page-title"]')).toHaveCSS(
+    "font-size",
+    "18px",
+  );
+  await expect(page.locator('[data-typography="page-title"]')).toHaveCSS(
+    "font-weight",
+    "700",
+  );
+  await expect(page.locator('[data-typography="page-title"]')).toHaveCSS(
+    "line-height",
+    "23.4px",
+  );
+  await expect(page.locator('[data-typography="section-title"]')).toHaveCSS(
+    "font-size",
+    "14px",
+  );
+  await expect(page.locator('[data-typography="section-title"]')).toHaveCSS(
+    "font-weight",
+    "600",
+  );
+  await expect(page.locator('[data-typography="body"]')).toHaveCSS(
+    "font-size",
+    "13px",
+  );
+  await expect(page.locator('[data-typography="body"]')).toHaveCSS(
+    "line-height",
+    "18.85px",
+  );
+  await expect(page.locator('[data-typography="card-title"]')).toHaveCSS(
+    "font-size",
+    "12.5px",
+  );
+  await expect(page.locator('[data-typography="card-title"]')).toHaveCSS(
+    "font-weight",
+    "600",
+  );
+  await expect(page.locator('[data-typography="label"]')).toHaveCSS(
+    "font-size",
+    "11.5px",
+  );
+  await expect(page.locator('[data-typography="label"]')).toHaveCSS(
+    "font-weight",
+    "600",
+  );
+  await expect(page.locator('[data-typography="caption"]')).toHaveCSS(
+    "font-size",
+    "11px",
+  );
+  await expect(page.locator('[data-typography="table-heading"]')).toHaveCSS(
+    "font-size",
+    "10.5px",
+  );
+  await expect(page.locator('[data-typography="table-heading"]')).toHaveCSS(
+    "font-weight",
+    "600",
+  );
+  await expect(page.locator('[data-typography="table-heading"]')).toHaveCSS(
+    "letter-spacing",
+    "0.63px",
+  );
+  await expect(
+    page.locator('[data-typography-control="small-button"]'),
+  ).toHaveCSS("font-size", "12.5px");
+  await expect(
+    page.locator('[data-typography-control="small-button"]'),
+  ).toHaveCSS("font-weight", "600");
+  await expect(page.locator('[data-typography-control="select"]')).toHaveCSS(
+    "font-size",
+    "12.5px",
+  );
+  await expect(page.locator('[data-typography-control="select"]')).toHaveCSS(
+    "font-weight",
+    "600",
+  );
+
+  const primaryButton = page.getByRole("button", {
+    name: "Default",
+    exact: true,
+  });
+  const primaryBackground = await computedBackground(page, "Primary");
+  const primaryHoverBackground = await computedBackground(
+    page,
+    "Primary hover",
+  );
+
+  expect(primaryHoverBackground).not.toBe(primaryBackground);
+  await primaryButton.hover();
+  await expect
+    .poll(() => computedButtonBackground(page))
+    .toBe(primaryHoverBackground);
+  await expect
+    .poll(() => primaryButtonContrast(page))
+    .toBeGreaterThanOrEqual(4.5);
   await expectNoAccessibilityViolations({
     attachmentName: "colour-book-light-axe-results",
     include: "main",
@@ -35,6 +201,20 @@ test("colour book supports accessible light and dark themes", async ({
   await expect(
     page.getByRole("button", { name: "Use light theme" }),
   ).toBeEnabled();
+  const darkPrimaryBackground = await computedBackground(page, "Primary");
+  const darkPrimaryHoverBackground = await computedBackground(
+    page,
+    "Primary hover",
+  );
+
+  expect(darkPrimaryHoverBackground).not.toBe(darkPrimaryBackground);
+  await primaryButton.hover();
+  await expect
+    .poll(() => computedButtonBackground(page))
+    .toBe(darkPrimaryHoverBackground);
+  await expect
+    .poll(() => primaryButtonContrast(page))
+    .toBeGreaterThanOrEqual(4.5);
   await expectNoAccessibilityViolations({
     attachmentName: "colour-book-dark-axe-results",
     include: "main",

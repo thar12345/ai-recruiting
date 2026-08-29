@@ -1,7 +1,21 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
+
+async function openApplicationThemeMenu(page: Page) {
+  const shell = englishMessages.Product.Shell;
+
+  await page.getByRole("button", { name: shell.memberName }).click();
+  await expect(
+    page.getByRole("group", { name: shell.theme.label }),
+  ).toBeVisible();
+}
+
+async function selectApplicationTheme(page: Page, themeName: string) {
+  await openApplicationThemeMenu(page);
+  await page.getByRole("menuitemradio", { name: themeName }).click();
+}
 
 test.describe("application shell", () => {
   test("redirects home into the accessible roles workspace", async ({
@@ -14,12 +28,20 @@ test.describe("application shell", () => {
     await expect(page).toHaveTitle(englishMessages.App.name);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
-    await expect(
-      page.getByRole("heading", {
-        level: 1,
-        name: englishMessages.Product.Roles.title,
-      }),
-    ).toBeVisible();
+    const pageTitle = page.getByRole("heading", {
+      level: 1,
+      name: englishMessages.Product.Roles.title,
+    });
+
+    await expect(pageTitle).toBeVisible();
+    await expect(pageTitle).toHaveCSS("font-family", /Instrument Sans/);
+    await expect(pageTitle).toHaveCSS("font-size", "18px");
+    await expect(pageTitle).toHaveCSS("font-weight", "700");
+    await expect(page.locator("body")).toHaveCSS(
+      "font-family",
+      /Instrument Sans/,
+    );
+    await expect(page.locator("body")).toHaveCSS("font-size", "13px");
     await expect(
       page.getByRole("navigation", {
         name: englishMessages.Product.Shell.navigationLabel,
@@ -102,6 +124,73 @@ test.describe("application shell", () => {
       page,
       testInfo,
     });
+  });
+
+  test("lets members persist light mode and return to system mode", async ({
+    page,
+  }, testInfo) => {
+    const theme = englishMessages.Product.Shell.theme;
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/roles");
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+
+    await selectApplicationTheme(page, theme.dark);
+
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await expect
+      .poll(() => page.evaluate(() => window.localStorage.getItem("theme")))
+      .toBe("dark");
+
+    await openApplicationThemeMenu(page);
+    await expect(
+      page.getByRole("menuitemradio", { name: theme.dark }),
+    ).toHaveAttribute("aria-checked", "true");
+    await expectNoAccessibilityViolations({
+      attachmentName: "roles-theme-menu-axe-results",
+      page,
+      testInfo,
+    });
+    await page.getByRole("menuitemradio", { name: theme.light }).click();
+    await expect(
+      page.locator('[data-slot="dropdown-menu-content"]'),
+    ).toBeHidden();
+
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          window
+            .getComputedStyle(document.documentElement)
+            .getPropertyValue("color-scheme"),
+        ),
+      )
+      .toBe("light");
+    await expect
+      .poll(() => page.evaluate(() => window.localStorage.getItem("theme")))
+      .toBe("light");
+    await expectNoAccessibilityViolations({
+      attachmentName: "roles-explicit-light-axe-results",
+      page,
+      testInfo,
+    });
+
+    await page.reload();
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+    await expect
+      .poll(() => page.evaluate(() => window.localStorage.getItem("theme")))
+      .toBe("light");
+
+    await page.emulateMedia({ colorScheme: "dark" });
+    await selectApplicationTheme(page, theme.system);
+
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await expect
+      .poll(() => page.evaluate(() => window.localStorage.getItem("theme")))
+      .toBe("system");
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
   });
 
   test("protects a dirty Create Role draft before closing", async ({
