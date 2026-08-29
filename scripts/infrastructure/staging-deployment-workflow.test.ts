@@ -18,6 +18,10 @@ function step(name: string, nextName: string): string {
   return workflow.slice(start, end);
 }
 
+test("uses curl-compatible long option arguments", () => {
+  assert.doesNotMatch(workflow, /--(?:data|header)=/u);
+});
+
 test("keeps one protected manual staging release boundary", () => {
   assert.match(workflow, /workflow_dispatch:/u);
   assert.match(workflow, /environment: staging/u);

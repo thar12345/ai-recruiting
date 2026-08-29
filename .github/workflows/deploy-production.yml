@@ -370,8 +370,8 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${response_file}" \
             --write-out "%{http_code}" \
             "https://api.inngest.com/v2/apps/provena-workflows")"
@@ -456,7 +456,7 @@ jobs:
             --show-error \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
             --output "${response_file}" \
             --write-out "%{http_code}")"
 
@@ -547,7 +547,7 @@ jobs:
             --show-error \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
             --output "${response_file}" \
             --write-out "%{http_code}")"
 
@@ -690,7 +690,7 @@ jobs:
             --fail-with-body \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
             --output "${response_file}" \
             --write-out "%{http_code}" \
             "${canonical_origin}/api/ready")"
@@ -764,7 +764,7 @@ jobs:
             --fail-with-body \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
             --output "${response_file}" \
             --write-out "%{http_code}" \
             "${canonical_origin}/api/ready")"
@@ -876,7 +876,7 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
             --output "${readiness_file}" \
             --write-out "%{http_code}")"
           test "${readiness_status}" = "200"
@@ -912,7 +912,7 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Accept: application/json" \
+            --header "Accept: application/json" \
             --output "${registry_file}" \
             --write-out "%{http_code}")"
           test "${registry_status}" = "200"
@@ -1030,7 +1030,7 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
             --output "${readiness_file}" \
             --write-out "%{http_code}" \
             "${canonical_origin}/api/ready")"
@@ -1062,7 +1062,7 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Accept: application/json" \
+            --header "Accept: application/json" \
             --output "${registry_file}" \
             --write-out "%{http_code}" \
             "${canonical_origin}/api/inngest")"
@@ -1093,10 +1093,10 @@ jobs:
             --connect-timeout 10 \
             --max-time 60 \
             --request POST \
-            --header="Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header="Content-Type: application/json" \
-            --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
-            --data="$(jq --null-input --compact-output --arg url "${canonical_url}" '{url:$url}')" \
+            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+            --header "Content-Type: application/json" \
+            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+            --data "$(jq --null-input --compact-output --arg url "${canonical_url}" '{url:$url}')" \
             --output "${sync_file}" \
             --write-out "%{http_code}" \
             "https://api.inngest.com/v2/apps/provena-workflows/syncs")"
@@ -1114,8 +1114,8 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${app_file}" \
             "https://api.inngest.com/v2/apps/provena-workflows"
           jq --exit-status \
@@ -1138,8 +1138,8 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${functions_file}" \
             "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=2"
           jq --exit-status '
@@ -1167,10 +1167,10 @@ jobs:
             --connect-timeout 10 \
             --max-time 30 \
             --request POST \
-            --header="Authorization: Bearer ${INNGEST_API_KEY}" \
-            --header="Content-Type: application/json" \
-            --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
-            --data="$(jq --null-input --compact-output \
+            --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+            --header "Content-Type: application/json" \
+            --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+            --data "$(jq --null-input --compact-output \
               --arg key "production-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
               '{data:{},idempotencyKey:$key}')" \
             --output "${invoke_file}" \
@@ -1190,8 +1190,8 @@ jobs:
               --retry-delay 2 \
               --connect-timeout 10 \
               --max-time 30 \
-              --header="Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${run_file}" \
               --write-out "%{http_code}" \
               "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"
@@ -1322,7 +1322,7 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
             --output "${response_file}" \
             --write-out "%{http_code}")"
           test "${http_status}" = "200"
@@ -1460,7 +1460,7 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
             --output "${response_file}" \
             --write-out "%{http_code}" \
             "${canonical_origin}/api/ready")"
@@ -1637,10 +1637,10 @@ jobs:
                   --connect-timeout 10 \
                   --max-time 60 \
                   --request POST \
-                  --header="Authorization: Bearer ${INNGEST_API_KEY}" \
-                  --header="Content-Type: application/json" \
-                  --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
-                  --data="$(jq --null-input --compact-output \
+                  --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+                  --header "Content-Type: application/json" \
+                  --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+                  --data "$(jq --null-input --compact-output \
                     --arg url "${VERCEL_WORKFLOWS_ORIGIN%/}/api/inngest" \
                     '{url:$url}')" \
                   --output "${sync_file}" \
@@ -1744,7 +1744,7 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
             --output "${web_readiness_file}" \
             --write-out "%{http_code}" \
             "${VERCEL_WEB_ORIGIN%/}/api/ready")"
@@ -1830,7 +1830,7 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
+            --header "Authorization: Bearer ${HEALTHCHECK_TOKEN}" \
             --output "${workflow_readiness_file}" \
             --write-out "%{http_code}" \
             "${VERCEL_WORKFLOWS_ORIGIN%/}/api/ready")"
@@ -1869,7 +1869,7 @@ jobs:
             --retry-delay 2 \
             --connect-timeout 10 \
             --max-time 30 \
-            --header="Accept: application/json" \
+            --header "Accept: application/json" \
             --output "${registry_file}" \
             --write-out "%{http_code}" \
             "${VERCEL_WORKFLOWS_ORIGIN%/}/api/inngest")"
@@ -1897,8 +1897,8 @@ jobs:
               --retry-delay 2 \
               --connect-timeout 10 \
               --max-time 30 \
-              --header="Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${functions_file}" \
               "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=2"
             jq --exit-status '
@@ -1920,10 +1920,10 @@ jobs:
               --connect-timeout 10 \
               --max-time 30 \
               --request POST \
-              --header="Authorization: Bearer ${INNGEST_API_KEY}" \
-              --header="Content-Type: application/json" \
-              --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
-              --data="$(jq --null-input --compact-output \
+              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+              --header "Content-Type: application/json" \
+              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+              --data "$(jq --null-input --compact-output \
                 --arg key "production-recovery-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
                 '{data:{},idempotencyKey:$key}')" \
               --output "${invoke_file}" \
@@ -1943,8 +1943,8 @@ jobs:
                 --retry-delay 2 \
                 --connect-timeout 10 \
                 --max-time 30 \
-                --header="Authorization: Bearer ${INNGEST_API_KEY}" \
-                --header="X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+                --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+                --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
                 --output "${run_file}" \
                 --write-out "%{http_code}" \
                 "https://api.inngest.com/v2/runs/${run_id}?includeOutput=true")"
