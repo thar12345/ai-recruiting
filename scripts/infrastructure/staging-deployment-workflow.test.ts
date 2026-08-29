@@ -354,8 +354,12 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
   assert.match(sync, /\.data[.]functionCount == 1/u);
+  assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
   assert.match(sync, /\.data\[0\][.]id == "infrastructure-canary"/u);
+  assert.match(sync, /\([.]data\[0\][.]isArchived \/\/ false\) == false/u);
+  assert.match(sync, /\([.]data\[0\][.]isPaused \/\/ false\) == false/u);
   assert.match(sync, /\([.]data\[0\][.]triggers \| length\) == 0/u);
+  assert.match(sync, /\([.]page[.]hasMore \/\/ false\) == false/u);
 
   const canary = step(
     "Run hosted infrastructure canary",

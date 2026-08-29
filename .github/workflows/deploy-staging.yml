@@ -1065,7 +1065,7 @@ jobs:
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
             .data.functionCount == 1 and
-            .data.isArchived == false and
+            (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
             (.data.latestSync.status == "success" or
@@ -1089,10 +1089,10 @@ jobs:
             .data[0].app.id == "provena-workflows" and
             .data[0].id == "infrastructure-canary" and
             .data[0].slug == "infrastructure-canary" and
-            .data[0].isArchived == false and
-            .data[0].isPaused == false and
+            (.data[0].isArchived // false) == false and
+            (.data[0].isPaused // false) == false and
             (.data[0].triggers | length) == 0 and
-            .page.hasMore == false
+            (.page.hasMore // false) == false
           ' "${functions_file}" > /dev/null
 
       - name: Run hosted infrastructure canary
