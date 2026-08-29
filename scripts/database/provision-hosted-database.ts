@@ -183,50 +183,57 @@ export async function verifyHostedReleaseCompatibility(
 
     if (!discovered.has_migration_ledger) fail();
 
-    if (discovered.has_state_function) {
-      const state = await client.query<{
-        current_revision: string | null;
-        minimum_runtime_revision: string | null;
-      }>(
-        `select state.current_revision, state.minimum_runtime_revision
-         from private.current_schema_state() as state`,
-      );
-      const row = state.rows[0];
-      if (
-        state.rows.length !== 1 ||
-        row === undefined ||
-        row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
-        typeof row.current_revision !== "string" ||
-        !versions.includes(row.current_revision)
-      ) {
-        fail();
+    await client.query("begin transaction read only");
+    try {
+      await client.query("set local role provena_migrator");
+      if (discovered.has_state_function) {
+        const state = await client.query<{
+          current_revision: string | null;
+          minimum_runtime_revision: string | null;
+        }>(
+          `select state.current_revision, state.minimum_runtime_revision
+           from private.current_schema_state() as state`,
+        );
+        const row = state.rows[0];
+        if (
+          state.rows.length !== 1 ||
+          row === undefined ||
+          row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
+          typeof row.current_revision !== "string" ||
+          !versions.includes(row.current_revision)
+        ) {
+          fail();
+        }
+      } else {
+        const legacy = await client.query<{
+          current_revision: string | null;
+          maximum_revision: string | null;
+          minimum_revision: string | null;
+          revision_count: number;
+        }>(
+          `select
+            private.current_schema_revision() as current_revision,
+            pg_catalog.count(*)::integer as revision_count,
+            pg_catalog.min(revision.revision) as minimum_revision,
+            pg_catalog.max(revision.revision) as maximum_revision
+           from app.schema_revisions as revision`,
+        );
+        const row = legacy.rows[0];
+        if (
+          legacy.rows.length !== 1 ||
+          row === undefined ||
+          row.revision_count !== 1 ||
+          row.current_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
+          row.minimum_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
+          row.maximum_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION
+        ) {
+          fail();
+        }
       }
-      return;
-    }
-
-    const legacy = await client.query<{
-      current_revision: string | null;
-      maximum_revision: string | null;
-      minimum_revision: string | null;
-      revision_count: number;
-    }>(
-      `select
-        private.current_schema_revision() as current_revision,
-        pg_catalog.count(*)::integer as revision_count,
-        pg_catalog.min(revision.revision) as minimum_revision,
-        pg_catalog.max(revision.revision) as maximum_revision
-       from app.schema_revisions as revision`,
-    );
-    const row = legacy.rows[0];
-    if (
-      legacy.rows.length !== 1 ||
-      row === undefined ||
-      row.revision_count !== 1 ||
-      row.current_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
-      row.minimum_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
-      row.maximum_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION
-    ) {
-      fail();
+      await client.query("commit");
+    } catch (error) {
+      await client.query("rollback").catch(() => undefined);
+      throw error;
     }
   } finally {
     await client.end();
@@ -465,15 +472,6 @@ export async function verifyHostedMigrationState(
        from app.schema_revisions as revision
        order by revision.revision collate pg_catalog."C" asc`,
     );
-    const currentState = await client.query<{
-      current_revision: string | null;
-      minimum_runtime_revision: string | null;
-    }>(
-      `select state.current_revision, state.minimum_runtime_revision
-       from private.current_schema_state() as state`,
-    );
-    if (currentState.rows.length !== 1) fail();
-
     const normalizedRevisions = revisions.rows.map((revision) => {
       if (
         revision.releaseSha !== null &&
@@ -488,6 +486,22 @@ export async function verifyHostedMigrationState(
       });
     });
 
+    const version = await client.query<{ server_version_num: string }>(
+      "show server_version_num",
+    );
+    const serverVersion = Number(version.rows[0]?.server_version_num);
+    if (serverVersion < 170_000 || serverVersion >= 180_000) fail();
+
+    await client.query("set local role provena_migrator");
+    const currentState = await client.query<{
+      current_revision: string | null;
+      minimum_runtime_revision: string | null;
+    }>(
+      `select state.current_revision, state.minimum_runtime_revision
+       from private.current_schema_state() as state`,
+    );
+    if (currentState.rows.length !== 1) fail();
+
     const snapshot: DatabaseMigrationState = Object.freeze({
       currentRevision: currentState.rows[0]?.current_revision ?? null,
       history: ledger.rows,
@@ -496,12 +510,6 @@ export async function verifyHostedMigrationState(
       revisions: normalizedRevisions,
     });
     verifyLocalDatabaseState(inventory, snapshot);
-
-    const version = await client.query<{ server_version_num: string }>(
-      "show server_version_num",
-    );
-    const serverVersion = Number(version.rows[0]?.server_version_num);
-    if (serverVersion < 170_000 || serverVersion >= 180_000) fail();
     await client.query("commit");
   } catch (error) {
     await client.query("rollback").catch(() => undefined);

@@ -12,6 +12,7 @@ import {
   hostedRuntimeProvisioningSql,
   runHostedDatabaseProvisioningCli,
   sslEnforcementIsEnabled,
+  verifyHostedMigrationState,
   verifyHostedReleaseCompatibility,
   verifyHostedProject,
   verifySslEnforcement,
@@ -141,6 +142,147 @@ test("accepts a pristine hosted project without querying an absent migration led
       else Object.defineProperty(Client.prototype, name, descriptor);
     }
   }
+});
+
+test("reads an existing hosted schema as the restricted migrator role", async () => {
+  const descriptors = {
+    connect: Object.getOwnPropertyDescriptor(Client.prototype, "connect"),
+    end: Object.getOwnPropertyDescriptor(Client.prototype, "end"),
+    query: Object.getOwnPropertyDescriptor(Client.prototype, "query"),
+  };
+  const queries: string[] = [];
+
+  Object.defineProperties(Client.prototype, {
+    connect: {
+      configurable: true,
+      value: async () => undefined,
+      writable: true,
+    },
+    end: {
+      configurable: true,
+      value: async () => undefined,
+      writable: true,
+    },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        queries.push(sql);
+        if (sql.includes("to_regclass")) {
+          return {
+            rows: [
+              {
+                has_migration_ledger: true,
+                has_revision_table: true,
+                has_state_function: true,
+              },
+            ],
+          };
+        }
+        if (sql.includes("private.current_schema_state")) {
+          return {
+            rows: [
+              {
+                current_revision: "20260828115502",
+                minimum_runtime_revision: "20260827114317",
+              },
+            ],
+          };
+        }
+        return { rows: [] };
+      },
+      writable: true,
+    },
+  });
+
+  try {
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(config, inventory),
+    );
+    assert.deepEqual(
+      queries.map((query) => query.trim().replace(/\s+/gu, " ")),
+      [
+        "select pg_catalog.to_regclass( 'supabase_migrations.schema_migrations' ) is not null as has_migration_ledger, pg_catalog.to_regclass('app.schema_revisions') is not null as has_revision_table, pg_catalog.to_regprocedure('private.current_schema_state()') is not null as has_state_function",
+        "begin transaction read only",
+        "set local role provena_migrator",
+        "select state.current_revision, state.minimum_runtime_revision from private.current_schema_state() as state",
+        "commit",
+      ],
+    );
+  } finally {
+    for (const [name, descriptor] of Object.entries(descriptors)) {
+      if (descriptor === undefined)
+        Reflect.deleteProperty(Client.prototype, name);
+      else Object.defineProperty(Client.prototype, name, descriptor);
+    }
+  }
+});
+
+test("limits the migrator role to the protected migration-state read", async () => {
+  const queries: string[] = [];
+  const client = {
+    query: async (sql: string) => {
+      queries.push(sql);
+      if (sql.includes("supabase_migrations.schema_migrations")) {
+        return {
+          rows: inventory.map(({ name, statements, version }) => ({
+            name,
+            statements,
+            version,
+          })),
+        };
+      }
+      if (sql.includes("from app.schema_revisions")) {
+        return {
+          rows: inventory.map(({ version }) => ({
+            releaseSha: null,
+            revision: version,
+          })),
+        };
+      }
+      if (sql.includes("private.current_schema_state")) {
+        return {
+          rows: [
+            {
+              current_revision: "20260828115502",
+              minimum_runtime_revision: "20260827114317",
+            },
+          ],
+        };
+      }
+      if (sql === "show server_version_num") {
+        return { rows: [{ server_version_num: "170000" }] };
+      }
+      return { rows: [] };
+    },
+  } as unknown as Client;
+
+  await assert.doesNotReject(() =>
+    verifyHostedMigrationState(client, inventory),
+  );
+  const normalized = queries.map((query) => query.trim().replace(/\s+/gu, " "));
+  const ledgerIndex = normalized.findIndex((query) =>
+    query.includes("supabase_migrations.schema_migrations"),
+  );
+  const revisionIndex = normalized.findIndex((query) =>
+    query.includes("from app.schema_revisions"),
+  );
+  const roleIndex = normalized.indexOf("set local role provena_migrator");
+  const stateIndex = normalized.findIndex((query) =>
+    query.includes("private.current_schema_state"),
+  );
+  const versionIndex = normalized.indexOf("show server_version_num");
+
+  assert.equal(
+    normalized[0],
+    "begin isolation level repeatable read read only",
+  );
+  assert.ok(ledgerIndex > 0);
+  assert.ok(revisionIndex > ledgerIndex);
+  assert.ok(versionIndex > revisionIndex);
+  assert.ok(roleIndex > versionIndex);
+  assert.equal(stateIndex, roleIndex + 1);
+  assert.equal(normalized.length - 1, stateIndex + 1);
+  assert.equal(normalized.at(-1), "commit");
 });
 
 test("runs the complete hosted staging provisioning sequence", async () => {
