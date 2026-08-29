@@ -9,6 +9,7 @@ import type {
 } from "../../packages/config/src/release.js";
 import type { MigrationFile } from "./migration-contract.js";
 import {
+  connectHostedRuntime,
   hostedRuntimeProvisioningSql,
   runHostedDatabaseProvisioningCli,
   sslEnforcementIsEnabled,
@@ -730,4 +731,99 @@ test("builds only the selected hosted runtime login slot", () => {
   assert.match(green, /provena_web_login_green/u);
   assert.match(green, /provena_worker_login_green/u);
   assert.doesNotMatch(green, /login_blue|provena_backup_login/u);
+});
+
+test("mutates a hosted password only for a new or retired rotation slot", () => {
+  const sql = hostedRuntimeProvisioningSql("blue");
+
+  assert.match(
+    sql,
+    /if not exists \([\s\S]*create role %I with login[^\n]*password %L[\s\S]*elsif exists \([\s\S]*not role_row[.]rolcanlogin[\s\S]*alter role %I with login[^\n]*password %L[\s\S]*else[\s\S]*alter role %I with login[\s\S]*end if/u,
+  );
+  assert.equal(sql.match(/password %L/gu)?.length, 2);
+  assert.doesNotMatch(
+    sql,
+    /else[\s\S]*alter role %I with login[^\n]*password/u,
+  );
+});
+
+test("retries one stale hosted pooler credential rejection", async () => {
+  const calls: string[] = [];
+  const initial = {
+    connect: async () => {
+      calls.push("initial connect");
+      throw Object.assign(new Error("stale credential"), { code: "28P01" });
+    },
+    end: async () => {
+      calls.push("initial end");
+    },
+  };
+  const refreshed = {
+    connect: async () => {
+      calls.push("refreshed connect");
+    },
+    end: async () => {
+      calls.push("refreshed end");
+    },
+  };
+
+  assert.equal(await connectHostedRuntime(initial, () => refreshed), refreshed);
+  assert.deepEqual(calls, [
+    "initial connect",
+    "initial end",
+    "refreshed connect",
+  ]);
+});
+
+test("keeps a successful hosted runtime connection without retrying", async () => {
+  let retried = false;
+  const initial = {
+    connect: async () => undefined,
+    end: async () => undefined,
+  };
+
+  assert.equal(
+    await connectHostedRuntime(initial, () => {
+      retried = true;
+      return initial;
+    }),
+    initial,
+  );
+  assert.equal(retried, false);
+});
+
+test("does not retry another hosted runtime connection failure", async () => {
+  let retried = false;
+  const initial = {
+    connect: async () => {
+      throw Object.assign(new Error("unavailable"), { code: "08006" });
+    },
+    end: async () => undefined,
+  };
+
+  await assert.rejects(() =>
+    connectHostedRuntime(initial, () => {
+      retried = true;
+      return initial;
+    }),
+  );
+  assert.equal(retried, false);
+});
+
+test("fails after one refreshed hosted credential rejection", async () => {
+  let attempts = 0;
+  let closed = 0;
+  const connection = () => ({
+    connect: async () => {
+      attempts += 1;
+      throw Object.assign(new Error("rejected"), { code: "28P01" });
+    },
+    end: async () => {
+      closed += 1;
+    },
+  });
+
+  await assert.rejects(() => connectHostedRuntime(connection(), connection));
+  assert.equal(attempts, 2);
+  assert.equal(closed, 2);
 });

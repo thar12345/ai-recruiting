@@ -409,15 +409,19 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
   assert.match(sync, /\.data[.]functionCount == 1/u);
+  assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
   assert.match(sync, /\.data\[0\][.]id == "infrastructure-canary"/u);
+  assert.match(sync, /\([.]data\[0\][.]isArchived \/\/ false\) == false/u);
+  assert.match(sync, /\([.]data\[0\][.]isPaused \/\/ false\) == false/u);
   assert.match(sync, /\([.]data\[0\][.]triggers \| length\) == 0/u);
+  assert.match(sync, /\([.]page[.]hasMore \/\/ false\) == false/u);
 
   const canary = step(
     "Run hosted infrastructure canary",
     "Restore production web candidate",
   );
   assert.match(canary, /functions\/infrastructure-canary\/invoke/u);
-  assert.match(canary, /201\|202\|409/u);
+  assert.match(canary, /200\|201\|202\|409/u);
   assert.match(canary, /includeOutput=true/u);
   assert.match(canary, /[.]data[.]output == \{"status":"ok"\}/u);
 });
@@ -521,6 +525,16 @@ test("preflights hosted credentials and restores exact deployments on failure", 
     /legacy\)[\s\S]*--arg floor "\$\{TARGET_SCHEMA_MINIMUM_RUNTIME\}"[\s\S]*[.]schemaRevision == \$floor/u,
   );
   assert.match(verification, /REGISTRY_RESYNCED/u);
+  assert.match(verification, /200\|201\|202\|409/u);
+  assert.match(
+    verification,
+    /\([.]data\[0\][.]isArchived \/\/ false\) == false/u,
+  );
+  assert.match(
+    verification,
+    /\([.]data\[0\][.]isPaused \/\/ false\) == false/u,
+  );
+  assert.match(verification, /\([.]page[.]hasMore \/\/ false\) == false/u);
   assert.match(verification, /functions\/infrastructure-canary\/invoke/u);
   assert.match(verification, /[.]data[.]output == \{"status":"ok"\}/u);
 });
