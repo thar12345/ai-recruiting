@@ -15,6 +15,11 @@ import {
   MAX_SCHEMA_REVISION,
   MINIMUM_RUNTIME_SCHEMA_REVISION,
 } from "../../packages/database/src/schema-compatibility.js";
+import {
+  verifiedPostgresConnection,
+  verifiedSupabaseCliDatabaseUrl,
+  withSupabaseRootCertificateFile,
+} from "../../packages/database/src/transport-security.js";
 import { readCheckedMigrationInventory } from "./checked-migration-inventory.js";
 import { verifyLocalDatabaseState } from "./local-database-state.js";
 import type {
@@ -138,7 +143,7 @@ export async function verifyHostedReleaseCompatibility(
 
   const client = new Client({
     application_name: "provena_hosted_release_preflight",
-    connectionString: config.directUrl,
+    ...verifiedPostgresConnection(config.directUrl),
     connectionTimeoutMillis: 10_000,
     query_timeout: 30_000,
   });
@@ -597,7 +602,7 @@ async function verifyRuntime(profile: RuntimeProfile): Promise<void> {
 
   const client = new Client({
     application_name: `provena_hosted_health_${profile.runtime}`,
-    connectionString: profile.connectionString,
+    ...verifiedPostgresConnection(profile.connectionString),
     connectionTimeoutMillis: 10_000,
     query_timeout: profile.statementTimeout,
   });
@@ -646,7 +651,7 @@ export async function provisionAndVerifyHostedDatabase(
 ): Promise<void> {
   const owner = new Client({
     application_name: "provena_hosted_database_provisioning",
-    connectionString: config.directUrl,
+    ...verifiedPostgresConnection(config.directUrl),
     connectionTimeoutMillis: 10_000,
     query_timeout: 60_000,
   });
@@ -858,10 +863,8 @@ function runSupabase(
   captureOutput: boolean,
   timeoutMilliseconds?: number,
 ): SupabaseCommandResult {
-  const result = spawnSync(
-    process.execPath,
-    [supabaseCliEntrypoint, ...arguments_],
-    {
+  const invoke = (commandArguments: readonly string[]) =>
+    spawnSync(process.execPath, [supabaseCliEntrypoint, ...commandArguments], {
       cwd: repositoryRoot,
       encoding: "utf8",
       shell: false,
@@ -869,8 +872,19 @@ function runSupabase(
       ...(timeoutMilliseconds === undefined
         ? {}
         : { timeout: timeoutMilliseconds }),
-    },
-  );
+    });
+  const databaseUrlIndex = arguments_.indexOf("--db-url");
+  const result =
+    databaseUrlIndex < 0
+      ? invoke(arguments_)
+      : withSupabaseRootCertificateFile((rootCertificatePath) => {
+          const databaseUrl = arguments_[databaseUrlIndex + 1];
+          if (databaseUrl === undefined) fail();
+          const commandArguments = [...arguments_];
+          commandArguments[databaseUrlIndex + 1] =
+            verifiedSupabaseCliDatabaseUrl(databaseUrl, rootCertificatePath);
+          return invoke(commandArguments);
+        });
   if (result.error !== undefined || result.signal !== null) {
     return { status: null };
   }

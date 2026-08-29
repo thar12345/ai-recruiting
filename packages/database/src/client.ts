@@ -10,6 +10,7 @@ import {
   evaluateSchemaCompatibility,
   type SchemaCompatibility,
 } from "./schema-compatibility.ts";
+import { verifiedPostgresConnection } from "./transport-security.ts";
 
 export type DatabaseRuntime =
   "web-readiness" | "worker-readiness" | "web" | "worker";
@@ -78,10 +79,11 @@ export function createDatabasePoolConfig(
   runtime: DatabaseRuntime,
 ): Readonly<PoolConfig> {
   const settings = runtimeSettings(runtime);
+  const transport = verifiedPostgresConnection(connectionString);
   const poolConfig: PoolConfig = {
     allowExitOnIdle: true,
     application_name: settings.applicationName,
-    connectionString,
+    ...transport,
     connectionTimeoutMillis: settings.connectionTimeout,
     idle_in_transaction_session_timeout: settings.idleTransactionTimeout,
     idleTimeoutMillis: idleTimeoutMilliseconds,
