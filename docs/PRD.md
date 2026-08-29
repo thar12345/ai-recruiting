@@ -47,7 +47,7 @@ Surfaced → CPL-Approved or CPL-Rejected (with reason) → Published → In-Seq
 
 **What happens:** the client asks for a role in Slack, the CPL gets on a call with the hiring manager, and the call becomes the Role Brain.
 
-- **V1-INT-1 (Client):** The client requests a new role by posting a message in their Provena Slack channel.
+- **V1-INT-1 (Client):** The client requests a new role by posting a message in their Provena Slack channel. No special format required.
 - **V1-INT-2 (CPL):** In V1, the CPL notices the request themselves — no automated detection.
 - **V1-INT-3 (Should):** A simple keyword alert (words like “new role,” “hiring”) sends the CPL a Slack DM when a request might have come in.
 - **V1-INT-4 (CPL):** The CPL books the intake call with the hiring manager manually, using their own calendar link.
@@ -84,14 +84,15 @@ AI is involved twice, and gated by a human both times. First, an agent writes th
 A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a Series A/B company, no one who’s already made it to AE.” The agent drafts — Filters: title SDR/BDR, US, fintech or adjacent, 1–4 years in role. Criteria: SDR at an early-stage company during growth (high weight); outbound-heavy (high); fintech domain (medium); promoted within the SDR seat (medium); penalty: currently an AE (heavy — it was an anti-pattern). A profile that passes the Filters but hits the AE penalty scores Tier 3; a 2.5-year outbound SDR at a Series B fintech scores Tier 1, with exactly that sentence as its reason.
 
 - **V1-SRC-1 (CPL, AI):** The role’s Sourcing tab has a “Generate strategy from Brain” button that builds a full Strategy in one shot.
-- **V1-SRC-2 (CPL, AI):** Alternatively, the CPL can write a natural-language prompt and the agent builds the Strategy from that.
 - **V1-SRC-3:** A Strategy is displayed as two separate editable blocks: Filters (who is in the pool) and Criteria (how profiles are ranked).
 - **V1-SRC-4:** Filters translate to Crust Data query parameters: titles, companies, locations, tenure ranges, keywords.
 - **V1-SRC-5:** Criteria are a written rubric with weights — e.g. “early-stage SDR experience: high weight; fintech domain: medium” — and the Brain’s anti-patterns appear in it as penalties or hard excludes. The rubric is readable English, not code: the CPL should be able to hand it to the hiring manager and have them nod.
 - **V1-SRC-6 (CPL):** After the AI generates a Strategy, it is always shown to the CPL for review before anything runs. Nothing sources on an unreviewed Strategy.
-- **V1-SRC-21 (CPL):** The CPL can edit any part of either block — add, remove, or change a filter or criterion.
-- **V1-SRC-22 (CPL):** When the CPL edits an AI-generated Strategy, a short “why this change?” note is required before saving. One line is fine.
-- **V1-SRC-23:** Every Strategy edit and its reason is stored as a Feedback Event, so future strategy generation learns from how the CPL corrects it.
+- **V1-SRC-21 (CPL, AI):** The primary editing path is the strategy agent — a chat panel beside the blocks. The CPL types intent in plain English (“client said fintech-adjacent is fine, drop the size cap to under 300”); the agent replies with the exact proposed change, named block by block; changes apply only when the CPL confirms. Every applied change bumps the Strategy version.
+- **V1-SRC-22:** In the agent path, the edit reason is captured automatically from the conversation — the CPL’s message is the reason, saved with the change. No separate “why?” field.
+- **V1-SRC-23 (CPL):** The secondary editing path is direct: Edit links on each block for mechanical changes (adjust a weight, delete a chip). Direct edits require the short one-line “why this change?” note before saving, since there’s no conversation to capture it from.
+- **V1-SRC-24:** Every Strategy change — agent-applied or direct — is stored as a Feedback Event with its reason, so future strategy generation learns from how the CPL corrects it.
+- **V1-SRC-25:** V1 scope boundary for the strategy agent, stated so it doesn’t creep during build: it edits the Strategy and nothing else. It does not diagnose rejections, analyze feedback, or answer open questions about the pipeline — that need is served by the proposed-diff mechanism (V1-SRC-11/12), and a conversational diagnostic layer is a V2 decision. If asked something out of scope, the agent says so and points at the relevant screen.
 - **V1-SRC-7:** A run pulls a batch of profiles from Crust Data’s search endpoint — default 300, CPL-adjustable from 100 to 500. Search-level data is cheap; the expensive per-person enrichment only happens later, at publish (V1-OUT-17) — so we cast a wide net and let our own scoring do the filtering.
 - **V1-SRC-8 (AI):** An eval agent reads every pulled profile and scores it against the Criteria rubric — this is an AI judgment per profile, not a keyword match. Scores map to tiers by fixed thresholds (the thresholds themselves are plain code, not AI).
 - **V1-SRC-9 (AI):** Each candidate gets a Tier (1/2/3) and a one-sentence reason, both stored and shown on their card.
@@ -102,7 +103,8 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 - **V1-SRC-14 (AI):** The Expand prompt proposes specific relaxations (e.g. widen geography, extend tenure band by 2 years) that the CPL approves or edits. The system never loosens constraints silently.
 - **V1-SRC-15 (CPL):** The CPL can import candidates manually via CSV.
 - **V1-SRC-16 (CPL):** The CPL can import candidates by pasting LinkedIn URLs.
-- **V1-SRC-17:** Imported candidates are scored and tiered exactly like sourced ones and land in the same review queue.
+- **V1-SRC-17:** At import, each candidate is looked up in Crust Data by LinkedIn URL (or name + company from the CSV) to fill in their full professional profile — so the eval agent scores imports on the same data it has for sourced candidates, not on a thin CSV row. Imports are low-volume, so the per-lookup cost is negligible. A candidate Crust Data can’t find is scored on whatever the import provided, with the ranking reason flagging it (“limited profile data — manual look recommended”).
+- **V1-SRC-26:** After profile fill-in, imported candidates are scored and tiered exactly like sourced ones and land in the same review queue. Suppression and dedupe checks (V1-SRC-18/19) apply to imports too. One pipeline, multiple entrances: downstream, nothing knows or cares where a candidate came from.
 - **V1-SRC-18:** Within one Company, a candidate contacted for any role in the last 90 days can’t be surfaced for another role unless the CPL explicitly overrides.
 - **V1-SRC-19:** Every Company has one internal suppression list: everyone who unsubscribed, bounced, replied not-interested, or was manually added. It is checked when candidates are surfaced.
 - **V1-SRC-20:** The suppression list is checked again at send time. (Two independent checks, on purpose.)
@@ -208,7 +210,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 - **V1-CLI-1 (Client):** A Submission appears in the client’s channel as a card: name, headline, the 2–3 sentence note, a LinkedIn link.
 - **V1-CLI-2 (Client):** The card has two buttons: Approve intro and Pass.
 - **V1-CLI-3 (Client):** Discussion about a candidate happens in the card’s thread, so context stays attached.
-- **V1-CLI-12:** Every reply in a candidate card’s thread syncs to that candidate’s Submission record and is visible in the OS on the candidate (in the drawer’s message history, V1-SCR-9) — a transcript, so the CPL never digs through Slack for context. Thread content does NOT feed the learning loop or change sourcing in V1; only the structured Approve/Pass feedback does.
+- **V1-CLI-12:** Every reply in a candidate card’s thread syncs to that candidate’s Submission record and is visible in the OS on the candidate (in the drawer’s message history, V1-SCR-9) — a transcript, so the CPL never digs through Slack for context. Thread content does NOT feed the learning loop or change sourcing in V1; only the structured Approve/Pass feedback does. (Team decision, Aug 2026: threads as learnable signal is a V2 question, gated by CPL confirmation if it happens at all.)
 - **V1-CLI-4 (Client):** Pass opens a short feedback form (Slack modal): quick-pick reasons drawn from the Role Brain’s anti-patterns, plus free text.
 - **V1-CLI-5:** Pass feedback is required. The modal cannot be submitted empty. (This is the wedge — never make it skippable.)
 - **V1-CLI-6:** Every Pass writes a Feedback Event and appends to the Role Brain’s learning corpus.
@@ -259,7 +261,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 
 ### 3.9 The V1 Screens — what the web app actually looks like
 
-Provena OS V1 is thirteen product screens. Each one is described by what’s on it and what the CPL does there. The checked [wireframe handoff](./design_handoff_provena_os/README.md) is authoritative for layout, placement, and screen states; this PRD remains authoritative for behavior, gates, and data. Anything a screen displays, the backend must store and serve, so this list also acts as the data checklist.
+Provena OS V1 is thirteen screens. Each one is described by what’s on it and what the CPL does there — the visual design is open, but everything listed must exist on that screen. Anything a screen displays, the backend must store and serve; this list doubles as the data checklist.
 
 #### V1-SCR-1 — Login
 
@@ -323,9 +325,11 @@ Right: the post-approval kanban — four columns (Introduced / Scheduled / Inter
 
 Top: the Strategy panel — two side-by-side editable blocks: Filters | Criteria.
 
-Buttons: “Generate from Brain” and “Generate from prompt.”
+One “Generate from Brain” button; the Strategy header shows its version and provenance (“v3 · generated from Role Brain v2 · reviewed by Sam”).
 
-Editing a block reveals the required one-line “why this change?” field before Save (V1-SRC-22).
+Beside the blocks: the strategy agent chat panel (“Edit with the agent — changes apply only when you say yes”): message box, the agent’s proposed change, a confirm action, and the applied-confirmation with the new version number.
+
+Each block also has a direct Edit link; direct edits reveal the required one-line “why this change?” field before Save (V1-SRC-23).
 
 A “Run sourcing” button with the batch-size selector (default 300).
 
@@ -421,4 +425,3 @@ Nothing else.
 - **V1-PLT-6:** Every page and every backend route requires a signed-in, allowlisted user. The only public page is login.
 - **V1-PLT-7 (CPL):** The member allowlist is editable in Settings — add or remove a member by their Google email.
 - **V1-PLT-2:** Every candidate state change is timestamped and written to an event log. (V2’s analytics is a view over this log, not a new system.)
-- **V1-PLT-3:** Slack architecture decision needed up front: an installed Provena app in each client’s workspace vs. Slack Connect channels. Buttons and modals in the client’s workspace likely require the installed app. Recommendation: build the app — it’s the client surface for every wave. Shivam to spike both in week 1.
