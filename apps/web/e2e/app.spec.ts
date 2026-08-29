@@ -5,8 +5,12 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 
 async function openApplicationThemeMenu(page: Page) {
   const shell = englishMessages.Product.Shell;
+  const memberMenuButton = page.getByRole("button", {
+    name: shell.memberName,
+  });
 
-  await page.getByRole("button", { name: shell.memberName }).click();
+  await expect(memberMenuButton).toBeEnabled();
+  await memberMenuButton.click();
   await expect(
     page.getByRole("group", { name: shell.theme.label }),
   ).toBeVisible();
@@ -91,6 +95,9 @@ test.describe("application shell", () => {
       expect(response?.status(), path).toBe(200);
       await expect(
         page.getByText(visibleName, { exact: true }).first(),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("heading", { level: 1 }).first(),
       ).toBeVisible();
       await expectNoAccessibilityViolations({
         attachmentName: `${auditName}-light-axe-results`,
