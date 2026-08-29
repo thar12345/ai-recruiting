@@ -32,6 +32,52 @@ test.describe("application shell", () => {
     });
   });
 
+  test("keeps the core recruiting workspaces routable and accessible", async ({
+    page,
+  }, testInfo) => {
+    const routes = [
+      ["/roles/demo-role", "Sr SDR", "role-overview"],
+      [
+        "/roles/demo-role/sourcing",
+        englishMessages.Product.Role.header.tabs.sourcing,
+        "role-sourcing",
+      ],
+      [
+        "/roles/demo-role/review",
+        englishMessages.Product.Role.review.actions.approve,
+        "role-review",
+      ],
+      [
+        "/roles/demo-role/candidates",
+        englishMessages.Product.Role.header.tabs.candidates,
+        "role-candidates",
+      ],
+      [
+        "/roles/demo-role/outreach",
+        englishMessages.Product.Role.header.tabs.outreach,
+        "role-outreach",
+      ],
+      ["/triage", englishMessages.Product.Triage.title, "triage"],
+      ["/companies", englishMessages.Product.Companies.title, "companies"],
+      ["/companies/warp", "Warp", "company-detail"],
+      ["/settings", englishMessages.Product.Settings.title, "settings"],
+    ] as const;
+
+    for (const [path, visibleName, auditName] of routes) {
+      const response = await page.goto(path);
+
+      expect(response?.status(), path).toBe(200);
+      await expect(
+        page.getByText(visibleName, { exact: true }).first(),
+      ).toBeVisible();
+      await expectNoAccessibilityViolations({
+        attachmentName: `${auditName}-light-axe-results`,
+        page,
+        testInfo,
+      });
+    }
+  });
+
   test("applies an accessible persisted dark theme", async ({
     page,
   }, testInfo) => {
@@ -39,8 +85,7 @@ test.describe("application shell", () => {
       window.localStorage.setItem("theme", "dark");
     });
 
-    await page.goto("/");
-    await expect(page).toHaveURL("/roles");
+    await page.goto("/roles");
 
     await expect(page.locator("html")).toHaveClass(/dark/);
     await expect
@@ -53,7 +98,124 @@ test.describe("application shell", () => {
       )
       .toBe("dark");
     await expectNoAccessibilityViolations({
-      attachmentName: "home-dark-axe-results",
+      attachmentName: "roles-dark-axe-results",
+      page,
+      testInfo,
+    });
+  });
+
+  test("protects a dirty Create Role draft before closing", async ({
+    page,
+  }, testInfo) => {
+    const common = englishMessages.Product.Common;
+    const create = englishMessages.Product.Roles.create;
+
+    await page.goto("/roles");
+    await page.getByRole("button", { name: create.trigger }).click();
+    await page.getByLabel(create.roleTitle.label).fill("Founding SDR");
+    await page.getByRole("button", { name: common.cancel }).click();
+
+    await expect(
+      page.getByRole("heading", { name: create.discard.title }),
+    ).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "create-role-discard-axe-results",
+      page,
+      testInfo,
+    });
+
+    await page
+      .getByRole("button", { name: create.discard.keepEditing })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: create.title, exact: true }),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: common.cancel }).click();
+    await page.getByRole("button", { name: create.discard.confirm }).click();
+    await expect(
+      page.getByRole("heading", { name: create.title, exact: true }),
+    ).toBeHidden();
+  });
+
+  test("exposes state seams for review decisions and sourcing runs", async ({
+    page,
+  }) => {
+    const role = englishMessages.Product.Role;
+
+    await page.goto("/roles/demo-role/review");
+    await expect(
+      page.getByText("Candidate 12 of 87", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: role.review.actions.reject })
+      .click();
+
+    const saveRejection = page.getByRole("button", {
+      name: role.review.rejection.saveNext,
+    });
+
+    await expect(saveRejection).toBeDisabled();
+    await page
+      .getByLabel(role.review.rejection.detailLabel)
+      .fill("The role is already too senior for this search.");
+    await expect(saveRejection).toBeEnabled();
+    await saveRejection.click();
+    await expect(
+      page.getByText("Candidate 13 of 87", { exact: true }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: role.review.topbar.tableView })
+      .click();
+    await page
+      .getByRole("button", { name: role.review.table.approveTierOne })
+      .click();
+    await expect(
+      page.getByRole("heading", {
+        name: role.review.table.confirmation.approveTitle,
+      }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: role.review.table.confirmation.cancel })
+      .click();
+
+    await page.goto("/roles/demo-role/sourcing");
+    await page.getByRole("button", { name: /^Run 2/ }).click();
+    await expect(
+      page.locator('a[href="/roles/demo-role/review?run=2"]'),
+    ).toBeVisible();
+    await expect(page.getByText("Quinn Davis", { exact: true })).toBeHidden();
+    await page
+      .getByRole("button", { name: /Show .* Tier 3 candidates/ })
+      .click();
+    await expect(page.getByText("Quinn Davis", { exact: true })).toBeVisible();
+    await page
+      .getByRole("button", { name: role.sourcing.results.hideTierThree })
+      .click();
+    await expect(page.getByText("Quinn Davis", { exact: true })).toBeHidden();
+  });
+
+  test("keeps triage contained and accessible at the narrow mobile breakpoint", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto("/triage");
+
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: englishMessages.Product.Triage.title,
+      }),
+    ).toBeVisible();
+
+    const workspaceOverflow = await page
+      .locator('[data-slot="sidebar-inset"]')
+      .evaluate((element) => element.scrollWidth - element.clientWidth);
+
+    expect(workspaceOverflow).toBeLessThanOrEqual(1);
+    await expectNoAccessibilityViolations({
+      attachmentName: "triage-mobile-light-axe-results",
       page,
       testInfo,
     });
