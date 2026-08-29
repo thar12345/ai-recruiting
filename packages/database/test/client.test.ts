@@ -93,6 +93,18 @@ describe("runtime database client", () => {
     expect(poolConfig).not.toHaveProperty("lock_timeout");
   });
 
+  it("uses the verified Supabase transport for a hosted runtime", () => {
+    const hosted =
+      "postgresql://provena_web_login_blue.abcdefghijklmnopqrst:test-only" +
+      "@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require";
+    const poolConfig = createDatabasePoolConfig(hosted, "web");
+
+    expect(
+      new URL(poolConfig.connectionString ?? "").searchParams.has("sslmode"),
+    ).toBe(false);
+    expect(poolConfig.ssl).toMatchObject({ rejectUnauthorized: true });
+  });
+
   it("constructs without connecting and closes idempotently", async () => {
     const database = createDatabase(connectionString, { runtime: "web" });
 
