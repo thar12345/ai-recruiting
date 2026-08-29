@@ -37,6 +37,9 @@ const IGNORED_DIRECTORIES = new Set([
   ".vercel",
   "blob-report",
   "coverage",
+  // Generated design-canvas artifact; browser-only, never executed in any
+  // deployed environment.
+  "design_handoff_provena_os",
   "node_modules",
   "out",
   "playwright-report",
