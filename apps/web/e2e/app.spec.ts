@@ -40,6 +40,7 @@ test.describe("application shell", () => {
     });
 
     await page.goto("/");
+    await expect(page).toHaveURL("/roles");
 
     await expect(page.locator("html")).toHaveClass(/dark/);
     await expect
