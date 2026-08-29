@@ -92,6 +92,11 @@ interface RuntimeHealthRow {
   readonly statement_timeout_ms: number;
 }
 
+interface HostedRuntimeConnection {
+  readonly connect: () => Promise<unknown>;
+  readonly end: () => Promise<unknown>;
+}
+
 interface HostedSchemaDiscoveryRow {
   readonly has_migration_ledger: boolean;
   readonly has_revision_table: boolean;
@@ -608,31 +613,41 @@ function hasSqlState(error: unknown, code: string): boolean {
   );
 }
 
-async function verifyRuntime(profile: RuntimeProfile): Promise<void> {
-  const database = createDatabase(profile.connectionString, {
-    runtime: profile.runtime,
-  });
+export async function connectHostedRuntime<T extends HostedRuntimeConnection>(
+  initial: T,
+  retry: () => T,
+): Promise<T> {
   try {
-    const compatibility = await database.checkSchemaCompatibility();
-    if (
-      compatibility.status !== "compatible" ||
-      compatibility.currentRevision !== MAX_SCHEMA_REVISION ||
-      compatibility.minimumRuntimeRevision !== MINIMUM_RUNTIME_SCHEMA_REVISION
-    ) {
-      fail();
-    }
-  } finally {
-    await database.close();
+    await initial.connect();
+    return initial;
+  } catch (error) {
+    await initial.end().catch(() => undefined);
+    if (!hasSqlState(error, "28P01")) throw error;
   }
 
-  const client = new Client({
-    application_name: `provena_hosted_health_${profile.runtime}`,
-    ...verifiedPostgresConnection(profile.connectionString),
-    connectionTimeoutMillis: 10_000,
-    query_timeout: profile.statementTimeout,
-  });
+  const refreshed = retry();
   try {
-    await client.connect();
+    await refreshed.connect();
+    return refreshed;
+  } catch (error) {
+    await refreshed.end().catch(() => undefined);
+    throw error;
+  }
+}
+
+async function verifyRuntime(profile: RuntimeProfile): Promise<void> {
+  const createRuntimeClient = () =>
+    new Client({
+      application_name: `provena_hosted_health_${profile.runtime}`,
+      ...verifiedPostgresConnection(profile.connectionString),
+      connectionTimeoutMillis: 10_000,
+      query_timeout: profile.statementTimeout,
+    });
+  const client = await connectHostedRuntime(
+    createRuntimeClient(),
+    createRuntimeClient,
+  );
+  try {
     const result = await client.query<RuntimeHealthRow>(
       `select
         current_user::text as login,
@@ -667,6 +682,22 @@ async function verifyRuntime(profile: RuntimeProfile): Promise<void> {
     }
   } finally {
     await client.end();
+  }
+
+  const database = createDatabase(profile.connectionString, {
+    runtime: profile.runtime,
+  });
+  try {
+    const compatibility = await database.checkSchemaCompatibility();
+    if (
+      compatibility.status !== "compatible" ||
+      compatibility.currentRevision !== MAX_SCHEMA_REVISION ||
+      compatibility.minimumRuntimeRevision !== MINIMUM_RUNTIME_SCHEMA_REVISION
+    ) {
+      fail();
+    }
+  } finally {
+    await database.close();
   }
 }
 
