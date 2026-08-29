@@ -4,6 +4,14 @@ import { getTranslations } from "next-intl/server";
 import { DocumentTitle } from "@/components/document-title";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { colourBook, type ColourToken } from "@/design-system/colour-registry";
 import { cn } from "@/lib/utils";
@@ -50,6 +58,10 @@ export default async function DesignSystemPage() {
   }
 
   const t = await getTranslations("DesignSystem");
+  const selectItems = [
+    { label: t("controls.selectActive"), value: "active" },
+    { label: t("controls.selectDraft"), value: "draft" },
+  ];
 
   return (
     <main className="min-h-svh bg-background px-6 py-12 text-foreground">
@@ -70,6 +82,130 @@ export default async function DesignSystemPage() {
             useDarkLabel={t("theme.useDark")}
           />
         </header>
+
+        <section
+          aria-labelledby="typography-title"
+          className="flex flex-col gap-5"
+        >
+          <div className="max-w-2xl">
+            <h2 id="typography-title" className="text-2xl font-semibold">
+              {t("sections.typography.title")}
+            </h2>
+            <p className="mt-1 text-muted-foreground">
+              {t("sections.typography.description")}
+            </p>
+          </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <article className="flex flex-col gap-4 rounded-xl border bg-card p-5 text-card-foreground">
+              <div className="flex flex-col gap-1">
+                <code className="type-caption text-muted-foreground">
+                  {t("typography.displayTitle")}
+                </code>
+                <p
+                  className="font-heading type-display-title font-semibold tracking-display-title"
+                  data-typography="display-title"
+                >
+                  {t("typography.displayTitleSample")}
+                </p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <code className="type-caption text-muted-foreground">
+                  {t("typography.brandTitle")}
+                </code>
+                <p
+                  className="font-heading type-brand-title font-semibold"
+                  data-typography="brand-title"
+                >
+                  {t("typography.brandTitleSample")}
+                </p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <code className="type-caption text-muted-foreground">
+                  {t("typography.overlayTitle")}
+                </code>
+                <p
+                  className="font-heading type-overlay-title font-semibold"
+                  data-typography="overlay-title"
+                >
+                  {t("typography.overlayTitleSample")}
+                </p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <code className="type-caption text-muted-foreground">
+                  {t("typography.pageTitle")}
+                </code>
+                <p
+                  className="font-heading type-page-title font-bold tracking-page-title"
+                  data-typography="page-title"
+                >
+                  {t("typography.pageTitleSample")}
+                </p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <code className="type-caption text-muted-foreground">
+                  {t("typography.sectionTitle")}
+                </code>
+                <p
+                  className="font-heading type-section-title font-semibold"
+                  data-typography="section-title"
+                >
+                  {t("typography.sectionTitleSample")}
+                </p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <code className="type-caption text-muted-foreground">
+                  {t("typography.cardTitle")}
+                </code>
+                <p
+                  className="font-heading type-card-title font-semibold"
+                  data-typography="card-title"
+                >
+                  {t("typography.cardTitleSample")}
+                </p>
+              </div>
+            </article>
+            <article className="flex flex-col gap-4 rounded-xl border bg-card p-5 text-card-foreground">
+              <div className="flex flex-col gap-1">
+                <code className="type-caption text-muted-foreground">
+                  {t("typography.body")}
+                </code>
+                <p className="type-body" data-typography="body">
+                  {t("typography.bodySample")}
+                </p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <code className="type-caption text-muted-foreground">
+                  {t("typography.label")}
+                </code>
+                <p className="type-label font-semibold" data-typography="label">
+                  {t("typography.labelSample")}
+                </p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <code className="type-caption text-muted-foreground">
+                  {t("typography.caption")}
+                </code>
+                <p
+                  className="type-caption text-muted-foreground"
+                  data-typography="caption"
+                >
+                  {t("typography.captionSample")}
+                </p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <code className="type-caption text-muted-foreground">
+                  {t("typography.tableHeading")}
+                </code>
+                <p
+                  className="type-table-heading font-semibold tracking-table-heading text-muted-foreground uppercase"
+                  data-typography="table-heading"
+                >
+                  {t("typography.tableHeadingSample")}
+                </p>
+              </div>
+            </article>
+          </div>
+        </section>
 
         <section
           aria-labelledby="surfaces-title"
@@ -185,6 +321,30 @@ export default async function DesignSystemPage() {
                 <Button type="button" disabled>
                   {t("controls.disabled")}
                 </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  data-typography-control="small-button"
+                >
+                  {t("controls.small")}
+                </Button>
+                <Select items={selectItems} defaultValue="active">
+                  <SelectTrigger
+                    aria-label={t("controls.selectLabel")}
+                    data-typography-control="select"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {selectItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
               </div>
             </article>
             <article className="rounded-xl border bg-card p-5 text-card-foreground">

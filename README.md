@@ -119,7 +119,9 @@ pnpm build
 The web app contains a desktop-first, responsive skeleton of the complete V1
 CPL journey. It follows the checked
 [wireframes](docs/design_handoff_provena_os/README.md) for screen composition
-and the [PRD](docs/PRD.md) for product vocabulary and workflow boundaries.
+and the [PRD](docs/PRD.md) for product vocabulary and workflow boundaries. The
+[colour](docs/COLOUR_SYSTEM.md) and [typography](docs/TYPOGRAPHY.md) contracts
+define the semantic palette and compact Instrument Sans hierarchy.
 Screens currently render deterministic fixture data and presentation states;
 authentication, persistence, provider calls, and business mutations still
 belong to the vertical feature slices that will replace those fixtures.
@@ -137,7 +139,7 @@ belong to the vertical feature slices that will replace those fixtures.
 | `/triage`                              | grouped reply list and thread workspace              |
 | `/companies`, `/companies/[companyId]` | company list and Company Brain/infrastructure detail |
 | `/settings`                            | members and provider connection status               |
-| `/dev/design-system` (development)     | semantic colour and component reference              |
+| `/dev/design-system` (development)     | colour, typography, and component reference          |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

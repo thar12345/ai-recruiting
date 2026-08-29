@@ -164,7 +164,7 @@ export function RoleWorkspaceHeader({
         </Breadcrumb>
 
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-heading text-xl font-semibold tracking-tight">
+          <h1 className="font-heading type-page-title font-bold tracking-page-title">
             {roleTitle}
           </h1>
           <Badge variant={lifecycleBadge.variant}>{lifecycleBadge.label}</Badge>

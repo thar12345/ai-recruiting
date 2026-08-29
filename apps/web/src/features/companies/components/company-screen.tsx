@@ -253,7 +253,7 @@ export function CompanyScreen({ companyId = "warp" }: CompanyScreenProps) {
                   <div key={section.labelKey} className="flex flex-col gap-2">
                     {index > 0 ? <Separator /> : null}
                     <div className="flex flex-col gap-1 pt-1">
-                      <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                      <h2 className="type-table-heading font-semibold tracking-table-heading text-muted-foreground uppercase">
                         {label}
                       </h2>
                       {isEditingBrain ? (

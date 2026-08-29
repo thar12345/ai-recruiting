@@ -48,7 +48,14 @@
       "unreadCount": "{count, number}",
       "memberInitials": "HG",
       "memberName": "Hayk G.",
+      "accountMenuLabel": "Account menu",
       "signOut": "Sign out",
+      "theme": {
+        "label": "Appearance",
+        "system": "System",
+        "light": "Light",
+        "dark": "Dark"
+      },
       "mobile": {
         "title": "Navigation",
         "description": "Navigate between Provena OS workspaces.",
@@ -1019,7 +1026,7 @@
     "documentTitle": "Colour book – Provena OS",
     "eyebrow": "Development only",
     "title": "Colour book",
-    "description": "A living reference for the semantic colours and core interface states used across Provena OS.",
+    "description": "A living reference for the semantic colours, typography, and core interface states used across Provena OS.",
     "theme": {
       "useLight": "Use light theme",
       "useDark": "Use dark theme"
@@ -1036,6 +1043,10 @@
       "actions": {
         "title": "Actions and status",
         "description": "Semantic colours for controls, emphasis, and operational states."
+      },
+      "typography": {
+        "title": "Typography",
+        "description": "The compact Instrument Sans hierarchy used across product workspaces."
       },
       "controls": {
         "title": "Controls",
@@ -1057,6 +1068,7 @@
       "sidebarBorder": "Sidebar border",
       "sidebarRing": "Sidebar focus ring",
       "primary": "Primary",
+      "primaryHover": "Primary hover",
       "secondary": "Secondary",
       "secondaryHover": "Secondary hover",
       "accent": "Accent",
@@ -1073,6 +1085,28 @@
       "chart4": "Chart 4",
       "chart5": "Chart 5"
     },
+    "typography": {
+      "displayTitle": "Display title",
+      "displayTitleSample": "Something needs attention",
+      "brandTitle": "Brand title",
+      "brandTitleSample": "Provena OS",
+      "overlayTitle": "Overlay title",
+      "overlayTitleSample": "Create a new role",
+      "pageTitle": "Page title",
+      "pageTitleSample": "Roles",
+      "sectionTitle": "Section title",
+      "sectionTitleSample": "Active roles",
+      "cardTitle": "Card title",
+      "cardTitleSample": "Role properties",
+      "body": "Body",
+      "bodySample": "The current operating book and delivery health for each role.",
+      "label": "Label",
+      "labelSample": "Hiring manager",
+      "caption": "Caption",
+      "captionSample": "Updated 2 minutes ago",
+      "tableHeading": "Table heading",
+      "tableHeadingSample": "Company"
+    },
     "controls": {
       "buttons": "Buttons",
       "badges": "Badges",
@@ -1082,6 +1116,10 @@
       "ghost": "Ghost",
       "destructive": "Destructive",
       "disabled": "Disabled",
+      "small": "Small",
+      "selectLabel": "Role status",
+      "selectActive": "Active",
+      "selectDraft": "Draft",
       "loading": "Loading placeholder"
     }
   }

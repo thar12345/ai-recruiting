@@ -13,7 +13,7 @@ export default async function LoginPage() {
       <section className="flex w-full max-w-sm flex-col items-center gap-6 text-center">
         <div className="flex flex-col items-center gap-3">
           <ProvenaMark className="size-12" priority />
-          <h1 className="font-heading text-xl font-semibold tracking-tight">
+          <h1 className="font-heading type-brand-title font-semibold">
             {t("appName")}
           </h1>
         </div>

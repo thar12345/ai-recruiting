@@ -749,7 +749,7 @@ export function CandidatesScreen({
                 <div className="flex items-center justify-between gap-3">
                   <h2
                     id="candidate-summary-title"
-                    className="font-heading font-medium"
+                    className="font-heading type-section-title font-semibold"
                   >
                     {t("candidates.drawer.summaryTitle")}
                   </h2>
@@ -792,7 +792,7 @@ export function CandidatesScreen({
               >
                 <h2
                   id="candidate-contact-title"
-                  className="font-heading font-medium"
+                  className="font-heading type-section-title font-semibold"
                 >
                   {t("candidates.contact.title")}
                 </h2>
@@ -831,7 +831,7 @@ export function CandidatesScreen({
                   <CalendarClockIcon aria-hidden="true" />
                   <h2
                     id="candidate-timeline-title"
-                    className="font-heading font-medium"
+                    className="font-heading type-section-title font-semibold"
                   >
                     {t("candidates.timeline.title")}
                   </h2>
@@ -871,7 +871,7 @@ export function CandidatesScreen({
                   <MessageSquareIcon aria-hidden="true" />
                   <h2
                     id="candidate-messages-title"
-                    className="font-heading font-medium"
+                    className="font-heading type-section-title font-semibold"
                   >
                     {t("candidates.messages.title")}
                   </h2>

@@ -141,7 +141,7 @@ export function SettingsScreen() {
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
               <div className="flex flex-col gap-2">
-                <h2 className="text-sm font-medium">
+                <h2 className="font-heading type-section-title font-semibold">
                   {t("connections.slack.channels")}
                 </h2>
                 {connectChannels.map((channel) => (
@@ -158,9 +158,11 @@ export function SettingsScreen() {
               </div>
               <Separator />
               <div className="flex flex-col gap-2">
-                <div className="flex items-center gap-2 font-medium">
+                <div className="flex items-center gap-2">
                   <UnplugIcon />
-                  <h2>{t("connections.slack.invite.title")}</h2>
+                  <h2 className="font-heading type-section-title font-semibold">
+                    {t("connections.slack.invite.title")}
+                  </h2>
                 </div>
                 <p className="text-sm text-muted-foreground">
                   {t("connections.slack.invite.description")}
