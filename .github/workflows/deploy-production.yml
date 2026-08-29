@@ -832,6 +832,7 @@ jobs:
         env:
           DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
@@ -892,6 +893,8 @@ jobs:
             .schemaRevision == $head
           ' "${readiness_file}" > /dev/null
 
+          registry_signature="$(printf '%s' "${INNGEST_SIGNING_KEY}" | \
+            pnpm exec tsx scripts/infrastructure/create-inngest-get-signature.ts)"
           registry_file="${RUNNER_TEMP}/production-workflows-candidate-registry.json"
           registry_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/inngest \
             --deployment "${DEPLOYMENT_URL}" \
@@ -905,10 +908,12 @@ jobs:
             --connect-timeout 10 \
             --max-time 30 \
             --header "Accept: application/json" \
+            --header "X-Inngest-Signature: ${registry_signature}" \
             --output "${registry_file}" \
             --write-out "%{http_code}")"
           test "${registry_status}" = "200"
           jq --exit-status '
+            .authentication_succeeded == true and
             .function_count == 1 and
             .has_event_key == true and
             .has_signing_key == true and
@@ -966,6 +971,7 @@ jobs:
           CANDIDATE_DEPLOYMENT_ID: ${{ steps.workflows_candidate.outputs.id }}
           CANDIDATE_DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
@@ -1046,6 +1052,8 @@ jobs:
             .schemaRevision == $head
           ' "${readiness_file}" > /dev/null
 
+          registry_signature="$(printf '%s' "${INNGEST_SIGNING_KEY}" | \
+            pnpm exec tsx scripts/infrastructure/create-inngest-get-signature.ts)"
           registry_file="${RUNNER_TEMP}/production-workflows-canonical-registry.json"
           registry_status="$(curl --silent --show-error \
             --fail-with-body \
@@ -1055,11 +1063,13 @@ jobs:
             --connect-timeout 10 \
             --max-time 30 \
             --header "Accept: application/json" \
+            --header "X-Inngest-Signature: ${registry_signature}" \
             --output "${registry_file}" \
             --write-out "%{http_code}" \
             "${canonical_origin}/api/inngest")"
           test "${registry_status}" = "200"
           jq --exit-status '
+            .authentication_succeeded == true and
             .function_count == 1 and
             .has_event_key == true and
             .has_signing_key == true and
@@ -1679,6 +1689,7 @@ jobs:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           PREVIOUS_WEB_FORMAT: ${{ steps.previous_readiness.outputs.format }}
           PREVIOUS_WEB_RUNTIME_MAXIMUM: ${{ steps.previous_readiness.outputs.runtime_maximum }}
           PREVIOUS_WEB_RUNTIME_MINIMUM: ${{ steps.previous_readiness.outputs.runtime_minimum }}
@@ -1852,6 +1863,14 @@ jobs:
             ' "${workflow_readiness_file}" > /dev/null
           fi
 
+          registry_signature_header=()
+          if [[ "${recovered_workflow_format}" != "bootstrap" ]]; then
+            registry_signature="$(printf '%s' "${INNGEST_SIGNING_KEY}" | \
+              pnpm exec tsx scripts/infrastructure/create-inngest-get-signature.ts)"
+            registry_signature_header=(
+              --header "X-Inngest-Signature: ${registry_signature}"
+            )
+          fi
           registry_file="${RUNNER_TEMP}/production-workflows-recovery-registry.json"
           registry_status="$(curl --silent --show-error \
             --retry 5 \
@@ -1860,6 +1879,7 @@ jobs:
             --connect-timeout 10 \
             --max-time 30 \
             --header "Accept: application/json" \
+            "${registry_signature_header[@]}" \
             --output "${registry_file}" \
             --write-out "%{http_code}" \
             "${VERCEL_WORKFLOWS_ORIGIN%/}/api/inngest")"
@@ -1870,6 +1890,7 @@ jobs:
           else
             test "${registry_status}" = "200"
             jq --exit-status '
+              .authentication_succeeded == true and
               .function_count == 1 and
               .has_event_key == true and
               .has_signing_key == true and
