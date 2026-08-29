@@ -42,7 +42,7 @@ describe("localized application states", () => {
 
   it("renders the loading announcement from the active catalog", () => {
     renderWithIntl(<Loading />, {
-      locale: "es",
+      locale: "en",
       messages: markerMessages,
     });
 
@@ -54,7 +54,7 @@ describe("localized application states", () => {
     const error = new Error("fixture");
 
     renderWithIntl(<ErrorState error={error} retry={retry} />, {
-      locale: "es",
+      locale: "en",
       messages: markerMessages,
     });
 

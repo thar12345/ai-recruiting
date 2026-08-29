@@ -65,7 +65,7 @@ describe("message catalog contract", () => {
       ]);
       const errors = validateCatalogContract("en", {
         en: reference,
-        es: { safe: "Seguro" },
+        fr: { safe: "Sûr" },
       });
 
       expect(errors).toHaveLength(1);
@@ -78,9 +78,9 @@ describe("message catalog contract", () => {
       en: {
         message: "{count, plural, one {# item} other {# items}}",
       },
-      es: {
+      fr: {
         message:
-          "{count, plural, one {# elemento} few {# elementos} other {# elementos}}",
+          "{count, plural, one {# élément} few {# éléments} other {# éléments}}",
       },
     });
 
@@ -110,12 +110,12 @@ describe("message catalog contract", () => {
     {
       name: "a missing key",
       reference: { message: "Message", keep: "Keep" },
-      candidate: { keep: "Conservar" },
+      candidate: { keep: "Conserver" },
       expected: "message is missing",
     },
     {
       name: "an extra key",
-      candidate: { message: "Mensaje", extra: "Adicional" },
+      candidate: { message: "Message", extra: "Supplémentaire" },
       expected: "unexpected message",
     },
     {
@@ -130,13 +130,13 @@ describe("message catalog contract", () => {
     },
     {
       name: "invalid ICU syntax",
-      candidate: { message: "{count, plural, one {Uno}}" },
+      candidate: { message: "{count, plural, one {Un}}" },
       expected: "invalid ICU message",
     },
     {
       name: "a renamed argument",
       reference: { message: "Hello {name}" },
-      candidate: { message: "Hola {nombre}" },
+      candidate: { message: "Bonjour {nom}" },
       expected: "Missing variable name",
     },
     {
@@ -154,13 +154,13 @@ describe("message catalog contract", () => {
     {
       name: "a changed date style",
       reference: { message: "Date: {value, date, short}" },
-      candidate: { message: "Fecha: {value, date, long}" },
+      candidate: { message: "Date : {value, date, long}" },
       expected: "control flow differs",
     },
     {
       name: "a dropped rich-text tag",
       reference: { message: "Read <strong>{name}</strong>" },
-      candidate: { message: "Lee {name}" },
+      candidate: { message: "Lire {name}" },
       expected: "Different number of variables",
     },
     {
@@ -169,7 +169,7 @@ describe("message catalog contract", () => {
         message: "{count, plural, other {# items}}",
       },
       candidate: {
-        message: "{count, selectordinal, other {#.º}}",
+        message: "{count, selectordinal, other {#e}}",
       },
       expected: "control flow differs",
     },
@@ -180,7 +180,7 @@ describe("message catalog contract", () => {
           "{state, select, ready {Ready} waiting {Waiting} other {Unknown}}",
       },
       candidate: {
-        message: "{state, select, ready {Listo} other {Desconocido}}",
+        message: "{state, select, ready {Prêt} other {Inconnu}}",
       },
       expected: "control flow differs",
     },
@@ -190,7 +190,7 @@ describe("message catalog contract", () => {
         message: "{count, plural, =0 {None} other {# items}}",
       },
       candidate: {
-        message: "{count, plural, =1 {Uno} other {# elementos}}",
+        message: "{count, plural, =1 {Un} other {# éléments}}",
       },
       expected: "control flow differs",
     },
@@ -201,7 +201,7 @@ describe("message catalog contract", () => {
           "{count, plural, one {One} other {Many}} / {count, plural, one {One} other {Many}}",
       },
       candidate: {
-        message: "{count, plural, one {Uno} other {Varios}}",
+        message: "{count, plural, one {Un} other {Plusieurs}}",
       },
       expected: "control flow differs",
     },
@@ -210,7 +210,7 @@ describe("message catalog contract", () => {
       reference: {
         message: "<strong>First</strong> <strong>Second</strong>",
       },
-      candidate: { message: "<strong>Primero</strong>" },
+      candidate: { message: "<strong>Premier</strong>" },
       expected: "control flow differs",
     },
     {
@@ -221,7 +221,7 @@ describe("message catalog contract", () => {
       },
       candidate: {
         message:
-          "{count, plural, one {Uno} other {Varios}} {state, select, ready {Listo} other {En espera}}",
+          "{count, plural, one {Un} other {Plusieurs}} {state, select, ready {Prêt} other {En attente}}",
       },
       expected: "control flow differs",
     },
@@ -237,7 +237,7 @@ describe("message catalog contract", () => {
         message: "{name} {state, select, ready {Ready} other {Waiting}}",
       },
       candidate: {
-        message: "{state, select, ready {{name} Listo} other {En espera}}",
+        message: "{state, select, ready {{name} Prêt} other {En attente}}",
       },
       expected: "control flow differs",
     },
@@ -249,14 +249,14 @@ describe("message catalog contract", () => {
       },
       candidate: {
         message:
-          "{count, plural, one {Uno} other {{state, select, ready {Listo} other {En espera}}}}",
+          "{count, plural, one {Un} other {{state, select, ready {Prêt} other {En attente}}}}",
       },
       expected: "control flow differs",
     },
   ])("rejects $name", ({ candidate, expected, reference }) => {
     const errors = validateCatalogContract("en", {
       en: reference ?? { message: "Message" },
-      es: candidate,
+      fr: candidate,
     });
 
     expect(errors).toHaveLength(1);
