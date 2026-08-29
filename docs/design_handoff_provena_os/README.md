@@ -58,7 +58,30 @@ Production-intent wireframes for Provena OS V1 — an internal AI-native recruit
 | 2h | V1-SCR-9 — Role: Candidates tab (drawer open) |
 | 2k | V1-SCR-12 — Company page |
 | 2l | V1-SCR-13 — Settings |
-| 2g | ) clickable" · "show the empty states for a brand-new workspace" · "riff on the Roles table density" |
+
+## Current React skeleton
+
+The checked frontend recreates the wireframe structure with shadcn/ui under
+`apps/web`. It is intentionally fixture-backed: routes, responsive layout,
+cards, tables, dialogs, drawers, status variants, and empty states are present,
+while authentication, database reads, Server Actions, providers, and workflow
+logic remain for the PRD feature slices.
+
+| Product surface           | Route                                                      |
+| ------------------------- | ---------------------------------------------------------- |
+| Login / unauthorized      | `/login`, `/not-authorized`                                |
+| Roles home / Create Role  | `/roles`                                                   |
+| Role Overview             | `/roles/[roleId]`                                          |
+| Sourcing / Review Queue   | `/roles/[roleId]/sourcing`, `/roles/[roleId]/review`       |
+| Candidates                | `/roles/[roleId]/candidates`                               |
+| Outreach state machine    | `/roles/[roleId]/outreach`                                 |
+| Triage state machine      | `/triage`                                                  |
+| Companies / Company       | `/companies`, `/companies/[companyId]`                     |
+| Settings                  | `/settings`                                                |
+
+The shell and role header are shared compositions, so feature work should fill
+the existing surfaces rather than creating parallel pages. Runtime UI copy is
+English-only and comes from `apps/web/messages/en.json`.
 
 ## Key screens-as-states
 - **Role Overview** (2r → 2n → 2e → 4d) is one screen: fresh Draft → Brain extracted → Active → with pending-nudge. Same cards always render (Role properties · transcript · Role Brain · Publish checklist · This week · Company Brain · Submissions · Post-approval kanban), with empty states before data exists.

@@ -1,7 +1,7 @@
 # Provena OS TypeScript Architecture
 
-**Status:** Accepted target contract; both deployables, workspace/config boundaries, generic runtime database access, the neutral workflow runtime, and runtime logging/tracing/error instrumentation are implemented<br>
-**Last updated:** August 28, 2026<br>
+**Status:** Accepted target contract; both deployables, workspace/config boundaries, generic runtime database access, the neutral workflow runtime, runtime logging/tracing/error instrumentation, and the fixture-backed V1 frontend skeleton are implemented<br>
+**Last updated:** August 29, 2026<br>
 **Authority:** [MVP PRD](./PRD.md), then accepted [ADRs](./adr/README.md)
 
 This document makes the TypeScript modular-monolith boundary executable. A new engineer should be able to scaffold packages, place code, and review imports without inventing another architecture.
@@ -25,11 +25,14 @@ provena-os/
 │   │   ├── src/instrumentation.ts   # Node OTel + server Sentry composition
 │   │   ├── src/instrumentation-client.ts
 │   │   ├── src/features/            # UI composition by product surface
+│   │   ├── src/components/ui/       # shadcn/ui primitives
+│   │   ├── src/components/product/  # shared shell and product composition
+│   │   ├── messages/en.json         # sole runtime interface-copy catalogue
 │   │   ├── src/lib/auth/
 │   │   ├── src/lib/supabase/
 │   │   ├── src/server/actions/      # thin authenticated Server Actions
 │   │   ├── src/server/routes/       # thin Route Handler composition
-│   │   └── src/proxy.ts             # locale + Supabase session refresh
+│   │   └── src/proxy.ts             # one route/session proxy; currently guards the dev-only design system
 │   └── workflows/                   # Next.js service deployed separately on Vercel
 │       ├── src/app/api/health/route.ts
 │       ├── src/app/api/ready/route.ts
@@ -156,11 +159,11 @@ apps/web/src/lib/supabase/server.ts       # createServerClient using next/header
 apps/web/src/lib/supabase/proxy.ts        # refresh/validate cookie session on matching routes
 apps/web/src/lib/auth/require-member.ts   # verified user + current app.members lookup
 apps/web/src/app/auth/callback/route.ts   # exchangeCodeForSession, getUser, member bind, safe redirect
-apps/web/src/app/login/page.tsx
-apps/web/src/app/not-authorized/page.tsx
+apps/web/src/app/(auth)/login/page.tsx
+apps/web/src/app/(auth)/not-authorized/page.tsx
 ```
 
-The root `apps/web/src/proxy.ts` composes locale resolution with Supabase cookie refresh. There is one proxy, not competing i18n and Auth proxies.
+There is one root `apps/web/src/proxy.ts`. It currently makes the development design-system route unavailable outside development; the Auth feature extends the same proxy with Supabase cookie refresh. English is fixed in the `next-intl` request configuration and needs no proxy, cookie, or locale-routing layer.
 
 Rules:
 
@@ -212,11 +215,13 @@ Thrown errors never include tokens, raw provider bodies, message content, transc
 
 The existing frontend policies remain mandatory:
 
-- User-visible interface copy comes from locale catalogues according to [Localization](./LOCALIZATION.md). Database/provider values are data, but their surrounding labels and state display names are localized.
+- User-visible interface copy comes from the sole English message catalogue according to [Interface copy](./LOCALIZATION.md). Database/provider values are data, but their surrounding labels and state display names remain catalogue-backed.
 - Colours come from the semantic tokens and page/component registry described in [Colour System](./COLOUR_SYSTEM.md). No arbitrary colour strings enter product code.
-- shadcn/ui primitives remain in `apps/web/src/components/ui`; product components live with a feature and compose those primitives.
-- Forms use React Hook Form plus the same Zod schema used by the Server Action when safe to share. Server validation remains authoritative.
-- TanStack Table owns dense client-side table behavior; data access and authorization remain server-side.
+- shadcn/ui primitives remain in `apps/web/src/components/ui`; shared shell/header/brand composition lives in `apps/web/src/components/product`; screen composition lives with its feature under `apps/web/src/features`.
+- Thin App Router pages select a feature screen. The current V1 skeleton uses deterministic fixture data to expose layout, empty/loading/status states, and interaction affordances; a vertical feature slice replaces fixtures with authorized Server Component data and Server Actions rather than embedding business logic in the screen.
+- Forms use React Hook Form plus the same Zod schema used by the Server Action when safe to share once feature logic lands. Static skeleton controls do not invent a client-side data contract; server validation remains authoritative.
+- TanStack Table owns dense client-side table behavior when sorting/filtering/selection logic is introduced. The static skeleton may compose shadcn table primitives directly; data access and authorization remain server-side.
+- English is the only runtime language. Do not add locale-prefixed routes, translated catalogues, language cookies, or a switcher without a new product decision.
 
 ## Observability context
 
@@ -254,7 +259,7 @@ console loggers, Sentry clients, or OpenTelemetry exporters directly.
 | Database          | Supabase CLI + pgTAP + Vitest       | DDL replay, grants/RLS, protected functions, Prisma repositories     |
 | Provider adapters | Vitest fixture contracts            | signature parsing, schema conversion, error classification, retries  |
 | Workflows         | Inngest test/dev tooling + Vitest   | step boundaries, retries, cancellation/rechecks, PII-free events     |
-| Web components    | Testing Library/Vitest              | localized UI states and interactions                                 |
+| Web components    | Testing Library/Vitest              | catalogue-backed English UI states and interactions                  |
 | Browser           | Playwright/axe                      | login/access shell and critical operator paths                       |
 | Release smoke     | protected staging/production script | Auth, readiness, database command, inbox/outbox/workflow path        |
 
@@ -273,7 +278,7 @@ TypeScript infrastructure is ready for product code only when:
 - readiness logs attach validated/generated correlation IDs, workflow handlers
   receive run-scoped correlation context, and active Node spans add trace/span
   IDs;
-- current localization, colour, unit, browser, and accessibility checks still pass;
+- current English-copy catalogue, colour, unit, browser, and accessibility checks still pass;
 - `pnpm check:foundation` runs all static, database, integration, and build gates documented in [Local Development and Testing](./LOCAL_DEVELOPMENT_AND_TESTING.md).
 
 Supabase Auth integration, member authorization, business commands, outbox
