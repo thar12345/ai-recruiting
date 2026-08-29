@@ -27,6 +27,10 @@ apps/web/messages/*.d.json.ts
 /supabase/.temp/
 /packages/database/src/generated/prisma/
 
+# Agent-local instructions and permissions
+CLAUDE.local.md
+.claude/settings.local.json
+
 # Debug logs
 npm-debug.log*
 pnpm-debug.log*
