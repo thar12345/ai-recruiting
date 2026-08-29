@@ -259,7 +259,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 
 ### 3.9 The V1 Screens — what the web app actually looks like
 
-Provena OS V1 is thirteen screens. Each one is described by what’s on it and what the CPL does there — the visual design is open, but everything listed must exist on that screen. Anything a screen displays, the backend must store and serve; this list doubles as the data checklist.
+Provena OS V1 is thirteen product screens. Each one is described by what’s on it and what the CPL does there. The checked [wireframe handoff](./design_handoff_provena_os/README.md) is authoritative for layout, placement, and screen states; this PRD remains authoritative for behavior, gates, and data. Anything a screen displays, the backend must store and serve, so this list also acts as the data checklist.
 
 #### V1-SCR-1 — Login
 

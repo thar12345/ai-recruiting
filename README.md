@@ -114,6 +114,38 @@ pnpm test:watch
 pnpm build
 ```
 
+#### Frontend skeleton
+
+The web app contains a desktop-first, responsive skeleton of the complete V1
+CPL journey. It follows the checked
+[wireframes](docs/design_handoff_provena_os/README.md) for screen composition
+and the [PRD](docs/PRD.md) for product vocabulary and workflow boundaries.
+Screens currently render deterministic fixture data and presentation states;
+authentication, persistence, provider calls, and business mutations still
+belong to the vertical feature slices that will replace those fixtures.
+
+| Route                                  | Skeleton surface                                     |
+| -------------------------------------- | ---------------------------------------------------- |
+| `/`                                    | redirects to the Roles workspace                     |
+| `/login`, `/not-authorized`            | public authentication states                         |
+| `/roles`                               | Active/Draft/Archived roles dashboard + Create Role  |
+| `/roles/[roleId]`                      | role Overview and shared role header                 |
+| `/roles/[roleId]/sourcing`             | strategy, sourcing runs, results, and imports        |
+| `/roles/[roleId]/review`               | focused card/table review queue                      |
+| `/roles/[roleId]/candidates`           | candidate table and detail drawer                    |
+| `/roles/[roleId]/outreach`             | sending, sequence, members, launch, and suppression  |
+| `/triage`                              | grouped reply list and thread workspace              |
+| `/companies`, `/companies/[companyId]` | company list and Company Brain/infrastructure detail |
+| `/settings`                            | members and provider connection status               |
+| `/dev/design-system` (development)     | semantic colour and component reference              |
+
+Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
+composition lives in `apps/web/src/components/product`, shadcn/ui primitives
+live in `apps/web/src/components/ui`, and product screens live by feature under
+`apps/web/src/features`. All runtime interface copy comes from the single
+English catalogue at `apps/web/messages/en.json`; V1 has no locale switcher or
+locale-prefixed routes.
+
 The readiness route performs a real database compatibility check:
 
 ```sh
@@ -173,6 +205,8 @@ the current activation status.
 ## Documentation
 
 - [MVP product requirements](docs/PRD.md)
+- [V1 wireframe handoff](docs/design_handoff_provena_os/README.md)
+- [English interface-copy contract](docs/LOCALIZATION.md)
 - [Local development and testing](docs/LOCAL_DEVELOPMENT_AND_TESTING.md)
 - [TypeScript architecture](docs/TYPESCRIPT_ARCHITECTURE.md)
 - [Database architecture](docs/DATABASE_ARCHITECTURE.md) and [Supabase implementation](docs/SUPABASE_IMPLEMENTATION.md)

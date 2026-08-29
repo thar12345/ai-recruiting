@@ -238,7 +238,7 @@ owning full-stack features.
 - formatting and ESLint, including dependency/server-only restrictions;
 - all package/app `tsc --noEmit` checks and both Next source-transpilation builds;
 - domain/application/provider fixture unit tests;
-- web component/localization/colour policy tests;
+- web component/English-copy-catalogue/colour policy tests;
 - both Next.js production builds;
 - Playwright routes/accessibility contracts.
 
@@ -273,8 +273,9 @@ will join this lane after a released schema exists to snapshot.
 
 ### Browser lane
 
-Current Playwright tests require no Auth account and cover the route,
-localization, development colour-book `404`, theme, and accessibility contracts.
+Current Playwright tests require no Auth account and cover the English-only
+route/app-shell skeleton, development colour-book `404`, theme, and
+accessibility contracts.
 When an Auth feature lands, its browser tests use only seeded synthetic Auth,
 never a production account, and add login/unauthorized/access-shell coverage
 with the first authenticated vertical slice.

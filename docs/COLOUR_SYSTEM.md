@@ -7,7 +7,7 @@ Provena OS uses semantic Tailwind and shadcn/ui utilities backed by one canonica
 - `apps/web/src/app/globals.css` is the canonical token source. Raw colour values belong only in the mapped `:root` and `.dark` definitions there.
 - The top-level `@theme inline` block maps each CSS token to its Tailwind colour utility.
 - `apps/web/src/design-system/colour-registry.ts` is the colour-book registry shown by the design-system page. Its specimen classes must be literal so Tailwind can discover them, and each specimen declares the tokens it demonstrates.
-- Human-readable specimen labels come from the locale catalogues, not the registry itself.
+- Human-readable specimen labels come from the English message catalogue, not the registry itself.
 - Product UI consumes semantic utilities. If a page needs a distinct colour role, add a semantic page or design-system token instead of using a literal, palette utility, arbitrary colour, or local alias.
 
 Adding a colour token requires all of the following:
