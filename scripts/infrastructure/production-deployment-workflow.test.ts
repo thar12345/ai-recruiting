@@ -18,16 +18,40 @@ function step(name: string, nextName: string): string {
   return workflow.slice(start, end);
 }
 
+function vercelCurlCommands(): string[] {
+  const lines = workflow.split("\n");
+  const commands: string[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (!line?.includes("pnpm dlx vercel@${VERCEL_CLI_VERSION} curl")) {
+      continue;
+    }
+    const commandLines = [line];
+    while (commandLines.at(-1)?.trimEnd().endsWith("\\")) {
+      index += 1;
+      const continuation = lines[index];
+      if (continuation === undefined) {
+        assert.fail("unterminated Vercel curl command");
+      }
+      commandLines.push(continuation);
+    }
+    commands.push(commandLines.join("\n"));
+  }
+  return commands;
+}
+
 test("uses curl-compatible long option arguments", () => {
   assert.doesNotMatch(workflow, /--(?:data|header)=/u);
 });
 
-test("keeps Vercel curl options with their owning parser", () => {
-  const commands = workflow.match(
-    /pnpm dlx vercel@\$\{VERCEL_CLI_VERSION\} --token "\$\{VERCEL_TOKEN\}" curl [^\n]+ \\\n\s+--deployment "[^"]+" \\/gu,
-  );
-  assert.equal(commands?.length, 10);
-  assert.doesNotMatch(workflow, /vercel@\$\{VERCEL_CLI_VERSION\} curl/u);
+test("keeps Vercel auth out of forwarded curl arguments", () => {
+  const commands = vercelCurlCommands();
+  assert.equal(commands.length, 10);
+  for (const command of commands) {
+    assert.match(command, /--deployment "[^"]+" \\/u);
+    assert.match(command, /\n\s+-- \\/u);
+    assert.doesNotMatch(command, /--token/u);
+  }
 });
 
 test("keeps one protected manual production release boundary", () => {
