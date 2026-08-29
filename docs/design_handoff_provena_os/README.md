@@ -97,7 +97,7 @@ English-only and comes from `apps/web/messages/en.json`.
 - Brand bronze: #96693f (primary buttons, links, active tab underline) · dark sidebar #2c2620–#211d18 · accent text on dark #e8b98a
 - Status: green #31693a / #e5efe4 · amber #93610f / #f7ecd7 · red #a03830 / #fbf3f2 · info-blue tags for tiers/LinkedIn
 - Radius: cards 10–12px · buttons 8px · pills 99px; shadows subtle (0 4px 14px rgba(28,25,23,.08))
-- Type scale: page title 18/700 · card heading (s-h3) ~13/700 · body 12.5px · annotations 11–11.5px
+- Type scale: page title 18/700 · section heading 14/600 · card heading 12.5/600 · body 13px/1.45 · labels 11.5/600 · table headings 10.5/600 uppercase
 
 ## Candidate pipeline states (build exactly, per PRD §3.0)
 Surfaced → CPL-Approved / CPL-Rejected(reason) → Published → In-Sequence → Replied(label) → Submitted → Client-Approved / Client-Passed(feedback) → Introduced → Scheduled → Interviewing → Offer. Every transition timestamped to the event log.

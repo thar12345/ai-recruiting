@@ -570,7 +570,9 @@ function RoleBrainCard({
         {sourceSections.map((section) => (
           <section key={section.id} className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-heading font-medium">{section.title}</h2>
+              <h2 className="font-heading type-card-title font-semibold">
+                {section.title}
+              </h2>
               <Button
                 type="button"
                 variant="ghost"
@@ -637,7 +639,9 @@ function RoleBrainCard({
           {detailSections.map((section) => (
             <section key={section.id} className="flex min-w-0 flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-heading font-medium">{section.title}</h2>
+                <h2 className="font-heading type-card-title font-semibold">
+                  {section.title}
+                </h2>
                 <Button
                   type="button"
                   variant="ghost"
@@ -1196,7 +1200,7 @@ function PipelineCard({
             >
               <h2
                 id={`pipeline-${stage}`}
-                className="font-heading text-xs font-medium tracking-wide text-muted-foreground uppercase"
+                className="font-heading type-table-heading font-semibold tracking-table-heading text-muted-foreground uppercase"
               >
                 {t("overview.pipeline.columnTitle", {
                   stage: t(`overview.pipeline.stages.${stage}`),

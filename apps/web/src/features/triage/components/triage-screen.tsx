@@ -471,7 +471,7 @@ function ReplyList({
               })}
               className="flex flex-col gap-1"
             >
-              <h2 className="px-2 pt-2 text-xs font-medium text-muted-foreground">
+              <h2 className="px-2 pt-2 type-label font-semibold text-muted-foreground">
                 {t("list.groupLabel", {
                   company: group.company,
                   role: group.role,
@@ -538,7 +538,7 @@ function ThreadHeader({
         <AvatarFallback>{fixture.candidate.initials}</AvatarFallback>
       </Avatar>
       <div className="min-w-0 flex-1">
-        <h2 className="truncate font-heading font-medium">
+        <h2 className="truncate font-heading type-card-title font-semibold">
           {fixture.candidate.name}
         </h2>
         <p className="truncate text-xs text-muted-foreground">
@@ -1043,7 +1043,7 @@ function UnmatchedWorkspace() {
             <AvatarFallback>{UNMATCHED.candidate.initials}</AvatarFallback>
           </Avatar>
           <div className="min-w-0 flex-1">
-            <h2 className="truncate font-heading font-medium">
+            <h2 className="truncate font-heading type-card-title font-semibold">
               {UNMATCHED.candidate.name}
             </h2>
             <p className="truncate text-xs text-muted-foreground">
@@ -1088,8 +1088,10 @@ export function TriageScreen({ state = "interested" }: TriageScreenProps) {
     <section className="min-h-full bg-background p-4 text-foreground md:p-6">
       <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5">
         <header className="flex flex-col gap-1">
-          <h1 className="font-heading text-2xl font-semibold">{t("title")}</h1>
-          <p className="text-sm text-muted-foreground">{t("description")}</p>
+          <h1 className="font-heading type-page-title font-bold tracking-page-title">
+            {t("title")}
+          </h1>
+          <p className="type-body text-muted-foreground">{t("description")}</p>
         </header>
 
         <Tabs defaultValue={tabForState(state)} className="min-w-0">

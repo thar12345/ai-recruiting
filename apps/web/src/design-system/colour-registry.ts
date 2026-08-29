@@ -70,6 +70,11 @@ export const colourBook = {
       tokens: ["--primary", "--primary-foreground"],
     },
     {
+      className: "bg-primary-hover text-primary-foreground",
+      labelKey: "colors.primaryHover",
+      tokens: ["--primary-hover", "--primary-foreground"],
+    },
+    {
       className: "bg-secondary text-secondary-foreground",
       labelKey: "colors.secondary",
       tokens: ["--secondary", "--secondary-foreground"],

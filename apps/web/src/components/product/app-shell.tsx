@@ -20,6 +20,7 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -39,6 +40,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { ProvenaMark } from "@/components/product/provena-mark";
+import { ThemeMenuGroup } from "@/components/product/theme-menu-group";
 
 type ShellRoute = "/roles" | "/triage" | "/companies" | "/settings";
 
@@ -111,7 +113,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <span className="truncate">{t("memberName")}</span>
                   <ChevronUpIcon className="ml-auto" />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="start">
+                <DropdownMenuContent
+                  side="top"
+                  align="start"
+                  landmarkLabel={t("accountMenuLabel")}
+                >
+                  <DropdownMenuGroup>
+                    <ThemeMenuGroup />
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
                   <DropdownMenuGroup>
                     <DropdownMenuItem>
                       <LogOutIcon />

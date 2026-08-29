@@ -448,7 +448,7 @@ export function SourcingScreen() {
                 <div className="flex items-center justify-between gap-3">
                   <h2
                     id="sourcing-filters-title"
-                    className="font-heading font-medium"
+                    className="font-heading type-card-title font-semibold"
                   >
                     {t("sourcing.strategy.filtersTitle")}
                   </h2>
@@ -478,7 +478,7 @@ export function SourcingScreen() {
                 <div className="flex items-center justify-between gap-3">
                   <h2
                     id="sourcing-criteria-title"
-                    className="font-heading font-medium"
+                    className="font-heading type-card-title font-semibold"
                   >
                     {t("sourcing.strategy.criteriaTitle")}
                   </h2>
@@ -516,7 +516,7 @@ export function SourcingScreen() {
                   <BotIcon aria-hidden="true" />
                   <h2
                     id="sourcing-agent-title"
-                    className="font-heading font-medium"
+                    className="font-heading type-card-title font-semibold"
                   >
                     {t("sourcing.agent.title")}
                   </h2>
@@ -579,7 +579,7 @@ export function SourcingScreen() {
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <h2
             id="sourcing-runs-title"
-            className="font-heading text-lg font-semibold"
+            className="font-heading type-section-title font-semibold"
           >
             {t("sourcing.runs.title")}
           </h2>

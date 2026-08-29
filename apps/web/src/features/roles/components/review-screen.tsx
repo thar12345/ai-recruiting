@@ -221,7 +221,7 @@ export function ReviewScreen() {
           <h1
             id="review-screen-title"
             aria-live="polite"
-            className="font-heading font-medium"
+            className="font-heading type-card-title font-semibold"
           >
             {t("review.topbar.progress", {
               current: presentationIndex + 1,
@@ -313,7 +313,7 @@ export function ReviewScreen() {
                   >
                     <h2
                       id="review-matched-title"
-                      className="font-heading font-medium text-success"
+                      className="font-heading type-card-title font-semibold text-success"
                     >
                       {t("review.card.matchedTitle")}
                     </h2>
@@ -339,7 +339,7 @@ export function ReviewScreen() {
                   >
                     <h2
                       id="review-missed-title"
-                      className="font-heading font-medium text-destructive"
+                      className="font-heading type-card-title font-semibold text-destructive"
                     >
                       {t("review.card.missedTitle")}
                     </h2>
