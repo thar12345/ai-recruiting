@@ -47,7 +47,7 @@ test("unknown routes render the accessible localized not-found page", async ({
     .getByRole("link", { name: englishMessages.AppState.notFound.home })
     .click();
 
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL("/roles");
 });
 
 for (const path of ["/dev/design-system", "/dev/design-system/internal"]) {
