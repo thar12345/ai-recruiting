@@ -1118,7 +1118,7 @@ jobs:
             --output "${invoke_file}" \
             --write-out "%{http_code}" \
             "https://api.inngest.com/v2/apps/provena-workflows/functions/infrastructure-canary/invoke")"
-          case "${invoke_status}" in 201|202|409) ;; *) exit 1 ;; esac
+          case "${invoke_status}" in 200|201|202|409) ;; *) exit 1 ;; esac
           run_id="$(jq --exit-status --raw-output '
             .data.runId | select(type == "string" and length > 0)
           ' "${invoke_file}")"

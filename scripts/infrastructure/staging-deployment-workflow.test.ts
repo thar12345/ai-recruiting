@@ -366,7 +366,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
     "Restore staging web candidate",
   );
   assert.match(canary, /functions\/infrastructure-canary\/invoke/u);
-  assert.match(canary, /201\|202\|409/u);
+  assert.match(canary, /200\|201\|202\|409/u);
   assert.match(canary, /includeOutput=true/u);
   assert.match(canary, /[.]data[.]output == \{"status":"ok"\}/u);
 });
