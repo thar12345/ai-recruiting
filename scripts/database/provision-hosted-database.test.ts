@@ -731,3 +731,17 @@ test("builds only the selected hosted runtime login slot", () => {
   assert.match(green, /provena_worker_login_green/u);
   assert.doesNotMatch(green, /login_blue|provena_backup_login/u);
 });
+
+test("mutates a hosted password only for a new or retired rotation slot", () => {
+  const sql = hostedRuntimeProvisioningSql("blue");
+
+  assert.match(
+    sql,
+    /if not exists \([\s\S]*create role %I with login[^\n]*password %L[\s\S]*elsif exists \([\s\S]*not role_row[.]rolcanlogin[\s\S]*alter role %I with login[^\n]*password %L[\s\S]*else[\s\S]*alter role %I with login[\s\S]*end if/u,
+  );
+  assert.equal(sql.match(/password %L/gu)?.length, 2);
+  assert.doesNotMatch(
+    sql,
+    /else[\s\S]*alter role %I with login[^\n]*password/u,
+  );
+});
