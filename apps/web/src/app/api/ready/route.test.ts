@@ -6,7 +6,7 @@ import { loadWebReadinessConfig } from "@provena/config/web-readiness";
 import {
   createDatabase,
   MAX_SCHEMA_REVISION,
-  MIN_SCHEMA_REVISION,
+  WEB_MIN_SCHEMA_REVISION,
   type Database,
 } from "@provena/database";
 
@@ -20,8 +20,8 @@ vi.mock("@provena/config/web-readiness", () => ({
 
 vi.mock("@provena/database", () => ({
   createDatabase: vi.fn(),
-  MAX_SCHEMA_REVISION: "20260830020852",
-  MIN_SCHEMA_REVISION: "20260828111059",
+  MAX_SCHEMA_REVISION: "20260830094041",
+  WEB_MIN_SCHEMA_REVISION: "20260830094041",
 }));
 
 vi.mock("@/observability", () => ({
@@ -106,7 +106,7 @@ describe("web readiness route", () => {
     await expectJson(response, {
       minimumRuntimeSchemaRevision: minimumRuntimeRevision,
       runtimeMaximumSchemaRevision: MAX_SCHEMA_REVISION,
-      runtimeMinimumSchemaRevision: MIN_SCHEMA_REVISION,
+      runtimeMinimumSchemaRevision: WEB_MIN_SCHEMA_REVISION,
       schemaRevision: revision,
       status: "ready",
     });

@@ -13,6 +13,7 @@ const wcagTags = [
 const animationSettleTimeoutMs = 1_000;
 
 type AccessibilityOptions = {
+  allowPageWithoutHeading?: boolean;
   attachmentName: string;
   include?: string;
   page: Page;
@@ -20,6 +21,7 @@ type AccessibilityOptions = {
 };
 
 export async function expectNoAccessibilityViolations({
+  allowPageWithoutHeading,
   attachmentName,
   include,
   page,
@@ -41,6 +43,10 @@ export async function expectNoAccessibilityViolations({
   }, animationSettleTimeoutMs);
 
   const builder = new AxeBuilder({ page }).withTags(wcagTags);
+
+  if (allowPageWithoutHeading) {
+    builder.disableRules(["page-has-heading-one"]);
+  }
 
   if (include) {
     builder.include(include);

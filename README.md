@@ -99,9 +99,10 @@ migration history precreates the empty, default-deny V1 product relations in
 the fixture-backed recruiting product persistent. The Auth admission foundation
 adds the Google-only allowlist hook, protected current-Member lookup and atomic
 binding, an audited owner bootstrap command, and bound-Member recovery handling;
-the browser session flow remains absent until the guarded-app slice lands. The
-hosted Google provider, hook selection, and Member bootstrap remain inactive
-pending separate approval. Protected database functions belong in `private`.
+the web app now adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
+current-Member authorization, and logout around the fixture product. The hosted
+Google provider, hook selection, and Member bootstrap remain inactive pending
+separate approval. Protected database functions belong in `private`.
 Any feature that evolves the baseline still includes a forward migration,
 revision record, grants and RLS changes, pgTAP coverage, matching Prisma
 projection, schema compatibility bounds, backup classification, and synthetic
@@ -133,15 +134,18 @@ and the [PRD](docs/PRD.md) for product vocabulary and workflow boundaries. The
 [colour](docs/COLOUR_SYSTEM.md) and [typography](docs/TYPOGRAPHY.md) contracts
 define the semantic palette and compact Instrument Sans hierarchy.
 Screens currently render deterministic fixture data and presentation states.
-The database Auth admission substrate is checked, but browser login, session
-guards, real shell identity, and Settings allowlist mutations remain inactive on
-this stack layer. Recruiting persistence, provider calls, and business mutations
-still belong to the vertical feature slices that will replace those fixtures.
+Google-only login, session guards, current-Member reauthorization, real shell
+identity, and logout are implemented; the checked local/CI browser suite uses a
+synthetic Supabase Auth session and never calls Google. Settings allowlist
+mutations, recruiting persistence, provider calls, and business mutations still
+belong to the vertical feature slices that will replace those fixtures. Hosted
+Google Auth remains inactive until a separately approved activation.
 
 | Route                                  | Skeleton surface                                     |
 | -------------------------------------- | ---------------------------------------------------- |
 | `/`                                    | redirects to the Roles workspace                     |
-| `/login`, `/not-authorized`            | public authentication states                         |
+| `/login`                               | sole public human product entry                      |
+| `/not-authorized`                      | generic Auth denial transition with logout           |
 | `/roles`                               | Active/Draft/Archived roles dashboard + Create Role  |
 | `/roles/[roleId]`                      | role Overview and shared role header                 |
 | `/roles/[roleId]/sourcing`             | strategy, sourcing runs, results, and imports        |
@@ -196,6 +200,10 @@ pnpm test:e2e
 ```
 
 Install Playwright's Chromium build once with `pnpm test:e2e:install`.
+The browser suite requires the disposable local foundation created by
+`pnpm local:setup`; it provisions and removes synthetic Auth/Member rows in
+disposable local PostgreSQL while keeping session cookies only in process memory
+and out of uploaded artifacts.
 
 For changes involving database objects or background jobs, run the complete
 local foundation check as well:

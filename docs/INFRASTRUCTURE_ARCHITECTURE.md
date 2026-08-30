@@ -1,6 +1,6 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target hosted architecture; workspace, configuration, generic database, the local Auth admission and Member-access foundation, local Supabase/Inngest, both deployable shells, runtime logging/tracing/error instrumentation, application/database CI, hosted Supabase provisioning, protected additive staging/production releases, checked AWS backup foundation/execution/recovery monitoring with bound-Member reconciliation, and manual hosted database-recovery automation are implemented; guarded browser Auth and hosted provider/hook activation remain pending<br>
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Auth admission/Member access and guarded browser Auth, local Supabase/Inngest, both deployable shells, runtime logging/tracing/error instrumentation, application/database CI, hosted Supabase provisioning, protected additive staging/production releases, checked AWS backup foundation/execution/recovery monitoring with bound-Member reconciliation, and manual hosted database-recovery automation are implemented; hosted Auth/provider/hook activation remains pending<br>
 **Last updated:** August 30, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
@@ -30,9 +30,9 @@ verified.
 The hosted recovery path is likewise code-complete but inactive: its permanent
 no-traffic recovery Supabase project and `production-recovery` environment do
 not exist, no protected values are populated, and no hosted drill has run.
-The Auth database/TypeScript foundation is checked only locally; browser sign-in,
-session guards, editable membership, and hosted provider/hook activation remain
-feature-owned work. Recruiting persistence, Storage buckets, Vault credentials,
+The Auth database/TypeScript foundation and guarded browser flow are checked
+locally with synthetic identities; editable membership and hosted provider/hook
+activation remain feature-owned work. Recruiting persistence, Storage buckets, Vault credentials,
 Slack/provider ingress, inbox/outbox behavior, and business workflows also remain
 inactive. Their target placement is documented here so later features compose
 consistently, not so infrastructure PRs implement them early.

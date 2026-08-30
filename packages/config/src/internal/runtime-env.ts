@@ -98,6 +98,11 @@ const workflowsSchema = z.object({
   INNGEST_BASE_URL: optionalStringSchema,
 });
 
+const browserTestAppOrigins = new Set([
+  "http://127.0.0.1:3100",
+  "http://127.0.0.1:3101",
+]);
+
 export interface WebServerConfig {
   readonly appEnv: AppEnv;
   readonly appVersion: string;
@@ -202,18 +207,25 @@ function validateCommonRuntime(
   otlpEndpoint: string | undefined,
   otlpHeaders: string | undefined,
   issues: ConfigIssue[],
+  allowBrowserTestOrigin = false,
 ): void {
   pushIssue(issues, validateVersion(appEnv, appVersion));
   pushIssue(issues, validateLogLevel(appEnv, logLevel));
-  pushIssue(
-    issues,
-    validateEnvironmentUrl(appOrigin, {
-      path: "APP_ORIGIN",
-      appEnv,
-      localPort: "3000",
-      requireOriginShape: true,
-    }),
-  );
+  if (
+    !allowBrowserTestOrigin ||
+    isHosted(appEnv) ||
+    !browserTestAppOrigins.has(appOrigin)
+  ) {
+    pushIssue(
+      issues,
+      validateEnvironmentUrl(appOrigin, {
+        path: "APP_ORIGIN",
+        appEnv,
+        localPort: "3000",
+        requireOriginShape: true,
+      }),
+    );
+  }
   validateTelemetry(appEnv, sentryDsn, otlpEndpoint, otlpHeaders, issues);
 }
 
@@ -248,6 +260,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     parsed.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
     parsed.OTEL_EXPORTER_OTLP_HEADERS,
     issues,
+    true,
   );
   pushIssue(
     issues,

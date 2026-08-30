@@ -49,7 +49,9 @@ enabled = false
 enabled = false
 
 # OAuth user creation is admitted only through the database allowlist hook.
-# Email, SMS, phone, and anonymous signup surfaces remain disabled.
+# Local email signup is enabled solely so Playwright can obtain a password grant
+# for an owner-SQL-created synthetic user. Public email creation is still denied
+# by the mandatory Google-only hook; hosted Auth configuration is separate.
 [auth]
 enabled = true
 site_url = "http://127.0.0.1:3000"
@@ -58,7 +60,7 @@ enable_signup = true
 enable_anonymous_sign_ins = false
 
 [auth.email]
-enable_signup = false
+enable_signup = true
 
 [auth.sms]
 enable_signup = false

@@ -1,6 +1,8 @@
 export const MIN_SCHEMA_REVISION = "20260828111059" as const;
 export const MAX_SCHEMA_REVISION = "20260830094041" as const;
 export const MINIMUM_RUNTIME_SCHEMA_REVISION = "20260827114317" as const;
+export const WEB_MIN_SCHEMA_REVISION = "20260830094041" as const;
+export const WORKER_MIN_SCHEMA_REVISION = MIN_SCHEMA_REVISION;
 
 export interface DatabaseSchemaState {
   readonly currentRevision: string | null;
@@ -23,6 +25,7 @@ const revisionPattern = /^\d{14}$/u;
  */
 export function evaluateSchemaCompatibility(
   state: DatabaseSchemaState,
+  runtimeMinimumRevision: string = MIN_SCHEMA_REVISION,
 ): SchemaCompatibility {
   const { currentRevision, minimumRuntimeRevision } = state;
   if (
@@ -31,7 +34,8 @@ export function evaluateSchemaCompatibility(
     !revisionPattern.test(currentRevision) ||
     !revisionPattern.test(minimumRuntimeRevision) ||
     minimumRuntimeRevision > currentRevision ||
-    MIN_SCHEMA_REVISION > currentRevision ||
+    !revisionPattern.test(runtimeMinimumRevision) ||
+    runtimeMinimumRevision > currentRevision ||
     MAX_SCHEMA_REVISION < minimumRuntimeRevision
   ) {
     return Object.freeze({ status: "incompatible" });

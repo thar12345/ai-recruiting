@@ -133,7 +133,7 @@ Google OAuth
 Supabase Auth ── Before User Created hook ──► active app.members email?
     │ code / generic denial                         │
     ▼                                               ▼
-/auth/callback ── verified getUser ──► atomic bind / current Member
+/auth/callback ── providerless verified session ──► atomic bind / current Member
     │                                               │
     ├── denied ──► /not-authorized                  │
     └── allowed ─► /roles                           │
@@ -179,6 +179,9 @@ Every protected page/action/human API ── requireMember() ── app.members
   API roles and the browser receive no `app` access.
 - All session-handling responses are private/no-store and preserve every Supabase
   cookie attribute when a redirect or JSON response replaces `NextResponse.next`.
+- The callback defers cookie writes and replaces the one-time provider-bearing
+  OAuth result with a verified Supabase-only session before commit. Failure or
+  denial never commits an intermediate Google provider token.
 - No arbitrary `next` or query-string value becomes a redirect destination.
 
 ### Failure and degraded behavior
@@ -209,8 +212,8 @@ P1 plan
 | --- | ---------------------------------------------------------- | --------------------------------- | -------------------------------------------------------- | ------------------------------------------ | ---------- | ------------------- | --------- | ---------------------------------------------------------- |
 | P1  | Checked plan and decision boundary                         | `docs/plan-google-auth-allowlist` | `main`                                                   | `5bfba64f9758d968f3bc174808d49828213fc905` | N/A        | Provena engineering | In review | [#125](https://github.com/provena-eng/provena-os/pull/125) |
 | P2  | Fail-closed admission, binding, bootstrap, and recovery    | `feat/auth-admission-foundation`  | [P1](https://github.com/provena-eng/provena-os/pull/125) | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | P1         | Provena engineering | In review | [#126](https://github.com/provena-eng/provena-os/pull/126) |
-| P3  | Google login, callback, guards, logout, and shell identity | `feat/google-auth-guarded-app`    | [P2](https://github.com/provena-eng/provena-os/pull/126) | Recorded when P3 starts                    | P2         | Provena engineering | Planned   | N/A                                                        |
-| P4  | Audited Settings allowlist management                      | `feat/member-allowlist-settings`  | P3 branch/PR                                             | Recorded when P4 starts                    | P3         | Provena engineering | Planned   | N/A                                                        |
+| P3  | Google login, callback, guards, logout, and shell identity | `feat/google-auth-guarded-app`    | [P2](https://github.com/provena-eng/provena-os/pull/126) | `14468213e93b8036fd60a00a35644c86d2aa4a17` | P2         | Provena engineering | In review | [#127](https://github.com/provena-eng/provena-os/pull/127) |
+| P4  | Audited Settings allowlist management                      | `feat/member-allowlist-settings`  | [P3](https://github.com/provena-eng/provena-os/pull/127) | Recorded when P4 starts                    | P3         | Provena engineering | Planned   | N/A                                                        |
 
 ### Stack rules
 
@@ -307,9 +310,11 @@ recoverable when Member rows contain Auth foreign keys.
 
 - [x] The hook accepts only a Google provider with provider-verified normalized
       email matching an active Member and generically denies every other input.
-- [x] The local Auth config keeps global OAuth creation enabled only behind the
-      exact Before User Created hook while anonymous, email, SMS, and every
-      external provider remain disabled.
+- [x] The local Auth config keeps global creation behind the exact Before User
+      Created hook while anonymous, SMS, and every external provider remain
+      disabled. Its email setting exists only for the synthetic fixture's
+      owner-created-user password grant; a public signup proof is denied by the
+      Google-only hook and leaves no matching Auth user or identity.
 - [x] Only `supabase_auth_admin` can execute the hook; it cannot select Members.
 - [x] Lookup and first-login binding use narrow protected functions and reject
       revoked, mismatched, already-bound, and losing concurrent identities.
@@ -343,7 +348,7 @@ refresh and logout work through Supabase SSR.
 
 **Base branch/PR:** P2 branch/PR
 
-**Base SHA:** Recorded when P3 starts.
+**Base SHA:** `14468213e93b8036fd60a00a35644c86d2aa4a17`
 
 **Depends on:** P2
 
@@ -357,21 +362,21 @@ refresh and logout work through Supabase SSR.
 
 **Acceptance criteria:**
 
-- [ ] Login renders only the Provena mark and one Google action and initiates
+- [x] Login renders only the Provena mark and one Google action and initiates
       Google PKCE with the exact configured callback.
-- [ ] Callback runtime-validates its query and verified user, ignores hostile
+- [x] Callback runtime-validates its query and verified user, ignores hostile
       redirect input, rechecks/binds the Member, and returns fixed safe redirects.
-- [ ] Proxy uses verified claims for optimistic handling, preserves every cookie
+- [x] Proxy uses verified claims for optimistic handling, preserves every cookie
       and private/no-store header, and never queries the Member database.
-- [ ] Every protected leaf page and action/handler calls the cached continuing
+- [x] Every protected leaf page and action/handler calls the cached continuing
       guard; API failures are `401`/`403`, not redirects.
-- [ ] Production design-system remains a bare `404`; health and readiness retain
+- [x] Production design-system remains a bare `404`; health and readiness retain
       their existing operational contracts.
-- [ ] Shell uses the current Member’s minimal display DTO and has an operative,
+- [x] Shell uses the current Member’s minimal display DTO and has an operative,
       idempotent sign-out action; revoked membership fails on the next request.
-- [ ] Existing fixture route/accessibility tests run as a synthetic active Member;
+- [x] Existing fixture route/accessibility tests run as a synthetic active Member;
       separate anonymous/denied/logout tests cover Auth without contacting Google.
-- [ ] README and canonical status docs distinguish live Auth from still-fixture
+- [x] README and canonical status docs distinguish live Auth from still-fixture
       recruiting workflows and state that hosted activation is pending.
 
 **Validation:**
@@ -447,10 +452,10 @@ the existing Settings screen without deleting history or locking out the team.
 
 Hosted activation uses distinct local/staging/production Google OAuth clients,
 exact callback URLs, no wildcard production redirects, and only identity scopes.
-It stores no Google provider refresh token. Local and CI tests intentionally do
-not exercise Google itself, so the first real callback is a required staging
-activation check. Production remains out of scope until its own approval and
-resources exist.
+It stores no Google provider access or refresh token. Local and CI tests
+intentionally do not exercise Google itself, so the first real callback is a
+required staging activation check. Production remains out of scope until its
+own approval and resources exist.
 
 ## Validation evidence
 
@@ -458,7 +463,7 @@ resources exist.
 | --------------------------------- | ----------------------------------------------------------------------------------------------- | ------- | ---------------------- | ------------------- |
 | P1 docs                           | Prettier, `git diff --check`, path/link verification                                            | Passed  | `7ef412fb`, 2026-08-30 | Provena engineering |
 | P2 repository/foundation/recovery | `pnpm check`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`                             | Passed  | `e562595`, 2026-08-30  | Provena engineering |
-| P3 repository/browser/foundation  | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; visual QA                               | Planned | P3 head                | Provena engineering |
+| P3 repository/browser/foundation  | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; visual QA                               | Passed  | `c9d315cf`, 2026-08-30 | Provena engineering |
 | P4 complete stack                 | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`; visual QA | Planned | P4 head                | Provena engineering |
 | Remote CI                         | `Verify` and `Database foundation` on every PR                                                  | Planned | PR heads               | Provena engineering |
 
@@ -474,11 +479,13 @@ resources exist.
 
 ## Progress log
 
-| Date       | SHA                                        | Change or evidence                                                                                                            | Next step                  |
-| ---------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| 2026-08-30 | `5bfba64f9758d968f3bc174808d49828213fc905` | Verified clean current boundary, PRD, target Auth/database/TypeScript contracts, routes, tests, CI, and hosted status         | Complete and validate P1   |
-| 2026-08-30 | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | Committed the executable Auth delivery plan after Prettier, diff, and reference verification                                  | Implement and validate P2  |
-| 2026-08-30 | `e5625959924322c6dafc0f78370eb9107c758f1e` | Validated and opened [P2 #126](https://github.com/provena-eng/provena-os/pull/126) with the admission and recovery foundation | Monitor P2 CI and start P3 |
+| Date       | SHA                                        | Change or evidence                                                                                                                                                        | Next step                  |
+| ---------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| 2026-08-30 | `5bfba64f9758d968f3bc174808d49828213fc905` | Verified clean current boundary, PRD, target Auth/database/TypeScript contracts, routes, tests, CI, and hosted status                                                     | Complete and validate P1   |
+| 2026-08-30 | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | Committed the executable Auth delivery plan after Prettier, diff, and reference verification                                                                              | Implement and validate P2  |
+| 2026-08-30 | `e5625959924322c6dafc0f78370eb9107c758f1e` | Validated and opened [P2 #126](https://github.com/provena-eng/provena-os/pull/126) with the admission and recovery foundation                                             | Monitor P2 CI and start P3 |
+| 2026-08-30 | `14468213e93b8036fd60a00a35644c86d2aa4a17` | P2 documentation head passed both GitHub checks; branched P3 from the recorded review head                                                                                | Implement and validate P3  |
+| 2026-08-30 | `c9d315cfc6b23c308a0d5644f35211c7eaeb2dc9` | Passed 1,672 repository tests, 24 browser tests, 187 pgTAP assertions, and desktop/mobile visual QA; opened [P3 #127](https://github.com/provena-eng/provena-os/pull/127) | Monitor P3 CI and start P4 |
 
 ## Completion and archive
 

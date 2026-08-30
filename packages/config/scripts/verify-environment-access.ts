@@ -61,6 +61,11 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 ]);
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
+  ["apps/web/e2e/authenticated-test.ts", new Set(["cwd"])],
+  [
+    "apps/web/e2e/local-auth-runtime.ts",
+    new Set(["connected", "disconnect", "exit", "once", "send"]),
+  ],
   [
     "scripts/architecture/verify-boundaries.ts",
     new Set(["chdir", "cwd", "exitCode"]),

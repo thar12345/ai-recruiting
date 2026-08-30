@@ -159,19 +159,29 @@ needs them.
 
 ## Feature-owned local authentication contract
 
-The Auth admission foundation registers the local Before User Created hook,
-enables hook-controlled new-user admission, and keeps email, SMS, phone, and
-anonymous signup disabled. It seeds no Auth user or Member and configures no
-Google client. `pnpm members:bootstrap` requires an explicit target and owner
-`DIRECT_URL`; hosted targets also require a matching `SUPABASE_PROJECT_REF`, and
-its production preflight accepts only GitHub metadata and the fixed environment
-marker expected from a future protected manual workflow. No production bootstrap
-workflow is checked or active on this stack layer.
+The Auth admission foundation registers the local Before User Created hook and
+enables hook-controlled new-user admission. The local email setting is enabled
+only so the browser fixture can obtain a password grant for an
+owner-SQL-created synthetic user; a loopback public-key HTTP probe proves that
+random password signup is denied by the mandatory Google-only hook and leaves no
+matching Auth user or identity. SMS, phone, and anonymous signup remain disabled.
+It seeds no Auth user or Member and configures no Google client.
+`pnpm members:bootstrap` requires an explicit target and owner `DIRECT_URL`;
+hosted targets also require a matching `SUPABASE_PROJECT_REF`, and its production
+preflight accepts only GitHub metadata and the fixed environment marker expected
+from a future protected manual workflow. No production bootstrap workflow is
+checked or active on this stack layer.
 
-The guarded-app slice must keep default automated tests independent of Google.
-It may create a verified synthetic local `auth.users` record corresponding to a
-seeded active Member and issue a test-only session through a helper available
-only when `APP_ENV=test`.
+The guarded app keeps automated tests independent of Google. Its Playwright-only
+fixture proves the exact loopback Supabase topology, creates a random verified
+Google-shaped Auth identity and bound active Member through local owner SQL,
+obtains a local password-grant session, and passes SSR cookies only in process
+memory. Before exposing that fixture, the same serialized local runtime attempts
+a random public email signup through the public key and verifies both the hook's
+`403` denial and zero matching Auth users or identities. It removes the exact
+rows in `finally`, disables traces, writes no Auth storage state, and is never
+imported by the application runtime. This exception changes no hosted provider
+setting.
 
 For manual Google OAuth testing, a developer may configure a Google development OAuth client and local Supabase provider settings in uncommitted environment/config overrides. That optional path must never change committed defaults or use production client credentials.
 
@@ -305,8 +315,8 @@ Vitest resolves the marker package `server-only` to a checked-in no-op test stub
 The dormant V1 baseline has catalog, ownership, default-deny RLS, grant, and
 selected lifecycle-invariant coverage. The Auth foundation adds its hook,
 protected-command, grant, concurrency, revocation, and recovery coverage.
-Future slices add browser Auth, other behavioral policy/command, Storage, Vault,
-and end-to-end tests when those capabilities become live. A reusable
+Future slices add other behavioral policy/command, Storage, Vault, and end-to-end
+tests when those capabilities become live. A reusable
 previous-release snapshot upgrade lane is not implemented yet; the current
 checked migrations and pgTAP contracts exercise the foundation-to-additive
 transition during every clean replay.
@@ -321,12 +331,13 @@ transition during every clean replay.
 
 ### Browser lane
 
-Current Playwright tests require no Auth account and cover the English-only
-route/app-shell skeleton, development colour-book `404`, theme, and
-accessibility contracts.
-When the guarded-app slice lands, its browser tests use only seeded synthetic
-Auth, never a production account, and add login/unauthorized/access-shell
-coverage with the first authenticated web vertical slice.
+Current Playwright tests require no external Auth account. The production suite
+creates and removes a test-scoped, Google-shaped local Auth identity and active
+Member, carries its HttpOnly SSR cookies only in memory, and covers anonymous,
+denied, authenticated, revoked, logout, route/app-shell, theme, and accessibility
+contracts. The development suite uses the same synthetic boundary for the
+colour book. The web servers use the reserved loopback origins on ports `3100`
+and `3101`; no test contacts Google or a hosted Supabase project.
 
 ## Test data and time
 
@@ -351,22 +362,22 @@ tracked or untracked non-ignored input changed.
 The database lane pins Docker 29.7.2 because the GitHub-hosted Ubuntu 24.04
 image's bundled Docker release is below the repository's supported minimum. It
 uses no hosted Supabase account or application/provider secret. The Auth hook,
-grant, bind-race, revocation, and bound-Member recovery checks use only synthetic
-local data; future Storage, Vault, browser-session, and provider contracts accrue
-with the full-stack feature that owns them.
+grant, bind-race, session, revocation, and bound-Member recovery checks use only
+synthetic local data; future Storage, Vault, and provider contracts accrue with
+the full-stack feature that owns them.
 
 ## Troubleshooting
 
-| Symptom                   | Safe action                                                                                                                                     |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Supabase containers fail  | `pnpm supabase:status`, inspect Docker capacity/ports, then `pnpm supabase:stop` and `pnpm supabase:start`; do not delete unrelated Docker data |
-| Migration reset fails     | fix the first failing checked-in migration against a clean local stack; never skip it                                                           |
-| Prisma drift              | inspect temporary introspection diff, update migration or reviewed Prisma projection, regenerate                                                |
-| Workflow runtime fails    | confirm ports 3001, 8288, 8289, 50052, and 50053 are free, run `pnpm local:health`, then rerun `pnpm test:integration`                          |
-| Playwright state is stale | reset database and clear only repository test artifacts/browser state                                                                           |
+| Symptom                     | Safe action                                                                                                                                     |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Supabase containers fail    | `pnpm supabase:status`, inspect Docker capacity/ports, then `pnpm supabase:stop` and `pnpm supabase:start`; do not delete unrelated Docker data |
+| Migration reset fails       | fix the first failing checked-in migration against a clean local stack; never skip it                                                           |
+| Prisma drift                | inspect temporary introspection diff, update migration or reviewed Prisma projection, regenerate                                                |
+| Workflow runtime fails      | confirm ports 3001, 8288, 8289, 50052, and 50053 are free, run `pnpm local:health`, then rerun `pnpm test:integration`                          |
+| Playwright Auth setup fails | verify ports 3100/3101 and the loopback Supabase topology, run `pnpm local:setup`, then rerun; the fixture cleans only its exact synthetic rows |
 
-Guarded browser Auth, Inngest, inbox/outbox, and provider troubleshooting is
-added with the implementation that makes those failure modes possible.
+Inngest, inbox/outbox, and provider troubleshooting is added with the
+implementation that makes those failure modes possible.
 
 ## Current clean-clone acceptance
 

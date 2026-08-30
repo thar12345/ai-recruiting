@@ -46,8 +46,7 @@
       "companies": "Companies",
       "settings": "Settings",
       "unreadCount": "{count, number}",
-      "memberInitials": "HG",
-      "memberName": "Hayk G.",
+      "memberFallback": "Member",
       "accountMenuLabel": "Account menu",
       "signOut": "Sign out",
       "theme": {
@@ -68,9 +67,7 @@
       "signIn": "Sign in with Google",
       "signOut": "Sign out",
       "notAuthorized": {
-        "eyebrow": "Access restricted",
-        "title": "You're not authorized",
-        "description": "This Google account isn't on the Provena member list."
+        "title": "You're not authorized"
       }
     },
     "Roles": {

@@ -14,7 +14,7 @@ vi.mock("@prisma/instrumentation", () => ({
 }));
 vi.mock("@vercel/otel", () => ({ registerOTel }));
 
-import { register } from "./instrumentation";
+import { register, traceQueryRedactionProcessor } from "./instrumentation";
 
 describe("web instrumentation", () => {
   beforeEach(() => {
@@ -45,8 +45,30 @@ describe("web instrumentation", () => {
 
     await register();
 
-    expect(registerOTel.mock.calls[0]?.[0]).not.toHaveProperty(
-      "spanProcessors",
+    expect(registerOTel.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({
+        spanProcessors: [traceQueryRedactionProcessor, "auto"],
+      }),
     );
+  });
+
+  it("removes every query and fragment from exported URL attributes", () => {
+    const attributes = {
+      "http.referer": "https://accounts.google.com/authorize?code=secret",
+      "http.target": "/auth/callback?code=secret&sb_flow_id=secret#fragment",
+      "http.url": "https://app.example.com/roles?filter=secret",
+      "url.full": "https://app.example.com/settings#private",
+      "url.query": "code=secret",
+    };
+
+    traceQueryRedactionProcessor.onEnd({ attributes });
+
+    expect(attributes).toEqual({
+      "http.referer": "https://accounts.google.com/authorize",
+      "http.target": "/auth/callback",
+      "http.url": "https://app.example.com/roles",
+      "url.full": "https://app.example.com/settings",
+      "url.query": "",
+    });
   });
 });

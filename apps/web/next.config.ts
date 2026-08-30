@@ -3,6 +3,12 @@ import createNextIntlPlugin from "next-intl/plugin";
 import { withSentryConfig } from "@sentry/nextjs";
 
 const nextConfig: NextConfig = {
+  logging: {
+    incomingRequests: {
+      // OAuth callback query values include one-time credentials and never belong in dev logs.
+      ignore: [/^\/auth\/callback(?:[/?#]|$)/],
+    },
+  },
   transpilePackages: [
     "@provena/application",
     "@provena/config",

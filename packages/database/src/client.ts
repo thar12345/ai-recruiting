@@ -10,6 +10,8 @@ import {
 import {
   evaluateSchemaCompatibility,
   type SchemaCompatibility,
+  WEB_MIN_SCHEMA_REVISION,
+  WORKER_MIN_SCHEMA_REVISION,
 } from "./schema-compatibility.ts";
 import {
   createMemberAccessRepository,
@@ -76,6 +78,12 @@ function runtimeSettings(runtime: DatabaseRuntime) {
         transactionMaxWait: 2_000,
         transactionTimeout: 60_000,
       };
+}
+
+function runtimeMinimumSchemaRevision(runtime: DatabaseRuntime): string {
+  return runtime === "web" || runtime === "web-readiness"
+    ? WEB_MIN_SCHEMA_REVISION
+    : WORKER_MIN_SCHEMA_REVISION;
 }
 
 /** The exact node-postgres pool contract used by the Prisma adapter. */
@@ -180,7 +188,10 @@ export function createDatabase(
         ) {
           throw new RuntimeDatabaseError();
         }
-        return evaluateSchemaCompatibility(rows[0]);
+        return evaluateSchemaCompatibility(
+          rows[0],
+          runtimeMinimumSchemaRevision(options.runtime),
+        );
       } catch {
         throw new RuntimeDatabaseError();
       }

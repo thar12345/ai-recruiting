@@ -36,4 +36,15 @@ describe("PageState", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Alert heading");
   });
+
+  it("omits optional supporting copy", () => {
+    const { container } = renderWithIntl(
+      <PageState title="Plain state heading" />,
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Plain state heading" }),
+    ).toBeInTheDocument();
+    expect(container.querySelector("p")).not.toBeInTheDocument();
+  });
 });

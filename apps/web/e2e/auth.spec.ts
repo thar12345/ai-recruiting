@@ -1,0 +1,275 @@
+import { expect, test as anonymousTest, type Page } from "@playwright/test";
+
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test as authenticatedTest } from "./authenticated-test";
+
+const auth = englishMessages.Product.Auth;
+const shell = englishMessages.Product.Shell;
+const viewports = [
+  { height: 900, label: "desktop", width: 1_440 },
+  { height: 568, label: "mobile", width: 320 },
+] as const;
+
+async function expectNoHorizontalOverflow(page: Page, viewportWidth: number) {
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(viewportWidth);
+}
+
+for (const viewport of viewports) {
+  anonymousTest(
+    `login is exactly the product mark and one Google action on ${viewport.label}`,
+    async ({ page }, testInfo) => {
+      await page.setViewportSize(viewport);
+
+      const response = await page.goto("/login");
+
+      expect(response?.status()).toBe(200);
+      await expect(page).toHaveURL("/login");
+      const main = page.getByRole("main");
+      await expect(
+        main.getByRole("img", { name: auth.appName, exact: true }),
+      ).toHaveCount(1);
+      const action = main.getByRole("button", {
+        name: auth.signIn,
+        exact: true,
+      });
+      await expect(action).toHaveCount(1);
+      await expect(main.getByRole("button")).toHaveCount(1);
+      await expect(main.getByRole("heading")).toHaveCount(0);
+      await expect(main.getByRole("link")).toHaveCount(0);
+      const form = main.locator("form");
+      await expect(form).toHaveCount(1);
+      await expect(form).toHaveAttribute("method", /post/i);
+      await expect(main.locator(":scope > div > *")).toHaveCount(2);
+      const actionBox = await action.boundingBox();
+      expect(actionBox).not.toBeNull();
+      expect(actionBox?.x).toBeGreaterThanOrEqual(0);
+      expect((actionBox?.x ?? 0) + (actionBox?.width ?? 0)).toBeLessThanOrEqual(
+        viewport.width,
+      );
+      await expectNoHorizontalOverflow(page, viewport.width);
+      await page.keyboard.press("Tab");
+      await expect(action).toBeFocused();
+      await expectNoAccessibilityViolations({
+        // Axe treats this as a best practice, not a WCAG failure. The PRD's
+        // exact public composition deliberately contains only the mark and action.
+        allowPageWithoutHeading: true,
+        attachmentName: `login-${viewport.label}-axe-results`,
+        page,
+        testInfo,
+      });
+    },
+  );
+
+  anonymousTest(
+    `denial is exactly the plain title and sign-out action on ${viewport.label}`,
+    async ({ page }, testInfo) => {
+      await page.setViewportSize(viewport);
+
+      const response = await page.goto("/not-authorized");
+
+      expect(response?.status()).toBe(200);
+      await expect(page).toHaveURL("/not-authorized");
+      const main = page.getByRole("main");
+      await expect(
+        main.getByRole("heading", {
+          level: 1,
+          name: auth.notAuthorized.title,
+          exact: true,
+        }),
+      ).toHaveCount(1);
+      const action = main.getByRole("button", {
+        name: auth.signOut,
+        exact: true,
+      });
+      await expect(action).toHaveCount(1);
+      await expect(main.getByRole("button")).toHaveCount(1);
+      await expect(main.getByRole("link")).toHaveCount(0);
+      await expect(main.getByRole("img")).toHaveCount(0);
+      await expect(main.locator("p")).toHaveCount(0);
+      const form = main.locator("form");
+      await expect(form).toHaveCount(1);
+      await expect(form).toHaveAttribute("method", /post/i);
+      await expectNoHorizontalOverflow(page, viewport.width);
+      await page.keyboard.press("Tab");
+      await expect(action).toBeFocused();
+      await expectNoAccessibilityViolations({
+        attachmentName: `not-authorized-${viewport.label}-axe-results`,
+        page,
+        testInfo,
+      });
+    },
+  );
+}
+
+anonymousTest(
+  "guards every private page and human API",
+  async ({ page, request }) => {
+    for (const path of ["/", "/roles", "/settings", "/does-not-exist"]) {
+      await page.goto(path);
+      await expect(page, path).toHaveURL("/login");
+      await expect(
+        page.getByRole("button", { name: auth.signIn, exact: true }),
+        path,
+      ).toBeVisible();
+      await expect(
+        page.getByRole("navigation", { name: shell.navigationLabel }),
+        path,
+      ).toHaveCount(0);
+    }
+
+    const apiResponse = await request.get("/api/private-fixture");
+    expect(apiResponse.status()).toBe(401);
+    expect(apiResponse.headers()["cache-control"]).toContain("no-store");
+    expect(await apiResponse.json()).toEqual({
+      status: "unauthenticated",
+    });
+  },
+);
+
+anonymousTest(
+  "keeps only narrow operational and static exceptions",
+  async ({ request }) => {
+    const healthResponse = await request.get("/api/health");
+    expect(healthResponse.status()).toBe(200);
+    expect(await healthResponse.json()).toEqual({ status: "ok" });
+
+    const readyResponse = await request.get("/api/ready");
+    expect(readyResponse.status()).toBe(401);
+
+    const markResponse = await request.get("/brand/provena-logo.png");
+    expect(markResponse.status()).toBe(200);
+    expect(markResponse.headers()["content-type"]).toContain("image/");
+  },
+);
+
+anonymousTest(
+  "callback failures reveal no provider detail",
+  async ({ page }) => {
+    const hostileDetail = "provider-secret-detail";
+
+    await page.goto(
+      `/auth/callback?error=access_denied&error_description=${hostileDetail}`,
+    );
+
+    await expect(page).toHaveURL("/not-authorized");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: auth.notAuthorized.title,
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(hostileDetail)).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("access_denied");
+  },
+);
+
+anonymousTest(
+  "the denial sign-out action returns to login",
+  async ({ page }) => {
+    await page.goto("/not-authorized");
+    await page.getByRole("button", { name: auth.signOut, exact: true }).click();
+
+    await expect(page).toHaveURL("/login");
+    await expect(
+      page.getByRole("button", { name: auth.signIn, exact: true }),
+    ).toBeVisible();
+  },
+);
+
+authenticatedTest(
+  "redirects an authenticated login visit to roles",
+  async ({ page }) => {
+    await page.goto("/login");
+
+    await expect(page).toHaveURL("/roles");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: englishMessages.Product.Roles.title,
+      }),
+    ).toBeVisible();
+  },
+);
+
+authenticatedTest(
+  "renders the bound Member identity and signs out operatively",
+  async ({ member, page }) => {
+    const desktopViewport = viewports[0];
+    await page.setViewportSize(desktopViewport);
+    await page.goto("/roles");
+    const memberMenu = page.getByRole("button", {
+      name: member.displayName,
+      exact: true,
+    });
+
+    await expect(memberMenu).toBeVisible();
+    await expectNoHorizontalOverflow(page, desktopViewport.width);
+    await memberMenu.press("Enter");
+    const signOutItem = page.getByRole("menuitem", {
+      name: shell.signOut,
+      exact: true,
+    });
+    await expect(signOutItem).toBeVisible();
+    await signOutItem.click();
+
+    await expect(page).toHaveURL("/login");
+    await page.goto("/roles");
+    await expect(page).toHaveURL("/login");
+  },
+);
+
+authenticatedTest(
+  "renders the bound Member identity in keyboard-operable mobile navigation",
+  async ({ member, page }) => {
+    const mobileViewport = viewports[1];
+    await page.setViewportSize(mobileViewport);
+    await page.goto("/roles");
+
+    const navigationTrigger = page.getByRole("button", {
+      name: shell.mobile.toggle,
+      exact: true,
+    });
+    const memberMenu = page.getByRole("button", {
+      name: member.displayName,
+      exact: true,
+    });
+    await expect(navigationTrigger).toBeVisible();
+    await expect(memberMenu).not.toBeVisible();
+    await expectNoHorizontalOverflow(page, mobileViewport.width);
+
+    await page.keyboard.press("Tab");
+    await expect(navigationTrigger).toBeFocused();
+    await navigationTrigger.press("Enter");
+
+    await expect(memberMenu).toBeVisible();
+    await expectNoHorizontalOverflow(page, mobileViewport.width);
+  },
+);
+
+authenticatedTest(
+  "fails a revoked Member closed on the next request",
+  async ({ page, revokeMember }) => {
+    await page.goto("/roles");
+    await revokeMember();
+    await page.goto("/roles");
+
+    await expect(page).toHaveURL("/not-authorized");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: auth.notAuthorized.title,
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: shell.navigationLabel }),
+    ).toHaveCount(0);
+
+    await page.goto("/does-not-exist");
+    await expect(page).toHaveURL("/not-authorized");
+  },
+);

@@ -178,7 +178,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260828115502",
+        currentRevision: "20260830094041",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -187,11 +187,49 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260828115502",
+      currentRevision: "20260830094041",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });
     expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
+
+    await database.close();
+  });
+
+  it("keeps the worker compatible with the pre-Auth runtime floor", async () => {
+    prismaClient.queryRaw.mockResolvedValue([
+      {
+        currentRevision: "20260828115502",
+        minimumRuntimeRevision: "20260827114317",
+      },
+    ]);
+    const database = createDatabase(connectionString, {
+      runtime: "worker-readiness",
+    });
+
+    await expect(database.checkSchemaCompatibility()).resolves.toEqual({
+      currentRevision: "20260828115502",
+      minimumRuntimeRevision: "20260827114317",
+      status: "compatible",
+    });
+
+    await database.close();
+  });
+
+  it("rejects a pre-Auth database for the guarded web runtime", async () => {
+    prismaClient.queryRaw.mockResolvedValue([
+      {
+        currentRevision: "20260830020852",
+        minimumRuntimeRevision: "20260827114317",
+      },
+    ]);
+    const database = createDatabase(connectionString, {
+      runtime: "web-readiness",
+    });
+
+    await expect(database.checkSchemaCompatibility()).resolves.toEqual({
+      status: "incompatible",
+    });
 
     await database.close();
   });
