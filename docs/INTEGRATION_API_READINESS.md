@@ -1,7 +1,7 @@
 # Integration API Readiness and F5 Spike Dossier
 
 - Status: pre-implementation research and decision plan
-- Last verified: 2026-08-29
+- Last verified: 2026-08-30
 - Scope: Provena OS V1 sourcing, enrichment, outreach, reply sync, and Slack
   approval integrations
 
@@ -69,13 +69,18 @@ rules are in
 
 The checked implementation is deliberately earlier than that target:
 
-- web routes render deterministic fixture-backed states;
-- authentication and product persistence are not implemented;
-- domain, application, and provider contract packages do not yet contain the
-  product model or use cases;
+- recruiting web routes render deterministic fixture-backed states, while Auth
+  and the Settings Member allowlist are checked vertical slices;
+- Google-only OAuth/SSR, continuing active-Member authorization, and audited
+  Member add/reactivation/revocation are implemented in code and synthetic local
+  tests, but hosted Auth/provider configuration and recruiting persistence are
+  not active;
+- domain and application packages contain Auth/Member operations but not the
+  recruiting or integration use cases described by this dossier;
 - the integration package exports no live adapters;
-- Prisma and SQL contain only a generic, default-deny foundation rather than the
-  PRD schema;
+- Prisma and SQL contain the complete dormant, default-deny V1 relational
+  baseline plus the narrow Auth/Member-administration activation; table presence
+  does not make recruiting behavior live;
 - Inngest has a neutral canary, not product workflows;
 - provider connection states in Settings are presentation fixtures; and
 - runtime environment validation contains platform configuration for the
@@ -167,9 +172,10 @@ associated mutation:
 - **Emergency bypass:** if operations can override readiness or suppression-adjacent
   controls, specify who, which controls are never bypassable, expiry, audit, and
   how bypass sends affect metrics.
-- **Fixture “connected” states:** the current Settings UI is demonstrative. Do
-  not allow a fixture label to authorize a provider operation; connection
-  readiness must come from persisted, tested configuration.
+- **Fixture “connected” states:** the current Settings provider-connection cards
+  are demonstrative even though its Member allowlist is authoritative. Do not
+  allow a fixture label to authorize a provider operation; connection readiness
+  must come from persisted, tested configuration.
 - **Role pause:** define whether pausing a role stops local publication only or
   also pauses every active Instantly/HeyReach campaign, and how partial provider
   failure is represented on the dashboard.

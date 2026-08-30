@@ -1,14 +1,14 @@
 import { useTranslations } from "next-intl";
 import {
   CheckCircle2Icon,
+  CircleAlertIcon,
   ClipboardIcon,
   MessageSquareIcon,
-  PlusIcon,
   UnplugIcon,
 } from "lucide-react";
 
 import { PageHeader } from "@/components/product/page-header";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,14 +19,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
-
-const members = [
-  { name: "Hayk G.", email: "hayk@provena.ai", initials: "HG" },
-  { name: "Thar S.", email: "thar@provena.ai", initials: "TS" },
-] as const;
+import {
+  MemberAllowlist,
+  type SettingsMember,
+} from "@/features/settings/components/member-allowlist";
 
 const connectChannels = ["#warp-provena", "#nimbus-provena"] as const;
 
@@ -58,8 +55,13 @@ function ConnectionCard({ description, name }: ConnectionCardProps) {
   );
 }
 
-export function SettingsScreen() {
-  const common = useTranslations("Product.Common");
+export function SettingsScreen({
+  currentMemberId,
+  members,
+}: Readonly<{
+  currentMemberId: string;
+  members: readonly SettingsMember[] | null;
+}>) {
   const t = useTranslations("Product.Settings");
 
   return (
@@ -71,45 +73,20 @@ export function SettingsScreen() {
             <CardTitle>{t("members.title")}</CardTitle>
             <CardDescription>{t("members.description")}</CardDescription>
           </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <div className="flex flex-col gap-2">
-              {members.map((member) => (
-                <div
-                  key={member.email}
-                  className="flex flex-wrap items-center gap-3 rounded-lg bg-muted/50 p-3"
-                >
-                  <Avatar>
-                    <AvatarFallback>{member.initials}</AvatarFallback>
-                  </Avatar>
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="font-medium">{member.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {member.email}
-                    </span>
-                  </div>
-                  <Button variant="destructive" size="sm">
-                    {common("remove")}
-                  </Button>
-                </div>
-              ))}
-            </div>
-            <Separator />
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="member-email">
-                  {t("members.form.email")}
-                </FieldLabel>
-                <Input
-                  id="member-email"
-                  type="email"
-                  placeholder={t("members.form.placeholder")}
-                />
-              </Field>
-            </FieldGroup>
-            <Button>
-              <PlusIcon data-icon="inline-start" />
-              {t("members.form.submit")}
-            </Button>
+          <CardContent>
+            {members === null ? (
+              <Alert variant="destructive">
+                <CircleAlertIcon />
+                <AlertDescription>
+                  {t("members.feedback.unavailable")}
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <MemberAllowlist
+                currentMemberId={currentMemberId}
+                members={members}
+              />
+            )}
           </CardContent>
         </Card>
 

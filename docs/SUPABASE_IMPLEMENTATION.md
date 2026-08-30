@@ -1,18 +1,19 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, dormant V1 relational baseline, Auth admission/binding foundation, guarded Google web Auth flow, first-Member bootstrap command, bound-Member recovery reconciliation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, successful foundation and dormant-baseline staging runs through the additive-release workflow, the production backup database boundary, and manual hosted database-recovery automation are available; the editable Settings allowlist, hosted Auth activation, live production/recovery projects, and first hosted drill are not available<br>
+**Status:** Accepted design contract; the local database foundation, dormant V1 relational baseline, Auth admission/binding foundation, guarded Google web Auth flow, editable Settings allowlist, first-Member bootstrap command, bound-Member recovery reconciliation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, successful foundation and dormant-baseline staging runs through the additive-release workflow, the production backup database boundary, and manual hosted database-recovery automation are available; hosted Auth activation, live production/recovery projects, and the first hosted drill are not available<br>
 **Last updated:** August 30, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
 
 The reusable platform foundation and the empty, default-deny V1 table/enum
-skeleton are checked independently of feature activation. The Auth admission
-slice now owns its protected hook, current-Member lookup, atomic binding,
-bootstrap, typed repository, and recovery behavior, but no browser route or
-hosted provider is active yet. Other protected business commands, repositories,
-provider/AI behavior, workflows, UI persistence, and real mutations still ship
-with the full-stack feature that owns them.
+skeleton are checked independently of feature activation. The Auth and Member
+administration slices own their protected hook and commands, current-Member
+lookup, atomic binding, bootstrap, guarded browser flow, editable Settings
+allowlist, typed repositories, and recovery behavior. The hosted Google provider
+is not active. Other protected recruiting commands, repositories, provider/AI
+behavior, workflows, recruiting UI persistence, and business mutations still
+ship with the full-stack feature that owns them.
 
 ## Checked-in layout
 
@@ -24,7 +25,8 @@ supabase/
 │   ├── 20260828111059_add_staged_schema_compatibility.sql
 │   ├── 20260828115502_enable_production_backups.sql
 │   ├── 20260830020852_create_v1_product_schema_baseline.sql
-│   └── 20260830094041_activate_auth_member_admission.sql
+│   ├── 20260830094041_activate_auth_member_admission.sql
+│   └── 20260830115000_manage_member_allowlist.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -33,7 +35,8 @@ supabase/
 │   ├── 01_foundations_structure.test.sql
 │   ├── 02_foundations_privileges.test.sql
 │   ├── 03_v1_product_schema_baseline.test.sql
-│   └── 04_auth_member_admission.test.sql
+│   ├── 04_auth_member_admission.test.sql
+│   └── 05_member_allowlist_management.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
@@ -49,6 +52,7 @@ packages/database/
     ├── generated/prisma/             # generated client; always ignored and rebuilt
     ├── index.ts                       # server-only opaque runtime API
     ├── member-access-repository.ts    # protected Auth Member function adapter
+    ├── member-administration-repository.ts # protected list/add/revoke adapter
     ├── schema-compatibility.ts        # compiled inclusive revision range
     └── transport-security.ts          # validated TLS PostgreSQL URL projection
 
@@ -73,7 +77,7 @@ scripts/local/
 ├── environment.ts                    # validated ignored local environment projections
 ├── health.ts                         # local login provisioning and read-only runtime checks
 ├── setup.ts                          # one-command local reset/provision/bootstrap
-└── verify-auth-member-access.ts      # real bind-race and revocation proof
+└── verify-auth-member-access.ts      # real bind/final-Member races and revocation proof
 
 scripts/backup/
 ├── classification.ts                 # exact database/Storage coverage gate
@@ -514,8 +518,8 @@ owns them; small shape corrections use forward Supabase SQL migrations.
 
 ### Auth and allowlist implementation
 
-The database admission foundation and guarded browser session flow in this
-section are implemented. Settings mutations remain the next stack layer.
+The database admission foundation, guarded browser session flow, and editable
+Settings allowlist in this section are implemented.
 Checked local configuration registers the hook and permits new Auth users only
 so the hook can decide admission. The local email setting exists solely for the
 synthetic browser fixture's password grant; public password signup is exercised
@@ -542,11 +546,20 @@ grants, reactivation cleanup, and search-path injection. A two-connection local
 integration check proves that concurrent binds produce one winner and that
 revocation removes continuing access.
 
+The Member-management migration exposes active-only listing plus idempotent
+add/reactivate and optimistic-concurrency revoke commands only to `provena_web`.
+Both mutators serialize on the Member table, recheck the active actor inside the
+lock, and emit status-only Audit Events only for actual changes. Reactivation
+clears the departed Auth/profile binding; revocation preserves that history and
+cannot remove the final active Member. A two-connection local check races two
+self-revocations and proves exactly one succeeds.
+
 #### Application flow
 
 The checked application/domain/database packages define normalized Member email,
-active-Member authorization, first-login binding, and the protected-function
-adapter. The web uses exact-pinned `@supabase/ssr`/`supabase-js` clients; the one
+active-Member authorization, first-login binding, Member administration, and the
+protected-function adapters. The web uses exact-pinned
+`@supabase/ssr`/`supabase-js` clients; the one
 Next.js `proxy.ts` verifies optimistic claims, refreshes cookies, and preserves
 Supabase cache headers without querying the Member database.
 `/auth/callback` validates its query, exchanges the PKCE code, and immediately
@@ -558,8 +571,11 @@ Member is atomically bound; a denied or failed callback commits only proven
 sign-out state and otherwise discards the exchange. Cached `requireMember()`
 repeats `getUser()` plus the current active-Member check at every protected leaf.
 Neither proxy nor a cookie-derived session is the authorization decision. Web
-readiness requires the Auth migration head; workflow readiness retains its older
-runtime floor because it does not use the Member functions.
+readiness requires the Member-management migration head; workflow readiness
+retains its older runtime floor because it does not use these Member functions.
+Settings revocation is authoritative on the next guarded request. The protected
+command neither deletes Supabase Auth sessions nor calls an Auth Admin API, so
+global provider-session invalidation remains outside the checked runtime grant.
 
 The first Member is added only with:
 
@@ -577,8 +593,7 @@ Audit Event. Production invocation requires the GitHub metadata and
 `PROVENA_GITHUB_ENVIRONMENT=production` marker expected from a future protected
 manual dispatch on canonical `main`; no such workflow or hosted invocation is
 active. Command availability is not permission to mutate a hosted project.
-Settings cannot revoke the final active Member when its later slice activates
-that mutation.
+Settings cannot revoke the final active Member.
 
 ### Protected database commands
 
@@ -648,11 +663,11 @@ The infrastructure suite verifies:
 - either absent local runtime logins after a clean replay or only the optional
   web/worker group edges, with exact PostgreSQL 17 grant options, after setup.
 
-Every SQL test runs in a transaction and rolls back its probes. The Auth slice
-adds its protected commands, narrow grants, and behavioral invariants in its
-feature PR; future slices do the same for their own commands, policies, fixtures,
-and integration behavior. The baseline suite does not pre-implement unrelated
-feature behavior.
+Every SQL test runs in a transaction and rolls back its probes. The Auth and
+Member-administration slices add their protected commands, narrow grants, and
+behavioral invariants in their feature PRs; later slices do the same for their
+own commands, policies, fixtures, and integration behavior. The baseline suite
+does not pre-implement unrelated feature behavior.
 The login roles are deliberately outside migration replay; `pnpm local:health`
 tests their actual connection contract after `pnpm local:setup` provisions them.
 
@@ -672,10 +687,11 @@ pnpm backup:recovery:smoke
 ```
 
 Together they start and reset the full local Supabase stack, provision and
-health-check runtime logins, race real web-role Member binds, prove immediate
-revocation, run pgTAP (including Auth hook/grant behavior and legacy-floor and
-head/floor transition checks), prove migration/live-schema/Prisma-projection
-drift, verify the production-mode workflow runtime and canary, and exercise
+health-check runtime logins, race real web-role Member binds and final-Member
+self-revocations, prove immediate revocation, run pgTAP (including Auth
+hook/grant behavior and legacy-floor and head/floor transition checks), prove
+migration/live-schema/Prisma-projection drift, verify the production-mode
+workflow runtime and canary, and exercise
 classified backup creation plus isolated recovery success/failure cleanup. CI
 also requires a clean tracked/untracked status afterward. The independent
 backup now captures a versioned, checksummed list of bound Auth UUIDs in the
@@ -745,10 +761,11 @@ database compatibility window
 validated candidates declaring `20260828111059..20260830020852`, promoted both
 apps, synced the Inngest registry, completed the infrastructure canary, and
 passed liveness and readiness. GitHub deployment `6163143769` reported success.
-Production was untouched. The released tables
-remain empty and default-deny; Auth, protected product commands, narrow runtime
-grants, repositories, providers, business workflows, and real mutations remain
-feature-owned work.
+Production was untouched. At that released staging SHA, the tables remained
+empty and default-deny, and the later checked Auth/Member-administration
+migrations, narrow runtime grants, repositories, guarded web flow, providers,
+business workflows, and real mutations were absent. None of the subsequent Auth
+or Settings work has been released to that hosted target.
 
 No Vercel build or runtime has `DIRECT_URL` or Supabase access tokens capable of migration.
 
@@ -771,13 +788,14 @@ Create the reusable infrastructure foundation in this order:
 13. the fail-closed Auth admission, current-Member binding, bootstrap, and recovery foundation.
 14. the Google-only PKCE callback, SSR session handling, continuing guards, and
     synthetic browser acceptance lane.
+15. audited Settings listing, add/reactivation, and final-Member-safe revocation.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
-foundation. Auth admission, Member binding, and the guarded browser flow are the
-first feature-owned activations over that baseline. Settings mutations, provider
-integrations, live credential-store use, Storage buckets/policies, other
-protected product commands/repositories, and workflow behavior remain absent
-from this sequence and ship with their owning slices.
+foundation. Auth admission, Member binding, the guarded browser flow, and
+Settings allowlist management are the first feature-owned activations over that
+baseline. Provider integrations, live credential-store use, Storage
+buckets/policies, other protected product commands/repositories, and workflow
+behavior remain absent from this sequence and ship with their owning slices.
 
 ## Foundation acceptance checklist
 

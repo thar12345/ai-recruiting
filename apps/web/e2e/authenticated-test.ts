@@ -20,6 +20,7 @@ export const syntheticMemberDisplayName = "Synthetic Operator";
 
 export type SyntheticMember = Readonly<{
   displayName: string;
+  email: string;
   initials: string;
 }>;
 
@@ -45,12 +46,14 @@ type HeldLocalAuthRuntime = Readonly<{
 }>;
 
 type SyntheticSession = Readonly<{
+  allowlistEmail: string;
   ids: FixtureIds;
   member: SyntheticMember;
   storageState: BrowserStorageState;
 }>;
 
 type AuthenticatedFixtures = {
+  allowlistEmail: string;
   member: SyntheticMember;
   revokeMember: () => Promise<void>;
   syntheticSession: SyntheticSession;
@@ -61,6 +64,7 @@ type AuthenticatedWorkerFixtures = {
 };
 
 type CountRow = Readonly<{
+  audit_events: string;
   auth_users: string;
   identities: string;
   members: string;
@@ -221,16 +225,37 @@ async function withOwnerClient<T>(
 async function fixtureCounts(
   owner: Client,
   ids: FixtureIds,
+  allowlistEmail: string,
 ): Promise<CountRow> {
   await owner.query("begin transaction read only");
   try {
     await owner.query("set local role provena_migrator");
-    const memberResult = await owner.query<{ readonly count: string }>(
-      `select pg_catalog.count(*)::text as count
-       from app.members as member
-       where member.id = $1::uuid
-         or member.auth_user_id = $2::uuid`,
-      [ids.memberId, ids.authUserId],
+    const memberResult = await owner.query<{
+      readonly audit_events: string;
+      readonly members: string;
+    }>(
+      `select
+         (
+           select pg_catalog.count(*)::text
+           from app.members as member
+           where member.id = $1::uuid
+             or member.auth_user_id = $2::uuid
+             or member.email = $3::extensions.citext
+         ) as members,
+         (
+           select pg_catalog.count(*)::text
+           from app.audit_events as audit_event
+           where audit_event.member_id = $1::uuid
+             and audit_event.resource_type = 'member'
+             and audit_event.action = any(
+               array[
+                 'member.allowlist_created',
+                 'member.allowlist_reactivated',
+                 'member.allowlist_revoked'
+               ]::text[]
+             )
+         ) as audit_events`,
+      [ids.memberId, ids.authUserId, allowlistEmail],
     );
     await owner.query("reset role");
     const authResult = await owner.query<Omit<CountRow, "members">>(
@@ -260,11 +285,13 @@ async function fixtureCounts(
     );
     await owner.query("commit");
 
-    const memberCount = memberResult.rows[0]?.count;
+    const applicationCounts = memberResult.rows[0];
     const authCounts = authResult.rows[0];
-    if (memberCount === undefined || authCounts === undefined) failFixture();
+    if (applicationCounts === undefined || authCounts === undefined) {
+      failFixture();
+    }
 
-    return Object.freeze({ ...authCounts, members: memberCount });
+    return Object.freeze({ ...authCounts, ...applicationCounts });
   } catch {
     await owner.query("rollback").catch(() => undefined);
     failFixture();
@@ -278,11 +305,14 @@ function countsAreZero(counts: CountRow): boolean {
 async function createFixture(
   ids: FixtureIds,
   email: string,
+  allowlistEmail: string,
   password: string,
 ): Promise<void> {
   try {
     await withOwnerClient("provena_e2e_auth_create", async (owner) => {
-      if (!countsAreZero(await fixtureCounts(owner, ids))) failFixture();
+      if (!countsAreZero(await fixtureCounts(owner, ids, allowlistEmail))) {
+        failFixture();
+      }
 
       await owner.query("begin");
       try {
@@ -405,12 +435,35 @@ async function createFixture(
   }
 }
 
-async function removeFixture(ids: FixtureIds): Promise<void> {
+async function removeFixture(
+  ids: FixtureIds,
+  allowlistEmail: string,
+): Promise<void> {
   try {
     await withOwnerClient("provena_e2e_auth_cleanup", async (owner) => {
       await owner.query("begin");
       try {
+        await owner.query("set local session_replication_role = replica");
         await owner.query("set local role provena_migrator");
+        await owner.query(
+          `delete from app.audit_events as audit_event
+           where audit_event.member_id = $1::uuid
+             and audit_event.resource_type = 'member'
+             and audit_event.action = any(
+               array[
+                 'member.allowlist_created',
+                 'member.allowlist_reactivated',
+                 'member.allowlist_revoked'
+               ]::text[]
+             )`,
+          [ids.memberId],
+        );
+        await owner.query(
+          `delete from app.members as member
+           where member.email = $1::extensions.citext
+             and member.added_by_member_id = $2::uuid`,
+          [allowlistEmail, ids.memberId],
+        );
         await owner.query(
           `delete from app.members as member
            where member.id = $1::uuid
@@ -418,6 +471,7 @@ async function removeFixture(ids: FixtureIds): Promise<void> {
           [ids.memberId, ids.authUserId],
         );
         await owner.query("reset role");
+        await owner.query("set local session_replication_role = origin");
         await owner.query(
           `delete from auth.refresh_tokens as refresh_token
            where refresh_token.user_id = $1::text`,
@@ -445,7 +499,9 @@ async function removeFixture(ids: FixtureIds): Promise<void> {
         failCleanup();
       }
 
-      if (!countsAreZero(await fixtureCounts(owner, ids))) failCleanup();
+      if (!countsAreZero(await fixtureCounts(owner, ids, allowlistEmail))) {
+        failCleanup();
+      }
     });
   } catch {
     failCleanup();
@@ -660,9 +716,10 @@ async function createSyntheticSession(
   ids: FixtureIds,
 ): Promise<SyntheticSession> {
   const email = `e2e-${ids.memberId}@example.invalid`;
+  const allowlistEmail = `e2e-allowlist-${ids.memberId}@example.invalid`;
   const password = randomBytes(32).toString("base64url");
 
-  await createFixture(ids, email, password);
+  await createFixture(ids, email, allowlistEmail, password);
   const tokens = await grantLocalPasswordSession(
     runtime,
     ids.authUserId,
@@ -672,9 +729,11 @@ async function createSyntheticSession(
   const storageState = await encodeSsrSession(runtime, tokens, ids.authUserId);
 
   return Object.freeze({
+    allowlistEmail,
     ids,
     member: Object.freeze({
       displayName: syntheticMemberDisplayName,
+      email,
       initials: "SO",
     }),
     storageState,
@@ -708,7 +767,8 @@ export const test = base.extend<
       const session = await createSyntheticSession(localAuthRuntime, ids);
       await provide(session);
     } finally {
-      await removeFixture(ids);
+      const allowlistEmail = `e2e-allowlist-${ids.memberId}@example.invalid`;
+      await removeFixture(ids, allowlistEmail);
     }
   },
   storageState: async ({ syntheticSession }, provide) => {
@@ -716,6 +776,9 @@ export const test = base.extend<
   },
   member: async ({ syntheticSession }, provide) => {
     await provide(syntheticSession.member);
+  },
+  allowlistEmail: async ({ syntheticSession }, provide) => {
+    await provide(syntheticSession.allowlistEmail);
   },
   revokeMember: async ({ syntheticSession }, provide) => {
     await provide(() => revokeFixtureMember(syntheticSession.ids));

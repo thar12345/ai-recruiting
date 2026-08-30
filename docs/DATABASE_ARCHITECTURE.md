@@ -1,18 +1,19 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract; its empty, default-deny relational baseline is checked under ADR 0006, and local Auth admission, Member binding, guarded browser access, bootstrap, and recovery are also checked, while editable membership, hosted Auth activation, and other product behavior remain pending<br>
+**Status:** Accepted V1 logical/physical contract; its empty, default-deny relational baseline is checked under ADR 0006, and local Auth admission, Member binding, guarded browser access, bootstrap, recovery, and audited Settings membership administration are also checked, while hosted Auth activation and other product behavior remain pending<br>
 **Last updated:** August 30, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
 This document defines the canonical Supabase/PostgreSQL model for Provena OS. It covers the full V1 product even when an individual feature is temporarily descoped, so a shortcut in the first pilot does not force a destructive remodel later.
 
 The full table and enum catalog is materialized in checked SQL and Prisma as an
-empty, default-deny baseline. On this stack layer, Auth is exercised locally and
-adds the admission hook, normalized Member-email invariant, protected lookup and
-binding, owner bootstrap, guarded browser sessions, and bound-Member recovery
-behavior. It does not activate hosted Auth, Settings mutations, recruiting
-persistence, provider/AI execution, workflows, or recruiting UI mutations.
-Feature-owned vertical slices activate those behaviors and make
+empty, default-deny baseline. On this stack layer, Auth and Member administration
+are exercised locally and add the admission hook, normalized Member-email
+invariant, protected lookup and binding, owner bootstrap, guarded browser
+sessions, bound-Member recovery, active-Member listing, audited add/reactivation,
+and serialized final-Member-safe revocation. This does not activate hosted Auth,
+recruiting persistence, provider/AI execution, workflows, or recruiting UI
+mutations. Feature-owned vertical slices activate those behaviors and make
 forward-only schema changes where implementation reveals a small correction.
 
 ## Decisions at a glance
@@ -25,7 +26,7 @@ forward-only schema changes where implementation reveals a small correction.
 - Business events are append-only. Mutable rows such as `candidacies` and `submissions` are current-state projections updated in the same transaction as their events.
 - Every external side effect starts from a committed outbox event. External calls run only after the database transaction closes, and a lost outbox-to-Inngest handoff remains recoverable from PostgreSQL. Every external callback first enters a deduplicating inbox.
 - Ordered SQL under `supabase/migrations/` is the sole DDL history under [ADR 0001](./adr/0001-supabase-sql-migrations.md). Prisma is query-only; never run competing migration authorities.
-- The complete V1 relational table/enum skeleton is precreated as an empty, default-deny baseline under [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md). Auth owns the first protected commands, narrow web grants, and repository; every remaining capability still owns its protected surface, provider/workflow behavior, and later schema evolution.
+- The complete V1 relational table/enum skeleton is precreated as an empty, default-deny baseline under [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md). Auth and Member administration own the first protected commands, narrow web grants, and repositories; every remaining capability still owns its protected surface, provider/workflow behavior, and later schema evolution.
 - The internal app uses server-side Prisma access. The business schema is not exposed to the browser through the Supabase Data API.
 
 ## Schema and naming conventions
@@ -836,11 +837,12 @@ Two PRD flows need decisions before the transition function is finalized:
 
 ### Authentication flow
 
-The checked Auth slices implement the database hook, canonical Member email
-rule, protected lookup and atomic binding, owner bootstrap, PKCE callback,
-continuing web guards, and their local synthetic tests. Google-provider
-configuration, Settings mutations, and every hosted activation step remain
-target behavior. The complete flow is:
+The checked Auth and Member-administration slices implement the database hook,
+canonical Member email rule, protected lookup and atomic binding, owner
+bootstrap, active-Member listing, audited add/reactivation, serialized
+final-Member-safe revocation, the PKCE callback, continuing web guards, and local
+synthetic tests. Google-provider configuration and every hosted activation step
+remain target behavior. The complete flow is:
 
 1. Enable Google OAuth only. Disable password, magic-link, phone, anonymous, and self-serve email sign-up paths.
 2. Configure a Supabase **Before User Created** hook in `private`. It accepts only the Google provider and a normalized, verified email already present as an active `app.members` row. The hook rejects any other attempted user creation before an `auth.users` row is made.
@@ -848,7 +850,7 @@ target behavior. The complete flow is:
 4. The OAuth callback cryptographically validates the Supabase session with the server SDK's verified claims/user method (not an unverified cookie-derived session), confirms provider and Google-verified email, then loads `members` again. The hook is an admission filter, not the request authorization layer.
 5. On first allowed login, atomically bind `members.auth_user_id` after confirming it is unused and the authenticated email still matches.
 6. Every page, Server Action, Route Handler, and job-triggering human command calls the same server-side `requireMember()` guard. It checks both `auth_user_id` and current `status = active`; never trust avatar/profile metadata for authorization.
-7. Removing a Member immediately changes `status` to revoked, invalidates application access, and records an Audit Event. Revoke active Supabase sessions as an additional response where the Auth Admin API supports it.
+7. Removing a Member immediately changes `status` to revoked, invalidates application access on the next guarded request, and records an Audit Event. The checked web runtime has no Auth Admin credential and does not globally delete Supabase sessions; that would require a separately reviewed credential boundary.
 
 Bootstrap the first Member through a one-time, audited deployment script rather than a public sign-up path. Settings must reject removal of the final active Member so the organization cannot lock itself out. Do not let an Auth trigger create or activate a Member automatically.
 
@@ -967,11 +969,11 @@ Transaction pooling does not support assumptions about session state, temporary 
 3. Never use any Prisma migrate or `db push` command. Production runs `supabase db push` exactly once from an environment-protected, concurrency-locked GitHub Actions release job using `DIRECT_URL`. Application build and startup commands never run migrations.
 4. Do not use the Supabase Table Editor or SQL Editor for unrecorded schema changes. Emergency SQL must be captured immediately as a migration and reconciled for drift.
 5. Run development migrations against local Supabase/Postgres with a disposable shadow/test database where the selected tool needs one, not the hosted production project.
-6. CI starts the complete local Supabase stack, applies every migration, and runs the generic plus Auth hook, grant, binding, and migration tests. As future features add reference data, Storage policies, and other narrowly authorized RLS policies, their owning tests join the same managed-stack lane; a plain PostgreSQL container is insufficient for that contract. CI also migrates a snapshot of the previous release once a released schema exists to snapshot.
+6. CI starts the complete local Supabase stack, applies every migration, and runs the generic plus Auth hook, grant, binding, Member-administration, final-Member concurrency, and migration tests. As future features add reference data, Storage policies, and other narrowly authorized RLS policies, their owning tests join the same managed-stack lane; a plain PostgreSQL container is insufficient for that contract. CI also migrates a snapshot of the previous release once a released schema exists to snapshot.
 7. Destructive changes use expand/backfill/contract releases. Add nullable columns or new tables first, backfill in resumable jobs, switch reads/writes, then remove only after verification.
 8. Back up and rehearse restoration before the first production migration that stores real candidate PII.
 
-ADR 0006 places the product table/enum skeleton after the generic schemas, roles, compatibility, and backup foundation. The Auth admission migration is the first feature-owned addition of protected functions and narrow grants. Later feature migrations add their own protected functions, policies, reference data, and forward-only shape corrections in dependency-safe order.
+ADR 0006 places the product table/enum skeleton after the generic schemas, roles, compatibility, and backup foundation. The Auth admission migration is the first feature-owned addition of protected functions and narrow grants; the Member-administration migration adds active listing and audited add/reactivate/revoke commands. Later feature migrations add their own protected functions, policies, reference data, and forward-only shape corrections in dependency-safe order.
 
 Release order is database first, then compatible application compute: CI proves clean replay and, once a released schema fixture exists, previous-version upgrade; the migration job acquires the release lock, applies and verifies the expected revision; compatible Vercel deployments and any optional connector then receive traffic. Each runtime declares the schema range it supports. Readiness fails and background claims pause outside that range, but no runtime attempts to repair the schema itself. Feature-owned synthetic command and callback/outbox smoke tests join the release only after those paths exist.
 
@@ -980,7 +982,7 @@ Use expand/backfill/contract so the prior application can run during rollout. Ap
 ### Environments and seed data
 
 - Local, staging, and production use separate Supabase databases/projects and separate OAuth/provider credentials. V1 has no hosted pull-request database.
-- Local development uses the complete Supabase CLI stack with checked-in configuration and replays the sole Supabase SQL migration history. Current tests exercise the generic foundation, the dormant product catalog's exact relations/enums, ownership, RLS, backup access and default-deny grants, plus the Auth hook, protected Member functions, narrow grants, bind races, and revocation. Future features add their behavioral, RLS, and Storage-policy tests to the same managed stack when they activate those behaviors; they do not replace Supabase with plain PostgreSQL.
+- Local development uses the complete Supabase CLI stack with checked-in configuration and replays the sole Supabase SQL migration history. Current tests exercise the generic foundation, the dormant product catalog's exact relations/enums, ownership, RLS, backup access and default-deny grants, plus the Auth hook, protected Member access/administration functions, narrow grants, bind races, revocation, and concurrent final-Member protection. Future features add their behavioral, RLS, and Storage-policy tests to the same managed stack when they activate those behaviors; they do not replace Supabase with plain PostgreSQL.
 - Never copy production candidate PII into local or staging. Use deterministic synthetic Companies, Roles, People, messages, and provider fixtures.
 - Seed only migration-owned reference data such as transition definitions and reason-code defaults. Product/client data is not seed data.
 - Keep region alignment: the production database, Vercel compute that executes Inngest handlers, and any optional persistent connector should be as close as practical to the selected East US Supabase region. Inngest Cloud is the orchestration control plane, not the application compute location.

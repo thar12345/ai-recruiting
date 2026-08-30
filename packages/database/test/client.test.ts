@@ -164,11 +164,99 @@ describe("runtime database client", () => {
     await database.close();
   });
 
+  it("exposes protected Member administration only on an interactive web handle", async () => {
+    const memberId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const memberRow = {
+      avatarUrl: null,
+      displayName: memberIdentity.displayName,
+      email: memberIdentity.email,
+      lockVersion: 0n,
+      memberId,
+      status: "active",
+    };
+    prismaClient.queryRaw
+      .mockResolvedValueOnce([memberRow])
+      .mockResolvedValueOnce([{ ...memberRow, outcome: "already_active" }])
+      .mockResolvedValueOnce([
+        {
+          ...memberRow,
+          lockVersion: 1n,
+          outcome: "revoked",
+          status: "revoked",
+        },
+      ]);
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    const actor = {
+      actorAuthUserId: memberIdentity.authUserId,
+      actorMemberId: memberId,
+    };
+    await expect(database.listActiveMembers(actor)).resolves.toHaveLength(1);
+    await expect(
+      database.addAllowlistMember({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: memberId,
+        email: memberIdentity.email,
+      }),
+    ).resolves.toMatchObject({ outcome: "already_active" });
+    await expect(
+      database.revokeAllowlistMember({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: memberId,
+        expectedLockVersion: 0n,
+        targetMemberId: memberId,
+      }),
+    ).resolves.toMatchObject({ outcome: "revoked" });
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(3);
+
+    await database.close();
+    await expect(database.listActiveMembers(actor)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    await expect(
+      database.addAllowlistMember({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: memberId,
+        email: memberIdentity.email,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.revokeAllowlistMember({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: memberId,
+        expectedLockVersion: 0n,
+        targetMemberId: memberId,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(3);
+  });
+
   it("fails closed before querying from a non-interactive runtime", async () => {
     const database = createDatabase(connectionString, { runtime: "worker" });
 
     await expect(
       database.findActiveMember(memberIdentity),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.listActiveMembers({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.addAllowlistMember({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        email: memberIdentity.email,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.revokeAllowlistMember({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        expectedLockVersion: 0n,
+        targetMemberId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      }),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prismaClient.queryRaw).not.toHaveBeenCalled();
 
@@ -178,7 +266,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260830094041",
+        currentRevision: "20260830115000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -187,7 +275,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260830094041",
+      currentRevision: "20260830115000",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });

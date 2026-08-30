@@ -96,13 +96,15 @@ pnpm typecheck
 `pnpm db:reset` destroys and recreates only the local database. The checked
 migration history precreates the empty, default-deny V1 product relations in
 `app`; this gives feature developers a shared physical baseline without making
-the fixture-backed recruiting product persistent. The Auth admission foundation
-adds the Google-only allowlist hook, protected current-Member lookup and atomic
-binding, an audited owner bootstrap command, and bound-Member recovery handling;
-the web app now adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
-current-Member authorization, and logout around the fixture product. The hosted
-Google provider, hook selection, and Member bootstrap remain inactive pending
-separate approval. Protected database functions belong in `private`.
+the fixture-backed recruiting product persistent. The checked Auth and Member
+administration slices add the Google-only allowlist hook, protected
+current-Member lookup and atomic binding, an audited owner bootstrap command,
+active-Member listing, audited add/reactivation and final-Member-safe revocation,
+and bound-Member recovery handling. The web app adds Google OAuth initiation, a
+PKCE callback, SSR cookie refresh, continuing Member authorization, logout, and
+an authoritative Settings allowlist around the otherwise fixture-backed product.
+The hosted Google provider, hook selection, and Member bootstrap remain inactive
+pending separate approval. Protected database functions belong in `private`.
 Any feature that evolves the baseline still includes a forward migration,
 revision record, grants and RLS changes, pgTAP coverage, matching Prisma
 projection, schema compatibility bounds, backup classification, and synthetic
@@ -133,13 +135,16 @@ CPL journey. It follows the checked
 and the [PRD](docs/PRD.md) for product vocabulary and workflow boundaries. The
 [colour](docs/COLOUR_SYSTEM.md) and [typography](docs/TYPOGRAPHY.md) contracts
 define the semantic palette and compact Instrument Sans hierarchy.
-Screens currently render deterministic fixture data and presentation states.
-Google-only login, session guards, current-Member reauthorization, real shell
-identity, and logout are implemented; the checked local/CI browser suite uses a
-synthetic Supabase Auth session and never calls Google. Settings allowlist
-mutations, recruiting persistence, provider calls, and business mutations still
-belong to the vertical feature slices that will replace those fixtures. Hosted
-Google Auth remains inactive until a separately approved activation.
+Recruiting screens currently render deterministic fixture data and presentation
+states. Google-only login, session guards, current-Member reauthorization, real
+shell identity, and logout are implemented; the checked local/CI browser suite
+uses synthetic Supabase identities and never calls Google. The Settings Member
+list and add/reactivate/revoke actions are authoritative PostgreSQL-backed
+behavior, while its provider connection cards remain fixtures. Revocation blocks
+the next guarded request but does not globally delete Supabase Auth sessions.
+Recruiting persistence, provider calls, and other business mutations still
+belong to their vertical feature slices. Hosted Google Auth remains inactive
+until a separately approved activation.
 
 | Route                                  | Skeleton surface                                     |
 | -------------------------------------- | ---------------------------------------------------- |
@@ -154,7 +159,7 @@ Google Auth remains inactive until a separately approved activation.
 | `/roles/[roleId]/outreach`             | sending, sequence, members, launch, and suppression  |
 | `/triage`                              | grouped reply list and thread workspace              |
 | `/companies`, `/companies/[companyId]` | company list and Company Brain/infrastructure detail |
-| `/settings`                            | members and provider connection status               |
+| `/settings`                            | live member allowlist + fixture connection status    |
 | `/dev/design-system` (development)     | colour, typography, and component reference          |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand

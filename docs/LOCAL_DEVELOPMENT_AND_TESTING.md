@@ -1,13 +1,14 @@
 # Provena OS Local Development and Testing
 
-**Status:** Current local database/application/workflow runbook; sections prefixed “Feature-owned” are future contracts<br>
-**Last updated:** August 29, 2026
+**Status:** Current local database/application/workflow runbook; checked Auth/Member procedures are identified below and unimplemented feature-owned sections remain target contracts<br>
+**Last updated:** August 30, 2026
 
 The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase and local service emulators provide the generic foundation path.
 
 The infrastructure sequence owns only generic services and developer tooling.
-Auth fixtures, provider fakes, authenticated product scenarios, and durable
-inbox/outbox behavior ship in the full-stack feature that needs them.
+The checked Auth/Member slices now own their synthetic identities, authenticated
+browser scenarios, and exact cleanup. Provider fakes and durable inbox/outbox
+behavior still ship with the full-stack feature that needs them.
 
 ## Prerequisites
 
@@ -110,7 +111,7 @@ Auth, and business-integration commands only when those capabilities exist.
 | `pnpm db:reset`                                                 | destroy/recreate the local DB from migrations and ordered seed files                          |
 | `pnpm db:test`                                                  | run foundation and dormant V1 pgTAP migration, structure, RLS, grant, and invariant contracts |
 | `pnpm db:drift`                                                 | compare migrations, live local schema, and Prisma projection                                  |
-| `pnpm test:auth-foundation`                                     | race local web-role Member binds and prove revocation denies continuing access                |
+| `pnpm test:auth-foundation`                                     | race Member binds and final-Member revokes; prove continuing access denial                    |
 | `pnpm members:bootstrap --email <email> --environment <target>` | initialize the sole first Member through the owner-only protected command                     |
 | `pnpm db:hosted:provision -- staging`                           | provision and verify the external generic staging database                                    |
 | `pnpm db:validate`                                              | validate the checked Prisma projection without database credentials                           |
@@ -183,16 +184,24 @@ rows in `finally`, disables traces, writes no Auth storage state, and is never
 imported by the application runtime. This exception changes no hosted provider
 setting.
 
+The Settings browser path uses that same synthetic boundary to list active
+Members, add/reactivate and revoke a synthetic email, reject final-Member
+revocation, and prove that a revoked current Member is denied on the next guarded
+request. Cleanup removes only the exact test Auth, Member, and Audit Event rows.
+The tests call neither Google nor a Supabase Auth Admin API.
+
 For manual Google OAuth testing, a developer may configure a Google development OAuth client and local Supabase provider settings in uncommitted environment/config overrides. That optional path must never change committed defaults or use production client credentials.
 
-The owning feature's tests must separately cover:
+The checked Auth/Member tests cover:
 
 - valid active allowlisted identity;
 - email present but revoked;
 - authenticated Google identity absent from allowlist;
 - wrong provider/unverified email;
 - session bound to a different Member;
-- final-active-Member protection and session revocation behavior.
+- normalized duplicate/reactivation and stale-version behavior;
+- concurrent final-active-Member protection; and
+- self/current-session revocation with another active Member present.
 
 ## Feature-owned fake provider contract
 

@@ -66,11 +66,19 @@ below and are enforced by the current React implementation.
 ## Current React skeleton
 
 The checked frontend recreates the wireframe structure with shadcn/ui under
-`apps/web`. It is intentionally fixture-backed: routes, responsive layout,
-cards, tables, dialogs, drawers, status variants, and empty states are present.
-Google Auth, current-Member access, shell identity, and logout now guard those
-screens; recruiting database reads and mutations, Settings membership commands,
-providers, and workflow logic remain for their PRD feature slices.
+`apps/web`. The recruiting journey remains intentionally fixture-backed: routes,
+responsive layout, cards, tables, dialogs, drawers, status variants, and empty
+states are present. Google Auth, current-Member access, shell identity, and
+logout guard those screens. Settings now lists active Members and performs
+audited add/reactivation and final-Member-safe revocation through protected
+database commands; its provider connection cards remain fixtures. Recruiting
+database reads and mutations, providers, and workflow logic remain for their PRD
+feature slices.
+
+The checked revocation guarantee is application denial on the next guarded
+request. The web runtime has no Auth Admin credential and does not globally
+delete Supabase sessions, so the source wireframe's stronger “signs that account
+out everywhere” note remains a target rather than a claim about current code.
 
 | Product surface           | Route                                                      |
 | ------------------------- | ---------------------------------------------------------- |

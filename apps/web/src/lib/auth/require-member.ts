@@ -3,6 +3,7 @@ import "server-only";
 import { authorizeActiveMember } from "@provena/application";
 import { webServerConfig } from "@provena/config/web-server";
 import { createDatabase } from "@provena/database";
+import type { ActiveMember } from "@provena/domain";
 import {
   isAuthApiError,
   isAuthError,
@@ -85,7 +86,21 @@ function initialsFor(displayName: string | null): string {
   return `${firstInitial(first)}${firstInitial(last)}` || "P";
 }
 
-async function loadCurrentMember(): Promise<CurrentMember> {
+export function projectMemberIdentity(
+  member: Readonly<{
+    avatarUrl: string | null;
+    displayName: string | null;
+  }>,
+): CurrentMember {
+  const displayName = safeDisplayName(member.displayName);
+  return Object.freeze({
+    avatarUrl: safeAvatarUrl(member.avatarUrl),
+    displayName,
+    initials: initialsFor(displayName),
+  });
+}
+
+async function loadActiveMember(): Promise<ActiveMember> {
   await connection();
   let authResult: Awaited<
     ReturnType<
@@ -124,13 +139,16 @@ async function loadCurrentMember(): Promise<CurrentMember> {
   }
   if (!result.ok) redirect("/not-authorized");
 
-  const displayName = safeDisplayName(result.member.displayName);
-  return Object.freeze({
-    avatarUrl: safeAvatarUrl(result.member.avatarUrl),
-    displayName,
-    initials: initialsFor(displayName),
-  });
+  return result.member;
 }
 
 /** Verify the current Auth session and active Member once per server request. */
+export const requireActiveMember = cache(loadActiveMember);
+
+async function loadCurrentMember(): Promise<CurrentMember> {
+  const member = await requireActiveMember();
+  return projectMemberIdentity(member);
+}
+
+/** Project only the identity fields used by the shared application shell. */
 export const requireMember = cache(loadCurrentMember);

@@ -684,10 +684,29 @@
       "members": {
         "title": "Member allowlist",
         "description": "Only active Google emails on this list can access Provena OS.",
+        "current": "You",
+        "removeLabel": "Remove {email}",
+        "removePendingLabel": "Removing {email}",
+        "removePending": "Removing member…",
+        "empty": {
+          "title": "No active members",
+          "description": "Add a Google email to grant access."
+        },
         "form": {
           "email": "Google email",
           "placeholder": "name@provena.ai",
-          "submit": "Add member"
+          "submit": "Add member",
+          "pending": "Adding member…"
+        },
+        "feedback": {
+          "added": "Member access was added.",
+          "reactivated": "Member access was restored. They must sign in again.",
+          "alreadyActive": "That Google email already has access.",
+          "revoked": "Member access was removed. Their next request will be denied.",
+          "invalidEmail": "Enter a valid Google email address.",
+          "conflict": "The member list changed. Review it and try again.",
+          "lastActive": "The final active member cannot be removed.",
+          "unavailable": "Member access is temporarily unavailable. Try again."
         }
       },
       "connections": {
