@@ -37,6 +37,8 @@ A Feedback Event is any rejection or pass with its reason — whether from the C
 
 **Definition of done:** one live role delivers 3 client-approved candidates in one week through the system.
 
+Requirement ids (V1-XXX-n) are stable and never reused: a gap in the numbering (e.g. V1-SRC-2, V1-OUT-6) marks a requirement that was merged or cut, on purpose — nothing is missing.
+
 V1 deliberately leaves out: LinkedIn campaign creation inside the OS (campaigns are built and run by hand in HeyReach — though LinkedIn _replies_ do sync read-only into Triage, §3.5), all ATS integrations (client do-not-contact lists come in by CSV in V1 — V1-INT-15; automatic ATS exclusion sync is V2), automated scheduling, calendar integrations, analytics dashboards, building our own email infrastructure (we rent Instantly), automated intake-call booking, and anything multi-CPL. All of it comes back in V2/V3. Scope note: all clients and candidates are US-based — this simplifies compliance and email timing (see the Open Questions section of the full PRD).
 
 ### 3.0 Candidate pipeline states (build these exactly)
@@ -205,7 +207,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 
 ### 3.6 Client Approval in Slack — the feedback wedge
 
-**What happens:** the client sees a candidate card in Slack and decides with one tap. A Pass always teaches us why. Everything here happens in the Slack Connect shared channel between our workspace and the client’s, posted by the Provena agent — our bot, which the client never has to install (V1-PLT-3). This module is the whole thesis — do not cut corners here.
+**What happens:** the client sees a candidate card in Slack and decides with one tap. A Pass always teaches us why. Everything here happens in the Slack Connect shared channel between our workspace and the client’s, posted by the Provena agent — our bot, which the client never has to install (per [ADR 0004](./adr/0004-slack-connect-topology.md), one Provena-workspace app whose bot is invited to each Connect channel). This module is the whole thesis — do not cut corners here.
 
 - **V1-CLI-1 (Client):** A Submission appears in the client’s channel as a card: name, headline, the 2–3 sentence note, a LinkedIn link.
 - **V1-CLI-2 (Client):** The card has two buttons: Approve intro and Pass.
@@ -261,7 +263,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 
 ### 3.9 The V1 Screens — what the web app actually looks like
 
-Provena OS V1 is thirteen screens. Each one is described by what’s on it and what the CPL does there — the visual design is open, but everything listed must exist on that screen. Anything a screen displays, the backend must store and serve; this list doubles as the data checklist.
+Provena OS V1 is thirteen product screens. Each one is described by what’s on it and what the CPL does there. The checked [wireframe handoff](./design_handoff_provena_os/README.md) is authoritative for layout, placement, and screen states; this PRD remains authoritative for behavior, gates, and data. Anything a screen displays, the backend must store and serve, so this list also acts as the data checklist.
 
 #### V1-SCR-1 — Login
 
