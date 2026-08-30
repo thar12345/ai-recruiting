@@ -116,6 +116,40 @@ activate tables only when their behavior is implemented. See the
 [Supabase implementation guide](docs/SUPABASE_IMPLEMENTATION.md) for the complete
 contract.
 
+#### Development fixture
+
+```sh
+pnpm local:setup
+pnpm db:seed
+```
+
+Use `pnpm local:setup` rather than `pnpm db:reset` to rebuild before seeding.
+Both recreate the database, but a reset also reseeds the cluster globals, which
+clears the web and worker login passwords; the app then fails every request with
+`The runtime database is unavailable` until `pnpm local:setup` provisions them
+again.
+
+`pnpm db:seed` loads one Warp role carried through intake, an approved Role and
+Company Brain, warmed sending infrastructure, and a Ready pool of approved
+candidates, plus a few carried further down the pipeline. It exists so outreach
+work can be built and demonstrated without waiting for the sourcing half of the
+product, and so the two- to three-week domain warmup is not a prerequisite for
+local work.
+
+Every seeded candidate is moved through `private.transition_candidate`, so the
+fixture cannot contain a history the product could not have produced. Row
+identifiers are derived from stable labels, so a reseed reproduces the same
+identifiers and tests may reference them by label. Timestamps are relative to the
+run, so ages and weekly counts stay believable.
+
+The seed is not part of `pnpm db:reset` or `pnpm local:setup`: fixtures should
+never appear in a database by surprise. Re-running it against an already-seeded
+database reports that and changes nothing.
+
+The fixture's CPL exists to attribute seeded rows and is deliberately not on the
+active Member allowlist. Sign in with your own allowlisted Google account; the
+seed never widens who may reach the app.
+
 Studio is useful for inspecting local tables and data, but application behavior
 must be verified through the least-privilege web or worker database path.
 

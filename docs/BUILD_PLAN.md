@@ -110,6 +110,18 @@ parallel pages._
 
 `scripts/seed`: one company with approved Company Brain, one Active role with approved Role Brain (use the wireframe's sample story — Warp, Hayk as CPL, Dana Fox et al.), ~30 Ready-pool candidates with plausible profiles and LinkedIn URLs, a few in later states. **Done when** B can demo campaign → publish → send → triage on a fresh database with zero help from A's features.
 
+_Note (Aug 2026): F4 is checked as `scripts/seed`, run with `pnpm db:seed` after
+`pnpm local:setup` — not after `pnpm db:reset`, which clears the web and worker
+login passwords. It seeds the Warp story from the wireframes: the CPL, the
+company with an approved Company Brain, the Active role with an approved Role
+Brain and its transcript, warmed sending domain and inboxes, and 50 candidates —
+31 in the Ready pool, 5 rejected with reasons, and 14 spread across every later
+pipeline state. Every candidate walks the state machine, so the fixture cannot
+hold an illegal history. Deliberately out of scope, because they belong to the
+slices that own them: the campaign and its steps, messages, replies, and
+submissions (B2–B5), and the strategy, sourcing runs, and per-profile
+evaluations (A4–A5)._
+
 ### F5 — Spikes (answers, not features; days 1–5, split)
 
 | Owner | Spike                                                                                                                      | Question it must answer by Friday                                                                                                                                |

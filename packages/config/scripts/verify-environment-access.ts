@@ -122,6 +122,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "cwd", "exitCode", "kill", "platform"]),
   ],
   ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
+  ["scripts/seed/seed.ts", new Set(["argv", "exitCode"])],
   [
     "packages/config/scripts/verify-environment-access.ts",
     new Set(["cwd", "exitCode"]),

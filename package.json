@@ -47,6 +47,7 @@
     "db:drift": "pnpm supabase:start && tsx scripts/database/verify-drift.ts",
     "db:hosted:provision": "pnpm db:generate && tsx scripts/database/provision-hosted-database.ts",
     "db:reset": "pnpm supabase:start && tsx scripts/database/local-supabase-cli.ts reset",
+    "db:seed": "pnpm supabase:start && tsx scripts/seed/seed.ts",
     "db:test": "pnpm supabase:start && tsx scripts/database/local-supabase-cli.ts test",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
