@@ -2,7 +2,7 @@
 
 | Field                    | Value                                            |
 | ------------------------ | ------------------------------------------------ |
-| Status                   | `Active`                                         |
+| Status                   | `In review`                                      |
 | Owner                    | Provena engineering                              |
 | Tracking                 | `N/A`                                            |
 | Target                   | V1 Auth and member allowlist                     |
@@ -213,7 +213,7 @@ P1 plan
 | P1  | Checked plan and decision boundary                         | `docs/plan-google-auth-allowlist` | `main`                                                   | `5bfba64f9758d968f3bc174808d49828213fc905` | N/A        | Provena engineering | In review | [#125](https://github.com/provena-eng/provena-os/pull/125) |
 | P2  | Fail-closed admission, binding, bootstrap, and recovery    | `feat/auth-admission-foundation`  | [P1](https://github.com/provena-eng/provena-os/pull/125) | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | P1         | Provena engineering | In review | [#126](https://github.com/provena-eng/provena-os/pull/126) |
 | P3  | Google login, callback, guards, logout, and shell identity | `feat/google-auth-guarded-app`    | [P2](https://github.com/provena-eng/provena-os/pull/126) | `14468213e93b8036fd60a00a35644c86d2aa4a17` | P2         | Provena engineering | In review | [#127](https://github.com/provena-eng/provena-os/pull/127) |
-| P4  | Audited Settings allowlist management                      | `feat/member-allowlist-settings`  | [P3](https://github.com/provena-eng/provena-os/pull/127) | Recorded when P4 starts                    | P3         | Provena engineering | Planned   | N/A                                                        |
+| P4  | Audited Settings allowlist management                      | `feat/member-allowlist-settings`  | [P3](https://github.com/provena-eng/provena-os/pull/127) | `b295ead09b941a93e5e5e7d0a2a0598941cedf6a` | P3         | Provena engineering | In review | [#128](https://github.com/provena-eng/provena-os/pull/128) |
 
 ### Stack rules
 
@@ -399,9 +399,9 @@ refresh and logout work through Supabase SSR.
 **Outcome:** Active Members can add/reactivate or revoke Google-email access from
 the existing Settings screen without deleting history or locking out the team.
 
-**Base branch/PR:** P3 branch/PR
+**Base branch/PR:** [P3 #127](https://github.com/provena-eng/provena-os/pull/127)
 
-**Base SHA:** Recorded when P4 starts.
+**Base SHA:** `b295ead09b941a93e5e5e7d0a2a0598941cedf6a`
 
 **Depends on:** P3
 
@@ -413,14 +413,14 @@ the existing Settings screen without deleting history or locking out the team.
 
 **Acceptance criteria:**
 
-- [ ] Email input is runtime-validated, trimmed/lowercased, and add is idempotent
+- [x] Email input is runtime-validated, trimmed/lowercased, and add is idempotent
       for an active Member while reactivating the historical row when revoked.
-- [ ] Revoke uses expected `lock_version`, serializes active-member changes,
+- [x] Revoke uses expected `lock_version`, serializes active-member changes,
       records the actor/timestamp/audit event, and rejects the final active Member.
-- [ ] A revoked current session loses page/API access on its next request.
-- [ ] Settings exposes accessible pending, validation, conflict, success, empty,
+- [x] A revoked current session loses page/API access on its next request.
+- [x] Settings exposes accessible pending, validation, conflict, success, empty,
       and dependency-failure behavior with catalogue-backed copy.
-- [ ] Tests cover normalization, duplicate/reactivation, stale version, concurrent
+- [x] Tests cover normalization, duplicate/reactivation, stale version, concurrent
       last-member attempts, self-revocation with another Member present, and
       current-session revocation.
 
@@ -459,13 +459,14 @@ own approval and resources exist.
 
 ## Validation evidence
 
-| Scope                             | Command or evidence                                                                             | Result  | SHA/date               | Owner               |
-| --------------------------------- | ----------------------------------------------------------------------------------------------- | ------- | ---------------------- | ------------------- |
-| P1 docs                           | Prettier, `git diff --check`, path/link verification                                            | Passed  | `7ef412fb`, 2026-08-30 | Provena engineering |
-| P2 repository/foundation/recovery | `pnpm check`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`                             | Passed  | `e562595`, 2026-08-30  | Provena engineering |
-| P3 repository/browser/foundation  | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; visual QA                               | Passed  | `c9d315cf`, 2026-08-30 | Provena engineering |
-| P4 complete stack                 | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`; visual QA | Planned | P4 head                | Provena engineering |
-| Remote CI                         | `Verify` and `Database foundation` on every PR                                                  | Planned | PR heads               | Provena engineering |
+| Scope                             | Command or evidence                                                                              | Result  | SHA/date                                                   | Owner               |
+| --------------------------------- | ------------------------------------------------------------------------------------------------ | ------- | ---------------------------------------------------------- | ------------------- |
+| P1 docs                           | Prettier, `git diff --check`, path/link verification                                             | Passed  | `7ef412fb`, 2026-08-30                                     | Provena engineering |
+| P2 repository/foundation/recovery | `pnpm check`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`                              | Passed  | `e562595`, 2026-08-30                                      | Provena engineering |
+| P3 repository/browser/foundation  | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; visual QA                                | Passed  | `b295ead0`, 2026-08-30                                     | Provena engineering |
+| P4 repository/browser/recovery    | `pnpm check`; `pnpm test:e2e`; `pnpm backup:recovery:smoke`; `pnpm audit`; visual QA             | Passed  | `5c34251`, 2026-08-30                                      | Provena engineering |
+| P4 database foundation            | `pnpm check:foundation`: Auth/concurrency verification, 231 pgTAP assertions, drift, integration | Passed  | `2a7e659`, 2026-08-30                                      | Provena engineering |
+| Remote CI                         | `Verify` and `Database foundation` on every PR                                                   | Running | [#128](https://github.com/provena-eng/provena-os/pull/128) | Provena engineering |
 
 ## Decisions
 
@@ -479,19 +480,21 @@ own approval and resources exist.
 
 ## Progress log
 
-| Date       | SHA                                        | Change or evidence                                                                                                                                                        | Next step                  |
-| ---------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| 2026-08-30 | `5bfba64f9758d968f3bc174808d49828213fc905` | Verified clean current boundary, PRD, target Auth/database/TypeScript contracts, routes, tests, CI, and hosted status                                                     | Complete and validate P1   |
-| 2026-08-30 | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | Committed the executable Auth delivery plan after Prettier, diff, and reference verification                                                                              | Implement and validate P2  |
-| 2026-08-30 | `e5625959924322c6dafc0f78370eb9107c758f1e` | Validated and opened [P2 #126](https://github.com/provena-eng/provena-os/pull/126) with the admission and recovery foundation                                             | Monitor P2 CI and start P3 |
-| 2026-08-30 | `14468213e93b8036fd60a00a35644c86d2aa4a17` | P2 documentation head passed both GitHub checks; branched P3 from the recorded review head                                                                                | Implement and validate P3  |
-| 2026-08-30 | `c9d315cfc6b23c308a0d5644f35211c7eaeb2dc9` | Passed 1,672 repository tests, 24 browser tests, 187 pgTAP assertions, and desktop/mobile visual QA; opened [P3 #127](https://github.com/provena-eng/provena-os/pull/127) | Monitor P3 CI and start P4 |
+| Date       | SHA                                        | Change or evidence                                                                                                                                                                                    | Next step                  |
+| ---------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| 2026-08-30 | `5bfba64f9758d968f3bc174808d49828213fc905` | Verified clean current boundary, PRD, target Auth/database/TypeScript contracts, routes, tests, CI, and hosted status                                                                                 | Complete and validate P1   |
+| 2026-08-30 | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | Committed the executable Auth delivery plan after Prettier, diff, and reference verification                                                                                                          | Implement and validate P2  |
+| 2026-08-30 | `e5625959924322c6dafc0f78370eb9107c758f1e` | Validated and opened [P2 #126](https://github.com/provena-eng/provena-os/pull/126) with the admission and recovery foundation                                                                         | Monitor P2 CI and start P3 |
+| 2026-08-30 | `14468213e93b8036fd60a00a35644c86d2aa4a17` | P2 documentation head passed both GitHub checks; branched P3 from the recorded review head                                                                                                            | Implement and validate P3  |
+| 2026-08-30 | `c9d315cfc6b23c308a0d5644f35211c7eaeb2dc9` | Passed 1,672 repository tests, 24 browser tests, 187 pgTAP assertions, and desktop/mobile visual QA; opened [P3 #127](https://github.com/provena-eng/provena-os/pull/127)                             | Monitor P3 CI and start P4 |
+| 2026-08-30 | `b295ead09b941a93e5e5e7d0a2a0598941cedf6a` | P3 passed both GitHub workflows after adding the keyboard-menu focus regression                                                                                                                       | Validate and publish P4    |
+| 2026-08-30 | `5c3425161e6447f3b473332dbd99ea062916be4a` | Passed 1,747 repository tests, 27 browser tests, 231 pgTAP assertions, recovery smoke, audit, axe, and desktop/mobile visual QA; opened [P4 #128](https://github.com/provena-eng/provena-os/pull/128) | Monitor the complete stack |
 
 ## Completion and archive
 
-- [ ] Outcome and acceptance criteria are evidenced.
+- [x] Outcome and acceptance criteria are evidenced.
 - [ ] Every stack branch targets the recorded base and applicable CI is green.
-- [ ] Shared resources are released and synthetic fixtures remain local/test-only.
-- [ ] Lasting product, architecture, recovery, and operations status is current.
-- [ ] Hosted activation remains unperformed unless separately approved and linked.
+- [x] Shared resources are released and synthetic fixtures remain local/test-only.
+- [x] Lasting product, architecture, recovery, and operations status is current.
+- [x] Hosted activation remains unperformed unless separately approved and linked.
 - [ ] Plan status is `Done` or `Superseded` and its successor is linked.
