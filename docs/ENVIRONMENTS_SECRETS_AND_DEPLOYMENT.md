@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-recovery automation, staging Vercel projects and a successful credentialed staging run through the additive-release workflow, and protected staging/production release paths are available; hosted telemetry ingestion verification, production and recovery hosted resources, the live AWS backup stack, the first production dispatch and hosted recovery drill, contract migrations, and complete Supabase/Storage disaster recovery remain pending<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked dormant V1 relational baseline, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-recovery automation, staging Vercel projects and a successful credentialed foundation staging run through the additive-release workflow, and protected staging/production release paths are available; the dormant V1 baseline has not yet been applied to hosted staging, and hosted telemetry ingestion verification, production and recovery hosted resources, the live AWS backup stack, the first production dispatch and hosted recovery drill, contract migrations, and complete Supabase/Storage disaster recovery remain pending<br>
 **Last updated:** August 29, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -451,9 +451,11 @@ requires exactly one target and never defaults to production.
 `WEB_DATABASE_URL`, and `WORKER_DATABASE_URL`, keeps them release-only, and
 validates the owner target plus project-qualified, TLS-enabled, same-slot
 runtime URLs. Supabase CLI authentication is supplied separately by the
-operator or protected `SUPABASE_ACCESS_TOKEN`. The command deliberately
-excludes Supabase configuration, Auth, Storage, Vault, seeds, backup access,
-and product schema.
+operator or protected `SUPABASE_ACCESS_TOKEN`. The command applies every ordered
+checked migration, including a dormant product-schema baseline once that commit
+is released; it does not synthesize or selectively provision schema outside the
+migration history. It deliberately excludes Supabase configuration, Auth,
+Storage, Vault, seeds, backup access, and product data or behavior.
 
 The live `provena-web-staging` and `provena-workflows-staging` projects have no
 Git connection, use their separate app roots with source outside the root,
@@ -474,6 +476,11 @@ the `provena-workflows` Inngest registry, completed the triggerless
 infrastructure canary, and passed both apps' liveness and authenticated
 readiness checks. GitHub deployment `6152216090` reported success at
 `2026-08-29T04:18:22Z`.
+
+That recorded run predates the checked dormant V1 baseline and proves only the
+generic foundation release path. Applying the baseline to staging requires a
+later, explicitly authorized protected release; its presence in the repository
+does not imply a hosted mutation.
 
 Both combined checked workflows build protected production-target
 candidates before mutation, capture and compatibility-check both serving
@@ -531,7 +538,8 @@ For staging and production:
 
 An authenticated synthetic command plus signed fixture callback, inbox/outbox,
 and audit-event evidence arrives with the full-stack feature that owns those
-records. The generic infrastructure release does not invent product tables or
+behaviors. A baseline release may add empty product tables, but the generic
+infrastructure release does not invent protected product commands, grants, or
 product smoke paths.
 
 Both checked workflows implement this ordering through the neutral

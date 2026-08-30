@@ -95,32 +95,32 @@ The table preserves the neutral root command contract. All entries below are
 implemented. Product features add provider, webhook, Auth, and
 business-integration commands only when those capabilities exist.
 
-| Command                               | Purpose                                                                           |
-| ------------------------------------- | --------------------------------------------------------------------------------- |
-| `pnpm local:setup`                    | initialize/reset generic local services and deployable environment files          |
-| `pnpm local:health`                   | verify topology and actual web/worker database access without mutation            |
-| `pnpm dev`                            | run web, workflows, and local Inngest together                                    |
-| `pnpm dev:web`                        | run only `apps/web` on 3000                                                       |
-| `pnpm dev:workflows`                  | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                            |
-| `pnpm dev:inngest`                    | run pinned Inngest Dev Server against `http://127.0.0.1:3001/api/inngest`         |
-| `pnpm supabase:start`                 | start checked-in local Supabase stack                                             |
-| `pnpm supabase:stop`                  | stop local stack without deleting volumes                                         |
-| `pnpm supabase:status`                | print local service status; never print secrets in CI logs                        |
-| `pnpm db:migration:new -- <name>`     | create timestamped Supabase SQL migration                                         |
-| `pnpm db:reset`                       | destroy/recreate the local DB from migrations and ordered seed files              |
-| `pnpm db:test`                        | run generic pgTAP migration, structure, and privilege contracts                   |
-| `pnpm db:drift`                       | compare migrations, live local schema, and Prisma projection                      |
-| `pnpm db:hosted:provision -- staging` | provision and verify the external generic staging database                        |
-| `pnpm db:validate`                    | validate the checked Prisma projection without database credentials               |
-| `pnpm db:generate`                    | validate and generate Prisma client                                               |
-| `pnpm db:generate:check`              | regenerate the ignored client twice and verify byte-for-byte determinism          |
-| `pnpm lint:migration-authority`       | reject Prisma migration artifacts and executable Prisma write/introspection paths |
-| `pnpm test`                           | all fast unit/component tests                                                     |
-| `pnpm test:integration`               | production-mode worker readiness, Inngest registry, and PII-free canary           |
-| `pnpm backup:recovery:smoke`          | create a classified local archive and prove isolated recovery and cleanup         |
-| `pnpm test:e2e`                       | production and development Playwright suites                                      |
-| `pnpm check`                          | Prisma generation, formatting, lint, dependency rules, types, tests, builds       |
-| `pnpm check:foundation`               | `check` plus clean DB replay/tests/drift, runtime roles, and workflow canary      |
+| Command                               | Purpose                                                                                       |
+| ------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `pnpm local:setup`                    | initialize/reset generic local services and deployable environment files                      |
+| `pnpm local:health`                   | verify topology and actual web/worker database access without mutation                        |
+| `pnpm dev`                            | run web, workflows, and local Inngest together                                                |
+| `pnpm dev:web`                        | run only `apps/web` on 3000                                                                   |
+| `pnpm dev:workflows`                  | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                                        |
+| `pnpm dev:inngest`                    | run pinned Inngest Dev Server against `http://127.0.0.1:3001/api/inngest`                     |
+| `pnpm supabase:start`                 | start checked-in local Supabase stack                                                         |
+| `pnpm supabase:stop`                  | stop local stack without deleting volumes                                                     |
+| `pnpm supabase:status`                | print local service status; never print secrets in CI logs                                    |
+| `pnpm db:migration:new -- <name>`     | create timestamped Supabase SQL migration                                                     |
+| `pnpm db:reset`                       | destroy/recreate the local DB from migrations and ordered seed files                          |
+| `pnpm db:test`                        | run foundation and dormant V1 pgTAP migration, structure, RLS, grant, and invariant contracts |
+| `pnpm db:drift`                       | compare migrations, live local schema, and Prisma projection                                  |
+| `pnpm db:hosted:provision -- staging` | provision and verify the external generic staging database                                    |
+| `pnpm db:validate`                    | validate the checked Prisma projection without database credentials                           |
+| `pnpm db:generate`                    | validate and generate Prisma client                                                           |
+| `pnpm db:generate:check`              | regenerate the ignored client twice and verify byte-for-byte determinism                      |
+| `pnpm lint:migration-authority`       | reject Prisma migration artifacts and executable Prisma write/introspection paths             |
+| `pnpm test`                           | all fast unit/component tests                                                                 |
+| `pnpm test:integration`               | production-mode worker readiness, Inngest registry, and PII-free canary                       |
+| `pnpm backup:recovery:smoke`          | create a classified local archive and prove isolated recovery and cleanup                     |
+| `pnpm test:e2e`                       | production and development Playwright suites                                                  |
+| `pnpm check`                          | Prisma generation, formatting, lint, dependency rules, types, tests, builds                   |
+| `pnpm check:foundation`               | `check` plus clean DB replay/tests/drift, runtime roles, and workflow canary                  |
 
 Implemented commands are non-interactive in CI. Local database commands are
 bound to the repository's fixed loopback target and accept no caller-supplied
@@ -283,13 +283,15 @@ Vitest resolves the marker package `server-only` to a checked-in no-op test stub
 
 - clean Supabase startup and complete SQL replay;
 - local web/worker login provisioning and read-only runtime health checks;
-- pgTAP structure, grant, and migration tests;
+- pgTAP foundation and dormant V1 structure, RLS, grant, invariant, and migration tests;
 - migration-ledger, live-schema, and Prisma-projection drift verification;
 - classified backup creation plus isolated PostgreSQL success/failure recovery;
 - a clean working-tree assertion after the complete replay.
 
-RLS, Auth, Storage, Vault, and product-table tests are added by the full-stack
-feature that creates those objects. A reusable previous-release snapshot upgrade
+The dormant V1 baseline already has catalog, ownership, default-deny RLS,
+grant, and selected lifecycle-invariant coverage. Feature-owned vertical slices
+add behavioral policy, command, Auth, Storage, Vault, and end-to-end tests when
+those capabilities become live. A reusable previous-release snapshot upgrade
 lane is not implemented yet; the current checked migrations and pgTAP contracts
 exercise the foundation-to-additive transition during every clean replay.
 

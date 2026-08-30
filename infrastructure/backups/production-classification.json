@@ -2,8 +2,352 @@
   "formatVersion": 1,
   "databaseTables": [
     {
+      "name": "app.ai_prompt_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.ai_run_sources",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.ai_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.audit_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.campaign_memberships",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.campaign_publication_batches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.campaign_steps",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.campaign_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.campaigns",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidacies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidate_evaluations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidate_state_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.company_brain_items",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.company_brain_sources",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.company_brain_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.company_brains",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.company_suppression_identifiers",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.company_suppressions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.contact_methods",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.contact_safety_checks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.contact_safety_subjects",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.conversations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.criterion_evaluations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.enrichment_attempts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.export_rows",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.exports",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.external_actors",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.feedback_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.file_artifacts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.idempotency_records",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.import_rows",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.imports",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.intake_transcripts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.integration_sync_cursors",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.job_description_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.job_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.members",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.message_delivery_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.message_draft_sources",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.message_drafts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.message_participants",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.messages",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.oauth_states",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.operator_activity_intervals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.operator_tasks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.outbox_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.people",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_identifiers",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_profile_snapshots",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.provider_connections",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.provider_object_mappings",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.replies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.reply_label_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.review_actions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.review_bulk_operations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_brain_approvals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_brain_item_evidence",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_brain_items",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_brain_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_brains",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.role_target_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.roles",
+      "disposition": "exported"
+    },
+    {
       "name": "app.schema_revisions",
       "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.sending_domains",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sending_inboxes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sequence_enrollments",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sequence_step_executions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.slack_channels",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.slack_installations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_run_results",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_approvals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_criteria",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_expansion_proposals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_feedback_review_inputs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_feedback_reviews",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.submission_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.submissions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.suppression_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.transcript_lines",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.triage_edge_cases",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.webhook_dedupe_keys",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.webhook_inbox",
+      "disposition": "exported"
     }
   ],
   "storageBuckets": []

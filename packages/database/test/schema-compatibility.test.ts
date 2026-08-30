@@ -14,7 +14,7 @@ describe("schema compatibility", () => {
       minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
     },
     {
-      currentRevision: "20260829111059",
+      currentRevision: "20260830111059",
       minimumRuntimeRevision: MAX_SCHEMA_REVISION,
     },
   ])("accepts an overlapping database window: $currentRevision", (state) => {
@@ -44,8 +44,8 @@ describe("schema compatibility", () => {
       minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
     },
     {
-      currentRevision: "20260828115503",
-      minimumRuntimeRevision: "20260828115503",
+      currentRevision: "20260830020853",
+      minimumRuntimeRevision: "20260830020853",
     },
     {
       currentRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,

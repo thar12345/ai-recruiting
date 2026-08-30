@@ -20,16 +20,27 @@ const schemaRevisionRow: DatabaseTableInventoryRow = {
 };
 
 test("loads the checked production classification", () => {
-  assert.deepEqual(readProductionBackupClassification(), {
-    databaseTables: [
-      {
-        disposition: "migration-recreated",
-        name: "app.schema_revisions",
-      },
-    ],
-    formatVersion: 1,
-    storageBuckets: [],
-  });
+  const classification = readProductionBackupClassification();
+  const recreated = classification.databaseTables.filter(
+    ({ disposition }) => disposition === "migration-recreated",
+  );
+  const exported = classification.databaseTables.filter(
+    ({ disposition }) => disposition === "exported",
+  );
+
+  assert.equal(classification.formatVersion, 1);
+  assert.deepEqual(classification.storageBuckets, []);
+  assert.deepEqual(recreated, [
+    {
+      disposition: "migration-recreated",
+      name: "app.schema_revisions",
+    },
+  ]);
+  assert.equal(exported.length, 86);
+  assert.equal(
+    exported.every(({ name }) => name.startsWith("app.")),
+    true,
+  );
 });
 
 test("requires sorted, unique, exact classification records", () => {
@@ -64,17 +75,28 @@ test("requires sorted, unique, exact classification records", () => {
 
 test("requires every live app table to have one disposition", () => {
   const classification = readProductionBackupClassification();
+  const inventory = classification.databaseTables.map(
+    ({ disposition, name }): DatabaseTableInventoryRow => ({
+      backup_restrictive_filter: false,
+      backup_select: disposition === "exported",
+      backup_select_policy: disposition === "exported",
+      name,
+      row_security: true,
+    }),
+  );
   assert.deepEqual(
-    verifyDatabaseBackupClassification(classification, [schemaRevisionRow]),
+    verifyDatabaseBackupClassification(classification, inventory),
     {
       excludedTables: ["app.schema_revisions"],
-      exportedTables: [],
+      exportedTables: classification.databaseTables
+        .filter(({ disposition }) => disposition === "exported")
+        .map(({ name }) => name),
     },
   );
   assert.throws(() =>
     verifyDatabaseBackupClassification(classification, [
       { ...schemaRevisionRow, name: "app.new_feature_table" },
-      schemaRevisionRow,
+      ...inventory,
     ]),
   );
 });

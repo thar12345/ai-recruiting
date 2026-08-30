@@ -1,15 +1,16 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; local database foundation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning and a successful staging run through the additive-release workflow, the production backup database boundary, and manual hosted database-recovery automation are available; the live production/recovery projects and first hosted drill are not<br>
+**Status:** Accepted design contract; the local database foundation, dormant V1 relational baseline, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning and a successful foundation staging run through the additive-release workflow, the production backup database boundary, and manual hosted database-recovery automation are available; the dormant V1 baseline has not yet been applied to hosted staging, and the live production/recovery projects and first hosted drill are not available<br>
 **Last updated:** August 29, 2026<br>
-**Decision:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority
+**Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
 
-Infrastructure PRs implement only reusable platform foundations. Domain tables,
-Auth membership flows, provider behavior, and other PRD-owned contracts in this
-document ship with the full-stack feature that owns them. They are not part of
-the infrastructure PR stack.
+The reusable platform foundation and the empty, default-deny V1 table/enum
+skeleton are checked independently of feature activation. Auth membership flows,
+protected business commands, narrow runtime grants, repositories, provider/AI
+behavior, workflows, UI persistence, and real mutations still ship with the
+full-stack feature that owns them.
 
 ## Checked-in layout
 
@@ -19,24 +20,26 @@ supabase/
 ├── migrations/
 │   ├── 20260827114317_create_database_foundations.sql
 │   ├── 20260828111059_add_staged_schema_compatibility.sql
-│   └── 20260828115502_enable_production_backups.sql
+│   ├── 20260828115502_enable_production_backups.sql
+│   └── 20260830020852_create_v1_product_schema_baseline.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
 ├── tests/
 │   ├── 00_harness.test.sql
 │   ├── 01_foundations_structure.test.sql
-│   └── 02_foundations_privileges.test.sql
+│   ├── 02_foundations_privileges.test.sql
+│   └── 03_v1_product_schema_baseline.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
-The model-free Prisma generation toolchain is also checked in:
+The Prisma projection toolchain is also checked in:
 
 ```text
 packages/database/
 ├── package.json
 ├── prisma.config.ts                  # environment-free generation config, never migration config
-├── prisma/schema.prisma              # app-only projection; intentionally has zero models
+├── prisma/schema.prisma              # dormant app table/enum projection; excludes schema_revisions
 └── src/
     ├── client.ts                     # bounded web/worker Prisma factory
     ├── generated/prisma/             # generated client; always ignored and rebuilt
@@ -182,7 +185,7 @@ begin;
 set role provena_migrator;
 set search_path = '';
 
--- Fully qualified feature DDL and explicit grants belong here.
+-- Fully qualified DDL and explicit grants belong here.
 
 insert into app.schema_revisions (
   revision,
@@ -216,9 +219,10 @@ Initialize once with the pinned CLI and commit the resulting `supabase/config.to
 - `app` excluded from API exposed schemas and `private` never exposed;
 - seed paths in deterministic order: `./seeds/00_reference.sql`, then `./seeds/90_development.sql`.
 
-The infrastructure baseline enables local Auth and Storage services but creates
-no provider, hook, user, bucket, or policy. A full-stack feature adds its own
-Auth or Storage configuration, migration, fixtures, and tests together.
+The repository enables local Auth and Storage services but creates no provider
+record, Auth hook/user, Storage bucket, or Storage policy. A full-stack feature
+adds its own Auth or Storage configuration, migration, fixtures, and tests
+together.
 
 Commit the order explicitly:
 
@@ -372,10 +376,10 @@ login provisioning, and capture reject an unclassified `app` table; capture
 also lists the live Storage buckets and requires their names to match the
 checked inventory exactly, even when it is empty. An exported RLS table must
 explicitly grant `SELECT` to `provena_backup` and provide that group a read-all
-`SELECT` policy. The current infrastructure-only inventory contains only
-migration-recreated `app.schema_revisions` and no Storage bucket. Feature
-migrations update this inventory, grants, policies, and restore rules with the
-feature-owned table or bucket.
+`SELECT` policy. The current inventory classifies `app.schema_revisions` as
+migration-recreated and every dormant V1 product table as exported; it contains
+no Storage bucket. Later migrations update this inventory, grants, policies,
+and restore rules whenever they add or change a physical table or bucket.
 
 ### Hosted production database recovery boundary
 
@@ -419,18 +423,24 @@ Migration-owned objects have an owner that runtime logins cannot inherit. Defaul
 
 `packages/database/prisma/schema.prisma` includes only queryable models/enums in `app`. It does not model or manage `auth`, `storage`, `vault`, protected functions, grants, triggers, or views that are called only through SQL wrappers.
 
-The infrastructure projection intentionally contains zero models.
-`app.schema_revisions` is protected platform metadata exposed through
-`private.current_schema_revision()` and `private.current_schema_state()`, and no
-feature-owned query table exists yet. Validation and generation therefore need
-no database credentials. Run
+The checked projection mirrors every queryable table and enum in the dormant V1
+baseline. `app.schema_revisions` remains the sole deliberate table exclusion: it
+is protected platform metadata exposed through
+`private.current_schema_revision()` and `private.current_schema_state()`. A
+generated model does not export a repository, grant runtime access, or make a
+feature live. Validation and generation need no database credentials. Run
 `pnpm db:validate`, `pnpm db:generate`, or `pnpm db:generate:check`; the last
 command performs two clean generations and compares every ignored output byte.
+The local drift adapter performs two read-only pulls from isolated seeds that
+temporarily list `app,auth` so Prisma can observe the intentional
+`app.members.auth_user_id -> auth.users.id` FK. It then proves and removes all
+managed-Auth blocks plus only that inferred relation field before comparing the
+app-only projection; the scalar `auth_user_id` remains modeled.
 
-After a feature migration adds a queryable model:
+After any migration changes a queryable `app` relation:
 
 1. reset a disposable local Supabase database;
-2. run the drift script, which introspects that local database to a temporary file;
+2. run the drift script, which performs two isolated multi-schema introspections and reduces both to the app-only projection;
 3. compare the normalized `app` model against the checked-in Prisma schema;
 4. deliberately update `schema.prisma` when a queryable model changed;
 5. run `prisma validate` and `prisma generate`; generated client output is ignored and never committed;
@@ -454,8 +464,8 @@ not read environment variables or import runtime configuration. Each call owns
 one lazily connected Prisma/`pg` pool and returns a server-only, opaque handle
 with `checkSchemaCompatibility()` and idempotent `close()`. The package root
 does not expose Prisma, a raw query API, or a process-global client. A feature
-adds its typed repository and transaction contract when it adds the first
-queryable product model.
+adds its typed repository and transaction contract when it activates persisted
+behavior against the precreated models.
 
 The web pool permits at most three connections and uses 10-second query and
 Prisma transaction budgets. The worker pool permits at most five connections
@@ -475,12 +485,13 @@ not cancel a query already running in PostgreSQL. See the
 
 `DIRECT_URL` is release-only and is never part of a Vercel project. Connection compatibility with the pinned Prisma/pg versions is a foundation test, not a product spike.
 
-## Feature-owned database contracts (not infrastructure)
+## Feature-owned activation contracts
 
-The sections below preserve target database boundaries for future full-stack
-features. They are not infrastructure-foundation tasks and must not be
-implemented ahead of the product feature that owns their UI, application logic,
-migration, and tests.
+The dormant table shapes below are present under ADR 0006. The sections preserve
+the protected functions, hooks, grants/policies, adapters, application behavior,
+and tests that remain owned by future full-stack features. Table presence does
+not authorize implementing or exposing those behaviors ahead of the feature that
+owns them; small shape corrections use forward Supabase SQL migrations.
 
 ### Auth and allowlist implementation
 
@@ -525,9 +536,12 @@ Functions use explicit scalar/JSON arguments validated again in SQL, fixed searc
 
 ### Vault credential boundary
 
-Enable Supabase Vault by migration. `provider_connections.credential_secret_ref` references a Vault secret UUID semantically; do not add an FK into the extension-owned schema.
+Enable Supabase Vault by migration. `provider_connections.credential_secret_ref`
+is opaque `text` at the table boundary; the current Vault adapter may use a UUID
+reference, but no product table or provider adapter assumes that format and no FK
+targets the extension-owned schema.
 
-- Creation/replacement: a protected function receives a secret only from a verified setup flow, writes/replaces it through Vault, stores the UUID, and returns no plaintext.
+- Creation/replacement: a protected function receives a secret only from a verified setup flow, writes/replaces it through Vault, stores the opaque reference, and returns no plaintext.
 - Read: a provider-specific function accepts connection ID and declared purpose, verifies the caller role owns that provider path, records a redacted Audit Event, and returns the secret only to that authorized caller for immediate in-memory use. The caller never persists, caches, or logs the plaintext.
 - Revocation: mark the Provider Connection revoked first, remove the Vault secret second, and enqueue reconciliation/cleanup.
 - Rotation: create replacement, validate it, atomically swap the reference, then delete the old secret.
@@ -558,17 +572,23 @@ pgTAP and integration tests prove anonymous/revoked users cannot read/write, cro
 The infrastructure suite verifies:
 
 - the platform schemas, extension, revision contract, and non-login roles;
+- the exact dormant V1 table catalog and stable enum labels;
+- critical composite ownership/provenance FKs across sourcing, evaluation,
+  contact safety, Campaigns, Memberships, enrollments, and step executions;
+- lifecycle-safe JD/prompt immutability and immutable Outbox intent, including
+  its fixed first-eligibility age anchor;
 - the schema-access matrix, RLS baseline, security-definer hardening, and
   effective privileges;
 - default-deny behavior for future tables, sequences, functions, and types;
 - preservation of Supabase-managed Auth and Storage foundations without
-  creating product objects.
+  configuring product Auth hooks, buckets, or Storage policies;
 - either absent local runtime logins after a clean replay or only the optional
   web/worker group edges, with exact PostgreSQL 17 grant options, after setup.
 
 Every SQL test runs in a transaction and rolls back its probes. Each full-stack
-feature adds its own schema invariants, policies, fixtures, and integration tests
-in the same feature PR; the infrastructure suite does not pre-implement them.
+feature adds its protected-command, narrow-grant/policy, behavioral invariant,
+fixture, and integration tests in the same feature PR; the baseline suite does
+not pre-implement feature behavior.
 The login roles are deliberately outside migration replay; `pnpm local:health`
 tests their actual connection contract after `pnpm local:setup` provisions them.
 
@@ -647,7 +667,7 @@ Create the reusable infrastructure foundation in this order:
 
 1. `supabase/config.toml`, root CLI scripts, empty clean replay.
 2. schemas, extensions, schema revision, roles/default privileges.
-3. pinned Prisma/PostgreSQL toolchain and an empty `app` query projection.
+3. pinned Prisma/PostgreSQL projection toolchain.
 4. migration/projection drift and schema-revision verification.
 5. runtime login provisioning and isolated web/worker client factories.
 6. infrastructure readiness, diagnostics, and observability.
@@ -656,11 +676,13 @@ Create the reusable infrastructure foundation in this order:
 9. local service hardening without product providers, hooks, buckets, or policies.
 10. protected staged deployment, smoke verification, project-domain cutover, and rollback.
 11. independent backup, restore, retention, and recovery drills.
+12. the empty, default-deny V1 relational baseline and its complete Prisma projection under ADR 0006.
 
-Domain tables, Auth membership, provider integrations, product reliability
-primitives, Vault credential references, Storage buckets, and workflow behavior
-are deliberately absent from this sequence. They ship with the full-stack
-feature that owns them.
+ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
+foundation. Auth membership, provider integrations, live credential-store use,
+Storage buckets/policies, protected product commands and grants, repositories,
+and workflow behavior remain absent from this sequence. They ship with the
+full-stack feature that owns them.
 
 ## Foundation acceptance checklist
 

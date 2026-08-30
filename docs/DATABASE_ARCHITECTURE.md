@@ -1,16 +1,17 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical reference; executable migration and credential decisions are recorded in ADRs<br>
+**Status:** Accepted V1 logical/physical contract; its empty, default-deny relational baseline is checked for local and CI replay under ADR 0006, while feature behavior and hosted application remain pending<br>
 **Last updated:** August 29, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
 This document defines the canonical Supabase/PostgreSQL model for Provena OS. It covers the full V1 product even when an individual feature is temporarily descoped, so a shortcut in the first pilot does not force a destructive remodel later.
 
-It is a logical and physical design reference, not a claim that the feature-owned
-tables already exist. The model-free database package and generic foundation
-described below are implemented. Names may receive small mechanical changes
-when translated into Prisma, but the object boundaries, history, constraints,
-and ownership rules are architectural decisions.
+The full table and enum catalog is materialized in checked SQL and Prisma as an
+empty, default-deny baseline. That physical presence is not evidence that Auth,
+product persistence, protected business commands, provider/AI execution,
+workflows, or UI mutations are active, nor that the baseline has been applied to
+hosted staging. Feature-owned vertical slices activate those behaviors and make
+forward-only schema changes where implementation reveals a small correction.
 
 ## Decisions at a glance
 
@@ -22,6 +23,7 @@ and ownership rules are architectural decisions.
 - Business events are append-only. Mutable rows such as `candidacies` and `submissions` are current-state projections updated in the same transaction as their events.
 - Every external side effect starts from a committed outbox event. External calls run only after the database transaction closes, and a lost outbox-to-Inngest handoff remains recoverable from PostgreSQL. Every external callback first enters a deduplicating inbox.
 - Ordered SQL under `supabase/migrations/` is the sole DDL history under [ADR 0001](./adr/0001-supabase-sql-migrations.md). Prisma is query-only; never run competing migration authorities.
+- The complete V1 relational table/enum skeleton is precreated as an empty, default-deny baseline under [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md). Features still own protected commands, narrow grants, repositories, provider/workflow behavior, and later schema evolution.
 - The internal app uses server-side Prisma access. The business schema is not exposed to the browser through the Supabase Data API.
 
 ## Schema and naming conventions
@@ -121,7 +123,7 @@ Do not use the Candidate pipeline enum for `skipped`, `ready`, `linkedin_only`, 
 
 All tables below live in `app` unless explicitly marked otherwise. `PK` means primary key, `FK` foreign key, and `UQ` unique constraint. Indexes listed are in addition to primary-key and unique indexes.
 
-The catalog is intentionally normalized and represents the full PRD-capable V1, not one initial migration. Create each table family only with the feature that owns it, while preserving these boundaries from the first schema. The inventory is:
+The catalog is intentionally normalized and represents the full PRD-capable V1. ADR 0006 precreates its dormant relational skeleton in one reviewed baseline migration so feature developers share the same table and enum vocabulary. Owning features activate behavior through protected commands, narrow grants, repositories, provider/workflow adapters, and focused forward migrations while preserving these boundaries. The inventory is:
 
 | Domain                         | Tables                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -168,7 +170,7 @@ Critical columns: `id`, `provider_connection_id`, `provider`, `external_workspac
 
 Append-only security and administrative audit: allowlist changes, settings changes, manual overrides, merges, suppression changes, and privileged reads/exports.
 
-Critical columns: `id`, `action`, `resource_type`, `resource_id`, `actor_kind`, nullable `member_id`, nullable `external_actor_id`, `request_id`, `correlation_id`, redacted `before_json`, redacted `after_json`, `ip_hash`, `user_agent`, `occurred_at`, `recorded_at`. Check actor columns agree with `actor_kind`. Index `(resource_type, resource_id, occurred_at DESC)`, `(member_id, occurred_at DESC)`, and `(request_id)`.
+Critical columns: `id`, `action`, `resource_type`, `resource_id`, `actor_kind`, nullable `member_id`, nullable `actor_person_id`, nullable `external_actor_id`, nullable `actor_provider_connection_id`, `request_id`, `correlation_id`, redacted `before_json`, redacted `after_json`, `ip_hash`, `user_agent`, `occurred_at`, `recorded_at`. Check actor columns agree with `actor_kind`. Index `(resource_type, resource_id, occurred_at DESC)`, `(member_id, occurred_at DESC)`, and `(request_id)`.
 
 #### `operator_activity_intervals`
 
@@ -239,7 +241,7 @@ Append-only weekly-SLA history. Columns: `id`, `role_id`, `sequence_number`, `ol
 
 Immutable JD input and extraction history.
 
-Critical columns: `id`, `role_id`, `version_number`, `source_kind` (`url`, `pasted_text`, `uploaded_file`), `source_url`, `pasted_text`, `extracted_text`, `effective_text`, `fetch_status`, `fetch_error_code`, `fetched_at`, nullable `file_artifact_id`, `content_checksum`, `created_by_member_id`, `created_at`. UQ `(role_id, version_number)` and `(id, role_id)` for safe current-pointer FKs. Require the appropriate source field for `source_kind`, and require nonblank `effective_text` before it satisfies the gate. Store sanitized text; a raw fetched artifact may live in private Storage under short retention.
+Critical columns: `id`, `role_id`, `version_number`, `source_kind` (`url`, `pasted_text`, `uploaded_file`), `source_url`, `pasted_text`, `extracted_text`, `effective_text`, `fetch_status`, `fetch_error_code`, `fetched_at`, nullable `file_artifact_id`, `content_checksum`, `created_by_member_id`, `created_at`. UQ `(role_id, version_number)` and `(id, role_id)` for safe current-pointer FKs. Require the appropriate source field for `source_kind`, and require nonblank `effective_text` before it satisfies the gate. Source identity and authorship fields never change and deletion is rejected; fetch/extraction fields may advance until `fetch_status = succeeded`, after which the complete row is immutable. Store sanitized text; a raw fetched artifact may live in private Storage under short retention.
 
 #### `intake_transcripts`
 
@@ -259,7 +261,7 @@ Critical columns: `id`, `bucket`, `object_path`, `purpose`, nullable `company_id
 
 Durable audit for candidate CSVs, pasted LinkedIn URL batches, and optional DNC CSVs.
 
-- `imports`: `id`, `type` (`candidate_csv`, `linkedin_urls`, `do_not_contact_csv`), `company_id`, nullable `role_id`, nullable `file_artifact_id`, `status`, `row_count`, success/error counts, `created_by_member_id`, `created_at`, `completed_at`, `error_summary`.
+- `imports`: `id`, `type` (`candidate_csv`, `linkedin_urls`, `do_not_contact_csv`), `company_id`, nullable `role_id`, nullable `file_artifact_id`, `status`, `row_count`, `succeeded_row_count`, `failed_row_count`, `created_by_member_id`, `created_at`, `completed_at`, `error_summary`; counts are nonnegative and succeeded plus failed cannot exceed total rows. Composite artifact FKs retain the Import's Company and, when present, exact Role provenance.
 - `import_rows`: `id`, `import_id`, `row_number`, short-retention `raw_json`, `normalized_json`, `status`, `error_code`, nullable `person_id`, nullable `candidacy_id`, nullable `suppression_id`, `processed_at`. UQ `(import_id, row_number)`.
 
 Indexes: `imports(company_id, created_at DESC)`, `import_rows(import_id, status)`. DNC CSV support and manual suppression share the same suppression write path; retaining this structure costs little even if DNC CSV is descoped from the first pilot.
@@ -269,7 +271,7 @@ Indexes: `imports(company_id, created_at DESC)`, `import_rows(import_id, status)
 Audit one-click HeyReach exports without making the CSV canonical.
 
 - `exports`: `id`, `type` (`heyreach_candidates`), `company_id`, `role_id`, `campaign_id`, `file_artifact_id`, `format_version`, `created_by_member_id`, `created_at`.
-- `export_rows`: `id`, `export_id`, `row_number`, `candidacy_id`, `campaign_membership_id`, `linkedin_url_snapshot`, `created_at`; UQ `(export_id, row_number)` and `(export_id, candidacy_id)`.
+- `export_rows`: `id`, `export_id`, copied `campaign_id`, `row_number`, `candidacy_id`, `campaign_membership_id`, `linkedin_url_snapshot`, `created_at`; UQ `(export_id, row_number)` and `(export_id, candidacy_id)`. Composite FKs require the row's Export and Campaign Membership to agree on Campaign and Candidacy.
 
 The generated CSV has short retention. Membership and message records remain the source of truth.
 
@@ -305,11 +307,11 @@ Append-only human gate: `id`, UQ `role_brain_version_id`, `approved_by_member_id
 
 #### `ai_prompt_versions`
 
-Immutable code-and-schema provenance. Columns: `id`, `capability`, `version_number`, `provider`, `model_default`, `prompt_template`, `output_schema_json`, `schema_hash`, `created_at`, `activated_at`, `retired_at`. UQ `(capability, version_number)`; at most one active version per capability via a partial unique index.
+Immutable code-and-schema provenance. Columns: `id`, `capability`, `version_number`, `provider`, `model_default`, `prompt_template`, `output_schema_json`, `schema_hash`, `created_at`, `activated_at`, `retired_at`. UQ `(capability, version_number)`; a partial UQ on `capability WHERE activated_at IS NOT NULL AND retired_at IS NULL` permits at most one active version per capability. Prompt/model/schema content and creation identity never change and deletion is rejected. Lifecycle timestamps move only forward: activation cannot predate creation, retirement requires a prior activation, and neither nonnull timestamp can later change.
 
 #### `ai_runs`
 
-One durable model invocation. Columns: `id`, `capability`, `prompt_version_id`, `provider`, `model`, `status`, `idempotency_key`, `input_manifest_json`, `output_json`, `output_schema_version`, `error_code`, redacted `error_detail`, token and cost fields, `started_at`, `completed_at`, `created_at`. UQ `(capability, idempotency_key)`. Index `(capability, created_at DESC)` and `(status, created_at)`. Raw chain-of-thought is never requested or stored.
+One durable model invocation. Columns: `id`, `capability`, `prompt_version_id`, `provider`, `model`, `status`, `idempotency_key`, `input_manifest_json`, `output_json`, `output_schema_version`, `error_code`, redacted `error_detail`, `input_token_count`, `output_token_count`, `total_token_count`, `cost_minor`, `currency`, `started_at`, `completed_at`, `created_at`. Token counts and `cost_minor` are nonnegative, `total_token_count` equals input plus output tokens, and money remains integer minor units paired with a three-letter ISO currency. UQ `(capability, idempotency_key)`. Index `(capability, created_at DESC)` and `(status, created_at)`. Raw chain-of-thought is never requested or stored.
 
 #### `ai_run_sources`
 
@@ -360,7 +362,7 @@ The explicit “Expand?” workflow. Columns: `id`, `role_id`, `triggering_run_i
 
 The mandatory pre-run learning check from V1-SRC-11/12. `strategy_feedback_reviews` columns: `id`, `role_id`, `after_sourcing_run_id`, `base_strategy_version_id`, `feedback_cutoff_at`, `feedback_limit` (fixed maximum `50` in V1), `input_count`, `ai_run_id`, `outcome` (`no_change`, `strategy_changed`), `readable_diff_json`, nullable `result_strategy_version_id`, `status` (`pending`, `accepted`, `rejected`), nullable `acted_by_member_id`, `created_at`, `acted_at`. An accepted `strategy_changed` result must point to a newly approved Strategy version; an accepted no-op explicitly proves the feedback was reviewed without silently changing the rubric.
 
-`strategy_feedback_review_inputs` columns: `strategy_feedback_review_id`, `ordinal`, `feedback_event_id`; composite PK `(strategy_feedback_review_id, feedback_event_id)` and UQ `(strategy_feedback_review_id, ordinal)`. Inputs are the most recent eligible Feedback Events at or before the stored cutoff, in deterministic order. A partial UQ permits only one accepted review for a given `(role_id, after_sourcing_run_id, base_strategy_version_id)`.
+`strategy_feedback_review_inputs` columns: `strategy_feedback_review_id`, `ordinal`, `feedback_event_id`; composite PK `(strategy_feedback_review_id, feedback_event_id)` and UQ `(strategy_feedback_review_id, ordinal)`. Inputs are the most recent eligible Feedback Events at or before the stored cutoff, in deterministic order. A partial UQ on `(role_id, after_sourcing_run_id, base_strategy_version_id) WHERE status = 'accepted'` permits only one accepted review for those inputs.
 
 #### `sourcing_runs`
 
@@ -387,7 +389,7 @@ One immutable-input batch, including manual imports.
 | `created_at`                                         | `timestamptz`  | Required                                                 |
 | `failure_code`, `failure_detail`                     | `text?`        | Redacted                                                 |
 
-Indexes: `(role_id, run_number DESC)`, `(status, created_at)`. A partial UQ prevents more than one active Crust run per Role. A protected start command requires an accepted feedback review after the preceding Crust run, including an explicit no-op; verifies no newer eligible Feedback Event exists beyond its cutoff; and verifies that the Run uses its approved result/base Strategy. Counts are reconciliation aids, not analytics sources. A `partially_completed` run preserves every successful result/evaluation, records failed work, and retries only missing items; a retry never deletes or silently rescales completed results.
+Indexes: `(role_id, run_number DESC)`, `(status, created_at)`. A partial UQ on `role_id WHERE source = 'crust_search' AND status IN ('queued', 'running', 'evaluating', 'partially_completed')` prevents more than one active Crust run per Role. A protected start command requires an accepted feedback review after the preceding Crust run, including an explicit no-op; verifies no newer eligible Feedback Event exists beyond its cutoff; and verifies that the Run uses its approved result/base Strategy. Counts are reconciliation aids, not analytics sources. A `partially_completed` run preserves every successful result/evaluation, records failed work, and retries only missing items; a retry never deletes or silently rescales completed results.
 
 #### `people`
 
@@ -397,11 +399,11 @@ Critical columns: `id`, `first_name`, `last_name`, `full_name`, `current_headlin
 
 #### `person_identifiers`
 
-Canonical identity keys. Columns: `id`, `person_id`, `kind` (`linkedin_url`, `provider_person_id`), optional `provider_connection_id`, `raw_value`, `normalized_value`, `is_primary`, `first_seen_at`, `last_seen_at`. UQ `(kind, provider_connection_id, normalized_value)` with provider null handling made explicit by partial indexes. LinkedIn URLs are canonicalized before matching. Person merges move identifiers in a serializable transaction and write an Audit Event.
+Canonical identity keys. Columns: `id`, `person_id`, `kind` (`linkedin_url`, `provider_person_id`), optional `provider_connection_id`, `raw_value`, `normalized_value`, `is_primary`, `first_seen_at`, `last_seen_at`. A partial UQ on `(kind, provider_connection_id, normalized_value) WHERE provider_connection_id IS NOT NULL` handles provider-scoped identifiers, while a second partial UQ on `(kind, normalized_value) WHERE provider_connection_id IS NULL` handles global identifiers. LinkedIn URLs are canonicalized before matching. Person merges move identifiers in a serializable transaction and write an Audit Event.
 
 #### `person_profile_snapshots`
 
-Immutable professional-profile evidence. Columns: `id`, `person_id`, `provider_connection_id`, `external_profile_id`, `profile_schema_version`, normalized snapshot fields, `profile_json`, `content_checksum`, `observed_at`, `created_at`, nullable `source_import_row_id`. UQ `(provider_connection_id, external_profile_id, content_checksum)`. Index `(person_id, observed_at DESC)`. A Sourcing Run always references the snapshot it scored; refreshing the Person never rewrites old evaluation evidence.
+Immutable professional-profile evidence. Columns: `id`, `person_id`, `provider_connection_id`, `external_profile_id`, `profile_schema_version`, normalized `first_name`, `last_name`, `full_name`, `current_headline`, `current_company_name`, `current_title`, and `country_code`, `profile_json`, `content_checksum`, `observed_at`, `created_at`, nullable `source_import_row_id`. UQ `(provider_connection_id, external_profile_id, content_checksum)`. Index `(person_id, observed_at DESC)`. A Sourcing Run always references the snapshot it scored; refreshing the Person never rewrites old evaluation evidence.
 
 #### `candidacies`
 
@@ -427,21 +429,21 @@ Indexes: `(role_id, current_pipeline_state, updated_at DESC)`, `(person_id, upda
 
 #### `sourcing_run_results`
 
-The returned/imported Person before and after eligibility gates. Columns: `id`, `sourcing_run_id`, `person_id`, nullable `candidacy_id`, `profile_snapshot_id`, `provider_rank`, `is_net_new`, `eligibility` (`eligible`, `suppressed`, `recent_contact`, `duplicate`, `error`), nullable `exclusion_reason`, `review_disposition` (`pending`, `approved`, `rejected`, `skipped`, `not_reviewable`), nullable `contact_safety_check_id`, `created_at`, `reviewed_at`. UQ `(sourcing_run_id, person_id)`. Index `(sourcing_run_id, eligibility, review_disposition, provider_rank)`.
+The returned/imported Person before and after eligibility gates. Columns: `id`, `sourcing_run_id`, copied `role_id` and `strategy_version_id`, `person_id`, nullable `candidacy_id`, `profile_snapshot_id`, `provider_rank`, `is_net_new`, `eligibility` (`eligible`, `suppressed`, `recent_contact`, `duplicate`, `error`), nullable `exclusion_reason`, `review_disposition` (`pending`, `approved`, `rejected`, `skipped`, `not_reviewable`), nullable `contact_safety_check_id`, `created_at`, `reviewed_at`. UQ `(sourcing_run_id, person_id)`. Composite FKs bind the result to its Run's exact Role/Strategy, its Profile Snapshot's Person, any Candidacy's Role/Person, and any safety check's Role/Person. Index `(sourcing_run_id, eligibility, review_disposition, provider_rank)`.
 
 An eligible result creates or attaches a Candidacy and receives the initial `surfaced` event. Suppressed, recently contacted, duplicate, or failed results retain the Person/profile provenance but have no Candidacy and never enter the review queue. The exact excluded-result retention depends on Crust payload cost and privacy.
 
 #### `candidate_evaluations`
 
-One AI evaluation of a Run result. Columns: `id`, `sourcing_run_result_id`, `strategy_version_id`, `profile_snapshot_id`, `ai_run_id`, `score`, `tier`, `ranking_reason`, `thresholds_version`, `created_at`. UQ `(sourcing_run_result_id, ai_run_id)`. Checks constrain score and tier. The application computes tier from a versioned code threshold after receiving the AI score.
+One AI evaluation of a Run result. Columns: `id`, `sourcing_run_result_id`, copied `role_id` and `person_id`, nullable `candidacy_id`, `strategy_version_id`, `profile_snapshot_id`, `ai_run_id`, `score`, `tier`, `ranking_reason`, `thresholds_version`, `created_at`. UQ `(sourcing_run_result_id, ai_run_id)`. One composite FK requires the result, Role, Person, Profile Snapshot, and Strategy provenance to match; a second preserves the result's nullable Candidacy identity when present. Checks constrain score and tier. The application computes tier from a versioned code threshold after receiving the AI score.
 
 #### `criterion_evaluations`
 
-Matched/missed explanation per criterion. Columns: `id`, `candidate_evaluation_id`, `strategy_criterion_id`, `outcome` (`matched`, `missed`, `unknown`, `not_applicable`), `score_contribution`, `explanation`, `evidence_json`, `created_at`. UQ `(candidate_evaluation_id, strategy_criterion_id)`. These rows power the Review Queue without parsing prose.
+Matched/missed explanation per criterion. Columns: `id`, `candidate_evaluation_id`, `strategy_criterion_id`, copied `strategy_version_id`, `outcome` (`matched`, `missed`, `unknown`, `not_applicable`), `score_contribution`, `explanation`, `evidence_json`, `created_at`. UQ `(candidate_evaluation_id, strategy_criterion_id)`. Composite FKs require both the Candidate Evaluation and Strategy Criterion to belong to that same Strategy version. These rows power the Review Queue without parsing prose.
 
 #### `review_actions`
 
-Append-only CPL actions. Columns: `id`, `sourcing_run_result_id`, `candidacy_id`, `action`, `actor_member_id`, nullable `feedback_event_id`, nullable `bulk_operation_id`, `occurred_at`, `recorded_at`. A Reject requires a Feedback Event; Approve and Reject atomically transition the Candidacy. Skip changes only `review_disposition` and does not enter the pipeline enum. A partial UQ prevents multiple terminal actions unless a future explicit reopen workflow is added.
+Append-only CPL actions. Columns: `id`, `sourcing_run_result_id`, `candidacy_id`, `action`, `actor_member_id`, nullable `feedback_event_id`, nullable `bulk_operation_id`, `occurred_at`, `recorded_at`. A Reject requires a Feedback Event; Approve and Reject atomically transition the Candidacy. Skip changes only `review_disposition` and does not enter the pipeline enum. A partial UQ on `sourcing_run_result_id WHERE action IN ('approve', 'reject')` prevents multiple terminal actions unless a future explicit reopen workflow is added.
 
 #### `review_bulk_operations`
 
@@ -463,6 +465,7 @@ The immutable commercial funnel ledger.
 | `actor_member_id`                | `uuid?`                     | Actor check                                                      |
 | `actor_person_id`                | `uuid?`                     | Candidate actor for Reply-driven transitions                     |
 | `external_actor_id`              | `uuid?`                     | Actor check                                                      |
+| `actor_provider_connection_id`   | `uuid?`                     | Provider actor check                                             |
 | `source_type`, `source_id`       | `text`, `uuid?`             | Review, reply, submission, manual stage move, or provider source |
 | `reason`                         | `text?`                     | Required by rejection/pass command paths                         |
 | `correlation_id`, `causation_id` | `uuid?`                     | Trace workflow chains                                            |
@@ -475,7 +478,7 @@ All transitions go through `private.transition_candidacy(...)`, which locks the 
 
 #### `feedback_events`
 
-The append-only learning corpus. Columns: `id`, `company_id`, `role_id`, nullable `candidacy_id`, nullable `submission_id`, nullable `strategy_version_id`, `kind`, `reason_code`, `reason_text`, `structured_feedback_json`, `actor_kind`, nullable actor FKs, `occurred_at`, `recorded_at`, `source_type`, `source_id`. At least one of reason code or trimmed reason text is required for `cpl_rejection`, `client_pass`, and `strategy_edit`. Index `(role_id, occurred_at DESC)` supports the most recent ~50 events. Slack thread comments are Messages, never Feedback Events in V1.
+The append-only learning corpus. Columns: `id`, `company_id`, `role_id`, nullable `candidacy_id`, nullable `submission_id`, nullable `strategy_version_id`, `kind`, `reason_code`, `reason_text`, `structured_feedback_json`, `actor_kind`, nullable actor FKs, `occurred_at`, `recorded_at`, `source_type`, `source_id`. Composite FKs bind Candidacy feedback to the copied Role and Submission feedback to the copied Company/Role; actor-kind checks bind the sole actor reference. At least one of reason code or trimmed reason text is required for `cpl_rejection`, `client_pass`, and `strategy_edit`. Index `(role_id, occurred_at DESC)` supports the most recent ~50 events. Slack thread comments are Messages, never Feedback Events in V1.
 
 ### 5. Contact data, enrichment, dedupe, and suppression
 
@@ -483,19 +486,19 @@ The append-only learning corpus. Columns: `id`, `company_id`, `role_id`, nullabl
 
 Person contact points discovered after publication. LinkedIn identity stays in `person_identifiers`; this table primarily holds email addresses.
 
-Critical columns: `id`, `person_id`, `kind` (`email`), `classification` (`personal`, `work`, `unknown`), `value`, `normalized_value`, `verification_status`, `verified_at`, `verification_provider_connection_id`, `source_provider_connection_id`, `first_seen_at`, `last_seen_at`, `invalidated_at`, `invalid_reason`, `created_at`. UQ normalized email globally after an explicit duplicate-person policy is chosen; until then use UQ `(person_id, normalized_value)` plus an index on `normalized_value`. Only `classification = personal` and `verification_status = verified` may be selected for cold email.
+Critical columns: `id`, `person_id`, `kind` (`email`), `classification` (`personal`, `work`, `unknown`), `value`, `normalized_value`, `verification_status`, `verified_at`, `verification_provider_connection_id`, `source_provider_connection_id`, `first_seen_at`, `last_seen_at`, `invalidated_at`, `invalid_reason`, `created_at`. The V1 baseline uses UQ `(person_id, normalized_value)` plus a nonunique index on `normalized_value`; global normalized-email uniqueness remains deferred until the duplicate-Person policy is explicit. Only `classification = personal` and `verification_status = verified` may be selected for cold email.
 
 Email changes do not overwrite old rows. “Use my other email” adds or selects another Contact Method, and the prior address remains in message history.
 
 #### `enrichment_attempts`
 
-One provider attempt for a published Candidate. Columns: `id`, `campaign_membership_id`, `candidacy_id`, `person_id`, `provider_connection_id`, `provider`, `attempt_number`, `status`, `outcome` (`verified_personal`, `work_only`, `unverified`, `not_found`, `invalid`, `error`), nullable `contact_method_id`, `requested_at`, `completed_at`, `provider_cost_minor`, `currency`, `raw_payload_ref`, `error_code`, `idempotency_key`. UQ `(campaign_membership_id, provider, attempt_number)` and `(provider_connection_id, idempotency_key)`.
+One provider attempt for a published Candidate. Columns: `id`, `campaign_membership_id`, `candidacy_id`, `person_id`, `provider_connection_id`, `provider`, `attempt_number`, `status`, `outcome` (`verified_personal`, `work_only`, `unverified`, `not_found`, `invalid`, `error`), nullable `contact_method_id`, `requested_at`, `completed_at`, `provider_cost_minor`, `currency`, `raw_payload_ref`, `error_code`, `idempotency_key`. Composite FKs bind Membership/Candidacy/Person, Provider Connection/provider, and any Contact Method/Person; UQs are `(campaign_membership_id, provider, attempt_number)` and `(provider_connection_id, idempotency_key)`.
 
 The Clay fallback decision is derived from Crust attempts whose outcome is `verified_personal` over a documented cohort of published memberships. Provider errors are not silently counted as misses.
 
 #### `company_suppressions`
 
-The current, Company-wide suppression subject. Columns: `id`, `company_id`, nullable `person_id`, `display_name`, `reason` (`client_dnc`, `manual`, `unsubscribe`, `not_interested`, `bounce`, `other`), `source_type`, `source_id`, `is_active`, `created_by_actor_kind`, nullable actor FKs, `created_at`, `revoked_at`, `revoked_by_member_id`. At most one durable suppression aggregate per `(company_id, person_id)` where Person is known. Revocation reuses the same aggregate and writes an event; records are not deleted.
+The current, Company-wide suppression subject. Columns: `id`, `company_id`, nullable `person_id`, `display_name`, `reason` (`client_dnc`, `manual`, `unsubscribe`, `not_interested`, `bounce`, `other`), `source_type`, `source_id`, `is_active`, `created_by_actor_kind`, nullable actor FKs, `created_at`, `revoked_at`, `revoked_by_member_id`. A partial UQ on `(company_id, person_id) WHERE person_id IS NOT NULL` permits at most one durable suppression aggregate where the Person is known. Revocation reuses the same aggregate and writes an event; records are not deleted.
 
 #### `company_suppression_identifiers`
 
@@ -511,7 +514,7 @@ Durable lock rows that serialize suppression and send authorization. Columns: `i
 
 #### `contact_safety_checks`
 
-Proof that suppression and the 90-day contact rule were evaluated at each required gate. Columns: `id`, `company_id`, `person_id`, nullable `candidacy_id`, `phase` (`surface`, `send`), nullable `matched_suppression_id`, nullable `recent_contact_message_id`, `contact_window_days` (default `90`), `outcome` (`allowed`, `blocked`, `overridden`), identifiers checked as redacted hashes, nullable `override_by_member_id`, nullable `override_reason`, `checked_at`, `correlation_id`. An override is valid only for the recent-contact rule; active suppression cannot be bypassed by this record. Index `(company_id, person_id, checked_at DESC)` and `(candidacy_id, phase, checked_at DESC)`. Send-time checks occur inside the transaction that queues the send; a stale earlier check is never reused.
+Proof that suppression and the 90-day contact rule were evaluated at each required gate. Columns: `id`, `company_id`, `role_id`, `person_id`, nullable `candidacy_id`, `phase` (`surface`, `send`), nullable `matched_suppression_id`, nullable `recent_contact_message_id`, `contact_window_days` (default `90`), `outcome` (`allowed`, `blocked`, `overridden`), `checked_identifier_hashes_json` containing only redacted identifier hashes, nullable `override_by_member_id`, nullable `override_reason`, `checked_at`, `correlation_id`. Composite FKs bind Role to Company, any Candidacy to Role/Person, any suppression to Company, and any recent Message to Company/Person; a send-phase check requires a Candidacy. An override is valid only for the recent-contact rule; active suppression cannot be bypassed by this record. Index `(company_id, person_id, checked_at DESC)` and `(candidacy_id, phase, checked_at DESC)`. Send-time checks occur inside the transaction that queues the send; a stale earlier check is never reused.
 
 #### Ninety-day cross-role dedupe
 
@@ -533,11 +536,11 @@ The warmed asset is the inbox. Display name and signature belong to Campaign ver
 
 #### `campaigns`
 
-Stable Role outreach aggregate. Columns: `id`, `role_id`, `status`, nullable `current_version_id`, nullable `launched_version_id`, `lock_version`, `created_by_member_id`, `created_at`, `updated_at`, `launched_at`, `archived_at`. V1 UQ `role_id` enforces exactly one Campaign per Role. Put this UQ in a named migration so V2 can deliberately replace it with an active-campaign constraint.
+Stable Role outreach aggregate. Columns: `id`, copied `company_id`, `role_id`, `status`, nullable `current_version_id`, nullable `launched_version_id`, `lock_version`, `created_by_member_id`, `created_at`, `updated_at`, `launched_at`, `archived_at`. The composite Role FK enforces Company ownership, and both version pointers must reference this Campaign and Company. V1 UQ `role_id` enforces exactly one Campaign per Role. Put this UQ in a named migration so V2 can deliberately replace it with an active-campaign constraint.
 
 #### `campaign_versions`
 
-Immutable sending identity and sequence header. Columns: `id`, `campaign_id`, `version_number`, nullable `parent_version_id`, `sending_inbox_id`, `sender_display_name`, `signature_text`, `daily_cap_override`, `schema_version`, nullable `ai_run_id`, `created_by_member_id`, `created_at`. UQ `(campaign_id, version_number)` and `(id, campaign_id)`. Check override `1..30` and no greater than the inbox cap in the launch transaction.
+Immutable sending identity and sequence header. Columns: `id`, `campaign_id`, copied `company_id`, `version_number`, nullable `parent_version_id`, `sending_inbox_id`, `sender_display_name`, `signature_text`, `daily_cap_override`, `schema_version`, nullable `ai_run_id`, `created_by_member_id`, `created_at`. UQ `(campaign_id, version_number)` and `(id, campaign_id)`. Composite FKs require the Campaign and sending inbox to belong to the copied Company; parent versions stay in the same Campaign. Check override `1..30` and no greater than the inbox cap in the launch transaction.
 
 #### `campaign_steps`
 
@@ -558,6 +561,7 @@ One published Candidacy in a Campaign.
 | `campaign_version_id`        | `uuid`                   | Exact copy/sender version                               |
 | `publication_batch_id`       | `uuid`                   | Explicit human gate                                     |
 | `candidacy_id`               | `uuid`                   | UQ with `campaign_id` in V1                             |
+| `role_id`, `person_id`       | `uuid`                   | Copied ownership/provenance scope                       |
 | `status`                     | `campaign_member_status` | Operational projection                                  |
 | `selected_contact_method_id` | `uuid?`                  | Must be verified personal email before email enrollment |
 | `personalized_hook`          | `text?`                  | Grounded candidate-specific variable                    |
@@ -567,17 +571,17 @@ One published Candidacy in a Campaign.
 | `linkedin_only_at`           | `timestamptz?`           | Operational                                             |
 | `blocked_reason`             | `text?`                  | Suppression, gate, or provider failure                  |
 
-Indexes: `(campaign_id, status)`, `(candidacy_id)`. Creating a Membership and transitioning the Candidacy to `published` are one transaction. Enrichment starts only from the resulting outbox event.
+Composite FKs bind Campaign to Role, Candidacy to Role/Person, and the selected Contact Method to Person; the publication batch and version must belong to the same Campaign. Indexes: `(campaign_id, status)`, `(candidacy_id)`. Creating a Membership and transitioning the Candidacy to `published` are one transaction. Enrichment starts only from the resulting outbox event.
 
 #### `sequence_enrollments`
 
-Each attempt to place a Campaign Member into an email or LinkedIn sequence. Columns: `id`, `campaign_membership_id`, `channel`, `contact_method_id`, `status`, `provider_connection_id`, `provider_mapping_id`, `enrolled_at`, `paused_at`, `resumed_at`, `completed_at`, `stop_reason`, `idempotency_key`, `created_at`, `updated_at`. UQ `(provider_connection_id, idempotency_key)` and a partial UQ for one active enrollment per Membership/channel.
+Each attempt to place a Campaign Member into an email or LinkedIn sequence. Columns: `id`, `campaign_membership_id`, copied `campaign_version_id`, `candidacy_id`, and `person_id`, `channel`, `contact_method_id`, `status`, `provider_connection_id`, `provider_mapping_id`, `enrolled_at`, `paused_at`, `resumed_at`, `completed_at`, `stop_reason`, `idempotency_key`, `created_at`, `updated_at`. One composite FK freezes the Membership/version/Candidacy/Person scope; email Contact Methods must belong to that Person and equal the Membership's selected contact. UQ `(provider_connection_id, idempotency_key)` and a partial UQ on `(campaign_membership_id, channel) WHERE status IN ('pending', 'active', 'stopping', 'paused')` permits one active enrollment per Membership/channel.
 
 An email enrollment requires a warmed inbox, a verified personal email, a fresh send-time suppression check, and cap-valid Campaign version. “In-Sequence” is written only after provider acceptance, not when the job is queued.
 
 #### `sequence_step_executions`
 
-Provider execution per Campaign step. Columns: `id`, `sequence_enrollment_id`, `campaign_step_id`, nullable `message_id`, `status` (`scheduled`, `sent`, `delivered`, `bounced`, `cancelled`, `failed`), `scheduled_for`, `provider_accepted_at`, `sent_at`, `delivered_at`, `failed_at`, `provider_mapping_id`, `attempt_number`, `error_code`, `created_at`. UQ `(sequence_enrollment_id, campaign_step_id, attempt_number)`. Index `(status, scheduled_for)` and `(sequence_enrollment_id, position-equivalent lookup)`.
+Provider execution per Campaign step. Columns: `id`, `sequence_enrollment_id`, copied `campaign_version_id`, `provider_connection_id`, `channel`, and `candidacy_id`, `campaign_step_id`, nullable `message_id`, `status` (`scheduled`, `sent`, `delivered`, `bounced`, `cancelled`, `failed`), `scheduled_for`, `provider_accepted_at`, `sent_at`, `delivered_at`, `failed_at`, `provider_mapping_id`, `attempt_number`, `error_code`, `created_at`. Composite FKs require the copied execution scope to match the Enrollment, the step to match its Campaign version, and any Message to match provider/channel/Candidacy. UQ `(sequence_enrollment_id, campaign_step_id, attempt_number)`. Index `(status, scheduled_for)` and `(sequence_enrollment_id, position-equivalent lookup)`.
 
 Rendered subject/body live on the linked Message, ensuring later template edits cannot alter what was actually sent.
 
@@ -585,7 +589,7 @@ Rendered subject/body live on the linked Message, ensuring later template edits 
 
 #### `conversations`
 
-One provider thread for a Candidacy and channel. Columns: `id`, nullable `company_id`, nullable `role_id`, nullable `candidacy_id`, nullable `campaign_id`, nullable `submission_id`, `channel`, `provider_connection_id`, `external_thread_id`, `subject_snapshot`, `status` (`open`, `closed`, `unmatched`), `last_message_at`, `created_at`, `updated_at`. UQ `(provider_connection_id, channel, external_thread_id)` when an external ID exists. Index `(candidacy_id, channel, last_message_at DESC)`.
+One provider thread for a Candidacy and channel. Columns: `id`, nullable `company_id`, nullable `role_id`, nullable `candidacy_id`, nullable `campaign_id`, nullable `submission_id`, `channel`, `provider_connection_id`, `external_thread_id`, `subject_snapshot`, `status` (`open`, `closed`, `unmatched`), `last_message_at`, `created_at`, `updated_at`. A partial UQ on `(provider_connection_id, channel, external_thread_id) WHERE external_thread_id IS NOT NULL` deduplicates provider threads. Index `(candidacy_id, channel, last_message_at DESC)`.
 
 An unmatched HeyReach reply may begin with no Candidacy in a quarantine record; once linked, the full ownership columns are filled atomically and an Audit Event is written. Do not expose unmatched content outside allowlisted operators.
 
@@ -593,30 +597,36 @@ An unmatched HeyReach reply may begin with no Candidacy in a quarantine record; 
 
 The canonical transcript across email, LinkedIn, and Slack.
 
-| Column                             | Type                | Rules                                                   |
-| ---------------------------------- | ------------------- | ------------------------------------------------------- |
-| `id`                               | `uuid`              | PK                                                      |
-| `conversation_id`                  | `uuid`              | FK                                                      |
-| `company_id`, `role_id`            | `uuid?`             | Nullable only while an inbound thread is unmatched      |
-| `candidacy_id`, `person_id`        | `uuid?`             | Required after matching                                 |
-| `channel`                          | `message_channel`   | Must equal Conversation channel                         |
-| `direction`                        | `message_direction` | Inbound, outbound, or internal                          |
-| `sender_actor_kind`                | `actor_kind`        | With nullable Member/external actor/contact method refs |
-| `subject`                          | `text?`             | Rendered value                                          |
-| `body_text`                        | `text`              | Sanitized rendered content                              |
-| `body_html`                        | `text?`             | Sanitized and tightly rendered                          |
-| `external_message_id`              | `text?`             | Provider identity                                       |
-| `external_parent_message_id`       | `text?`             | Reply/thread relationship                               |
-| `provider_connection_id`           | `uuid`              | FK                                                      |
-| `provider_mapping_id`              | `uuid?`             | FK                                                      |
-| `webhook_inbox_id`                 | `uuid?`             | Raw callback provenance                                 |
-| `delivery_status`                  | `text`              | Evolving provider-normalized status                     |
-| `accepted_at`, `sent_at`           | `timestamptz?`      | Authoritative outbound provider milestones              |
-| `delivered_at`, `failed_at`        | `timestamptz?`      | Current delivery projection                             |
-| `occurred_at`, `recorded_at`       | `timestamptz`       | Provider time and Provena acceptance time               |
-| `raw_payload_retention_expires_at` | `timestamptz?`      | Raw payload lifecycle                                   |
+| Column                             | Type                | Rules                                              |
+| ---------------------------------- | ------------------- | -------------------------------------------------- |
+| `id`                               | `uuid`              | PK                                                 |
+| `conversation_id`                  | `uuid`              | FK                                                 |
+| `company_id`, `role_id`            | `uuid?`             | Nullable only while an inbound thread is unmatched |
+| `candidacy_id`, `person_id`        | `uuid?`             | Required after matching                            |
+| `channel`                          | `message_channel`   | Must equal Conversation channel                    |
+| `direction`                        | `message_direction` | Inbound, outbound, or internal                     |
+| `sender_actor_kind`                | `actor_kind`        | Selects the valid sender reference                 |
+| `sender_member_id`                 | `uuid?`             | Internal Member sender                             |
+| `sender_external_actor_id`         | `uuid?`             | External human/client sender                       |
+| `sender_person_id`                 | `uuid?`             | Candidate/Person sender                            |
+| `sender_contact_method_id`         | `uuid?`             | Exact email identity where known                   |
+| `sender_sending_inbox_id`          | `uuid?`             | Exact outbound inbox where known                   |
+| `sender_provider_connection_id`    | `uuid?`             | Exact Provider actor connection                    |
+| `subject`                          | `text?`             | Rendered value                                     |
+| `body_text`                        | `text`              | Sanitized rendered content                         |
+| `body_html`                        | `text?`             | Sanitized and tightly rendered                     |
+| `external_message_id`              | `text?`             | Provider identity                                  |
+| `external_parent_message_id`       | `text?`             | Reply/thread relationship                          |
+| `provider_connection_id`           | `uuid`              | FK                                                 |
+| `provider_mapping_id`              | `uuid?`             | FK                                                 |
+| `webhook_inbox_id`                 | `uuid?`             | Raw callback provenance                            |
+| `delivery_status`                  | `text`              | Evolving provider-normalized status                |
+| `accepted_at`, `sent_at`           | `timestamptz?`      | Authoritative outbound provider milestones         |
+| `delivered_at`, `failed_at`        | `timestamptz?`      | Current delivery projection                        |
+| `occurred_at`, `recorded_at`       | `timestamptz`       | Provider time and Provena acceptance time          |
+| `raw_payload_retention_expires_at` | `timestamptz?`      | Raw payload lifecycle                              |
 
-UQ `(provider_connection_id, channel, external_message_id)` where external ID exists. Index `(conversation_id, occurred_at, id)`, `(company_id, role_id, occurred_at DESC)`, `(company_id, person_id, sent_at DESC)` for 90-day contact checks, and `(candidacy_id, occurred_at DESC)`. `sent_at` is set only from provider-confirmed successful send evidence and is the authoritative initial “contacted” fact unless product policy chooses otherwise.
+A partial UQ on `(provider_connection_id, channel, external_message_id) WHERE external_message_id IS NOT NULL` deduplicates provider messages. Sender checks require the reference appropriate to `sender_actor_kind` and reject contradictory references. Index `(conversation_id, occurred_at, id)`, `(company_id, role_id, occurred_at DESC)`, `(company_id, person_id, sent_at DESC)` for 90-day contact checks, and `(candidacy_id, occurred_at DESC)`. `sent_at` is set only from provider-confirmed successful send evidence and is the authoritative initial “contacted” fact unless product policy chooses otherwise.
 
 #### `message_participants`
 
@@ -624,7 +634,7 @@ The exact sender and recipients as observed or sent. Columns: `id`, `message_id`
 
 #### `message_delivery_events`
 
-Append-only provider delivery history. Columns: `id`, `message_id`, `status` (`queued`, `accepted`, `sent`, `delivered`, `bounced`, `failed`, `cancelled`, `unsubscribed`), `provider_connection_id`, nullable `external_event_id`, `webhook_inbox_id`, `failure_code`, `occurred_at`, `recorded_at`. UQ `(provider_connection_id, external_event_id)` when present; index `(message_id, occurred_at, id)` and `(status, occurred_at)`. The latest valid event updates `messages.delivery_status`; bounce and unsubscribe commands also perform the required contact invalidation/suppression atomically.
+Append-only provider delivery history. Columns: `id`, `message_id`, `status` (`queued`, `accepted`, `sent`, `delivered`, `bounced`, `failed`, `cancelled`, `unsubscribed`), `provider_connection_id`, nullable `external_event_id`, `webhook_inbox_id`, `failure_code`, `occurred_at`, `recorded_at`. A partial UQ on `(provider_connection_id, external_event_id) WHERE external_event_id IS NOT NULL` deduplicates provider events; index `(message_id, occurred_at, id)` and `(status, occurred_at)`. The latest valid event updates `messages.delivery_status`; bounce and unsubscribe commands also perform the required contact invalidation/suppression atomically.
 
 #### `replies`
 
@@ -642,7 +652,7 @@ Structured log that decides future automation. Columns: `id`, `reply_message_id`
 
 #### `message_drafts`
 
-Editable AI/human drafts for candidate replies, Slack submission notes, intro emails, and client chase messages. Columns: `id`, `kind` (`candidate_reply`, `submission_note`, `intro_email`, `client_chase`), `company_id`, `role_id`, `candidacy_id`, nullable `conversation_id`, nullable `submission_id`, `channel`, `subject`, `body_text`, `status` (`suggested`, `edited`, `approved`, `sent`, `discarded`), nullable `ai_run_id`, `created_by_actor_kind`, nullable `created_by_member_id`, nullable `edited_by_member_id`, `created_at`, `edited_at`, `sent_message_id`. Actor checks require a Member for a human-created draft and an AI Run for an AI-created draft. A sent draft becomes immutable; further edits create a new draft.
+Editable AI/human drafts for candidate replies, Slack submission notes, intro emails, and client chase messages. Columns: `id`, `kind` (`candidate_reply`, `submission_note`, `intro_email`, `client_chase`), `company_id`, `role_id`, `candidacy_id`, nullable `conversation_id`, nullable `submission_id`, `channel`, `subject`, `body_text`, `status` (`suggested`, `edited`, `approved`, `sent`, `discarded`), nullable `ai_run_id`, `created_by_actor_kind`, nullable `created_by_member_id`, nullable `edited_by_member_id`, `created_at`, `edited_at`, `sent_message_id`. Composite FKs keep Conversation, Submission, and sent Message provenance inside the draft's Company/Role/Candidacy/channel scope. Actor checks require a Member for a human-created draft and an AI Run for an AI-created draft. A lifecycle trigger rejects both update and delete after the draft reaches `sent`; further edits create a new draft.
 
 #### `message_draft_sources`
 
@@ -673,7 +683,7 @@ Candidate cards sent to the client's Slack channel.
 | `lock_version`              | `bigint`            | Optimistic concurrency projection                                |
 | `created_at`, `updated_at`  | `timestamptz`       | Required                                                         |
 
-UQ `(candidacy_id, attempt_number)` and a partial UQ for one posting/pending attempt. Use `(role_id, post_requested_at)` for operational posting retries, plus a partial index `(role_id, posted_at)` where `status = pending` for decision aging/chase jobs.
+UQ `(candidacy_id, attempt_number)` and a partial UQ on `candidacy_id WHERE status IN ('posting', 'pending')` permits one in-flight client-review attempt. Use `(role_id, post_requested_at)` for operational posting retries, plus a partial index `(role_id, posted_at) WHERE status = 'pending'` for decision aging/chase jobs.
 
 The Submit click creates the Submission in `posting` status and an outbox event in one transaction; it does **not** move the Candidate yet. Only after the Slack API succeeds, and the external message reference plus `posted_at` are durably stored, does one transaction set the Submission to `pending` and transition `replied -> submitted`. A failed call sets `post_failed` and retries with the same idempotency key, so a Slack outage cannot appear as funnel delivery or time-to-first-submitted success.
 
@@ -683,23 +693,23 @@ Immutable single effective decision. Columns: `id`, UQ `submission_id`, `decisio
 
 #### `operator_tasks`
 
-Actionable CPL work and in-app notifications. Columns: `id`, `type` (`role_request_alert`, `post_approval_intro`, `pending_client_chase`, `manual_triage`, `provider_failure`), `assigned_member_id`, nullable `company_id`, `role_id`, `candidacy_id`, `submission_id`, and `message_draft_id`, `status` (`open`, `completed`, `dismissed`), `due_at`, `created_at`, `completed_at`, `dedupe_key`. UQ active `dedupe_key`; index `(assigned_member_id, status, due_at)`. Type-specific checks require the relevant subject—for example, a role-request alert can exist before a Role does. The >3-business-day chase job creates one deduplicated Task and suggested draft, not repeated Slack noise.
+Actionable CPL work and in-app notifications. Columns: `id`, `type` (`role_request_alert`, `post_approval_intro`, `pending_client_chase`, `manual_triage`, `provider_failure`), nullable `assigned_member_id`, `company_id`, `role_request_id`, `role_id`, `candidacy_id`, `submission_id`, and `message_draft_id`, `status` (`open`, `completed`, `dismissed`), `due_at`, `created_at`, `completed_at`, `dedupe_key`. The subject IDs are nullable individually and type-specific checks require the relevant one. A partial UQ on `dedupe_key WHERE status = 'open'` prevents duplicate active tasks; index `(assigned_member_id, status, due_at)`. For example, a role-request alert uses `role_request_id` and can exist before a Role does. The >3-business-day chase job creates one deduplicated Task and suggested draft, not repeated Slack noise.
 
 ### 8. Provider connections and Slack topology
 
 #### `provider_connections`
 
-Logical account/credential boundary. Columns: `id`, `provider`, `scope_type` (`global`, `company`, `workspace`), nullable `company_id`, `display_name`, `status`, nullable `credential_secret_ref`, nonsecret `config_json`, `capabilities_json`, `connected_at`, `last_health_check_at`, `last_error_code`, `created_by_member_id`, `created_at`, `updated_at`, `revoked_at`. UQ is provider/scope-specific. No access token, refresh token, API key, or signing secret appears in this table or application logs.
+Logical account/credential boundary. Columns: `id`, `provider`, `scope_type` (`global`, `company`, `workspace`), nonsecret `scope_key`, nullable `company_id`, `display_name`, `status`, nullable `credential_secret_ref`, nonsecret `config_json`, `capabilities_json`, `connected_at`, `last_health_check_at`, `last_error_code`, `created_by_member_id`, `created_at`, `updated_at`, `revoked_at`. UQ `(provider, scope_type, scope_key)` gives every logical connection a stable, nonsecret identity. Checks require a nonblank `scope_key`; global scope requires `scope_key = 'global'` and no Company, Company scope requires `company_id` and its UUID text as `scope_key`, and workspace scope uses its stable workspace identifier. No access token, refresh token, API key, or signing secret appears in this table or application logs.
 
-Dynamic provider credentials use protected Supabase Vault access under [ADR 0003](./adr/0003-provider-credential-storage.md); `credential_secret_ref` is an opaque store reference. Its Public Alpha restore/root-key gate must pass before live tokens, with AWS Secrets Manager as the port-compatible contingency. Static boot secrets remain in platform environment stores.
+Dynamic provider credentials use protected Supabase Vault access under [ADR 0003](./adr/0003-provider-credential-storage.md); `credential_secret_ref` is opaque `text` at this table boundary. The current Vault adapter may store a UUID-form reference, but consumers must not assume that format because AWS Secrets Manager remains the port-compatible contingency. The Vault Public Alpha restore/root-key gate must pass before live tokens. Static boot secrets remain in platform environment stores.
 
 #### `slack_installations`
 
-Retains installation-aware history while V1 uses the single `provena_workspace` installation selected by [ADR 0004](./adr/0004-slack-connect-topology.md). Columns: `id`, `provider_connection_id`, `installation_type` (`provena_workspace`, `client_workspace`), `app_id`, `enterprise_id`, `team_id`, `team_name`, `bot_user_id`, `installer_external_user_id`, `granted_scopes_json`, `status`, `installed_at`, `last_verified_at`, `revoked_at`. UQ `(app_id, enterprise_id, team_id)` with null-safe indexes. Tokens stay behind the Provider Connection's secret reference; `client_workspace` is unused unless a superseding ADR activates the fallback.
+Retains installation-aware history while V1 uses the single `provena_workspace` installation selected by [ADR 0004](./adr/0004-slack-connect-topology.md). Columns: `id`, `provider_connection_id`, copied `provider` (fixed to `slack`), `installation_type` (`provena_workspace`, `client_workspace`), `app_id`, `enterprise_id`, `team_id`, `team_name`, `bot_user_id`, `installer_external_user_id`, `granted_scopes_json`, `status`, `installed_at`, `last_verified_at`, `revoked_at`. The composite Provider Connection/provider FK prevents attachment to a non-Slack connection. UQ `(app_id, enterprise_id, team_id)` is null-safe. Tokens stay behind the Provider Connection's secret reference; `client_workspace` is unused unless a superseding ADR activates the fallback.
 
 #### `slack_channels`
 
-Company routing independent of installation topology. Columns: `id`, `company_id`, `slack_installation_id`, `channel_id`, `channel_name`, `is_slack_connect`, `remote_team_ids_json`, `status`, `bot_membership_verified_at`, `last_event_at`, `created_at`, `updated_at`. UQ `(slack_installation_id, channel_id)` and one active Company mapping per installation/channel. Index `(company_id, status)`. Roles reference this internal ID, never a pasted channel string after validation.
+Company routing independent of installation topology. Columns: `id`, `company_id`, `slack_installation_id`, `channel_id`, `channel_name`, `is_slack_connect`, `remote_team_ids_json`, `status`, `bot_membership_verified_at`, `last_event_at`, `created_at`, `updated_at`. UQ `(slack_installation_id, channel_id)` permits one Company mapping for that installation/channel identity. Index `(company_id, status)`. Roles reference this internal ID, never a pasted channel string after validation.
 
 #### `provider_object_mappings`
 
@@ -723,15 +733,15 @@ Expiring fallback replay protection for providers that supply no stable event ID
 
 The first durable write for Slack and Instantly callbacks and any provider webhook added later.
 
-Critical columns: `id`, `provider_connection_id`, `provider`, nullable `external_event_id`, nullable `webhook_dedupe_key_id`, `event_type`, `payload_json`, `payload_sha256`, `signature_verified_at`, `received_at`, `status`, `attempt_count`, `next_attempt_at`, `last_attempt_at`, `claimed_by`, `claim_token`, `lease_expires_at`, `processed_at`, `last_error_code`, `retention_expires_at`, `correlation_id`. UQ `(provider_connection_id, external_event_id)` when supplied; otherwise require the accepted fallback key. Index `(status, next_attempt_at)`, `(lease_expires_at)`, `(provider, received_at DESC)`.
+Critical columns: `id`, `provider_connection_id`, `provider`, nullable `external_event_id`, nullable `webhook_dedupe_key_id`, `event_type`, `payload_json`, `payload_sha256`, `signature_verified_at`, `received_at`, `status`, `attempt_count`, `next_attempt_at`, `last_attempt_at`, `claimed_by`, `claim_token`, `lease_expires_at`, `processed_at`, `last_error_code`, `retention_expires_at`, `correlation_id`. A partial UQ on `(provider_connection_id, external_event_id) WHERE external_event_id IS NOT NULL` handles provider identifiers; otherwise the accepted fallback key is required. Index `(status, next_attempt_at)`, `(lease_expires_at)`, `(provider, received_at DESC)`.
 
 Signature validation and timestamp/replay checks occur before acceptance. The short-lived Vercel ingress uses `provena_web` only through `private.accept_webhook_event(...)`, which atomically deduplicates and inserts the minimal inbox record; it receives no permission to normalize provider state. Acknowledge provider requests promptly after that durable write. The `provena_worker` role later claims and processes the event asynchronously using `FOR UPDATE SKIP LOCKED`, commits a lease before work leaves the transaction, and permits reclaim after expiry. Raw payloads receive short retention because they may contain PII and duplicated message bodies.
 
 #### `outbox_events`
 
-Transactional intent for every provider side effect. Columns: `id`, `aggregate_type`, `aggregate_id`, `event_type`, `payload_json`, `payload_schema_version`, `idempotency_key`, `correlation_id`, `causation_id`, `status`, `available_at`, `published_at`, `attempt_count`, `last_attempt_at`, `claimed_by`, `claim_token`, `lease_expires_at`, `last_error_code`, `created_at`. UQ `idempotency_key`; index `(status, available_at, created_at)` and `(lease_expires_at)`. Insert in the same transaction as the business state. Payloads contain durable record IDs and routing/schema metadata, not copied profiles, transcripts, messages, contact details, or other PII-heavy mutable objects.
+Transactional intent for every provider side effect. Columns: `id`, `aggregate_type`, `aggregate_id`, `event_type`, `payload_json`, `payload_schema_version`, `idempotency_key`, `correlation_id`, `causation_id`, `status`, `first_eligible_at`, `available_at`, `published_at`, `attempt_count`, `last_attempt_at`, `claimed_by`, `claim_token`, `lease_expires_at`, `last_error_code`, `created_at`. UQ `idempotency_key`; indexes `(status, available_at, created_at)`, `(status, first_eligible_at)`, and `(lease_expires_at)`. The durable intent fields—including `first_eligible_at`—are immutable after insert, while retry scheduling may move `available_at`; `first_eligible_at <= available_at` and the fixed timestamp is the age anchor for ADR 0005's 24-hour dead-letter boundary. Insert in the same transaction as the business state. Payloads contain durable record IDs and routing/schema metadata, not copied profiles, transcripts, messages, contact details, or other PII-heavy mutable objects.
 
-`claim_outbox_batch` uses `FOR UPDATE SKIP LOCKED`, writes a recoverable lease, and commits before the dispatcher publishes the durable ID to Inngest. A crash before publication leaves an expired lease to reclaim; a crash after Inngest accepts the event but before `published_at` may republish it. Success/failure updates therefore require the claim token, expired leases are reclaimable, and consumers remain idempotent. A scheduled dispatcher/reconciler scans eligible and stale rows so delivery never depends on an in-memory post-commit callback. Provider calls happen later inside idempotent workflow handlers.
+`private.claim_outbox_events(...)` uses `FOR UPDATE SKIP LOCKED`, writes a recoverable lease, and commits before the dispatcher publishes the durable ID to Inngest. A crash before publication leaves an expired lease to reclaim; a crash after Inngest accepts the event but before `published_at` may republish it. Success/failure updates therefore require the claim token, expired leases are reclaimable, and consumers remain idempotent. A scheduled dispatcher/reconciler scans eligible and stale rows so delivery never depends on an in-memory post-commit callback. Provider calls happen later inside idempotent workflow handlers.
 
 #### `idempotency_records`
 
@@ -761,9 +771,10 @@ Application validation improves errors; PostgreSQL constraints protect truth. Th
 14. A client Pass cannot be submitted without a structured reason or free text. Slack duplicate actions cannot replace a prior decision.
 15. Post-approval stages are manual transitions in V1. No calendar or Slack scraping mutates them.
 16. Provider-native unsubscribe, CPL-confirmed Not Interested, and manual DNC commands activate Company suppression under the contact-safety locks. The same transaction blocks pending Membership/step work, marks active enrollments `stopping`, and emits deduplicated provider-stop outbox work.
-17. Event, Feedback, version, decision, review-action, and finalized activity rows reject `UPDATE` and `DELETE` for the application role through append-only triggers and revoked privileges.
+17. Event, Feedback, fully immutable content-version, decision, review-action, and finalized activity rows reject `UPDATE` and `DELETE` through append-only triggers and revoked privileges.
+18. JD source identity and prompt content never change; JD fetch fields may advance only until success, prompt activation/retirement timestamps move one way, and neither row can be deleted. Outbox delivery state may advance, but intent fields—including `first_eligible_at`—never change.
 
-Cross-table conditions that cannot be expressed by a normal `CHECK` belong in narrow, tested transaction functions—not arbitrary triggers scattered through the schema. The initial protected function surface in `private` should include:
+Cross-table conditions that cannot be expressed by a normal `CHECK` belong in narrow, tested transaction functions—not arbitrary triggers scattered through the schema. As owning features activate behavior, the protected function surface in `private` should include:
 
 - `set_member_status`
 - `create_company`
@@ -781,7 +792,7 @@ Cross-table conditions that cannot be expressed by a normal `CHECK` belong in na
 - `record_submission_decision`
 - `accept_webhook_event`
 - `claim_webhook_batch`
-- `claim_outbox_batch`
+- `private.claim_outbox_events`
 
 These functions accept expected versions/states for optimistic concurrency and write Audit or state events. `set_member_status` also prevents removal of the final active Member. Define privileged functions with an empty `search_path`, fully qualify every referenced object, revoke `EXECUTE` from `PUBLIC`, `anon`, and `authenticated`, and grant it only to the runtime role that needs the command. Do not give application code permission to bypass them for protected columns.
 
@@ -908,10 +919,12 @@ supabase/
 
 `@provena/database` has a server-only public entry point and exposes an opaque
 database lifecycle/compatibility API rather than the generated Prisma client or
-browser data-access helpers. Its `app` projection intentionally has zero models
-until a feature owns queryable tables. Feature repositories and domain commands
-belong behind application ports rather than in Prisma model extensions that
-provider handlers can bypass.
+browser data-access helpers. Its checked `app` projection mirrors every
+queryable table and enum in the dormant V1 baseline; only the migration-owned
+`app.schema_revisions` ledger is deliberately excluded. Projection does not
+export repositories or authorize reads and writes. Feature repositories and
+domain commands belong behind application ports rather than in Prisma model
+extensions that provider handlers can bypass.
 
 Configure Prisma's datasource/multi-schema support for `app`; represent `auth_user_id` as a scalar in Prisma and add its FK to `auth.users(id)` with reviewed migration SQL rather than asking Prisma to manage Supabase's `auth` schema. Generated Prisma client output is not committed.
 
@@ -946,11 +959,11 @@ Transaction pooling does not support assumptions about session state, temporary 
 3. Never use any Prisma migrate or `db push` command. Production runs `supabase db push` exactly once from an environment-protected, concurrency-locked GitHub Actions release job using `DIRECT_URL`. Application build and startup commands never run migrations.
 4. Do not use the Supabase Table Editor or SQL Editor for unrecorded schema changes. Emergency SQL must be captured immediately as a migration and reconciled for drift.
 5. Run development migrations against local Supabase/Postgres with a disposable shadow/test database where the selected tool needs one, not the hosted production project.
-6. CI starts the complete local Supabase stack, applies every migration, and runs the generic constraint, grant, and migration tests. As features add reference data, Auth hooks, Storage policies, and RLS, their owning tests join the same managed-stack lane; a plain PostgreSQL container is insufficient for that contract. CI also migrates a snapshot of the previous release once a released schema exists to snapshot.
+6. CI starts the complete local Supabase stack, applies every migration, and runs the generic constraint, grant, and migration tests. As features add reference data, Auth hooks, Storage policies, and narrowly authorized RLS policies, their owning tests join the same managed-stack lane; a plain PostgreSQL container is insufficient for that contract. CI also migrates a snapshot of the previous release once a released schema exists to snapshot.
 7. Destructive changes use expand/backfill/contract releases. Add nullable columns or new tables first, backfill in resumable jobs, switch reads/writes, then remove only after verification.
 8. Back up and rehearse restoration before the first production migration that stores real candidate PII.
 
-Recommended migration order is schemas/extensions → identity/core → immutable versioning → People/Candidacies/state functions → suppression → campaigns/messages → submissions/Slack → reliability tables → grants/RLS → seed/reference data.
+ADR 0006 places the product table/enum skeleton after the generic schemas, roles, compatibility, and backup foundation. Later feature migrations add protected functions, narrow grants/policies, reference data, and any forward-only shape corrections in dependency-safe order.
 
 Release order is database first, then compatible application compute: CI proves clean replay and, once a released schema fixture exists, previous-version upgrade; the migration job acquires the release lock, applies and verifies the expected revision; compatible Vercel deployments and any optional connector then receive traffic. Each runtime declares the schema range it supports. Readiness fails and background claims pause outside that range, but no runtime attempts to repair the schema itself. Feature-owned synthetic command and callback/outbox smoke tests join the release only after those paths exist.
 
@@ -959,14 +972,14 @@ Use expand/backfill/contract so the prior application can run during rollout. Ap
 ### Environments and seed data
 
 - Local, staging, and production use separate Supabase databases/projects and separate OAuth/provider credentials. V1 has no hosted pull-request database.
-- Local development uses the complete Supabase CLI stack with checked-in configuration and replays the sole Supabase SQL migration history. Current tests exercise the generic private schemas and roles. Features add Auth-hook, RLS, and Storage-policy tests to the same managed stack when they create those objects; they do not replace Supabase with plain PostgreSQL.
+- Local development uses the complete Supabase CLI stack with checked-in configuration and replays the sole Supabase SQL migration history. Current tests exercise the generic foundation plus the dormant product catalog's exact relations/enums, ownership, RLS, backup access, and default-deny runtime grants. Features add Auth-hook, protected-command, narrow-grant, behavioral-invariant, RLS-policy, and Storage-policy tests to the same managed stack when they activate those behaviors; they do not replace Supabase with plain PostgreSQL.
 - Never copy production candidate PII into local or staging. Use deterministic synthetic Companies, Roles, People, messages, and provider fixtures.
 - Seed only migration-owned reference data such as transition definitions and reason-code defaults. Product/client data is not seed data.
 - Keep region alignment: the production database, Vercel compute that executes Inngest handlers, and any optional persistent connector should be as close as practical to the selected East US Supabase region. Inngest Cloud is the orchestration control plane, not the application compute location.
 
 ## Index and query plan
 
-The earlier table sections list local indexes. The first migration should also validate these end-to-end access paths with realistic synthetic volume:
+The dormant baseline creates the planned indexes listed above. Each owning feature must validate its end-to-end access paths with realistic synthetic volume before that query becomes live:
 
 | Product query                | Primary access path                                                                                                  |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -1057,7 +1070,7 @@ Deletion is a controlled workflow, not cascading SQL from the UI. It must identi
 
 ## Supabase project checklist
 
-Before the first migration:
+Before the first hosted product-schema release and before live PII:
 
 - Production organization/project ownership is company-controlled, with MFA and at least two recovery-capable owners.
 - Region is East US/North Virginia as selected, and the Vercel web/job compute plus any optional persistent connector are region-aligned.

@@ -12,6 +12,7 @@ import {
   MINIMUM_RUNTIME_SCHEMA_REVISION,
 } from "../../packages/database/src/schema-compatibility.js";
 import type { MigrationFile } from "../database/migration-contract.js";
+import { readProductionBackupClassification } from "./classification.js";
 import type { CommandRunner } from "./create-production-backup.js";
 import type { ProductionBackupManifest } from "./manifest.js";
 import {
@@ -30,6 +31,9 @@ const productionProjectRef = "abcdefghijklmnopqrst";
 const stagingProjectRef = "bcdefghijklmnopqrstu";
 const recoveryProjectRef = "cdefghijklmnopqrstuv";
 const bundleRoot = "/tmp/provena-hosted-recovery-bundle";
+const exportedTables = readProductionBackupClassification()
+  .databaseTables.filter(({ disposition }) => disposition === "exported")
+  .map(({ name }) => name);
 const config: HostedProductionRecoveryConfig = {
   directUrl: `postgresql://postgres.${recoveryProjectRef}:secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require`,
   productionProjectRef,
@@ -39,8 +43,8 @@ const config: HostedProductionRecoveryConfig = {
 };
 const inventory: readonly MigrationFile[] = [
   {
-    filename: `${MAX_SCHEMA_REVISION}_enable_production_backups.sql`,
-    name: "enable_production_backups",
+    filename: `${MAX_SCHEMA_REVISION}_create_v1_product_schema_baseline.sql`,
+    name: "create_v1_product_schema_baseline",
     statements: [],
     version: MAX_SCHEMA_REVISION,
   },
@@ -52,7 +56,7 @@ const manifest: ProductionBackupManifest = {
   database: {
     archivePath: "database/app-data.dump",
     excludedTables: ["app.schema_revisions"],
-    exportedTables: [],
+    exportedTables,
   },
   files: [
     {
@@ -220,7 +224,7 @@ test("resets, restores, verifies, and proves a clean target", async () => {
     ),
     {
       backupId,
-      exportedTables: 0,
+      exportedTables: exportedTables.length,
       recoveryProjectRef,
     },
   );

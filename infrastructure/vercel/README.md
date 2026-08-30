@@ -5,9 +5,10 @@ completed successfully; both canonical services are live and passed liveness,
 authenticated readiness, Inngest registry sync, and the infrastructure canary<br>
 **Last verified:** August 29, 2026
 
-This capability owns generic staging deployment infrastructure only. It does
-not create product tables, Auth or Storage resources, provider settings,
-business functions, schedules, or product smoke paths.
+This capability owns generic staging deployment infrastructure and applies the
+checked migration history, including dormant product tables. Applying those
+tables does not activate product behavior or create Auth or Storage resources,
+provider settings, business functions, schedules, or product smoke paths.
 
 ## Live inventory
 
@@ -58,6 +59,10 @@ infrastructure canary, and passed liveness and authenticated readiness for both
 canonical services. GitHub deployment `6152216090` reported success at
 `2026-08-29T04:18:22Z`. Both public `/api/health` endpoints were rechecked
 afterward and return exact `200 { "status": "ok" }`.
+
+That run proves only the earlier generic database foundation. It predates the
+dormant V1 product-schema migration, which has not yet been applied to hosted
+staging.
 
 The recorded credential-free bootstrap IDs are retained as historical
 first-release evidence; they are no longer the deployments behind the canonical

@@ -56,9 +56,10 @@ want to stop it while preserving its Docker volumes.
 
 ## How development works
 
-Features are implemented vertically: schema and domain rules, application use
-cases, adapters, UI or API routes, background work, and tests land together.
-Keep framework code thin and put reusable behavior in the shared packages.
+Features are implemented vertically: domain rules and any required schema
+evolution, application use cases, adapters, UI or API routes, background work,
+and tests land together. Keep framework code thin and put reusable behavior in
+the shared packages.
 
 | Location                | Responsibility                                            |
 | ----------------------- | --------------------------------------------------------- |
@@ -92,13 +93,17 @@ pnpm db:generate
 pnpm typecheck
 ```
 
-`pnpm db:reset` destroys and recreates only the local database. New product
-tables belong in `app`; protected database functions belong in `private`.
-Each feature should include the required revision record, grants and RLS,
-pgTAP coverage, Prisma projection changes for queryable tables, schema
-compatibility bounds, backup classification, and synthetic fixtures where
-needed. See the [Supabase implementation guide](docs/SUPABASE_IMPLEMENTATION.md)
-for the complete contract.
+`pnpm db:reset` destroys and recreates only the local database. The checked
+migration history precreates the empty, default-deny V1 product relations in
+`app`; this gives feature developers a shared physical baseline without making
+the fixture-backed product persistent. Protected database functions belong in
+`private`. Any feature that evolves the baseline still includes a forward
+migration, revision record, grants and RLS changes, pgTAP coverage, matching
+Prisma projection, schema compatibility bounds, backup classification, and
+synthetic fixtures where needed. Feature-owned commands and narrowly scoped
+runtime access activate tables only when their behavior is implemented. See the
+[Supabase implementation guide](docs/SUPABASE_IMPLEMENTATION.md) for the complete
+contract.
 
 Studio is useful for inspecting local tables and data, but application behavior
 must be verified through the least-privilege web or worker database path.
@@ -202,9 +207,12 @@ backup recovery before asserting that the worktree stayed clean.
 Local feature development and CI do not depend on hosted accounts. Hosted
 staging completed its first credentialed, database-backed release on August 29,
 2026: both apps passed authenticated readiness, the Inngest registry synced, and
-the infrastructure canary completed. Production, live telemetry verification,
-backups, and recovery are not operational yet. Check the deployment and
-operations documents below for the current activation status and run evidence.
+the infrastructure canary completed. That recorded release proves the generic
+foundation, not application of the subsequently checked dormant V1 relational
+baseline; a later protected release must record that hosted change. Production,
+live telemetry verification, backups, and recovery are not operational yet.
+Check the deployment and operations documents below for the current activation
+status and run evidence.
 
 ## Documentation
 

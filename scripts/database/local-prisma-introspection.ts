@@ -25,6 +25,10 @@ import {
   sinkRejectedLocalSupabasePromise,
 } from "./local-supabase-async-boundary.js";
 import { runLocalPrismaSchemaCheck } from "./local-prisma-schema-check.js";
+import {
+  createPrismaMultiSchemaIntrospectionSeed,
+  sanitizePrismaMultiSchemaIntrospection,
+} from "./prisma-projection.js";
 
 const pinnedPrismaVersion = "7.10.0" as const;
 const maximumSchemaUnits = 4 * 1_024 * 1_024;
@@ -75,6 +79,7 @@ export interface LocalPrismaIntrospectionWorkspace {
   readonly check: LocalPrismaIntrospectionRun;
   readonly dispose: () => boolean;
   readonly first: LocalPrismaIntrospectionRun;
+  readonly pullSchema: string;
   readonly root: string;
   readonly second: LocalPrismaIntrospectionRun;
   readonly verify: (
@@ -509,6 +514,8 @@ export function createLocalPrismaIntrospectionWorkspace(
 
   let root: string | undefined;
   try {
+    const pullSchema = createPrismaMultiSchemaIntrospectionSeed(checkedSchema);
+    if (!isSchemaText(pullSchema)) throw failure(workspaceFailureMessage);
     const temporaryRoot = realpathSync.native(tmpdir());
     const uid = currentUid();
     if (!path.isAbsolute(temporaryRoot)) throw failure(workspaceFailureMessage);
@@ -520,13 +527,8 @@ export function createLocalPrismaIntrospectionWorkspace(
     }
 
     const check = createRun(workspaceRoot, "check", checkConfig, checkedSchema);
-    const first = createRun(workspaceRoot, "pull-1", pullConfig, checkedSchema);
-    const second = createRun(
-      workspaceRoot,
-      "pull-2",
-      pullConfig,
-      checkedSchema,
-    );
+    const first = createRun(workspaceRoot, "pull-1", pullConfig, pullSchema);
+    const second = createRun(workspaceRoot, "pull-2", pullConfig, pullSchema);
     let disposed = false;
 
     const verify = (
@@ -591,14 +593,15 @@ export function createLocalPrismaIntrospectionWorkspace(
       check,
       dispose,
       first,
+      pullSchema,
       root: workspaceRoot,
       second,
       verify,
     });
     if (
       !verify("check", checkedSchema) ||
-      !verify("first", checkedSchema) ||
-      !verify("second", checkedSchema)
+      !verify("first", pullSchema) ||
+      !verify("second", pullSchema)
     ) {
       throw failure(workspaceFailureMessage);
     }
@@ -696,7 +699,7 @@ function runLocalPrismaPull(
         "--schema",
         schemaPath,
         "--schemas",
-        "app",
+        "app,auth",
       ],
       {
         cwd: temporaryDirectory,
@@ -730,9 +733,11 @@ function runLocalPrismaPull(
 
 /**
  * Validate and format an isolated copy of the checked query projection, then
- * perform two independent non-force enrichment pulls from separate exact
- * seeds. This function does not discover or start Supabase, mutate a schema,
- * compare projections, or expose a product model.
+ * perform two independent non-force app/Auth enrichment pulls from separate
+ * exact derived seeds. Managed Auth blocks and the reviewed cross-schema
+ * relation metadata are removed before returning the app-only projections.
+ * This function does not discover or start Supabase, mutate a schema, compare
+ * projections, or expose a product model.
  */
 export function introspectLocalPrismaProjection(
   databaseUrl: string,
@@ -769,20 +774,20 @@ export function introspectLocalPrismaProjection(
       }
     }
 
+    const pullSchema = workspace.pullSchema;
     const pull = (
       name: "first" | "second",
       run: LocalPrismaIntrospectionRun,
     ): string => {
-      if (workspace?.verify(name, checkedSchema) !== true) {
+      if (workspace?.verify(name, pullSchema) !== true) {
         throw failure(workspaceFailureMessage);
       }
-      const liveSchema = runLocalPrismaPull(databaseUrl, installation, run);
-      if (
-        !isSchemaText(liveSchema) ||
-        workspace?.verify(name, checkedSchema) !== true
-      ) {
+      const rawSchema = runLocalPrismaPull(databaseUrl, installation, run);
+      if (workspace?.verify(name, pullSchema) !== true) {
         throw failure(pullFailureMessage);
       }
+      const liveSchema = sanitizePrismaMultiSchemaIntrospection(rawSchema);
+      if (!isSchemaText(liveSchema)) throw failure(pullFailureMessage);
       return liveSchema;
     };
 

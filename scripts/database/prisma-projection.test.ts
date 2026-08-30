@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createPrismaMultiSchemaIntrospectionSeed,
   parsePrismaBlocks,
   PrismaProjectionError,
+  sanitizePrismaMultiSchemaIntrospection,
   verifyPrismaProjection,
 } from "./prisma-projection.js";
 
@@ -49,6 +51,130 @@ const widgetState = `enum WidgetState {
   @@schema("app")
 }`;
 
+const memberWithManagedAuthRelation = `model members {
+  id           String  @id @db.Uuid
+  auth_user_id String? @unique @db.Uuid
+  users        users?  @relation(fields: [auth_user_id], references: [id], onUpdate: NoAction)
+
+  @@schema("app")
+}`;
+
+const memberWithoutManagedAuthRelation = `model members {
+  id           String  @id @db.Uuid
+  auth_user_id String? @unique @db.Uuid
+
+  @@schema("app")
+}`;
+
+const authUsers = `model users {
+  id      String   @id @db.Uuid
+  members members?
+
+  @@schema("auth")
+}`;
+
+const authSessions = `model sessions {
+  id      String @id @db.Uuid
+  user_id String @db.Uuid
+
+  @@schema("auth")
+}`;
+
+const authAssuranceLevel = `enum assurance_level {
+  aal1
+  aal2
+
+  @@schema("auth")
+}`;
+
+const inferredManyRelationFixture = `model campaign_versions {
+  campaigns_campaigns_current_version_id_id_company_idTocampaign_versions  campaigns?
+  campaigns_campaigns_launched_version_id_id_company_idTocampaign_versions campaigns?
+
+  @@schema("app")
+}
+
+model roles {
+  campaigns     campaigns?
+  sourcing_runs sourcing_runs?
+
+  @@schema("app")
+}
+
+model candidate_state_events {
+  candidacies_candidacies_current_state_event_id_idTocandidate_state_events candidacies?
+
+  @@schema("app")
+}
+
+model candidate_evaluations {
+  candidacies candidacies?
+
+  @@schema("app")
+}
+
+model company_brain_versions {
+  company_brains_company_brains_current_version_id_idTocompany_brain_versions company_brains?
+
+  @@schema("app")
+}
+
+model person_profile_snapshots {
+  people_people_current_profile_snapshot_id_idToperson_profile_snapshots people?
+
+  @@schema("app")
+}
+
+model sourcing_run_results {
+  review_actions review_actions?
+
+  @@schema("app")
+}
+
+model role_brain_versions {
+  role_brains_role_brains_current_version_id_idTorole_brain_versions         role_brains?
+  role_brains_role_brains_latest_approved_version_id_idTorole_brain_versions role_brains?
+
+  @@schema("app")
+}
+
+model job_description_versions {
+  roles_roles_current_job_description_id_idTojob_description_versions roles?
+
+  @@schema("app")
+}
+
+model strategy_versions {
+  strategies_strategies_current_version_id_idTostrategy_versions         strategies?
+  strategies_strategies_latest_approved_version_id_idTostrategy_versions strategies?
+
+  @@schema("app")
+}
+
+model feedback_events {
+  submission_decisions submission_decisions?
+
+  @@schema("app")
+}
+
+model candidacies {
+  submissions submissions?
+
+  @@schema("app")
+}
+
+model conversations {
+  submissions_submissions_slack_conversation_id_company_id_role_id_candidacy_idToconversations submissions?
+
+  @@schema("app")
+}
+
+model message_drafts {
+  submissions_submissions_source_draft_id_company_id_role_id_candidacy_idTomessage_drafts submissions?
+
+  @@schema("app")
+}`;
+
 function schema(...blocks: readonly string[]): string {
   return `${scaffolding}${blocks.length === 0 ? "" : `\n\n${blocks.join("\n\n")}`}\n`;
 }
@@ -56,6 +182,142 @@ function schema(...blocks: readonly string[]): string {
 function verify(checked: string, live: string, repeatedLive = live): void {
   verifyPrismaProjection(checked, live, repeatedLive);
 }
+
+test("widens only the disposable introspection seed to app and auth", () => {
+  const checked = schema(widget, widgetState);
+  const seed = createPrismaMultiSchemaIntrospectionSeed(checked);
+
+  assert.equal(seed, checked.replace('["app"]', '["app", "auth"]'));
+  assert.equal(checked.includes('schemas  = ["app", "auth"]'), false);
+});
+
+test("reduces multi-schema introspection to the exact app projection", () => {
+  const raw = schema(
+    protectedRevision,
+    memberWithManagedAuthRelation,
+    widget,
+    authUsers,
+    authSessions,
+    authAssuranceLevel,
+  ).replace('["app"]', '["app", "auth"]');
+
+  const sanitized = sanitizePrismaMultiSchemaIntrospection(raw);
+
+  assert.equal(
+    sanitized,
+    schema(protectedRevision, memberWithoutManagedAuthRelation, widget),
+  );
+  assert.match(sanitized, /auth_user_id String\? @unique @db[.]Uuid/u);
+  assert.doesNotMatch(sanitized, /@@schema\("auth"\)/u);
+  assert.doesNotMatch(sanitized, /users\s+users\?/u);
+  assert.doesNotThrow(() =>
+    verify(
+      schema(memberWithoutManagedAuthRelation, widget),
+      sanitized,
+      sanitized,
+    ),
+  );
+});
+
+test("never hides another app change while reducing managed auth", () => {
+  const changedWidget = widget.replace("label String?", "label Int?");
+  const raw = schema(
+    protectedRevision,
+    memberWithManagedAuthRelation,
+    changedWidget,
+    authUsers,
+  ).replace('["app"]', '["app", "auth"]');
+
+  const sanitized = sanitizePrismaMultiSchemaIntrospection(raw);
+
+  assert.match(sanitized, /label Int\?/u);
+  assert.throws(() =>
+    verify(
+      schema(memberWithoutManagedAuthRelation, widget),
+      sanitized,
+      sanitized,
+    ),
+  );
+});
+
+test("normalizes every reviewed many-side relation including historical sourcing runs", () => {
+  const raw = schema(
+    protectedRevision,
+    memberWithManagedAuthRelation,
+    inferredManyRelationFixture,
+    authUsers,
+  ).replace('["app"]', '["app", "auth"]');
+
+  const sanitized = sanitizePrismaMultiSchemaIntrospection(raw);
+
+  assert.match(sanitized, /sourcing_runs\s+sourcing_runs\[\]/u);
+  assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
+  assert.equal(
+    Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
+    18,
+  );
+});
+
+test("requires exactly the reviewed active app/Auth relation edge", () => {
+  const base = schema(
+    protectedRevision,
+    memberWithManagedAuthRelation,
+    authUsers,
+  ).replace('["app"]', '["app", "auth"]');
+  const invalid = [
+    base.replace(
+      "  users        users?  @relation(fields: [auth_user_id], references: [id], onUpdate: NoAction)\n",
+      "  /// users users? @relation(fields: [auth_user_id], references: [id], onUpdate: NoAction)\n",
+    ),
+    base.replace("  members members?\n", "  /// members members?\n"),
+    base.replace(
+      "  members members?\n",
+      "  members members?\n  members members?\n",
+    ),
+    base.replace(
+      "  members members?\n",
+      "  members members?\n  other_members members?\n",
+    ),
+    base.replace("fields: [auth_user_id]", "fields: [id]"),
+    base.replace('@@schema("auth")', '@@schema("private")'),
+    `${base}\nmodel campaign_versions {
+  id                                                                      String      @id
+  campaigns_campaigns_current_version_id_id_company_idTocampaign_versions campaigns?
+
+  @@schema("app")
+}\n`,
+  ];
+
+  for (const candidate of invalid) {
+    assert.throws(
+      () => sanitizePrismaMultiSchemaIntrospection(candidate),
+      PrismaProjectionError,
+    );
+  }
+});
+
+test("requires the exact ordered multi-schema datasource boundary", () => {
+  const base = schema(
+    protectedRevision,
+    memberWithManagedAuthRelation,
+    authUsers,
+  ).replace('["app"]', '["app", "auth"]');
+  const invalid = [
+    base.replace('["app", "auth"]', '["auth", "app"]'),
+    base.replace('  schemas  = ["app", "auth"]\n', ""),
+    base.replace(
+      '  schemas  = ["app", "auth"]\n',
+      '  schemas  = ["app", "auth"]\n  schemas  = ["app", "auth"]\n',
+    ),
+  ];
+
+  for (const candidate of invalid) {
+    assert.throws(
+      () => sanitizePrismaMultiSchemaIntrospection(candidate),
+      PrismaProjectionError,
+    );
+  }
+});
 
 test("parses formatted blocks without trusting braces in strings or comments", () => {
   const input = `// leading comment\r\n${scaffolding.replaceAll("\n", "\r\n")}\r\n\r\n/** top-level } comment */\r\nmodel ÜWidget {\r\n  /** } " // @@schema("private") */\r\n  id String @default("a } \\\"quoted\\\" value")\r\n  @@map("widgets")\r\n  @@schema("app")\r\n}\r\n`;

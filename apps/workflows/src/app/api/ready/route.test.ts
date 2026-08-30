@@ -20,7 +20,7 @@ vi.mock("@provena/config/workflows-readiness", () => ({
 
 vi.mock("@provena/database", () => ({
   createDatabase: vi.fn(),
-  MAX_SCHEMA_REVISION: "20260828115502",
+  MAX_SCHEMA_REVISION: "20260830020852",
   MIN_SCHEMA_REVISION: "20260828111059",
 }));
 

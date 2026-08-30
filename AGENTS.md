@@ -10,13 +10,15 @@ intake, sourcing, CPL review, outreach, reply triage, and client approval throug
 a Slack-native experience.
 
 Keep current behavior distinct from target architecture. The checked web routes
-currently render deterministic fixture-backed product states. The database and
-workflow layers provide a generic, default-deny foundation, not the PRD's product
-schema or business workflows. Authentication, product persistence, provider/AI
-execution, and real mutations arrive as feature-owned vertical slices. Verify
-this boundary in the code and `README.md`; update this section and the README when
-it changes. Never invent an API, table, provider capability, or deployment merely
-because a target document describes it.
+currently render deterministic fixture-backed product states. The database layer
+contains the generic foundation plus a precreated, empty, default-deny V1
+relational baseline; table existence does not make product persistence or a
+business workflow live. Authentication, repositories, protected commands,
+narrow runtime grants, provider/AI execution, and real mutations arrive as
+feature-owned vertical slices. Verify this boundary in the code and `README.md`;
+update this section and the README when it changes. Never invent an API, table,
+provider capability, or deployment merely because a target document describes
+it.
 
 ## Sources of truth
 
@@ -61,9 +63,10 @@ generated block.
 
 ## Architecture and implementation rules
 
-- Implement product capabilities as coherent vertical slices: schema and domain
-  invariants, application command, adapters, transport/UI, background work, and
-  tests land together. Keep App Router pages and Route Handlers thin.
+- Implement product capabilities as coherent vertical slices: domain invariants
+  and any required schema evolution, application command, adapters,
+  transport/UI, background work, and tests land together. Keep App Router pages
+  and Route Handlers thin.
 - PostgreSQL is the canonical operational state. External providers are adapters,
   not alternate sources of truth. Never use module memory, `/tmp`, or an
   in-process queue for durable business state.

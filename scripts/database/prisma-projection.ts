@@ -12,6 +12,74 @@ const maximumBlockCount = 10_000;
 const prismaIdentifierStart = /^\p{L}$/u;
 const prismaIdentifierContinuation = /^(?:\p{L}|[0-9_])$/u;
 const prismaSpaceSeparator = /^\p{Zs}$/u;
+const inferredManyRelationCorrections = Object.freeze([
+  [
+    "campaign_versions",
+    "campaigns_campaigns_current_version_id_id_company_idTocampaign_versions",
+    "campaigns",
+  ],
+  [
+    "campaign_versions",
+    "campaigns_campaigns_launched_version_id_id_company_idTocampaign_versions",
+    "campaigns",
+  ],
+  ["roles", "campaigns", "campaigns"],
+  ["roles", "sourcing_runs", "sourcing_runs"],
+  [
+    "candidate_state_events",
+    "candidacies_candidacies_current_state_event_id_idTocandidate_state_events",
+    "candidacies",
+  ],
+  ["candidate_evaluations", "candidacies", "candidacies"],
+  [
+    "company_brain_versions",
+    "company_brains_company_brains_current_version_id_idTocompany_brain_versions",
+    "company_brains",
+  ],
+  [
+    "person_profile_snapshots",
+    "people_people_current_profile_snapshot_id_idToperson_profile_snapshots",
+    "people",
+  ],
+  ["sourcing_run_results", "review_actions", "review_actions"],
+  [
+    "role_brain_versions",
+    "role_brains_role_brains_current_version_id_idTorole_brain_versions",
+    "role_brains",
+  ],
+  [
+    "role_brain_versions",
+    "role_brains_role_brains_latest_approved_version_id_idTorole_brain_versions",
+    "role_brains",
+  ],
+  [
+    "job_description_versions",
+    "roles_roles_current_job_description_id_idTojob_description_versions",
+    "roles",
+  ],
+  [
+    "strategy_versions",
+    "strategies_strategies_current_version_id_idTostrategy_versions",
+    "strategies",
+  ],
+  [
+    "strategy_versions",
+    "strategies_strategies_latest_approved_version_id_idTostrategy_versions",
+    "strategies",
+  ],
+  ["feedback_events", "submission_decisions", "submission_decisions"],
+  ["candidacies", "submissions", "submissions"],
+  [
+    "conversations",
+    "submissions_submissions_slack_conversation_id_company_id_role_id_candidacy_idToconversations",
+    "submissions",
+  ],
+  [
+    "message_drafts",
+    "submissions_submissions_source_draft_id_company_id_role_id_candidacy_idTomessage_drafts",
+    "submissions",
+  ],
+] as const);
 
 interface TopLevelBlock {
   readonly body: string;
@@ -22,6 +90,17 @@ interface TopLevelBlock {
 
 interface ProjectionBlock extends TopLevelBlock {
   readonly identity: string;
+}
+
+interface IntrospectedProjectionBlock extends ProjectionBlock {
+  readonly databaseSchema: "app" | "auth";
+}
+
+interface ModelReference {
+  readonly arity: "" | "?" | "[]";
+  readonly block: IntrospectedProjectionBlock;
+  readonly field: string;
+  readonly type: string;
 }
 
 export class PrismaProjectionError extends Error {
@@ -378,6 +457,215 @@ function compareIdentity(left: ProjectionBlock, right: ProjectionBlock) {
   return 0;
 }
 
+function rewrittenDatasourceSchemas(
+  block: TopLevelBlock,
+  source: readonly string[],
+  target: readonly string[],
+): string {
+  const maskedBody = commentMaskedBody(block.body);
+  const horizontalWhitespace = String.raw`[\t\p{Zs}]`;
+  const encodedSource = source.map((value) => JSON.stringify(value)).join(",");
+  const assignment = new RegExp(
+    `^${horizontalWhitespace}*schemas${horizontalWhitespace}*=${horizontalWhitespace}*\\[${horizontalWhitespace}*${encodedSource.replaceAll(",", `${horizontalWhitespace}*,${horizontalWhitespace}*`)}${horizontalWhitespace}*\\]${horizontalWhitespace}*$`,
+    "gmu",
+  );
+  const matches = Array.from(maskedBody.matchAll(assignment));
+  if (matches.length !== 1 || matches[0]?.index === undefined) {
+    throw new PrismaProjectionError(
+      "The Prisma datasource does not have the exact reviewed schema boundary.",
+    );
+  }
+
+  const match = matches[0];
+  const start = match.index;
+  const end = start + match[0].length;
+  const original = block.body.slice(start, end);
+  const openingBracket = original.indexOf("[");
+  const closingBracket = original.lastIndexOf("]");
+  if (openingBracket < 0 || closingBracket <= openingBracket) {
+    throw malformedSchema();
+  }
+  const replacement = `${original.slice(0, openingBracket + 1)}${target
+    .map((value) => JSON.stringify(value))
+    .join(", ")}${original.slice(closingBracket)}`;
+  const body = `${block.body.slice(0, start)}${replacement}${block.body.slice(end)}`;
+  const openingBrace = block.canonical.indexOf("{");
+  if (openingBrace < 0) throw malformedSchema();
+  return `${block.canonical.slice(0, openingBrace + 1)}${body}}`;
+}
+
+function introspectedProjectionBlocks(
+  topLevelBlocks: readonly TopLevelBlock[],
+): readonly IntrospectedProjectionBlock[] {
+  const blocks: IntrospectedProjectionBlock[] = [];
+  const databaseIdentities = new Set<string>();
+  const logicalIdentities = new Set<string>();
+
+  for (const block of topLevelBlocks) {
+    if (!projectionBlockKinds.has(block.kind)) continue;
+    const maskedBody = commentMaskedBody(block.body);
+    if (hasBlockDirective(maskedBody, "ignore")) {
+      throw new PrismaProjectionError(
+        "Ignored Prisma blocks are not allowed in the checked query projection.",
+      );
+    }
+    if (logicalIdentities.has(block.name)) {
+      throw new PrismaProjectionError(
+        "The Prisma projection contains a duplicate Client identity.",
+      );
+    }
+    logicalIdentities.add(block.name);
+
+    const databaseSchema = decodedDirective(maskedBody, "schema");
+    if (databaseSchema !== "app" && databaseSchema !== "auth") {
+      throw new PrismaProjectionError(
+        "Every introspected Prisma projection block must map to app or auth.",
+      );
+    }
+    const physicalName = decodedDirective(maskedBody, "map") ?? block.name;
+    const databaseIdentity = `${databaseSchema}.${physicalName}`;
+    const identity = `${block.kind}:${databaseIdentity}`;
+    if (databaseIdentities.has(databaseIdentity)) {
+      throw new PrismaProjectionError(
+        "The Prisma projection contains a duplicate database identity.",
+      );
+    }
+    databaseIdentities.add(databaseIdentity);
+    blocks.push(Object.freeze({ ...block, databaseSchema, identity }));
+  }
+
+  return Object.freeze(blocks);
+}
+
+function withoutManagedAuthRelation(
+  block: IntrospectedProjectionBlock,
+): string {
+  const horizontalWhitespace = String.raw`[\t\p{Zs}]`;
+  const relation = new RegExp(
+    `^${horizontalWhitespace}*users${horizontalWhitespace}+users\\?${horizontalWhitespace}+@relation\\(${horizontalWhitespace}*fields:${horizontalWhitespace}*\\[${horizontalWhitespace}*auth_user_id${horizontalWhitespace}*\\]${horizontalWhitespace}*,${horizontalWhitespace}*references:${horizontalWhitespace}*\\[${horizontalWhitespace}*id${horizontalWhitespace}*\\]${horizontalWhitespace}*,${horizontalWhitespace}*onUpdate:${horizontalWhitespace}*NoAction${horizontalWhitespace}*\\)${horizontalWhitespace}*$`,
+    "gmu",
+  );
+  const maskedBody = commentMaskedBody(block.body);
+  const matches = Array.from(maskedBody.matchAll(relation));
+  if (matches.length !== 1 || matches[0]?.index === undefined) {
+    throw new PrismaProjectionError(
+      "The reviewed app.members to auth.users introspection edge is unavailable.",
+    );
+  }
+
+  const match = matches[0];
+  const start = match.index;
+  let end = start + match[0].length;
+  if (block.body[end] === "\n") end += 1;
+  const body = `${block.body.slice(0, start)}${block.body.slice(end)}`;
+  const openingBrace = block.canonical.indexOf("{");
+  if (openingBrace < 0) throw malformedSchema();
+  return `${block.canonical.slice(0, openingBrace + 1)}${body}}`;
+}
+
+function modelReferencesTo(
+  blocks: readonly IntrospectedProjectionBlock[],
+  targetNames: ReadonlySet<string>,
+): readonly ModelReference[] {
+  const identifier = String.raw`\p{L}(?:\p{L}|[0-9_])*`;
+  const horizontalWhitespace = String.raw`[\t\p{Zs}]`;
+  const field = new RegExp(
+    `^${horizontalWhitespace}*(?<field>${identifier})${horizontalWhitespace}+(?<type>${identifier})(?<arity>\\?|\\[\\])?(?:${horizontalWhitespace}+.*)?$`,
+    "gmu",
+  );
+  const references: ModelReference[] = [];
+  for (const block of blocks) {
+    if (block.kind !== "model") continue;
+    const maskedBody = commentMaskedBody(block.body);
+    for (const match of maskedBody.matchAll(field)) {
+      const type = match.groups?.type;
+      const fieldName = match.groups?.field;
+      const arity = match.groups?.arity ?? "";
+      if (
+        type !== undefined &&
+        fieldName !== undefined &&
+        (arity === "" || arity === "?" || arity === "[]") &&
+        targetNames.has(type)
+      ) {
+        references.push(
+          Object.freeze({ block, field: fieldName, type, arity }),
+        );
+      }
+    }
+  }
+  return Object.freeze(references);
+}
+
+function correctedInferredManyRelations(block: IntrospectedProjectionBlock): {
+  readonly canonical: string;
+  readonly correctedCount: number;
+  readonly reviewedCount: number;
+} {
+  if (block.kind !== "model" || block.databaseSchema !== "app") {
+    return { canonical: block.canonical, correctedCount: 0, reviewedCount: 0 };
+  }
+  const corrections = inferredManyRelationCorrections.filter(
+    ([model]) => model === block.name,
+  );
+  if (corrections.length === 0) {
+    return { canonical: block.canonical, correctedCount: 0, reviewedCount: 0 };
+  }
+
+  const horizontalWhitespace = String.raw`[\t\p{Zs}]`;
+  const maskedBody = commentMaskedBody(block.body);
+  const arityReplacements: number[] = [];
+  const spacingRemovals: number[] = [];
+  let reviewedCount = 0;
+  for (const [, field, type] of corrections) {
+    const relation = new RegExp(
+      `^${horizontalWhitespace}*${field}${horizontalWhitespace}+${type}(?<arity>\\?|\\[\\])(?=${horizontalWhitespace}|$).*$`,
+      "gmu",
+    );
+    const matches = Array.from(maskedBody.matchAll(relation));
+    if (matches.length > 1) {
+      throw new PrismaProjectionError(
+        "The reviewed Prisma relation-cardinality correction is ambiguous.",
+      );
+    }
+    const match = matches[0];
+    if (match?.index === undefined) continue;
+    reviewedCount += 1;
+    const arity = match.groups?.arity;
+    const arityOffset = match[0].indexOf(`${type}${arity}`) + type.length;
+    if (arityOffset < type.length || (arity !== "?" && arity !== "[]")) {
+      throw malformedSchema();
+    }
+    const afterArity = match.index + arityOffset + arity.length;
+    let afterSpacing = afterArity;
+    while (block.body[afterSpacing] === " ") afterSpacing += 1;
+    if (afterSpacing > afterArity && block.body[afterSpacing] === "@") {
+      spacingRemovals.push(afterArity);
+    }
+    if (arity === "?") {
+      arityReplacements.push(match.index + arityOffset);
+    }
+  }
+
+  let body = block.body;
+  const edits = [
+    ...spacingRemovals.map((index) => ({ index, insert: "", remove: 1 })),
+    ...arityReplacements.map((index) => ({ index, insert: "[]", remove: 1 })),
+  ].sort((left, right) => right.index - left.index);
+  for (const { index, insert, remove } of edits) {
+    if (remove === 1 && body[index] !== "?" && body[index] !== " ") {
+      throw malformedSchema();
+    }
+    body = `${body.slice(0, index)}${insert}${body.slice(index + remove)}`;
+  }
+  const openingBrace = block.canonical.indexOf("{");
+  if (openingBrace < 0) throw malformedSchema();
+  return {
+    canonical: `${block.canonical.slice(0, openingBrace + 1)}${body}}`,
+    correctedCount: arityReplacements.length,
+    reviewedCount,
+  };
+}
+
 function projectionBlocks(schema: string): readonly ProjectionBlock[] {
   const topLevelBlocks = parsePrismaBlocks(schema);
   verifyScaffolding(topLevelBlocks);
@@ -421,6 +709,142 @@ function projectionBlocks(schema: string): readonly ProjectionBlock[] {
   }
 
   return Object.freeze(blocks.sort(compareIdentity));
+}
+
+/**
+ * Build the exact disposable pull seed required to observe the intentional
+ * app.members foreign key into Supabase-managed Auth. The checked Client
+ * projection remains app-only; only the isolated introspection seed is widened.
+ */
+export function createPrismaMultiSchemaIntrospectionSeed(
+  checkedSchema: string,
+): string {
+  const blocks = parsePrismaBlocks(checkedSchema);
+  verifyScaffolding(blocks);
+  projectionBlocks(checkedSchema);
+
+  const datasource = blocks.filter(({ kind }) => kind === "datasource");
+  if (datasource.length !== 1 || datasource[0] === undefined) {
+    throw new PrismaProjectionError(
+      "The Prisma query projection must contain one generator and one datasource.",
+    );
+  }
+  const rewritten = blocks.map((block) =>
+    block === datasource[0]
+      ? rewrittenDatasourceSchemas(block, ["app"], ["app", "auth"])
+      : block.canonical,
+  );
+  return `${rewritten.join("\n\n")}\n`;
+}
+
+/**
+ * Reduce a pinned `app,auth` enrichment pull back to the reviewed app-only
+ * Client projection. Every managed Auth block is removed by its physical
+ * schema mapping. The only app metadata removed is Prisma's inferred relation
+ * field for the intentional app.members(auth_user_id) -> auth.users(id) FK;
+ * the scalar remains queryable and every other app block stays byte-exact.
+ */
+export function sanitizePrismaMultiSchemaIntrospection(
+  introspectedSchema: string,
+): string {
+  const blocks = parsePrismaBlocks(introspectedSchema);
+  verifyScaffolding(blocks);
+  const introspected = introspectedProjectionBlocks(blocks);
+  const member = introspected.filter(
+    ({ identity }) => identity === "model:app.members",
+  );
+  const authUsers = introspected.filter(
+    ({ identity }) => identity === "model:auth.users",
+  );
+  if (member.length !== 1 || authUsers.length !== 1) {
+    throw new PrismaProjectionError(
+      "The reviewed app.members to auth.users introspection edge is unavailable.",
+    );
+  }
+  const appModels = introspected.filter(
+    ({ databaseSchema, kind }) => databaseSchema === "app" && kind === "model",
+  );
+  const authModels = introspected.filter(
+    ({ databaseSchema, kind }) => databaseSchema === "auth" && kind === "model",
+  );
+  const appToAuth = modelReferencesTo(
+    appModels,
+    new Set(authModels.map(({ name }) => name)),
+  );
+  const authToApp = modelReferencesTo(
+    authModels,
+    new Set(appModels.map(({ name }) => name)),
+  );
+  const appEdge = appToAuth[0];
+  const authEdge = authToApp[0];
+  if (
+    appToAuth.length !== 1 ||
+    appEdge?.block !== member[0] ||
+    appEdge?.field !== "users" ||
+    appEdge?.type !== "users" ||
+    appEdge?.arity !== "?" ||
+    authToApp.length !== 1 ||
+    authEdge?.block !== authUsers[0] ||
+    authEdge?.field !== "members" ||
+    authEdge?.type !== "members" ||
+    authEdge?.arity !== "?"
+  ) {
+    throw new PrismaProjectionError(
+      "The reviewed app.members to auth.users introspection edge is unavailable.",
+    );
+  }
+
+  const datasource = blocks.filter(({ kind }) => kind === "datasource");
+  if (datasource.length !== 1 || datasource[0] === undefined) {
+    throw new PrismaProjectionError(
+      "The Prisma query projection must contain one generator and one datasource.",
+    );
+  }
+  const rewrittenDatasource = rewrittenDatasourceSchemas(
+    datasource[0],
+    ["app", "auth"],
+    ["app"],
+  );
+  const normalizedRelations = new Map(
+    introspected.map(
+      (block) =>
+        [block.canonical, correctedInferredManyRelations(block)] as const,
+    ),
+  );
+  const reviewedRelationCount = Array.from(normalizedRelations.values()).reduce(
+    (count, relation) => count + relation.reviewedCount,
+    0,
+  );
+  const correctedRelationCount = Array.from(
+    normalizedRelations.values(),
+  ).reduce((count, relation) => count + relation.correctedCount, 0);
+  if (
+    reviewedRelationCount !== 0 &&
+    (reviewedRelationCount !== inferredManyRelationCorrections.length ||
+      (correctedRelationCount !== 0 &&
+        correctedRelationCount !== inferredManyRelationCorrections.length))
+  ) {
+    throw new PrismaProjectionError(
+      "The reviewed Prisma relation-cardinality correction is incomplete.",
+    );
+  }
+  const byCanonical = new Map(
+    introspected.map((block) => [block.canonical, block] as const),
+  );
+  const sanitized = blocks.flatMap((block): readonly string[] => {
+    if (block === datasource[0]) return [rewrittenDatasource];
+    if (!projectionBlockKinds.has(block.kind)) return [block.canonical];
+    const projection = byCanonical.get(block.canonical);
+    if (projection === undefined) throw malformedSchema();
+    if (projection.databaseSchema === "auth") return [];
+    return projection.identity === "model:app.members"
+      ? [withoutManagedAuthRelation(projection)]
+      : [
+          normalizedRelations.get(projection.canonical)?.canonical ??
+            projection.canonical,
+        ];
+  });
+  return `${sanitized.join("\n\n")}\n`;
 }
 
 function projectionsMatch(
