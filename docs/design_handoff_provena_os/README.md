@@ -9,7 +9,11 @@ Production-intent wireframes for Provena OS V1 — an internal AI-native recruit
 `Provena OS Wireframes.dc.html` is a design reference created in HTML (open it in a browser with `support.js` and `uploads/` alongside). It is NOT production code — recreate these screens in the target codebase's environment (e.g. React) using its own component patterns. In this copy the dev-facing **BUILD NOTES are visible** under every screen: routes, API behavior, gating rules, interaction specs. Read them — they are the implementation contract.
 
 ## Fidelity
-**High-fidelity.** Layout, hierarchy, copy, and interaction states are intentional; recreate them faithfully. Exact colors/typography below are the intended system.
+**High-fidelity.** Layout, hierarchy, copy, and interaction states are
+intentional; recreate them faithfully. For production styling,
+[the colour system](../COLOUR_SYSTEM.md) and
+[the typography contract](../TYPOGRAPHY.md) supersede the raw wireframe values
+below and are enforced by the current React implementation.
 
 ## How to read the document
 - Screens flow top-to-bottom in CPL journey order; a dark intro card at the top has a clickable phase index.
@@ -89,7 +93,12 @@ English-only and comes from `apps/web/messages/en.json`.
 - **Triage** (2j, 3a, 3b, 3d, 3e, 3c, 3f): label tabs (Interested / Not interested / Auto-reply / Other / Unmatched) · grouped reply list · full thread · the constant four-button action row (Submit / Decline / Reply / Not Interested) on every tab. Tab-specific one-click actions render as banners inside the thread, never replacing the row.
 - **Slack screens** (2m, 4a, 4b, 4c) use real Slack Connect chrome — these specify the Provena agent's card/modal payloads, not OS screens.
 
-## Design tokens
+## Wireframe reference tokens (non-authoritative)
+
+These literals document the source HTML so reviewers can interpret the handoff;
+do not copy them into product code. Use the semantic tokens and named type roles
+defined by the canonical colour and typography documents instead.
+
 - Font: Instrument Sans (UI), ui-monospace for ids/variables
 - Ink: #1c1917 · muted #7a746a · faint #a49d92
 - Background: page #faf9f7 · cards #fff · subtle fill #fbfaf8 / #f3f1ec

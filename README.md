@@ -194,18 +194,23 @@ pnpm check:foundation
 
 This command resets the local database and verifies migrations, pgTAP, drift,
 runtime database access, formatting, architecture, types, tests, both builds,
-and the local Inngest canary. CI runs the same application and database lanes.
+and the local Inngest canary. Database CI additionally smoke-tests isolated
+backup recovery before asserting that the worktree stayed clean.
 
 ## Hosted environments
 
 Local feature development and CI do not depend on hosted accounts. Hosted
-staging currently has liveness-only bootstraps; its credentialed database-backed
-release has not run. Production, hosted telemetry, backups, and recovery are
-not operational yet. Check the deployment and operations documents below for
-the current activation status.
+staging completed its first credentialed, database-backed release on August 29,
+2026: both apps passed authenticated readiness, the Inngest registry synced, and
+the infrastructure canary completed. Production, live telemetry verification,
+backups, and recovery are not operational yet. Check the deployment and
+operations documents below for the current activation status and run evidence.
 
 ## Documentation
 
+- [Repository instructions for coding agents](AGENTS.md)
+- [Documentation ownership and maintenance](docs/DOCUMENTATION_MAINTENANCE.md)
+- [Implementation planning for large or cross-system work](docs/plans/README.md)
 - [MVP product requirements](docs/PRD.md)
 - [V1 wireframe handoff](docs/design_handoff_provena_os/README.md)
 - [English interface-copy contract](docs/LOCALIZATION.md)
@@ -213,6 +218,7 @@ the current activation status.
 - [TypeScript architecture](docs/TYPESCRIPT_ARCHITECTURE.md)
 - [Database architecture](docs/DATABASE_ARCHITECTURE.md) and [Supabase implementation](docs/SUPABASE_IMPLEMENTATION.md)
 - [Inngest and integration contracts](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md)
+- [Integration API readiness and F5 spike dossier](docs/INTEGRATION_API_READINESS.md)
 - [Environments, secrets, and deployment](docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md)
 - [Operations runbooks](docs/OPERATIONS_RUNBOOKS.md)
 - [Architecture decisions](docs/adr/README.md)

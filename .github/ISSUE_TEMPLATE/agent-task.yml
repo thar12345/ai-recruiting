@@ -1,0 +1,87 @@
+name: Agent-ready task
+description: Define a bounded implementation task for a human or coding agent.
+title: ""
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Give the assignee enough verified context to act without guessing. Do not paste secrets,
+        credentials, personal data, or unsanitized production output.
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: What user or operational outcome should change, and why now?
+      placeholder: A reviewer can… so that…
+    validations:
+      required: true
+  - type: textarea
+    id: current-evidence
+    attributes:
+      label: Current evidence
+      description: Describe the observed behavior with reproducible steps, links, or sanitized output.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: List observable, testable conditions that define completion.
+      placeholder: |
+        - [ ] Given … when … then …
+        - [ ] A regression test covers …
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and non-goals
+      description: Name relevant paths or systems and explicitly exclude adjacent work.
+      placeholder: |
+        In scope:
+        - …
+
+        Out of scope:
+        - …
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Constraints and decisions
+      description: Link applicable PRD sections, ADRs, design contracts, incidents, or dependency decisions.
+    validations:
+      required: false
+  - type: textarea
+    id: planning-concurrency
+    attributes:
+      label: Planning and concurrency
+      description: For stacked or cross-system work, link the plan and name bases, owners, shared paths, fixed ports, Docker/database state, and other serialized resources.
+      placeholder: N/A for one bounded pull request, or link docs/plans/plan-name.md and list coordination rules.
+    validations:
+      required: false
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation
+      description: Name the narrow checks and repository gates expected for this change.
+      placeholder: |
+        - Narrow: …
+        - Repository gate: …
+    validations:
+      required: true
+  - type: textarea
+    id: risk
+    attributes:
+      label: Risk and permissions
+      description: Note migrations, personal data, security boundaries, external side effects, or approvals.
+      placeholder: N/A, or describe the risk and required authority.
+    validations:
+      required: true
+  - type: checkboxes
+    id: hygiene
+    attributes:
+      label: Context hygiene
+      options:
+        - label: I removed secrets, credentials, personal data, and unsanitized production output.
+          required: true

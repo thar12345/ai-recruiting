@@ -1,7 +1,7 @@
 # Provena OS Infrastructure Architecture
 
 **Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase/Inngest, both deployable shells, runtime logging/tracing/error instrumentation, application/database CI, hosted Supabase provisioning, protected additive staging/production releases, checked AWS backup foundation/execution/recovery monitoring, and manual hosted database-recovery automation are implemented<br>
-**Last updated:** August 28, 2026
+**Last updated:** August 29, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
 
@@ -11,21 +11,21 @@ boundaries, a generic default-deny database foundation, protected local
 Supabase lifecycle commands, application/database CI, guarded hosted Supabase
 provisioning, retained S3/KMS backup-foundation IaC, protected production backup
 capture/publication, external backup-health alerting, and protected staging and
-production release paths. Only staging is backed by live web/workflow Vercel projects and liveness-only
-bootstrap deployments. Both Node deployables now have checked Pino,
-OpenTelemetry/Prisma, and Sentry instrumentation. Its checked release builds
-both candidates, proves both serving runtimes across one additive migration,
-verifies and cuts over the workflow project domain, syncs and runs the neutral
-hosted Inngest canary, then verifies and cuts over the web project domain. The
-live credentialed readiness/sync/telemetry path awaits the remaining protected
-Supabase, Vercel, readiness, Inngest, Sentry, and OTLP values plus a successful
-dispatch.
+production release paths. Only staging is backed by live web/workflow Vercel
+projects and promoted credentialed deployments. Both Node deployables have
+checked Pino, OpenTelemetry/Prisma, and Sentry instrumentation. On August 29,
+2026, the staging release successfully revalidated its already-current hosted
+database, kept the database-independent web bootstrap healthy, verified the
+prior workflow runtime, validated both new candidates at schema head, cut over
+workflows, synced and ran the neutral hosted Inngest canary, then cut over web.
+Both canonical services passed liveness and authenticated readiness.
 The production release is code-complete but cannot run until the production
 GitHub environment and Supabase, Vercel, Inngest, Sentry, and OTLP resources and
 protected values exist. Backup execution is code-complete but not
 operational: there is no production Supabase project, no recorded live AWS
-deployment, and no values in the protected backup environment. The Inngest
-Cloud staging environment and keys do not yet exist.
+deployment, and no values in the protected backup environment. Hosted staging
+telemetry ingestion and operational alerting have not been independently
+verified.
 The hosted recovery path is likewise code-complete but inactive: its permanent
 no-traffic recovery Supabase project and `production-recovery` environment do
 not exist, no protected values are populated, and no hosted drill has run.
@@ -144,11 +144,14 @@ CI lane runs on every pull request and push to `main` and:
 - checks migration-ledger, live-schema, and Prisma-projection drift;
 - builds and exercises the production workflow route, worker readiness, local
   Inngest registration, and exact infrastructure-canary result;
+- creates a classified local backup and proves successful and failed isolated
+  recovery paths clean up their disposable databases;
 - verifies that the complete replay leaves checked inputs clean.
 
-A previous-release upgrade fixture joins the database lane after a released
-schema exists to snapshot. Feature-owned RLS, Auth, Storage, and Vault checks
-join only after those objects exist.
+The
+[local testing guide](./LOCAL_DEVELOPMENT_AND_TESTING.md#current-database-ci-lane)
+owns the exact current and deferred database-lane coverage. Feature-owned RLS,
+Auth, Storage, and Vault checks join only after those objects exist.
 
 The workflow scaffold contains only a PII-free infrastructure canary.
 Webhook, inbox/outbox, business-handler, provider-contract, and recovery tests
@@ -227,9 +230,9 @@ verification succeeds.
   URL query/fragment data, and direct user identifiers. Feature-owned payload
   surfaces extend these tests when they are introduced.
 - Local export is optional. Hosted telemetry values are required by config and
-  release preflight, but the first credentialed staging dispatch has not run.
-  No hosted ingestion, source-map symbolication, alerting, dashboards, or
-  retention settings have been verified or provisioned.
+  release preflight and were accepted by the successful staging release. That
+  result does not independently verify hosted ingestion, source-map
+  symbolication, alerting, dashboards, quotas, or retention settings.
 
 Application alerts are added by the full-stack feature that owns a measurable
 signal and runbook; this infrastructure capability does not pre-create

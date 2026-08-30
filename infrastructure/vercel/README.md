@@ -1,10 +1,9 @@
 # Vercel staging release
 
-**Status:** Both staging Vercel projects and their liveness-only bootstrap
-deployments are live; the combined database/workflow/web release is checked but
-cannot run until the remaining protected Supabase, Vercel, readiness, and
-Inngest, Sentry, and OTLP credentials are supplied<br>
-**Last verified:** August 28, 2026
+**Status:** The first credentialed staging database/workflow/web release
+completed successfully; both canonical services are live and passed liveness,
+authenticated readiness, Inngest registry sync, and the infrastructure canary<br>
+**Last verified:** August 29, 2026
 
 This capability owns generic staging deployment infrastructure only. It does
 not create product tables, Auth or Storage resources, provider settings,
@@ -46,50 +45,64 @@ The GitHub `staging` environment permits only `main`. It records both canonical
 origins, both immutable bootstrap deployment IDs, the Supabase target/public
 URL/publishable key, and the exact `INNGEST_ENVIRONMENT=staging` value. The
 Vercel organization and both project IDs are encrypted environment secrets.
-No Sentry or OTLP variable/secret is installed there yet.
+All required Sentry and OTLP variable/secret names are installed.
 
-Both canonical bootstrap deployments return exact
-`200 { "status": "ok" }` from `/api/health`. The workflow bootstrap was built
-without local or hosted runtime configuration: `/api/inngest` returns exact
-`503 { "status": "unavailable" }` and `/api/ready` reports `initializing` until
-the first credentialed release. The bootstraps contain no database, Inngest,
-provider, or observability credentials.
+On August 29, 2026,
+[workflow run 33233289031](https://github.com/provena-eng/provena-os/actions/runs/33233289031)
+released commit `6c302ee6b6577c85b4fabff3d0be7dca21e30e7c`. It provisioned the hosted
+database and found its migrations already current. The release kept the prior
+database-independent web bootstrap healthy, verified the prior workflow
+runtime, validated both new candidates at schema head, promoted them, synced
+the `provena-workflows` Inngest registry, completed the triggerless
+infrastructure canary, and passed liveness and authenticated readiness for both
+canonical services. GitHub deployment `6152216090` reported success at
+`2026-08-29T04:18:22Z`. Both public `/api/health` endpoints were rechecked
+afterward and return exact `200 { "status": "ok" }`.
 
-## Remaining protected values
+The recorded credential-free bootstrap IDs are retained as historical
+first-release evidence; they are no longer the deployments behind the canonical
+domains. They contained no database, Inngest, provider, or observability
+credentials.
 
-The checked release still needs these GitHub `staging` environment secrets:
+## Installed protected values and rotation
 
-- `VERCEL_TOKEN`: an expiring token scoped to the Provena team;
+The GitHub `staging` environment contains these required secrets:
+
+- `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_WEB_PROJECT_ID`, and
+  `VERCEL_WORKFLOWS_PROJECT_ID`;
 - `SUPABASE_ACCESS_TOKEN`;
 - `DIRECT_URL`, `WEB_DATABASE_URL`, and `WORKER_DATABASE_URL`;
 - one generated `HEALTHCHECK_TOKEN` of at least 64 characters;
 - staging `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, and
   environment-scoped `INNGEST_API_KEY`;
-- `INNGEST_SIGNING_KEY_FALLBACK` only while rotating a signing key;
 - `SENTRY_AUTH_TOKEN`, `SENTRY_WEB_DSN`, `SENTRY_WORKFLOWS_DSN`,
   `SENTRY_WEB_OTLP_HEADERS`, and `SENTRY_WORKFLOWS_OTLP_HEADERS`.
 
-It also needs these exact GitHub `staging` environment variables:
+`INNGEST_SIGNING_KEY_FALLBACK` is intentionally absent and is added only while
+rotating a signing key. The environment also contains these exact Sentry
+variables:
 
 - `SENTRY_ORG`;
 - `SENTRY_WEB_PROJECT` and `SENTRY_WORKFLOWS_PROJECT`;
 - `SENTRY_WEB_OTLP_TRACES_ENDPOINT` and `SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT`.
 
-An Inngest organization owner must first create or select the `staging` custom
-environment and issue its runtime and API keys. The authenticated local Inngest
-CLI is not a Cloud provisioning identity. Sentry and OTLP values remain
-required for hosted release now that the exporters are installed; do not use
-fake telemetry values to satisfy configuration. The current local
+An Inngest organization owner selected the `staging` custom environment and
+issued its runtime/API keys. An authorized Sentry owner supplied the project,
+DSN, OTLP, and release values accepted by the checked release. The authenticated
+local Inngest CLI is not a Cloud provisioning identity, and the current local
 `sentry-cli` token has only `org:ci`; `sentry-cli organizations list` returns
-`403`, so it cannot discover, verify, or provision the web/workflow projects.
-An authorized Sentry owner must first create or confirm those projects and
-provide their slugs, DSNs, OTLP client endpoints/headers, and a release token.
+`403`, so it cannot inventory, verify, or administer those projects. Do not use
+fake telemetry values during rotation. The successful release does not by
+itself prove telemetry delivery, symbolication, alerting, or retention.
 
-Enter values directly through protected prompts so they do not enter shell
-history:
+Replace or rotate values directly through protected prompts so they do not
+enter shell history:
 
 ```sh
 gh secret set VERCEL_TOKEN --env staging --repo provena-eng/provena-os
+gh secret set VERCEL_ORG_ID --env staging --repo provena-eng/provena-os
+gh secret set VERCEL_WEB_PROJECT_ID --env staging --repo provena-eng/provena-os
+gh secret set VERCEL_WORKFLOWS_PROJECT_ID --env staging --repo provena-eng/provena-os
 gh secret set SUPABASE_ACCESS_TOKEN --env staging --repo provena-eng/provena-os
 gh secret set DIRECT_URL --env staging --repo provena-eng/provena-os
 gh secret set WEB_DATABASE_URL --env staging --repo provena-eng/provena-os
@@ -106,7 +119,7 @@ openssl rand -hex 32 | gh secret set HEALTHCHECK_TOKEN --env staging --repo prov
 ```
 
 Set the five nonsecret Sentry values with `gh variable set --env staging` after
-the project inventory is confirmed. The release maps `SENTRY_WEB_DSN` to both
+the project inventory is confirmed or changed. The release maps `SENTRY_WEB_DSN` to both
 web `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN`; there is no separate GitHub
 `NEXT_PUBLIC_SENTRY_DSN` value.
 
@@ -154,13 +167,11 @@ Candidate checks use the protected immutable URL, and cutover requires the
 project domain to resolve to the same candidate ID and immutable URL—no clone
 or rebuild is accepted.
 
-The first credentialed run may enable `bootstrap_foundation` only while both
-canonical deployments match their recorded bootstrap IDs. Later runs require
-normal authenticated readiness. Keep the release manual until every value
-above exists and one protected dispatch passes. Contract/drop migrations,
+The first credentialed staging bootstrap has been consumed. Every future
+staging dispatch must use `bootstrap_foundation=false` and prove normal
+authenticated readiness. Keep the release manual. Contract/drop migrations,
 production deployment, hosted telemetry/alerting verification, and product
-smoke paths remain separate capabilities. Do not dispatch staging until every
-protected value in this section exists.
+smoke paths remain separate capabilities.
 
 ## Inspect without revealing values
 

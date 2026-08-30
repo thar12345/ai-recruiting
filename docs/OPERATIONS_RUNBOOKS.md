@@ -1,7 +1,7 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local and checked hosted workflow canaries, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, manual hosted database-recovery automation, and external backup-health alerting are available, while the first credentialed hosted canary/telemetry runs, production hosted resources, live application telemetry ingestion and alerting, live backup resources, and the first hosted recovery execution remain pending<br>
-**Last updated:** August 28, 2026
+**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local workflow checks and a successful credentialed staging canary, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, manual hosted database-recovery automation, and external backup-health alerting are available, while production hosted resources, live application telemetry ingestion and alerting, live backup resources, and the first hosted recovery execution remain pending<br>
+**Last updated:** August 29, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
 
@@ -40,8 +40,11 @@ Both current deployables expose:
 Each hosted release checks both protected production-target candidates while
 the prior project deployments remain canonical. It cuts over workflows first,
 repeats liveness and readiness, verifies the cloud registry, and runs the
-triggerless infrastructure canary before cutting over and rechecking web. The checked path awaits its first
-credentialed dispatch.
+triggerless infrastructure canary before cutting over and rechecking web.
+Staging [run 33233289031](https://github.com/provena-eng/provena-os/actions/runs/33233289031)
+completed that path for commit
+`6c302ee6b6577c85b4fabff3d0be7dca21e30e7c` on August 29, 2026. Production
+remains unprovisioned and has not run it.
 
 The current triggerless infrastructure canary proves only registry and durable
 execution plumbing and writes no product state. Workflow health is not inferred
@@ -78,11 +81,11 @@ The shared `@provena/observability` package now provides the runtime baseline:
 Local Sentry/OTLP values are optional and empty by default. Hosted web and
 workflow configuration requires each app's Sentry DSN and paired OTLP endpoint
 and headers; hosted web also requires its browser DSN. Both release workflows
-check these before database mutation, but no credentialed hosted dispatch has
-occurred, so ingestion, source-map symbolication, trace continuity, quotas, or
-provider retention have not been verified. No general application dashboard,
-alert route, paging integration, or retention policy is provisioned by this
-capability.
+check these before database mutation. The successful staging dispatch accepted
+that configuration and completed both builds, but it does not independently
+prove ingestion, source-map symbolication, trace continuity, quotas, or provider
+retention. No general application dashboard, alert route, paging integration,
+or retention policy is provisioned by this capability.
 
 Feature code extends context and redaction only when it introduces a concrete
 boundary. It must not log personal contact data, message/profile/transcript
@@ -125,19 +128,16 @@ health metrics, three CloudWatch alarms, and an encrypted SNS email destination.
 Its [deployment runbook](../infrastructure/aws/README.md) requires a non-root
 company-account identity, pre-existing-resource inventory, a reviewed
 non-executed change set, termination protection, post-deploy verification, and
-drift detection. The OIDC prerequisite is already provisioned as an empty
-`production-backup` GitHub environment with one exact `main` branch policy.
-The effective `protect-main` ruleset has no bypass, requires PR-only updates and
-the latest `Verify` result, and blocks deletion and force pushes. Its approval
-count remains zero only while the repository has one write-capable owner; add a
-second reviewed owner and require one approval before live backup data.
-Until the AWS runbook records a successful live deployment, the AWS side is
-tooling rather than a provisioned resource. No production Supabase project
-exists yet, the local `browser-login` AWS session is expired and currently
-configured through a forbidden root identity, and the `production-backup`
-environment has zero variables and zero secrets. The foundation deliberately
-configures no backup-object expiration or Object Lock before the pending legal
-decision.
+drift detection. The canonical GitHub environment and branch-protection
+requirements, verified live state, and outstanding pre-production actions are
+maintained in
+[Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md).
+This runbook consumes that gate rather than repeating its volatile check names,
+approval count, or owner count.
+Until the linked environment contract and AWS deployment runbook record a
+successful live deployment, treat the AWS foundation as checked tooling rather
+than a provisioned resource. The foundation deliberately configures no
+backup-object expiration or Object Lock before the pending legal decision.
 
 Supabase database backups do not restore Storage object bytes or all external platform configuration. Maintain a recovery inventory for Auth provider settings/redirects/hooks, Storage bucket settings, Vault/root-key behavior, Vercel projects/variables, Inngest apps/keys, Slack manifest, and provider connections.
 
