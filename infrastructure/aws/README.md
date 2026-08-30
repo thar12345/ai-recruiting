@@ -142,21 +142,18 @@ repo:provena-eng@314539554/provena-os@1346527154:environment:production-recovery
 
 The `production-backup` and `production-recovery` environments must each use
 custom branch policies and have exactly one `branch` policy named `main` before
-this template is deployed. Only `production-backup` exists today;
-`production-recovery` must be created through a separate reviewed repository
-administration change before deploying this trust update. If either environment
-is missing or its policy differs, stop before creating an AWS change set. GitHub
-can auto-create a referenced missing environment without protection, and an
-environment OIDC subject does not also carry the branch ref.
+this template is deployed. Verify their current existence, protection, and
+outstanding setup actions against the canonical environment contract below. If
+either environment is missing or its policy differs, stop before creating an AWS
+change set. GitHub can auto-create a referenced missing environment without
+protection, and an environment OIDC subject does not also carry the branch ref.
 
-The active repository ruleset `protect-main` must also apply to `main`, have no
-bypass actor, reject deletion and force pushes, require pull requests, and
-require the latest `Verify` status check. The repository currently has one
-write-capable administrator, so the ruleset requires a pull request but zero
-human approvals; requiring one would make every merge impossible. Raise the
-approval count to one when a second reviewed write-capable owner is added and
-before backup data is live. Add `Database foundation` to the required contexts
-after that workflow reaches `main` through the current stacked PR sequence.
+The canonical repository and environment protection requirements, verified
+live state, and outstanding pre-production actions are maintained in
+[Environments, Secrets, and Deployment](../../docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md).
+Re-run the inventory above immediately before deployment and stop if any
+effective setting differs from that contract. Do not copy a dated check name,
+approval count, or owner count into this runbook.
 
 If any repository, OIDC, environment, branch-policy, or effective main-rule
 value differs, update and review the infrastructure contract before deployment.

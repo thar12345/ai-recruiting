@@ -1,7 +1,7 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; local database foundation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, additive-release compatibility, the production backup database boundary, and manual hosted database-recovery automation are available; the live production/recovery projects and first hosted drill are not<br>
-**Last updated:** August 28, 2026<br>
+**Status:** Accepted design contract; local database foundation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning and a successful staging run through the additive-release workflow, the production backup database boundary, and manual hosted database-recovery automation are available; the live production/recovery projects and first hosted drill are not<br>
+**Last updated:** August 29, 2026<br>
 **Decision:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
@@ -41,7 +41,8 @@ packages/database/
     ├── client.ts                     # bounded web/worker Prisma factory
     ├── generated/prisma/             # generated client; always ignored and rebuilt
     ├── index.ts                       # server-only opaque runtime API
-    └── schema-compatibility.ts        # compiled inclusive revision range
+    ├── schema-compatibility.ts        # compiled inclusive revision range
+    └── transport-security.ts          # validated TLS PostgreSQL URL projection
 
 scripts/database/
 ├── checked-migration-inventory.ts  # Git-backed checked SQL inventory
@@ -52,7 +53,7 @@ scripts/database/
 ├── local-prisma-introspection.ts     # isolated pinned local projection reads
 ├── local-prisma-schema-check.ts      # credential-free temporary schema checks
 ├── prisma-projection.ts              # pure checked/live projection contract
-├── provision-hosted-database.ts     # guarded staging migration/login provisioning and proof
+├── provision-hosted-database.ts     # guarded hosted migration/login provisioning and proof
 ├── verify-drift.ts                   # locked migration/schema/projection proof
 ├── verify-migration-authority.ts     # rejects a competing Prisma DDL history
 └── verify-schema-revision.ts         # checks compiled bounds against migrations
@@ -73,9 +74,9 @@ scripts/backup/
 └── verify-production-backup-recovery.ts # isolated local database verification
 ```
 
-Later infrastructure PRs compose hosted provisioning into release tooling.
-Feature-owned repositories and SQL wrappers live beside their feature when it
-is implemented.
+The checked staging and production workflows compose hosted provisioning into
+their release sequence. Feature-owned repositories and SQL wrappers live beside
+their feature when it is implemented.
 
 ```text
 scripts/database/
@@ -513,7 +514,7 @@ High-risk operations use typed wrappers over schema-qualified protected function
 - `private.accept_webhook_event(...)`
 - `private.claim_webhook_inbox(...)` and `private.finish_webhook_inbox(...)`
 - `private.claim_outbox_events(...)`, `private.mark_outbox_published(...)`, and `private.fail_outbox_event(...)`
-- `private.transition_candidate(...)`
+- `private.transition_candidacy(...)`
 - `private.record_submission_decision(...)`
 - `private.check_contact_safety(...)`
 - `private.store_provider_secret(...)`, `private.read_provider_secret(...)`, and `private.revoke_provider_secret(...)`
@@ -581,13 +582,16 @@ pnpm local:setup
 pnpm local:health
 pnpm db:test
 pnpm db:drift
+pnpm test:integration
+pnpm backup:recovery:smoke
 ```
 
 Together they start and reset the full local Supabase stack, provision and
 health-check runtime logins, run pgTAP (including legacy-floor and head/floor
-transition checks), and prove
-migration/live-schema/Prisma-projection drift. CI also requires a clean
-tracked/untracked status afterward. A reusable previous-release snapshot lane
+transition checks), prove migration/live-schema/Prisma-projection drift, verify
+the production-mode workflow runtime and canary, and exercise classified backup
+creation plus isolated recovery success/failure cleanup. CI also requires a
+clean tracked/untracked status afterward. A reusable previous-release snapshot lane
 remains future work; the checked second migration and pgTAP contract directly
 exercise the foundation-to-additive transition during every clean replay.
 

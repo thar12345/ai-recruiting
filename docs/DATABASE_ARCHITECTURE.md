@@ -1,12 +1,16 @@
 # Provena OS Database Architecture
 
 **Status:** Accepted V1 logical/physical reference; executable migration and credential decisions are recorded in ADRs<br>
-**Last updated:** August 27, 2026<br>
+**Last updated:** August 29, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
 This document defines the canonical Supabase/PostgreSQL model for Provena OS. It covers the full V1 product even when an individual feature is temporarily descoped, so a shortcut in the first pilot does not force a destructive remodel later.
 
-It is a logical and physical design reference, not a claim that these tables or packages already exist. Names may receive small mechanical changes when translated into Prisma, but the object boundaries, history, constraints, and ownership rules are architectural decisions.
+It is a logical and physical design reference, not a claim that the feature-owned
+tables already exist. The model-free database package and generic foundation
+described below are implemented. Names may receive small mechanical changes
+when translated into Prisma, but the object boundaries, history, constraints,
+and ownership rules are architectural decisions.
 
 ## Decisions at a glance
 
@@ -878,19 +882,22 @@ If live cross-session updates later become necessary, prefer private Supabase Re
 
 [ADR 0001](./adr/0001-supabase-sql-migrations.md) resolves the former migration-authority gate: ordered Supabase SQL migrations exclusively own DDL. Prisma remains the typed server query client, and a normalized temporary introspection diff verifies its checked-in `app` projection. Prisma migration and `db push` commands are forbidden. [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) defines the exact layout, commands, roles, schema revision, tests, and release contract.
 
-### Planned repository boundary
+### Repository boundary
 
-When database work starts, prefer a workspace package such as:
+The checked-in database foundation uses this boundary:
 
 ```text
 packages/database/
+├── package.json
 ├── prisma.config.ts
 ├── prisma/
 │   └── schema.prisma
 └── src/
     ├── client.ts
     ├── generated/
-    └── index.ts
+    ├── index.ts
+    ├── schema-compatibility.ts
+    └── transport-security.ts
 
 supabase/
 ├── config.toml
@@ -899,7 +906,12 @@ supabase/
 └── tests/
 ```
 
-The package does not exist yet. It should export a server-only client and generated types, not browser data-access helpers. Domain commands belong in an application/domain package or server module rather than in Prisma model extensions that provider handlers can bypass.
+`@provena/database` has a server-only public entry point and exposes an opaque
+database lifecycle/compatibility API rather than the generated Prisma client or
+browser data-access helpers. Its `app` projection intentionally has zero models
+until a feature owns queryable tables. Feature repositories and domain commands
+belong behind application ports rather than in Prisma model extensions that
+provider handlers can bypass.
 
 Configure Prisma's datasource/multi-schema support for `app`; represent `auth_user_id` as a scalar in Prisma and add its FK to `auth.users(id)` with reviewed migration SQL rather than asking Prisma to manage Supabase's `auth` schema. Generated Prisma client output is not committed.
 
@@ -917,7 +929,13 @@ Use separate database users and secrets for runtime and schema administration:
 
 If CI cannot reach Supabase's IPv6 direct endpoint, use a documented session-mode/CI network alternative rather than the transaction pool for migrations. A long-lived connector uses a bounded direct connection where IPv6 works, otherwise Supavisor session mode. It never receives `DIRECT_URL`.
 
-Current Prisma releases configure CLI and runtime connections separately, with the CLI direct URL in `prisma.config.ts` and the runtime driver adapter using the pooled URL. Pin the exact Prisma major and PostgreSQL driver adapter before writing configuration because these APIs are version-sensitive. The connection spike must verify whether that pinned Prisma/Supavisor combination requires a `pgbouncer=true` compatibility parameter and configure pool size/timeouts through the driver options rather than copied legacy URL parameters. Never expose any database URL to client-side Next.js code.
+The checked Prisma configuration is credential-free and contains only the schema
+path; release scripts own `DIRECT_URL`. Runtime clients use the pinned Prisma 7,
+`@prisma/adapter-pg`, and `pg` toolchain with deliberately small pools and
+timeouts in driver options. Hosted provisioning verifies project-qualified
+Supavisor transaction URLs and TLS; the URL contract accepts `sslmode` and, when
+needed, one `pgbouncer=true` compatibility parameter. Never expose any database
+URL to client-side Next.js code.
 
 Transaction pooling does not support assumptions about session state, temporary tables across transactions, `LISTEN/NOTIFY`, or session advisory locks. The architecture therefore uses row locks, durable tables, Inngest, and outbox polling rather than session-affine behavior. Redis and ARQ are not part of V1; add another coordination layer only after a measured requirement cannot be met by these primitives.
 

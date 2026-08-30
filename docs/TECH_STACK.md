@@ -1,7 +1,7 @@
 # Provena OS Technology Stack
 
 **Status:** Approved foundations; provider capabilities and the accepted Slack topology require pre-launch validation<br>
-**Last updated:** August 27, 2026
+**Last updated:** August 29, 2026
 
 Provena OS is an internal recruiting operations product with Slack as its client surface. The [MVP PRD](./PRD.md) is authoritative. The application begins as a TypeScript modular monolith with typed adapters around every external provider. [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md) defines service boundaries; the executable foundation is specified by [TypeScript Architecture](./TYPESCRIPT_ARCHITECTURE.md), [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md), and the accepted [ADRs](./adr/README.md).
 
@@ -147,7 +147,7 @@ AI profile evaluation writes criterion matches, misses, scores, tiers, and reaso
 
 Vercel hosts the web app and bounded Inngest handlers, Supabase hosts data services, and Inngest Cloud provides the orchestration control plane. Railway is conditional: provision it only if a spike proves a persistent connector is required. The V1 connector is an integration transport, not an additional Inngest handler tier; consider Inngest Connect only after a measured runtime constraint justifies changing that boundary. If Railway is used, its configuration is committed with the current TypeScript Infrastructure as Code format at `.railway/railway.ts`, not the deprecated `railway.json` format.
 
-Logs and traces use Sentry and OpenTelemetry with correlation/causation IDs plus PII and credential redaction. GitHub Actions runs application checks plus full local-Supabase replay, runtime health, database security tests, and drift verification on every pull request and push to `main`. A later protected workflow adds the single controlled production migration release before compatible application deployments. [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md) defines health checks, rollback, and recovery.
+Logs and traces use Sentry and OpenTelemetry with correlation/causation IDs plus PII and credential redaction. GitHub Actions runs application checks plus full local-Supabase replay, runtime health, database security and drift tests, the neutral workflow canary, and isolated backup-recovery smoke coverage on every pull request and push to `main`. Checked protected staging and production workflows apply the single controlled hosted migration before compatible application deployments. [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md) owns live activation status; [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md) defines health checks, rollback, and recovery.
 
 ATS integrations, calendar detection, automated scheduling, native sending infrastructure, LinkedIn campaign management, analytics dashboards, and Recharts are deferred beyond V1. Their future adapters consume the same canonical records and event log rather than changing the V1 data model.
 
