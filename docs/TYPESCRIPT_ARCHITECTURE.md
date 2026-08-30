@@ -91,7 +91,12 @@ Enforce these rules with package `exports`, ESLint `no-restricted-imports`, and 
 - `tsconfig.base.json` enables `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `useUnknownInCatchVariables`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, `isolatedModules`, and `verbatimModuleSyntax`.
 - `tsconfig.next.json` owns Next.js/DOM/bundler settings. `tsconfig.node.json` targets the repository's Node runtime and has no DOM library.
 - Packages expose ESM source only and declare `"type": "module"`. Use explicit type-only imports. Never depend on CommonJS-only global state.
-- Pin production dependencies to exact versions when the package is first added. Renovate/Dependabot upgrades arrive as reviewed pull requests; the lockfile is authoritative.
+- Pin framework, infrastructure, data-access, security, and other
+  version-sensitive production dependencies exactly. Reviewed UI leaf libraries
+  may use intentional compatible ranges; the frozen lockfile remains the exact
+  install authority. Dependency upgrades must arrive as isolated, reviewed pull
+  requests rather than incidental lockfile churn; configure Renovate or
+  Dependabot separately if the team chooses to automate them.
 - Root scripts use `pnpm --filter` or `pnpm -r --workspace-concurrency` and remain the documented interface. CI must not call undocumented package internals.
 
 ## Runtime rules

@@ -1,7 +1,7 @@
 # Provena OS Local Development and Testing
 
 **Status:** Current local database/application/workflow runbook; sections prefixed “Feature-owned” are future contracts<br>
-**Last updated:** August 28, 2026
+**Last updated:** August 29, 2026
 
 The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase and local service emulators provide the generic foundation path.
 
@@ -70,10 +70,10 @@ regenerating the database client. One interrupt stops all three processes.
 | Service             | URL/port                 |
 | ------------------- | ------------------------ |
 | Next.js web         | <http://127.0.0.1:3000>  |
-| Supabase API        | <http://localhost:54321> |
-| Supabase PostgreSQL | `localhost:54322`        |
-| Supabase Studio     | <http://localhost:54323> |
-| Supabase Inbucket   | <http://localhost:54324> |
+| Supabase API        | <http://127.0.0.1:54321> |
+| Supabase PostgreSQL | `127.0.0.1:54322`        |
+| Supabase Studio     | <http://127.0.0.1:54323> |
+| Supabase Inbucket   | <http://127.0.0.1:54324> |
 
 The workflow/Inngest runtime uses these additional ports:
 
@@ -117,6 +117,7 @@ business-integration commands only when those capabilities exist.
 | `pnpm lint:migration-authority`       | reject Prisma migration artifacts and executable Prisma write/introspection paths |
 | `pnpm test`                           | all fast unit/component tests                                                     |
 | `pnpm test:integration`               | production-mode worker readiness, Inngest registry, and PII-free canary           |
+| `pnpm backup:recovery:smoke`          | create a classified local archive and prove isolated recovery and cleanup         |
 | `pnpm test:e2e`                       | production and development Playwright suites                                      |
 | `pnpm check`                          | Prisma generation, formatting, lint, dependency rules, types, tests, builds       |
 | `pnpm check:foundation`               | `check` plus clean DB replay/tests/drift, runtime roles, and workflow canary      |
@@ -257,6 +258,7 @@ Vitest resolves the marker package `server-only` to a checked-in no-op test stub
 - local web/worker login provisioning and read-only runtime health checks;
 - pgTAP structure, grant, and migration tests;
 - migration-ledger, live-schema, and Prisma-projection drift verification;
+- classified backup creation plus isolated PostgreSQL success/failure recovery;
 - a clean working-tree assertion after the complete replay.
 
 RLS, Auth, Storage, Vault, and product-table tests are added by the full-stack
@@ -296,8 +298,9 @@ scan redacts findings and permits only fingerprint-specific reviewed fake/exampl
 baselines. A separate database workflow runs on every pull request and push to
 `main`. Its separately reported steps run `pnpm local:setup`,
 `pnpm local:health`, `pnpm db:test`, and `pnpm db:drift` against the full local
-Supabase stack, then assert that no tracked or untracked non-ignored input
-changed. It also runs the neutral workflow runtime smoke after drift succeeds.
+Supabase stack. It then runs the neutral workflow runtime and isolated backup
+recovery smokes before asserting that no tracked or untracked non-ignored input
+changed.
 
 The database lane pins Docker 29.7.2 because the GitHub-hosted Ubuntu 24.04
 image's bundled Docker release is below the repository's supported minimum. It
@@ -327,6 +330,7 @@ is exercised with:
 corepack enable
 pnpm install --frozen-lockfile
 pnpm check:foundation
+pnpm backup:recovery:smoke
 pnpm test:e2e
 pnpm supabase:stop
 ```
