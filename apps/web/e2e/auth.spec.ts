@@ -36,6 +36,20 @@ for (const viewport of viewports) {
         exact: true,
       });
       await expect(action).toHaveCount(1);
+      const googleMark = action.locator(
+        ':scope > [data-slot="google-mark"][data-icon="inline-start"]',
+      );
+      await expect(googleMark).toHaveCount(1);
+      await expect(googleMark).toBeVisible();
+      await expect(googleMark).toHaveAttribute("alt", "");
+      await expect(googleMark).toHaveAttribute("aria-hidden", "true");
+      expect(
+        await action.evaluate(
+          (button) =>
+            button.firstElementChild?.getAttribute("data-slot") ===
+            "google-mark",
+        ),
+      ).toBe(true);
       await expect(main.getByRole("button")).toHaveCount(1);
       await expect(main.getByRole("heading")).toHaveCount(0);
       await expect(main.getByRole("link")).toHaveCount(0);
@@ -142,6 +156,10 @@ anonymousTest(
     const markResponse = await request.get("/brand/provena-logo.png");
     expect(markResponse.status()).toBe(200);
     expect(markResponse.headers()["content-type"]).toContain("image/");
+
+    const googleMarkResponse = await request.get("/brand/google-g.png");
+    expect(googleMarkResponse.status()).toBe(200);
+    expect(googleMarkResponse.headers()["content-type"]).toContain("image/png");
   },
 );
 
