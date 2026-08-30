@@ -208,6 +208,7 @@ operations documents below for the current activation status and run evidence.
 
 ## Documentation
 
+- [Repository instructions for coding agents](AGENTS.md)
 - [MVP product requirements](docs/PRD.md)
 - [V1 wireframe handoff](docs/design_handoff_provena_os/README.md)
 - [English interface-copy contract](docs/LOCALIZATION.md)
