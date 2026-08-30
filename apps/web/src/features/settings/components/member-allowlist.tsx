@@ -1,6 +1,13 @@
 "use client";
 
-import { useActionState, useCallback, useEffect, useId, useRef } from "react";
+import {
+  useActionState,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
 import {
@@ -47,6 +54,8 @@ export type SettingsMember = Readonly<{
   initials: string;
   lockVersion: string;
 }>;
+
+type MemberMutationKind = "add" | "revoke";
 
 type MemberAllowlistProps = Readonly<{
   currentMemberId: string;
@@ -245,17 +254,32 @@ export function MemberAllowlist({
   const emailInputRef = useRef<HTMLInputElement>(null);
   const removeButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const submittedRevokeMemberId = useRef<string | null>(null);
+  const [latestMutation, setLatestMutation] =
+    useState<MemberMutationKind | null>(null);
   const addFeedbackId = useId();
   const revokeFeedbackId = useId();
   const mutationPending = addPending || revokePending;
-  const visibleAddState = mutationPending
-    ? initialMemberMutationState
-    : addState;
-  const visibleRevokeState = mutationPending
-    ? initialMemberMutationState
-    : revokeState;
+  const effectiveLatestMutation =
+    latestMutation ??
+    (revokeState.status !== "idle"
+      ? "revoke"
+      : addState.status !== "idle"
+        ? "add"
+        : null);
+  const visibleAddState =
+    mutationPending || effectiveLatestMutation !== "add"
+      ? initialMemberMutationState
+      : addState;
+  const visibleRevokeState =
+    mutationPending || effectiveLatestMutation !== "revoke"
+      ? initialMemberMutationState
+      : revokeState;
+  const recordSubmittedAdd = useCallback(() => {
+    setLatestMutation("add");
+  }, []);
   const recordSubmittedRevoke = useCallback((memberId: string) => {
     submittedRevokeMemberId.current = memberId;
+    setLatestMutation("revoke");
   }, []);
   const registerRemoveButton = useCallback(
     (memberId: string, element: HTMLButtonElement | null) => {
@@ -311,6 +335,7 @@ export function MemberAllowlist({
       <form
         ref={formRef}
         action={addAction}
+        onSubmit={recordSubmittedAdd}
         noValidate
         className="flex flex-col gap-3 sm:flex-row sm:items-end"
       >

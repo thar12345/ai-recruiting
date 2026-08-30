@@ -50,6 +50,9 @@ test("manages the authoritative allowlist with safe responsive states", async ({
   await expect(
     page.getByText(settings.members.feedback.revoked, { exact: true }),
   ).toBeVisible();
+  await expect(
+    page.getByText(settings.members.feedback.alreadyActive, { exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByText(allowlistEmail, { exact: true })).toHaveCount(0);
   await expect(
     page.getByRole("textbox", { name: settings.members.form.email }),
@@ -59,6 +62,9 @@ test("manages the authoritative allowlist with safe responsive states", async ({
   await expect(
     page.getByText(settings.members.feedback.reactivated, { exact: true }),
   ).toBeVisible();
+  await expect(
+    page.getByText(settings.members.feedback.revoked, { exact: true }),
+  ).toHaveCount(0);
   await expect(removeMemberButton(page, allowlistEmail)).toBeVisible();
 
   const targetForm = removeMemberButton(page, allowlistEmail).locator(
@@ -72,6 +78,9 @@ test("manages the authoritative allowlist with safe responsive states", async ({
   await expect(
     page.getByText(settings.members.feedback.conflict, { exact: true }),
   ).toBeVisible();
+  await expect(
+    page.getByText(settings.members.feedback.reactivated, { exact: true }),
+  ).toHaveCount(0);
   await expect(removeMemberButton(page, allowlistEmail)).toBeVisible();
   await expect(removeMemberButton(page, allowlistEmail)).toBeFocused();
 
