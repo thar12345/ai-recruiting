@@ -207,10 +207,15 @@ backup recovery before asserting that the worktree stayed clean.
 Local feature development and CI do not depend on hosted accounts. Hosted
 staging completed its first credentialed, database-backed release on August 29,
 2026: both apps passed authenticated readiness, the Inngest registry synced, and
-the infrastructure canary completed. That recorded release proves the generic
-foundation, not application of the subsequently checked dormant V1 relational
-baseline; a later protected release must record that hosted change. Production,
-live telemetry verification, backups, and recovery are not operational yet.
+the infrastructure canary completed. A
+[second protected release](https://github.com/provena-eng/provena-os/actions/runs/33292341368)
+on August 30, 2026 applied the dormant, default-deny V1 relational baseline at
+merge commit `6370055713d54047f7fdeef06e8b4e123a4e6b36`; both serving applications
+remained compatible, the new candidates passed readiness, registry sync, and
+the canary, and production was untouched. Table availability still does not
+activate Auth, product persistence, providers, or business workflows.
+Production, live telemetry verification, backups, and recovery are not
+operational yet.
 Check the deployment and operations documents below for the current activation
 status and run evidence.
 

@@ -1,15 +1,15 @@
 # V1 product schema baseline implementation plan
 
-| Field                    | Value                                           |
-| ------------------------ | ----------------------------------------------- |
-| Status                   | `Active`                                        |
-| Owner                    | Provena engineering                             |
-| Tracking                 | `N/A`                                           |
-| Target                   | Local development, CI, and hosted staging       |
-| Target branch            | `main`                                          |
-| Verified repository base | `a611f361c437fccbd0f96e363161e14e6ba388d9`      |
-| Last verified            | `2026-08-29`                                    |
-| Review cadence           | After each schema/test slice and before staging |
+| Field                    | Value                                       |
+| ------------------------ | ------------------------------------------- |
+| Status                   | `Done`                                      |
+| Owner                    | Provena engineering                         |
+| Tracking                 | `N/A`                                       |
+| Target                   | Local development, CI, and hosted staging   |
+| Target branch            | `main`                                      |
+| Verified repository base | `6370055713d54047f7fdeef06e8b4e123a4e6b36`  |
+| Last verified            | `2026-08-30`                                |
+| Review cadence           | Archived after the verified staging release |
 
 ## Outcome
 
@@ -35,12 +35,12 @@ behavioral activation.
 
 ## Current evidence
 
-| Claim                                                         | Evidence or reproduction                                                                         | Source/path                                                                                                                         | Verified at              |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| The frozen dormant V1 physical baseline is executable locally | Additive migration plus exact catalog/security/invariant pgTAP                                   | `supabase/migrations/20260830020852_create_v1_product_schema_baseline.sql`, `supabase/tests/03_v1_product_schema_baseline.test.sql` | Working tree, 2026-08-29 |
-| Clean local replay and all database tests pass                | `pnpm db:reset`, then `pnpm db:test`                                                             | Local disposable stack                                                                                                              | 2026-08-29               |
-| Prisma projection matches the frozen local schema             | Two independent protected pulls are byte-identical; validation and deterministic generation pass | `packages/database/prisma/schema.prisma`, `scripts/database/prisma-projection.ts`                                                   | Working tree, 2026-08-29 |
-| Hosted staging has only the earlier foundation release        | Recorded protected staging run predates this baseline                                            | `docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md`                                                                                       | 2026-08-29               |
+| Claim                                                         | Evidence or reproduction                                                                                                         | Source/path                                                                                                                         | Verified at                                                                  |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| The frozen dormant V1 physical baseline is executable locally | Additive migration plus exact catalog/security/invariant pgTAP                                                                   | `supabase/migrations/20260830020852_create_v1_product_schema_baseline.sql`, `supabase/tests/03_v1_product_schema_baseline.test.sql` | `e94d55af9790b3b4c053d49ace922a1ea224440c`, 2026-08-30                       |
+| Required local gates pass                                     | `pnpm check`, `pnpm check:foundation`, and `pnpm backup:recovery:smoke`                                                          | Repository-pinned local toolchain                                                                                                   | `e94d55af9790b3b4c053d49ace922a1ea224440c`, 2026-08-30                       |
+| Prisma projection matches the frozen local schema             | Protected pulls are byte-identical; validation, deterministic generation, and drift pass                                         | `packages/database/prisma/schema.prisma`, `scripts/database/prisma-projection.ts`                                                   | `e94d55af9790b3b4c053d49ace922a1ea224440c`, 2026-08-30                       |
+| Hosted staging contains the dormant V1 baseline               | Protected [run 33292341368](https://github.com/provena-eng/provena-os/actions/runs/33292341368) applied and verified the release | [PR #123](https://github.com/provena-eng/provena-os/pull/123)                                                                       | `6370055713d54047f7fdeef06e8b4e123a4e6b36`, 2026-08-30; production untouched |
 
 ### Known gaps and assumptions
 
@@ -55,12 +55,11 @@ behavioral activation.
 - Product/provider decisions listed in the architecture remain launch gates.
   The baseline may store the facts needed by each option but cannot decide or
   activate those behaviors.
-- The staging mutation must run from a clean, committed migration history. Git
-  commit/push authority and protected workflow dispatch remain separate from
-  implementation authority.
-- Until the new migration is Git-tracked, the checked-in inventory guard
-  intentionally stops drift, schema-compatibility lint, full repository/foundation
-  gates, and recovery smoke before those commands can claim release readiness.
+- The released staging tables remain empty and default-deny. Auth, protected
+  product commands, narrow runtime grants, repositories, providers, workflows,
+  UI persistence, and real mutations remain feature-owned work.
+- The August 30 authorization covered the exact staging release recorded here;
+  it did not authorize a production release or any future hosted mutation.
 
 ## Scope
 
@@ -111,15 +110,15 @@ behavioral activation.
 
 ## Architecture and contract impact
 
-| Surface                  | Current behavior                                                                                     | Intended change                                                      | Compatibility or failure concern                                 |
-| ------------------------ | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Product/domain           | Fixture-backed, no persistence                                                                       | Dormant V1 storage contract exists                                   | Tables must not imply a live feature.                            |
-| Data/migrations          | Frozen dormant baseline and Prisma projection replay locally; hosted staging remains foundation-only | Track the migration, complete guarded gates, then release separately | Clean replay, FK ordering, and drift must remain exact.          |
-| API/events/serialization | No product transport                                                                                 | No activation                                                        | No new public API or event payload is authorized.                |
-| UI/copy/accessibility    | Fixture-backed                                                                                       | No change                                                            | Documentation must still describe UI as fixture-backed.          |
-| Providers/workflows      | Neutral foundation                                                                                   | Durable table shapes only                                            | No provider side effect or business handler becomes live.        |
-| Config/security/privacy  | Default deny                                                                                         | Backup-only read path; runtime remains denied                        | RLS/grants and PII classification must be exhaustive.            |
-| Operations/observability | Foundation readiness                                                                                 | New compatible schema head                                           | Prior and candidate staging runtimes must overlap the DB window. |
+| Surface                  | Current behavior                                                   | Completed change                              | Compatibility or failure concern                                 |
+| ------------------------ | ------------------------------------------------------------------ | --------------------------------------------- | ---------------------------------------------------------------- |
+| Product/domain           | Fixture-backed, no persistence                                     | Dormant V1 storage contract exists            | Tables must not imply a live feature.                            |
+| Data/migrations          | Frozen dormant baseline replays locally and is released to staging | Checked migration and Prisma projection match | Clean replay, FK ordering, and drift must remain exact.          |
+| API/events/serialization | No product transport                                               | No activation                                 | No new public API or event payload is authorized.                |
+| UI/copy/accessibility    | Fixture-backed                                                     | No change                                     | Documentation must still describe UI as fixture-backed.          |
+| Providers/workflows      | Neutral foundation                                                 | Durable table shapes only                     | No provider side effect or business handler becomes live.        |
+| Config/security/privacy  | Default deny                                                       | Backup-only read path; runtime remains denied | RLS/grants and PII classification must be exhaustive.            |
+| Operations/observability | Staging serves the compatible schema head                          | Additive release completed                    | Prior and candidate staging runtimes must overlap the DB window. |
 
 ### Invariants
 
@@ -157,11 +156,11 @@ behavioral activation.
 P1 ──► P2 ──► P3
 ```
 
-| ID  | Outcome                                         | Branch              | Base branch/PR | Base SHA                                   | Depends on | Owner               | Status                    | PR  |
-| --- | ----------------------------------------------- | ------------------- | -------------- | ------------------------------------------ | ---------- | ------------------- | ------------------------- | --- |
-| P1  | Checked schema, projection, tests, and docs     | `main` working tree | `main`         | `a611f361c437fccbd0f96e363161e14e6ba388d9` | N/A        | Provena engineering | Complete                  | N/A |
-| P2  | Clean local validation evidence                 | `main` working tree | P1 result      | Pending                                    | P1         | Provena engineering | Awaiting commit authority | N/A |
-| P3  | Guarded staging release and hosted verification | committed `main`    | exact P2 SHA   | Pending                                    | P2         | Provena engineering | Planned                   | N/A |
+| ID  | Outcome                                         | Branch                            | Base branch/PR | Base SHA                                   | Depends on | Owner               | Status   | PR                                                         |
+| --- | ----------------------------------------------- | --------------------------------- | -------------- | ------------------------------------------ | ---------- | ------------------- | -------- | ---------------------------------------------------------- |
+| P1  | Checked schema, projection, tests, and docs     | `feat/v1-product-schema-baseline` | `main`         | `a611f361c437fccbd0f96e363161e14e6ba388d9` | N/A        | Provena engineering | Complete | [#123](https://github.com/provena-eng/provena-os/pull/123) |
+| P2  | Clean local validation evidence                 | `feat/v1-product-schema-baseline` | P1 result      | `e94d55af9790b3b4c053d49ace922a1ea224440c` | P1         | Provena engineering | Complete | [#123](https://github.com/provena-eng/provena-os/pull/123) |
+| P3  | Guarded staging release and hosted verification | `main`                            | PR #123        | `6370055713d54047f7fdeef06e8b4e123a4e6b36` | P2         | Provena engineering | Complete | [#123](https://github.com/provena-eng/provena-os/pull/123) |
 
 ## Concurrency and conflict map
 
@@ -219,43 +218,44 @@ activating product behavior.
 
 - Risk: the large catalog can encode an ambiguous target too early.
 - Rollout: additive, empty, default-deny relations first; activate vertically.
-- Rollback: forward repair only after release; before release, amend the
-  unreleased migration and replay the disposable local database.
+- Rollback: the released migration is immutable; repair any defect with another
+  reviewed forward migration and replay it through the same protected path.
 
 ### P2 — Prove clean local operation
 
 **Outcome:** The repository-pinned toolchain proves replay, drift, runtime
 compatibility, backup recovery, and static/application gates.
 
-**Base branch/PR:** P1 result
+**Base branch/PR:** [PR #123](https://github.com/provena-eng/provena-os/pull/123)
 
-**Base SHA:** Pending
+**Base SHA:** `e94d55af9790b3b4c053d49ace922a1ea224440c`
 
 **Depends on:** P1
 
 **Acceptance criteria:**
 
-- [ ] All required local commands pass without skipped checks or worktree drift.
-- [ ] No unsanitized data, credentials, or hosted mutation occurs.
+- [x] All required local commands pass without skipped checks or worktree drift.
+- [x] No unsanitized data or credentials were introduced; P2 performed no
+      hosted mutation.
 
 ### P3 — Release the checked schema to staging
 
 **Outcome:** The verified staging project reaches the new checked schema head
 while current and candidate runtimes remain healthy.
 
-**Base branch/PR:** committed `main`
+**Base branch/PR:** [PR #123](https://github.com/provena-eng/provena-os/pull/123), merged to `main`
 
-**Base SHA:** Pending
+**Base SHA:** `6370055713d54047f7fdeef06e8b4e123a4e6b36`
 
 **Depends on:** P2
 
 **Acceptance criteria:**
 
-- [ ] The protected release verifies target project/org/region/engine/TLS and
+- [x] The protected release verifies target project/org/region/engine/TLS and
       performs a successful dry-run before mutation.
-- [ ] Hosted pgTAP, migration state, runtime roles, readiness, and schema window
+- [x] Hosted pgTAP, migration state, runtime roles, readiness, and schema window
       pass at the exact committed SHA.
-- [ ] Production and recovery projects are not accessed or mutated.
+- [x] Production and recovery projects are not accessed or mutated.
 
 ## Rollout and recovery
 
@@ -268,24 +268,21 @@ while current and candidate runtimes remain healthy.
 
 ## Validation evidence
 
-| Scope              | Command or evidence                          | Result                                                                | SHA/date   | Owner               |
-| ------------------ | -------------------------------------------- | --------------------------------------------------------------------- | ---------- | ------------------- |
-| Local schema       | `pnpm db:reset`                              | Passed                                                                | 2026-08-29 | Provena engineering |
-| Database tests     | `pnpm db:test`                               | Passed, 134 pgTAP assertions                                          | 2026-08-29 | Provena engineering |
-| Prisma             | `pnpm db:validate`, `pnpm db:generate:check` | Passed; two protected live pulls also matched exactly                 | 2026-08-29 | Provena engineering |
-| Projection drift   | `pnpm db:drift`                              | Stopped at the intentional untracked-migration inventory guard        | 2026-08-29 | Provena engineering |
-| Repository         | `pnpm check`, `pnpm check:foundation`        | Green components recorded; both stop at the same inventory guard      | 2026-08-29 | Provena engineering |
-| Static/application | Typecheck, workspace tests, both builds      | Passed; focused schema/release tests passed 79/79                     | 2026-08-29 | Provena engineering |
-| Workflow runtime   | `pnpm test:integration`                      | Passed                                                                | 2026-08-29 | Provena engineering |
-| Recovery           | `pnpm backup:recovery:smoke`                 | Stopped at inventory guard; focused classification/restore tests pass | 2026-08-29 | Provena engineering |
-| Remote staging     | Protected staging release                    | Awaiting commit/push/release authority                                | Pending    | Provena engineering |
+| Scope             | Command or evidence                                                                                                 | Result                                                                                                                                                                                  | SHA/date                                                      | Owner               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------- |
+| Repository        | `pnpm check`                                                                                                        | Passed: 973 script tests plus workspace tests, typechecks, and builds                                                                                                                   | `e94d55af9790b3b4c053d49ace922a1ea224440c`, 2026-08-30        | Provena engineering |
+| Foundation        | `pnpm check:foundation`                                                                                             | Passed: clean reset, 134 pgTAP assertions, drift, and workflow canary                                                                                                                   | `e94d55af9790b3b4c053d49ace922a1ea224440c`, 2026-08-30        | Provena engineering |
+| Recovery          | `pnpm backup:recovery:smoke`                                                                                        | Passed                                                                                                                                                                                  | `e94d55af9790b3b4c053d49ace922a1ea224440c`, 2026-08-30        | Provena engineering |
+| Remote CI         | PR application and database workflows                                                                               | Green                                                                                                                                                                                   | [PR #123](https://github.com/provena-eng/provena-os/pull/123) | Provena engineering |
+| Remote staging    | [Protected run 33292341368](https://github.com/provena-eng/provena-os/actions/runs/33292341368)                     | Passed identity, preflight, build, migration, hosted verification, compatibility rechecks, workflow/web candidate checks and promotions, registry sync, canary, liveness, and readiness | `6370055713d54047f7fdeef06e8b4e123a4e6b36`, 2026-08-30        | Provena engineering |
+| Hosted deployment | GitHub deployment `6163143769`; workflow `dpl_BsqtJynAi8JMseJjAYHKWHFGpoAp`; web `dpl_J1VY8TfYin1yiQgGB4ows35pioWk` | Successful; database `20260827114317..20260830020852`, candidate runtime `20260828111059..20260830020852`; production untouched                                                         | `2026-08-30T04:22:18Z` to `2026-08-30T04:28:37Z`              | Provena engineering |
 
-## Open decisions
+## Decisions and follow-ups
 
-| Decision                                                           | Options/tradeoff                                                   | Owner               | Needed by      | Status/evidence                         |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------ | ------------------- | -------------- | --------------------------------------- |
-| Exact product semantics that the architecture marks unresolved     | Keep as launch gates; do not encode one option in dormant DDL      | Product/engineering | Owning feature | Open in `docs/DATABASE_ARCHITECTURE.md` |
-| Permission to commit, push, and dispatch protected staging release | Required because hosted provisioning rejects dirty database inputs | Repository owner    | P3             | Not implied by implementation authority |
+| Decision                                                           | Options/tradeoff                                                   | Owner               | Needed by      | Status/evidence                          |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------ | ------------------- | -------------- | ---------------------------------------- |
+| Exact product semantics that the architecture marks unresolved     | Keep as launch gates; do not encode one option in dormant DDL      | Product/engineering | Owning feature | Open in `docs/DATABASE_ARCHITECTURE.md`  |
+| Permission to commit, push, and dispatch protected staging release | Required because hosted provisioning rejects dirty database inputs | Repository owner    | P3             | Resolved for PR #123 and run 33292341368 |
 
 ## Progress log
 
@@ -294,12 +291,14 @@ while current and candidate runtimes remain healthy.
 | 2026-08-29 | `a611f361c437fccbd0f96e363161e14e6ba388d9` | Verified foundation-only current state, local toolchain, and protected staging path                                                                                | Implement P1                                                                                              |
 | 2026-08-29 | Working tree                               | Froze the physical baseline; clean reset and pgTAP pass                                                                                                            | Regenerate Prisma, complete repository gates, then seek separate staging authority                        |
 | 2026-08-29 | Working tree                               | Completed the 86-model/23-enum Prisma projection, backup classification, local replay, 134 pgTAP assertions, static/application checks, builds, and workflow smoke | Obtain commit/push authority so Git-backed drift/recovery gates and the protected staging release can run |
+| 2026-08-30 | `e94d55af9790b3b4c053d49ace922a1ea224440c` | Passed `pnpm check` (973 script tests plus workspace gates), `pnpm check:foundation` (including 134 pgTAP assertions and drift), and backup recovery smoke         | Merge the reviewed change and run the protected staging release                                           |
+| 2026-08-30 | `6370055713d54047f7fdeef06e8b4e123a4e6b36` | PR #123 merged; remote application/database CI passed; protected run 33292341368 applied and verified the baseline without touching production                     | Archive the plan; activate tables only through feature-owned vertical slices                              |
 
 ## Completion and archive
 
-- [ ] Outcome and acceptance criteria are evidenced.
-- [ ] Applicable local and remote checks are green.
-- [ ] Shared local and hosted resources are released.
-- [ ] Lasting timing decision is reflected in canonical architecture docs/ADR.
-- [ ] Operational evidence and residual feature-owned work are recorded.
-- [ ] Plan status is `Done` or `Superseded`.
+- [x] Outcome and acceptance criteria are evidenced.
+- [x] Applicable local and remote checks are green.
+- [x] Shared local and hosted resources are released.
+- [x] Lasting timing decision is reflected in canonical architecture docs/ADR.
+- [x] Operational evidence and residual feature-owned work are recorded.
+- [x] Plan status is `Done` or `Superseded`.

@@ -1,7 +1,7 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, dormant V1 relational baseline, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning and a successful foundation staging run through the additive-release workflow, the production backup database boundary, and manual hosted database-recovery automation are available; the dormant V1 baseline has not yet been applied to hosted staging, and the live production/recovery projects and first hosted drill are not available<br>
-**Last updated:** August 29, 2026<br>
+**Status:** Accepted design contract; the local database foundation, dormant V1 relational baseline, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, successful foundation and dormant-baseline staging runs through the additive-release workflow, the production backup database boundary, and manual hosted database-recovery automation are available; the live production/recovery projects and first hosted drill are not available<br>
+**Last updated:** August 30, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
@@ -661,6 +661,22 @@ Staging and production release jobs:
 6. provision an absent or retired runtime-login slot, or verify the active slot;
 7. allow compatible workflow/web deployment;
 8. run infrastructure readiness and deployment smoke checks.
+
+The August 29 foundation-only staging release remains the first credentialed
+release record. On August 30, 2026, protected
+[run 33292341368](https://github.com/provena-eng/provena-os/actions/runs/33292341368)
+released [PR #123](https://github.com/provena-eng/provena-os/pull/123) at exact
+`main` merge SHA `6370055713d54047f7fdeef06e8b4e123a4e6b36`. Between
+`2026-08-30T04:22:18Z` and `2026-08-30T04:28:37Z`, it applied and verified the
+database compatibility window
+`20260827114317..20260830020852`, rechecked the unchanged serving runtimes,
+validated candidates declaring `20260828111059..20260830020852`, promoted both
+apps, synced the Inngest registry, completed the infrastructure canary, and
+passed liveness and readiness. GitHub deployment `6163143769` reported success.
+Production was untouched. The released tables
+remain empty and default-deny; Auth, protected product commands, narrow runtime
+grants, repositories, providers, business workflows, and real mutations remain
+feature-owned work.
 
 No Vercel build or runtime has `DIRECT_URL` or Supabase access tokens capable of migration.
 

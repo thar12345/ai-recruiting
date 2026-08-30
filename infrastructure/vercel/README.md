@@ -1,9 +1,9 @@
 # Vercel staging release
 
-**Status:** The first credentialed staging database/workflow/web release
+**Status:** Credentialed foundation and dormant-baseline staging releases
 completed successfully; both canonical services are live and passed liveness,
 authenticated readiness, Inngest registry sync, and the infrastructure canary<br>
-**Last verified:** August 29, 2026
+**Last verified:** August 30, 2026
 
 This capability owns generic staging deployment infrastructure and applies the
 checked migration history, including dormant product tables. Applying those
@@ -60,9 +60,29 @@ canonical services. GitHub deployment `6152216090` reported success at
 `2026-08-29T04:18:22Z`. Both public `/api/health` endpoints were rechecked
 afterward and return exact `200 { "status": "ok" }`.
 
-That run proves only the earlier generic database foundation. It predates the
-dormant V1 product-schema migration, which has not yet been applied to hosted
-staging.
+That August 29 run proves only the earlier generic database foundation. It
+predates the dormant V1 product-schema migration and remains the historical
+foundation-release record.
+
+On August 30, 2026,
+[workflow run 33292341368](https://github.com/provena-eng/provena-os/actions/runs/33292341368)
+released [PR #123](https://github.com/provena-eng/provena-os/pull/123) at exact
+`main` merge SHA `6370055713d54047f7fdeef06e8b4e123a4e6b36`. It ran from
+`2026-08-30T04:22:18Z` through successful completion at
+`2026-08-30T04:28:37Z`; GitHub deployment `6163143769` reported success. The
+release applied and verified database window
+`20260827114317..20260830020852`, rechecked the unchanged serving deployments,
+and validated candidates declaring `20260828111059..20260830020852`. Workflow
+deployment `dpl_BsqtJynAi8JMseJjAYHKWHFGpoAp` and web deployment
+`dpl_J1VY8TfYin1yiQgGB4ows35pioWk` became canonical after identity, preflight,
+build, migration, hosted verification, candidate checks, promotions, Inngest
+registry sync, the infrastructure canary, liveness, and readiness all passed.
+Production was untouched.
+
+This second run makes the empty, default-deny V1 tables available in hosted
+staging. It does not activate Auth, runtime table access, product persistence,
+provider calls, business workflows, or real mutations; those remain
+feature-owned vertical slices.
 
 The recorded credential-free bootstrap IDs are retained as historical
 first-release evidence; they are no longer the deployments behind the canonical
