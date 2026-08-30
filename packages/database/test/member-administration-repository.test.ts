@@ -258,6 +258,8 @@ describe("Member administration database repository", () => {
     });
     const [query, ...values] = execute.mock.calls[0] ?? [];
     expect(query?.join("?")).toContain("private.manage_member_revoke(");
+    expect(query?.join("?")).toContain("::pg_catalog.int8");
+    expect(query?.join("?")).not.toContain("::pg_catalog.bigint");
     expect(query?.join("?")).not.toContain("app.members");
     expect(values).toEqual([
       actorMemberId,

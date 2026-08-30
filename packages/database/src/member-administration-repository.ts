@@ -307,7 +307,7 @@ export function createMemberAdministrationRepository(
             ${actorMemberId}::pg_catalog.uuid,
             ${actorAuthUserId}::pg_catalog.uuid,
             ${targetMemberId}::pg_catalog.uuid,
-            ${command.expectedLockVersion}::pg_catalog.bigint
+            ${command.expectedLockVersion}::pg_catalog.int8
           ) as result
         `;
         return mapRevokeResult(
