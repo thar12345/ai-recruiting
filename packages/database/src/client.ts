@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
+  CandidatePipelinePort,
   MemberAccessPort,
   MemberAdministrationPort,
 } from "@provena/application";
@@ -16,6 +17,7 @@ import {
   WEB_MIN_SCHEMA_REVISION,
   WORKER_MIN_SCHEMA_REVISION,
 } from "./schema-compatibility.ts";
+import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import {
   createMemberAccessRepository,
   type MemberAccessQueryExecutor,
@@ -31,7 +33,8 @@ export interface CreateDatabaseOptions {
   readonly runtime: DatabaseRuntime;
 }
 
-export interface Database extends MemberAccessPort, MemberAdministrationPort {
+export interface Database
+  extends CandidatePipelinePort, MemberAccessPort, MemberAdministrationPort {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
   readonly close: () => Promise<void>;
 }
@@ -168,6 +171,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const candidatePipeline = createCandidatePipelineRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const database = Object.freeze({
     addAllowlistMember: async (
       ...arguments_: Parameters<MemberAdministrationPort["addAllowlistMember"]>
@@ -235,6 +242,19 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return memberAdministration.listActiveMembers(...arguments_);
+    },
+    // Operator screens and background provider work both move candidates, so
+    // this is the one port the worker runtime shares with the web runtime.
+    recordTransition: async (
+      ...arguments_: Parameters<CandidatePipelinePort["recordTransition"]>
+    ) => {
+      if (
+        closed ||
+        (options.runtime !== "web" && options.runtime !== "worker")
+      ) {
+        throw new RuntimeDatabaseError();
+      }
+      return candidatePipeline.recordTransition(...arguments_);
     },
     revokeAllowlistMember: async (
       ...arguments_: Parameters<

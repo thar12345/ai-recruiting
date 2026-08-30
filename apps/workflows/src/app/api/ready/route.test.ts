@@ -58,6 +58,7 @@ function databaseHandle(
     close: vi.fn().mockResolvedValue(undefined),
     findActiveMember: vi.fn().mockResolvedValue(null),
     listActiveMembers: vi.fn().mockResolvedValue([]),
+    recordTransition: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     revokeAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
