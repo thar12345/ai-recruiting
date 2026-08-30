@@ -71,7 +71,7 @@ const reviewedFixtureSources = new Set([
 const localPrismaIntrospectionSource =
   "scripts/database/local-prisma-introspection.ts" as const;
 const reviewedLocalPrismaIntrospectionDigest =
-  "71bf5b1e3c803d7a65a6efc8e4f5476feb2cf7fd03c715605ca1f0cb7b7a4b95" as const;
+  "1cf3d9c3be72c29a4e60c654624fb10685313ccb45f6d82328f203bb4c02e0fe" as const;
 const reviewedPullConfig =
   'export default { datasource: { url: process.env.PROVENA_LOCAL_PRISMA_INTROSPECTION_URL }, schema: "./schema.prisma" };\n' as const;
 
@@ -1071,7 +1071,7 @@ function isProtectedLocalPrismaPull(
       "schemaPath",
     ) &&
     stringMatches(elements[8]!, "--schemas") &&
-    stringMatches(elements[9]!, "app") &&
+    stringMatches(elements[9]!, "app,auth") &&
     exactProtectedPullOptions(options, bindings, pullFunction)
   );
 }

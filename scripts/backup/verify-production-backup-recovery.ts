@@ -334,6 +334,23 @@ function quotedDatabaseName(databaseName: string): string {
   return `"${databaseName}"`;
 }
 
+interface RecoveryCatalogClient {
+  readonly query: (statement: string) => Promise<unknown>;
+}
+
+export async function bootstrapManagedAuthCatalogForRecovery(
+  client: RecoveryCatalogClient,
+): Promise<void> {
+  // A template0 database omits Supabase-managed schemas. Migration replay only
+  // needs the empty Auth key catalog that app.members references.
+  await client.query("create schema auth authorization supabase_admin");
+  await client.query(`create table auth.users (
+    id uuid not null,
+    constraint users_pkey primary key (id)
+  )`);
+  await client.query("alter table auth.users owner to supabase_auth_admin");
+}
+
 export function postgresRestoreArguments(
   bundleRoot: string,
   databaseName: string,
@@ -499,6 +516,7 @@ export async function restoreProductionBackupLocally(
     try {
       await target.connect();
       await target.query("create schema extensions authorization postgres");
+      await bootstrapManagedAuthCatalogForRecovery(target);
       for (const migration of inventory) {
         for (const statement of migration.statements) {
           await target.query(statement);

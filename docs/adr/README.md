@@ -2,10 +2,11 @@
 
 Accepted architectural decisions are immutable historical records. Supersede an ADR with a new numbered ADR instead of rewriting its outcome.
 
-| ADR                                             | Decision                                                                |
-| ----------------------------------------------- | ----------------------------------------------------------------------- |
-| [0001](./0001-supabase-sql-migrations.md)       | Supabase SQL is the sole migration authority; Prisma is query-only      |
-| [0002](./0002-vercel-deployment-topology.md)    | Web and workflow handlers are separate Vercel projects                  |
-| [0003](./0003-provider-credential-storage.md)   | Supabase Vault holds dynamic provider credentials                       |
-| [0004](./0004-slack-connect-topology.md)        | One Provena-workspace app serves Slack Connect over HTTPS               |
-| [0005](./0005-transactional-outbox-dispatch.md) | Outbox dispatch uses an immediate best-effort wake and one-minute sweep |
+| ADR                                             | Decision                                                                  |
+| ----------------------------------------------- | ------------------------------------------------------------------------- |
+| [0001](./0001-supabase-sql-migrations.md)       | Supabase SQL is the sole migration authority; Prisma is query-only        |
+| [0002](./0002-vercel-deployment-topology.md)    | Web and workflow handlers are separate Vercel projects                    |
+| [0003](./0003-provider-credential-storage.md)   | Supabase Vault holds dynamic provider credentials                         |
+| [0004](./0004-slack-connect-topology.md)        | One Provena-workspace app serves Slack Connect over HTTPS                 |
+| [0005](./0005-transactional-outbox-dispatch.md) | Outbox dispatch uses an immediate best-effort wake and one-minute sweep   |
+| [0006](./0006-precreated-v1-schema-baseline.md) | The dormant V1 relational catalog is precreated before feature activation |

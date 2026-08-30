@@ -7,9 +7,11 @@ bootstraps, Inngest environment, Sentry/OTLP configuration, and protected
 values are not live<br>
 **Last verified:** August 28, 2026
 
-This capability owns generic production deployment infrastructure only. It
-does not create product tables, Auth or Storage resources, provider settings,
-business functions, schedules, or product smoke records.
+This capability owns generic production deployment infrastructure and applies
+the checked migration history, including dormant product tables. Applying
+those tables does not activate product behavior or create Auth or Storage
+resources, provider settings, business functions, schedules, or product smoke
+records.
 
 ## Release boundary
 

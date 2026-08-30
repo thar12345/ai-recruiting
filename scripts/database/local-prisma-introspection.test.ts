@@ -24,6 +24,7 @@ import {
   resolvePinnedPrismaIntrospectionInstallation,
 } from "./local-prisma-introspection.js";
 import { runLocalPrismaSchemaCheck } from "./local-prisma-schema-check.js";
+import { createPrismaMultiSchemaIntrospectionSeed } from "./prisma-projection.js";
 
 const databaseUrl =
   "postgresql://postgres:test-password@127.0.0.1:54322/postgres";
@@ -141,16 +142,21 @@ test("accepts exact pnpm artifacts when the package store uses hardlinks", () =>
   }
 });
 
-test("creates three private exact seeds and removes only its workspace", () => {
+test("creates one checked seed and two exact multi-schema pull seeds", () => {
   const workspace = createLocalPrismaIntrospectionWorkspace(checkedSchema);
+  const pullSchema = createPrismaMultiSchemaIntrospectionSeed(checkedSchema);
 
   assert.notEqual(workspace.check.directory, workspace.first.directory);
   assert.notEqual(workspace.first.directory, workspace.second.directory);
+  assert.equal(workspace.pullSchema, pullSchema);
   assert.equal(workspace.verify("check", checkedSchema), true);
-  assert.equal(workspace.verify("first", checkedSchema), true);
-  assert.equal(workspace.verify("second", checkedSchema), true);
+  assert.equal(workspace.verify("first", pullSchema), true);
+  assert.equal(workspace.verify("second", pullSchema), true);
   for (const run of [workspace.check, workspace.first, workspace.second]) {
-    assert.equal(readFileSync(run.schemaPath, "utf8"), checkedSchema);
+    assert.equal(
+      readFileSync(run.schemaPath, "utf8"),
+      run === workspace.check ? checkedSchema : pullSchema,
+    );
     assert.equal(
       readFileSync(run.configPath, "utf8"),
       run === workspace.check ? expectedCheckConfig : expectedPullConfig,
@@ -163,8 +169,8 @@ test("creates three private exact seeds and removes only its workspace", () => {
     }
   }
 
-  writeFileSync(workspace.first.schemaPath, `${checkedSchema}\n// changed\n`);
-  assert.equal(workspace.verify("first", checkedSchema), false);
+  writeFileSync(workspace.first.schemaPath, `${pullSchema}\n// changed\n`);
+  assert.equal(workspace.verify("first", pullSchema), false);
   assert.equal(workspace.dispose(), true);
   assert.equal(workspace.dispose(), false);
   assert.throws(() => lstatSync(workspace.root), { code: "ENOENT" });

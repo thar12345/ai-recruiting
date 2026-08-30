@@ -38,7 +38,7 @@ function protectedPullSource(
     '"--schema"',
     "schemaPath",
     '"--schemas"',
-    '"app"',
+    '"app,auth"',
   ],
   options = '{ cwd: temporaryDirectory, encoding: "buffer", env: pullEnvironment(databaseUrl, run), killSignal: "SIGKILL", maxBuffer: maximumSchemaBytes + 1, shell: false, stdio: ["ignore", "pipe", "pipe"], timeout: pullTimeoutMilliseconds, windowsHide: true }',
   extra = "",
@@ -337,7 +337,7 @@ test("allows only the exact protected local Prisma enrichment pull", () => {
     '"--schema"',
     "schemaPath",
     '"--schemas"',
-    '"app"',
+    '"app,auth"',
   ] as const;
   const fingerprintOnlyInvalidSources = [
     `${exact}\n// Any protected-source change requires an explicit fingerprint review.`,
@@ -359,6 +359,8 @@ test("allows only the exact protected local Prisma enrichment pull", () => {
       '"--force"',
       ...exactArguments.slice(3),
     ]),
+    protectedPullSource([...exactArguments.slice(0, 9), '"app"']),
+    protectedPullSource([...exactArguments.slice(0, 9), '"auth,app"']),
     protectedPullSource([
       ...exactArguments.slice(0, 8),
       '"--url"',
