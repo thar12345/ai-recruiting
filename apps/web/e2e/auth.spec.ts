@@ -242,6 +242,7 @@ authenticatedTest(
     });
 
     await expect(memberMenu).toBeVisible();
+    await expect(memberMenu).toBeEnabled();
     await expectNoHorizontalOverflow(page, desktopViewport.width);
     await memberMenu.press("Enter");
     const signOutItem = page.getByRole("menuitem", {
