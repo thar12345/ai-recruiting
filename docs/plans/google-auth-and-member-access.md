@@ -205,12 +205,12 @@ P1 plan
                 └──► P4 editable member allowlist
 ```
 
-| ID  | Outcome                                                    | Branch                            | Base branch/PR                                           | Base SHA                                   | Depends on | Owner               | Status           | PR                                                         |
-| --- | ---------------------------------------------------------- | --------------------------------- | -------------------------------------------------------- | ------------------------------------------ | ---------- | ------------------- | ---------------- | ---------------------------------------------------------- |
-| P1  | Checked plan and decision boundary                         | `docs/plan-google-auth-allowlist` | `main`                                                   | `5bfba64f9758d968f3bc174808d49828213fc905` | N/A        | Provena engineering | In review        | [#125](https://github.com/provena-eng/provena-os/pull/125) |
-| P2  | Fail-closed admission, binding, bootstrap, and recovery    | `feat/auth-admission-foundation`  | [P1](https://github.com/provena-eng/provena-os/pull/125) | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | P1         | Provena engineering | Ready for review | N/A                                                        |
-| P3  | Google login, callback, guards, logout, and shell identity | `feat/google-auth-guarded-app`    | P2 branch/PR                                             | Recorded when P3 starts                    | P2         | Provena engineering | Planned          | N/A                                                        |
-| P4  | Audited Settings allowlist management                      | `feat/member-allowlist-settings`  | P3 branch/PR                                             | Recorded when P4 starts                    | P3         | Provena engineering | Planned          | N/A                                                        |
+| ID  | Outcome                                                    | Branch                            | Base branch/PR                                           | Base SHA                                   | Depends on | Owner               | Status    | PR                                                         |
+| --- | ---------------------------------------------------------- | --------------------------------- | -------------------------------------------------------- | ------------------------------------------ | ---------- | ------------------- | --------- | ---------------------------------------------------------- |
+| P1  | Checked plan and decision boundary                         | `docs/plan-google-auth-allowlist` | `main`                                                   | `5bfba64f9758d968f3bc174808d49828213fc905` | N/A        | Provena engineering | In review | [#125](https://github.com/provena-eng/provena-os/pull/125) |
+| P2  | Fail-closed admission, binding, bootstrap, and recovery    | `feat/auth-admission-foundation`  | [P1](https://github.com/provena-eng/provena-os/pull/125) | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | P1         | Provena engineering | In review | [#126](https://github.com/provena-eng/provena-os/pull/126) |
+| P3  | Google login, callback, guards, logout, and shell identity | `feat/google-auth-guarded-app`    | [P2](https://github.com/provena-eng/provena-os/pull/126) | Recorded when P3 starts                    | P2         | Provena engineering | Planned   | N/A                                                        |
+| P4  | Audited Settings allowlist management                      | `feat/member-allowlist-settings`  | P3 branch/PR                                             | Recorded when P4 starts                    | P3         | Provena engineering | Planned   | N/A                                                        |
 
 ### Stack rules
 
@@ -457,7 +457,7 @@ resources exist.
 | Scope                             | Command or evidence                                                                             | Result  | SHA/date               | Owner               |
 | --------------------------------- | ----------------------------------------------------------------------------------------------- | ------- | ---------------------- | ------------------- |
 | P1 docs                           | Prettier, `git diff --check`, path/link verification                                            | Passed  | `7ef412fb`, 2026-08-30 | Provena engineering |
-| P2 repository/foundation/recovery | `pnpm check`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`                             | Passed  | P2 head, 2026-08-30    | Provena engineering |
+| P2 repository/foundation/recovery | `pnpm check`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`                             | Passed  | `e562595`, 2026-08-30  | Provena engineering |
 | P3 repository/browser/foundation  | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; visual QA                               | Planned | P3 head                | Provena engineering |
 | P4 complete stack                 | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`; visual QA | Planned | P4 head                | Provena engineering |
 | Remote CI                         | `Verify` and `Database foundation` on every PR                                                  | Planned | PR heads               | Provena engineering |
@@ -474,11 +474,11 @@ resources exist.
 
 ## Progress log
 
-| Date       | SHA                                        | Change or evidence                                                                                                     | Next step                 |
-| ---------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| 2026-08-30 | `5bfba64f9758d968f3bc174808d49828213fc905` | Verified clean current boundary, PRD, target Auth/database/TypeScript contracts, routes, tests, CI, and hosted status  | Complete and validate P1  |
-| 2026-08-30 | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | Committed the executable Auth delivery plan after Prettier, diff, and reference verification                           | Implement and validate P2 |
-| 2026-08-30 | P2 working tree                            | Validated admission, binding, bootstrap, recovery, fresh migration replay, drift, repository gates, and local workflow | Commit and open P2        |
+| Date       | SHA                                        | Change or evidence                                                                                                            | Next step                  |
+| ---------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| 2026-08-30 | `5bfba64f9758d968f3bc174808d49828213fc905` | Verified clean current boundary, PRD, target Auth/database/TypeScript contracts, routes, tests, CI, and hosted status         | Complete and validate P1   |
+| 2026-08-30 | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | Committed the executable Auth delivery plan after Prettier, diff, and reference verification                                  | Implement and validate P2  |
+| 2026-08-30 | `e5625959924322c6dafc0f78370eb9107c758f1e` | Validated and opened [P2 #126](https://github.com/provena-eng/provena-os/pull/126) with the admission and recovery foundation | Monitor P2 CI and start P3 |
 
 ## Completion and archive
 
