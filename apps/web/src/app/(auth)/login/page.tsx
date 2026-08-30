@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { getTranslations } from "next-intl/server";
 
 import { ProvenaMark } from "@/components/product/provena-mark";
@@ -13,6 +14,18 @@ export default async function LoginPage() {
         <ProvenaMark alt={t("appName")} className="size-12" priority />
         <form action={signInWithGoogle}>
           <Button type="submit" variant="outline" size="lg">
+            {/* Google requires the G mark to remain in its official colors. */}
+            <Image
+              src="/brand/google-g.png"
+              alt=""
+              width={200}
+              height={204}
+              className="h-4 w-auto"
+              data-icon="inline-start"
+              data-slot="google-mark"
+              aria-hidden="true"
+              unoptimized
+            />
             {t("signIn")}
           </Button>
         </form>

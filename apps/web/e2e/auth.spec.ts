@@ -36,6 +36,20 @@ for (const viewport of viewports) {
         exact: true,
       });
       await expect(action).toHaveCount(1);
+      const googleMark = action.locator(
+        ':scope > [data-slot="google-mark"][data-icon="inline-start"]',
+      );
+      await expect(googleMark).toHaveCount(1);
+      await expect(googleMark).toBeVisible();
+      await expect(googleMark).toHaveAttribute("alt", "");
+      await expect(googleMark).toHaveAttribute("aria-hidden", "true");
+      expect(
+        await action.evaluate(
+          (button) =>
+            button.firstElementChild?.getAttribute("data-slot") ===
+            "google-mark",
+        ),
+      ).toBe(true);
       await expect(main.getByRole("button")).toHaveCount(1);
       await expect(main.getByRole("heading")).toHaveCount(0);
       await expect(main.getByRole("link")).toHaveCount(0);
@@ -64,7 +78,7 @@ for (const viewport of viewports) {
   );
 
   anonymousTest(
-    `denial is exactly the plain title and sign-out action on ${viewport.label}`,
+    `denial matches the compact explanatory state on ${viewport.label}`,
     async ({ page }, testInfo) => {
       await page.setViewportSize(viewport);
 
@@ -73,13 +87,16 @@ for (const viewport of viewports) {
       expect(response?.status()).toBe(200);
       await expect(page).toHaveURL("/not-authorized");
       const main = page.getByRole("main");
-      await expect(
-        main.getByRole("heading", {
-          level: 1,
-          name: auth.notAuthorized.title,
-          exact: true,
-        }),
-      ).toHaveCount(1);
+      const heading = main.getByRole("heading", {
+        level: 1,
+        name: auth.notAuthorized.title,
+        exact: true,
+      });
+      await expect(heading).toHaveCount(1);
+      const description = main.getByText(auth.notAuthorized.description, {
+        exact: true,
+      });
+      await expect(description).toHaveCount(1);
       const action = main.getByRole("button", {
         name: auth.signOut,
         exact: true,
@@ -88,7 +105,21 @@ for (const viewport of viewports) {
       await expect(main.getByRole("button")).toHaveCount(1);
       await expect(main.getByRole("link")).toHaveCount(0);
       await expect(main.getByRole("img")).toHaveCount(0);
-      await expect(main.locator("p")).toHaveCount(0);
+      await expect(main.locator("p")).toHaveCount(1);
+      await expect(main.locator("section")).toHaveCSS("text-align", "center");
+      await expect(heading).toHaveCSS("font-size", "14px");
+      await expect(heading).toHaveCSS("font-weight", "600");
+      await expect(description).toHaveCSS("font-size", "13px");
+      expect(
+        await description.evaluate((element) => {
+          const range = element.ownerDocument.createRange();
+          range.selectNodeContents(element);
+
+          return range.getClientRects().length;
+        }),
+      ).toBe(2);
+      await expect(action).toHaveCSS("font-size", "12.5px");
+      await expect(action).toHaveCSS("text-decoration-line", "underline");
       const form = main.locator("form");
       await expect(form).toHaveCount(1);
       await expect(form).toHaveAttribute("method", /post/i);
@@ -142,6 +173,10 @@ anonymousTest(
     const markResponse = await request.get("/brand/provena-logo.png");
     expect(markResponse.status()).toBe(200);
     expect(markResponse.headers()["content-type"]).toContain("image/");
+
+    const googleMarkResponse = await request.get("/brand/google-g.png");
+    expect(googleMarkResponse.status()).toBe(200);
+    expect(googleMarkResponse.headers()["content-type"]).toContain("image/png");
   },
 );
 
@@ -207,6 +242,7 @@ authenticatedTest(
     });
 
     await expect(memberMenu).toBeVisible();
+    await expect(memberMenu).toBeEnabled();
     await expectNoHorizontalOverflow(page, desktopViewport.width);
     await memberMenu.press("Enter");
     const signOutItem = page.getByRole("menuitem", {

@@ -57,6 +57,7 @@ describe("root Auth proxy", () => {
 
   it.each([
     "/_next/static/app.js",
+    "/brand/google-g.png",
     "/brand/provena-logo.png",
     "/favicon.ico",
     "/robots.txt",
@@ -227,6 +228,7 @@ describe("proxy matcher", () => {
   it.each([
     "/_next/static/chunks/app.js",
     "/_next/image",
+    "/brand/google-g.png",
     "/brand/provena-logo.png",
   ])("excludes the static/framework path %s", (url) => {
     expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url })).toBe(
