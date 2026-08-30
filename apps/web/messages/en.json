@@ -67,7 +67,8 @@
       "signIn": "Sign in with Google",
       "signOut": "Sign out",
       "notAuthorized": {
-        "title": "You're not authorized"
+        "title": "You're not authorized",
+        "description": "This Google account isn't on the Provena member list."
       }
     },
     "Roles": {
