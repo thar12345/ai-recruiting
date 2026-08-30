@@ -14,9 +14,13 @@ import {
 import type { MigrationFile } from "../database/migration-contract.js";
 import { readProductionBackupClassification } from "./classification.js";
 import type { CommandRunner } from "./create-production-backup.js";
-import type { ProductionBackupManifest } from "./manifest.js";
+import {
+  parseProductionBackupManifest,
+  type ProductionBackupManifest,
+} from "./manifest.js";
 import {
   cleanupHostedProductionBackupRecovery,
+  hostedRecoveryClientConfig,
   hostedPostgresRestoreArguments,
   hostedSupabaseResetArguments,
   restoreHostedProductionBackup,
@@ -55,6 +59,7 @@ const manifest: ProductionBackupManifest = {
   createdAt: "2026-08-28T12:00:00.000Z",
   database: {
     archivePath: "database/app-data.dump",
+    boundAuthUserIdsPath: "database/bound-auth-user-ids.json",
     excludedTables: ["app.schema_revisions"],
     exportedTables,
   },
@@ -64,8 +69,13 @@ const manifest: ProductionBackupManifest = {
       path: "database/app-data.dump",
       sha256: "b".repeat(64),
     },
+    {
+      bytes: 24,
+      path: "database/bound-auth-user-ids.json",
+      sha256: "c".repeat(64),
+    },
   ],
-  formatVersion: 1,
+  formatVersion: 2,
   projectRef: productionProjectRef,
   schema: {
     currentRevision: MAX_SCHEMA_REVISION,
@@ -76,6 +86,21 @@ const manifest: ProductionBackupManifest = {
 const runner: CommandRunner = {
   run: () => ({ status: 0, stdout: "" }),
 };
+
+test("uses the reviewed transport projection for hosted recovery clients", () => {
+  const clientConfig = hostedRecoveryClientConfig(
+    config.directUrl,
+    "provena_hosted_recovery_test",
+  );
+  assert.equal(
+    new URL(String(clientConfig.connectionString)).searchParams.has("sslmode"),
+    false,
+  );
+  assert.equal(
+    typeof clientConfig.ssl === "object" && clientConfig.ssl.rejectUnauthorized,
+    true,
+  );
+});
 
 function fakeDependencies(
   calls: string[],
@@ -161,6 +186,23 @@ test("preflight failure cannot call a target mutation", async () => {
       config,
       runner,
       fakeDependencies(calls, storageManifest),
+    ),
+  );
+  assert.deepEqual(calls, []);
+
+  const legacyDependencies = fakeDependencies(calls);
+  await assert.rejects(
+    restoreHostedProductionBackup(
+      backupId,
+      bundleRoot,
+      recoveryProjectRef,
+      config,
+      runner,
+      {
+        ...legacyDependencies,
+        verifyBundle: async () =>
+          parseProductionBackupManifest({ ...manifest, formatVersion: 1 }),
+      },
     ),
   );
   assert.deepEqual(calls, []);
@@ -283,19 +325,34 @@ test("cleanup requires a typed target ref before resetting", async () => {
 });
 
 test("uses pinned standard reset and database-only restore commands", () => {
-  const reset = hostedSupabaseResetArguments(config);
+  const rootCertificatePath = "/tmp/provena-supabase-root.crt";
+  const reset = hostedSupabaseResetArguments(config, rootCertificatePath);
   assert.deepEqual(reset.slice(1, 3), ["db", "reset"]);
-  assert.equal(reset.includes(config.directUrl), true);
+  assert.equal(reset.includes(config.directUrl), false);
+  const resetUrl = new URL(reset[reset.indexOf("--db-url") + 1] ?? "");
+  assert.equal(resetUrl.searchParams.get("sslmode"), "verify-full");
+  assert.equal(resetUrl.searchParams.get("sslrootcert"), rootCertificatePath);
   for (const option of ["--db-url", "--no-seed", "--yes", "--workdir"]) {
     assert.equal(reset.includes(option), true);
   }
 
   const root = mkdtempSync(path.join(tmpdir(), "provena-hosted-command-"));
   try {
-    const restore = hostedPostgresRestoreArguments(root);
+    const restore = hostedPostgresRestoreArguments(root, rootCertificatePath);
     assert.deepEqual(restore.slice(0, 2), ["run", "--rm"]);
     assert.match(restore.join("\n"), /postgres:17[.]6-bookworm@sha256:/u);
     assert.equal(restore.includes(`${root}:/backup:ro`), true);
+    assert.equal(restore.includes("PGSSLMODE=verify-full"), true);
+    assert.equal(
+      restore.includes("PGSSLROOTCERT=/tmp/provena-supabase-root-2021.crt"),
+      true,
+    );
+    assert.equal(
+      restore.includes(
+        `${rootCertificatePath}:/tmp/provena-supabase-root-2021.crt:ro`,
+      ),
+      true,
+    );
     for (const option of [
       "--exit-on-error",
       "--single-transaction",

@@ -13,12 +13,15 @@ Keep current behavior distinct from target architecture. The checked web routes
 currently render deterministic fixture-backed product states. The database layer
 contains the generic foundation plus a precreated, empty, default-deny V1
 relational baseline; table existence does not make product persistence or a
-business workflow live. Authentication, repositories, protected commands,
-narrow runtime grants, provider/AI execution, and real mutations arrive as
-feature-owned vertical slices. Verify this boundary in the code and `README.md`;
-update this section and the README when it changes. Never invent an API, table,
-provider capability, or deployment merely because a target document describes
-it.
+business workflow live. The first Auth slice adds the checked local admission,
+Member lookup/binding, owner bootstrap, typed Member-access, and bound-Member
+recovery foundation. Browser sign-in and session guards, editable Settings
+membership, hosted Auth activation, recruiting repositories and commands,
+provider/AI execution, and real product mutations remain inactive until their
+feature-owned vertical slices land. Verify this boundary in the code and
+`README.md`; update this section and the README when it changes. Never invent an
+API, table, provider capability, or deployment merely because a target document
+describes it.
 
 ## Sources of truth
 

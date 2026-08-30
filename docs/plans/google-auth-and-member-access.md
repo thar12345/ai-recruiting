@@ -205,12 +205,12 @@ P1 plan
                 └──► P4 editable member allowlist
 ```
 
-| ID  | Outcome                                                    | Branch                            | Base branch/PR | Base SHA                                   | Depends on | Owner               | Status      | PR  |
-| --- | ---------------------------------------------------------- | --------------------------------- | -------------- | ------------------------------------------ | ---------- | ------------------- | ----------- | --- |
-| P1  | Checked plan and decision boundary                         | `docs/plan-google-auth-allowlist` | `main`         | `5bfba64f9758d968f3bc174808d49828213fc905` | N/A        | Provena engineering | In progress | N/A |
-| P2  | Fail-closed admission, binding, bootstrap, and recovery    | `feat/auth-admission-foundation`  | P1 branch/PR   | Recorded when P2 starts                    | P1         | Provena engineering | Planned     | N/A |
-| P3  | Google login, callback, guards, logout, and shell identity | `feat/google-auth-guarded-app`    | P2 branch/PR   | Recorded when P3 starts                    | P2         | Provena engineering | Planned     | N/A |
-| P4  | Audited Settings allowlist management                      | `feat/member-allowlist-settings`  | P3 branch/PR   | Recorded when P4 starts                    | P3         | Provena engineering | Planned     | N/A |
+| ID  | Outcome                                                    | Branch                            | Base branch/PR                                           | Base SHA                                   | Depends on | Owner               | Status           | PR                                                         |
+| --- | ---------------------------------------------------------- | --------------------------------- | -------------------------------------------------------- | ------------------------------------------ | ---------- | ------------------- | ---------------- | ---------------------------------------------------------- |
+| P1  | Checked plan and decision boundary                         | `docs/plan-google-auth-allowlist` | `main`                                                   | `5bfba64f9758d968f3bc174808d49828213fc905` | N/A        | Provena engineering | In review        | [#125](https://github.com/provena-eng/provena-os/pull/125) |
+| P2  | Fail-closed admission, binding, bootstrap, and recovery    | `feat/auth-admission-foundation`  | [P1](https://github.com/provena-eng/provena-os/pull/125) | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | P1         | Provena engineering | Ready for review | N/A                                                        |
+| P3  | Google login, callback, guards, logout, and shell identity | `feat/google-auth-guarded-app`    | P2 branch/PR                                             | Recorded when P3 starts                    | P2         | Provena engineering | Planned          | N/A                                                        |
+| P4  | Audited Settings allowlist management                      | `feat/member-allowlist-settings`  | P3 branch/PR                                             | Recorded when P4 starts                    | P3         | Provena engineering | Planned          | N/A                                                        |
 
 ### Stack rules
 
@@ -263,10 +263,10 @@ recovery, validation, and stack contract before implementation details land.
 
 **Acceptance criteria:**
 
-- [ ] Current and target behavior are separated and evidenced.
-- [ ] Route exceptions, authorization layers, normalization, recovery, rollout,
+- [x] Current and target behavior are separated and evidenced.
+- [x] Route exceptions, authorization layers, normalization, recovery, rollout,
       and hosted-activation authority are explicit.
-- [ ] Every downstream PR has a coherent outcome, base, acceptance criteria,
+- [x] Every downstream PR has a coherent outcome, base, acceptance criteria,
       validation, and rollback boundary.
 
 **Validation:**
@@ -287,9 +287,9 @@ recovery, validation, and stack contract before implementation details land.
 binds them atomically, supports a safe first-Member bootstrap, and remains
 recoverable when Member rows contain Auth foreign keys.
 
-**Base branch/PR:** P1 branch/PR
+**Base branch/PR:** [P1 #125](https://github.com/provena-eng/provena-os/pull/125)
 
-**Base SHA:** Recorded when P2 starts.
+**Base SHA:** `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2`
 
 **Depends on:** P1
 
@@ -305,17 +305,21 @@ recoverable when Member rows contain Auth foreign keys.
 
 **Acceptance criteria:**
 
-- [ ] The hook accepts only a Google provider with provider-verified normalized
+- [x] The hook accepts only a Google provider with provider-verified normalized
       email matching an active Member and generically denies every other input.
-- [ ] Only `supabase_auth_admin` can execute the hook; it cannot select Members.
-- [ ] Lookup and first-login binding use narrow protected functions and reject
+- [x] The local Auth config keeps global OAuth creation enabled only behind the
+      exact Before User Created hook while anonymous, email, SMS, and every
+      external provider remain disabled.
+- [x] Only `supabase_auth_admin` can execute the hook; it cannot select Members.
+- [x] Lookup and first-login binding use narrow protected functions and reject
       revoked, mismatched, already-bound, and losing concurrent identities.
-- [ ] Bootstrap inserts/reactivates exactly one normalized Member, records a
-      system audit event, creates no Auth user, and rejects ambiguous/production-
-      unsafe invocation.
-- [ ] Backup recovery succeeds with a bound synthetic Member while restoring no
+- [x] Bootstrap inserts/reactivates only while no active Member exists, permits
+      only an idempotent rerun for the same sole active email, records a system
+      audit event, creates no Auth user, and rejects ambiguous, relabeled, or
+      production-unsafe invocation.
+- [x] Backup recovery succeeds with a bound synthetic Member while restoring no
       usable Auth user, identity, token, or credential.
-- [ ] The migration is additive and keeps the prior runtime minimum compatible.
+- [x] The migration is additive and keeps the prior runtime minimum compatible.
 
 **Validation:**
 
@@ -433,28 +437,30 @@ the existing Settings screen without deleting history or locking out the team.
 
 ## Rollout and recovery
 
-| Phase             | Entry condition                            | Action                                                                                | Evidence                                      | Abort/rollback condition                                                          |
-| ----------------- | ------------------------------------------ | ------------------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------- |
-| Local admission   | P2 implementation ready                    | Replay disposable Supabase; exercise hook/binding/bootstrap/recovery                  | pgTAP, integration, recovery smoke            | Any privilege leak, denial mismatch, bind race, or restore failure                |
-| Local app         | P3/P4 code ready on required schema        | Run synthetic Auth browser flows and all fixture routes                               | Unit, Playwright, axe, screenshots            | Any anonymous product exposure, cookie loss, inaccessible state, or provider call |
-| Review stack      | Each local head green                      | Push branch and open PR against immediate predecessor                                 | PR links and both workflow runs               | Any red CI or incorrect base                                                      |
-| Hosted preflight  | Stack merged and separate approval granted | Verify target/project/origin, bootstrap Member, configure exact redirects/Google/hook | Sanitized protected run evidence              | Any target mismatch, alternate provider, missing hook, or non-generic denial      |
-| Hosted activation | Preflight green                            | Enable Google-only sign-in and perform synthetic allow/deny/revoke smoke              | Fixed-route results and current-Member denial | Disable provider/hook and roll web back; do not weaken allowlist                  |
+| Phase             | Entry condition                            | Action                                                                                     | Evidence                                      | Abort/rollback condition                                                          |
+| ----------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------ | --------------------------------------------- | --------------------------------------------------------------------------------- |
+| Local admission   | P2 implementation ready                    | Replay disposable Supabase; exercise hook/binding/bootstrap/recovery                       | pgTAP, integration, recovery smoke            | Any privilege leak, denial mismatch, bind race, or restore failure                |
+| Local app         | P3/P4 code ready on required schema        | Run synthetic Auth browser flows and all fixture routes                                    | Unit, Playwright, axe, screenshots            | Any anonymous product exposure, cookie loss, inaccessible state, or provider call |
+| Review stack      | Each local head green                      | Push branch and open PR against immediate predecessor                                      | PR links and both workflow runs               | Any red CI or incorrect base                                                      |
+| Hosted preflight  | Stack merged and separate approval granted | Verify target/project/origin, bootstrap Member, configure exact redirects/Google/hook      | Sanitized protected run evidence              | Any target mismatch, alternate provider, missing hook, or non-generic denial      |
+| Hosted activation | Preflight green                            | Enable Google-only sign-in and perform a real Google callback plus allow/deny/revoke smoke | Fixed-route results and current-Member denial | Disable provider/hook and roll web back; do not weaken allowlist                  |
 
 Hosted activation uses distinct local/staging/production Google OAuth clients,
 exact callback URLs, no wildcard production redirects, and only identity scopes.
-It stores no Google provider refresh token. Production remains out of scope until
-its own approval and resources exist.
+It stores no Google provider refresh token. Local and CI tests intentionally do
+not exercise Google itself, so the first real callback is a required staging
+activation check. Production remains out of scope until its own approval and
+resources exist.
 
 ## Validation evidence
 
-| Scope                             | Command or evidence                                                                             | Result  | SHA/date                 | Owner               |
-| --------------------------------- | ----------------------------------------------------------------------------------------------- | ------- | ------------------------ | ------------------- |
-| P1 docs                           | Prettier, `git diff --check`, path/link verification                                            | Planned | Working tree, 2026-08-30 | Provena engineering |
-| P2 repository/foundation/recovery | `pnpm check`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`                             | Planned | P2 head                  | Provena engineering |
-| P3 repository/browser/foundation  | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; visual QA                               | Planned | P3 head                  | Provena engineering |
-| P4 complete stack                 | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`; visual QA | Planned | P4 head                  | Provena engineering |
-| Remote CI                         | `Verify` and `Database foundation` on every PR                                                  | Planned | PR heads                 | Provena engineering |
+| Scope                             | Command or evidence                                                                             | Result  | SHA/date               | Owner               |
+| --------------------------------- | ----------------------------------------------------------------------------------------------- | ------- | ---------------------- | ------------------- |
+| P1 docs                           | Prettier, `git diff --check`, path/link verification                                            | Passed  | `7ef412fb`, 2026-08-30 | Provena engineering |
+| P2 repository/foundation/recovery | `pnpm check`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`                             | Passed  | P2 head, 2026-08-30    | Provena engineering |
+| P3 repository/browser/foundation  | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; visual QA                               | Planned | P3 head                | Provena engineering |
+| P4 complete stack                 | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`; visual QA | Planned | P4 head                | Provena engineering |
+| Remote CI                         | `Verify` and `Database foundation` on every PR                                                  | Planned | PR heads               | Provena engineering |
 
 ## Decisions
 
@@ -468,9 +474,11 @@ its own approval and resources exist.
 
 ## Progress log
 
-| Date       | SHA                                        | Change or evidence                                                                                                    | Next step                |
-| ---------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| 2026-08-30 | `5bfba64f9758d968f3bc174808d49828213fc905` | Verified clean current boundary, PRD, target Auth/database/TypeScript contracts, routes, tests, CI, and hosted status | Complete and validate P1 |
+| Date       | SHA                                        | Change or evidence                                                                                                     | Next step                 |
+| ---------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| 2026-08-30 | `5bfba64f9758d968f3bc174808d49828213fc905` | Verified clean current boundary, PRD, target Auth/database/TypeScript contracts, routes, tests, CI, and hosted status  | Complete and validate P1  |
+| 2026-08-30 | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | Committed the executable Auth delivery plan after Prettier, diff, and reference verification                           | Implement and validate P2 |
+| 2026-08-30 | P2 working tree                            | Validated admission, binding, bootstrap, recovery, fresh migration replay, drift, repository gates, and local workflow | Commit and open P2        |
 
 ## Completion and archive
 

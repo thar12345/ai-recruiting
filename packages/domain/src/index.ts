@@ -1,2 +1,9 @@
-// Framework-independent domain types and behavior are exported here.
-export {};
+export {
+  normalizeMemberEmail,
+  type ActiveMember,
+  type MemberEmailValidationError,
+  type MemberEmailValidationResult,
+  type NormalizedMemberEmail,
+  type VerifiedGoogleMemberIdentity,
+  type VerifiedGoogleMemberReference,
+} from "./member.ts";

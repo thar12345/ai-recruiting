@@ -57,6 +57,7 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
   "packages/config/src/web-server.ts",
   "packages/config/src/workflows.ts",
   "packages/config/src/workflows-readiness.ts",
+  "scripts/members/bootstrap.ts",
 ]);
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
@@ -110,10 +111,12 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/database/verify-schema-revision.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/health.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/setup.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/verify-auth-member-access.ts", new Set(["argv", "exitCode"])],
   [
     "scripts/local/verify-workflow-runtime.ts",
     new Set(["argv", "cwd", "exitCode", "kill", "platform"]),
   ],
+  ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
   [
     "packages/config/scripts/verify-environment-access.ts",
     new Set(["cwd", "exitCode"]),
@@ -167,6 +170,21 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ],
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
+  [
+    "scripts/members/bootstrap.ts",
+    new Set([
+      "DIRECT_URL",
+      "GITHUB_ACTIONS",
+      "GITHUB_EVENT_NAME",
+      "GITHUB_REF",
+      "GITHUB_REPOSITORY",
+      "PRODUCTION_SUPABASE_PROJECT_REF",
+      "PROVENA_GITHUB_ENVIRONMENT",
+      "STAGING_SUPABASE_PROJECT_REF",
+      "SUPABASE_PROJECT_REF",
+      "SUPABASE_REGION",
+    ]),
+  ],
   [
     "apps/workflows/src/instrumentation.ts",
     new Set([

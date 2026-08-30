@@ -1,2 +1,7 @@
-// Application use cases and ports are exported from this boundary.
-export {};
+export {
+  authorizeActiveMember,
+  bindFirstLoginMember,
+  type MemberAccessDenied,
+  type MemberAccessPort,
+  type MemberAccessResult,
+} from "./member-access.ts";

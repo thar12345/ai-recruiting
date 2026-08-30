@@ -50,8 +50,10 @@ function databaseHandle(
   compatibility: Awaited<ReturnType<Database["checkSchemaCompatibility"]>>,
 ) {
   return {
+    bindAuthenticatedMember: vi.fn().mockResolvedValue(null),
     checkSchemaCompatibility: vi.fn().mockResolvedValue(compatibility),
     close: vi.fn().mockResolvedValue(undefined),
+    findActiveMember: vi.fn().mockResolvedValue(null),
   } satisfies Database;
 }
 

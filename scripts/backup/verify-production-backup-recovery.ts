@@ -31,6 +31,7 @@ import {
   hashFile,
   isBackupId,
   parseProductionBackupCompletion,
+  readBoundAuthUserIds,
   verifyProductionBackupBundle,
   type ProductionBackupCompletion,
   type ProductionBackupManifest,
@@ -341,14 +342,100 @@ interface RecoveryCatalogClient {
 export async function bootstrapManagedAuthCatalogForRecovery(
   client: RecoveryCatalogClient,
 ): Promise<void> {
-  // A template0 database omits Supabase-managed schemas. Migration replay only
-  // needs the empty Auth key catalog that app.members references.
+  // A template0 database omits managed schemas. Recovery needs the users key
+  // catalog for the Member FK and an empty identities catalog for isolation QA.
   await client.query("create schema auth authorization supabase_admin");
+  await client.query("grant usage on schema auth to supabase_auth_admin");
   await client.query(`create table auth.users (
     id uuid not null,
     constraint users_pkey primary key (id)
   )`);
   await client.query("alter table auth.users owner to supabase_auth_admin");
+  await client.query(`create table auth.identities (
+    id text not null,
+    constraint identities_pkey primary key (id)
+  )`);
+  await client.query(
+    "alter table auth.identities owner to supabase_auth_admin",
+  );
+}
+
+export async function createRecoveryAuthUserPlaceholders(
+  client: Client,
+  authUserIds: readonly string[],
+): Promise<void> {
+  if (authUserIds.length === 0) return;
+  const inserted = await client.query(
+    `insert into auth.users (id)
+     select auth_user.id
+     from pg_catalog.unnest($1::uuid[]) as auth_user(id)`,
+    [authUserIds],
+  );
+  if (inserted.rowCount !== authUserIds.length) fail();
+}
+
+export async function clearRecoveryAuthUserPlaceholders(
+  client: Client,
+  authUserIds: readonly string[],
+): Promise<void> {
+  await client.query("begin");
+  try {
+    await client.query("set local role provena_migrator");
+    const cleared = await client.query(
+      `update app.members
+       set auth_user_id = null
+       where auth_user_id is not null`,
+    );
+    if (cleared.rowCount !== authUserIds.length) fail();
+
+    const memberIsolation = await client.query<{
+      readonly bound_member_count: string;
+    }>(
+      `select pg_catalog.count(*)::text as bound_member_count
+       from app.members as member
+       where member.auth_user_id is not null`,
+    );
+    if (
+      memberIsolation.rows.length !== 1 ||
+      memberIsolation.rows[0]?.bound_member_count !== "0"
+    ) {
+      fail();
+    }
+
+    await client.query("reset role");
+
+    if (authUserIds.length > 0) {
+      const removed = await client.query(
+        `delete from auth.users
+         where id = any($1::uuid[])`,
+        [authUserIds],
+      );
+      if (removed.rowCount !== authUserIds.length) fail();
+    }
+
+    const isolation = await client.query<{
+      readonly auth_identity_count: string;
+      readonly auth_user_count: string;
+    }>(
+      `select
+         (select pg_catalog.count(*)::text from auth.identities)
+           as auth_identity_count,
+         (select pg_catalog.count(*)::text from auth.users)
+           as auth_user_count`,
+    );
+    const row = isolation.rows[0];
+    if (
+      isolation.rows.length !== 1 ||
+      row?.auth_identity_count !== "0" ||
+      row.auth_user_count !== "0"
+    ) {
+      fail();
+    }
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  }
 }
 
 export function postgresRestoreArguments(
@@ -472,6 +559,7 @@ export async function restoreProductionBackupLocally(
 ): Promise<ProductionBackupRecoverySummary> {
   if (
     !path.isAbsolute(bundleRoot) ||
+    manifest.formatVersion !== 2 ||
     manifest.schema.currentRevision !== MAX_SCHEMA_REVISION ||
     manifest.schema.minimumRuntimeRevision !== MINIMUM_RUNTIME_SCHEMA_REVISION
   ) {
@@ -479,6 +567,7 @@ export async function restoreProductionBackupLocally(
   }
   const inventory = await readCheckedMigrationInventory();
   if (inventory.at(-1)?.version !== manifest.schema.currentRevision) fail();
+  const boundAuthUserIds = await readBoundAuthUserIds(bundleRoot, manifest);
 
   const preparation = prepareLocalSupabaseSession();
   if ("failure" in preparation) fail();
@@ -523,6 +612,7 @@ export async function restoreProductionBackupLocally(
         }
       }
       await verifyProductionBackupSchema(target, manifest);
+      await createRecoveryAuthUserPlaceholders(target, boundAuthUserIds);
     } finally {
       await target.end();
     }
@@ -547,6 +637,7 @@ export async function restoreProductionBackupLocally(
     });
     try {
       await verification.connect();
+      await clearRecoveryAuthUserPlaceholders(verification, boundAuthUserIds);
       await verifyProductionBackupSchema(verification, manifest);
       const databaseRows = await readProductionBackupRowCounts(
         verification,

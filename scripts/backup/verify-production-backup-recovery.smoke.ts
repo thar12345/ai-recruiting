@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -29,8 +30,10 @@ import {
 import {
   createBackupFileRecord,
   verifyProductionBackupBundle,
+  writeBoundAuthUserIds,
   writeProductionBackupManifest,
 } from "./manifest.js";
+import { provisionBackupDatabaseLogin } from "./provision-database-login.js";
 import { restoreProductionBackupLocally } from "./verify-production-backup-recovery.js";
 
 const smokeFailure = "Local production backup recovery smoke test failed.";
@@ -47,6 +50,26 @@ function localAdminUrl(): string {
   const connection = new URL(resolveLocalDatabaseConnectionUrl());
   connection.username = "supabase_admin";
   return connection.toString();
+}
+
+function localBackupLoginUrl(password: string): string {
+  const connection = new URL(resolveLocalDatabaseConnectionUrl());
+  connection.username = "provena_backup_login";
+  connection.password = password;
+  return connection.toString();
+}
+
+async function backupLoginExists(client: Client): Promise<boolean> {
+  const result = await client.query<{ readonly role_count: number }>(
+    `select pg_catalog.count(*)::integer as role_count
+     from pg_catalog.pg_roles
+     where rolname = 'provena_backup_login'`,
+  );
+  const roleCount = result.rows[0]?.role_count;
+  if (result.rows.length !== 1 || (roleCount !== 0 && roleCount !== 1)) {
+    fail();
+  }
+  return roleCount === 1;
 }
 
 async function recoveryDatabaseCount(client: Client): Promise<number> {
@@ -72,15 +95,56 @@ async function runSmoke(): Promise<void> {
     query_timeout: 30_000,
   });
   let sourceConnected = false;
+  let snapshotLoginOwned = false;
+  const syntheticAuthUserId = randomUUID();
+  const syntheticMemberId = randomUUID();
+  let initialMemberCount = "0";
   try {
     await source.connect();
     sourceConnected = true;
+    if (await backupLoginExists(source)) fail();
+    snapshotLoginOwned = true;
+    const snapshotLoginPassword = `local-${randomUUID()}`;
+    await provisionBackupDatabaseLogin({
+      backupUrl: localBackupLoginUrl(snapshotLoginPassword),
+      directUrl: resolveLocalDatabaseConnectionUrl(),
+      password: snapshotLoginPassword,
+      projectRef: "local-snapshot-proof",
+    });
+    await source.query("drop role provena_backup_login");
+    snapshotLoginOwned = false;
+
     const initialRecoveryDatabases = await recoveryDatabaseCount(source);
     const classification = readProductionBackupClassification();
     const database = verifyDatabaseBackupClassification(
       classification,
       await readDatabaseTableInventory(source),
     );
+    const startingMembers = await source.query<{
+      readonly row_count: string;
+    }>("select pg_catalog.count(*)::text as row_count from app.members");
+    initialMemberCount = startingMembers.rows[0]?.row_count ?? "invalid";
+    if (!/^(0|[1-9][0-9]*)$/u.test(initialMemberCount)) fail();
+
+    await source.query("begin");
+    try {
+      await source.query("insert into auth.users (id) values ($1::uuid)", [
+        syntheticAuthUserId,
+      ]);
+      await source.query(
+        `insert into app.members (id, auth_user_id, email)
+         values ($1::uuid, $2::uuid, $3::extensions.citext)`,
+        [
+          syntheticMemberId,
+          syntheticAuthUserId,
+          `recovery-smoke-${syntheticMemberId}@example.invalid`,
+        ],
+      );
+      await source.query("commit");
+    } catch (error) {
+      await source.query("rollback").catch(() => undefined);
+      throw error;
+    }
 
     const owner = statSync(root);
     const environmentPath = path.join(root, "pg-dump.env");
@@ -137,17 +201,36 @@ async function runSmoke(): Promise<void> {
       root,
       "database/app-data.dump",
     );
+    const boundUsers = await source.query<{
+      readonly auth_user_id: string;
+    }>(
+      `select member.auth_user_id::text as auth_user_id
+       from app.members as member
+       where member.auth_user_id is not null
+       order by member.auth_user_id`,
+    );
+    await writeBoundAuthUserIds(
+      root,
+      boundUsers.rows.map(({ auth_user_id }) => auth_user_id),
+    );
+    const boundAuthUsers = await createBackupFileRecord(
+      root,
+      "database/bound-auth-user-ids.json",
+    );
     await writeProductionBackupManifest(root, {
       appVersion: "0".repeat(40),
       backupId: "2026-08-28/1-1",
       createdAt: "2026-08-28T00:00:00.000Z",
       database: {
         archivePath: "database/app-data.dump",
+        boundAuthUserIdsPath: "database/bound-auth-user-ids.json",
         excludedTables: database.excludedTables,
         exportedTables: database.exportedTables,
       },
-      files: [archive],
-      formatVersion: 1,
+      files: [archive, boundAuthUsers].sort((left, right) =>
+        left.path.localeCompare(right.path, "en"),
+      ),
+      formatVersion: 2,
       projectRef: "abcdefghijklmnopqrst",
       schema: {
         currentRevision: MAX_SCHEMA_REVISION,
@@ -169,6 +252,8 @@ async function runSmoke(): Promise<void> {
       JSON.stringify(Object.keys(summary.databaseRows)) !==
         JSON.stringify(database.exportedTables) ||
       summary.storageFiles !== 0 ||
+      summary.databaseRows["app.members"] !==
+        (BigInt(initialMemberCount) + 1n).toString() ||
       (await recoveryDatabaseCount(source)) !== initialRecoveryDatabases
     ) {
       fail();
@@ -189,7 +274,31 @@ async function runSmoke(): Promise<void> {
     }
   } finally {
     try {
-      if (sourceConnected) await source.end();
+      if (sourceConnected) {
+        try {
+          await source.query("begin");
+          try {
+            await source.query("delete from app.members where id = $1::uuid", [
+              syntheticMemberId,
+            ]);
+            await source.query("delete from auth.users where id = $1::uuid", [
+              syntheticAuthUserId,
+            ]);
+            await source.query("commit");
+          } catch (error) {
+            await source.query("rollback").catch(() => undefined);
+            throw error;
+          }
+        } finally {
+          try {
+            if (snapshotLoginOwned) {
+              await source.query("drop role if exists provena_backup_login");
+            }
+          } finally {
+            await source.end();
+          }
+        }
+      }
     } finally {
       rmSync(root, { force: true, recursive: true });
     }

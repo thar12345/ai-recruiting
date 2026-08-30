@@ -2,7 +2,7 @@ import { statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Client } from "pg";
+import { Client, type ClientConfig } from "pg";
 
 import {
   loadHostedProductionRecoveryConfig,
@@ -12,6 +12,11 @@ import {
   MAX_SCHEMA_REVISION,
   MINIMUM_RUNTIME_SCHEMA_REVISION,
 } from "../../packages/database/src/schema-compatibility.js";
+import {
+  verifiedPostgresConnection,
+  verifiedSupabaseCliDatabaseUrl,
+  withSupabaseRootCertificateFile,
+} from "@provena/database/transport-security";
 import { readCheckedMigrationInventory } from "../database/checked-migration-inventory.js";
 import type { MigrationFile } from "../database/migration-contract.js";
 import { verifyHostedMigrationState } from "../database/provision-hosted-database.js";
@@ -32,16 +37,21 @@ import {
 } from "./create-production-backup.js";
 import {
   isBackupId,
+  readBoundAuthUserIds,
   verifyProductionBackupBundle,
   type ProductionBackupManifest,
 } from "./manifest.js";
 import {
+  clearRecoveryAuthUserPlaceholders,
+  createRecoveryAuthUserPlaceholders,
   readProductionBackupRowCounts,
   verifyProductionBackupSchema,
 } from "./verify-production-backup-recovery.js";
 
 const failureMessage = "Hosted production database recovery drill failed.";
 const projectRefPattern = /^[a-z0-9]{20}$/u;
+const postgresRootCertificateContainerPath =
+  "/tmp/provena-supabase-root-2021.crt";
 
 export interface HostedProductionRecoverySummary {
   readonly backupId: string;
@@ -63,6 +73,7 @@ export interface HostedRecoveryDependencies {
   readonly restoreData: (
     config: HostedProductionRecoveryConfig,
     bundleRoot: string,
+    manifest: ProductionBackupManifest,
     runner: CommandRunner,
   ) => Promise<void>;
   readonly verifyBundle: (
@@ -143,6 +154,7 @@ export function verifyHostedRecoveryPreflight(
 
   if (
     confirmation !== config.projectRef ||
+    manifest.formatVersion !== 2 ||
     manifest.backupId !== backupId ||
     manifest.projectRef !== config.productionProjectRef ||
     manifest.schema.currentRevision !== MAX_SCHEMA_REVISION ||
@@ -189,8 +201,15 @@ export async function preflightHostedProductionBackupRecovery(
 
 export function hostedPostgresRestoreArguments(
   bundleRoot: string,
+  rootCertificatePath: string,
 ): readonly string[] {
-  if (!path.isAbsolute(bundleRoot)) fail();
+  if (
+    !path.isAbsolute(bundleRoot) ||
+    !path.isAbsolute(rootCertificatePath) ||
+    rootCertificatePath.includes("\0")
+  ) {
+    fail();
+  }
   const owner = statSync(bundleRoot);
   return [
     "run",
@@ -199,8 +218,14 @@ export function hostedPostgresRestoreArguments(
     `${owner.uid}:${owner.gid}`,
     "--env-file",
     path.join(bundleRoot, "pg-restore-hosted.env"),
+    "--env",
+    "PGSSLMODE=verify-full",
+    "--env",
+    `PGSSLROOTCERT=${postgresRootCertificateContainerPath}`,
     "--volume",
     `${bundleRoot}:/backup:ro`,
+    "--volume",
+    `${rootCertificatePath}:${postgresRootCertificateContainerPath}:ro`,
     postgresDumpImage,
     "pg_restore",
     "--exit-on-error",
@@ -233,7 +258,6 @@ function writeHostedRestoreEnvironment(
     PGHOST: parsed.hostname,
     PGPASSWORD: decodeURIComponent(parsed.password),
     PGPORT: parsed.port,
-    PGSSLMODE: parsed.searchParams.get("sslmode") ?? "",
     PGUSER: decodeURIComponent(parsed.username),
   };
   if (Object.values(values).some((value) => /[\r\n]/u.test(value))) fail();
@@ -253,18 +277,25 @@ async function resetHostedRecoveryTarget(
   config: HostedProductionRecoveryConfig,
   runner: CommandRunner,
 ): Promise<void> {
-  checked(runner, process.execPath, hostedSupabaseResetArguments(config));
+  withSupabaseRootCertificateFile((rootCertificatePath) => {
+    checked(
+      runner,
+      process.execPath,
+      hostedSupabaseResetArguments(config, rootCertificatePath),
+    );
+  });
 }
 
 export function hostedSupabaseResetArguments(
   config: HostedProductionRecoveryConfig,
+  rootCertificatePath: string,
 ): readonly string[] {
   return [
     supabaseCliEntrypoint,
     "db",
     "reset",
     "--db-url",
-    config.directUrl,
+    verifiedSupabaseCliDatabaseUrl(config.directUrl, rootCertificatePath),
     "--no-seed",
     "--yes",
     "--workdir",
@@ -324,17 +355,26 @@ export async function verifyRecoveryIdentityIsEmpty(
   }
 }
 
+export function hostedRecoveryClientConfig(
+  directUrl: string,
+  applicationName: string,
+): Readonly<ClientConfig> {
+  return Object.freeze({
+    application_name: applicationName,
+    ...verifiedPostgresConnection(directUrl),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+}
+
 async function withRecoveryDatabase<T>(
   config: HostedProductionRecoveryConfig,
   applicationName: string,
   operation: (client: Client) => Promise<T>,
 ): Promise<T> {
-  const client = new Client({
-    application_name: applicationName,
-    connectionString: config.directUrl,
-    connectionTimeoutMillis: 10_000,
-    query_timeout: 30_000,
-  });
+  const client = new Client(
+    hostedRecoveryClientConfig(config.directUrl, applicationName),
+  );
   try {
     await client.connect();
     return await operation(client);
@@ -376,18 +416,40 @@ async function verifyCleanHostedRecoveryTarget(
 async function restoreHostedRecoveryData(
   config: HostedProductionRecoveryConfig,
   bundleRoot: string,
+  manifest: ProductionBackupManifest,
   runner: CommandRunner,
 ): Promise<void> {
+  const boundAuthUserIds = await readBoundAuthUserIds(bundleRoot, manifest);
+  await withRecoveryDatabase(
+    config,
+    "provena_hosted_recovery_auth_placeholders",
+    async (client) => {
+      await createRecoveryAuthUserPlaceholders(client, boundAuthUserIds);
+    },
+  );
   checked(runner, "docker", ["pull", postgresDumpImage]);
   const environmentPath = writeHostedRestoreEnvironment(
     bundleRoot,
     config.directUrl,
   );
   try {
-    checked(runner, "docker", hostedPostgresRestoreArguments(bundleRoot));
+    withSupabaseRootCertificateFile((rootCertificatePath) => {
+      checked(
+        runner,
+        "docker",
+        hostedPostgresRestoreArguments(bundleRoot, rootCertificatePath),
+      );
+    });
   } finally {
     unlinkSync(environmentPath);
   }
+  await withRecoveryDatabase(
+    config,
+    "provena_hosted_recovery_auth_cleanup",
+    async (client) => {
+      await clearRecoveryAuthUserPlaceholders(client, boundAuthUserIds);
+    },
+  );
 }
 
 async function verifyRestoredHostedRecoveryTarget(
@@ -442,7 +504,7 @@ export async function restoreHostedProductionBackup(
     mutationStarted = true;
     await dependencies.resetTarget(config, runner);
     await dependencies.verifyCleanTarget(config, inventory);
-    await dependencies.restoreData(config, bundleRoot, runner);
+    await dependencies.restoreData(config, bundleRoot, manifest, runner);
     const exportedTables = await dependencies.verifyRestoredTarget(
       config,
       inventory,

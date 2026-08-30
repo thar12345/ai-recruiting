@@ -88,6 +88,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 4"]),
     version: "20260830020852",
   }),
+  Object.freeze({
+    filename: "20260830094041_activate_auth_member_admission.sql",
+    name: "activate_auth_member_admission",
+    statements: Object.freeze(["select 5"]),
+    version: "20260830094041",
+  }),
 ]);
 
 test("accepts a pristine hosted project without querying an absent migration ledger", async () => {
@@ -250,7 +256,7 @@ test("limits the migrator role to the protected migration-state read", async () 
         return {
           rows: [
             {
-              current_revision: "20260830020852",
+              current_revision: "20260830094041",
               minimum_runtime_revision: "20260827114317",
             },
           ],

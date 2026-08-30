@@ -7,12 +7,16 @@ import {
   loadProductionBackupSourceConfig,
   type ProductionBackupSourceConfig,
 } from "../../packages/config/src/backup.js";
-import { Client } from "pg";
+import { Client, type ClientConfig } from "pg";
 
 import {
   MAX_SCHEMA_REVISION,
   MINIMUM_RUNTIME_SCHEMA_REVISION,
 } from "../../packages/database/src/schema-compatibility.js";
+import {
+  verifiedPostgresConnection,
+  withSupabaseRootCertificateFile,
+} from "@provena/database/transport-security";
 import {
   readDatabaseTableInventory,
   readProductionBackupClassification,
@@ -25,6 +29,7 @@ import {
   hashFile,
   isBackupId,
   verifyProductionBackupBundle,
+  writeBoundAuthUserIds,
   writeProductionBackupManifest,
   type BackupStorageBucket,
   type BackupStorageObject,
@@ -32,6 +37,9 @@ import {
 } from "./manifest.js";
 
 const failureMessage = "Production backup capture failed.";
+const exportedSnapshotPattern = /^[0-9A-F]{8}-[0-9A-F]{8}-[1-9][0-9]*$/u;
+const postgresRootCertificateContainerPath =
+  "/tmp/provena-supabase-root-2021.crt";
 export const postgresDumpImage =
   "docker.io/library/postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3";
 
@@ -48,6 +56,7 @@ export interface CommandRunner {
 }
 
 interface DatabaseSnapshot {
+  readonly boundAuthUserIds: readonly string[];
   readonly classification: VerifiedDatabaseClassification;
   readonly currentRevision: string;
   readonly minimumRuntimeRevision: string;
@@ -97,57 +106,137 @@ function parsedJson(output: string): unknown {
   }
 }
 
+async function readDatabaseSnapshot(
+  client: Client,
+  classification: ProductionBackupClassification,
+): Promise<DatabaseSnapshot> {
+  const state = await client.query<{
+    current_revision: string | null;
+    minimum_runtime_revision: string | null;
+  }>(
+    `select state.current_revision, state.minimum_runtime_revision
+     from app.current_backup_schema_state() as state`,
+  );
+  const row = state.rows[0];
+  if (
+    state.rows.length !== 1 ||
+    row?.current_revision !== MAX_SCHEMA_REVISION ||
+    row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION
+  ) {
+    throw new Error(failureMessage);
+  }
+  const boundUsers = await client.query<{
+    readonly auth_user_id: string;
+  }>(
+    `select member.auth_user_id::text as auth_user_id
+     from app.members as member
+     where member.auth_user_id is not null
+     order by member.auth_user_id`,
+  );
+  const boundAuthUserIds = boundUsers.rows.map(({ auth_user_id }) =>
+    auth_user_id.toLowerCase(),
+  );
+  if (new Set(boundAuthUserIds).size !== boundAuthUserIds.length) {
+    throw new Error(failureMessage);
+  }
+  return {
+    boundAuthUserIds,
+    classification: verifyDatabaseBackupClassification(
+      classification,
+      await readDatabaseTableInventory(client),
+    ),
+    currentRevision: row.current_revision,
+    minimumRuntimeRevision: row.minimum_runtime_revision,
+  };
+}
+
+export function productionBackupClientConfig(
+  databaseUrl: string,
+): Readonly<ClientConfig> {
+  return Object.freeze({
+    application_name: "provena_production_backup_capture",
+    ...verifiedPostgresConnection(databaseUrl),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+}
+
+function databaseClient(config: ProductionBackupSourceConfig): Client {
+  return new Client(productionBackupClientConfig(config.databaseUrl));
+}
+
 async function inspectDatabase(
   config: ProductionBackupSourceConfig,
   classification: ProductionBackupClassification,
 ): Promise<DatabaseSnapshot> {
-  const client = new Client({
-    application_name: "provena_production_backup_capture",
-    connectionString: config.databaseUrl,
-    connectionTimeoutMillis: 10_000,
-    query_timeout: 30_000,
-  });
+  const client = databaseClient(config);
   try {
     await client.connect();
-    const state = await client.query<{
-      current_revision: string | null;
-      minimum_runtime_revision: string | null;
-    }>(
-      `select state.current_revision, state.minimum_runtime_revision
-       from app.current_backup_schema_state() as state`,
-    );
-    const row = state.rows[0];
-    if (
-      state.rows.length !== 1 ||
-      row?.current_revision !== MAX_SCHEMA_REVISION ||
-      row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION
-    ) {
-      throw new Error(failureMessage);
-    }
-    return {
-      classification: verifyDatabaseBackupClassification(
-        classification,
-        await readDatabaseTableInventory(client),
-      ),
-      currentRevision: row.current_revision,
-      minimumRuntimeRevision: row.minimum_runtime_revision,
-    };
+    return await readDatabaseSnapshot(client, classification);
   } finally {
     await client.end();
   }
 }
 
-function sameDatabaseSnapshot(
+export async function withExportedPostgresSnapshot<T>(
+  client: Client,
+  operation: (client: Client, snapshotId: string) => Promise<T>,
+): Promise<T> {
+  let connected = false;
+  let transactionStarted = false;
+  try {
+    await client.connect();
+    connected = true;
+    await client.query("begin isolation level repeatable read read only");
+    transactionStarted = true;
+    const exported = await client.query<{
+      readonly snapshot_id: string;
+    }>("select pg_catalog.pg_export_snapshot() as snapshot_id");
+    const snapshotId = exported.rows[0]?.snapshot_id;
+    if (
+      exported.rows.length !== 1 ||
+      snapshotId === undefined ||
+      !exportedSnapshotPattern.test(snapshotId)
+    ) {
+      throw new Error(failureMessage);
+    }
+    const result = await operation(client, snapshotId);
+    await client.query("commit");
+    transactionStarted = false;
+    return result;
+  } catch (error) {
+    if (transactionStarted) await client.query("rollback");
+    throw error;
+  } finally {
+    if (connected) await client.end();
+  }
+}
+
+function sameDatabaseShape(
   before: DatabaseSnapshot,
   after: DatabaseSnapshot,
 ): boolean {
-  return JSON.stringify(before) === JSON.stringify(after);
+  return (
+    JSON.stringify(before.classification) ===
+      JSON.stringify(after.classification) &&
+    before.currentRevision === after.currentRevision &&
+    before.minimumRuntimeRevision === after.minimumRuntimeRevision
+  );
 }
 
 export function postgresDumpArguments(
   outputRoot: string,
   excludedTables: readonly string[],
+  snapshotId: string,
+  rootCertificatePath: string,
 ): readonly string[] {
+  if (
+    !exportedSnapshotPattern.test(snapshotId) ||
+    !path.isAbsolute(rootCertificatePath) ||
+    rootCertificatePath.includes("\0")
+  ) {
+    throw new Error(failureMessage);
+  }
   const owner = statSync(outputRoot);
   return [
     "run",
@@ -156,8 +245,14 @@ export function postgresDumpArguments(
     `${owner.uid}:${owner.gid}`,
     "--env-file",
     path.join(outputRoot, "pg.env"),
+    "--env",
+    "PGSSLMODE=verify-full",
+    "--env",
+    `PGSSLROOTCERT=${postgresRootCertificateContainerPath}`,
     "--volume",
     `${outputRoot}:/backup`,
+    "--volume",
+    `${rootCertificatePath}:${postgresRootCertificateContainerPath}:ro`,
     postgresDumpImage,
     "pg_dump",
     "--format=custom",
@@ -167,6 +262,7 @@ export function postgresDumpArguments(
     "--no-privileges",
     "--no-large-objects",
     "--enable-row-security",
+    `--snapshot=${snapshotId}`,
     "--schema=app",
     ...excludedTables.flatMap((table) => ["--exclude-table", table]),
     "--file=/backup/database/app-data.dump",
@@ -185,7 +281,6 @@ function writePostgresEnvironment(
     PGHOST: parsed.hostname,
     PGPASSWORD: decodeURIComponent(parsed.password),
     PGPORT: parsed.port,
-    PGSSLMODE: parsed.searchParams.get("sslmode") ?? "",
     PGUSER: decodeURIComponent(parsed.username),
   };
   if (Object.values(values).some((value) => /[\r\n]/u.test(value))) {
@@ -207,18 +302,25 @@ async function captureDatabase(
   config: ProductionBackupSourceConfig,
   outputRoot: string,
   excludedTables: readonly string[],
+  snapshotId: string,
 ): Promise<void> {
-  checked(runner, "docker", ["pull", postgresDumpImage]);
   const environmentFile = writePostgresEnvironment(
     outputRoot,
     config.databaseUrl,
   );
   try {
-    checked(
-      runner,
-      "docker",
-      postgresDumpArguments(outputRoot, excludedTables),
-    );
+    withSupabaseRootCertificateFile((rootCertificatePath) => {
+      checked(
+        runner,
+        "docker",
+        postgresDumpArguments(
+          outputRoot,
+          excludedTables,
+          snapshotId,
+          rootCertificatePath,
+        ),
+      );
+    });
   } finally {
     unlinkSync(environmentFile);
   }
@@ -422,12 +524,21 @@ export async function createProductionBackup(
   mkdirSync(outputRoot, { mode: 0o700 });
   mkdirSync(path.join(outputRoot, "database"), { mode: 0o700 });
 
-  const before = await inspectDatabase(config, classification);
-  await captureDatabase(
-    runner,
-    config,
-    outputRoot,
-    before.classification.excludedTables,
+  checked(runner, "docker", ["pull", postgresDumpImage]);
+  const before = await withExportedPostgresSnapshot(
+    databaseClient(config),
+    async (client, snapshotId) => {
+      const snapshot = await readDatabaseSnapshot(client, classification);
+      await writeBoundAuthUserIds(outputRoot, snapshot.boundAuthUserIds);
+      await captureDatabase(
+        runner,
+        config,
+        outputRoot,
+        snapshot.classification.excludedTables,
+        snapshotId,
+      );
+      return snapshot;
+    },
   );
   const storageBuckets = await captureStorage(
     runner,
@@ -436,10 +547,14 @@ export async function createProductionBackup(
     outputRoot,
   );
   const after = await inspectDatabase(config, classification);
-  if (!sameDatabaseSnapshot(before, after)) throw new Error(failureMessage);
+  if (!sameDatabaseShape(before, after)) throw new Error(failureMessage);
 
   const files = [
     await createBackupFileRecord(outputRoot, "database/app-data.dump"),
+    await createBackupFileRecord(
+      outputRoot,
+      "database/bound-auth-user-ids.json",
+    ),
     ...storageBuckets.flatMap(({ objects }) =>
       objects.map(({ archivePath, bytes, sha256 }) => ({
         bytes,
@@ -454,11 +569,12 @@ export async function createProductionBackup(
     createdAt: createdAt.toISOString(),
     database: {
       archivePath: "database/app-data.dump",
+      boundAuthUserIdsPath: "database/bound-auth-user-ids.json",
       excludedTables: before.classification.excludedTables,
       exportedTables: before.classification.exportedTables,
     },
     files,
-    formatVersion: 1,
+    formatVersion: 2,
     projectRef: config.projectRef,
     schema: {
       currentRevision: before.currentRevision,

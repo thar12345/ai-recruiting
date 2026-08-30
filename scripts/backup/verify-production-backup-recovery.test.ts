@@ -10,10 +10,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import type { Client } from "pg";
+
 import type { ProductionBackupDestinationConfig } from "../../packages/config/src/backup.js";
 import {
   createBackupFileRecord,
   hashFile,
+  writeBoundAuthUserIds,
   writeProductionBackupManifest,
   type ProductionBackupCompletion,
   type ProductionBackupManifest,
@@ -24,6 +27,8 @@ import type {
 } from "./create-production-backup.js";
 import {
   bootstrapManagedAuthCatalogForRecovery,
+  clearRecoveryAuthUserPlaceholders,
+  createRecoveryAuthUserPlaceholders,
   downloadProductionBackup,
   postgresRestoreArguments,
   runProductionBackupRecoveryCli,
@@ -128,6 +133,7 @@ async function retainedFixture(): Promise<{
   mkdirSync(path.join(source, "database"));
   mkdirSync(path.join(source, "storage", "documents"), { recursive: true });
   writeFileSync(path.join(source, "database", "app-data.dump"), "archive");
+  await writeBoundAuthUserIds(source, ["123e4567-e89b-42d3-a456-426614174000"]);
   writeFileSync(
     path.join(source, "storage", "documents", "00000000.bin"),
     "stored",
@@ -140,17 +146,24 @@ async function retainedFixture(): Promise<{
     source,
     "storage/documents/00000000.bin",
   );
+  const boundAuthUsers = await createBackupFileRecord(
+    source,
+    "database/bound-auth-user-ids.json",
+  );
   const manifest: ProductionBackupManifest = {
     appVersion: "a".repeat(40),
     backupId,
     createdAt: "2026-08-28T12:00:00.000Z",
     database: {
       archivePath: "database/app-data.dump",
+      boundAuthUserIdsPath: "database/bound-auth-user-ids.json",
       excludedTables: ["app.schema_revisions"],
       exportedTables: [],
     },
-    files: [database, stored],
-    formatVersion: 1,
+    files: [database, boundAuthUsers, stored].sort((left, right) =>
+      left.path.localeCompare(right.path, "en"),
+    ),
+    formatVersion: 2,
     projectRef: "abcdefghijklmnopqrst",
     schema: {
       currentRevision: "20260828115502",
@@ -248,7 +261,7 @@ test("downloads exact encrypted versions and verifies the retained bundle", asyn
     const gets = runner.calls.filter(
       (arguments_) => arguments_.slice(1, 3).join(" ") === "s3api get-object",
     );
-    assert.equal(gets.length, 4);
+    assert.equal(gets.length, 5);
     assert.equal(
       gets.every(
         (arguments_) =>
@@ -327,16 +340,124 @@ test("bootstraps only the empty managed Auth key catalog for template0 recovery"
 
   assert.deepEqual(statements, [
     "create schema auth authorization supabase_admin",
+    "grant usage on schema auth to supabase_auth_admin",
     `create table auth.users (
     id uuid not null,
     constraint users_pkey primary key (id)
   )`,
     "alter table auth.users owner to supabase_auth_admin",
+    `create table auth.identities (
+    id text not null,
+    constraint identities_pkey primary key (id)
+  )`,
+    "alter table auth.identities owner to supabase_auth_admin",
   ]);
   assert.equal(
     statements.some((statement) => /\binsert\b/iu.test(statement)),
     false,
   );
+});
+
+test("uses UUID-only placeholders and removes every Auth binding after restore", async () => {
+  const authUserIds = ["123e4567-e89b-42d3-a456-426614174000"];
+  const calls: Array<{
+    readonly parameters: readonly unknown[] | undefined;
+    readonly statement: string;
+  }> = [];
+  const client = {
+    query: async (statement: string, parameters?: readonly unknown[]) => {
+      calls.push({ parameters, statement });
+      if (statement.startsWith("insert into auth.users")) {
+        return { rowCount: 1, rows: [] };
+      }
+      if (statement.startsWith("update app.members")) {
+        return { rowCount: 1, rows: [] };
+      }
+      if (statement.startsWith("delete from auth.users")) {
+        return { rowCount: 1, rows: [] };
+      }
+      if (statement.startsWith("select pg_catalog.count")) {
+        return {
+          rowCount: 1,
+          rows: [{ bound_member_count: "0" }],
+        };
+      }
+      if (statement.startsWith("select\n")) {
+        return {
+          rowCount: 1,
+          rows: [
+            {
+              auth_identity_count: "0",
+              auth_user_count: "0",
+            },
+          ],
+        };
+      }
+      return { rowCount: null, rows: [] };
+    },
+  } as unknown as Client;
+
+  await createRecoveryAuthUserPlaceholders(client, authUserIds);
+  await clearRecoveryAuthUserPlaceholders(client, authUserIds);
+
+  const insert = calls.find(({ statement }) =>
+    statement.startsWith("insert into auth.users"),
+  );
+  const remove = calls.find(({ statement }) =>
+    statement.startsWith("delete from auth.users"),
+  );
+  assert.deepEqual(insert?.parameters, [authUserIds]);
+  assert.deepEqual(remove?.parameters, [authUserIds]);
+  assert.equal(
+    calls.some(({ statement }) => statement.includes(authUserIds[0] ?? "")),
+    false,
+  );
+  assert.match(insert?.statement ?? "", /insert into auth[.]users \(id\)/u);
+  assert.match(
+    calls.find(({ statement }) => statement.startsWith("update app.members"))
+      ?.statement ?? "",
+    /set auth_user_id = null/u,
+  );
+  assert.equal(calls[2]?.statement, "set local role provena_migrator");
+  const resetRoleIndex = calls.findIndex(
+    ({ statement }) => statement === "reset role",
+  );
+  const updateIndex = calls.findIndex(({ statement }) =>
+    statement.startsWith("update app.members"),
+  );
+  const deleteIndex = calls.findIndex(({ statement }) =>
+    statement.startsWith("delete from auth.users"),
+  );
+  assert.ok(updateIndex > 0 && resetRoleIndex > updateIndex);
+  assert.ok(deleteIndex > resetRoleIndex);
+  assert.match(calls.at(-2)?.statement ?? "", /auth_identity_count/u);
+  assert.equal(calls.at(-1)?.statement, "commit");
+});
+
+test("rolls back when the restored bindings differ from the versioned catalog", async () => {
+  const calls: string[] = [];
+  const client = {
+    query: async (statement: string) => {
+      calls.push(statement);
+      return statement.startsWith("update app.members")
+        ? { rowCount: 0, rows: [] }
+        : { rowCount: null, rows: [] };
+    },
+  } as unknown as Client;
+
+  await assert.rejects(
+    clearRecoveryAuthUserPlaceholders(client, [
+      "123e4567-e89b-42d3-a456-426614174000",
+    ]),
+  );
+  assert.deepEqual(calls, [
+    "begin",
+    "set local role provena_migrator",
+    `update app.members
+       set auth_user_id = null
+       where auth_user_id is not null`,
+    "rollback",
+  ]);
 });
 
 test("accepts exactly one backup ID at the recovery CLI boundary", async () => {
