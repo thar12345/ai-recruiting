@@ -212,8 +212,8 @@ P1 plan
 | --- | ---------------------------------------------------------- | --------------------------------- | -------------------------------------------------------- | ------------------------------------------ | ---------- | ------------------- | --------- | ---------------------------------------------------------- |
 | P1  | Checked plan and decision boundary                         | `docs/plan-google-auth-allowlist` | `main`                                                   | `5bfba64f9758d968f3bc174808d49828213fc905` | N/A        | Provena engineering | In review | [#125](https://github.com/provena-eng/provena-os/pull/125) |
 | P2  | Fail-closed admission, binding, bootstrap, and recovery    | `feat/auth-admission-foundation`  | [P1](https://github.com/provena-eng/provena-os/pull/125) | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | P1         | Provena engineering | In review | [#126](https://github.com/provena-eng/provena-os/pull/126) |
-| P3  | Google login, callback, guards, logout, and shell identity | `feat/google-auth-guarded-app`    | [P2](https://github.com/provena-eng/provena-os/pull/126) | `14468213e93b8036fd60a00a35644c86d2aa4a17` | P2         | Provena engineering | Active    | N/A                                                        |
-| P4  | Audited Settings allowlist management                      | `feat/member-allowlist-settings`  | P3 branch/PR                                             | Recorded when P4 starts                    | P3         | Provena engineering | Planned   | N/A                                                        |
+| P3  | Google login, callback, guards, logout, and shell identity | `feat/google-auth-guarded-app`    | [P2](https://github.com/provena-eng/provena-os/pull/126) | `14468213e93b8036fd60a00a35644c86d2aa4a17` | P2         | Provena engineering | In review | [#127](https://github.com/provena-eng/provena-os/pull/127) |
+| P4  | Audited Settings allowlist management                      | `feat/member-allowlist-settings`  | [P3](https://github.com/provena-eng/provena-os/pull/127) | Recorded when P4 starts                    | P3         | Provena engineering | Planned   | N/A                                                        |
 
 ### Stack rules
 
@@ -459,13 +459,13 @@ own approval and resources exist.
 
 ## Validation evidence
 
-| Scope                             | Command or evidence                                                                             | Result  | SHA/date                  | Owner               |
-| --------------------------------- | ----------------------------------------------------------------------------------------------- | ------- | ------------------------- | ------------------- |
-| P1 docs                           | Prettier, `git diff --check`, path/link verification                                            | Passed  | `7ef412fb`, 2026-08-30    | Provena engineering |
-| P2 repository/foundation/recovery | `pnpm check`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`                             | Passed  | `e562595`, 2026-08-30     | Provena engineering |
-| P3 repository/browser/foundation  | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; visual QA                               | Passed  | P3 local head, 2026-08-30 | Provena engineering |
-| P4 complete stack                 | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`; visual QA | Planned | P4 head                   | Provena engineering |
-| Remote CI                         | `Verify` and `Database foundation` on every PR                                                  | Planned | PR heads                  | Provena engineering |
+| Scope                             | Command or evidence                                                                             | Result  | SHA/date               | Owner               |
+| --------------------------------- | ----------------------------------------------------------------------------------------------- | ------- | ---------------------- | ------------------- |
+| P1 docs                           | Prettier, `git diff --check`, path/link verification                                            | Passed  | `7ef412fb`, 2026-08-30 | Provena engineering |
+| P2 repository/foundation/recovery | `pnpm check`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`                             | Passed  | `e562595`, 2026-08-30  | Provena engineering |
+| P3 repository/browser/foundation  | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; visual QA                               | Passed  | `c9d315cf`, 2026-08-30 | Provena engineering |
+| P4 complete stack                 | `pnpm check`; `pnpm test:e2e`; `pnpm check:foundation`; `pnpm backup:recovery:smoke`; visual QA | Planned | P4 head                | Provena engineering |
+| Remote CI                         | `Verify` and `Database foundation` on every PR                                                  | Planned | PR heads               | Provena engineering |
 
 ## Decisions
 
@@ -479,13 +479,13 @@ own approval and resources exist.
 
 ## Progress log
 
-| Date       | SHA                                        | Change or evidence                                                                                                                | Next step                  |
-| ---------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| 2026-08-30 | `5bfba64f9758d968f3bc174808d49828213fc905` | Verified clean current boundary, PRD, target Auth/database/TypeScript contracts, routes, tests, CI, and hosted status             | Complete and validate P1   |
-| 2026-08-30 | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | Committed the executable Auth delivery plan after Prettier, diff, and reference verification                                      | Implement and validate P2  |
-| 2026-08-30 | `e5625959924322c6dafc0f78370eb9107c758f1e` | Validated and opened [P2 #126](https://github.com/provena-eng/provena-os/pull/126) with the admission and recovery foundation     | Monitor P2 CI and start P3 |
-| 2026-08-30 | `14468213e93b8036fd60a00a35644c86d2aa4a17` | P2 documentation head passed both GitHub checks; branched P3 from the recorded review head                                        | Implement and validate P3  |
-| 2026-08-30 | P3 local head                              | Passed 1,672 repository tests, 24 browser tests, 187 pgTAP assertions, the complete foundation lane, and desktop/mobile visual QA | Commit and open P3 review  |
+| Date       | SHA                                        | Change or evidence                                                                                                                                                        | Next step                  |
+| ---------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| 2026-08-30 | `5bfba64f9758d968f3bc174808d49828213fc905` | Verified clean current boundary, PRD, target Auth/database/TypeScript contracts, routes, tests, CI, and hosted status                                                     | Complete and validate P1   |
+| 2026-08-30 | `7ef412fb5d0aef00d3ff2f58db01223f7fc795f2` | Committed the executable Auth delivery plan after Prettier, diff, and reference verification                                                                              | Implement and validate P2  |
+| 2026-08-30 | `e5625959924322c6dafc0f78370eb9107c758f1e` | Validated and opened [P2 #126](https://github.com/provena-eng/provena-os/pull/126) with the admission and recovery foundation                                             | Monitor P2 CI and start P3 |
+| 2026-08-30 | `14468213e93b8036fd60a00a35644c86d2aa4a17` | P2 documentation head passed both GitHub checks; branched P3 from the recorded review head                                                                                | Implement and validate P3  |
+| 2026-08-30 | `c9d315cfc6b23c308a0d5644f35211c7eaeb2dc9` | Passed 1,672 repository tests, 24 browser tests, 187 pgTAP assertions, and desktop/mobile visual QA; opened [P3 #127](https://github.com/provena-eng/provena-os/pull/127) | Monitor P3 CI and start P4 |
 
 ## Completion and archive
 
