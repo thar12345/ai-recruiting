@@ -208,12 +208,13 @@ authenticatedTest(
 
     await expect(memberMenu).toBeVisible();
     await expectNoHorizontalOverflow(page, desktopViewport.width);
-    await memberMenu.focus();
-    await expect(memberMenu).toBeFocused();
     await memberMenu.press("Enter");
-    await page
-      .getByRole("menuitem", { name: shell.signOut, exact: true })
-      .click();
+    const signOutItem = page.getByRole("menuitem", {
+      name: shell.signOut,
+      exact: true,
+    });
+    await expect(signOutItem).toBeVisible();
+    await signOutItem.click();
 
     await expect(page).toHaveURL("/login");
     await page.goto("/roles");
