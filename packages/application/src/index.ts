@@ -1,4 +1,15 @@
 export {
+  transitionCandidate,
+  type CandidateNotFound,
+  type CandidatePipelinePort,
+  type CandidateTransitionPortResult,
+  type CandidateTransitionSourceConflict,
+  type CandidateVersionConflict,
+  type RecordedCandidateTransition,
+  type TransitionCandidateCommand,
+  type TransitionCandidateResult,
+} from "./candidate-pipeline.ts";
+export {
   authorizeActiveMember,
   bindFirstLoginMember,
   type MemberAccessDenied,

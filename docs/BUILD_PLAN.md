@@ -81,6 +81,20 @@ Every table gets an owner stamped in a comment; from W2 on, only the owner chang
 
 One function is the only door: `transitionCandidate(candidateId, to, actor, meta)` in `packages/domain`. Encodes the legal graph — Surfaced → CPL-Approved | CPL-Rejected(reason) → Published → In-Sequence → Replied(label) → Submitted → Client-Approved | Client-Passed(feedback) → Introduced → Scheduled → Interviewing → Offer, plus side-states LinkedIn-only, Paused (bounce), Sequence-completed-no-response. Writes a timestamped `candidate_state_events` row in the same transaction; appends an outbox row when a side effect follows; rejects illegal moves loudly. **Done when:** a unit test walks every legal path and rejects every illegal edge; any candidate's history rebuilds from the log alone. (V2 analytics is a view over this log — it must be complete from day one.)
 
+_Note (Aug 2026): F2 is checked. The legal graph lives in `packages/domain` as
+`evaluateCandidateTransition` plus `replayCandidateHistory`, the application
+command `transitionCandidate` is the one door callers use, and
+`private.transition_candidate` enforces the same graph in SQL so a caller that
+reaches the database directly still cannot record an impossible history. Two
+reconciliations against the row above: the side-states (LinkedIn-only, paused,
+sequence-completed-no-response) are **not** pipeline states — the checked schema
+models them on the campaign membership and sequence enrollment instead, and the
+pipeline enum has exactly the thirteen states of PRD §3.0. And the outbox row is
+appended by the calling feature in the same transaction rather than by the
+transition itself, because the side effect is feature-specific. The graph is
+forward-only; `published → replied` carries LinkedIn-only candidates and
+`submitted → introduced` carries roles with client review switched off._
+
 ### F3 — Auth, shell, design tokens (days 3–5, A)
 
 - **Login** (`2a`): `/login` is the only public route — logo + "Sign in with Google" (Supabase Auth, Google only; no passwords, no self-signup). Allowlist pass → `/roles`; fail → not-authorized page with sign-out. Middleware guards every other page and API route (V1-PLT-4…6). **Done when** a random Gmail account can sign in but sees only "You're not authorized."

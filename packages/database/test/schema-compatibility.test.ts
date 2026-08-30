@@ -8,6 +8,9 @@ import {
   WEB_MIN_SCHEMA_REVISION,
 } from "../src/schema-compatibility.js";
 
+/** One revision past what this build knows how to talk to. */
+const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
+
 describe("schema compatibility", () => {
   it.each([
     {
@@ -70,8 +73,8 @@ describe("schema compatibility", () => {
       minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
     },
     {
-      currentRevision: "20260830115001",
-      minimumRuntimeRevision: "20260830115001",
+      currentRevision: revisionBeyondMaximum,
+      minimumRuntimeRevision: revisionBeyondMaximum,
     },
     {
       currentRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,

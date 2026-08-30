@@ -100,7 +100,10 @@ the fixture-backed recruiting product persistent. The checked Auth and Member
 administration slices add the Google-only allowlist hook, protected
 current-Member lookup and atomic binding, an audited owner bootstrap command,
 active-Member listing, audited add/reactivation and final-Member-safe revocation,
-and bound-Member recovery handling. The web app adds Google OAuth initiation, a
+and bound-Member recovery handling. The checked candidate pipeline slice adds the
+guarded transition function that is the only way a candidacy changes state, its
+legal graph mirrored in `packages/domain`, and the append-only event log every
+transition writes. The web app adds Google OAuth initiation, a
 PKCE callback, SSR cookie refresh, continuing Member authorization, logout, and
 an authoritative Settings allowlist around the otherwise fixture-backed product.
 The hosted Google provider, hook selection, and Member bootstrap remain inactive
