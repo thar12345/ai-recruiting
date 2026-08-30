@@ -16,12 +16,15 @@ relational baseline; table existence does not make product persistence or a
 business workflow live. Auth now has checked Google-only OAuth initiation, PKCE
 callback, SSR cookie handling, fail-closed admission/binding, continuing active-
 Member guards, shell identity, and logout; local/CI browser tests use only
-synthetic Supabase identities. Editable Settings membership, hosted Auth/provider
-activation, recruiting repositories and commands, provider/AI execution, and
-real product mutations remain inactive until their feature-owned vertical slices
-land. Verify this boundary in the code and `README.md`; update this section and
-the README when it changes. Never invent an API, table, provider capability, or
-deployment merely because a target document describes it.
+synthetic Supabase identities. Settings now lists active Members from PostgreSQL
+and provides audited add/reactivation and final-Member-safe revocation commands;
+revocation blocks the next guarded request without globally deleting Supabase
+sessions. Hosted Auth/provider activation, recruiting repositories and commands,
+provider/AI execution, and other product mutations remain inactive until their
+feature-owned vertical slices land. Verify this boundary in the code and
+`README.md`; update this section and the README when it changes. Never invent an
+API, table, provider capability, or deployment merely because a target document
+describes it.
 
 ## Sources of truth
 

@@ -1,5 +1,8 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import type { MemberAccessPort } from "@provena/application";
+import type {
+  MemberAccessPort,
+  MemberAdministrationPort,
+} from "@provena/application";
 import type { PoolConfig } from "pg";
 
 import {
@@ -17,6 +20,7 @@ import {
   createMemberAccessRepository,
   type MemberAccessQueryExecutor,
 } from "./member-access-repository.ts";
+import { createMemberAdministrationRepository } from "./member-administration-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 export type DatabaseRuntime =
@@ -27,7 +31,7 @@ export interface CreateDatabaseOptions {
   readonly runtime: DatabaseRuntime;
 }
 
-export interface Database extends MemberAccessPort {
+export interface Database extends MemberAccessPort, MemberAdministrationPort {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
   readonly close: () => Promise<void>;
 }
@@ -160,7 +164,19 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const memberAdministration = createMemberAdministrationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const database = Object.freeze({
+    addAllowlistMember: async (
+      ...arguments_: Parameters<MemberAdministrationPort["addAllowlistMember"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return memberAdministration.addAllowlistMember(...arguments_);
+    },
     bindAuthenticatedMember: async (
       ...arguments_: Parameters<MemberAccessPort["bindAuthenticatedMember"]>
     ) => {
@@ -211,6 +227,24 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return memberAccess.findActiveMember(...arguments_);
+    },
+    listActiveMembers: async (
+      ...arguments_: Parameters<MemberAdministrationPort["listActiveMembers"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return memberAdministration.listActiveMembers(...arguments_);
+    },
+    revokeAllowlistMember: async (
+      ...arguments_: Parameters<
+        MemberAdministrationPort["revokeAllowlistMember"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return memberAdministration.revokeAllowlistMember(...arguments_);
     },
   } satisfies Database);
 

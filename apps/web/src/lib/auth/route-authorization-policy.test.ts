@@ -79,6 +79,9 @@ describe("web authorization inventory", () => {
       return /^\s*["']use server["'];/u.test(source);
     });
 
-    expect(actionModules).toEqual(["lib/auth/actions.ts"]);
+    expect(actionModules).toEqual([
+      "features/settings/member-actions.ts",
+      "lib/auth/actions.ts",
+    ]);
   });
 });

@@ -20,8 +20,8 @@ vi.mock("@provena/config/web-readiness", () => ({
 
 vi.mock("@provena/database", () => ({
   createDatabase: vi.fn(),
-  MAX_SCHEMA_REVISION: "20260830094041",
-  WEB_MIN_SCHEMA_REVISION: "20260830094041",
+  MAX_SCHEMA_REVISION: "20260830115000",
+  WEB_MIN_SCHEMA_REVISION: "20260830115000",
 }));
 
 vi.mock("@/observability", () => ({
@@ -52,10 +52,17 @@ function databaseHandle(
   compatibility: Awaited<ReturnType<Database["checkSchemaCompatibility"]>>,
 ) {
   return {
+    addAllowlistMember: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     bindAuthenticatedMember: vi.fn().mockResolvedValue(null),
     checkSchemaCompatibility: vi.fn().mockResolvedValue(compatibility),
     close: vi.fn().mockResolvedValue(undefined),
     findActiveMember: vi.fn().mockResolvedValue(null),
+    listActiveMembers: vi.fn().mockResolvedValue([]),
+    revokeAllowlistMember: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
   } satisfies Database;
 }
 

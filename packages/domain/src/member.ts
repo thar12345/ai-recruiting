@@ -41,6 +41,15 @@ export interface ActiveMember {
   readonly status: "active";
 }
 
+export interface AllowlistMember {
+  readonly avatarUrl: string | null;
+  readonly displayName: string | null;
+  readonly email: NormalizedMemberEmail;
+  readonly id: string;
+  readonly lockVersion: bigint;
+  readonly status: "active" | "revoked";
+}
+
 const invalidMemberEmail = Object.freeze({
   code: "invalid_member_email",
   kind: "validation",

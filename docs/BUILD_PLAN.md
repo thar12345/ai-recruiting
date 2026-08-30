@@ -86,7 +86,11 @@ One function is the only door: `transitionCandidate(candidateId, to, actor, meta
 - **Login** (`2a`): `/login` is the only public route — logo + "Sign in with Google" (Supabase Auth, Google only; no passwords, no self-signup). Allowlist pass → `/roles`; fail → not-authorized page with sign-out. Middleware guards every other page and API route (V1-PLT-4…6). **Done when** a random Gmail account can sign in but sees only "You're not authorized."
 - **Shell + tokens** (`2b`): fixed 188px dark sidebar — Roles · Triage (live unread badge) · Companies · Settings — avatar → sign-out. Install the wireframe's design system (Instrument Sans, bronze `#96693f` primary, dark sidebar, status greens/ambers/reds, 10–12px card radius) as semantic tokens per `docs/COLOUR_SYSTEM.md` — tokens in `globals.css` + colour registry, never literals in components.
 
-_Note (Aug 2026): a fixture-backed React skeleton of all routes already exists in `apps/web` — shell, routes, screens with shadcn/ui, no auth/data wiring. Feature work fills these existing surfaces rather than creating parallel pages; F3's remaining work is the auth/allowlist wiring._
+_Note (Aug 2026): a React skeleton of all routes already exists in `apps/web`.
+Google-only Auth, continuing Member guards, shell identity/logout, and the
+authoritative Settings allowlist are checked; recruiting screens and their data
+remain fixtures. Feature work fills these existing surfaces rather than creating
+parallel pages._
 
 ### F4 — Seed script (day 4, B)
 
@@ -170,6 +174,12 @@ Where CPL hours go; CPL-minutes-per-approved-candidate is a North-Star metric. P
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | V1-SRC-11, 12 · `2f` | Before each run, the agent reads the role's last ~50 Feedback Events and proposes strategy adjustments as plain-English diffs ("Tightened: now excluding prior-AE titles — 4 rejections cited this"). Confirm applies via the A4 edit path; dismiss changes nothing. | Four "too senior" rejections produce a visible proposed tightening; nothing applies unconfirmed |
 | V1-PLT-7 · `2l`      | Allowlist management in Settings: add/remove by Google email; removal signs the account out everywhere immediately.                                                                                                                                                  | Removal locks out on next request; the last member can't remove themself                        |
+
+The checked Settings slice implements the row's next-request application
+lockout, including self-revocation when another active Member remains. It does
+not globally delete Supabase Auth sessions because the web runtime intentionally
+has no Auth Admin credential; the stronger wireframe wording remains target
+behavior unless a separate credential boundary is approved.
 
 ## Engineer B backlog (W2–8)
 

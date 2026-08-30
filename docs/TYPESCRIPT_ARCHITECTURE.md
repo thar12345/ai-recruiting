@@ -1,6 +1,6 @@
 # Provena OS TypeScript Architecture
 
-**Status:** Accepted target contract; both deployables, workspace/config boundaries, generic runtime database access, Google-only Supabase SSR and guarded Member access, the neutral workflow runtime, runtime logging/tracing/error instrumentation, and the fixture-backed V1 frontend skeleton are implemented; editable Settings membership and the remaining business slices remain target contracts<br>
+**Status:** Accepted target contract; both deployables, workspace/config boundaries, generic runtime database access, Google-only Supabase SSR and guarded Member access, audited Settings membership administration, the neutral workflow runtime, runtime logging/tracing/error instrumentation, and the otherwise fixture-backed V1 frontend skeleton are implemented; the remaining business slices remain target contracts<br>
 **Last updated:** August 30, 2026<br>
 **Authority:** [MVP PRD](./PRD.md), then accepted [ADRs](./adr/README.md)
 
@@ -8,11 +8,12 @@ This document makes the TypeScript modular-monolith boundary executable. A new e
 
 Sections describing business commands, Slack/providers, outbox
 delivery, or business workflow behavior are contracts for the full-stack feature
-that owns that capability. The checked Auth slice provides normalized Member
-identity types, application authorization/binding operations, the protected
-database adapter, SSR session handling, callback/actions, and continuing page
-guards. A remaining target file or route shown below should not be created early
-merely to satisfy this document.
+that owns that capability. The checked Auth and Member-administration slices
+provide normalized Member identity types, application authorization, binding and
+allowlist operations, protected database adapters, SSR session handling,
+callback/actions, continuing page guards, and the authoritative Settings member
+surface. A remaining target file or route shown below should not be created
+early merely to satisfy this document.
 
 ## Target repository tree
 
@@ -150,9 +151,10 @@ The application layer declares repository, clock, ID, object-storage, provider, 
 - `packages/database/src/client.ts` constructs Prisma with `@prisma/adapter-pg` and a deliberately small `pg.Pool` from the deployable's runtime URL.
 - Export `createDatabase(connectionString, options)` rather than a process-global client. The Next.js composition root may memoize one client per warm instance; tests always own and close their client.
 - The server-only entry point exposes schema compatibility, lifecycle operations,
-  and the current web-only Member lookup/binding repository, not the raw Prisma
-  client. Later full-stack features add only their typed repositories and
-  transaction boundaries with the first queryable model that needs them.
+  and the current web-only Member lookup/binding and administration repositories,
+  not the raw Prisma client. Later full-stack features add only their typed
+  repositories and transaction boundaries with the first queryable model that
+  needs them.
 - Map Prisma rows to domain entities/DTOs at the repository boundary. Generated Prisma enums and provider JSON never become public API contracts.
 - Set transaction, statement, lock, and idle-in-transaction timeouts. Provider network calls are forbidden inside feature-owned transaction callbacks.
 - SQL migrations under `supabase/migrations/` are the sole DDL authority. `schema.prisma` mirrors queryable `app` relations and never manages `auth`, `storage`, `vault`, roles, grants, or protected functions.
@@ -237,7 +239,7 @@ The existing frontend policies remain mandatory:
 - User-visible interface copy comes from the sole English message catalogue according to [Interface copy](./LOCALIZATION.md). Database/provider values are data, but their surrounding labels and state display names remain catalogue-backed.
 - Colours come from the semantic tokens and page/component registry described in [Colour System](./COLOUR_SYSTEM.md). No arbitrary colour strings enter product code.
 - shadcn/ui primitives remain in `apps/web/src/components/ui`; shared shell/header/brand composition lives in `apps/web/src/components/product`; screen composition lives with its feature under `apps/web/src/features`.
-- Thin App Router pages select a feature screen. The current V1 skeleton uses deterministic fixture data to expose layout, empty/loading/status states, and interaction affordances; a vertical feature slice replaces fixtures with authorized Server Component data and Server Actions rather than embedding business logic in the screen.
+- Thin App Router pages select a feature screen. The recruiting skeleton uses deterministic fixture data to expose layout, empty/loading/status states, and interaction affordances. Settings membership is the first vertical slice to replace that fixture with authorized Server Component data and Server Actions rather than embedding business logic in the screen.
 - Forms use React Hook Form plus the same Zod schema used by the Server Action when safe to share once feature logic lands. Static skeleton controls do not invent a client-side data contract; server validation remains authoritative.
 - TanStack Table owns dense client-side table behavior when sorting/filtering/selection logic is introduced. The static skeleton may compose shadcn table primitives directly; data access and authorization remain server-side.
 - English is the only runtime language. Do not add locale-prefixed routes, translated catalogues, language cookies, or a switcher without a new product decision.
@@ -300,8 +302,8 @@ TypeScript infrastructure is ready for product code only when:
 - current English-copy catalogue, colour, unit, browser, and accessibility checks still pass;
 - `pnpm check:foundation` runs all static, database, integration, and build gates documented in [Local Development and Testing](./LOCAL_DEVELOPMENT_AND_TESTING.md).
 
-The checked Auth/Member-access slice has local unit, database, synthetic-session,
-browser, and accessibility coverage. Editable membership, other business
-commands, outbox delivery, and their end-to-end product smoke paths become
-acceptance criteria for the full-stack feature that introduces each of them,
-not for the neutral infrastructure foundation.
+The checked Auth/Member-access and Settings-administration slices have local unit,
+database, synthetic-session, browser, concurrency, and accessibility coverage.
+Other business commands, outbox delivery, and their end-to-end product smoke
+paths become acceptance criteria for the full-stack feature that introduces each
+of them, not for the neutral infrastructure foundation.

@@ -1,6 +1,7 @@
 export {
   normalizeMemberEmail,
   type ActiveMember,
+  type AllowlistMember,
   type MemberEmailValidationError,
   type MemberEmailValidationResult,
   type NormalizedMemberEmail,

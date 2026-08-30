@@ -15,7 +15,7 @@ describe("schema compatibility", () => {
       minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
     },
     {
-      currentRevision: "20260830111059",
+      currentRevision: MAX_SCHEMA_REVISION,
       minimumRuntimeRevision: MAX_SCHEMA_REVISION,
     },
   ])("accepts an overlapping database window: $currentRevision", (state) => {
@@ -25,7 +25,7 @@ describe("schema compatibility", () => {
     expect(Object.isFrozen(result)).toBe(true);
   });
 
-  it("requires the Auth schema head for the guarded web runtime", () => {
+  it("requires the Member management schema head for the web runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
@@ -70,8 +70,8 @@ describe("schema compatibility", () => {
       minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
     },
     {
-      currentRevision: "20260830094042",
-      minimumRuntimeRevision: "20260830094042",
+      currentRevision: "20260830115001",
+      minimumRuntimeRevision: "20260830115001",
     },
     {
       currentRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
