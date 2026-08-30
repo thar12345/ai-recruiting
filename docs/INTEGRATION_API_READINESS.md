@@ -1,0 +1,1881 @@
+# Integration API Readiness and F5 Spike Dossier
+
+- Status: pre-implementation research and decision plan
+- Last verified: 2026-08-29
+- Scope: Provena OS V1 sourcing, enrichment, outreach, reply sync, and Slack
+  approval integrations
+
+## Executive decision
+
+The planned providers can plausibly support Provena OS V1, but public
+documentation alone cannot make any third-party API a 100% immutable contract.
+The strongest defensible lock is:
+
+1. a dated API version or OpenAPI snapshot;
+2. the selected account's actual plan and endpoint entitlements;
+3. sanitized request and response fixtures from a live test;
+4. contract tests for success, empty, duplicate, rate-limit, timeout, and
+   ambiguous-outcome paths;
+5. written vendor answers for undocumented security, data-rights, and lifecycle
+   behavior; and
+6. production reconciliation and drift monitoring.
+
+On that standard, the Friday decisions are:
+
+| Integration   | What official documentation establishes                                                                                                                                                                               | Status before the live spike                                                                                                                                               | Binding fallback if the gate fails                                                                                        |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Crustdata     | Structured search covers the principal recruiting filters. Profile enrichment returns scoring evidence. The separate Contact Enrich API can return personal emails with address-level deliverability states.          | Conditional go. Contact Enrich is plan-gated, public contracts conflict in several places, and cohort precision/fill/freshness are unknown.                                | Keep sourcing/manual import, do not publish email-eligible candidates, and evaluate Clay behind the same enrichment port. |
+| Slack Connect | A Provena-installed app can publish into a shared channel; external members can receive app content and generate events. Slack documents interactions, modals, message updates, retries, and shared-channel metadata. | Hold at ADR-0004's compatibility gate. The docs do not explicitly guarantee that an external member's trigger can open a modal using the installing workspace's bot token. | Install the app in each client workspace and reshape B5 around per-client installations and tokens.                       |
+| Instantly     | V2 documents done-for-you account orders, warmup controls and analytics, campaigns, bulk lead import, reply endpoints, and webhooks.                                                                                  | Conditional go. The selected plan, a real development webhook, the ordered account type, and effective warmup policy are unverified.                                       | Do not launch email; retain durable launch intent and use a manually controlled provider path until the adapter passes.   |
+| HeyReach      | The current public API documents paginated conversation reads, full chatroom reads, message sending, lead stop, campaign lead import, and reply webhooks.                                                             | Read-sync is a conditional go. In-OS send is a no-go until the exact account proves access and ambiguous-send reconciliation.                                              | Make the committed **Copy reply** path final. Continue read-only polling; operate sends in HeyReach.                      |
+
+No paid order, provider send, real outreach, external-workspace installation, or
+hosted mutation was performed for this research. Those are intentional F5
+experiments requiring the account owner, synthetic or consented test identities,
+and explicit operational approval.
+
+## Evidence labels
+
+This dossier uses four evidence levels:
+
+- **Repository**: behavior proven by checked code, tests, migrations, or current
+  repository documentation.
+- **Documented**: behavior stated in a current official provider source.
+- **Observed**: behavior captured from the selected account in a sanitized live
+  probe.
+- **Contractual**: entitlement, data rights, support, or lifecycle behavior
+  confirmed in the commercial agreement or in writing by the provider.
+
+A feature must not be described as live or locked when its decisive evidence is
+only Documented. Marketing pages are useful discovery evidence, not an API
+contract or service-level agreement.
+
+## Product and current repository boundary
+
+Provena OS is an internal recruiting operations system for one role end to end:
+
+    intake
+      -> sourcing
+      -> candidate review
+      -> email and LinkedIn outreach
+      -> reply triage
+      -> client approval in Slack
+      -> human introduction
+
+The V1 outcome is three client-approved candidates for one role in one week. The
+canonical product intent is in the [PRD](PRD.md), while the durable integration
+rules are in
+[Inngest and Integration Contracts](INNGEST_AND_INTEGRATION_CONTRACTS.md).
+
+The checked implementation is deliberately earlier than that target:
+
+- web routes render deterministic fixture-backed states;
+- authentication and product persistence are not implemented;
+- domain, application, and provider contract packages do not yet contain the
+  product model or use cases;
+- the integration package exports no live adapters;
+- Prisma and SQL contain only a generic, default-deny foundation rather than the
+  PRD schema;
+- Inngest has a neutral canary, not product workflows;
+- provider connection states in Settings are presentation fixtures; and
+- runtime environment validation contains platform configuration for the
+  database, Supabase, Inngest, and telemetry, but no product-provider
+  Crustdata/Clay/Slack/Instantly/HeyReach/OpenAI credential contracts.
+
+That means this document is implementation input, not evidence that any
+integration is already wired. It must be updated when a vertical slice changes
+the boundary.
+
+### V1 integration responsibilities
+
+| Product step           | Canonical state                                                         | Provider role                                                                                                 |
+| ---------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Role intake and rubric | PostgreSQL                                                              | JD URL fetch or pasted text supplies untrusted input; OpenAI may produce a structured draft for human review. |
+| Company Brain          | PostgreSQL snapshot with citations                                      | A research adapter gathers evidence; OpenAI web search is the leading first candidate.                        |
+| Person sourcing        | PostgreSQL search run and immutable candidate snapshots                 | Crustdata searches and enriches. Clay is a fallback only.                                                     |
+| Contact eligibility    | PostgreSQL contact points, provenance, suppression, and safety decision | Crustdata or Clay provides evidence; the provider never decides outbound eligibility.                         |
+| Email campaign         | PostgreSQL campaign, launch intent, membership, and send ledger         | Instantly executes provider-side warmup and sending.                                                          |
+| LinkedIn campaign      | PostgreSQL campaign/membership/reply cursor                             | HeyReach executes campaign operations and supplies conversations.                                             |
+| Client approval        | PostgreSQL approval decision and audit trail                            | Slack renders cards and conveys interactions; Slack is not the record of truth.                               |
+| Durable orchestration  | PostgreSQL outbox/inbox/effect records                                  | Inngest schedules and retries work; its 24-hour dedupe is not permanent idempotency.                          |
+
+### Non-negotiable invariants
+
+- PostgreSQL is canonical. Provider IDs and raw states are mappings, never an
+  alternate source of truth.
+- Persist intent before an external side effect or an Inngest handoff.
+- A retryable step must have an idempotency or reconciliation strategy for the
+  response-lost-after-success case.
+- Events contain versioned, non-sensitive identifiers, not profiles, emails,
+  message bodies, transcripts, credentials, or resumes.
+- Store contact type separately from verification. Only a personal address with
+  an accepted verification state may become email-eligible.
+- Re-run suppression, approval, ownership, campaign state, and contact-safety
+  checks immediately before every provider send.
+- Treat webhook and provider payloads as untrusted. Validate at ingress, preserve
+  unknown fields for diagnostics, and fail closed before state mutation.
+- Never infer that a provider's “valid” email belongs to the intended person;
+  identity match, address type, and deliverability are distinct claims.
+- Redact provider tokens, Slack response URLs, signed object URLs, message bodies,
+  and contact data from logs and workflow events.
+
+### Requirement traceability
+
+The integration work is only successful when it supports the product transitions,
+not merely when an endpoint returns HTTP 200.
+
+| V1 capability      | Required product behavior                                                                                                                                                                                  | External evidence needed                                                                                                                                                 |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Intake             | Capture company, role, JD, recruiter context, location, compensation, must-haves, nice-to-haves, and disqualifiers. Produce human-reviewable Company Brain, success profile, and sourcing strategy drafts. | JD fetch must preserve source/failure and fall back to paste. AI output must validate, cite factual research, expose uncertainty, and remain editable before acceptance. |
+| Sourcing run       | Execute a reviewed strategy, normally pull 100–500 people (default 300), retain the compiled query and immutable provider evidence, and score/explain candidates against the rubric.                       | Search needs deterministic pagination, IDs, current/past employment, location/tenure, and enough enriched evidence for every displayed score reason.                     |
+| Contact enrichment | Enrich only the intended candidate cohort and distinguish personal/business, verified/risky/unverified/invalid, freshness, and provenance.                                                                 | A provider must explicitly return address type and verification; a found address or successful identity match is insufficient.                                           |
+| CPL review         | Show why each candidate matched and allow shortlist/pass without provider mutation. Review decisions must remain stable if provider data later changes.                                                    | Persist snapshots and citations rather than render live vendor responses. No provider is canonical for review state.                                                     |
+| Email outreach     | Draft and approve copy, publish eligible memberships, warm sender infrastructure, ramp safely, send only verified personal addresses, and stop on reply/suppression.                                       | Instantly must expose account readiness, campaign/lead mapping, stop behavior, delivery/reply events, and reconciliation after webhook or request ambiguity.             |
+| LinkedIn outreach  | Associate a manually or programmatically managed HeyReach campaign, sync conversations/replies, and stop future touches when safety policy requires.                                                       | Conversation polling must be lossless under ties/overlap. Stop and reply-send are separate capability gates.                                                             |
+| Triage             | Merge email and LinkedIn replies into one canonical queue, classify with human override, preserve the original provider evidence, and prevent a later send after a reply.                                  | Provider message identity/order and recovery must be understood. AI classification never sends or changes provider state by itself.                                      |
+| Client approval    | Publish accessible candidate cards, accept Approve/Pass/Comment from the authorized external client, update the card, and preserve thread context/audit.                                                   | Slack installation/team identity, cross-workspace interactions, modal, event subtype, authorship, retry, and disconnect behavior must pass.                              |
+| Handoff            | After approval, let the operator make a human introduction and record the outcome.                                                                                                                         | No calendar or ATS API is required for V1; do not expand the integration surface accidentally.                                                                           |
+
+### Product-contract questions to resolve before mutation slices
+
+The repository's target documents expose several choices that an adapter cannot
+decide. Record one answer in product/domain tests before implementing the
+associated mutation:
+
+- **Do-not-contact import:** the PRD treats suppression as non-negotiable and
+  refers to CSV input in one place, while another boundary avoids building CSV
+  machinery. Decide whether V1 includes a validated CSV import or only
+  application-created suppression records.
+- **Campaign launch:** define whether “launch” means a local approved intent,
+  provider draft creation, lead publication, or provider activation. These must
+  be distinct durable states even if the UI presents one action.
+- **LinkedIn in-sequence state:** decide which observed provider membership and
+  activity are required before Provena marks a candidate active. Never infer it
+  merely from a successful bulk-count response.
+- **HeyReach reply versus stop:** sending a reply and stopping future campaign
+  steps have different ambiguity and safety properties. A send go cannot imply a
+  stop go, or vice versa.
+- **Bounce pause semantics:** define whether a threshold pauses one mailbox, one
+  provider campaign, one Provena campaign, or every company campaign, and which
+  observed event window drives it.
+- **Daily limit and slow ramp:** PRD V1-OUT-5 says 30/day and roughly +10/day.
+  Current Instantly guidance differs by product and describes a standard slow
+  ramp beginning around 2/day and adding 2/day, AirMail capped at 20/day, and
+  pre-warmed accounts beginning around 5 with 20–25 caps. Mark the hard-coded PRD
+  numbers superseded or define the intended account-specific policy before
+  implementation.
+- **Emergency bypass:** if operations can override readiness or suppression-adjacent
+  controls, specify who, which controls are never bypassable, expiry, audit, and
+  how bypass sends affect metrics.
+- **Fixture “connected” states:** the current Settings UI is demonstrative. Do
+  not allow a fixture label to authorize a provider operation; connection
+  readiness must come from persisted, tested configuration.
+- **Role pause:** define whether pausing a role stops local publication only or
+  also pauses every active Instantly/HeyReach campaign, and how partial provider
+  failure is represented on the dashboard.
+
+## F5 spike plan: answers by Friday
+
+The spikes are disposable probes. They should produce fixtures, measurements,
+and decisions, not production features. Use synthetic or explicitly consented
+test people and inboxes. Store only sanitized fixtures in Git.
+
+### Day-by-day split
+
+| Day   | Owner A: data and contracts                                                                                                                                                                                 | Owner B: channels and outreach                                                                                                                                                                                                        | Required artifact                                                                                         |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Day 1 | Query Crustdata account permissions and credits; run synthetic Person Search cases for title, company, location, tenure, keywords, nesting, sort, and cursor behavior.                                      | Use Instantly order simulation to validate account type, quantity, price, and constraints. Configure a development webhook with an application-generated Authorization value. Confirm Slack test workspaces and external member.      | Entitlement snapshot, redacted HTTP fixtures, and an issues log. No paid order without separate approval. |
+| Day 2 | Probe cached Person Enrich and synchronous Contact Enrich, including no match, multiple match, missing timestamps, and all email statuses.                                                                  | Run Slack external-user button, immediate modal, cancel, submit, root/thread event, and message-update cases. Capture installation team, all available actor-team fields, channel, message timestamp, event ID, and token provenance. | Initial raw schemas and Slack matrix evidence.                                                            |
+| Day 3 | Run the allowed representative enrichment cohort and the 300-URL Batch Contact path. Measure fill, classification, deliverability, freshness, cost, latency, pagination duplicates, and actual JSONL shape. | Verify the Instantly account appears, warmup becomes observable, health analytics are readable, and slow ramp is explicitly set. Exercise campaign draft plus bulk synthetic lead import without launching real outreach.             | Cohort report, batch fixture, warmup timestamp, and provider ID mappings.                                 |
+| Day 4 | Finalize strict outbound and tolerant inbound Crustdata schemas in packages/contracts; add fixture-based contract tests and normalized mappings.                                                            | Exercise HeyReach V3 pagination, full chatroom, dedupe, polling recovery, plan access, stop-lead, and a synthetic in-OS send. Capture Instantly's real V1 webhook event payloads and exercise existing-thread reply/intro sending.    | Passing contract tests and explicit go/no-go for HeyReach send.                                           |
+| Day 5 | Challenge the data adapter with drift: nullable fields, unknown enums, rate limits, 5xx, response loss, stale data, and credit exhaustion. Document commercial/privacy questions.                           | Complete Slack wrong-token, retry, duplicate, out-of-order, disconnect/reconnect, bot-visibility, and rate-limit tests. Complete Instantly response-loss, OOO/address resume, webhook duplicate/gap/disable/recovery tests.           | Signed decision record: go, conditional go, or fallback for every row.                                    |
+
+Owner B has three independent workstreams. Slack should receive the uninterrupted
+two-workspace window on Day 2; Instantly warmup continues asynchronously; HeyReach
+is concentrated on Day 4.
+
+### Universal spike pass conditions
+
+A provider is a go only when all relevant conditions pass:
+
+- the selected account can call every required endpoint;
+- the response validates against committed raw schemas without weakening them to
+  any;
+- empty, partial, unauthorized, rate-limited, timeout, duplicate, unknown-enum,
+  and malformed cases have defined behavior;
+- provider IDs map to one company, role, campaign, person, and installation;
+- duplicate submission and response-loss outcomes reconcile without duplicate
+  business effects;
+- actual rate headers, credits, latency, and plan limits are recorded;
+- PII and secret review finds none in logs, events, traces, or fixtures;
+- suppression and authorization remain fail-closed during provider failure; and
+- unresolved commercial or data-rights questions have a named owner and prevent
+  activation when material.
+
+## Crustdata
+
+### Decision
+
+Crustdata is the best-documented primary sourcing provider in the current plan.
+Its structured Person Search covers the recruiting dimensions in the PRD, and
+the current Contact Enrich contract does answer the core personal-email question:
+it separates personal from business addresses and returns one of deliverable,
+catch_all, invalid, or unknown.
+
+The correct Friday decision is still **conditional go** until the authenticated
+account proves Contact Enrich entitlement and a representative cohort establishes
+precision, fill, verification freshness, and cost.
+
+Official starting points:
+[API introduction](https://docs.crustdata.com/openapi-specs/2025-11-01/introduction),
+[Person Search](https://docs.crustdata.com/person-docs/search/reference),
+[Person Enrich](https://docs.crustdata.com/person-docs/enrichment/reference),
+and [Contact Enrich](https://docs.crustdata.com/person-docs/contact/enrich).
+
+### API baseline
+
+- Base URL: <code>https://api.crustdata.com</code>
+- Authentication: server-side Bearer token.
+- Required version header: **x-api-version: 2025-11-01**.
+- Search: **POST /person/search**.
+- Cached profile enrich: **POST /person/enrich**, up to 25 professional-profile
+  URLs.
+- Synchronous contact enrich: **POST /person/contact/enrich**, up to 25 profile
+  URLs or business emails, but exactly one identifier family.
+- Batch contact enrich: **POST /batch/person/contact/enrich**, up to 300 profile
+  URLs.
+- Account discovery: **GET /account/endpoints** and **GET /account/credits**.
+
+Call account discovery first. It is the authoritative observed evidence for
+enabled routes, fields, effective requests per minute, and current credit access;
+public plan pages are not.
+
+### Person Search request
+
+The documented request contains:
+
+| Field           | Contract                                                                    |
+| --------------- | --------------------------------------------------------------------------- |
+| filters         | A condition or recursively nested and/or/all_of group.                      |
+| fields          | Optional response section or dot-path projection.                           |
+| sorts           | Array of field plus asc/desc. Always specify it for stable paging.          |
+| limit           | 1–1000, default 20. Provena's default 300 fits one request.                 |
+| count           | Alias for limit. Never send both.                                           |
+| cursor          | Opaque next_cursor value. Keep filters, fields, limit, and sorts unchanged. |
+| post_processing | Can exclude profile URLs or names.                                          |
+| preview         | Premium capability; not required for V1.                                    |
+
+Representative synthetic request:
+
+    {
+      "filters": {
+        "op": "and",
+        "conditions": [
+          {
+            "field": "experience.employment_details.current.title",
+            "type": "(.)",
+            "value": "software engineer"
+          },
+          {
+            "field": "basic_profile.location.country",
+            "type": "=",
+            "value": "Canada"
+          },
+          {
+            "field": "experience.employment_details.current.start_date",
+            "type": "=>",
+            "value": "2023-01-01"
+          }
+        ]
+      },
+      "sorts": [
+        { "field": "crustdata_person_id", "order": "asc" }
+      ],
+      "fields": [
+        "crustdata_person_id",
+        "basic_profile",
+        "social_handles",
+        "experience",
+        "education"
+      ],
+      "limit": 300
+    }
+
+The response is shaped as:
+
+    {
+      "profiles": [],
+      "next_cursor": null,
+      "total_count": 0,
+      "total_count_relation": null
+    }
+
+Only profiles is formally required. Treat pagination metadata and every nested
+profile section as optional or nullable on input. Preserve the raw payload and
+map it into a smaller normalized snapshot after validation.
+
+### Search operators
+
+The exact documented condition operators are:
+
+    =  !=  <  =<  >  =>  in  not_in
+    is_null  is_not_null  has_all
+    (.)  (!)  [.]
+    geo_distance  geo_exclude
+
+Important implications:
+
+- Crustdata uses **=>** and **=<**; the familiar >= and <= spellings are invalid.
+- contains is not a Person Search operator.
+- null checks require a null value.
+- a normal and group over one nested array requires the same array entry to
+  satisfy its children;
+- all_of permits separate nested entries to satisfy separate positive
+  conditions; and
+- geo operators accept a named location or coordinates plus positive distance
+  and a supported unit.
+
+Avoid pipe syntax with the text operators. Current official pages contradict one
+another about whether pipe means AND or OR and whether the operator is regex.
+Generate explicit nested or groups and probe punctuation, accents, and casing.
+See the
+[operator reference](https://docs.crustdata.com/person-docs/search/reference#filter-operator-reference)
+and the conflicting
+[search recipes](https://docs.crustdata.com/person-docs/search/introduction#more-recipes).
+
+### Product-relevant filters
+
+The documented catalog is broad enough for V1:
+
+| Requirement        | Representative documented fields                                                                                                                | Caveat                                                                                                                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity/freshness | crustdata_person_id, metadata.updated_at, metadata.last_scraped_source                                                                          | Stable vendor ID is primary; retain canonical profile URL as secondary. last_scraped_source is inconsistently typed in official material; accept string or unknown until observed. |
+| Title/text         | basic_profile.name, headline, summary; normalized_title.department/sub_department/matched_title; current.title, description, seniority/function | basic_profile.current_title is returned, but current-role filtering uses the experience path.                                                                                      |
+| Location           | basic_profile.location city/state/country/continent; professional_network.location; employment location and HQ                                  | Person country is a full name; employer HQ country can be ISO-3. Autocomplete observed values.                                                                                     |
+| Company            | current/past company_id, professional_network_id, company name/domain/profile URL, type, industry, headcount                                    | Resolve the company first and prefer an ID; names can be ambiguous.                                                                                                                |
+| Tenure             | current/past start_date and years_at_company_raw; all-role experience.employment_details.end_date                                               | end_date is not documented on the current/past shorthand paths. Raw years are floored and can reset on promotion; compute whole-company tenure from history.                       |
+| Skills/evidence    | skills, certifications, honors, education, years of experience, developer-platform fields                                                       | Several fields are searchable but absent from Search output; use Profile Enrich for scoring evidence.                                                                              |
+| Change signals     | recently_changed_jobs                                                                                                                           | Means a past role ended within 90 days of index rebuild, not necessarily a new role began.                                                                                         |
+| Network signals    | connections, followers, open_to_cards                                                                                                           | Do not treat these as verified job-search intent.                                                                                                                                  |
+
+For an employer beginning as a name, domain, or URL, first call
+**POST /company/identify**. It is documented as free, accepts up to 25 values,
+and returns ranked matches with confidence and stable company IDs. A tied name
+match still requires disambiguation. See
+[Company Identify](https://docs.crustdata.com/company-docs/identify/introduction).
+
+### Search output versus Profile Enrich
+
+Search returns a lightweight identity/profile/employment/education view. Summary,
+skills, certifications, honors, developer evidence, and some searchable signals
+are not necessarily returned. Use **POST /person/enrich** for the evidence the
+rubric actually displays or scores.
+
+Profile Enrich:
+
+- accepts up to 25 professional-network profile URLs;
+- defaults to basic_profile and social_handles;
+- can request professional_network, skills, experience, education,
+  certifications, honors, dev_platform_profiles, and gated social_posts;
+- returns one match envelope per submitted URL;
+- can return an empty matches array with HTTP 200; the formal schema also
+  advertises 404; and
+- includes confidence_score for entity matching, not field correctness or email
+  verification.
+
+Treat all nested fields and freshness timestamps as optional. Do not equate a
+confidence score of 1 with current employment or accurate contact data.
+
+Import by LinkedIn-style profile URL is direct. Import by name plus company must
+use Search and yields no documented identity-match confidence; ambiguous results
+need another disambiguating field or human review.
+
+Profile enrichment also changes the unit economics materially. Public pricing
+describes profile enrich as 1–7 credits per record while the newer profile/contact
+guides split contact fields into a different endpoint. A 300-result Search is
+listed at 9 credits, but enriching all 300 profiles adds at least roughly 300
+base-profile credits before any gated/live add-on under the public price range.
+The spike must record the exact requested field set and X-Credits-Used rather
+than assume the Search cost represents the sourcing run's total cost.
+
+Cached Search/Profile Enrich has no contractual maximum-age SLA. Crustdata's
+marketing site describes a roughly 14–28-day dataset refresh, which is guidance,
+not a guarantee. Plan-gated live profile enrichment is listed at 7 credits per
+profile and 10 requests/minute; batch live enrichment supports up to 300 URLs and
+fetches at request time. Keep cached versus live as an explicit strategy/cost
+choice, and do not depend on the single-profile live schema until the selected
+account exposes it. See [About](https://crustdata.com/about),
+[Batch live enrichment](https://docs.crustdata.com/person-docs/enrichment/batch-enrich),
+[pricing](https://docs.crustdata.com/general/pricing), and
+[rate limits](https://docs.crustdata.com/general/rate-limits).
+
+### Personal-email contract
+
+The current authoritative contact API is separate from Profile Enrich:
+**POST /person/contact/enrich**. It is documented as Enterprise-or-higher, and
+self-serve keys receive 403.
+
+Valid field projections are:
+
+    contact
+    contact.business_emails
+    contact.personal_emails
+    contact.phone_numbers
+    contact.websites
+
+Request only contact.personal_emails for Provena's primary path. Omitting fields
+also requests business email and phone, spending credits and collecting data the
+flow does not need.
+
+Synthetic response shape:
+
+    [
+      {
+        "matched_on": "https://www.linkedin.com/in/synthetic-candidate",
+        "match_type": "professional_network_profile_url",
+        "matches": [
+          {
+            "confidence_score": 1,
+            "person_data": {
+              "crustdata_person_id": 12345,
+              "contact": {
+                "personal_emails": [
+                  {
+                    "email": "personal@example.com",
+                    "status": "deliverable"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+
+This uses a reserved example address to illustrate the documented shape and is
+not an observed or usable contact record.
+
+Required normalization:
+
+| Provider location/status      | Provena contact type | Provena verification | Outbound eligible                                    |
+| ----------------------------- | -------------------- | -------------------- | ---------------------------------------------------- |
+| personal_emails + deliverable | personal             | verified             | Yes, subject to fresh suppression and policy checks. |
+| personal_emails + catch_all   | personal             | risky                | No.                                                  |
+| personal_emails + unknown     | personal             | unverified           | No.                                                  |
+| personal_emails + invalid     | personal             | invalid              | No.                                                  |
+| any business_emails status    | business             | mapped status        | No under the current PRD.                            |
+
+Deliverable is documented as the exact mailbox being confirmed to exist and
+accept mail, with the lowest stated bounce risk. It is a real verification
+signal. It does **not** document verifier identity, method, validation TTL,
+accuracy warranty, ownership proof, or remediation for a wrong result. The spike
+must measure timestamps and obtain those answers in writing.
+
+### Batch Contact Enrich
+
+The 300-person cohort fits **POST /batch/person/contact/enrich** exactly:
+
+- profile URLs only, maximum 300;
+- asynchronous submit, then **GET /batch/{batch_id}** polling;
+- pending, processing, completed, and failed states;
+- completed data as gzipped JSONL through presigned URLs that expire after five
+  days;
+- up to five active jobs, although docs conflict between per-user and per-account;
+- advertised typical completion of two to three minutes, not an SLA; and
+- failed jobs are documented as unbilled.
+
+Batch field names differ from synchronous Contact Enrich:
+
+    business_email
+    personal_contact_info
+    personal_contact_info.personal_emails
+    personal_contact_info.phone_numbers
+
+Use fill_counts to calculate fill rate; entities_fulfilled only counts result
+rows. The narrative and formal docs show different JSONL row shapes. Accept a
+temporary union, capture the actual selected-account result, then narrow the
+schema.
+
+Crustdata exposes a batch webhook_url, but its public batch documentation does
+not define callback body, authentication, signature, retry, duplicate, ordering,
+or replay behavior. Watcher webhooks have an HMAC contract, but that contract
+must not be borrowed for batch jobs. Polling is the canonical F5 and initial V1
+completion path. See
+[Batch Contact](https://docs.crustdata.com/person-docs/contact/batch) and
+[batch status](https://docs.crustdata.com/api-reference/batch-apis/get-the-status-and-download-urls-for-a-batch-job).
+
+### Limits, credits, and retry
+
+Current public defaults:
+
+| Endpoint                                | Documented requests/minute |
+| --------------------------------------- | -------------------------: |
+| /person/search                          |                         30 |
+| /person/search/autocomplete             |                        300 |
+| /person/enrich                          |                         15 |
+| /person/contact/enrich                  |                         15 |
+| /batch/person/contact/enrich            |                          5 |
+| /company/identify                       |                         30 |
+| /company/enrich                         |                         15 |
+| /account/endpoints and /account/credits |                        300 |
+
+The provider documents a sliding window and rate headers:
+x-ratelimit-limit, x-ratelimit-remaining, and x-ratelimit-reset. On 429, wait
+until reset, add jitter, and use a bounded retry budget.
+
+Current list pricing states:
+
+- Person Search: 0.03 credits per returned result; a 300-result request is 9
+  credits and a zero-result request is free.
+- Synchronous Contact Enrich: one credit for business email, two for personal
+  email, and two for phone, described as charged per requested type per matched
+  person. Whether an identity match with no returned value for the requested tier
+  is billed is not explicit.
+- Batch Contact Enrich: the same listed per-type amounts, described separately as
+  charged per returned contact type.
+- Company Identify: free.
+- Company Enrich: base two credits, with gated add-ons.
+
+Capture **X-Credits-Used** whenever present; its absence is allowed on some
+pre-gateway failures, including some 429 responses. Pricing pages conflict with
+the newer split contact API, and effective account pricing is the only useful
+budget input. See [rate limits](https://docs.crustdata.com/general/rate-limits),
+[pricing](https://docs.crustdata.com/general/pricing), and
+[credits](https://docs.crustdata.com/general/credits).
+
+Normalize errors rather than assuming one envelope:
+
+| Status      | Policy                                                                                             |
+| ----------- | -------------------------------------------------------------------------------------------------- |
+| 400         | Request/schema error; terminal until input changes.                                                |
+| 401         | Invalid/missing credential; terminal and alert.                                                    |
+| 402         | Credits exhausted under current best-practices docs; terminal until funded.                        |
+| 403         | Endpoint or field entitlement; terminal until configuration changes.                               |
+| 404         | Endpoint-specific ambiguity; enrich docs conflict with empty HTTP 200. Normalize both as observed. |
+| 429         | Retry after reset plus jitter, within a bounded attempt and elapsed-time budget.                   |
+| 5xx/network | Bounded exponential backoff; reconcile before resubmitting a billed batch.                         |
+
+No idempotency key is documented. Persist a batch intent and request fingerprint
+before submission. If the response is lost, list/reconcile jobs before retrying;
+a blind retry can create a second billed job.
+
+### Known documentation contradictions
+
+These are explicit reasons not to claim a pure-doc lock:
+
+1. text-match operator semantics conflict between the reference and examples;
+2. one Contact guide note suggests contact/profile fields can be combined while
+   the same guide and formal schema say contact-only;
+3. general pricing still describes contact add-ons on Person Enrich although the
+   current reference directs callers to Contact Enrich;
+4. Batch Contact narrative and formal JSONL shapes differ;
+5. semantic search is in guide/changelog content but absent from the formal
+   Search schema;
+6. position_id is described as both string and integer;
+7. credit expiry is described as both six and twelve months; and
+8. rate limits are described as key-scoped in some places and team/account-shared
+   in newer change notes.
+
+Keep semantic search out of the canonical filter translator. Treat position_id as
+string-or-number until observed. Operate as though rate limits are shared.
+
+### Shared contract blueprint
+
+Provider schemas belong in the server-safe entry point of packages/contracts and
+remain separate from provider-neutral domain types. The F5 implementation should
+include:
+
+- CrustdataApiVersion and typed request/response headers;
+- an exact allowlist of filter paths, sortable fields, and field projections;
+- a recursive filter union with value types discriminated by operator;
+- strict outbound PersonSearchRequest validation, including 1–1000 limits,
+  limit/count exclusivity, and cursor/sort invariants;
+- tolerant inbound PersonSearchResponse with optional/nullable nested fields;
+- PersonEnrichRequest with 1–25 URL and profile-field constraints;
+- a generic match envelope and optional confidence;
+- ContactEnrichRequest with exactly one identifier family, a 25-item maximum, and
+  contact-only fields;
+- EmailStatus as deliverable/catch_all/invalid/unknown;
+- distinct personal and business email records;
+- BatchContactRequest with its different field enum and 300-item maximum;
+- a discriminated batch lifecycle plus expiring download results; include the
+  documented contact_enrich action even though one generic status schema omits
+  it, and tolerate unknown future action strings;
+- a temporary union for both documented JSONL shapes;
+- structured/message-only/legacy/unknown error unions; and
+- account permission, credit, rate, and cost telemetry schemas.
+
+Outbound request schemas should be strict. Inbound schemas should validate
+required discriminators while tolerating unknown additive fields, so a harmless
+provider addition does not stop all sourcing. Raw contact schemas must not be
+exported through a browser package entry point.
+
+### Friday Crustdata acceptance
+
+Go only if:
+
+- account discovery shows every required endpoint and field enabled;
+- a deterministic sorted 300-result search pages without unexplained duplicates;
+- Search plus Profile Enrich supplies the evidence required by the rubric;
+- Contact Enrich returns personal email records with statuses on the selected
+  plan;
+- the allowed cohort meets an agreed personal-email precision and fill threshold;
+- deliverable-age, cost, latency, and empty/multiple-match behavior are known;
+- Batch Contact's real JSONL validates and polling recovers from interruption;
+- raw schemas and normalized mappings pass fixture tests; and
+- commercial terms permit storage and recruiting outreach, with DPA, deletion,
+  opt-out/suppression, subprocessor, transfer, retention, and breach obligations
+  understood.
+
+If any entitlement or data-rights gate fails, it is a no-go regardless of payload
+quality.
+
+The public legal baseline does not close that gate. Crustdata's privacy policy
+says verified opt-outs are removed/suppressed within 30 days and prevented from
+reintroduction, permits processing in the United States, and gives nonspecific
+retention/security commitments. Its public Terms are general website-use terms,
+not an adequate commercial API/data license. See
+[Privacy Policy](https://crustdata.com/privacy) and
+[Terms](https://crustdata.com/terms).
+
+## Slack Connect
+
+### Decision
+
+ADR-0004's one-sided topology is supported in principle by Slack's current model,
+but the decisive cross-workspace modal exchange remains an observed-behavior
+gate. The live two-workspace test must happen before B5 is designed around the
+topology.
+
+Official sources:
+[Slack Connect API guide](https://docs.slack.dev/apis/slack-connect/),
+[interaction handling](https://docs.slack.dev/interactivity/handling-user-interaction/),
+[block_actions payload](https://docs.slack.dev/reference/interaction-payloads/block_actions-payload/),
+[view interaction payloads](https://docs.slack.dev/reference/interaction-payloads/view-interactions-payload/),
+[views.open](https://docs.slack.dev/reference/methods/views.open/), and
+[Events API](https://docs.slack.dev/apis/events-api/).
+
+### What is documented
+
+- Members of every organization in a shared channel can see messages published
+  into that channel.
+- An external member can interact with message components. A block_actions
+  payload identifies the actor and the installation workspace; the shape is not
+  identical across later view interactions.
+- Events for external members can reach the app.
+- A bot can message an external user who shares a channel with it, subject to
+  scopes and Slack behavior.
+- Shared conversations expose context_team_id, conversation_host_id,
+  connected_team_ids/shared_team_ids, and shared-channel flags.
+- An app receives one event, not one copy per connected organization merely
+  because a channel is shared.
+
+What is not explicitly promised is the exact critical path:
+
+    external user clicks a Provena-authored button
+      -> installing-side endpoint receives trigger_id
+      -> installing-side bot token calls views.open
+      -> external user sees and submits the modal
+
+The trigger_id is single-use and expires after roughly three seconds. Open the
+modal immediately, acknowledge Slack within three seconds, and move all durable
+work behind the acknowledgement.
+
+### Identity and installation provenance
+
+Do not identify a Slack actor by email, display name, or user ID alone. In
+block_actions, top-level team identifies the workspace where the app is
+installed. user.team_id can identify the actor's home team in an observed
+payload, but Slack's current interaction schemas do not guarantee that field
+across interaction types; the view_submission example omits it.
+
+Capture the exact external fixtures before freezing a schema. When an actor-home
+team is present, retain it with user.id, but do not make it a universal required
+field. Carry a signed opaque action reference from the original action into the
+modal's private_metadata so a later submission can resolve the original
+installation, card, actor, and authorization without trusting client-supplied
+state.
+
+Store, at publication time:
+
+- publishing installation/team ID;
+- bot/application ID;
+- conversation/channel ID;
+- message timestamp;
+- thread root timestamp when relevant;
+- company and role IDs; and
+- the candidate-card/action version.
+
+Resolve the token from the stored publishing installation, not the actor's team.
+A wrong-token test is mandatory because **chat.update** only permits the same
+authenticated bot/user that authored the message.
+
+Channel IDs can remap and channels can freeze or change behavior on disconnect.
+Handle channel_id_changed and reconcile using the stored topology metadata.
+
+### Interaction and event ingress
+
+Slack sends interactive HTTP bodies as form-encoded payloads. Verify the raw body
+before parsing:
+
+1. reject timestamps more than five minutes from server time;
+2. compute Slack's v0 HMAC using the signing secret;
+3. compare signatures in constant time;
+4. acknowledge within three seconds; and
+5. enqueue only validated, non-sensitive IDs through the durable inbox/outbox.
+
+Treat response_url values as secrets. Slack documents up to five responses
+within 30 minutes; do not log or persist them unless the explicit workflow
+requires it.
+
+For Events API deliveries:
+
+- **event_id** is globally unique and is the primary delivery dedupe key together
+  with api_app_id;
+- retries can occur immediately, around one minute, and around five minutes;
+- delivery is best effort and can be delayed; because Slack does not publish a
+  strict ordering guarantee, tolerate reordering defensively; and
+- retry headers describe the attempt/reason.
+
+Slack can optionally retry delayed events hourly for up to 24 hours after the
+normal attempts. Enable and test that option if available, while retaining
+history reconciliation.
+
+Message events include root messages, replies, thread broadcasts, edits
+(message_changed), and deletes (message_deleted). Store the root/thread identity
+and interpret subtypes; do not treat every event as a new candidate reply.
+
+Slack Connect file events can initially expose only
+file_access: check_file_info. Fetching requires files.info/files:read and can
+still fail visibility checks. Before claiming every thread reply is represented,
+decide whether attachments are unsupported, shown as inaccessible placeholders,
+or fetched under an explicit privacy/retention policy. See the
+[file object contract](https://docs.slack.dev/reference/objects/file-object/).
+
+Slack is transport, not canonical approval state. Repeated, stale, or reordered
+actions must hit a database transition guard and render the already-decided
+result.
+
+### Rate and history implications
+
+Current Slack limits are method/workspace/app scoped. General tiers are published
+as at least 1, 20, 50, or 100 requests per minute; chat posting is additionally
+limited around one message per second per channel. Respect HTTP 429 Retry-After.
+See [Web API rate limits](https://docs.slack.dev/apis/web-api/rate-limits/).
+
+For new commercially distributed apps outside the Marketplace,
+conversations.history and conversations.replies can be restricted to one request
+per minute and 15 objects. Marketplace and internal apps retain higher Tier 3
+limits. Design Events API as the primary ingress and history as bounded
+reconciliation; do not build correctness on aggressive polling. See
+[history](https://docs.slack.dev/reference/methods/conversations.history/) and
+[replies](https://docs.slack.dev/reference/methods/conversations.replies/).
+
+HTTP event delivery is preferred. Socket Mode avoids a public endpoint but does
+not solve the Slack Connect topology question, cannot be used for a
+Marketplace-listed app, and is not the fallback. See
+[HTTP versus Socket Mode](https://docs.slack.dev/apis/events-api/comparing-http-socket-mode/).
+
+### Minimal permissions
+
+Start from the smallest observed set:
+
+- chat:write for candidate cards and updates;
+- the history/read scopes matching the chosen public/private shared-channel
+  topology; and
+- users:read only if the UI requires profile metadata.
+
+Avoid users:read.email, user tokens, workspace-wide scopes, and broad channel
+access unless a tested requirement proves them necessary. Re-run installation
+when scopes change and record the actual grant.
+
+### Two-workspace gate matrix
+
+The gate passes only when a real external user proves every applicable row:
+
+| Case                 | Required evidence                                                                                                                 |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Card visibility      | External member sees the same candidate card and accessibility text.                                                              |
+| Button delivery      | One click yields one verified block_actions ingress with install provenance and all available actor/team fields captured.         |
+| Modal open           | Installing-side token successfully opens a modal for the external actor within the trigger window.                                |
+| Modal submit/cancel  | Submit mutates once. Open with notify_on_close: true to receive view_closed; cancel has no input-block state and mutates nothing. |
+| Root/thread events   | External root messages, replies, and thread broadcasts are distinguished correctly.                                               |
+| Edit/delete          | message_changed and message_deleted reconcile without creating replies.                                                           |
+| Card update          | The publishing bot token updates its message; wrong/external token fails without corrupting state.                                |
+| Dedupe/order         | Replayed event IDs, repeated action payloads, and reordered decisions produce one legal transition.                               |
+| Bot visibility/DM    | The exact product-required channel/DM visibility works for the external user.                                                     |
+| Disconnect/reconnect | Lost/remapped channel state becomes explicit and recoverable.                                                                     |
+| Rate limiting        | 429 Retry-After is honored and queued work is not lost.                                                                           |
+| Security             | Invalid signature, stale timestamp, malformed body, and unauthorized user all fail closed.                                        |
+
+### Fallback impact
+
+If any external-user interaction or modal row fails, invoke the client-workspace
+installation fallback immediately. This is not a small configuration change. It
+changes:
+
+- onboarding and per-client installation lifecycle;
+- token/secret ownership and rotation;
+- authorization and company-to-installation mapping;
+- app/message authorship and chat.update token selection;
+- event dedupe across multiple installations;
+- channel discovery and client admin support;
+- uninstall/reinstall and reconciliation behavior; and
+- possible Slack Marketplace/distribution requirements.
+
+Record the result in ADR-0004 before implementing B5.
+
+## Instantly
+
+### Decision
+
+Instantly V2 exposes the primitives Provena needs for email infrastructure. The
+spike must start the warmup clock, but a paid DFY order is an external financial
+side effect and should follow a successful simulation plus explicit account-owner
+approval.
+
+Official machine-readable sources are the
+[documentation index](https://developer.instantly.ai/llms.txt) and
+[V2 OpenAPI document](https://api.instantly.ai/openapi/api_v2.json).
+V1 was deprecated on 2026-01-19 and V2 uses new keys and no compatibility layer;
+new code must be V2-only. See the
+[migration guide](https://developer.instantly.ai/guides/api-v1-migration).
+
+### Authentication and limits
+
+- V2 uses a Bearer API key with granular scopes.
+- Published global limits are 100 requests/second and 6,000/minute, shared across
+  V1/V2, a workspace, and multiple keys.
+- Email listing has a specific 20/minute limit.
+- HTTP 429 is the quota signal.
+- No idempotency-key request header is documented for the relevant order,
+  campaign, lead, warmup, or reply operations.
+
+See [authorization](https://developer.instantly.ai/getting-started/authorization)
+and [rate limits](https://developer.instantly.ai/getting-started/rate-limit).
+Capture observed headers because endpoint-specific limits can be lower.
+
+### Done-for-you order
+
+**POST /api/v2/dfy-email-account-orders** supports documented order types
+including done-for-you, pre-warmed-up, and extra accounts.
+
+Use simulation first:
+
+    {
+      "...": "the selected account type and documented fields",
+      "simulation": true
+    }
+
+Simulation validates and quotes without charging. The current V2 contract says a
+real order requires an active free trial, a paid CRM plan, or Outreach
+entitlement, plus a default payment method. It is a chargeable side effect.
+Current constraints include:
+
+- regular TLD rules such as .com/.org;
+- Google/AirMail ordering up to five accounts per domain; and
+- Microsoft/Outlook ordering of 50–100 mailboxes for each new DFY domain.
+
+Do not encode those marketing/plan constraints as permanent domain rules. Query
+or validate them at order time and keep the raw provider error.
+See [DFY order](https://developer.instantly.ai/api-reference/dfyemailaccountorder/place-a-dfy-email-account-order).
+
+Persist the intended order and a deterministic fingerprint before a real call.
+Because no idempotency key is documented, an ambiguous timeout must be reconciled
+through the order/account listing APIs before retry.
+
+### Warmup
+
+Warmup enable/disable operations run as background jobs and support batches up to 100. Poll the job to completion and then read the account; an HTTP acceptance is
+not proof that warmup started.
+
+Relevant account fields include:
+
+- warmup_status;
+- timestamp_warmup_start;
+- stat_warmup_score;
+- setup_pending;
+- provider and status;
+- daily_limit; and
+- enable_slow_ramp.
+
+The warmup increment is documented as disabled or 0–4. Warmup analytics exposes
+sent/inbox/spam/received and health signals.
+
+Readiness is policy, not a single provider boolean. Current official guidance
+varies:
+
+- at least two weeks for a general account;
+- about three weeks for DFY AirMail;
+- health above 90; and
+- pre-warmed products may be marketed as immediately usable.
+
+Daily caps also vary by account product: general guidance around 30/day, DFY
+AirMail up to 20, and pre-warmed starting near 5 with a 20–25 cap. Provena must
+store account type, observed start, health, configured ramp, and an internal
+earliest-safe-send decision; it must not hard-code one universal 30/day rule.
+
+Sources:
+[enable warmup](https://developer.instantly.ai/api-reference/account/enable-warmup-for-accounts),
+[warmup analytics](https://developer.instantly.ai/api-reference/account/get-warmup-analytics),
+[account schema](https://developer.instantly.ai/api-reference/schemas/account),
+[readiness guidance](https://help.instantly.ai/en/articles/13938078-when-your-email-account-is-ready-for-campaigns),
+and [account limits](https://help.instantly.ai/en/articles/6248612-account-and-campaign-limits).
+
+### Campaign and lead push
+
+V2 documents campaign create/list/get/update/activate/pause. The campaign schema
+contains sequences, steps, variants, stop rules, schedule, daily limits, and
+risk/bounce controls. Only the first sequences array is currently used according
+to the docs. Set critical controls explicitly; never depend on provider defaults:
+
+- stop_on_reply;
+- the approved auto-reply policy;
+- daily_limit and daily_max_leads;
+- risk and bounce protection;
+- sender-account membership;
+- schedule and timezone; and
+- slow-ramp/readiness gate.
+
+Bulk lead add accepts up to 1,000 inputs and requires exactly one campaign or
+list target. It returns aggregate counts plus created lead IDs and input indexes.
+Email is required when adding to a campaign. Personalized copy should use
+provider custom variables in an approved template; do not attempt undocumented
+per-lead sequence definitions.
+
+The asynchronous interest-status update returns 202. Official guidance states
+that moving away from Lead stops a sequence, but Provena must reconcile the
+provider member before declaring a durable stop. Blocklists are evaluated while
+campaigns run but do not replace Provena's own suppression ledger.
+
+Sources:
+[campaign schema](https://developer.instantly.ai/api-reference/schemas/campaign),
+[bulk lead add](https://developer.instantly.ai/api-reference/lead/add-leads-in-bulk-to-a-campaign-or-list),
+[variables](https://help.instantly.ai/en/articles/6135930-how-to-add-and-use-variables-in-campaigns),
+and [stop guidance](https://help.instantly.ai/en/articles/7913412-how-to-stop-sending-to-specific-leads).
+
+### Out-of-office resume and address replacement
+
+Two required V1 triage transitions are not locked by the current public API:
+
+- V1-TRI-12 needs an out-of-office reply to pause and later resume at a known
+  sequence position/date. Instantly documents native Smart Pause/Resume
+  behavior, and interest status can be reset to Lead with a null status, but the
+  API docs do not establish the exact next step or schedule after reset.
+- V1-TRI-13 needs the operator to change to an alternate email and resume. The
+  current **PATCH /leads/{id}** schema does not permit changing the email field.
+  Replacing the lead could lose sequence position or duplicate prior steps.
+
+Test both with a synthetic multi-step campaign. Required evidence is old/new lead
+identity, exact next provider step, next scheduled time, no duplicate prior
+message, suppression of the old address, and behavior after an ambiguous update.
+If either cannot be represented safely, use a manual provider workflow and keep
+the Provena campaign paused rather than invent a local “resumed” state.
+
+Sources:
+[interest status API](https://developer.instantly.ai/api-reference/lead/update-the-interest-status-of-a-lead)
+and
+[out-of-office behavior](https://help.instantly.ai/en/articles/9713093-ai-smart-pause-resume-for-out-of-office-replies).
+
+### Webhooks
+
+Instantly's help material currently places webhooks on Hyper Growth and above.
+The API documents create/list/get/update/delete, event-type discovery, test, and
+resume operations.
+
+Webhook subscriptions can carry caller-selected headers. Generate a high-entropy
+Authorization value and verify it in constant time. Public docs do not define an
+Instantly HMAC signature, timestamp/replay window, or signed delivery ID; do not
+claim those controls.
+
+The pushed body includes timestamp, event_type, workspace, and campaign, with
+optional lead, email, Unibox, step, variant, first-event, and body fields. It
+does not publish a universal delivery ID. Build a deterministic delivery
+fingerprint from stable event content, while keeping the provider resource ID as
+the stronger effect key where present.
+
+There is contract drift:
+
+- the guide and OpenAPI use different names for at least link-click and
+  auto-reply-style events;
+- delivery retry timing is undocumented; and
+- a webhook can become disabled after repeated failures.
+
+Call the event-types endpoint during setup, accept unknown event names into the
+inbox without mutating state, and alert. The webhook-event listing resource
+contains event UUID, payload, success, retry count/group, next retry, response
+status, and error; use it for reconciliation. Test the subscription and resume
+path, and poll canonical provider resources after any gap. Official activity
+monitoring retains webhook activity for only the last three days, so it is not a
+long-term replay ledger; the provider-resource polling cursor and Provena inbox
+must recover independently of that window.
+
+Sources:
+[webhook guide](https://developer.instantly.ai/guides/webhook-events),
+[webhook API group](https://developer.instantly.ai/api-reference/groups/webhook),
+[webhook-event group](https://developer.instantly.ai/api-reference/groups/webhook-event),
+[test](https://developer.instantly.ai/api-reference/webhook/test-a-webhook),
+[resume](https://developer.instantly.ai/api-reference/webhook/resume-a-webhook),
+[plan help](https://help.instantly.ai/en/articles/6261906-webhooks), and
+[three-day activity retention](https://help.instantly.ai/en/articles/12299464-webhook-activity-monitoring).
+
+### Email replies
+
+V2 includes **POST /api/v2/emails/reply** against an existing reply_to_uuid and
+returns an Email-shaped record with UUID/thread/message fields. One narrative
+spelling in the docs says reyply_to_uuid; use the formal schema field and verify
+the real account.
+
+This is required V1 scope, not an optional expansion: V1-TRI-7 sends an approved
+reply in the existing thread, and V1-SCH-2/3 reviews and sends the human
+introduction on that thread. Persist a reply intent before calling. Test a
+synthetic normal reply and intro, threading, authorization, repeated clicks, and
+the response-lost-after-provider-success case. If list/thread reconciliation
+cannot distinguish the accepted message without resending it, retain a manual
+provider-send fallback for the affected transition. See
+[reply endpoint](https://developer.instantly.ai/api-reference/email/reply-to-an-email).
+
+### Friday Instantly acceptance
+
+Go only if:
+
+- simulation returns the intended type, quantity, constraints, and price;
+- an explicitly authorized order yields expected domain/accounts and is
+  reconcilable after response loss;
+- the account exposes a warmup start time, health, slow-ramp state, type-specific
+  limits, and background-job completion;
+- a draft campaign encodes all critical controls explicitly;
+- a synthetic bulk import maps every input to a provider outcome;
+- out-of-office pause/resume and alternate-address replacement resume at an
+  observed safe step without duplicating prior sends, or have a binding manual
+  fallback;
+- no campaign can activate before approval, suppression, contact verification,
+  and internal safe-date checks;
+- the development webhook authenticates and captures real synthetic payloads for
+  sent, reply, bounce, unsubscribe, sequence-completed/no-response, and
+  account-error transitions, plus full-thread recovery;
+- each required event's IDs, ordering behavior, duplicate handling, and mapping
+  are known; a generic provider test event is not sufficient;
+- an existing-thread reply and introduction send exactly once and reconcile an
+  ambiguous response;
+- duplicate/unknown webhook events and disablement are handled;
+- webhook gaps reconcile through provider APIs; and
+- actual plan, costs, quotas, retention, and data terms are recorded.
+
+## HeyReach
+
+### Decision
+
+Use HeyReach as a read-sync integration first. The current API documents sending,
+but the endpoint returns no receipt body and therefore has an important ambiguous
+outcome. Unless the selected plan and live synthetic send prove a safe
+reconciliation key, the final V1 behavior is **Copy reply**, not an in-OS send.
+
+The official API reference is the
+[HeyReach Postman documentation](https://documenter.getpostman.com/view/23808049/2sA2xb5F75).
+Current plan material says Growth includes API and webhooks, but the selected
+account must prove it:
+[plans](https://help.heyreach.io/en/articles/14741630-heyreach-plans-and-pricing-what-s-included-and-how-to-choose).
+
+### Authentication and rate
+
+- Authentication uses **X-API-KEY**.
+- Keys do not expire until deleted/deactivated.
+- Current collection documentation states a maximum 300 requests/minute and says
+  all requests share that limit; it does not define whether the shared bucket is
+  per key, workspace, or organization.
+- Older indexed pages mention 60/minute; use the current collection and observed
+  429/headers, not the stale number.
+
+Keep the key server-side, rotate on personnel/environment changes, and never put
+it in Inngest event data.
+
+### Conversation read contract
+
+Use **POST /api/public/inbox/GetConversationsV3**, the documented successor to
+V2. Request fields include:
+
+- opaque cursor;
+- limit 1–100;
+- from/to UTC filters on lastMessageAt;
+- LinkedIn sender-account IDs;
+- campaign IDs;
+- free-text search;
+- leadLinkedInId (the LinkedIn/member ID) or leadProfileUrl, which are mutually
+  exclusive;
+- tags/latest auto tags; and
+- seen state.
+
+The response includes conversation ID, read/block/group state, last message,
+message count, optional campaign ID, account/profile data, messages,
+nextCursor/hasNextPage, and totalCount. Results are documented as ordered by
+lastMessageAt descending and account ID ascending.
+
+The embedded profile intentionally omits contact/custom fields. Use the separate
+lead lookup only when the product needs those fields.
+
+Embedded messages document createdAt, body, optional subject/post link,
+isInMail, and sender, but no stable message ID. Until a live fixture proves more,
+dedupe using a scoped composite hash such as:
+
+    hash(
+      provider conversation id,
+      LinkedIn account id,
+      sender identity,
+      normalized timestamp,
+      direction/message type,
+      exact body hash
+    )
+
+Never use the body as the database identity by itself. The live test must probe
+timestamp precision, two identical messages, edits, ordering, and whether
+GetChatroom exposes an undocumented stable ID. Body content remains encrypted or
+access-controlled PII and must not enter events/logs.
+
+Freeze an explicit to timestamp and identical filters for an entire cursor sweep;
+otherwise each page can operate on a moving “current UTC” result set. Treat
+nextCursor as resumable state for that fixed query and keep the timestamp
+watermark as separate cross-sweep state. Use an overlap window, dedupe into the
+durable inbox, and advance the watermark only after the complete sweep commits.
+A descending feed plus ties makes a bare timestamp checkpoint unsafe.
+
+### Full chatroom
+
+GetChatroom supplies the full conversation/message view. The V3 contract exposes
+an items[].messages array but does not promise that the embedded array is
+complete. Hydrate every changed conversation with GetChatroom for correctness
+unless the spike proves V3 completeness; do not wait until a user selects the
+triage item. Bound the scan by the fixed changed-conversation sweep. Verify
+empty/deleted messages, group conversations, InMail subject behavior, blocked
+state, and account/campaign attribution.
+
+### Reply send
+
+The documented **POST /api/public/inbox/SendMessage** accepts:
+
+- message;
+- subject, whose requiredness and normal-message versus InMail semantics are not
+  documented;
+- conversationId; and
+- linkedInAccountId.
+
+It returns HTTP 200 with an empty body, plus documented 400/401/403/404/429
+failures. There is no documented idempotency key or created-message ID. The
+failure mode is:
+
+    LinkedIn accepts message
+      -> network response is lost
+      -> Provena cannot know whether retry duplicates the reply
+
+For the spike, persist a send intent and unique synthetic marker before calling,
+then poll the chatroom after success and after a deliberately interrupted client
+response. If a deterministic receipt cannot be recovered without exposing an
+ugly marker to the recipient, classify in-OS send as no-go.
+
+Even if transport passes, keep approval and authorization gates local: a reply
+can be sent only by an authorized operator, on an active mapped account and
+conversation, with no newer inbound message or prior successful intent.
+
+### Stop and campaign APIs
+
+StopLeadInCampaign accepts campaignId plus leadMemberId or leadUrl and returns an
+empty success response. This is a separate safety gate from reply send. Prove
+that it stops future provider actions, is safe when repeated, and can be
+reconciled. If it is not reliable, LinkedIn launch cannot be considered
+suppression-safe.
+
+AddLeadsToCampaignV2 accepts up to 100 leads but returns only
+added/updated/failed counts rather than per-row failure detail. Batch in small,
+durably indexed groups and reconcile membership after partial outcomes.
+
+HeyReach's full Campaign API is currently described as beta and available to all
+users. V1 can retain the PRD's manual campaign-creation boundary rather than
+depending on beta creation. See the
+[Campaign API announcement](https://www.heyreach.io/blog/campaign-api).
+
+### Webhooks
+
+The public collection supports webhook management and events including every
+message reply received. Get-by-ID/list response examples expose customHeaders,
+but the documented CreateWebhook and UpdateWebhook request contracts do not
+contain that field. Public material also does not establish a universal
+signature, retry schedule, duplicate behavior, or stable event ID. Therefore:
+
+- treat configurable authentication as a UI/account/vendor-confirmation gate;
+  do not assume the API can set an Authorization header, and do not pretend a
+  secret URL is equivalent authentication;
+- land every valid delivery in the durable inbox before processing;
+- tolerate unknown event types without state mutation;
+- dedupe with provider IDs or the same conversation/message composite;
+- keep V3 polling as the recovery path; and
+- measure delivery latency, retries, disablement, and replay behavior.
+
+Do not use HeyReach auto-tagging as Provena's reply classification authority.
+Its timing and provider labels differ from the PRD rubric.
+
+### Friday HeyReach acceptance
+
+Read-sync go:
+
+- selected plan lists and reads the synthetic conversations;
+- fixed-to V3 cursor sweeps plus overlap polling produce no loss or duplicate
+  domain reply;
+- every changed conversation is hydrated through GetChatroom unless V3
+  completeness is observed, with enough identity and ordering evidence;
+- account/campaign/conversation attribution is unambiguous;
+- webhook delivery, if used, has an observed authentication contract and polling
+  repairs a deliberate gap; and
+- 429 and partial provider failure resume without checkpoint loss.
+
+In-OS-send go:
+
+- SendMessage is enabled on the plan;
+- a synthetic send appears exactly once;
+- response-loss is reconcilable without blind resend;
+- subject/InMail behavior is understood;
+- authorization, stale-conversation, and duplicate-click tests fail closed; and
+- product/legal policy permits the operation.
+
+If any send row fails, record a no-go and make Copy reply the final product
+contract. Do not defer that decision to week eight.
+
+## Supporting and missing integration gates
+
+The four named providers do not cover every external boundary implied by the
+PRD and architecture. These should be explicit before backend sequencing.
+Hosted release and recovery mechanics have their own detailed checked contracts
+in [Environments, Secrets, and Deployment](ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md),
+[Infrastructure Architecture](INFRASTRUCTURE_ARCHITECTURE.md), and
+[Operations Runbooks](OPERATIONS_RUNBOOKS.md); the sections below surface the
+integration decisions and current blockers relevant to feature work.
+
+### OpenAI: structured extraction, triage, and Company Brain
+
+Use the Responses API with Structured Outputs for runtime-validated drafts.
+Current strict-schema limits and behaviors matter:
+
+- every property must be required; model optionality as a nullable union;
+- set additionalProperties to false;
+- maximum 5,000 object properties, nesting depth 10, and total schema-string
+  budget around 120,000 characters;
+- the first use of a new schema can add latency; and
+- refusal, incomplete output, and max-output-token termination remain possible
+  even with a strict schema.
+
+Pin a model snapshot and maintain evals; structured syntax does not guarantee
+semantic correctness. Capture provider request IDs and send an internal
+X-Client-Request-Id. Read observed rate headers and use bounded jittered retries.
+See [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs),
+[rate limits](https://developers.openai.com/api/docs/guides/rate-limits), and
+[API overview](https://developers.openai.com/api/reference/overview).
+
+For Company Brain, the current **web_search** tool is the best first spike:
+
+- responses include web_search_call items and URL citation annotations;
+- include web_search_call.action.sources returns the complete consulted source
+  list;
+- domain allow/block lists support up to 100 domains each;
+- search_context_size does not guarantee a particular source or citation count;
+  and
+- user-facing citations must remain visibly clickable.
+
+The legacy web_search_preview tool remains accepted in Responses; the
+gpt-4o-search-preview model variants were deprecated and shut down on
+2026-07-23. New work should use current web_search. With tool_choice:auto, the
+model may skip search, so a sourced Company Brain run must require the tool or
+verify that a web_search_call occurred and fail the sourced-field gate if it did
+not.
+
+Evaluate 10–20 varied companies, require a source for every non-null factual
+field, retain the complete sources separately, and constrain tool calls, latency,
+tokens, and cost. Treat retrieved pages as hostile input. See
+[web search](https://developers.openai.com/api/docs/guides/tools-web-search).
+
+One generic structured-output test is not enough for the PRD's distinct AI
+workloads. Maintain separate golden/edge/adversarial eval sets and human-review
+thresholds for:
+
+- transcript extraction with line-level source provenance;
+- success-profile and sourcing-strategy drafting;
+- candidate/profile evaluation with evidence for each criterion;
+- reply classification, including out-of-office, unsubscribe, negative,
+  interested, ambiguous, and adversarial message content;
+- email and LinkedIn draft generation under approved copy constraints; and
+- Company Brain facts with field-level URLs and nulls for unsupported claims.
+
+None of these evaluations may authorize a send or approval transition.
+
+Data handling must be chosen deliberately. API content is not used for model
+training unless opted in, but default abuse-monitoring logs can be retained up to
+30 days. Responses application state can be stored by default; send store:false
+where appropriate. Zero Data Retention or Modified Abuse Monitoring requires
+approval, and third-party tools have their own data policies. See
+[data controls](https://developers.openai.com/api/docs/guides/your-data).
+
+### Clay: fallback contact enrichment
+
+Clay is a fallback behind the same normalized enrichment port, not an automatic
+70%-threshold switch yet.
+
+Official documentation establishes:
+
+- Public API base <code>https://api.clay.com/public/v0</code> using a clay-api-key
+  header;
+- asynchronous **POST /routines/{routine_id}/run** for 1–100 items;
+- provider-defined result payloads rather than a universal personal-email schema;
+- signed routine webhooks using X-Clay-Signature/HMAC-SHA256, with polling still
+  required because delivery is not guaranteed;
+- 429 plus Retry-After/optional rate headers, but no fixed public numeric quota;
+  and
+- verifier states such as valid, invalid, catch-all, unknown, and role-based.
+
+Sources:
+[authentication](https://developers.clay.com/public-api/authentication),
+[routines](https://developers.clay.com/routines/api),
+[OpenAPI](https://developers.clay.com/openapi.json),
+[webhooks](https://developers.clay.com/public-api/webhooks), and
+[rate limits](https://developers.clay.com/public-api/rate-limits).
+
+The selected workspace must enumerate its actual routine and prove a stable
+output containing explicit personal type, valid verifier result, input identity,
+finder/verifier providers, and verification timestamp. A valid mailbox does not
+prove ownership. Clay's own published test found large differences between
+addresses returned and addresses matching its known-valid set, and warns that
+performance varies by persona/industry. Measure Provena's cohort. See
+[verification statuses](https://university.clay.com/docs/email-verification-statuses)
+and [test methodology](https://university.clay.com/docs/data-test-methodology-personal-emails).
+
+Plan pages conflict over whether API access is available on all plans during beta
+or reserved for Growth/Enterprise. Do not activate the fallback until entitlement,
+routine schema, credits, duplicate-run behavior, accuracy, and data rights are
+observed/contractual.
+
+### Supabase Auth
+
+Google OAuth plus a before-user-created Postgres hook is a documented fit:
+
+- use standard openid/email/profile scopes and PKCE;
+- do not request or store Google provider refresh tokens; Provena needs Supabase
+  sessions, not Google API access;
+- the hook can reject a new auth.users insert from an allowlist;
+- grant hook execution only to supabase_auth_admin and revoke public/anon/
+  authenticated execution; and
+- keep the hook within its two-second database timeout.
+
+The hook governs first admission only. Every route and command must re-check
+current application membership, because removing an existing user from the
+allowlist does not recreate them. Test all unintended auth methods as disabled,
+callback allowlists/open redirects, hook timeout/dependency failure, case/Unicode
+normalization, and removed-user access.
+
+Sources:
+[Google login](https://supabase.com/docs/guides/auth/social-login/auth-google),
+[provider tokens](https://supabase.com/docs/guides/auth/social-login), and
+[before-user-created hook](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook).
+
+### Supabase Storage
+
+Private buckets plus RLS are a documented fit for transcripts, validated CSV
+uploads if that product decision is enabled, and durable integration/raw
+artifacts. Resumes/CVs are not a selected V1 artifact in the current PRD or tech
+stack. Service-role credentials bypass Storage RLS and must never reach the
+browser.
+
+Prefer authenticated application downloads for sensitive objects. Individual
+signed URLs cannot be self-revoked, and Smart CDN content can remain cached after
+the token expires until cache expiry; deletion invalidation can also take about a
+minute. Test company/role isolation, object-ID guessing, MIME/size rules,
+expiration/cache, delete/revocation, and service-role bypass.
+
+Database backups retain Storage metadata, not object bytes. Supabase's S3
+interface does not implement bucket versioning or Object Lock; deleted objects
+are permanently unrecoverable there. Generated S3 credentials are server-only
+full-access keys that bypass RLS. A project clone also does not copy Storage
+objects or settings.
+
+Independent daily object capture is therefore mandatory before the first live
+product bucket. Classify every bucket, prove complete list/download/checksum
+capture, and implement hosted bucket/settings/object restore plus reconciliation.
+The current repository recovery path intentionally stops when a Storage bucket is
+classified, so it does not yet prove hosted Storage recovery.
+
+Sources:
+[bucket fundamentals](https://supabase.com/docs/guides/storage/buckets/fundamentals),
+[access control](https://supabase.com/docs/guides/storage/security/access-control),
+[private downloads](https://supabase.com/docs/guides/storage/serving/downloads),
+[Smart CDN](https://supabase.com/docs/guides/storage/cdn/smart-cdn),
+[S3 compatibility](https://supabase.com/docs/guides/storage/s3/compatibility),
+[S3 authentication](https://supabase.com/docs/guides/storage/s3/authentication),
+[bulk download](https://supabase.com/docs/guides/storage/management/download-objects),
+and [project clone limits](https://supabase.com/docs/guides/platform/clone-project).
+
+### Supabase Vault
+
+Vault remains a conditional credential store. The hosted guide no longer calls
+it Public Alpha, while the official repository labels it Beta. ADR-0003's exact
+maturity wording has drifted, but its recovery and access gate is still correct.
+
+The decrypted_secrets view exposes plaintext to anyone allowed to query it.
+Secrets stay encrypted in backups/replication, but manual cross-project restore
+requires the external per-project root key. Plaintext SQL literals may enter
+statement logs.
+
+Before real credentials, test a synthetic create/read/rotate/revoke, narrow
+accessor authorization, redacted audit, log absence, branch/PITR/manual recovery,
+root-key escrow without outputting it, and the actual recovery topology. Keep AWS
+Secrets Manager behind the same credential port if the gate fails.
+
+Sources:
+[hosted Vault guide](https://supabase.com/docs/guides/database/vault) and
+[official Vault repository](https://github.com/supabase/vault).
+
+### Supabase database backup and PITR
+
+Current official plan behavior:
+
+- Pro, Team, and Enterprise projects receive daily backups with roughly 7, 14,
+  and 30 days of retention respectively;
+- PITR is an add-on requiring at least Small compute;
+- enabling PITR replaces daily backups and offers selectable 7/14/28-day
+  retention with up-to-second restore selection;
+- an in-place restore makes the project unavailable during restoration; and
+- custom-role passwords are not restored.
+
+Select a production plan/PITR window that supports the repository's 15-minute
+database RPO, but do not infer the four-hour RTO from PITR availability. Measure
+it. Rehearse an isolated restore, reprovision runtime login passwords and
+external settings, and name recovery owners. Supabase project deletion also
+removes provider-held backups, which is why the independent logical/object copy
+remains necessary. See
+[database backups and PITR](https://supabase.com/docs/guides/platform/backups).
+
+### Inngest
+
+Inngest is a scheduler and retry engine, not the durable business ledger:
+
+- duplicate events trigger duplicate functions unless an event ID is supplied;
+- event/function idempotency lasts only 24 hours;
+- default execution is the initial attempt plus four retries;
+- each step.run receives its own retry budget;
+- successful steps are checkpointed, but provider-success/response-loss can
+  still duplicate an effect before checkpoint;
+- concurrency limits active steps, not sleeping functions;
+- throttling queues work, while rate limiting discards excess starts; and
+- event and step data are visible orchestration state.
+
+Use throttling, not dropping rate limits, for must-process integration work.
+Keep permanent consumer/effect idempotency in PostgreSQL. Continue the repository
+rule of opaque-ID-only events even though encryption middleware exists.
+
+Current public pricing lists Hobby at five concurrent steps and Pro at 100. The
+target architecture declares lanes above five, so confirm Pro or revise the
+declared limits before lock.
+
+For Vercel, Inngest recommends setting maxDuration on /api/inngest and keeping
+checkpointing maxRuntime roughly 20–40% lower. The repository's current
+300-second route and 240-second checkpoint maximum are correctly paired, but
+hosted behavior still needs proof. Inngest invokes the route over HTTP, so
+deployment protection must allow the signed control-plane request. Prove
+registry sync, signed invocation, canonical-origin reachability, canary, signing
+key rotation fallback, and rollback/resync separately in staging and production.
+
+Sources:
+[idempotency](https://www.inngest.com/docs/guides/handling-idempotency),
+[retries](https://www.inngest.com/docs/features/inngest-functions/error-retries/retries),
+[concurrency](https://www.inngest.com/docs/functions/concurrency),
+[throttling](https://www.inngest.com/docs/guides/throttling),
+[rate limiting](https://www.inngest.com/docs/guides/rate-limiting),
+[encryption](https://www.inngest.com/docs/reference/typescript/v4/middleware/encryption),
+[pricing](https://www.inngest.com/pricing),
+[Vercel deployment](https://www.inngest.com/docs/deploy/vercel),
+[checkpointing](https://www.inngest.com/docs/setup/checkpointing), and
+[signing keys](https://www.inngest.com/docs/platform/signing-keys).
+
+### Vercel runtime and release
+
+Vercel supports Node 24.x but controls patch updates; a repository declaration
+cannot guarantee hosted 24.19.0 exactly. Record process.version in sanitized
+readiness evidence and treat the runtime compatibility contract as 24.x.
+
+The default Node function location is iad1, which matches the selected North
+Virginia data topology. Current function documentation lists a 300-second
+default; exceeding configured duration returns a 504 timeout. The exact limits
+and Fluid Compute behavior vary by plan and are provider-controlled.
+
+Before provider execution credentials enter either project, prove:
+
+- separate web and workflow Vercel projects and runtime database logins;
+- Node runtime, iad1, Fluid Compute, bundle size, memory, and duration settings;
+- Git deployments disabled so the protected GitHub release preserves migration
+  ordering;
+- immutable candidate deployment, readiness, domain promotion, and exact
+  rollback without rebuild;
+- build-time credentials absent at runtime and product-provider credentials
+  absent from the web project unless its route requires them; and
+- timeout/retry behavior for the longest real AI and provider steps.
+
+Current repository evidence includes protected release automation and
+liveness-only staging bootstraps. It does not include credentialed staging
+readiness, live workflow sync, production projects, or production release proof.
+
+Sources:
+[Node versions](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions),
+[regions](https://vercel.com/docs/functions/configuring-functions/region),
+[function limits](https://vercel.com/docs/functions/limitations), and
+[CLI deployments](https://vercel.com/docs/cli/deploy).
+
+### Sentry and OpenTelemetry
+
+Telemetry is selected and substantial instrumentation is checked, but there is a
+current activation blocker:
+
+- both server Sentry configurations set skipOpenTelemetrySetup: true while the
+  apps register @vercel/otel;
+- the checked setup does not configure SentryContextManager,
+  SentryPropagator, or SentrySampler, which Sentry's custom-OTel guide still
+  requires for request isolation and trace propagation, including error-only
+  use; and
+- scrubSentryEvent is attached only to beforeSend, while server logging is
+  enabled. Sentry documents separate beforeSendSpan and beforeSendLog hooks.
+
+This is a research finding, not a live-telemetry claim. The relevant checked
+files are
+[web Sentry config](../apps/web/src/sentry.server.config.ts),
+[workflow Sentry config](../apps/workflows/src/sentry.server.config.ts), and
+[web instrumentation](../apps/web/src/instrumentation.ts).
+
+Block hosted activation until the custom OTel integration is corrected and a
+synthetic canary proves that secrets, email, message body, URL query, cookie,
+Authorization header, Prisma value, error, log, and span data reach neither
+backend. Apply both SDK hooks and server-side Sentry scrubbing; approve
+retention, access, and residency; and repeat the canary after instrumentation
+upgrades. OpenTelemetry makes sensitive-data review the implementer's
+responsibility. Sentry is also evolving from sendDefaultPii toward explicit
+dataCollection controls, so pin/test the installed SDK contract.
+
+Sources:
+[Sentry custom OpenTelemetry setup](https://docs.sentry.io/platforms/javascript/guides/nextjs/opentelemetry/custom-setup/),
+[sensitive data](https://docs.sentry.io/platforms/javascript/guides/nextjs/data-management/sensitive-data/),
+[SDK options](https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/),
+[server-side scrubbing](https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/),
+and
+[OpenTelemetry sensitive-data guidance](https://opentelemetry.io/docs/security/handling-sensitive-data/).
+
+### GitHub Actions, AWS S3, and SSE-KMS recovery
+
+The checked CI/release/backup foundation is meaningful code, but it is not
+operational evidence. GitHub environment rules run before protected jobs receive
+environment secrets. On the repository's current GitHub Team plan, required
+reviewers are unavailable for private repositories, so the intended two-person
+recovery approval cannot currently be enforced by GitHub alone. Upgrade the plan
+or record an external/manual two-person control.
+
+For AWS, use GitHub OIDC rather than long-lived AWS credentials:
+
+- job permissions limited to contents:read and id-token:write;
+- audience sts.amazonaws.com;
+- IAM trust restricted to the exact repository/environment subject;
+- observed verification of the current immutable owner/repository subject form;
+- full-commit-SHA pins for every third-party Action; and
+- separate least-privilege production-backup write/verify and
+  production-recovery read roles.
+
+S3 Versioning preserves versions after ordinary overwrite/delete, but a principal
+with version-delete rights can permanently remove them. SSE-KMS upload needs
+kms:GenerateDataKey and restore needs kms:Decrypt. KMS rotation preserves
+decryptability of old ciphertext but does not re-encrypt existing objects.
+Object Lock is the WORM control; the checked bucket intentionally does not enable
+it pending a retention/legal decision.
+
+Activation requires a non-root company operator to deploy and verify exact
+account/region, blocked public access, versioning, the dedicated KMS key and
+bucket key, no-delete writer, read-only restorer, access logs, completion
+objects, monitors/alarms, and confirmed notification owners. Protect the KMS key
+from deletion, decide Object Lock and enforceable 35-daily/12-monthly retention,
+then run exact-version round-trip and quarterly hosted restoration.
+
+Current boundary:
+
+- the AWS stack and live backup environment values are not deployed;
+- production and recovery Supabase/Vercel resources do not exist;
+- the production classification currently contains only app.schema_revisions
+  and no Storage buckets;
+- current hosted recovery deliberately fails once a Storage bucket is
+  classified; and
+- current recovery proves only current-schema app database data, not Auth,
+  Storage, Vault/root key, provider configuration, traffic cutover, or the full
+  RTO.
+
+Sources:
+[GitHub deployment environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments),
+[secure Actions use](https://docs.github.com/en/actions/reference/security/secure-use),
+[GitHub OIDC for AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws),
+[AWS OIDC roles](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html),
+[S3 Versioning](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html),
+[version workflows](https://docs.aws.amazon.com/AmazonS3/latest/userguide/versioning-workflows.html),
+[SSE-KMS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingKMSEncryption.html),
+[Object Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html),
+and [KMS rotation](https://docs.aws.amazon.com/kms/latest/developerguide/rotate-keys.html).
+
+### JD extraction
+
+No external scraper is required initially. Implement and measure the documented
+hardened direct-fetch boundary with pasted text fallback. The spike corpus must
+cover static and JavaScript-heavy pages, common ATS hosts, login/paywall pages,
+redirects, PDFs, wrong MIME, huge bodies, timeouts, redirect loops, localhost,
+RFC1918/link-local/IPv6 destinations, DNS rebinding, and public-to-private
+redirects.
+
+Retain source URL and retrieval timestamp, enforce HTTP(S)/DNS/redirect/time/
+MIME/byte limits, and treat page text as untrusted even when it contains
+instructions aimed at the model. Add a scraping vendor only if measured coverage
+misses an agreed target.
+
+### Explicitly manual or deferred boundaries
+
+- Granola transcript intake is manual paste/upload in V1; there is no assumed
+  Granola API.
+- Calendly or Cal.com is a user-configured link, not a calendar API integration.
+- ATS synchronization is out of V1.
+- LinkedIn campaign creation may remain manual in HeyReach.
+- Native mailbox infrastructure and automated scheduling are out of scope.
+- Vercel, Sentry/OpenTelemetry, Supabase hosted environments, GitHub Actions, and
+  AWS backup/recovery are platform activation gates detailed above, not
+  product-provider evidence.
+- Railway is only a contingency if the selected runtime cannot meet workflow
+  execution requirements.
+
+## Cross-provider contract design
+
+### Keep raw and normalized contracts separate
+
+Provider packages should validate wire payloads and expose a small adapter result.
+Domain/application code should never import a Crustdata, Instantly, HeyReach, or
+Slack raw schema.
+
+Conceptual normalized records:
+
+    PersonProviderIdentity {
+      provider
+      providerPersonId
+      canonicalProfileUrl
+      observedAt
+    }
+
+    ContactEvidence {
+      provider
+      providerPersonId
+      addressCiphertextOrReference
+      addressFingerprint
+      type: personal | business | unknown
+      verification: verified | risky | unverified | invalid
+      providerStatus
+      verifiedAt?
+      observedAt
+      provenanceReference // Provena's secured raw-payload reference
+    }
+
+    ProviderEffect {
+      intentId
+      provider
+      operation
+      providerResourceId
+      requestFingerprint
+      state: pending | accepted | confirmed | failed | ambiguous
+      attemptCount
+      lastObservedAt
+    }
+
+The application command decides whether normalized evidence is sufficient.
+Adapters translate; they do not implement product approval or suppression policy.
+
+### Search strategy boundary
+
+Represent the sourcing strategy as a provider-neutral validated AST. Compile the
+supported subset into Crustdata's unusual operator language. Reject unsupported
+clauses explicitly; never silently weaken a filter. Record:
+
+- the requested strategy version;
+- compiled provider query and version;
+- provider API version;
+- sort/cursor;
+- total/result count;
+- credit/rate metadata; and
+- immutable raw/normalized snapshot references.
+
+This lets a future Clay or other search adapter implement the same business
+strategy without leaking vendor paths throughout the domain.
+
+### Durable side-effect pattern
+
+For every order, launch, lead add, send, stop, update, and webhook:
+
+    validate command and authorization
+      -> transaction: persist intent + outbox
+      -> dispatch opaque event
+      -> provider call in a named retry step
+      -> store observed response/effect
+      -> reconcile provider state
+      -> transition canonical state
+
+The provider call is never inside the database transaction. A timeout after the
+call produces ambiguous, not failed. Only a confirmed provider effect permits
+the final canonical transition.
+
+### Webhook inbox
+
+Every ingress should:
+
+1. preserve the raw bytes long enough to authenticate;
+2. verify signature or configured authorization before parsing;
+3. enforce size/content-type/timestamp rules where the provider supports them;
+4. derive or validate a delivery ID;
+5. insert once into a durable inbox;
+6. acknowledge within the provider deadline;
+7. process asynchronously with runtime schemas and transition guards; and
+8. reconcile by polling because webhooks are generally at-least-once/best-effort,
+   not a complete ledger.
+
+When a provider lacks a signature or signed delivery ID, record that weaker trust
+explicitly. Use a rotating high-entropy header only when the observed
+subscription contract supports it; a secret URL is not equivalent to HMAC. If no
+authenticated ingress is available, a webhook must not authorize a mutation:
+quarantine it as a reconciliation hint or use polling.
+
+### Credential boundary
+
+Each credential record needs provider, environment, owning company/installation,
+purpose, status, rotation metadata, and an opaque secret reference. Retrieve
+plaintext only inside the server adapter call. Never include it in:
+
+- browser bundles or DTOs;
+- database errors;
+- Inngest event data/step results;
+- logs or traces;
+- webhook fixtures;
+- Git or PR content; or
+- provider support screenshots.
+
+### Observability without PII
+
+Log correlation and operational metadata:
+
+- internal intent/outbox/inbox/effect ID;
+- company/role/campaign UUIDs when policy allows;
+- provider and operation;
+- provider request/resource ID;
+- HTTP class, normalized error code, attempt, latency;
+- rate remaining/reset and credits; and
+- reconciliation result.
+
+Do not log names, profile URLs, email addresses, bodies, transcripts,
+Slack response URLs, auth headers, signed URLs, or raw provider payloads.
+
+## API lock register
+
+This register is the handoff artifact to update during F5.
+
+| Contract                          | Documentation answer                                                                       | Evidence still required                                                                    | Lock owner       |
+| --------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ | ---------------- |
+| Crustdata filters and operators   | Broadly sufficient; exact catalog and unusual operators documented.                        | Account-enabled fields and sanitized successful/invalid fixtures.                          | A                |
+| Crustdata synchronous search pull | limit up to 1000; 300 costs 9 list-price credits.                                          | Actual credits, stable cursor/sort, duplicate and latency measurements.                    | A                |
+| Crustdata profile payload         | Match envelope plus optional profile sections.                                             | Selected field response, nullable/union cases, freshness.                                  | A                |
+| Crustdata personal email          | Separate personal array with deliverable/catch_all/invalid/unknown.                        | Enterprise entitlement, ownership/classification precision, TTL, cohort fill.              | A                |
+| Crustdata batch callback          | webhook_url exists; security/delivery contract absent.                                     | Written contract or use polling.                                                           | A                |
+| Slack external buttons            | Documented interaction delivery is plausible.                                              | Real external member click with verified team/install identity.                            | B                |
+| Slack external modal              | Not explicitly guaranteed for the one-sided token path.                                    | views.open and submit in two workspaces.                                                   | B                |
+| Slack threads/updates/dedupe      | Event IDs, subtypes, retries, and authorship rules documented.                             | Root/reply/edit/delete/replay/wrong-token/disconnect matrix.                               | B                |
+| Instantly DFY order               | Simulation and chargeable order API documented.                                            | Actual plan/payment, approved simulation/order, reconcile ambiguous call.                  | B                |
+| Instantly warmup                  | Background job, account state, analytics, slow ramp documented.                            | Observed start clock, account-type cap, health and safe-date policy.                       | B                |
+| Instantly campaign/lead           | Draft/update/activate/pause and bulk 1000 documented.                                      | Explicit defaults, partial mapping, no-activation safety checks.                           | B                |
+| Instantly webhook                 | Test/resume/events and custom headers documented; no HMAC.                                 | Plan entitlement, authenticated dev delivery, duplicate/gap/disable recovery.              | B                |
+| Instantly existing-thread reply   | reply_to_uuid endpoint and returned Email record documented.                               | Synthetic reply/intro, threading, authorization, ambiguous-response recovery.              | B                |
+| Instantly OOO/address resume      | Native OOO behavior exists; API resume position and email replacement are not documented.  | Exact safe next step or a binding manual fallback.                                         | B                |
+| HeyReach conversation read        | V3 cursor/filter response and GetChatroom documented.                                      | Account entitlement, stable dedupe, timestamp/order/edit behavior.                         | B                |
+| HeyReach reply send               | Endpoint documented; 200 body empty and no idempotency documented.                         | Synthetic send plus response-loss reconciliation.                                          | B                |
+| HeyReach stop                     | Endpoint documented with empty success.                                                    | Repeated/ambiguous stop and future-action proof.                                           | B                |
+| OpenAI structured outputs         | Strict schema behavior documented.                                                         | Pinned model eval, refusal/incomplete/cost/latency and privacy mode.                       | Platform         |
+| OpenAI workload semantics         | Model/API primitives exist; semantic correctness is not guaranteed.                        | Separate transcript/profile/triage/drafting adversarial eval gates.                        | Product/platform |
+| Company research                  | OpenAI web_search provides citations and full source list.                                 | Fixed-schema field-level provenance eval across varied companies.                          | Product/platform |
+| Clay fallback                     | Async routines and verifier states documented.                                             | Exact routine/plan/schema/credits/accuracy/rights.                                         | A                |
+| Supabase Auth                     | Google OAuth and admission hook documented.                                                | Hosted callback/provider config and fail-closed authorization tests.                       | Platform         |
+| Supabase Storage                  | Private/RLS behavior documented.                                                           | Cross-scope, signed URL cache, delete, and service-role tests.                             | Platform         |
+| Supabase Vault                    | Encryption/recovery behavior documented; maturity wording conflicts.                       | Narrow access, clean logs, root-key/recovery drill, support confirmation.                  | Platform         |
+| Supabase PITR                     | Paid-plan/add-on behavior and in-place restore documented.                                 | Plan/window, isolated rehearsal, measured RPO/RTO, runtime-login reprovision.              | Platform         |
+| Independent Storage backup        | Supabase S3 reads work; source has no versioning/Object Lock.                              | Classified object capture plus hosted bucket/settings/object restore drill.                | Platform         |
+| Inngest                           | Retry, 24-hour dedupe, concurrency/throttle behavior documented.                           | Actual plan capacity, PII audit, response-loss and replay tests.                           | Platform         |
+| Vercel runtime/release            | Node 24.x, regions, duration, immutable deployments documented.                            | Credentialed readiness, workflow sync, promotion/rollback, plan limits.                    | Platform         |
+| Sentry/OpenTelemetry              | SDK primitives exist; current custom-OTel setup and scrubbing are incomplete.              | Correct context/propagation/sampling and zero-PII error/log/span canary.                   | Platform         |
+| GitHub deployment controls        | Environments/OIDC documented; current private Team plan cannot enforce required reviewers. | Plan upgrade or external two-person recovery control; live subject/trust verification.     | Platform         |
+| AWS independent recovery          | Versioning/SSE-KMS/OIDC foundation is checked but not deployed.                            | Non-root deployment, retention/Object Lock decision, alarms, exact-version hosted restore. | Platform         |
+| JD extraction                     | Direct hardened fetch plus paste fallback is viable architecture.                          | Corpus coverage and SSRF/parser robustness measurements.                                   | Product/platform |
+
+## Questions that require written vendor answers
+
+### Crustdata
+
+- Is Contact Enrich enabled for the selected plan, fields, geography, and intended
+  recruiting use?
+- What method/provider produces deliverable, what is its maximum age, and is the
+  timestamp per address?
+- How is personal versus business classified and what quality remedy exists?
+- What are effective team-wide limits, credit expiration, deprecation/version
+  notice, and support SLA?
+- What is the batch callback authentication/payload/retry/idempotency contract?
+- What rights, deletion/opt-out propagation, DPA, subprocessors, transfer,
+  residency, retention, and breach terms apply to stored profiles and personal
+  emails?
+
+### Slack
+
+- Is the intended app internal/single-workspace, commercially distributed, or
+  Marketplace-bound, and which history limits apply?
+- Does Slack support the observed external trigger_id/views.open flow as a stable
+  supported topology?
+- What scopes and admin approvals are required for the exact shared-channel type?
+- What happens to app visibility, messages, IDs, and callbacks on disconnect,
+  host transfer, or workspace migration?
+
+### Instantly
+
+- Which DFY account types, warmup APIs, webhook APIs, and granular scopes are
+  enabled on the selected plan?
+- What retry/dedupe semantics apply to orders, background jobs, lead adds, and
+  webhook delivery?
+- Is there an undocumented signature or recommended webhook-authentication
+  contract beyond custom headers?
+- What are account-type daily caps, safe warmup criteria, suspension rules,
+  retention/deletion, DPA, and subprocessor terms?
+
+### HeyReach
+
+- Does the selected plan enable GetConversationsV3, GetChatroom, SendMessage,
+  StopLeadInCampaign, lead import, and webhooks?
+- Are stable message IDs available in any current response?
+- What are webhook signature, event ID, retry, ordering, replay, and disablement
+  semantics?
+- How should a caller reconcile SendMessage or StopLeadInCampaign after an
+  accepted request with a lost response?
+- Are API quotas workspace-wide or key/account scoped, and what deprecation
+  notice applies to V3/beta campaign routes?
+
+## Recommended build order after F5
+
+1. Freeze provider API versions/spec snapshots and commit sanitized contract
+   fixtures.
+2. Implement provider-neutral domain invariants and source/search/contact models.
+3. Implement Crustdata raw schemas and adapter mapping, then the sourcing vertical
+   slice.
+4. Implement durable intent/outbox/inbox/effect/reconciliation primitives once
+   and reuse them across all providers.
+5. Implement authentication/company-role authorization and secret retrieval
+   before any provider mutation.
+6. Implement Instantly provisioning/warmup visibility without campaign activation.
+7. Implement HeyReach read-sync; add send only if the Friday decision is go.
+8. Lock ADR-0004 and only then implement the matching Slack installation topology.
+9. Add launch/send vertical slices last, after suppression, approval, contact
+   verification, plan entitlements, and recovery paths pass.
+
+This order prevents UI fixtures or provider success responses from becoming an
+accidental source of truth and keeps every external side effect behind the same
+fail-closed durability model.

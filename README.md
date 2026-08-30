@@ -213,6 +213,7 @@ the current activation status.
 - [TypeScript architecture](docs/TYPESCRIPT_ARCHITECTURE.md)
 - [Database architecture](docs/DATABASE_ARCHITECTURE.md) and [Supabase implementation](docs/SUPABASE_IMPLEMENTATION.md)
 - [Inngest and integration contracts](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md)
+- [Integration API readiness and F5 spike dossier](docs/INTEGRATION_API_READINESS.md)
 - [Environments, secrets, and deployment](docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md)
 - [Operations runbooks](docs/OPERATIONS_RUNBOOKS.md)
 - [Architecture decisions](docs/adr/README.md)
