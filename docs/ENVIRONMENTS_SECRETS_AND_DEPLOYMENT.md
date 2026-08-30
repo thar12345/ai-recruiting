@@ -1,7 +1,7 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked dormant V1 relational baseline, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-recovery automation, staging Vercel projects and a successful credentialed foundation staging run through the additive-release workflow, and protected staging/production release paths are available; the dormant V1 baseline has not yet been applied to hosted staging, and hosted telemetry ingestion verification, production and recovery hosted resources, the live AWS backup stack, the first production dispatch and hosted recovery drill, contract migrations, and complete Supabase/Storage disaster recovery remain pending<br>
-**Last updated:** August 29, 2026<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked dormant V1 relational baseline, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-recovery automation, staging Vercel projects and successful credentialed foundation and dormant-baseline staging runs through the additive-release workflow, and protected staging/production release paths are available; hosted telemetry ingestion verification, production and recovery hosted resources, the live AWS backup stack, the first production dispatch and hosted recovery drill, contract migrations, and complete Supabase/Storage disaster recovery remain pending<br>
+**Last updated:** August 30, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
 This document defines environment isolation, every boot-time variable, and the release order. It complements [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) and [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md).
@@ -452,8 +452,8 @@ requires exactly one target and never defaults to production.
 validates the owner target plus project-qualified, TLS-enabled, same-slot
 runtime URLs. Supabase CLI authentication is supplied separately by the
 operator or protected `SUPABASE_ACCESS_TOKEN`. The command applies every ordered
-checked migration, including a dormant product-schema baseline once that commit
-is released; it does not synthesize or selectively provision schema outside the
+checked migration, including the dormant product-schema baseline now released
+to staging; it does not synthesize or selectively provision schema outside the
 migration history. It deliberately excludes Supabase configuration, Auth,
 Storage, Vault, seeds, backup access, and product data or behavior.
 
@@ -477,10 +477,22 @@ infrastructure canary, and passed both apps' liveness and authenticated
 readiness checks. GitHub deployment `6152216090` reported success at
 `2026-08-29T04:18:22Z`.
 
-That recorded run predates the checked dormant V1 baseline and proves only the
-generic foundation release path. Applying the baseline to staging requires a
-later, explicitly authorized protected release; its presence in the repository
-does not imply a hosted mutation.
+That August 29 run predates the checked dormant V1 baseline and remains evidence
+of the generic foundation release path. On August 30, 2026, protected
+[run 33292341368](https://github.com/provena-eng/provena-os/actions/runs/33292341368)
+released [PR #123](https://github.com/provena-eng/provena-os/pull/123) at exact
+`main` merge SHA `6370055713d54047f7fdeef06e8b4e123a4e6b36`. The run started at
+`2026-08-30T04:22:18Z`, succeeded at `2026-08-30T04:28:37Z`, and GitHub
+deployment `6163143769` reported success. It applied and verified database
+window `20260827114317..20260830020852`, rechecked the unchanged serving
+applications, and validated candidates declaring
+`20260828111059..20260830020852`. Workflow deployment
+`dpl_BsqtJynAi8JMseJjAYHKWHFGpoAp` and web deployment
+`dpl_J1VY8TfYin1yiQgGB4ows35pioWk` became canonical after their candidate
+checks, promotions, Inngest registry sync, infrastructure canary, liveness, and
+readiness all passed. Production was untouched.
+The added tables remain empty and default-deny; the release did not activate
+Auth, providers, product commands, persistence, or business workflows.
 
 Both combined checked workflows build protected production-target
 candidates before mutation, capture and compatibility-check both serving
@@ -501,8 +513,8 @@ plugin can publish release source maps. Candidate runtimes receive only their
 own DSN/OTLP values (plus the web public DSN); build-only Sentry credentials are
 not forwarded through `vercel deploy --env`.
 
-Staging readiness, Inngest sync, and the infrastructure canary passed in the
-recorded release. Keep both release workflows manual. Future staging dispatches
+Staging readiness, Inngest sync, and the infrastructure canary passed in both
+recorded releases. Keep both release workflows manual. Future staging dispatches
 must leave `bootstrap_foundation=false`; a first production run may enable it
 only when both production domains still match their separately recorded
 bootstrap IDs. Interactive CLI refresh credentials are not copied into GitHub.
