@@ -611,9 +611,12 @@ health-check runtime logins, run pgTAP (including legacy-floor and head/floor
 transition checks), prove migration/live-schema/Prisma-projection drift, verify
 the production-mode workflow runtime and canary, and exercise classified backup
 creation plus isolated recovery success/failure cleanup. CI also requires a
-clean tracked/untracked status afterward. A reusable previous-release snapshot lane
-remains future work; the checked second migration and pgTAP contract directly
-exercise the foundation-to-additive transition during every clean replay.
+clean tracked/untracked status afterward. The isolated `template0` recovery
+database bootstraps only the empty Supabase-managed `auth.users(id)` key catalog
+required to replay Provena's reviewed FK; it restores no Auth data and drops the
+database after verification. A reusable previous-release snapshot lane remains
+future work; the checked second migration and pgTAP contract directly exercise
+the foundation-to-additive transition during every clean replay.
 
 The hosted operator command accepts one explicit protected target:
 

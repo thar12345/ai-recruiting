@@ -23,6 +23,7 @@ import type {
   CommandRunner,
 } from "./create-production-backup.js";
 import {
+  bootstrapManagedAuthCatalogForRecovery,
   downloadProductionBackup,
   postgresRestoreArguments,
   runProductionBackupRecoveryCli,
@@ -313,6 +314,29 @@ test("builds a pinned read-only isolated PostgreSQL restore command", () => {
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+test("bootstraps only the empty managed Auth key catalog for template0 recovery", async () => {
+  const statements: string[] = [];
+
+  await bootstrapManagedAuthCatalogForRecovery({
+    query: async (statement) => {
+      statements.push(statement);
+    },
+  });
+
+  assert.deepEqual(statements, [
+    "create schema auth authorization supabase_admin",
+    `create table auth.users (
+    id uuid not null,
+    constraint users_pkey primary key (id)
+  )`,
+    "alter table auth.users owner to supabase_auth_admin",
+  ]);
+  assert.equal(
+    statements.some((statement) => /\binsert\b/iu.test(statement)),
+    false,
+  );
 });
 
 test("accepts exactly one backup ID at the recovery CLI boundary", async () => {
