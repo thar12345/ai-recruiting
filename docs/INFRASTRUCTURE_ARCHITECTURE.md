@@ -144,11 +144,14 @@ CI lane runs on every pull request and push to `main` and:
 - checks migration-ledger, live-schema, and Prisma-projection drift;
 - builds and exercises the production workflow route, worker readiness, local
   Inngest registration, and exact infrastructure-canary result;
+- creates a classified local backup and proves successful and failed isolated
+  recovery paths clean up their disposable databases;
 - verifies that the complete replay leaves checked inputs clean.
 
-A previous-release upgrade fixture joins the database lane after a released
-schema exists to snapshot. Feature-owned RLS, Auth, Storage, and Vault checks
-join only after those objects exist.
+The
+[local testing guide](./LOCAL_DEVELOPMENT_AND_TESTING.md#current-database-ci-lane)
+owns the exact current and deferred database-lane coverage. Feature-owned RLS,
+Auth, Storage, and Vault checks join only after those objects exist.
 
 The workflow scaffold contains only a PII-free infrastructure canary.
 Webhook, inbox/outbox, business-handler, provider-contract, and recovery tests

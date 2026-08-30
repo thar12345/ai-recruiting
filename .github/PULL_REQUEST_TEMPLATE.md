@@ -28,6 +28,7 @@ N/A
 <!-- Name the base PR/branch, dependencies, and follow-ups. Use N/A for an independent PR. -->
 
 - Base: `main`
+- Plan: N/A
 - Depends on: N/A
 - Follow-ups: N/A
 

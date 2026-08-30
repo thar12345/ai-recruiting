@@ -128,19 +128,16 @@ health metrics, three CloudWatch alarms, and an encrypted SNS email destination.
 Its [deployment runbook](../infrastructure/aws/README.md) requires a non-root
 company-account identity, pre-existing-resource inventory, a reviewed
 non-executed change set, termination protection, post-deploy verification, and
-drift detection. The OIDC prerequisite is already provisioned as an empty
-`production-backup` GitHub environment with one exact `main` branch policy.
-The effective `protect-main` ruleset has no bypass, requires PR-only updates and
-the latest `Verify` result, and blocks deletion and force pushes. Its approval
-count remains zero only while the repository has one write-capable owner; add a
-second reviewed owner and require one approval before live backup data.
-Until the AWS runbook records a successful live deployment, the AWS side is
-tooling rather than a provisioned resource. No production Supabase project
-exists yet, the local `browser-login` AWS session is expired and currently
-configured through a forbidden root identity, and the `production-backup`
-environment has zero variables and zero secrets. The foundation deliberately
-configures no backup-object expiration or Object Lock before the pending legal
-decision.
+drift detection. The canonical GitHub environment and branch-protection
+requirements, verified live state, and outstanding pre-production actions are
+maintained in
+[Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md).
+This runbook consumes that gate rather than repeating its volatile check names,
+approval count, or owner count.
+Until the linked environment contract and AWS deployment runbook record a
+successful live deployment, treat the AWS foundation as checked tooling rather
+than a provisioned resource. The foundation deliberately configures no
+backup-object expiration or Object Lock before the pending legal decision.
 
 Supabase database backups do not restore Storage object bytes or all external platform configuration. Maintain a recovery inventory for Auth provider settings/redirects/hooks, Storage bucket settings, Vault/root-key behavior, Vercel projects/variables, Inngest apps/keys, Slack manifest, and provider connections.
 

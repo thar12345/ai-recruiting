@@ -302,8 +302,10 @@ The live no-bypass `protect-main` ruleset rejects direct updates, deletion, and
 force pushes to `main`, requires a pull request, and requires the latest
 `Verify` check. Its approval count is temporarily zero because only one account
 has repository write access; raise it to one when a second reviewed writer is
-added and before live backup data. Add the database-foundation context after its
-workflow reaches `main` through the existing PR stack.
+added and before live backup data. The `Database foundation` workflow is already
+on `main` and has successful main-branch runs, but its context is not yet
+required; add it through a separate reviewed repository-administration change
+before live backup data.
 
 The checked
 [`production-backup-foundation.json`](../infrastructure/aws/production-backup-foundation.json)
@@ -359,7 +361,7 @@ Maintain these workflows:
 | Workflow                | Trigger                                        | Responsibility                                                              |
 | ----------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
 | `ci.yml`                | PR and `main`                                  | full-history secret scan plus formatting/lint/types/unit/build/e2e checks   |
-| `database.yml`          | every PR and push to `main`                    | current local replay, runtime health, pgTAP, drift, and cleanliness         |
+| `database.yml`          | every PR and push to `main`                    | local replay, health, pgTAP/drift, workflow/recovery smokes, cleanliness    |
 | `deploy-staging.yml`    | manual dispatch of `main`                      | migrate once; verify/cut over workflows then web; sync/run neutral canary   |
 | `deploy-production.yml` | manual dispatch of current `main` with its SHA | approve; verify same SHA passed staging; migrate/deploy; run neutral canary |
 | `backup-production.yml` | daily cron plus manual dispatch                | verified logical/Storage backup plus immediate workflow-outcome metric      |
@@ -377,8 +379,10 @@ The current `database.yml` workflow uses no repository secret. It pins Docker
 29.7.2 on the Ubuntu 24.04 runner, installs the locked workspace, and separately
 runs `pnpm local:setup`, `pnpm local:health`, `pnpm db:test`, and
 `pnpm db:drift`, then exercises the production workflow route, worker readiness,
-and local Inngest canary. It proves checked inputs stayed clean. Previous-release
-upgrades join this workflow once a released schema snapshot exists.
+and local Inngest canary, and smoke-tests classified backup recovery. It proves
+checked inputs stayed clean. The
+[local testing guide](./LOCAL_DEVELOPMENT_AND_TESTING.md#current-database-ci-lane)
+owns the exact current and deferred database-lane coverage.
 
 The checked `backup-production.yml` workflow runs daily at `05:17 UTC` and on
 manual dispatch, only from `main`, in the protected `production-backup`
