@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Provena V1 Build Plan</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=Spline+Sans+Mono:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --paper: #FBFAF8;
+    --surface: #FFFFFF;
+    --surface-2: #F3F1EC;
+    --ink: #1B1C1E;
+    --ink-2: #55575C;
+    --ink-3: #8A8C92;
+    --line: #E4E1DA;
+    --line-strong: #C9C5BB;
+    --a: #0E7568;          /* Track A — Candidate Machine */
+    --a-soft: #E2F0ED;
+    --a-ink: #0A5A50;
+    --b: #5352C4;          /* Track B — Outreach Machine */
+    --b-soft: #E9E8F8;
+    --b-ink: #403FA0;
+    --shared: #64748B;
+    --shared-soft: #EAEDF1;
+    --risk: #A16207;
+    --risk-soft: #F7EDD8;
+    --shadow: 0 1px 2px rgba(27,28,30,.05), 0 4px 16px rgba(27,28,30,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #17181B;
+      --surface: #1F2024;
+      --surface-2: #26272C;
+      --ink: #ECEAE5;
+      --ink-2: #A9ABB1;
+      --ink-3: #7C7E85;
+      --line: #33343A;
+      --line-strong: #4A4B52;
+      --a: #3AAE9D;
+      --a-soft: #12332F;
+      --a-ink: #6FCDBF;
+      --b: #8B8AE8;
+      --b-soft: #26264A;
+      --b-ink: #ABAAF2;
+      --shared: #8B98A9;
+      --shared-soft: #272C33;
+      --risk: #D9A441;
+      --risk-soft: #33280F;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #17181B;
+    --surface: #1F2024;
+    --surface-2: #26272C;
+    --ink: #ECEAE5;
+    --ink-2: #A9ABB1;
+    --ink-3: #7C7E85;
+    --line: #33343A;
+    --line-strong: #4A4B52;
+    --a: #3AAE9D;
+    --a-soft: #12332F;
+    --a-ink: #6FCDBF;
+    --b: #8B8AE8;
+    --b-soft: #26264A;
+    --b-ink: #ABAAF2;
+    --shared: #8B98A9;
+    --shared-soft: #272C33;
+    --risk: #D9A441;
+    --risk-soft: #33280F;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "Source Sans 3", -apple-system, "Segoe UI", sans-serif;
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 48px 28px 96px; }
+  h1, h2, h3, h4 { font-family: "Bricolage Grotesque", "Source Sans 3", sans-serif; text-wrap: balance; margin: 0; }
+  h1 { font-size: clamp(30px, 4.5vw, 42px); font-weight: 700; line-height: 1.1; letter-spacing: -.01em; }
+  h2 { font-size: 24px; font-weight: 600; margin: 0 0 6px; }
+  h3 { font-size: 17px; font-weight: 600; }
+  p { margin: 0 0 12px; max-width: 70ch; }
+  section { margin-top: 72px; }
+  .kicker {
+    font-family: "Spline Sans Mono", monospace;
+    font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--ink-3); margin-bottom: 10px;
+  }
+  .section-intro { color: var(--ink-2); margin-bottom: 24px; }
+  .mono { font-family: "Spline Sans Mono", monospace; }
+  .id {
+    font-family: "Spline Sans Mono", monospace;
+    font-size: .82em; font-weight: 500;
+    background: var(--surface-2); border: 1px solid var(--line);
+    border-radius: 4px; padding: 1px 5px; white-space: nowrap;
+  }
+  .wf {
+    font-family: "Spline Sans Mono", monospace;
+    font-size: .8em; font-weight: 600;
+    background: var(--risk-soft); color: var(--risk);
+    border-radius: 4px; padding: 1px 6px; white-space: nowrap;
+  }
+
+  /* ---------- header ---------- */
+  .lede { font-size: 18px; color: var(--ink-2); margin: 16px 0 0; max-width: 64ch; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 10px 24px; margin-top: 22px; font-size: 14px; color: var(--ink-2); }
+  .meta-row .mono { font-size: 13px; color: var(--ink); }
+
+  .truth {
+    margin-top: 28px; border: 1px solid var(--line-strong); border-radius: 10px;
+    background: var(--surface); box-shadow: var(--shadow); overflow: hidden;
+  }
+  .truth-head {
+    font-family: "Spline Sans Mono", monospace; font-size: 11px; font-weight: 600;
+    letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3);
+    padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--surface-2);
+  }
+  .truth-row { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 4px 20px; padding: 11px 18px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .truth-row:last-child { border-bottom: none; }
+  .truth-row .tsrc { font-weight: 700; }
+  .truth-row .tsrc .mono { font-size: 12px; color: var(--ink-3); font-weight: 500; display: block; }
+  .truth-row .twhat { color: var(--ink-2); }
+  @media (max-width: 620px) { .truth-row { grid-template-columns: 1fr; } }
+
+  .track-key { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 28px; }
+  @media (max-width: 720px) { .track-key { grid-template-columns: 1fr; } }
+  .track-card {
+    border: 1px solid var(--line); border-left: 4px solid var(--tc);
+    background: var(--surface); border-radius: 10px; padding: 18px 20px;
+    box-shadow: var(--shadow);
+  }
+  .track-card .tname { font-family: "Bricolage Grotesque", sans-serif; font-weight: 700; font-size: 18px; color: var(--tink); }
+  .track-card .towns { font-size: 14px; color: var(--ink-2); margin-top: 6px; }
+  .track-card .treqs { font-family: "Spline Sans Mono", monospace; font-size: 12px; color: var(--ink-3); margin-top: 10px; line-height: 1.7; }
+  .ta { --tc: var(--a); --tink: var(--a-ink); }
+  .tb { --tc: var(--b); --tink: var(--b-ink); }
+
+  /* ---------- pipeline seam ---------- */
+  .pipeline { margin-top: 36px; overflow-x: auto; padding-bottom: 6px; }
+  .pipe-row { display: flex; align-items: stretch; gap: 0; min-width: 860px; }
+  .stage {
+    flex: 1; position: relative; padding: 10px 8px 12px;
+    border-top: 3px solid var(--sc); background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    text-align: center;
+  }
+  .stage + .stage { border-left: 1px dashed var(--line); }
+  .stage:first-child { border-radius: 8px 0 0 8px; border-left: 1px solid var(--line); }
+  .stage:last-child { border-radius: 0 8px 8px 0; border-right: 1px solid var(--line); }
+  .stage .sname { font-family: "Bricolage Grotesque", sans-serif; font-weight: 600; font-size: 14px; }
+  .stage .sref { font-family: "Spline Sans Mono", monospace; font-size: 11px; color: var(--ink-3); margin-top: 2px; }
+  .stage.sa { --sc: var(--a); }
+  .stage.sb { --sc: var(--b); }
+  .seam-note {
+    display: flex; gap: 8px; align-items: baseline; margin-top: 10px;
+    font-size: 14px; color: var(--ink-2); max-width: 74ch;
+  }
+  .seam-mark { font-family: "Spline Sans Mono", monospace; color: var(--ink-3); font-size: 12px; }
+
+  /* ---------- glossary ---------- */
+  .gloss { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px 24px; font-size: 14px; }
+  .gloss dt { font-weight: 700; }
+  .gloss dd { margin: 2px 0 10px; color: var(--ink-2); }
+  .gloss > div { break-inside: avoid; }
+
+  /* ---------- timeline ---------- */
+  .tl { display: grid; grid-template-columns: 64px 1fr 1fr; gap: 12px; }
+  .tl-head { position: sticky; top: 0; z-index: 2; background: var(--paper); padding: 8px 0 10px; border-bottom: 2px solid var(--line-strong); }
+  .tl-head .h { font-family: "Bricolage Grotesque", sans-serif; font-weight: 700; font-size: 16px; }
+  .tl-head .h.a { color: var(--a-ink); }
+  .tl-head .h.b { color: var(--b-ink); }
+  .wk {
+    font-family: "Spline Sans Mono", monospace; font-size: 13px; font-weight: 600;
+    color: var(--ink-3); padding-top: 14px; text-align: right; padding-right: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .cell {
+    border: 1px solid var(--line); border-left: 3px solid var(--cc, var(--line-strong));
+    background: var(--surface); border-radius: 8px; padding: 14px 16px;
+  }
+  .cell.ca { --cc: var(--a); }
+  .cell.cb { --cc: var(--b); }
+  .cell h4 { font-size: 15px; font-weight: 600; margin: 0 0 6px; }
+  .cell ul { margin: 0; padding-left: 18px; font-size: 14px; color: var(--ink-2); }
+  .cell li { margin: 3px 0; }
+  .cell li strong { color: var(--ink); font-weight: 600; }
+  .span2 { grid-column: 2 / 4; }
+  .cell.foundation { --cc: var(--shared); background: var(--shared-soft); border-style: solid; }
+  .checkpoint {
+    grid-column: 2 / 4;
+    display: flex; gap: 12px; align-items: baseline;
+    border: 1px dashed var(--line-strong); border-radius: 8px;
+    background: var(--surface-2); padding: 10px 16px; font-size: 14px;
+  }
+  .checkpoint .cp-tag {
+    font-family: "Spline Sans Mono", monospace; font-size: 11px; font-weight: 600;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap;
+  }
+  .checkpoint .cp-text { color: var(--ink-2); }
+  .checkpoint .cp-text strong { color: var(--ink); }
+  @media (max-width: 760px) {
+    .tl { grid-template-columns: 1fr; }
+    .wk { text-align: left; padding-top: 8px; border-top: 2px solid var(--line-strong); }
+    .span2, .checkpoint { grid-column: auto; }
+    .tl-head { display: none; }
+    .cell::before {
+      content: attr(data-eng);
+      display: block; font-family: "Spline Sans Mono", monospace; font-size: 11px;
+      letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 6px;
+    }
+  }
+
+  /* ---------- backlog epics ---------- */
+  .track-banner {
+    border-radius: 12px; padding: 22px 24px; margin-bottom: 28px;
+    border: 1px solid var(--line); border-top: 5px solid var(--tbc);
+    background: var(--surface); box-shadow: var(--shadow);
+  }
+  .track-banner.a { --tbc: var(--a); }
+  .track-banner.b { --tbc: var(--b); }
+  .track-banner h2 { font-size: 26px; }
+  .track-banner .owns { font-size: 14px; color: var(--ink-2); margin-top: 8px; max-width: none; }
+  .track-banner .owns strong { color: var(--ink); }
+
+  .epic {
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+    margin-bottom: 22px; overflow: hidden;
+  }
+  .epic-head {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px;
+    padding: 14px 18px 12px; border-bottom: 1px solid var(--line);
+    background: var(--epic-tint, var(--surface-2));
+  }
+  .epic.ea .epic-head { --epic-tint: var(--a-soft); }
+  .epic.eb .epic-head { --epic-tint: var(--b-soft); }
+  .epic-num {
+    font-family: "Spline Sans Mono", monospace; font-size: 12px; font-weight: 600;
+    color: var(--epc); letter-spacing: .06em;
+  }
+  .epic.ea .epic-num { --epc: var(--a-ink); }
+  .epic.eb .epic-num { --epc: var(--b-ink); }
+  .epic-head h3 { font-size: 18px; }
+  .epic-week {
+    margin-left: auto; font-family: "Spline Sans Mono", monospace; font-size: 12px;
+    color: var(--ink-3); white-space: nowrap;
+  }
+  .epic-why { padding: 12px 18px 0; font-size: 14px; color: var(--ink-2); max-width: none; }
+  .epic-why p { max-width: none; margin-bottom: 0; }
+
+  .req-wrap { overflow-x: auto; }
+  .req { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .req th {
+    text-align: left; font-family: "Spline Sans Mono", monospace; font-size: 11px;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3);
+    padding: 12px 18px 8px; border-bottom: 1px solid var(--line);
+  }
+  .req td { padding: 12px 18px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .req tr:last-child td { border-bottom: none; }
+  .req td.rid { white-space: nowrap; width: 1%; }
+  .req td.rid .wf { display: block; margin-top: 4px; width: fit-content; }
+  .req td.rbuild { color: var(--ink-2); min-width: 340px; }
+  .req td.rbuild strong { color: var(--ink); }
+  .req td.rdone { color: var(--ink-2); min-width: 220px; max-width: 340px; font-size: 13.5px; }
+  .req td.rdone::before { content: "✓ "; color: var(--a); font-weight: 700; }
+  .epic.eb .req td.rdone::before { color: var(--b); }
+
+  /* ---------- interfaces table ---------- */
+  .iface { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--surface); }
+  .iface-wrap { overflow-x: auto; border-radius: 10px; box-shadow: var(--shadow); border: 1px solid var(--line); }
+  .iface th {
+    text-align: left; font-family: "Spline Sans Mono", monospace; font-size: 11px;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3);
+    padding: 10px 16px; border-bottom: 2px solid var(--line-strong); background: var(--surface-2);
+  }
+  .iface td { padding: 10px 16px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--ink-2); }
+  .iface tr:last-child td { border-bottom: none; }
+  .iface td:first-child { font-weight: 600; color: var(--ink); white-space: nowrap; }
+  .dir { font-family: "Spline Sans Mono", monospace; font-size: 12px; white-space: nowrap; }
+  .dir .da { color: var(--a-ink); font-weight: 600; }
+  .dir .db { color: var(--b-ink); font-weight: 600; }
+
+  /* ---------- rules ---------- */
+  .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .rule { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 16px 18px; }
+  .rule h3 { margin-bottom: 6px; }
+  .rule p, .rule ul { font-size: 14px; color: var(--ink-2); margin: 0; }
+  .rule ul { padding-left: 18px; }
+  .rule li { margin: 4px 0; }
+  .rule li strong { color: var(--ink); }
+
+  /* ---------- risks ---------- */
+  .risk-list { display: grid; gap: 12px; }
+  .risk-item {
+    border: 1px solid var(--line); border-left: 4px solid var(--risk);
+    background: var(--surface); border-radius: 8px; padding: 14px 18px;
+    display: grid; grid-template-columns: minmax(180px, 240px) 1fr; gap: 4px 24px;
+  }
+  @media (max-width: 680px) { .risk-item { grid-template-columns: 1fr; } }
+  .risk-item .rname { font-weight: 700; }
+  .risk-item .rwhen { font-family: "Spline Sans Mono", monospace; font-size: 12px; color: var(--risk); }
+  .risk-item .rbody { font-size: 14px; color: var(--ink-2); }
+
+  /* ---------- cut lines ---------- */
+  .cuts { columns: 2; column-gap: 32px; font-size: 14px; color: var(--ink-2); max-width: none; }
+  @media (max-width: 680px) { .cuts { columns: 1; } }
+  .cuts li { break-inside: avoid; margin-bottom: 8px; }
+  .cuts li strong { color: var(--ink); }
+
+  /* ---------- toc ---------- */
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
+  .toc a {
+    font-family: "Spline Sans Mono", monospace; font-size: 12px; text-decoration: none;
+    color: var(--ink-2); border: 1px solid var(--line); border-radius: 999px;
+    padding: 5px 12px; background: var(--surface);
+  }
+  .toc a:hover { border-color: var(--line-strong); color: var(--ink); }
+
+  a { color: var(--a-ink); }
+  :focus-visible { outline: 2px solid var(--b); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker">Provena OS · Wave V1 · Two engineers, ten weeks</div>
+    <h1>One role end to end, built as two machines</h1>
+    <p class="lede">
+      The V1 pipeline has a natural seam down the middle. Everything <em>before</em> a candidate is approved
+      is one system — find people and judge them. Everything <em>after</em> is another — reach them, handle
+      their replies, and get the client to a decision. Each engineer owns one side completely (database tables,
+      backend, AI agents, and screens), and the two sides meet at a short list of agreed touch points, so they
+      almost never edit the same code.
+    </p>
+    <div class="meta-row">
+      <span>Definition of done: <strong>one live role delivers 3 client-approved candidates in one week</strong></span>
+    </div>
+
+    <div class="truth">
+      <div class="truth-head">Sources of truth — when documents disagree, this is the order</div>
+      <div class="truth-row">
+        <div class="tsrc">The wireframes<span class="mono">docs/design_handoff_provena_os/</span></div>
+        <div class="twhat"><strong>Screens:</strong> layout, which controls exist where, routes, interaction flow. ~40 screens with stable ids (<span class="wf">2a</span>…<span class="wf">4f</span>) cited throughout this plan — use those ids in commits and discussion. The BUILD NOTES under each screen are the implementation contract. The wireframes are high-level and will evolve as we code: where a state isn't drawn (errors, edge cases, some empty states), fall back to the PRD plus judgment, and don't wait on design for those.</div>
+      </div>
+      <div class="truth-row">
+        <div class="tsrc">The PRD<span class="mono">docs/PRD.md</span></div>
+        <div class="twhat"><strong>Behavior:</strong> gates, suppression rules, the state machine, what syncs when, what the AI is and isn't allowed to do. Requirement ids (<span class="id">V1-XXX-n</span>) come from here.</div>
+      </div>
+      <div class="truth-row">
+        <div class="tsrc">The ADRs<span class="mono">docs/adr/</span></div>
+        <div class="twhat"><strong>Architecture:</strong> Supabase migrations (0001), deployment (0002), credential storage (0003), the Slack app topology (0004), and the outbox pattern for reliable side effects (0005).</div>
+      </div>
+    </div>
+
+    <div class="track-key">
+      <div class="track-card ta">
+        <div class="tname">Engineer A — the Candidate Machine</div>
+        <div class="towns">Everything that produces approved candidates: role setup, the Brains, sourcing &amp; AI scoring, the review queue, the roles dashboard. Owns the Candidate record.</div>
+        <div class="treqs">V1-INT · V1-SRC · V1-REV · V1-DSH · auth (V1-PLT-4…7)<br>Wireframes: 2a 2b 2c 2d 2r 2n 2e 2f 2g 2h 2k(top) 2l(shell)</div>
+      </div>
+      <div class="track-card tb">
+        <div class="tname">Engineer B — the Outreach Machine</div>
+        <div class="towns">Everything that contacts candidates and closes the loop: sending infrastructure, campaigns, publish + enrichment, Triage, the Slack approval flow, post-approval handoff. Owns the Slack app and all vendor plumbing.</div>
+        <div class="treqs">V1-OUT · V1-TRI · V1-CLI · V1-SCH · V1-INT-3 · V1-SRC-20<br>Wireframes: 2s 2o 2i 2t 2u 2v 2w 2x 2y 2j 2z 3a 3b 3d 3e 3c 3f 2m 4a 4b 4c 4d 4e 4f 2k(bottom)</div>
+      </div>
+    </div>
+
+    <div class="pipeline" aria-label="Pipeline stages and the ownership seam">
+      <div class="pipe-row">
+        <div class="stage sa"><div class="sname">Intake</div><div class="sref">INT</div></div>
+        <div class="stage sa"><div class="sname">Brains</div><div class="sref">INT-19…25</div></div>
+        <div class="stage sa"><div class="sname">Sourcing</div><div class="sref">SRC</div></div>
+        <div class="stage sa"><div class="sname">Review</div><div class="sref">REV</div></div>
+        <div class="stage sb"><div class="sname">Publish + Enrich</div><div class="sref">OUT-16…21</div></div>
+        <div class="stage sb"><div class="sname">Outreach</div><div class="sref">OUT</div></div>
+        <div class="stage sb"><div class="sname">Triage</div><div class="sref">TRI</div></div>
+        <div class="stage sb"><div class="sname">Slack approval</div><div class="sref">CLI</div></div>
+        <div class="stage sb"><div class="sname">Handoff</div><div class="sref">SCH</div></div>
+      </div>
+      <div class="seam-note">
+        <span class="seam-mark">seam →</span>
+        <span>The handoff object is the <strong>Ready pool</strong> — the list of candidates the CPL has approved but not yet published. A fills it, B drains it. That crossing is the only moment both tracks touch the same record, and it always goes through the shared state machine.</span>
+      </div>
+    </div>
+
+    <nav class="toc" aria-label="Sections">
+      <a href="#glossary">Glossary</a>
+      <a href="#timeline">Week by week</a>
+      <a href="#foundation">W1 Foundation</a>
+      <a href="#track-a">Engineer A backlog</a>
+      <a href="#track-b">Engineer B backlog</a>
+      <a href="#contracts">Interface contracts</a>
+      <a href="#risks">Risks</a>
+      <a href="#cuts">Cut lines</a>
+    </nav>
+  </header>
+
+  <!-- ================= GLOSSARY ================= -->
+  <section id="glossary">
+    <div class="kicker">Before anything else</div>
+    <h2>Ten terms this plan leans on</h2>
+    <p class="section-intro">Everything else in the document reads easily once these are clear.</p>
+    <dl class="gloss">
+      <div><dt>CPL</dt><dd>Client Partner Lead — the one internal operator who runs roles end to end. The whole product is their cockpit.</dd></div>
+      <div><dt>Role Brain</dt><dd>Structured knowledge about one job: must-haves, dealbreakers ("anti-patterns"), salary band, selling points. Extracted by AI from the intake-call transcript, then verified and approved by the CPL. Every downstream AI step reads from it.</dd></div>
+      <div><dt>Company Brain</dt><dd>The same idea for the client company — what they do, funding, competitors, pitch points — auto-researched by an agent when the company is created.</dd></div>
+      <div><dt>Strategy (Filters / Criteria)</dt><dd>How sourcing thinks. Filters are database logic: who's in the pool at all (title, location, company size). Criteria are judgment: a weighted rubric an AI applies by reading each profile, producing a score and a tier.</dd></div>
+      <div><dt>Ready pool</dt><dd>Candidates the CPL approved in review who haven't been published to outreach yet. The bridge between the two engineers' halves.</dd></div>
+      <div><dt>Publish</dt><dd>The explicit "actually contact these people" action. Nothing emails anyone until the CPL publishes — approval alone never sends.</dd></div>
+      <div><dt>Enrichment</dt><dd>Finding a candidate's <em>personal</em> email (work emails are off-limits) and verifying the mailbox is real. Runs only on published candidates because it costs money per person.</dd></div>
+      <div><dt>Warmup</dt><dd>A new sending domain must send gradually for 2–3 weeks before cold outreach, or every email lands in spam. A hard gate: no campaign launches on an unwarmed inbox.</dd></div>
+      <div><dt>Suppression list</dt><dd>Per-client list of people we must never contact — unsubscribes, bounces, "not interested" replies, client do-not-contact uploads. Checked twice on purpose: when candidates surface, and again at send.</dd></div>
+      <div><dt>Triage</dt><dd>The single inbox where every reply (email and LinkedIn) lands, pre-labeled by AI as Interested / Not Interested / Auto-reply / Other, ready for one-click CPL actions.</dd></div>
+    </dl>
+  </section>
+
+  <!-- ================= TIMELINE ================= -->
+  <section id="timeline">
+    <div class="kicker">Sequence</div>
+    <h2>Week by week</h2>
+    <p class="section-intro">
+      Week 1 is shared foundation plus the spikes (small proof-of-concept tests) that answer the scary questions
+      early. From week 2 the tracks run independently; the dashed bands are the stitch points where both engineers
+      prove the seam works with real data. B never waits on A — a seed script fakes a role with a full Ready pool
+      from day one. Epic numbers (A1…A8, B1…B7) link the calendar to the detailed backlogs below.
+    </p>
+
+    <div class="tl">
+      <div class="tl-head"></div>
+      <div class="tl-head"><span class="h a">Engineer A — Candidate Machine</span></div>
+      <div class="tl-head"><span class="h b">Engineer B — Outreach Machine</span></div>
+
+      <div class="wk">W1</div>
+      <div class="cell foundation span2" data-eng="Both — shared foundation">
+        <h4>Foundation (pair on it, then split) — <a href="#foundation">detail below</a></h4>
+        <ul>
+          <li>Core schema with per-table owners · candidate state machine · event log · auth + allowlist · app shell with the wireframe's design tokens · seed script</li>
+          <li><strong>Spikes A:</strong> Crust Data search + person-enrichment API</li>
+          <li><strong>Spikes B:</strong> two-workspace Slack Connect test (ADR-0004 gate) · HeyReach reply-send · <strong>order the pilot Instantly domain now</strong> (warmup is the longest lead time in the pipeline)</li>
+        </ul>
+      </div>
+
+      <div class="wk">W2–3</div>
+      <div class="cell ca" data-eng="Engineer A">
+        <h4>Roles &amp; Brains — epics A1 · A2 · A3</h4>
+        <ul>
+          <li>Roles home + Create Role modal <span class="wf">2c</span> <span class="wf">2d</span></li>
+          <li>Role Overview: transcript → Brain → approve, tab unlocking <span class="wf">2r</span> <span class="wf">2n</span> <span class="wf">2e</span></li>
+          <li>Company Brain agent + Company page top <span class="wf">2k</span></li>
+        </ul>
+      </div>
+      <div class="cell cb" data-eng="Engineer B">
+        <h4>Outreach tab, states 1–3 — epics B1 · B2</h4>
+        <ul>
+          <li>The four-card tab skeleton; order-domain modal, warming state <span class="wf">2s</span> <span class="wf">2o</span></li>
+          <li>Sequence editor + AI copy + preview (warmed state) <span class="wf">2i</span> — on seed data</li>
+        </ul>
+      </div>
+
+      <div class="checkpoint">
+        <span class="cp-tag">Stitch · end W3</span>
+        <span class="cp-text"><strong>A real role exists with an approved Brain;</strong> B's campaign attaches to it and drafts copy from its real Brains. The Publish checklist on the role reads B's live warmup state.</span>
+      </div>
+
+      <div class="wk">W4–5</div>
+      <div class="cell ca" data-eng="Engineer A">
+        <h4>Sourcing — epics A4 · A5</h4>
+        <ul>
+          <li>Strategy generation, the chat-based edit flow, review gate <span class="wf">2f</span></li>
+          <li>Crust runs, per-profile scoring agent, tiers, imports, surfacing checks <span class="wf">2f</span></li>
+        </ul>
+      </div>
+      <div class="cell cb" data-eng="Engineer B">
+        <h4>Outreach states 4–5 + Triage intake — epics B3 · B4 (start)</h4>
+        <ul>
+          <li>Publish modal → enrichment → launch → live; publish-more loop <span class="wf">2t</span> <span class="wf">2u</span> <span class="wf">2v</span> <span class="wf">2w</span> <span class="wf">2x</span></li>
+          <li>Reply webhooks → Triage inbox with AI labels <span class="wf">2j</span></li>
+        </ul>
+      </div>
+
+      <div class="checkpoint">
+        <span class="cp-tag">Stitch · end W5</span>
+        <span class="cp-text"><strong>First full crossing of the seam:</strong> a candidate sourced by A, approved into the Ready pool, published by B, receives a real email at a test address, and their reply lands in Triage.</span>
+      </div>
+
+      <div class="wk">W6–7</div>
+      <div class="cell ca" data-eng="Engineer A">
+        <h4>Review queue &amp; dashboard — epics A6 · A7</h4>
+        <ul>
+          <li>Focus-mode review queue with reject reasons and bulk view <span class="wf">2g</span></li>
+          <li>Health rollups on Roles home; Candidates tab + drawer <span class="wf">2c</span> <span class="wf">2h</span></li>
+        </ul>
+      </div>
+      <div class="cell cb" data-eng="Engineer B">
+        <h4>Triage actions &amp; Slack — epics B4 (finish) · B5</h4>
+        <ul>
+          <li>Submit notes, reply compose, edge-case tabs <span class="wf">2z</span> <span class="wf">3a</span> <span class="wf">3b</span> <span class="wf">3d</span> <span class="wf">3e</span></li>
+          <li>Slack cards, Pass modal, decision sync, nudges <span class="wf">4a</span> <span class="wf">4b</span> <span class="wf">4c</span> <span class="wf">4d</span></li>
+        </ul>
+      </div>
+
+      <div class="checkpoint">
+        <span class="cp-tag">Stitch · end W7</span>
+        <span class="cp-text"><strong>The feedback wedge closes the loop:</strong> reply → Triage → submit note → card in a real two-workspace Connect channel → Pass with required reason → Feedback Event visible to A's next strategy run.</span>
+      </div>
+
+      <div class="wk">W8</div>
+      <div class="cell ca" data-eng="Engineer A">
+        <h4>Learning loop, cheap version — epic A8</h4>
+        <ul>
+          <li>Strategy adjustment from feedback (readable diff) · Expand prompt · allowlist UI <span class="wf">2l</span></li>
+        </ul>
+      </div>
+      <div class="cell cb" data-eng="Engineer B">
+        <h4>LinkedIn channel &amp; handoff — epics B6 · B7</h4>
+        <ul>
+          <li>HeyReach sync, Unmatched tab, copy-to-HeyReach send <span class="wf">3c</span> <span class="wf">3f</span></li>
+          <li>Intro flow + kanban component + connection statuses <span class="wf">4e</span> <span class="wf">4f</span> <span class="wf">2l</span></li>
+        </ul>
+      </div>
+
+      <div class="wk">W9–10</div>
+      <div class="cell foundation span2" data-eng="Both — pilot hardening">
+        <h4>Pilot dry run &amp; hardening</h4>
+        <ul>
+          <li><strong>W9:</strong> full rehearsal against the definition of done — one real role, real sourcing, real sends to test addresses, real Slack Connect decisions. Punch list only; no new features</li>
+          <li>Suppression audit: prove both checks fire independently, and that one click suppresses company-wide, everywhere, instantly — non-negotiable before any live send</li>
+          <li>Outbox / dead-letter alarms live (ADR-0005) · North-Star metrics derivable from the event log</li>
+          <li><strong>W10:</strong> live pilot role — the week the contract's SLA is proven inside the system</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FOUNDATION DETAIL ================= -->
+  <section id="foundation">
+    <div class="kicker">Week 1 · Both engineers</div>
+    <h2>Foundation — pair on it, then split</h2>
+    <p class="section-intro">
+      Five workdays, five deliverables. Everything here is load-bearing for both tracks — getting it wrong is
+      the one way this plan produces merge conflicts later. Pair on F1 and F2; split F3–F5.
+    </p>
+
+    <div class="epic">
+      <div class="epic-head"><span class="epic-num mono">F1</span><h3>Core schema, one migration set, per-table owners</h3><span class="epic-week">Days 1–3 · pair</span></div>
+      <div class="epic-why"><p>The PRD's object model (§2) translated to Postgres in <span class="id">supabase/</span> migrations. Every table gets an owner stamped in a comment; from W2 on, only the owner changes their tables. The routes come straight from the wireframe BUILD NOTES: <span class="mono">/login · /roles · /roles/:id · /roles/:id/sourcing · /roles/:id/review?run=N · /roles/:id/outreach · /roles/:id/candidates · /triage · /companies/:id · /settings</span>.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Owner</th><th>Tables</th><th>Notes</th></tr>
+        <tr>
+          <td class="rid"><strong>A</strong></td>
+          <td class="rbuild"><span class="id">companies</span> · <span class="id">roles</span> (status, hiring-manager fields, JD source + text, scheduling link, Slack channel, weekly target default 3, assignee) · <span class="id">role_brains</span> + <span class="id">brain_versions</span> (one block per Brain field; approval; per-item transcript-line provenance) · <span class="id">company_brains</span> · <span class="id">strategies</span> (filters, criteria rubric, draft/reviewed status, version) · <span class="id">sourcing_runs</span> · <span class="id">candidates</span> (profile, LinkedIn URL, tier, score, reason, state, verified email, LinkedIn-only flag)</td>
+          <td class="rbuild">Brain versioning from day one — the PRD requires every edit recorded. Candidates get a unique (role, LinkedIn URL) key; dedupe depends on it.</td>
+        </tr>
+        <tr>
+          <td class="rid"><strong>B</strong></td>
+          <td class="rbuild"><span class="id">domains</span> + <span class="id">inboxes</span> (address, warmup status, safe-to-send date, daily cap, which campaign it serves) · <span class="id">campaigns</span> (one per role, inbox, sends-as identity, status) · <span class="id">campaign_steps</span> · <span class="id">campaign_members</span> (per-member sequence position + status) · <span class="id">messages</span> (direction, channel: email / LinkedIn / Slack-thread) · <span class="id">replies</span> (AI label + corrected label, channel, matched/unmatched) · <span class="id">submissions</span> (note, Slack refs, decision, feedback, timing) · <span class="id">edge_cases</span> (type-tagged log)</td>
+          <td class="rbuild">Slack identifiers stored as separate opaque columns per ADR-0004. Members need step-position tracking — the wireframe's live table (<span class="wf">2v</span>) shows "In sequence · step 2 of 3" per person.</td>
+        </tr>
+        <tr>
+          <td class="rid"><strong>Shared</strong></td>
+          <td class="rbuild"><span class="id">candidate_state_events</span> (the event log) · <span class="id">feedback_events</span> (review rejects, strategy edits, client passes) · <span class="id">suppression_entries</span> (email and/or LinkedIn URL, source, optional reason) · <span class="id">members</span> (allowlist) · <span class="id">app.outbox_events</span> (ADR-0005)</td>
+          <td class="rbuild">All shared tables are append-only — both engineers write rows, nobody rewrites them. That's what makes sharing safe.</td>
+        </tr>
+      </table></div>
+    </div>
+
+    <div class="epic">
+      <div class="epic-head"><span class="epic-num mono">F2</span><h3>Candidate state machine + event log</h3><span class="epic-week">Day 3 · pair</span></div>
+      <div class="epic-why"><p>A candidate moves through fixed stages (Surfaced → CPL-Approved → Published → In-Sequence → Replied → Submitted → Client-Approved → Introduced → … → Offer, with rejection/pass branches and side-states like LinkedIn-only and Paused-on-bounce). One function is the only door: it validates the move is legal, timestamps it into the event log, and queues any side effect through the outbox. Both engineers call it; neither writes candidate states by hand. The V2 analytics page is just a view over this log — which is why it must be complete from day one.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Item</th><th>What to build</th><th>Done when</th></tr>
+        <tr>
+          <td class="rid"><span class="id">§3.0</span> <span class="id">V1-PLT-2</span></td>
+          <td class="rbuild"><strong><code>transitionCandidate(candidateId, to, actor, meta)</code></strong> in <span class="id">packages/domain</span>: the legal-move graph, a <span class="id">candidate_state_events</span> write in the same transaction, an outbox row when a side effect follows, loud rejection of illegal moves.</td>
+          <td class="rdone">A unit test walks every legal path and rejects every illegal edge; any candidate's full history can be rebuilt from the log alone.</td>
+        </tr>
+      </table></div>
+    </div>
+
+    <div class="epic">
+      <div class="epic-head"><span class="epic-num mono">F3</span><h3>Auth, shell, design tokens</h3><span class="epic-week">Days 3–5 · A</span></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req</th><th>What to build</th><th>Done when</th></tr>
+        <tr>
+          <td class="rid"><span class="id">V1-PLT-4…6</span> <span class="wf">2a</span></td>
+          <td class="rbuild"><strong>Login</strong> at <span class="mono">/login</span> — the only public route. Logo + one "Sign in with Google" button (Supabase Auth, Google only — no passwords, no self-signup). Allowlist pass → <span class="mono">/roles</span>; fail → the not-authorized page with a sign-out link. Middleware guards every other page and API route.</td>
+          <td class="rdone">A random Gmail account can sign in but sees only "You're not authorized"; every API route rejects an unauthenticated call.</td>
+        </tr>
+        <tr>
+          <td class="rid"><span class="wf">2b</span> tokens</td>
+          <td class="rbuild"><strong>App shell:</strong> fixed 188px dark sidebar — Roles · Triage (live unread badge) · Companies · Settings — avatar → sign-out, content area fills the rest. <strong>Design tokens:</strong> install the wireframe's system (Instrument Sans, bronze <span class="mono">#96693f</span> primary, dark sidebar, the status greens/ambers/reds, 10–12px card radius) as semantic tokens per the repo's own colour contract — <span class="id">docs/COLOUR_SYSTEM.md</span> requires tokens in <span class="id">globals.css</span> + the colour registry, never literals in components.</td>
+          <td class="rdone">All four destinations render inside the shell; both engineers build every screen after this from the same semantic tokens, so nothing needs restyling later.</td>
+        </tr>
+      </table></div>
+    </div>
+
+    <div class="epic">
+      <div class="epic-head"><span class="epic-num mono">F4</span><h3>Seed script — B's independence</h3><span class="epic-week">Day 4 · B</span></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Item</th><th>What to build</th><th>Done when</th></tr>
+        <tr>
+          <td class="rid">fixtures</td>
+          <td class="rbuild"><span class="id">scripts/seed</span>: one company with an approved Company Brain, one Active role with an approved Role Brain (use the wireframe's own sample story — Warp, Hayk as CPL, Dana Fox et al.), ~30 Ready-pool candidates with plausible profiles and LinkedIn URLs, a few in later states.</td>
+          <td class="rdone">B can demo campaign → publish → send → triage on a fresh database with zero help from A's features.</td>
+        </tr>
+      </table></div>
+    </div>
+
+    <div class="epic">
+      <div class="epic-head"><span class="epic-num mono">F5</span><h3>Spikes — answers, not features</h3><span class="epic-week">Days 1–5 · split</span></div>
+      <div class="epic-why"><p>A spike is a day-or-less throwaway test that answers one question before we bet weeks on the answer. Four questions must be answered by Friday.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Owner</th><th>Spike</th><th>Question it must answer by Friday</th></tr>
+        <tr><td class="rid"><strong>A</strong></td><td class="rbuild"><strong>Crust Data</strong> — search + person-enrichment endpoints; write the shared client's schemas in <span class="id">packages/contracts</span>.</td><td class="rbuild">What filter params exist, what a profile payload looks like, rate limits, and whether enrichment returns personal emails with a verification signal.</td></tr>
+        <tr><td class="rid"><strong>B</strong></td><td class="rbuild"><strong>Slack Connect</strong> — the ADR-0004 gate: a two-workspace test with a real external user.</td><td class="rbuild">External-user buttons, modals, thread events, message updates, dedupe, bot visibility — all pass, or the fallback (client-workspace install) is invoked <em>now</em>, reshaping epic B5.</td></tr>
+        <tr><td class="rid"><strong>B</strong></td><td class="rbuild"><strong>Instantly</strong> — order the pilot lookalike domain via the done-for-you service; confirm warmup API, campaign/lead push, webhook delivery, slow-ramp toggle.</td><td class="rbuild">The warmup clock starts <em>this week</em>; webhooks reach a dev endpoint.</td></tr>
+        <tr><td class="rid"><strong>B</strong></td><td class="rbuild"><strong>HeyReach</strong> — list conversations/replies on our plan; try the reply-send endpoint.</td><td class="rbuild">Read-sync confirmed; in-OS send is go / no-go. No-go means the wireframe's committed "Copy reply" path (<span class="wf">3c</span>) is the final answer — decided now, not in W8.</td></tr>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- ================= ENGINEER A BACKLOG ================= -->
+  <section id="track-a">
+    <div class="track-banner a">
+      <div class="kicker">Detailed backlog · Weeks 2–8</div>
+      <h2>Engineer A — the Candidate Machine</h2>
+      <p class="owns"><strong>In one sentence:</strong> everything that turns a client's Slack ask into a pool of approved, well-understood candidates. <strong>Data owned:</strong> companies · roles · brains · strategies · sourcing runs · candidates &amp; scores. <strong>Agents owned:</strong> Brain extraction · Company research · Strategy generation · Profile scoring. <strong>Not built (human process, no code):</strong> V1-INT-1, 2, 4, 5.</p>
+    </div>
+
+    <div class="epic ea">
+      <div class="epic-head"><span class="epic-num">EPIC A1</span><h3>Roles home &amp; Create Role</h3><span class="epic-week">W2 · <span class="wf">2c</span> <span class="wf">2d</span></span></div>
+      <div class="epic-why"><p>The front door. The CPL lands on one table of roles, opens a modal to create a new one, and can save it half-empty — the system tells them exactly what's still missing before it can act.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-DSH-1…4</span><span class="wf">2c</span></td>
+          <td class="rbuild"><strong>Roles home</strong> at <span class="mono">/roles</span> — the default screen after login. One table (no charts, on purpose): Role · Company · Health · Contacted / In-sequence · Assignee. Tabs Active / Draft / Archived filter it (Active default). Row click → <span class="mono">/roles/:id</span>. The <strong>Health cell</strong> shows three numbers, each an instruction: approved-this-week vs target (amber when behind → push more candidates), total submitted (climbing while approvals stall → funnel clogged at the client), pending + age (red past ~2 days → chase the client). All computed from the event log.</td>
+          <td class="rdone">Health colors follow the wireframe's semantics without manual math; archived roles never clutter the default view.</td></tr>
+        <tr><td class="rid"><span class="id">V1-INT-6…16</span><span class="wf">2d</span></td>
+          <td class="rbuild"><strong>Create Role is a modal over /roles</strong> (per the wireframe — not a separate page). Fields: searchable company picker with an inline "create new" row (creating fires the Company Brain agent), title, hiring-manager name + email, JD as URL or pasted text (URL → server-side fetch + text extraction; failures show an error and fall back to paste), scheduling link (validated Calendly/Cal.com URL — later dropped into B's intro email), Slack channel, weekly target pre-filled 3, optional do-not-contact CSV (parsed straight onto the Company suppression list). Inline validation on blur; <strong>only Company + title required</strong> — submit saves a Draft, closes the modal, navigates to the role. Close via ✕ / Cancel / esc / backdrop, with a confirm if the form is dirty.</td>
+          <td class="rdone">A role created with just company + title opens as a Draft; a Google-Doc JD URL and an ATS posting both yield stored text; CSV entries block people at both suppression checks with no extra wiring.</td></tr>
+        <tr><td class="rid"><span class="id">V1-INT-17</span><span class="wf">2r</span> <span class="wf">2n</span></td>
+          <td class="rbuild"><strong>Publish checklist + tab gating.</strong> The right-rail checklist card on the role renders the publish gate: JD ✓ / Slack channel ✓ / warmed inbox ✓ — unmet items amber with a fix link (the inbox row links to B's infra card). Per the wireframe, <strong>Sourcing / Candidates / Outreach tabs stay disabled until the Brain is approved</strong>.</td>
+          <td class="rdone">The gate blocks publish server-side, not just visually; the checklist reads B's live warmup state through the agreed contract.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic ea">
+      <div class="epic-head"><span class="epic-num">EPIC A2</span><h3>Role Brain — the call becomes the Brain</h3><span class="epic-week">W2–3 · <span class="wf">2r</span> <span class="wf">2n</span> <span class="wf">2e</span></span></div>
+      <div class="epic-why"><p>The CPL drops the intake-call transcript on the role; an agent turns it into the structured Role Brain; the CPL verifies every item against the actual words said, edits, and approves. Two hard rules: the AI never guesses (a field the call didn't cover stays visibly empty), and every extracted item points back to its transcript line so the CPL can check it wasn't made up. Everything downstream — sourcing strategy, scoring, reject reasons, the client's Pass options — reads from this.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-INT-18</span><span class="wf">2r</span></td>
+          <td class="rbuild"><strong>Transcript intake:</strong> file drop (<span class="mono">.txt / .md / .vtt</span>) or paste, stored verbatim with stable line numbers (grounding depends on them). "Extract Role Brain" starts an async job with visible progress; on completion the Brain sections replace the empty card.</td>
+          <td class="rdone">A pasted Granola transcript survives round-trip with line numbers intact; the CPL sees progress, not a frozen button.</td></tr>
+        <tr><td class="rid"><span class="id">V1-INT-19, 20</span><span class="wf">2n</span></td>
+          <td class="rbuild"><strong>Extraction agent</strong> (Inngest function): produces must-haves, nice-to-haves, anti-patterns, target companies/backgrounds, salary band, location rules, seniority, selling points — schema-validated, uncovered fields explicitly empty. Each item carries its transcript line; the 🔗 icon opens a popover quoting the source line. <em>Test with real Granola transcripts.</em></td>
+          <td class="rdone">A transcript that never mentions salary yields an empty comp band, not a guess; clicking 🔗 on "no prior AEs" shows the hiring manager saying it.</td></tr>
+        <tr><td class="rid"><span class="id">V1-INT-21, 22</span><span class="wf">2n</span> <span class="wf">2e</span></td>
+          <td class="rbuild"><strong>Edit + approve:</strong> every field editable in place; every save creates a new Brain version. "Approve Brain" → confirm → badge flips to "Approved ✓ (v1)" and <strong>the Sourcing / Candidates / Outreach tabs unlock</strong>. Edits after approval bump the version. Server-side: sourcing refuses an unapproved Brain, even via direct API.</td>
+          <td class="rdone">The tab-unlock moment matches the wireframe exactly; version history shows every change.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic ea">
+      <div class="epic-head"><span class="epic-num">EPIC A3</span><h3>Company Brain</h3><span class="epic-week">W3 · <span class="wf">2k</span> top</span></div>
+      <div class="epic-why"><p>When a company is created, a research agent googles it and fills a fixed set of sections — what they do, stage &amp; funding, competitors, where their talent comes from, selling points. One time-boxed run, not a research product; the CPL corrects anything wrong.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-INT-23…25</span><span class="wf">2k</span></td>
+          <td class="rbuild"><strong>Research agent</strong> (fires on company create, hard time-box; partial results beat a hung run) + the Company page top half at <span class="mono">/companies/:id</span>: fixed Brain sections inline-editable, roles mini-table linking to each role. Bottom half (sending infra + suppression) is B's — same route, separate components.</td>
+          <td class="rdone">Creating "Warp" fills all five sections inside the time-box; a failed run shows "research failed — retry", never a blank page.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic ea">
+      <div class="epic-head"><span class="epic-num">EPIC A4</span><h3>Strategy — AI proposes, the CPL ratifies</h3><span class="epic-week">W4 · <span class="wf">2f</span></span></div>
+      <div class="epic-why"><p>An agent reads both Brains and drafts the two-block Strategy: Filters (who's in the pool — becomes a Crust Data query) and Criteria (how they rank — a weighted rubric in plain English an AI applies by reading each profile). Nothing runs until the CPL has reviewed it, and every human correction is stored — that's the raw material the learning loop feeds on.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-SRC-1, 3…6, 10</span><span class="wf">2f</span></td>
+          <td class="rbuild"><strong>Generation + display:</strong> one "Generate from Brain" button runs the agent and fills both blocks, always shown for review before any run ("Generate from prompt" was cut from the PRD — don't build it). The Strategy header shows <strong>version + provenance</strong>: "v3 · generated from Role Brain v2 · reviewed by Sam". Filters render as structured fields mapping 1:1 to Crust params (titles, companies, locations, tenure, keywords). Criteria render as a readable weighted rubric — the hand-it-to-the-hiring-manager test — with the Brain's anti-patterns as penalties or hard excludes.</td>
+          <td class="rdone">The PRD's Warp example reproduces: current-AE shows as a heavy penalty, early-stage-SDR as high weight; "nothing sources on an unreviewed Strategy" holds at the API layer.</td></tr>
+        <tr><td class="rid"><span class="id">V1-SRC-21…25</span><span class="wf">2f</span></td>
+          <td class="rbuild"><strong>Editing, two paths (now canonical PRD, matching the wireframe):</strong> <em>Primary</em> — the strategy-agent chat panel: the CPL types intent in plain English → the agent replies with the exact proposed change, named block by block → <strong>nothing changes until the CPL confirms</strong> → the CPL's own message is auto-captured as the reason and the Strategy version bumps. <em>Secondary</em> — direct Edit links per block for mechanical changes (adjust a weight, delete a chip), which require the one-line "why this change?" note. Both paths write a Feedback Event (<span class="id">SRC-24</span>). <strong>Scope fence (<span class="id">SRC-25</span>):</strong> the agent edits the Strategy and nothing else — asked to diagnose rejections or analyze the pipeline, it declines and points at the relevant screen. Hold that line in the system prompt and in tests.</td>
+          <td class="rdone">"Drop the fintech filter, it's too narrow" round-trips through propose → confirm → applied with that sentence stored as the reason; "why are clients passing?" gets a polite refusal pointing elsewhere, not an answer.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic ea">
+      <div class="epic-head"><span class="epic-num">EPIC A5</span><h3>Sourcing runs &amp; the scoring agent</h3><span class="epic-week">W4–5 · <span class="wf">2f</span></span></div>
+      <div class="epic-why"><p>A run pulls a big cheap batch from Crust Data (default 300 profiles), mechanical checks drop anyone we must not contact, and then an AI reads every remaining profile against the rubric and gives it a score, a tier (1/2/3), and a one-sentence reason. Wide net, cheap data, our own judgment does the filtering — the expensive per-person spend waits until B's publish step.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-SRC-7, 18, 19</span><span class="wf">2f</span></td>
+          <td class="rbuild"><strong>Run executor</strong> (Inngest): Filters → Crust query → batch (100–500, default 300) stored with the Brain version it ran on. A job row appears in the runs list with <strong>live tier counts</strong> as scoring progresses. Before scoring, mechanical checks: suppression-list hits dropped; the 90-day rule (already contacted for another role at this company recently) enforced with an explicit CPL override. Every exclusion stored with its reason.</td>
+          <td class="rdone">The CPL watches tier counts tick up during a run; every excluded profile is auditable.</td></tr>
+        <tr><td class="rid"><span class="id">V1-SRC-8…10</span></td>
+          <td class="rbuild"><strong>Scoring agent</strong>, fanned out per profile with bounded concurrency and a per-run cost guard: reads the profile against the Criteria → score + one-sentence reason; tier from fixed code thresholds. Anti-patterns hard-filter where the data allows, penalize where it doesn't. Resumable — a mid-run failure doesn't re-score finished profiles.</td>
+          <td class="rdone">Reasons cite rubric terms ("2.5y outbound SDR at a Series B fintech"), not generic praise; a crash at profile 200 resumes at 201.</td></tr>
+        <tr><td class="rid"><span class="id">V1-SRC-13…17, 26</span><span class="wf">2f</span></td>
+          <td class="rbuild"><strong>Run results + escape hatches:</strong> per-run table (tier badge, score, reason, company, title), Tier 3 collapsed, "Review this batch" → <span class="mono">/roles/:id/review?run=N</span>. The <strong>Expand? banner</strong> when a run nets &lt;20 new qualified profiles: the agent proposes specific relaxations (wider geography, +2y tenure) the CPL approves or edits — constraints never loosen silently. <strong>Imports</strong> (CSV upload, paste-LinkedIn-URLs): each imported candidate is first <strong>looked up in Crust Data</strong> (by LinkedIn URL, or name + company from the CSV) to fill a full profile, so the scoring agent judges the same data it has for sourced candidates — not a thin CSV row. Unfindable candidates score on what the import provided, with the reason flagged ("limited profile data — manual look recommended"). Then the identical pipeline: suppression + dedupe checks, scoring, same review queue.</td>
+          <td class="rdone">An imported candidate is indistinguishable downstream from a sourced one; an unfindable import is visibly flagged, never silently under-scored; declining an Expand proposal changes nothing.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic ea">
+      <div class="epic-head"><span class="epic-num">EPIC A6</span><h3>Review queue — speed is a feature</h3><span class="epic-week">W6 · <span class="wf">2g</span></span></div>
+      <div class="epic-why"><p>The CPL flies through the batch one card at a time — approve, reject, skip — and every rejection carries a reason that teaches the system. This screen is where CPL hours go, and CPL-minutes-per-approved-candidate is a North-Star metric: prefetch the next card, write optimistically, never shift layout. All clicks, no keyboard shortcuts (V2).</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-REV-1…8, 10</span><span class="wf">2g</span></td>
+          <td class="rbuild"><strong>Focus mode inside the shell</strong> (sidebar stays, role tabs drop away): one centered card — name, headline, company + tenure, tier badge, reason, matched-vs-missed criteria, LinkedIn (new tab) — progress marker ("12 of 87"), ← Exit back to Sourcing <strong>with position saved</strong>. Approve → Ready pool + next card. Reject → the reason panel <strong>slides in below the card</strong>: chips from this role's Brain anti-patterns + the standard set, free text optional, "Save &amp; next" requires ≥1 chip or text. Every rejection writes a Feedback Event; approve/reject go through the state machine.</td>
+          <td class="rdone">Reject is two clicks; there is no code path that stores a rejection without a reason; leaving and returning resumes at card 12.</td></tr>
+        <tr><td class="rid"><span class="id">V1-REV-9</span><span class="wf">2g</span></td>
+          <td class="rbuild"><strong>Table view toggle</strong> for bulk actions — approve all Tier 1 / reject all Tier 3 (bulk reject takes one shared reason) — each behind a confirm dialog showing the count.</td>
+          <td class="rdone">Bulk actions produce the same per-candidate state + feedback events as singles.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic ea">
+      <div class="epic-head"><span class="epic-num">EPIC A7</span><h3>The role's home base — Overview steady-state &amp; Candidates tab</h3><span class="epic-week">W6–7 · <span class="wf">2e</span> <span class="wf">2h</span></span></div>
+      <div class="epic-why"><p>The Overview is one screen that grows with the role — the wireframe shows it as a sequence of states (fresh Draft → Brain extracted → Active → with pending nudges), always the same cards, with empty states before data exists. The Candidates tab is the audit trail: any person, full history, one drawer.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-SCR-5, 6</span><span class="wf">2e</span></td>
+          <td class="rbuild"><strong>Overview, Active steady-state:</strong> left — properties inline-editable on click, Brain sections with the Approved badge (edits bump the version); right — health numbers (same source as the /roles table), the Publish checklist, Submissions with ages, and the full-width post-approval kanban (B's component, mounted here). Same cards in every state; build the empty states.</td>
+          <td class="rdone">The four wireframe states (2r → 2n → 2e → 4d) are all the same route rendering different data, not different pages.</td></tr>
+        <tr><td class="rid"><span class="id">V1-SCR-9</span><span class="wf">2h</span></td>
+          <td class="rbuild"><strong>Candidates tab</strong> at <span class="mono">/roles/:id/candidates</span>: state-filter chips (single state in V1), row click opens a right drawer (no navigation; ✕ / esc / row re-click closes). Drawer: profile summary · tier + reason · contact (post-enrichment) · state timeline from the event log · full message history including synced client-thread comments (B's component) · controls: Change state dropdown (manual override through the state machine), Add to suppression (confirm), Export HeyReach CSV <strong>enabled only when the candidate is LinkedIn-only</strong>.</td>
+          <td class="rdone">The drawer answers "what happened with this person" completely — the CPL never digs through Slack or Instantly to reconstruct a story.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic ea">
+      <div class="epic-head"><span class="epic-num">EPIC A8</span><h3>The learning loop (cheap version) + allowlist</h3><span class="epic-week">W8 · <span class="wf">2f</span> <span class="wf">2l</span></span></div>
+      <div class="epic-why"><p>V1's learning loop is deliberately simple: before each new sourcing run, an agent reads the recent feedback — review rejections, strategy edits, client passes — and proposes strategy adjustments as a readable diff the CPL confirms. The full automated version is V2; this just makes the feedback visibly useful now.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-SRC-11, 12</span><span class="wf">2f</span></td>
+          <td class="rbuild">Before each run, the agent reads the role's last ~50 Feedback Events and proposes adjustments rendered as plain-English diffs — "Tightened: now excluding prior-AE titles — 4 rejections cited this." Confirming applies through the A4 chat/edit path; dismissing changes nothing.</td>
+          <td class="rdone">Four "too senior" rejections produce a visible proposed tightening on the next run; nothing applies without confirmation.</td></tr>
+        <tr><td class="rid"><span class="id">V1-PLT-7</span><span class="wf">2l</span></td>
+          <td class="rbuild"><strong>Allowlist management</strong> in Settings: add/remove members by Google email; removal signs that account out everywhere immediately.</td>
+          <td class="rdone">Removing an email locks the account out on its next request; the last member can't remove themself into a lockout.</td></tr>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- ================= ENGINEER B BACKLOG ================= -->
+  <section id="track-b">
+    <div class="track-banner b">
+      <div class="kicker">Detailed backlog · Weeks 2–8</div>
+      <h2>Engineer B — the Outreach Machine</h2>
+      <p class="owns"><strong>In one sentence:</strong> everything that contacts approved candidates and carries them to a client decision. <strong>Data owned:</strong> domains &amp; inboxes · campaigns · messages · replies · submissions · Slack refs · suppression writes. <strong>Agents owned:</strong> Copy drafting · Reply labeling · Reply drafting · Submit notes. <strong>Vendors owned:</strong> Instantly, HeyReach, Slack, Crust person-enrichment. <strong>The wireframe's big instruction:</strong> Outreach and Triage are each ONE route rendering many states — the card/pane skeleton never moves, only contents change. Build them that way from the first commit.</p>
+    </div>
+
+    <div class="epic eb">
+      <div class="epic-head"><span class="epic-num">EPIC B1</span><h3>Outreach tab skeleton + sending infrastructure (states 1–2)</h3><span class="epic-week">W2 · <span class="wf">2s</span> <span class="wf">2o</span> <span class="wf">2y</span> <span class="wf">2k</span> bottom</span></div>
+      <div class="epic-why"><p>The Outreach tab is four cards in fixed order — Sending setup · Sequence · Members · Launch — and it moves through five states (no domain → warming → ready → published → live) without the layout ever changing. This epic builds the skeleton plus states 1–2: ordering the lookalike domain and watching it warm. Deliverability is the asset everything else rents: inboxes are function-named (recruiting@, talent@) so the warmed asset outlives any one hiring manager, and the warmup gate + daily caps protect it.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid">skeleton<span class="wf">2s</span></td>
+          <td class="rbuild"><strong>The four-card tab</strong> at <span class="mono">/roles/:id/outreach</span>, state-driven rendering from day one. Setup and Sequence cards are disclosures (▼ collapsed one-liner / ▲ expanded detail); setup collapses by default once warmed.</td>
+          <td class="rdone">All five states render from one route by changing data, never by swapping pages.</td></tr>
+        <tr><td class="rid"><span class="id">V1-OUT-1…3</span><span class="wf">2s</span></td>
+          <td class="rbuild"><strong>Order-domain modal:</strong> Instantly done-for-you service, <span class="mono">{client}careers.com</span> pattern with an availability check; function-named inboxes, default one with "+ Add another inbox" (a second inbox is headroom for another role's campaign and a warm spare — <strong>each campaign sends from exactly one inbox</strong>, each inbox has its own 30/day cap). Sends-as identity defaults to the hiring manager, set per campaign. One modal, two entry points: this card and the Company page's infra card.</td>
+          <td class="rdone">Ordering from either entry point hits the same flow; the schema can't store a person-named inbox.</td></tr>
+        <tr><td class="rid"><span class="id">V1-OUT-4, 5, 26</span><span class="wf">2o</span></td>
+          <td class="rbuild"><strong>Warming state:</strong> per-inbox warmup % + safe-to-send date from the Instantly API, polled daily; hard 30/day ceiling with slow-ramp from ~10 (configurable downward only); warmup permanently on. Launch stays disabled; <strong>the inbox gate flips green automatically on the safe date — no click</strong>. Gate enforced in the launch server action, not just the button.</td>
+          <td class="rdone">A direct API launch attempt on a warming inbox is rejected with the reason; the gate flips green on its own.</td></tr>
+        <tr><td class="rid"><span class="id">V1-OUT-25</span><span class="wf">2y</span> <span class="wf">2k</span></td>
+          <td class="rbuild"><strong>Suppression UI:</strong> the Add-to-suppression modal (name + email and/or LinkedIn URL — either identifier suffices; optional reason) opens from any suppression card, available in every Outreach state. On confirm, immediately company-wide: stops in-flight sequences, filters future sourcing, blocks at send. The full searchable list lives on the Company page — the Outreach card is a contextual entry point + link.</td>
+          <td class="rdone">One modal submit stops a mid-sequence member before their next send.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic eb">
+      <div class="epic-head"><span class="epic-num">EPIC B2</span><h3>Sequence editor &amp; AI copy (state 3)</h3><span class="epic-week">W2–3 · <span class="wf">2i</span></span></div>
+      <div class="epic-why"><p>While the domain warms (2–3 weeks of waiting), the CPL drafts and polishes the emails — only sending is blocked. The campaign lives in our OS; Instantly is just the engine underneath. The person-to-person feel is the reply-rate driver: emails come from the hiring manager's name, and every candidate gets a one-line personalized opener the AI writes from their profile.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-OUT-7…12</span><span class="wf">2i</span></td>
+          <td class="rbuild"><strong>Sequence card, expanded:</strong> one card per step — day offset, subject, body — with 2–4 steps enforced, ⋮⋮ drag-reorder, defaults day 0 / 3 / 7, last step styled as the polite breakup. <strong>Copy agent</strong> drafts every step from both Brains; variables render literally in the editor — <span class="mono">{first_name}</span>, <span class="mono">{current_company}</span>, <span class="mono">{hook}</span> — no invisible magic; every field editable. <strong>Preview pane:</strong> candidate picker rendering the email <em>byte-identical to the send</em>, hook generated. Members card shows Publish as the only enabled primary — the second hard gate.</td>
+          <td class="rdone">Preview for two candidates shows two different hooks; a fifth step can't be added; drafted copy cites real Brain selling points.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic eb">
+      <div class="epic-head"><span class="epic-num">EPIC B3</span><h3>Publish → enrich → launch → live (states 4–5 + the publish-more loop)</h3><span class="epic-week">W4–5 · <span class="wf">2t</span> <span class="wf">2u</span> <span class="wf">2v</span> <span class="wf">2w</span> <span class="wf">2x</span></span></div>
+      <div class="epic-why"><p>Publishing is the moment money gets spent and people get contacted, so it's explicit and gated. The CPL picks exactly who from the Ready pool; enrichment finds each person's personal email and verifies it; verified people enter the sequence, the rest are flagged LinkedIn-only. And because sourcing keeps refilling the pool, publishing is a <em>loop</em>: new batches join the live campaign at step 1 with no relaunch, forever, until the role is filled.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-OUT-16</span><span class="wf">2t</span></td>
+          <td class="rbuild"><strong>Publish modal:</strong> Ready-pool candidates only, select-all or subset, live count in the confirm button. Approving in review never contacts anyone — this modal is the only path in.</td>
+          <td class="rdone">No code path adds a member except explicit publish; the button reads "Publish 28 candidates" with a live count.</td></tr>
+        <tr><td class="rid"><span class="id">V1-OUT-17, 18</span> <span class="id">V1-SRC-20</span><span class="wf">2u</span></td>
+          <td class="rbuild"><strong>Enrichment job</strong> per selected candidate: Crust person-enrichment → verification pass → verified email or LinkedIn-only, stored on the Candidate. Suppression <strong>re-checked at send regardless</strong> — the second, independent check. <strong>Hit-rate instrumentation from candidate #1:</strong> the verified-email rate is visible in the OS; under ~70% over the first ~100, the Clay waterfall is proposed as fallback behind the same button (the CPL's flow never changes either way).</td>
+          <td class="rdone">Every published candidate resolves to verified or LinkedIn-only within minutes; the hit-rate number is queryable the day the first batch publishes; the suppressed-after-approval case is caught by the send-time check.</td></tr>
+        <tr><td class="rid"><span class="id">V1-OUT-19…24</span><span class="wf">2u</span> <span class="wf">2v</span></td>
+          <td class="rbuild"><strong>Launch + live state:</strong> all gates green → Launch enables → OS pushes campaign, leads, and each member's merged copy to Instantly, which schedules within the cap. Member statuses in the live table: In sequence (step N of M) · Replied → Triage · Completed-no-response · Bounced → paused · Unsubscribed → company-wide suppression, automatically. A reply stops that member's remaining steps natively. Pause/resume control (standard, resume picks members up where they left off). One-click HeyReach CSV for LinkedIn-only members.</td>
+          <td class="rdone">The W5 stitch: a real email arrives with variables resolved; replying stops step 2; a bounce pauses the member within one sync cycle; an unsub blocks the person for every role at that company.</td></tr>
+        <tr><td class="rid"><span class="id">V1-OUT-16, 17</span><span class="wf">2w</span> <span class="wf">2x</span></td>
+          <td class="rbuild"><strong>The publish-more loop:</strong> same modal over the live state. New batch enriches alone; verified members join the running campaign at step 1 (own day-0 clock) inside the existing cap — <strong>no relaunch, gates were passed once</strong>. The batch's enrichment result renders as a dismissable summary banner above the live table (same verified / LinkedIn-only blocks, scoped to the batch, HeyReach export right there); new members appear as "In sequence · step 1". Banner dismisses → plain live state; the loop repeats until the role is filled.</td>
+          <td class="rdone">A second publish while sends are in flight adds members without touching existing ones; the banner's LinkedIn-only count matches the export.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic eb">
+      <div class="epic-head"><span class="epic-num">EPIC B4</span><h3>Triage — one inbox, one skeleton, every reply</h3><span class="epic-week">W5–6 · <span class="wf">2j</span> <span class="wf">2z</span> <span class="wf">3a</span> <span class="wf">3b</span> <span class="wf">3d</span> <span class="wf">3e</span></span></div>
+      <div class="epic-why"><p>Every reply from every channel lands in one two-pane inbox, pre-labeled by AI. The wireframe's key insight: <strong>labels are guesses, buttons are decisions.</strong> The four-button action row (Submit / Decline / Reply / Not Interested) is identical on every tab; tab-specific one-click helpers appear as banners inside the thread, never replacing the row. The CPL's judgment is always one click away regardless of what the classifier thought.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-TRI-1…6</span><span class="wf">2j</span></td>
+          <td class="rbuild"><strong>The inbox</strong> at <span class="mono">/triage</span>: Instantly webhooks ingest email replies (deduped); the labeling agent sorts each into Interested / Not Interested / Auto-reply / Other. Left pane: label tabs, list grouped Company → Role, channel tag per row, unread counts (also the sidebar badge). Right pane: full thread. The <strong>Label dropdown in the thread header</strong> is the correction control — one click re-files and stores the correction (V2 training data). The action row on every open reply. <strong>Semantics per the wireframe:</strong> Decline = warm reply but CPL judgment says no — closes quietly, no client involvement, no suppression. Not Interested = the candidate said no — closes + company-wide suppression.</td>
+          <td class="rdone">A live reply appears labeled without manual steps; duplicate webhook deliveries don't duplicate replies; Decline and Not Interested do observably different things.</td></tr>
+        <tr><td class="rid"><span class="id">V1-TRI-9…11</span><span class="wf">2z</span></td>
+          <td class="rbuild"><strong>Submit-note composer</strong> (modal): 2–3 client-facing sentences auto-drafted from the candidate's profile + their actual reply <em>only</em>, with the "Grounded in: profile, reply" source line always visible — no invented claims. CPL edits → Submit → creates the Submission, state → Submitted, posts the Slack card (B5) through the outbox. Works identically from a LinkedIn reply.</td>
+          <td class="rdone">The note never claims anything absent from its two sources; Submit lands a card in the client channel and starts the pending clock.</td></tr>
+        <tr><td class="rid"><span class="id">V1-TRI-7, 8</span><span class="wf">3a</span></td>
+          <td class="rbuild"><strong>Reply compose</strong>, inline on the thread: always sends from the campaign's inbox (one consistent sender in the candidate's eyes) via Instantly. The drafting agent suggests responses for common types (comp question, scheduling, remote policy) — one agent serving email and LinkedIn. Sending never restarts the stopped sequence.</td>
+          <td class="rdone">A sent reply threads onto the candidate's existing conversation and shows in their message history.</td></tr>
+        <tr><td class="rid"><span class="id">V1-TRI-12…15</span> <span class="id">V1-OUT-22</span><span class="wf">3b</span> <span class="wf">3d</span> <span class="wf">3e</span></td>
+          <td class="rbuild"><strong>The edge-case tabs:</strong> Auto-reply — true OOOs only, one-click "re-queue 7 days later at the same step" banner. Other — the manual-handling list: anything the classifier can't place, plus CPL re-labels; <strong>type tags are CPL-assigned when handling</strong> (new-address · referral · third-party · …), and tags with a known fix render their one-click banner ("Update email + resume"). Every edge logged — this log decides what V3 automates. Not-interested tab: the label only sorts; nothing happens until the CPL clicks the button, which closes + suppresses. Full action row everywhere — Other is a label, not a dead end.</td>
+          <td class="rdone">Each one-click banner works end to end; the sarcastic misread moves back to Interested via the dropdown with the correction stored.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic eb">
+      <div class="epic-head"><span class="epic-num">EPIC B5</span><h3>Client approval in Slack — the thesis module</h3><span class="epic-week">W6–7 · <span class="wf">2m</span> <span class="wf">4a</span> <span class="wf">4b</span> <span class="wf">4c</span> <span class="wf">4d</span> · ADR-0004</span></div>
+      <div class="epic-why"><p>The client never logs into anything. A candidate card appears in the Slack channel they already live in; they tap Approve or Pass; a Pass <em>requires</em> a reason, and that reason teaches the system — this is the product's moat, per the PRD: "do not cut corners here." One Provena-workspace Slack app, bot invited to each shared channel, everything through <span class="mono">POST /api/slack/events</span>, acknowledged within 3 seconds.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid">ADR-0004</td>
+          <td class="rbuild"><strong>Events + interactivity endpoint:</strong> signature verification, 3s ack (1s durable target), real work via outbox → Inngest. Authorization chain on every action: channel → Company → Role → Submission → Slack actor must all resolve. Payload fixtures from the W1 test committed as regression tests.</td>
+          <td class="rdone">An action from an unmapped channel or actor is rejected and logged; Slack's retry deliveries never double-process.</td></tr>
+        <tr><td class="rid"><span class="id">V1-CLI-1…3, 12</span><span class="wf">4a</span></td>
+          <td class="rbuild"><strong>The submission card:</strong> name (LinkedIn-linked), headline, the grounded note, Approve intro / Pass buttons. Discussion stays in the card's thread; every thread reply syncs to the Submission → the candidate's drawer history. Thread content is a transcript only — it never feeds the learning loop in V1; only Approve/Pass does.</td>
+          <td class="rdone">The card renders correctly viewed from the client's own workspace; a client's thread question is readable in the OS drawer.</td></tr>
+        <tr><td class="rid"><span class="id">V1-CLI-4…8</span><span class="wf">4b</span> <span class="wf">4c</span></td>
+          <td class="rbuild"><strong>The Pass modal</strong> (opened synchronously via trigger_id): quick-pick reasons generated from this role's Brain anti-patterns + free text; <strong>submit stays disabled until a reason exists — never skippable</strong>. Every Pass writes a Feedback Event + appends to the Brain's learning corpus. Approve carries an optional note. <strong>Decided cards update in place:</strong> approved → green footer with decider + note, buttons removed; passed → red footer with the structured reason. Decisions sync to the OS in real time.</td>
+          <td class="rdone">An empty Pass cannot be submitted; the Pass reason shows in A's feedback corpus (the W7 stitch); the OS state flips before the CPL can refresh.</td></tr>
+        <tr><td class="rid"><span class="id">V1-CLI-9…11</span><span class="wf">4d</span></td>
+          <td class="rbuild"><strong>OS side:</strong> pending submissions show their age (feeding A's Health cell); at ≥3 business days the agent drafts a chase message — <strong>the CPL copies and sends it themselves</strong>, nothing auto-posts. The Client-review toggle lives in Role properties (per-role, default on); off skips the Slack decision and intros go straight out.</td>
+          <td class="rdone">Business-day math survives weekends; toggling off skips the card without corrupting state history.</td></tr>
+        <tr><td class="rid"><span class="id">V1-INT-3</span><span class="wf">2m</span></td>
+          <td class="rbuild"><strong>Keyword alert</strong> (Should-have): messages in client channels matched against "new role / hiring" keywords → Slack DM to the CPL. No request-detection UI in the OS — V1 keeps this deliberately thin.</td>
+          <td class="rdone">A "we're hiring a PM" message DMs the CPL within a minute.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic eb">
+      <div class="epic-head"><span class="epic-num">EPIC B6</span><h3>LinkedIn replies — HeyReach sync &amp; the Unmatched tab</h3><span class="epic-week">W8 · <span class="wf">3c</span> <span class="wf">3f</span></span></div>
+      <div class="epic-why"><p>LinkedIn campaigns run by hand in HeyReach in V1, but replies flow back into Triage automatically so the CPL works one inbox, not three tabs. Replies match to candidates by LinkedIn URL; the ones that can't match land in an Unmatched tab instead of disappearing.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-TRI-16…20</span><span class="wf">3c</span></td>
+          <td class="rbuild"><strong>Read-only sync</strong> (Inngest cron polling HeyReach): new replies matched by LinkedIn URL, then everything identical to email — same labels, same grouped inbox with the LinkedIn channel tag, same action row, same Submit flow, same drafting agent. <strong>Send path per the wireframe: "Copy reply" is the committed path</strong>; in-OS send via the HeyReach API only if the W1 spike passed.</td>
+          <td class="rdone">A LinkedIn Interested reply reaches the client's Slack through the identical path as email; the CPL never composes a LinkedIn reply from scratch.</td></tr>
+        <tr><td class="rid"><span class="id">V1-TRI-17</span><span class="wf">3f</span></td>
+          <td class="rbuild"><strong>Unmatched tab</strong> (LinkedIn only — email always matches because we sent the thread): a failed URL lookup lands the reply here. Search candidates → one click links → the reply gets AI-labeled and flows to the normal tabs, <strong>and the candidate's URL is updated so future replies auto-match</strong>.</td>
+          <td class="rdone">A variant-URL reply is linkable in two clicks and that candidate never lands in Unmatched again.</td></tr>
+      </table></div>
+    </div>
+
+    <div class="epic eb">
+      <div class="epic-head"><span class="epic-num">EPIC B7</span><h3>Post-approval handoff &amp; connection health</h3><span class="epic-week">W8 · <span class="wf">4e</span> <span class="wf">4f</span> <span class="wf">2l</span> · honestly manual</span></div>
+      <div class="epic-why"><p>After a client Approve, the CPL connects candidate and client by hand — on purpose. (Jooba automates this by scraping Slack and it visibly breaks; V2 does it properly with calendar detection.) The OS does the drafting and tracking; the human presses send.</p></div>
+      <div class="req-wrap"><table class="req">
+        <tr><th>Req · Screen</th><th>What to build</th><th>Done when</th></tr>
+        <tr><td class="rid"><span class="id">V1-SCH-1…3</span><span class="wf">4e</span></td>
+          <td class="rbuild">Approve → OS notification deep-linking to the candidate thread → <strong>intro draft on the existing thread</strong>, from the campaign inbox, always containing the role's scheduling link, with any approve-note context ("Thursday slots") folded in. CPL reviews and sends — no auto-send path exists.</td>
+          <td class="rdone">The intro threads onto the prior conversation with the right Calendly link; nothing can send it but the CPL.</td></tr>
+        <tr><td class="rid"><span class="id">V1-SCH-4, 5</span><span class="wf">4f</span></td>
+          <td class="rbuild"><strong>Kanban component</strong> — Introduced → Scheduled → Interviewing → Offer, advanced by drag or per-card stage dropdown, always by the CPL, every move through the state machine. A full-width card mounted on A's Overview.</td>
+          <td class="rdone">A drag writes a state event; A's Overview shows it with zero changes to A's code beyond the mount point.</td></tr>
+        <tr><td class="rid"><span class="id">SCR-13</span><span class="wf">2l</span></td>
+          <td class="rbuild"><strong>Connection health cards</strong> in Settings: Instantly, HeyReach (read-only sync), and the Slack agent — health plus the list of Connect channels it's in, with invite instructions for onboarding new clients. Nothing else on this screen.</td>
+          <td class="rdone">Each card shows live green/red with the failure reason when red.</td></tr>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- ================= CONTRACTS ================= -->
+  <section id="contracts">
+    <div class="kicker">The seam, formalized</div>
+    <h2>Interface contracts</h2>
+    <p class="section-intro">
+      Everywhere the tracks touch, the touch point is a typed contract in <span class="id">packages/contracts</span>,
+      agreed in week 1 and versioned after that. Changing one is a conversation, not a commit. This short list is
+      the entire surface where the two engineers can conflict — everything else is theirs alone.
+    </p>
+    <div class="iface-wrap">
+      <table class="iface">
+        <tr><th>Contract</th><th>Direction</th><th>What it carries</th></tr>
+        <tr>
+          <td>Candidate state machine</td>
+          <td class="dir"><span class="da">A</span> ⇄ <span class="db">B</span></td>
+          <td>The only way anyone changes a candidate's state. One function in <span class="id">packages/domain</span>; every call writes the event log. Built week 1, frozen early.</td>
+        </tr>
+        <tr>
+          <td>Ready pool</td>
+          <td class="dir"><span class="da">A</span> → <span class="db">B</span></td>
+          <td>Approved-but-unpublished candidates, queried by B's publish modal (<span class="wf">2t</span>). The seam's handoff object.</td>
+        </tr>
+        <tr>
+          <td>Suppression check</td>
+          <td class="dir"><span class="da">A</span> ⇄ <span class="db">B</span></td>
+          <td>One list per company, one check function; A calls it when candidates surface, B calls it again at send — two independent call sites by design. B owns the writes (bounce, unsub, manual, in-flight stops); A writes only the intake-CSV path.</td>
+        </tr>
+        <tr>
+          <td>Feedback Events</td>
+          <td class="dir"><span class="da">A</span> ⇄ <span class="db">B</span></td>
+          <td>Append-only. A writes review rejections + strategy-chat confirmations; B writes client Pass reasons; A reads the lot for strategy adjustment.</td>
+        </tr>
+        <tr>
+          <td>Message history view</td>
+          <td class="dir"><span class="db">B</span> → <span class="da">A</span></td>
+          <td>Unified email + LinkedIn + Slack-thread transcript per candidate, rendered as B's component inside A's drawer (<span class="wf">2h</span>).</td>
+        </tr>
+        <tr>
+          <td>Publish-gate status</td>
+          <td class="dir"><span class="db">B</span> → <span class="da">A</span></td>
+          <td>Warmed-inbox state for the Publish checklist card on the role (<span class="wf">2r</span> <span class="wf">2n</span>).</td>
+        </tr>
+        <tr>
+          <td>HeyReach export</td>
+          <td class="dir"><span class="db">B</span> → <span class="da">A</span></td>
+          <td>The CSV export endpoint, also invoked from A's candidate drawer for LinkedIn-only candidates (<span class="wf">2h</span>).</td>
+        </tr>
+        <tr>
+          <td>Order-domain modal</td>
+          <td class="dir"><span class="db">B</span> → <span class="da">A</span></td>
+          <td>One owner, two entry points: B's Outreach setup card and the Company page's infra card (<span class="wf">2s</span> <span class="wf">2k</span>).</td>
+        </tr>
+        <tr>
+          <td>Crust Data client</td>
+          <td class="dir"><span class="da">A</span> ⇄ <span class="db">B</span></td>
+          <td>One vendor client in <span class="id">packages/integrations</span>, two modules: search (A) and person-enrichment (B). Same auth, same rate-limit budget.</td>
+        </tr>
+      </table>
+    </div>
+
+    <div class="rules" style="margin-top:24px">
+      <div class="rule">
+        <h3>Conflict rules</h3>
+        <ul>
+          <li><strong>Tables have one owner.</strong> Only the owner writes migrations for their tables; shared tables are append-only, so both write without contention.</li>
+          <li><strong>Screens have one owner.</strong> Shared screens split at component boundaries: the kanban and message-history are B's components mounted in A's pages; the Company page splits top (A) / bottom (B); Settings splits allowlist (A) / connections (B).</li>
+          <li><strong>Slack has one owner.</strong> All Slack surface area — events endpoint, cards, modals, keyword alert — is B's, even where a feature reads as "intake."</li>
+          <li><strong>Design tokens have one home.</strong> The wireframe's palette goes into the semantic token system per <span class="id">COLOUR_SYSTEM.md</span> in W1; neither engineer ships a colour literal after that.</li>
+        </ul>
+      </div>
+      <div class="rule">
+        <h3>Working agreements</h3>
+        <ul>
+          <li><strong>Wireframe ids in commits.</strong> The handoff's stable ids (<span class="wf">2a</span>…<span class="wf">4f</span>) name screens in commits, PRs, and discussion.</li>
+          <li><strong>Screens-as-states.</strong> Outreach and Triage are one route each rendering many states; the Overview is one route growing through its lifecycle. Never fork a state into a separate page.</li>
+          <li><strong>Wireframe gaps don't block.</strong> It's high-level and will evolve; undrawn states (errors, edges, some empties) are filled from the PRD + judgment, flagged to the designer, not waited on.</li>
+          <li><strong>Trunk-based, small PRs, cross-review only at the seam</strong> — each engineer merges their own track freely; contract changes and shared-table migrations get the other's review.</li>
+          <li><strong>Weekly stitch ritual</strong> — 30 minutes, run the seam with real data, even between the marked checkpoints.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= RISKS ================= -->
+  <section id="risks">
+    <div class="kicker">Watch list</div>
+    <h2>Risks with dates attached</h2>
+    <div class="risk-list">
+      <div class="risk-item">
+        <div><div class="rname">Domain warmup lead time</div><div class="rwhen">Order in W1 · gates W5 sends</div></div>
+        <div class="rbody">2–3 weeks of warmup is the longest lead time in the pipeline and a hard launch gate. If the pilot domain isn't ordered in week 1, the W5 stitch sends from nothing. Owner: B.</div>
+      </div>
+      <div class="risk-item">
+        <div><div class="rname">Slack Connect compatibility</div><div class="rwhen">Spike in W1 · launch-blocking gate</div></div>
+        <div class="rbody">ADR-0004 requires the two-workspace test to prove external-user buttons, modals, and thread events before pilot. If it fails, the fallback is a client-workspace install with OAuth — a scope change to epic B5 that must be known by W2, not W6. Owner: B.</div>
+      </div>
+      <div class="risk-item">
+        <div><div class="rname">Crust personal-email hit rate</div><div class="rwhen">Measured from first publish · decision at ~100 published</div></div>
+        <div class="rbody">Below ~70% verified personal emails, the Clay waterfall comes in as fallback behind the same Publish button. The hit-rate counter ships with the publish flow in W4 so the decision is data, not vibes. Owner: B.</div>
+      </div>
+      <div class="risk-item">
+        <div><div class="rname">HeyReach API reliability</div><div class="rwhen">Spike in W1 · shapes B6 scope</div></div>
+        <div class="rbody">The read-only reply sync is required; the wireframe already commits to "Copy reply" as the send path, with in-OS send only if the spike passes — decided in week 1 so W8 has no surprises. Owner: B.</div>
+      </div>
+      <div class="risk-item">
+        <div><div class="rname">Brain extraction quality</div><div class="rwhen">First real transcript · W2–3</div></div>
+        <div class="rbody">Everything downstream — strategy, scoring, reject chips, Pass reasons — keys off Brain fields. The per-item transcript grounding and the never-guess rule are the safety net; test with real Granola transcripts, not synthetic ones. Owner: A.</div>
+      </div>
+      <div class="risk-item">
+        <div><div class="rname">Scoring cost &amp; latency at batch 300</div><div class="rwhen">First full run · W5</div></div>
+        <div class="rbody">300 per-profile agent evaluations per run is the biggest recurring AI spend. Bounded concurrency, resumable fan-out, and a per-run cost guard ship with epic A5 — measured on the first real run, tuned before review-queue week. Owner: A.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= CUTS ================= -->
+  <section id="cuts">
+    <div class="kicker">If W9 arrives and it isn't done</div>
+    <h2>Cut lines, in order</h2>
+    <p class="section-intro">What bends before the definition of done does. Everything here degrades to a manual step the CPL can absorb for a one-role pilot.</p>
+    <ol class="cuts">
+      <li><strong>In-OS LinkedIn send</strong> (V1-TRI-21) — the wireframe already commits to the copy-reply path; in-OS send was always the optional half.</li>
+      <li><strong>Keyword alert</strong> (V1-INT-3) — a Should-have; the CPL watches the channel in V1 anyway.</li>
+      <li><strong>Feedback-driven strategy diff</strong> (V1-SRC-11/12) — the CPL can steer the Strategy through the chat panel while reading feedback by hand; the events keep accruing either way.</li>
+      <li><strong>Bulk table view in review</strong> (V1-REV-9) — one-at-a-time works for a 300-profile batch; painful, not blocking.</li>
+      <li><strong>Kanban drag</strong> (V1-SCH-5) — the per-card stage dropdown alone covers stage advance for one role.</li>
+      <li><strong>Health cell nuance</strong> (V1-DSH-2) — degrade to raw counts; with one pilot role the CPL knows its health by heart.</li>
+      <li><strong>Never cut:</strong> suppression (both checks), the warmed-inbox gate, explicit publish, the required Pass feedback, the event log. These are the correctness spine and the thesis.</li>
+    </ol>
+  </section>
+
+</div>
+</body>
+</html>
