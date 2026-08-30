@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { normalizeMemberEmail } from "@provena/domain";
+
 const prismaClient = vi.hoisted(() => ({
   disconnect: vi.fn<() => Promise<void>>(),
   queryRaw: vi.fn(),
@@ -27,6 +29,19 @@ import {
 
 const connectionString =
   "postgresql://provena_web_login:test-only@127.0.0.1:54322/postgres?sslmode=disable";
+
+function normalizedEmail(value = "operator@example.com") {
+  const result = normalizeMemberEmail(value);
+  if (!result.ok) throw new Error("Invalid test fixture.");
+  return result.value;
+}
+
+const memberIdentity = Object.freeze({
+  authUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  avatarUrl: null,
+  displayName: "Provena Operator",
+  email: normalizedEmail(),
+});
 
 describe("runtime database client", () => {
   beforeEach(() => {
@@ -122,6 +137,42 @@ describe("runtime database client", () => {
 
     expect(first).not.toBe(second);
     await Promise.all([first.close(), second.close()]);
+  });
+
+  it("exposes the protected Member adapter on an interactive web handle", async () => {
+    prismaClient.queryRaw.mockResolvedValue([
+      {
+        authUserId: memberIdentity.authUserId,
+        avatarUrl: memberIdentity.avatarUrl,
+        displayName: memberIdentity.displayName,
+        email: memberIdentity.email,
+        lockVersion: 0n,
+        memberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      },
+    ]);
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    await expect(
+      database.findActiveMember(memberIdentity),
+    ).resolves.toMatchObject({
+      authUserId: memberIdentity.authUserId,
+      email: memberIdentity.email,
+      status: "active",
+    });
+    expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
+
+    await database.close();
+  });
+
+  it("fails closed before querying from a non-interactive runtime", async () => {
+    const database = createDatabase(connectionString, { runtime: "worker" });
+
+    await expect(
+      database.findActiveMember(memberIdentity),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+    await database.close();
   });
 
   it("returns the database compatibility head and floor", async () => {

@@ -1,4 +1,5 @@
 import { PrismaPg } from "@prisma/adapter-pg";
+import type { MemberAccessPort } from "@provena/application";
 import type { PoolConfig } from "pg";
 
 import {
@@ -10,6 +11,10 @@ import {
   evaluateSchemaCompatibility,
   type SchemaCompatibility,
 } from "./schema-compatibility.ts";
+import {
+  createMemberAccessRepository,
+  type MemberAccessQueryExecutor,
+} from "./member-access-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 export type DatabaseRuntime =
@@ -20,7 +25,7 @@ export interface CreateDatabaseOptions {
   readonly runtime: DatabaseRuntime;
 }
 
-export interface Database {
+export interface Database extends MemberAccessPort {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
   readonly close: () => Promise<void>;
 }
@@ -139,7 +144,23 @@ export function createDatabase(
 
   let closed = false;
   let closing: Promise<void> | undefined;
+  const executeMemberAccessQuery: MemberAccessQueryExecutor = (
+    query,
+    ...values
+  ) => client.$queryRaw(query, ...values);
+  const memberAccess = createMemberAccessRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const database = Object.freeze({
+    bindAuthenticatedMember: async (
+      ...arguments_: Parameters<MemberAccessPort["bindAuthenticatedMember"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return memberAccess.bindAuthenticatedMember(...arguments_);
+    },
     checkSchemaCompatibility: async (): Promise<SchemaCompatibility> => {
       if (closed) throw new RuntimeDatabaseError();
       try {
@@ -171,6 +192,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       });
       return closing;
+    },
+    findActiveMember: async (
+      ...arguments_: Parameters<MemberAccessPort["findActiveMember"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return memberAccess.findActiveMember(...arguments_);
     },
   } satisfies Database);
 

@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked dormant V1 relational baseline, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-recovery automation, staging Vercel projects and successful credentialed foundation and dormant-baseline staging runs through the additive-release workflow, and protected staging/production release paths are available; hosted telemetry ingestion verification, production and recovery hosted resources, the live AWS backup stack, the first production dispatch and hosted recovery drill, contract migrations, and complete Supabase/Storage disaster recovery remain pending<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked dormant V1 relational baseline, local Auth admission and Member bootstrap foundation, bound-Member backup reconciliation, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-recovery automation, staging Vercel projects and successful credentialed foundation and dormant-baseline staging runs through the additive-release workflow, and protected staging/production release paths are available; guarded browser Auth, hosted Auth/provider activation, hosted telemetry ingestion verification, production and recovery hosted resources, the live AWS backup stack, the first production dispatch and hosted recovery drill, contract migrations, and complete Supabase/Storage disaster recovery remain pending<br>
 **Last updated:** August 30, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -172,54 +172,63 @@ feature-owned and is not emitted by this command.
 
 ### GitHub environment automation secrets
 
-| Variable/secret                            | Scope                                                                        |
-| ------------------------------------------ | ---------------------------------------------------------------------------- |
-| `SUPABASE_ACCESS_TOKEN`                    | staging or production project management/release                             |
-| `SUPABASE_ORG_ID`                          | exact organization that owns the target project                              |
-| `SUPABASE_PROJECT_REF`                     | exact target project                                                         |
-| `PRODUCTION_SUPABASE_PROJECT_REF`          | production ref used only to reject a recovery-target collision               |
-| `STAGING_SUPABASE_PROJECT_REF`             | staging ref used to reject production/recovery target collisions             |
-| `SUPABASE_REGION`                          | exact target region; currently `us-east-1`                                   |
-| `DIRECT_URL`                               | target owner URL via direct or port-5432 session mode; TLS required          |
-| `WEB_DATABASE_URL`                         | active-slot web login through port-6543 transaction mode                     |
-| `WORKER_DATABASE_URL`                      | same-slot worker login through port-6543 transaction mode                    |
-| `NEXT_PUBLIC_SUPABASE_URL`                 | browser-safe environment Supabase URL; web build/runtime                     |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`     | browser-safe publishable key; web build/runtime                              |
-| `VERCEL_TOKEN`                             | expiring access token scoped to the Provena team                             |
-| `VERCEL_ORG_ID`                            | Provena Vercel organization                                                  |
-| `VERCEL_WEB_PROJECT_ID`                    | environment's web project                                                    |
-| `VERCEL_WEB_ORIGIN`                        | canonical environment web origin                                             |
-| `VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID`       | immutable, nonsecret first-release bootstrap deployment                      |
-| `VERCEL_WORKFLOWS_PROJECT_ID`              | environment's workflow project                                               |
-| `VERCEL_WORKFLOWS_ORIGIN`                  | canonical environment workflow origin                                        |
-| `VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID` | immutable, nonsecret workflow bootstrap                                      |
-| `INNGEST_ENVIRONMENT`                      | exact custom environment slug matching the release target                    |
-| `INNGEST_EVENT_KEY`                        | workflow runtime event key                                                   |
-| `INNGEST_SIGNING_KEY`                      | workflow invocation signature verification                                   |
-| `INNGEST_SIGNING_KEY_FALLBACK`             | optional workflow signing-key rotation overlap                               |
-| `INNGEST_API_KEY`                          | environment-scoped release-only sync/invoke/read API credential              |
-| `SMOKE_TEST_MEMBER_EMAIL`                  | synthetic allowlisted staging user; production uses controlled service check |
-| `HEALTHCHECK_TOKEN`                        | readiness/smoke bearer token                                                 |
-| `SENTRY_AUTH_TOKEN`                        | build-only release/source-map credential; never runtime                      |
-| `SENTRY_ORG`                               | build-only Sentry organization slug                                          |
-| `SENTRY_WEB_PROJECT`                       | web project slug mapped to build-only `SENTRY_PROJECT`                       |
-| `SENTRY_WORKFLOWS_PROJECT`                 | workflow project slug mapped to build-only `SENTRY_PROJECT`                  |
-| `SENTRY_WEB_DSN`                           | web server/browser DSN forwarded under runtime-standard names                |
-| `SENTRY_WORKFLOWS_DSN`                     | workflow server DSN forwarded as `SENTRY_DSN`                                |
-| `SENTRY_WEB_OTLP_TRACES_ENDPOINT`          | web OTLP endpoint forwarded under the standard runtime name                  |
-| `SENTRY_WEB_OTLP_HEADERS`                  | secret web OTLP authorization headers                                        |
-| `SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT`    | workflow OTLP endpoint forwarded under the standard runtime name             |
-| `SENTRY_WORKFLOWS_OTLP_HEADERS`            | secret workflow OTLP authorization headers                                   |
-| `BACKUP_DATABASE_URL`                      | read-only `provena_backup_login` connection; backup workflow only            |
-| `SUPABASE_STORAGE_S3_ENDPOINT`             | server-only Storage S3 endpoint; backup workflow only                        |
-| `SUPABASE_STORAGE_S3_REGION`               | source Storage S3 region                                                     |
-| `SUPABASE_STORAGE_S3_ACCESS_KEY_ID`        | full-access source Storage key; backup workflow only                         |
-| `SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY`    | full-access source Storage secret; backup workflow only                      |
-| `AWS_BACKUP_ROLE_ARN`                      | GitHub OIDC role allowed to write and verify the backup bucket               |
-| `AWS_RESTORE_ROLE_ARN`                     | read-only GitHub OIDC role for exact-version recovery download               |
-| `AWS_BACKUP_BUCKET`                        | exact destination bucket name                                                |
-| `AWS_BACKUP_KMS_KEY_ARN`                   | destination encryption key                                                   |
-| `AWS_REGION`                               | `us-east-1`                                                                  |
+| Variable/secret                            | Scope                                                                             |
+| ------------------------------------------ | --------------------------------------------------------------------------------- |
+| `SUPABASE_ACCESS_TOKEN`                    | staging or production project management/release                                  |
+| `SUPABASE_ORG_ID`                          | exact organization that owns the target project                                   |
+| `SUPABASE_PROJECT_REF`                     | exact target project                                                              |
+| `PROVENA_GITHUB_ENVIRONMENT`               | fixed protected-environment marker for the future production Member bootstrap job |
+| `PRODUCTION_SUPABASE_PROJECT_REF`          | production ref used only to reject a recovery-target collision                    |
+| `STAGING_SUPABASE_PROJECT_REF`             | staging ref used to reject production/recovery target collisions                  |
+| `SUPABASE_REGION`                          | exact target region; currently `us-east-1`                                        |
+| `DIRECT_URL`                               | target owner URL via direct or port-5432 session mode; TLS required               |
+| `WEB_DATABASE_URL`                         | active-slot web login through port-6543 transaction mode                          |
+| `WORKER_DATABASE_URL`                      | same-slot worker login through port-6543 transaction mode                         |
+| `NEXT_PUBLIC_SUPABASE_URL`                 | browser-safe environment Supabase URL; web build/runtime                          |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`     | browser-safe publishable key; web build/runtime                                   |
+| `VERCEL_TOKEN`                             | expiring access token scoped to the Provena team                                  |
+| `VERCEL_ORG_ID`                            | Provena Vercel organization                                                       |
+| `VERCEL_WEB_PROJECT_ID`                    | environment's web project                                                         |
+| `VERCEL_WEB_ORIGIN`                        | canonical environment web origin                                                  |
+| `VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID`       | immutable, nonsecret first-release bootstrap deployment                           |
+| `VERCEL_WORKFLOWS_PROJECT_ID`              | environment's workflow project                                                    |
+| `VERCEL_WORKFLOWS_ORIGIN`                  | canonical environment workflow origin                                             |
+| `VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID` | immutable, nonsecret workflow bootstrap                                           |
+| `INNGEST_ENVIRONMENT`                      | exact custom environment slug matching the release target                         |
+| `INNGEST_EVENT_KEY`                        | workflow runtime event key                                                        |
+| `INNGEST_SIGNING_KEY`                      | workflow invocation signature verification                                        |
+| `INNGEST_SIGNING_KEY_FALLBACK`             | optional workflow signing-key rotation overlap                                    |
+| `INNGEST_API_KEY`                          | environment-scoped release-only sync/invoke/read API credential                   |
+| `SMOKE_TEST_MEMBER_EMAIL`                  | synthetic allowlisted staging user; production uses controlled service check      |
+| `HEALTHCHECK_TOKEN`                        | readiness/smoke bearer token                                                      |
+| `SENTRY_AUTH_TOKEN`                        | build-only release/source-map credential; never runtime                           |
+| `SENTRY_ORG`                               | build-only Sentry organization slug                                               |
+| `SENTRY_WEB_PROJECT`                       | web project slug mapped to build-only `SENTRY_PROJECT`                            |
+| `SENTRY_WORKFLOWS_PROJECT`                 | workflow project slug mapped to build-only `SENTRY_PROJECT`                       |
+| `SENTRY_WEB_DSN`                           | web server/browser DSN forwarded under runtime-standard names                     |
+| `SENTRY_WORKFLOWS_DSN`                     | workflow server DSN forwarded as `SENTRY_DSN`                                     |
+| `SENTRY_WEB_OTLP_TRACES_ENDPOINT`          | web OTLP endpoint forwarded under the standard runtime name                       |
+| `SENTRY_WEB_OTLP_HEADERS`                  | secret web OTLP authorization headers                                             |
+| `SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT`    | workflow OTLP endpoint forwarded under the standard runtime name                  |
+| `SENTRY_WORKFLOWS_OTLP_HEADERS`            | secret workflow OTLP authorization headers                                        |
+| `BACKUP_DATABASE_URL`                      | read-only `provena_backup_login` connection; backup workflow only                 |
+| `SUPABASE_STORAGE_S3_ENDPOINT`             | server-only Storage S3 endpoint; backup workflow only                             |
+| `SUPABASE_STORAGE_S3_REGION`               | source Storage S3 region                                                          |
+| `SUPABASE_STORAGE_S3_ACCESS_KEY_ID`        | full-access source Storage key; backup workflow only                              |
+| `SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY`    | full-access source Storage secret; backup workflow only                           |
+| `AWS_BACKUP_ROLE_ARN`                      | GitHub OIDC role allowed to write and verify the backup bucket                    |
+| `AWS_RESTORE_ROLE_ARN`                     | read-only GitHub OIDC role for exact-version recovery download                    |
+| `AWS_BACKUP_BUCKET`                        | exact destination bucket name                                                     |
+| `AWS_BACKUP_KMS_KEY_ARN`                   | destination encryption key                                                        |
+| `AWS_REGION`                               | `us-east-1`                                                                       |
+
+`PROVENA_GITHUB_ENVIRONMENT` is a fixed assertion consumed only by the Member
+bootstrap command; it is not a secret and is not sufficient authority on its
+own. The command's production preflight expects canonical-`main` manual-dispatch
+metadata and the production marker. An actual hosted mutation additionally
+requires a future separately approved protected workflow, exact environment,
+matching project ref and owner URL, and the hosted-change runbook. No production
+bootstrap workflow or hosted invocation is activated by this stack layer.
 
 For `deploy-staging.yml` and `deploy-production.yml`, add the observability
 inputs to the matching protected environment with these exact classes:
@@ -377,10 +386,11 @@ fake local keys and the documented fake bearer token; new findings fail CI.
 
 The current `database.yml` workflow uses no repository secret. It pins Docker
 29.7.2 on the Ubuntu 24.04 runner, installs the locked workspace, and separately
-runs `pnpm local:setup`, `pnpm local:health`, `pnpm db:test`, and
-`pnpm db:drift`, then exercises the production workflow route, worker readiness,
-and local Inngest canary, and smoke-tests classified backup recovery. It proves
-checked inputs stayed clean. The
+runs `pnpm local:setup`, `pnpm local:health`,
+`pnpm test:auth-foundation`, `pnpm db:test`, and `pnpm db:drift`, then exercises
+the production workflow route, worker readiness, and local Inngest canary, and
+smoke-tests classified backup recovery. It proves checked inputs stayed clean.
+The
 [local testing guide](./LOCAL_DEVELOPMENT_AND_TESTING.md#current-database-ci-lane)
 owns the exact current and deferred database-lane coverage.
 
@@ -388,8 +398,9 @@ The checked `backup-production.yml` workflow runs daily at `05:17 UTC` and on
 manual dispatch, only from `main`, in the protected `production-backup`
 environment. It has a 30-minute budget and does the following in order:
 
-1. captures the exact classified `app` data through `provena_backup_login` with
-   the pinned PostgreSQL 17.6 `pg_dump` container;
+1. captures the exact classified `app` data and a versioned catalog of bound
+   Auth UUIDs through `provena_backup_login` in one exported PostgreSQL snapshot,
+   using the pinned PostgreSQL 17.6 `pg_dump` container;
 2. copies every object in each classified exported Supabase Storage bucket
    through the server-only S3 endpoint and records source keys, ETags, byte
    counts, and SHA-256 digests;
@@ -426,9 +437,10 @@ credential projection before recovery-target steps and:
    proves its clean migration, table-classification, row-count, and empty
    Storage baseline, zero Auth users/identities, and absence of login-capable
    `provena_*` roles;
-3. restores only the data-only `app` archive with pinned PostgreSQL 17.6 and
-   verifies migration state, schema, table readability, and the same isolation
-   boundary;
+3. creates UUID-only, no-login Auth placeholders, restores only the data-only
+   `app` archive with pinned PostgreSQL 17.6, clears every restored Member/Auth
+   binding, removes the placeholders, and verifies migration state, schema,
+   table readability, zero Auth users/identities, and the same isolation boundary;
 4. resets and verifies the recovery project again, even after an ordinary
    restore failure, and removes the downloaded bundle without uploading an
    artifact.
@@ -454,8 +466,11 @@ runtime URLs. Supabase CLI authentication is supplied separately by the
 operator or protected `SUPABASE_ACCESS_TOKEN`. The command applies every ordered
 checked migration, including the dormant product-schema baseline now released
 to staging; it does not synthesize or selectively provision schema outside the
-migration history. It deliberately excludes Supabase configuration, Auth,
-Storage, Vault, seeds, backup access, and product data or behavior.
+migration history. The ordered SQL now includes the dormant Auth admission and
+Member-binding database substrate, but the command does not push Supabase Auth
+service configuration, select or credential a Google provider, register the
+hosted hook, bootstrap a Member, or create Auth users. It also excludes Storage,
+Vault, seeds, backup-login access, and product data or browser behavior.
 
 The live `provena-web-staging` and `provena-workflows-staging` projects have no
 Git connection, use their separate app roots with source outside the root,

@@ -96,12 +96,17 @@ pnpm typecheck
 `pnpm db:reset` destroys and recreates only the local database. The checked
 migration history precreates the empty, default-deny V1 product relations in
 `app`; this gives feature developers a shared physical baseline without making
-the fixture-backed product persistent. Protected database functions belong in
-`private`. Any feature that evolves the baseline still includes a forward
-migration, revision record, grants and RLS changes, pgTAP coverage, matching
-Prisma projection, schema compatibility bounds, backup classification, and
-synthetic fixtures where needed. Feature-owned commands and narrowly scoped
-runtime access activate tables only when their behavior is implemented. See the
+the fixture-backed recruiting product persistent. The Auth admission foundation
+adds the Google-only allowlist hook, protected current-Member lookup and atomic
+binding, an audited owner bootstrap command, and bound-Member recovery handling;
+the browser session flow remains absent until the guarded-app slice lands. The
+hosted Google provider, hook selection, and Member bootstrap remain inactive
+pending separate approval. Protected database functions belong in `private`.
+Any feature that evolves the baseline still includes a forward migration,
+revision record, grants and RLS changes, pgTAP coverage, matching Prisma
+projection, schema compatibility bounds, backup classification, and synthetic
+fixtures where needed. Feature-owned commands and narrowly scoped runtime access
+activate tables only when their behavior is implemented. See the
 [Supabase implementation guide](docs/SUPABASE_IMPLEMENTATION.md) for the complete
 contract.
 
@@ -127,9 +132,11 @@ CPL journey. It follows the checked
 and the [PRD](docs/PRD.md) for product vocabulary and workflow boundaries. The
 [colour](docs/COLOUR_SYSTEM.md) and [typography](docs/TYPOGRAPHY.md) contracts
 define the semantic palette and compact Instrument Sans hierarchy.
-Screens currently render deterministic fixture data and presentation states;
-authentication, persistence, provider calls, and business mutations still
-belong to the vertical feature slices that will replace those fixtures.
+Screens currently render deterministic fixture data and presentation states.
+The database Auth admission substrate is checked, but browser login, session
+guards, real shell identity, and Settings allowlist mutations remain inactive on
+this stack layer. Recruiting persistence, provider calls, and business mutations
+still belong to the vertical feature slices that will replace those fixtures.
 
 | Route                                  | Skeleton surface                                     |
 | -------------------------------------- | ---------------------------------------------------- |
@@ -214,8 +221,9 @@ merge commit `6370055713d54047f7fdeef06e8b4e123a4e6b36`; both serving applicatio
 remained compatible, the new candidates passed readiness, registry sync, and
 the canary, and production was untouched. Table availability still does not
 activate Auth, product persistence, providers, or business workflows.
-Production, live telemetry verification, backups, and recovery are not
-operational yet.
+Hosted Google Auth, its hook configuration, and the first Member bootstrap have
+not been activated. Production, live telemetry verification, backups, and
+recovery are not operational yet.
 Check the deployment and operations documents below for the current activation
 status and run evidence.
 

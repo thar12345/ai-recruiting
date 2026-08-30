@@ -29,11 +29,12 @@ export interface ProductionBackupManifest {
   readonly createdAt: string;
   readonly database: {
     readonly archivePath: "database/app-data.dump";
+    readonly boundAuthUserIdsPath: "database/bound-auth-user-ids.json";
     readonly excludedTables: readonly string[];
     readonly exportedTables: readonly string[];
   };
   readonly files: readonly BackupFileRecord[];
-  readonly formatVersion: 1;
+  readonly formatVersion: 2;
   readonly projectRef: string;
   readonly schema: {
     readonly currentRevision: string;
@@ -72,6 +73,10 @@ const tablePattern = /^app[.][a-z][a-z0-9_]{0,62}$/u;
 const bucketPattern = /^[a-z0-9][a-z0-9_-]{0,62}$/u;
 const storageArchivePattern =
   /^storage\/[a-z0-9][a-z0-9_-]{0,62}\/[0-9]{8}[.]bin$/u;
+const boundAuthUserIdsPath = "database/bound-auth-user-ids.json" as const;
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+const maximumBoundAuthUsers = 100_000;
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -112,6 +117,7 @@ function parseFile(value: unknown): BackupFileRecord {
     (value.bytes as number) < 0 ||
     typeof value.path !== "string" ||
     (value.path !== "database/app-data.dump" &&
+      value.path !== boundAuthUserIdsPath &&
       !storageArchivePattern.test(value.path)) ||
     typeof value.sha256 !== "string" ||
     !sha256Pattern.test(value.sha256)
@@ -192,7 +198,7 @@ export function parseProductionBackupManifest(
       "schema",
       "storageBuckets",
     ]) ||
-    value.formatVersion !== 1 ||
+    value.formatVersion !== 2 ||
     typeof value.appVersion !== "string" ||
     !appVersionPattern.test(value.appVersion) ||
     typeof value.backupId !== "string" ||
@@ -204,10 +210,12 @@ export function parseProductionBackupManifest(
     !object(value.database) ||
     !exactKeys(value.database, [
       "archivePath",
+      "boundAuthUserIdsPath",
       "excludedTables",
       "exportedTables",
     ]) ||
     value.database.archivePath !== "database/app-data.dump" ||
+    value.database.boundAuthUserIdsPath !== boundAuthUserIdsPath ||
     !object(value.schema) ||
     !exactKeys(value.schema, ["currentRevision", "minimumRuntimeRevision"]) ||
     typeof value.schema.currentRevision !== "string" ||
@@ -244,6 +252,7 @@ export function parseProductionBackupManifest(
 
   const expectedFilePaths = [
     "database/app-data.dump",
+    boundAuthUserIdsPath,
     ...storageBuckets.flatMap(({ objects }) =>
       objects.map(({ archivePath }) => archivePath),
     ),
@@ -274,11 +283,12 @@ export function parseProductionBackupManifest(
     createdAt: value.createdAt,
     database: {
       archivePath: "database/app-data.dump",
+      boundAuthUserIdsPath,
       excludedTables,
       exportedTables,
     },
     files,
-    formatVersion: 1,
+    formatVersion: 2,
     projectRef: value.projectRef,
     schema: {
       currentRevision: value.schema.currentRevision,
@@ -351,6 +361,7 @@ export function parseProductionBackupCompletion(
     if (
       !entry.key.startsWith(`${runPrefix}/`) ||
       (relativeKey !== "database/app-data.dump" &&
+        relativeKey !== boundAuthUserIdsPath &&
         relativeKey !== "manifest.json" &&
         !storageArchivePattern.test(relativeKey))
     ) {
@@ -367,6 +378,7 @@ export function parseProductionBackupCompletion(
     new Set(objectKeys).size !== objectKeys.length ||
     objectKeys.join("\n") !== [...objectKeys].sort().join("\n") ||
     !objectKeys.includes(`${runPrefix}/database/app-data.dump`) ||
+    !objectKeys.includes(`${runPrefix}/${boundAuthUserIdsPath}`) ||
     !objectKeys.includes(manifestKey)
   ) {
     throw new Error("Invalid backup completion record.");
@@ -409,6 +421,64 @@ export async function createBackupFileRecord(
 ): Promise<BackupFileRecord> {
   const digest = await hashFile(path.join(root, relativePath));
   return { ...digest, path: relativePath };
+}
+
+export function parseBoundAuthUserIds(value: unknown): readonly string[] {
+  if (
+    !object(value) ||
+    !exactKeys(value, ["authUserIds", "schemaVersion"]) ||
+    value.schemaVersion !== 1 ||
+    !Array.isArray(value.authUserIds) ||
+    value.authUserIds.length > maximumBoundAuthUsers
+  ) {
+    throw new Error("Invalid bound Auth user catalog.");
+  }
+  const ids = value.authUserIds.map((id) => {
+    if (typeof id !== "string" || !uuidPattern.test(id)) {
+      throw new Error("Invalid bound Auth user catalog.");
+    }
+    return id;
+  });
+  if (
+    new Set(ids).size !== ids.length ||
+    ids.join("\n") !== [...ids].sort().join("\n")
+  ) {
+    throw new Error("Invalid bound Auth user catalog.");
+  }
+  return Object.freeze(ids);
+}
+
+export async function writeBoundAuthUserIds(
+  root: string,
+  ids: readonly string[],
+): Promise<void> {
+  const authUserIds = parseBoundAuthUserIds({
+    schemaVersion: 1,
+    authUserIds: [...ids],
+  });
+  await writeFile(
+    path.join(root, boundAuthUserIdsPath),
+    `${JSON.stringify({ schemaVersion: 1, authUserIds }, null, 2)}\n`,
+    { encoding: "utf8", flag: "wx", mode: 0o600 },
+  );
+}
+
+export async function readBoundAuthUserIds(
+  root: string,
+  manifest: ProductionBackupManifest,
+): Promise<readonly string[]> {
+  try {
+    return parseBoundAuthUserIds(
+      JSON.parse(
+        await readFile(
+          path.join(root, manifest.database.boundAuthUserIdsPath),
+          "utf8",
+        ),
+      ) as unknown,
+    );
+  } catch {
+    throw new Error("Invalid bound Auth user catalog.");
+  }
 }
 
 export async function writeProductionBackupManifest(
@@ -459,6 +529,7 @@ export async function verifyProductionBackupBundle(
       throw new Error("Backup bundle checksum verification failed.");
     }
   }
+  await readBoundAuthUserIds(root, manifest);
   return manifest;
 }
 

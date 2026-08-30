@@ -1,17 +1,18 @@
 # Provena OS TypeScript Architecture
 
-**Status:** Accepted target contract; both deployables, workspace/config boundaries, generic runtime database access, the neutral workflow runtime, runtime logging/tracing/error instrumentation, and the fixture-backed V1 frontend skeleton are implemented<br>
-**Last updated:** August 29, 2026<br>
+**Status:** Accepted target contract; both deployables, workspace/config boundaries, generic runtime database access, the domain/application/database Auth admission and Member-access foundation, the neutral workflow runtime, runtime logging/tracing/error instrumentation, and the fixture-backed V1 frontend skeleton are implemented; Supabase SSR, guarded browser routes, and editable Settings membership remain target contracts<br>
+**Last updated:** August 30, 2026<br>
 **Authority:** [MVP PRD](./PRD.md), then accepted [ADRs](./adr/README.md)
 
 This document makes the TypeScript modular-monolith boundary executable. A new engineer should be able to scaffold packages, place code, and review imports without inventing another architecture.
 
-Sections describing domain commands, Auth, Slack/providers, outbox delivery, or
-business workflow behavior are contracts for the full-stack feature that owns
-that capability. The infrastructure sequence creates only neutral package and
-deployable boundaries, database/runtime clients, configuration, health,
-observability, local tooling, and CI/deployment scaffolding. A target file or
-route shown below should not be created early merely to satisfy this document.
+Sections describing business commands, Supabase SSR, Slack/providers, outbox
+delivery, or business workflow behavior are contracts for the full-stack feature
+that owns that capability. The checked Auth foundation now provides normalized
+Member identity types, application authorization/binding operations, and the
+protected database adapter; its browser/session files below remain target paths
+until the guarded-app slice. A target file or route shown below should not be
+created early merely to satisfy this document.
 
 ## Target repository tree
 
@@ -148,7 +149,10 @@ The application layer declares repository, clock, ID, object-storage, provider, 
 
 - `packages/database/src/client.ts` constructs Prisma with `@prisma/adapter-pg` and a deliberately small `pg.Pool` from the deployable's runtime URL.
 - Export `createDatabase(connectionString, options)` rather than a process-global client. The Next.js composition root may memoize one client per warm instance; tests always own and close their client.
-- The generic server-only entry point exposes schema compatibility and lifecycle operations, not the raw Prisma client. A full-stack feature adds its typed repositories and transaction boundary with the first queryable model that needs them.
+- The server-only entry point exposes schema compatibility, lifecycle operations,
+  and the current web-only Member lookup/binding repository, not the raw Prisma
+  client. Later full-stack features add only their typed repositories and
+  transaction boundaries with the first queryable model that needs them.
 - Map Prisma rows to domain entities/DTOs at the repository boundary. Generated Prisma enums and provider JSON never become public API contracts.
 - Set transaction, statement, lock, and idle-in-transaction timeouts. Provider network calls are forbidden inside feature-owned transaction callbacks.
 - SQL migrations under `supabase/migrations/` are the sole DDL authority. `schema.prisma` mirrors queryable `app` relations and never manages `auth`, `storage`, `vault`, roles, grants, or protected functions.
@@ -286,6 +290,8 @@ TypeScript infrastructure is ready for product code only when:
 - current English-copy catalogue, colour, unit, browser, and accessibility checks still pass;
 - `pnpm check:foundation` runs all static, database, integration, and build gates documented in [Local Development and Testing](./LOCAL_DEVELOPMENT_AND_TESTING.md).
 
-Supabase Auth integration, member authorization, business commands, outbox
-delivery, and end-to-end product smoke paths become acceptance criteria for the
-full-stack feature that introduces them, not for this infrastructure foundation.
+The checked Member-access package/repository foundation has its own local
+acceptance coverage. Supabase SSR and guarded product access, editable membership,
+other business commands, outbox delivery, and end-to-end product smoke paths
+become acceptance criteria for the full-stack feature that introduces each of
+them, not for the neutral infrastructure foundation.

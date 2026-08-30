@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./transport-security": "./src/transport-security.ts"
   },
   "scripts": {
     "prisma:generate": "prisma generate --config prisma.config.ts --schema prisma/schema.prisma --generator client",
@@ -14,6 +15,8 @@
     "typecheck": "pnpm prisma:generate && tsc --noEmit"
   },
   "dependencies": {
+    "@provena/application": "workspace:*",
+    "@provena/domain": "workspace:*",
     "@prisma/adapter-pg": "7.10.0",
     "@prisma/client": "7.10.0",
     "pg": "8.23.0",

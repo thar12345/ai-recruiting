@@ -1,18 +1,19 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target hosted architecture; workspace, configuration, generic database, local Supabase/Inngest, both deployable shells, runtime logging/tracing/error instrumentation, application/database CI, hosted Supabase provisioning, protected additive staging/production releases, checked AWS backup foundation/execution/recovery monitoring, and manual hosted database-recovery automation are implemented<br>
-**Last updated:** August 29, 2026
+**Status:** Target hosted architecture; workspace, configuration, generic database, the local Auth admission and Member-access foundation, local Supabase/Inngest, both deployable shells, runtime logging/tracing/error instrumentation, application/database CI, hosted Supabase provisioning, protected additive staging/production releases, checked AWS backup foundation/execution/recovery monitoring with bound-Member reconciliation, and manual hosted database-recovery automation are implemented; guarded browser Auth and hosted provider/hook activation remain pending<br>
+**Last updated:** August 30, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
 
 The topology below is the end-state boundary, not the current deployment
 inventory. Today the repository has the web app, package/configuration
-boundaries, a generic default-deny database foundation, protected local
-Supabase lifecycle commands, application/database CI, guarded hosted Supabase
-provisioning, retained S3/KMS backup-foundation IaC, protected production backup
-capture/publication, external backup-health alerting, and protected staging and
-production release paths. Only staging is backed by live web/workflow Vercel
-projects and promoted credentialed deployments. Both Node deployables have
+boundaries, a generic default-deny database foundation, the local Auth admission,
+Member binding/bootstrap, typed repository, and recovery substrate, protected
+local Supabase lifecycle commands, application/database CI, guarded hosted
+Supabase provisioning, retained S3/KMS backup-foundation IaC, protected
+production backup capture/publication, external backup-health alerting, and
+protected staging and production release paths. Only staging is backed by live
+web/workflow Vercel projects and promoted credentialed deployments. Both Node deployables have
 checked Pino, OpenTelemetry/Prisma, and Sentry instrumentation. On August 29,
 2026, the staging release successfully revalidated its already-current hosted
 database, kept the database-independent web bootstrap healthy, verified the
@@ -29,11 +30,12 @@ verified.
 The hosted recovery path is likewise code-complete but inactive: its permanent
 no-traffic recovery Supabase project and `production-recovery` environment do
 not exist, no protected values are populated, and no hosted drill has run.
-Product tables, Auth membership and sign-in, Storage buckets,
-Vault credentials, Slack/provider ingress, inbox/outbox behavior, and business
-workflows remain feature-owned full-stack work. Their target placement is
-documented here so later features compose consistently, not so infrastructure
-PRs implement them early.
+The Auth database/TypeScript foundation is checked only locally; browser sign-in,
+session guards, editable membership, and hosted provider/hook activation remain
+feature-owned work. Recruiting persistence, Storage buckets, Vault credentials,
+Slack/provider ingress, inbox/outbox behavior, and business workflows also remain
+inactive. Their target placement is documented here so later features compose
+consistently, not so infrastructure PRs implement them early.
 
 ## Runtime topology
 
@@ -132,7 +134,7 @@ Rate and concurrency keys use the narrowest business boundary that protects orde
 
 ## Local development and CI
 
-Local database work uses the complete Supabase CLI stack with checked-in configuration, the repository's single migration history, and ordered seed files that remain empty in the generic foundation. A plain PostgreSQL container is not an adequate substitute because later feature migrations must be able to exercise managed Supabase services as well as PostgreSQL schemas and roles. The generic foundation does not create Auth hooks, Storage policies, Vault contracts, or product fixtures. Deterministic synthetic fixtures and their checks arrive with their owning feature. The pinned local Inngest server registers only a triggerless infrastructure canary; business handlers and provider fixtures arrive with their vertical slices.
+Local database work uses the complete Supabase CLI stack with checked-in configuration, the repository's single migration history, and ordered seed files that remain empty in the generic foundation. A plain PostgreSQL container is not an adequate substitute because feature migrations exercise managed Supabase services as well as PostgreSQL schemas and roles. The first Auth slice registers its local admission hook and synthetic checks without creating a Google provider, Auth user, or Member seed. Storage policies, Vault contracts, product fixtures, business handlers, and provider fixtures arrive with their owning feature. The pinned local Inngest server still registers only a triggerless infrastructure canary.
 
 The application CI remains authoritative for formatting, linting, types, tests,
 builds, browser contracts, and accessibility regression. A separate database
@@ -140,18 +142,20 @@ CI lane runs on every pull request and push to `main` and:
 
 - starts a clean local Supabase stack and replays every migration;
 - provisions and verifies the generic web and worker runtime logins;
-- tests generic grants, protected commands, and migration contracts with pgTAP;
+- tests generic plus Auth hook, protected Member command, grant, bind-race,
+  revocation, and migration contracts;
 - checks migration-ledger, live-schema, and Prisma-projection drift;
 - builds and exercises the production workflow route, worker readiness, local
   Inngest registration, and exact infrastructure-canary result;
-- creates a classified local backup and proves successful and failed isolated
-  recovery paths clean up their disposable databases;
+- creates a classified local backup with a bound synthetic Member and proves
+  successful and failed isolated recovery/reconciliation paths clean up their
+  disposable databases;
 - verifies that the complete replay leaves checked inputs clean.
 
 The
 [local testing guide](./LOCAL_DEVELOPMENT_AND_TESTING.md#current-database-ci-lane)
-owns the exact current and deferred database-lane coverage. Feature-owned RLS,
-Auth, Storage, and Vault checks join only after those objects exist.
+owns the exact current and deferred database-lane coverage. Browser-session,
+future RLS, Storage, and Vault checks join only after those objects exist.
 
 The workflow scaffold contains only a PII-free infrastructure canary.
 Webhook, inbox/outbox, business-handler, provider-contract, and recovery tests
@@ -192,13 +196,15 @@ before live PII becomes client-critical.
 The checked recovery drill is a separate manual control-plane path. It requires
 an exact backup ID plus a typed recovery-project ref, downloads exact retained
 versions, and preflights the current schema and classification before resetting
-the dedicated target. It restores only the data-only `app` archive, verifies
-schema, readability, zero Auth users/identities, and absence of login-capable
+the dedicated target. A versioned sidecar supplies only the bound Auth UUIDs
+needed to create temporary FK placeholders; after the data-only `app` archive is
+restored, the drill clears Member bindings, removes the placeholders, verifies
+schema/readability plus zero Auth users/identities and no login-capable
 `provena_*` roles, then resets the target again. Any classified Storage bucket
-fails before mutation. This is not Auth, Storage, Vault, runtime-login,
-external-configuration, application-cutover, or full-RTO recovery. Hard
-cancellation quarantines the recovery project until the runbook's manual reset
-verification succeeds.
+fails before mutation. This reconciles Member bindings but does not restore Auth,
+Storage, Vault, runtime logins, external configuration, application cutover, or
+a full RTO. Hard cancellation quarantines the recovery project until the
+runbook's manual reset verification succeeds.
 
 ## Health and observability
 

@@ -91,36 +91,38 @@ per-developer alternatives as the default.
 
 ## Current root command contract
 
-The table preserves the neutral root command contract. All entries below are
-implemented. Product features add provider, webhook, Auth, and
-business-integration commands only when those capabilities exist.
+The table records the implemented root command contract, including the local
+Auth foundation commands. Later product features add provider, webhook, browser
+Auth, and business-integration commands only when those capabilities exist.
 
-| Command                               | Purpose                                                                                       |
-| ------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `pnpm local:setup`                    | initialize/reset generic local services and deployable environment files                      |
-| `pnpm local:health`                   | verify topology and actual web/worker database access without mutation                        |
-| `pnpm dev`                            | run web, workflows, and local Inngest together                                                |
-| `pnpm dev:web`                        | run only `apps/web` on 3000                                                                   |
-| `pnpm dev:workflows`                  | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                                        |
-| `pnpm dev:inngest`                    | run pinned Inngest Dev Server against `http://127.0.0.1:3001/api/inngest`                     |
-| `pnpm supabase:start`                 | start checked-in local Supabase stack                                                         |
-| `pnpm supabase:stop`                  | stop local stack without deleting volumes                                                     |
-| `pnpm supabase:status`                | print local service status; never print secrets in CI logs                                    |
-| `pnpm db:migration:new -- <name>`     | create timestamped Supabase SQL migration                                                     |
-| `pnpm db:reset`                       | destroy/recreate the local DB from migrations and ordered seed files                          |
-| `pnpm db:test`                        | run foundation and dormant V1 pgTAP migration, structure, RLS, grant, and invariant contracts |
-| `pnpm db:drift`                       | compare migrations, live local schema, and Prisma projection                                  |
-| `pnpm db:hosted:provision -- staging` | provision and verify the external generic staging database                                    |
-| `pnpm db:validate`                    | validate the checked Prisma projection without database credentials                           |
-| `pnpm db:generate`                    | validate and generate Prisma client                                                           |
-| `pnpm db:generate:check`              | regenerate the ignored client twice and verify byte-for-byte determinism                      |
-| `pnpm lint:migration-authority`       | reject Prisma migration artifacts and executable Prisma write/introspection paths             |
-| `pnpm test`                           | all fast unit/component tests                                                                 |
-| `pnpm test:integration`               | production-mode worker readiness, Inngest registry, and PII-free canary                       |
-| `pnpm backup:recovery:smoke`          | create a classified local archive and prove isolated recovery and cleanup                     |
-| `pnpm test:e2e`                       | production and development Playwright suites                                                  |
-| `pnpm check`                          | Prisma generation, formatting, lint, dependency rules, types, tests, builds                   |
-| `pnpm check:foundation`               | `check` plus clean DB replay/tests/drift, runtime roles, and workflow canary                  |
+| Command                                                         | Purpose                                                                                       |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `pnpm local:setup`                                              | initialize/reset generic local services and deployable environment files                      |
+| `pnpm local:health`                                             | verify topology and actual web/worker database access without mutation                        |
+| `pnpm dev`                                                      | run web, workflows, and local Inngest together                                                |
+| `pnpm dev:web`                                                  | run only `apps/web` on 3000                                                                   |
+| `pnpm dev:workflows`                                            | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                                        |
+| `pnpm dev:inngest`                                              | run pinned Inngest Dev Server against `http://127.0.0.1:3001/api/inngest`                     |
+| `pnpm supabase:start`                                           | start checked-in local Supabase stack                                                         |
+| `pnpm supabase:stop`                                            | stop local stack without deleting volumes                                                     |
+| `pnpm supabase:status`                                          | print local service status; never print secrets in CI logs                                    |
+| `pnpm db:migration:new -- <name>`                               | create timestamped Supabase SQL migration                                                     |
+| `pnpm db:reset`                                                 | destroy/recreate the local DB from migrations and ordered seed files                          |
+| `pnpm db:test`                                                  | run foundation and dormant V1 pgTAP migration, structure, RLS, grant, and invariant contracts |
+| `pnpm db:drift`                                                 | compare migrations, live local schema, and Prisma projection                                  |
+| `pnpm test:auth-foundation`                                     | race local web-role Member binds and prove revocation denies continuing access                |
+| `pnpm members:bootstrap --email <email> --environment <target>` | initialize the sole first Member through the owner-only protected command                     |
+| `pnpm db:hosted:provision -- staging`                           | provision and verify the external generic staging database                                    |
+| `pnpm db:validate`                                              | validate the checked Prisma projection without database credentials                           |
+| `pnpm db:generate`                                              | validate and generate Prisma client                                                           |
+| `pnpm db:generate:check`                                        | regenerate the ignored client twice and verify byte-for-byte determinism                      |
+| `pnpm lint:migration-authority`                                 | reject Prisma migration artifacts and executable Prisma write/introspection paths             |
+| `pnpm test`                                                     | all fast unit/component tests                                                                 |
+| `pnpm test:integration`                                         | production-mode worker readiness, Inngest registry, and PII-free canary                       |
+| `pnpm backup:recovery:smoke`                                    | create a classified local archive and prove isolated recovery and cleanup                     |
+| `pnpm test:e2e`                                                 | production and development Playwright suites                                                  |
+| `pnpm check`                                                    | Prisma generation, formatting, lint, dependency rules, types, tests, builds                   |
+| `pnpm check:foundation`                                         | `check` plus clean DB replay/tests/drift, runtime roles, and workflow canary                  |
 
 Implemented commands are non-interactive in CI. Local database commands are
 bound to the repository's fixed loopback target and accept no caller-supplied
@@ -157,11 +159,19 @@ needs them.
 
 ## Feature-owned local authentication contract
 
-The generic foundation creates no Auth user or Member fixture. When an
-authentication feature is implemented, its default automated tests must not
-call Google. That feature may create a verified synthetic local `auth.users`
-record corresponding to its seeded active Member and issue a test-only session
-through a helper available only when `APP_ENV=test`.
+The Auth admission foundation registers the local Before User Created hook,
+enables hook-controlled new-user admission, and keeps email, SMS, phone, and
+anonymous signup disabled. It seeds no Auth user or Member and configures no
+Google client. `pnpm members:bootstrap` requires an explicit target and owner
+`DIRECT_URL`; hosted targets also require a matching `SUPABASE_PROJECT_REF`, and
+its production preflight accepts only GitHub metadata and the fixed environment
+marker expected from a future protected manual workflow. No production bootstrap
+workflow is checked or active on this stack layer.
+
+The guarded-app slice must keep default automated tests independent of Google.
+It may create a verified synthetic local `auth.users` record corresponding to a
+seeded active Member and issue a test-only session through a helper available
+only when `APP_ENV=test`.
 
 For manual Google OAuth testing, a developer may configure a Google development OAuth client and local Supabase provider settings in uncommitted environment/config overrides. That optional path must never change committed defaults or use production client credentials.
 
@@ -283,17 +293,23 @@ Vitest resolves the marker package `server-only` to a checked-in no-op test stub
 
 - clean Supabase startup and complete SQL replay;
 - local web/worker login provisioning and read-only runtime health checks;
-- pgTAP foundation and dormant V1 structure, RLS, grant, invariant, and migration tests;
+- Auth hook, exact-grant, bind-race, and immediate-revocation checks through the
+  real local Auth/database roles;
+- pgTAP foundation, dormant V1, and Auth structure, RLS, grant, invariant, and
+  migration tests;
 - migration-ledger, live-schema, and Prisma-projection drift verification;
-- classified backup creation plus isolated PostgreSQL success/failure recovery;
+- classified backup creation with a bound synthetic Member plus isolated
+  PostgreSQL success/failure recovery and Auth-binding reconciliation;
 - a clean working-tree assertion after the complete replay.
 
-The dormant V1 baseline already has catalog, ownership, default-deny RLS,
-grant, and selected lifecycle-invariant coverage. Feature-owned vertical slices
-add behavioral policy, command, Auth, Storage, Vault, and end-to-end tests when
-those capabilities become live. A reusable previous-release snapshot upgrade
-lane is not implemented yet; the current checked migrations and pgTAP contracts
-exercise the foundation-to-additive transition during every clean replay.
+The dormant V1 baseline has catalog, ownership, default-deny RLS, grant, and
+selected lifecycle-invariant coverage. The Auth foundation adds its hook,
+protected-command, grant, concurrency, revocation, and recovery coverage.
+Future slices add browser Auth, other behavioral policy/command, Storage, Vault,
+and end-to-end tests when those capabilities become live. A reusable
+previous-release snapshot upgrade lane is not implemented yet; the current
+checked migrations and pgTAP contracts exercise the foundation-to-additive
+transition during every clean replay.
 
 ### Feature-owned workflow/integration lane
 
@@ -308,9 +324,9 @@ exercise the foundation-to-additive transition during every clean replay.
 Current Playwright tests require no Auth account and cover the English-only
 route/app-shell skeleton, development colour-book `404`, theme, and
 accessibility contracts.
-When an Auth feature lands, its browser tests use only seeded synthetic Auth,
-never a production account, and add login/unauthorized/access-shell coverage
-with the first authenticated vertical slice.
+When the guarded-app slice lands, its browser tests use only seeded synthetic
+Auth, never a production account, and add login/unauthorized/access-shell
+coverage with the first authenticated web vertical slice.
 
 ## Test data and time
 
@@ -327,16 +343,17 @@ the same `pnpm check` and `pnpm test:e2e` scripts documented for local use. The
 scan redacts findings and permits only fingerprint-specific reviewed fake/example
 baselines. A separate database workflow runs on every pull request and push to
 `main`. Its separately reported steps run `pnpm local:setup`,
-`pnpm local:health`, `pnpm db:test`, and `pnpm db:drift` against the full local
-Supabase stack. It then runs the neutral workflow runtime and isolated backup
-recovery smokes before asserting that no tracked or untracked non-ignored input
-changed.
+`pnpm local:health`, `pnpm test:auth-foundation`, `pnpm db:test`, and
+`pnpm db:drift` against the full local Supabase stack. It then runs the neutral
+workflow runtime and isolated backup recovery smokes before asserting that no
+tracked or untracked non-ignored input changed.
 
 The database lane pins Docker 29.7.2 because the GitHub-hosted Ubuntu 24.04
 image's bundled Docker release is below the repository's supported minimum. It
-uses no hosted Supabase account or application/provider secret. Auth hooks,
-Storage policies, Vault contracts, and their tests accrue only with the
-full-stack feature that owns them.
+uses no hosted Supabase account or application/provider secret. The Auth hook,
+grant, bind-race, revocation, and bound-Member recovery checks use only synthetic
+local data; future Storage, Vault, browser-session, and provider contracts accrue
+with the full-stack feature that owns them.
 
 ## Troubleshooting
 
@@ -348,8 +365,8 @@ full-stack feature that owns them.
 | Workflow runtime fails    | confirm ports 3001, 8288, 8289, 50052, and 50053 are free, run `pnpm local:health`, then rerun `pnpm test:integration`                          |
 | Playwright state is stale | reset database and clear only repository test artifacts/browser state                                                                           |
 
-Feature-owned Auth, Inngest, inbox/outbox, and provider troubleshooting is added
-with the implementation that makes those failure modes possible.
+Guarded browser Auth, Inngest, inbox/outbox, and provider troubleshooting is
+added with the implementation that makes those failure modes possible.
 
 ## Current clean-clone acceptance
 
@@ -365,8 +382,9 @@ pnpm test:e2e
 pnpm supabase:stop
 ```
 
-`pnpm check:foundation` combines bootstrap/health, database replay/tests/drift,
-repository checks and both builds, and the neutral workflow canary. The
+`pnpm check:foundation` combines bootstrap/health, Auth binding/revocation,
+database replay/tests/drift, repository checks and both builds, and the neutral
+workflow canary. The
 clean-clone flow must leave `git status --short` empty, make no external network call except
 dependency/container acquisition, send no email/Slack/LinkedIn action, and prove
 only generic local services and infrastructure checks. Product workflows are

@@ -9,7 +9,10 @@ import {
   isBackupId,
   parseProductionBackupCompletion,
   parseProductionBackupManifest,
+  parseBoundAuthUserIds,
+  readBoundAuthUserIds,
   verifyProductionBackupBundle,
+  writeBoundAuthUserIds,
   writeProductionBackupManifest,
   type ProductionBackupCompletion,
   type ProductionBackupManifest,
@@ -25,12 +28,17 @@ function completionFixture(): ProductionBackupCompletion {
     formatVersion: 1,
     manifestKey: `${runPrefix}/manifest.json`,
     manifestSha256: "b".repeat(64),
-    objectCount: 2,
+    objectCount: 3,
     objects: [
       {
         bytes: 7,
         key: `${runPrefix}/database/app-data.dump`,
         versionId: "database-version",
+      },
+      {
+        bytes: 24,
+        key: `${runPrefix}/database/bound-auth-user-ids.json`,
+        versionId: "auth-catalog-version",
       },
       {
         bytes: 1024,
@@ -52,18 +60,26 @@ async function fixture(): Promise<{
   const root = mkdtempSync(path.join(tmpdir(), "provena-backup-manifest-"));
   mkdirSync(path.join(root, "database"));
   writeFileSync(path.join(root, "database", "app-data.dump"), "archive");
+  await writeBoundAuthUserIds(root, []);
   const database = await createBackupFileRecord(root, "database/app-data.dump");
+  const boundAuthUsers = await createBackupFileRecord(
+    root,
+    "database/bound-auth-user-ids.json",
+  );
   const manifest: ProductionBackupManifest = {
     appVersion: "a".repeat(40),
     backupId: "2026-08-28/1234-1",
     createdAt: "2026-08-28T12:00:00.000Z",
     database: {
       archivePath: "database/app-data.dump",
+      boundAuthUserIdsPath: "database/bound-auth-user-ids.json",
       excludedTables: ["app.schema_revisions"],
       exportedTables: [],
     },
-    files: [database],
-    formatVersion: 1,
+    files: [database, boundAuthUsers].sort((left, right) =>
+      left.path.localeCompare(right.path, "en"),
+    ),
+    formatVersion: 2,
     projectRef: "abcdefghijklmnopqrst",
     schema: {
       currentRevision: "20260828115502",
@@ -112,6 +128,7 @@ test("rejects unsafe or inconsistent remote manifest paths", async () => {
         ...manifest,
         files: [{ ...manifest.files[0], path: "../archive" }],
       },
+      { ...manifest, formatVersion: 1 },
       {
         ...manifest,
         schema: {
@@ -124,6 +141,36 @@ test("rejects unsafe or inconsistent remote manifest paths", async () => {
     }
   } finally {
     rmSync(root, { force: true, recursive: true });
+  }
+});
+
+test("writes and validates only a sorted UUID-only Auth binding catalog", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "provena-auth-catalog-"));
+  mkdirSync(path.join(root, "database"));
+  const ids = [
+    "123e4567-e89b-42d3-a456-426614174000",
+    "223e4567-e89b-42d3-a456-426614174000",
+  ];
+  try {
+    await writeBoundAuthUserIds(root, ids);
+    const { manifest, root: fixtureRoot } = await fixture();
+    try {
+      assert.deepEqual(await readBoundAuthUserIds(root, manifest), ids);
+    } finally {
+      rmSync(fixtureRoot, { force: true, recursive: true });
+    }
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+
+  for (const invalid of [
+    { authUserIds: [ids[1], ids[0]], schemaVersion: 1 },
+    { authUserIds: [ids[0], ids[0]], schemaVersion: 1 },
+    { authUserIds: ["not-a-uuid"], schemaVersion: 1 },
+    { authUserIds: ids, schemaVersion: 2 },
+    { authUserIds: ids, schemaVersion: 1, unexpected: true },
+  ]) {
+    assert.throws(() => parseBoundAuthUserIds(invalid));
   }
 });
 

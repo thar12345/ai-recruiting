@@ -15,6 +15,7 @@ import type { ProductionBackupDestinationConfig } from "../../packages/config/sr
 import {
   createBackupFileRecord,
   parseProductionBackupCompletion,
+  writeBoundAuthUserIds,
   writeProductionBackupManifest,
 } from "./manifest.js";
 import { publishProductionBackup } from "./publish-production-backup.js";
@@ -141,6 +142,7 @@ test("round-trips every encrypted object before uploading completion last", asyn
     mkdirSync(path.join(root, "database"));
     mkdirSync(path.join(root, "storage", "documents"), { recursive: true });
     writeFileSync(path.join(root, "database", "app-data.dump"), "archive");
+    await writeBoundAuthUserIds(root, []);
     writeFileSync(
       path.join(root, "storage", "documents", "00000000.bin"),
       "stored",
@@ -153,17 +155,24 @@ test("round-trips every encrypted object before uploading completion last", asyn
       root,
       "storage/documents/00000000.bin",
     );
+    const boundAuthUsers = await createBackupFileRecord(
+      root,
+      "database/bound-auth-user-ids.json",
+    );
     await writeProductionBackupManifest(root, {
       appVersion: "a".repeat(40),
       backupId: "2026-08-28/1234-1",
       createdAt: "2026-08-28T12:00:00.000Z",
       database: {
         archivePath: "database/app-data.dump",
+        boundAuthUserIdsPath: "database/bound-auth-user-ids.json",
         excludedTables: ["app.schema_revisions"],
         exportedTables: [],
       },
-      files: [database, stored],
-      formatVersion: 1,
+      files: [database, boundAuthUsers, stored].sort((left, right) =>
+        left.path.localeCompare(right.path, "en"),
+      ),
+      formatVersion: 2,
       projectRef: "abcdefghijklmnopqrst",
       schema: {
         currentRevision: "20260828115502",
@@ -196,6 +205,7 @@ test("round-trips every encrypted object before uploading completion last", asyn
 
     assert.deepEqual(runner.uploads, [
       "runs/2026-08-28/1234-1/database/app-data.dump",
+      "runs/2026-08-28/1234-1/database/bound-auth-user-ids.json",
       "runs/2026-08-28/1234-1/storage/documents/00000000.bin",
       "runs/2026-08-28/1234-1/manifest.json",
       "completions/2026-08-28/1234-1.json",
@@ -212,11 +222,12 @@ test("round-trips every encrypted object before uploading completion last", asyn
       ) as unknown,
     );
     assert.equal(completion.status, "complete");
-    assert.equal(completion.objectCount, 3);
+    assert.equal(completion.objectCount, 4);
     assert.deepEqual(
       completion.objects.map(({ key }) => key),
       [
         "runs/2026-08-28/1234-1/database/app-data.dump",
+        "runs/2026-08-28/1234-1/database/bound-auth-user-ids.json",
         "runs/2026-08-28/1234-1/manifest.json",
         "runs/2026-08-28/1234-1/storage/documents/00000000.bin",
       ],

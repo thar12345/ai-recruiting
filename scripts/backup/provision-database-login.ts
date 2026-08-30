@@ -4,7 +4,9 @@ import {
   loadBackupDatabaseProvisioningConfig,
   type BackupDatabaseProvisioningConfig,
 } from "../../packages/config/src/backup.js";
-import { Client } from "pg";
+import { Client, type ClientConfig } from "pg";
+
+import { verifiedPostgresConnection } from "@provena/database/transport-security";
 
 import {
   MAX_SCHEMA_REVISION,
@@ -17,6 +19,7 @@ import {
 } from "./classification.js";
 
 const failureMessage = "Production backup database login provisioning failed.";
+const exportedSnapshotPattern = /^[0-9A-F]{8}-[0-9A-F]{8}-[1-9][0-9]*$/u;
 
 export const backupLoginProvisioningSql = `
 do $provision$
@@ -74,7 +77,7 @@ begin
   end if;
 
   execute pg_catalog.format(
-    'alter role provena_backup_login with login nocreatedb nocreaterole inherit connection limit 1 password %L valid until %L',
+    'alter role provena_backup_login with login nocreatedb nocreaterole inherit connection limit 2 password %L valid until %L',
     pg_catalog.current_setting('provena.backup_password'),
     'infinity'
   );
@@ -89,7 +92,7 @@ alter role provena_backup_login reset all;
 alter role provena_backup_login set statement_timeout = '25min';
 alter role provena_backup_login set lock_timeout = '5s';
 alter role provena_backup_login
-  set idle_in_transaction_session_timeout = '5min';
+  set idle_in_transaction_session_timeout = '30min';
 `.trim();
 
 interface BackupLoginHealthRow {
@@ -112,15 +115,131 @@ interface BackupLoginHealthRow {
   readonly statement_timeout_ms: number;
 }
 
-export async function provisionBackupDatabaseLogin(
-  config: BackupDatabaseProvisioningConfig,
-): Promise<void> {
-  const owner = new Client({
-    application_name: "provena_backup_login_provisioning",
-    connectionString: config.directUrl,
+function backupVerificationClient(
+  connectionString: string,
+  applicationName: string,
+): Client {
+  return new Client(backupLoginClientConfig(connectionString, applicationName));
+}
+
+export function backupLoginClientConfig(
+  connectionString: string,
+  applicationName: string,
+): Readonly<ClientConfig> {
+  return Object.freeze({
+    application_name: applicationName,
+    ...verifiedPostgresConnection(connectionString),
     connectionTimeoutMillis: 10_000,
     query_timeout: 30_000,
   });
+}
+
+interface SnapshotClient {
+  readonly end: () => Promise<void>;
+}
+
+export async function closeBackupSnapshotClients(
+  importer: SnapshotClient,
+  importerConnected: boolean,
+  exporter: SnapshotClient,
+  exporterConnected: boolean,
+): Promise<void> {
+  const results = await Promise.allSettled([
+    Promise.resolve().then(async () => {
+      if (importerConnected) await importer.end();
+    }),
+    Promise.resolve().then(async () => {
+      if (exporterConnected) await exporter.end();
+    }),
+  ]);
+  if (results.some((result) => result.status === "rejected")) {
+    throw new Error(failureMessage);
+  }
+}
+
+async function verifyConcurrentBackupSnapshotAccess(
+  connectionString: string,
+): Promise<void> {
+  const exporter = backupVerificationClient(
+    connectionString,
+    "provena_backup_snapshot_export_verification",
+  );
+  const importer = backupVerificationClient(
+    connectionString,
+    "provena_backup_snapshot_import_verification",
+  );
+  let exporterConnected = false;
+  let exporterTransaction = false;
+  let importerConnected = false;
+  let importerTransaction = false;
+  try {
+    await exporter.connect();
+    exporterConnected = true;
+    await exporter.query("begin isolation level repeatable read read only");
+    exporterTransaction = true;
+    const exported = await exporter.query<{
+      readonly snapshot_id: string;
+    }>("select pg_catalog.pg_export_snapshot() as snapshot_id");
+    const snapshotId = exported.rows[0]?.snapshot_id;
+    if (
+      exported.rows.length !== 1 ||
+      snapshotId === undefined ||
+      !exportedSnapshotPattern.test(snapshotId)
+    ) {
+      throw new Error(failureMessage);
+    }
+
+    await importer.connect();
+    importerConnected = true;
+    await importer.query("begin isolation level repeatable read read only");
+    importerTransaction = true;
+    await importer.query(`set transaction snapshot '${snapshotId}'`);
+    const state = await importer.query<{
+      readonly current_revision: string | null;
+      readonly minimum_runtime_revision: string | null;
+    }>(
+      `select state.current_revision, state.minimum_runtime_revision
+       from app.current_backup_schema_state() as state`,
+    );
+    const row = state.rows[0];
+    if (
+      state.rows.length !== 1 ||
+      row?.current_revision !== MAX_SCHEMA_REVISION ||
+      row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION
+    ) {
+      throw new Error(failureMessage);
+    }
+    await importer.query("commit");
+    importerTransaction = false;
+    await exporter.query("commit");
+    exporterTransaction = false;
+  } catch (error) {
+    if (importerTransaction) {
+      await importer.query("rollback").catch(() => undefined);
+    }
+    if (exporterTransaction) {
+      await exporter.query("rollback").catch(() => undefined);
+    }
+    throw error;
+  } finally {
+    await closeBackupSnapshotClients(
+      importer,
+      importerConnected,
+      exporter,
+      exporterConnected,
+    );
+  }
+}
+
+export async function provisionBackupDatabaseLogin(
+  config: BackupDatabaseProvisioningConfig,
+): Promise<void> {
+  const owner = new Client(
+    backupLoginClientConfig(
+      config.directUrl,
+      "provena_backup_login_provisioning",
+    ),
+  );
   try {
     await owner.connect();
     await owner.query("begin");
@@ -142,12 +261,12 @@ export async function provisionBackupDatabaseLogin(
     await owner.end();
   }
 
-  const backup = new Client({
-    application_name: "provena_backup_login_verification",
-    connectionString: config.backupUrl,
-    connectionTimeoutMillis: 10_000,
-    query_timeout: 30_000,
-  });
+  const backup = new Client(
+    backupLoginClientConfig(
+      config.backupUrl,
+      "provena_backup_login_verification",
+    ),
+  );
   try {
     await backup.connect();
     const result = await backup.query<BackupLoginHealthRow>(
@@ -208,7 +327,7 @@ export async function provisionBackupDatabaseLogin(
       row.role_inherit !== true ||
       row.role_replication !== false ||
       row.role_bypass_rls !== false ||
-      row.role_connection_limit !== 1 ||
+      row.role_connection_limit !== 2 ||
       row.direct_membership_count !== 1 ||
       row.backup_membership !== true ||
       row.private_schema_usage !== false ||
@@ -217,7 +336,7 @@ export async function provisionBackupDatabaseLogin(
       row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
       row.statement_timeout_ms !== 1_500_000 ||
       row.lock_timeout_ms !== 5_000 ||
-      row.idle_transaction_timeout_ms !== 300_000
+      row.idle_transaction_timeout_ms !== 1_800_000
     ) {
       throw new Error(failureMessage);
     }
@@ -228,6 +347,8 @@ export async function provisionBackupDatabaseLogin(
   } finally {
     await backup.end();
   }
+
+  await verifyConcurrentBackupSnapshotAccess(config.backupUrl);
 }
 
 interface ProvisioningDependencies {

@@ -61,6 +61,9 @@ jobs:
       - name: Verify runtime database access
         run: pnpm local:health
 
+      - name: Verify Auth member binding and revocation
+        run: pnpm test:auth-foundation
+
       - name: Run database contract tests
         run: pnpm db:test
 

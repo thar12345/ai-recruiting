@@ -19,6 +19,7 @@ const manifest: ProductionBackupManifest = {
   createdAt: "2026-08-28T12:00:00.000Z",
   database: {
     archivePath: "database/app-data.dump",
+    boundAuthUserIdsPath: "database/bound-auth-user-ids.json",
     excludedTables: ["app.schema_revisions"],
     exportedTables: [],
   },
@@ -28,8 +29,13 @@ const manifest: ProductionBackupManifest = {
       path: "database/app-data.dump",
       sha256: "b".repeat(64),
     },
+    {
+      bytes: 24,
+      path: "database/bound-auth-user-ids.json",
+      sha256: "c".repeat(64),
+    },
   ],
-  formatVersion: 1,
+  formatVersion: 2,
   projectRef: "abcdefghijklmnopqrst",
   schema: {
     currentRevision: "20260828115502",
@@ -61,7 +67,7 @@ test("downloads one exact backup into an absolute runner directory", async () =>
   assert.equal(exitCode, 0);
   assert.equal(calls, 1);
   assert.deepEqual(stdout, [
-    "Production backup download passed (1 retained files).",
+    "Production backup download passed (2 retained files).",
   ]);
 });
 

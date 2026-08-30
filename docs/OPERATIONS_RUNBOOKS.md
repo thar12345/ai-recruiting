@@ -1,16 +1,18 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local workflow checks and a successful credentialed staging canary, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, manual hosted database-recovery automation, and external backup-health alerting are available, while production hosted resources, live application telemetry ingestion and alerting, live backup resources, and the first hosted recovery execution remain pending<br>
-**Last updated:** August 29, 2026
+**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local Auth admission and Member bootstrap checks, bound-Member backup reconciliation, local workflow checks and a successful credentialed staging canary, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, manual hosted database-recovery automation, and external backup-health alerting are available, while guarded browser Auth, hosted Auth/provider activation, production hosted resources, live application telemetry ingestion and alerting, live backup resources, and the first hosted recovery execution remain pending<br>
+**Last updated:** August 30, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
 
 The infrastructure sequence owns neutral health/readiness, logging, release,
-backup, and recovery mechanisms. Product-specific alerts and runbooks for
-Slack, providers, Auth, Storage objects, Vault credentials, inbox/outbox, and
-business records become executable only with the full-stack feature that owns
-those resources. Their target handling remains documented here, but it does not
-claim those resources or workflows currently exist.
+backup, and recovery mechanisms. Member admission, first-Member bootstrap, and
+recovery reconciliation are executable only against the checked local database
+foundation. Browser/hosted Auth and product-specific alerts or runbooks for
+Slack, providers, Storage objects, Vault credentials, inbox/outbox, and business
+records become executable only with the full-stack feature and approved hosted
+resources that own them. Their target handling remains documented here without
+claiming those resources or workflows currently exist.
 
 ## Ownership and objectives
 
@@ -154,11 +156,13 @@ Supabase foundation and performs recovery verification using only short-lived
 AWS credentials and destination configuration; production database and Storage
 source secrets are not exposed to the recovery step.
 
-Every bundle contains a data-only custom PostgreSQL archive plus an exact
-manifest of schema/application revisions, table dispositions, Storage source
-keys and ETags, byte counts, and SHA-256 digests. Publication first verifies
-the destination role, versioning, public-access block, SSE-KMS configuration,
-and KMS key; it then writes to a fresh
+Every bundle contains a data-only custom PostgreSQL archive, a versioned catalog
+of bound Auth UUIDs captured in the same exported PostgreSQL snapshot, and an
+exact manifest of schema/application revisions, table dispositions, Storage
+source keys and ETags, byte counts, and SHA-256 digests. The catalog contains no
+Auth identity record or payload, credential, session, or provider token.
+Publication first verifies the destination role, versioning, public-access
+block, SSE-KMS configuration, and KMS key; it then writes to a fresh
 `runs/<YYYY-MM-DD>/<run-id>-<attempt>/` prefix, downloads the complete bundle,
 rechecks its manifest and checksums, and writes
 `completions/<YYYY-MM-DD>/<run-id>-<attempt>.json` last. The current generic
@@ -173,15 +177,18 @@ and an explicit read-all backup policy.
 Recovery verification downloads the exact versioned completion record and each
 recorded bundle object, then rechecks object sizes, version IDs, SSE-KMS key
 evidence, the manifest digest, and every file digest. It recreates the checked
-schema in a separate database inside the local PostgreSQL 17 stack, restores the
-logical archive, verifies restored tables are readable, and removes both the
-temporary database and downloaded files. This is executable evidence that the
-retained database bundle can be loaded. It materializes and verifies the
-classified Storage files but does not restore a hosted Supabase project,
-repopulate the Supabase Storage service, or perform feature-owned
-reconciliation. Pull-request database CI also creates a classified local
-archive, proves a successful restore, forces one archive failure, and requires
-both disposable databases to be removed.
+schema in a separate database inside the local PostgreSQL 17 stack, creates only
+the cataloged UUID-only Auth placeholders needed by the Member foreign key,
+restores the logical archive, clears every Member/Auth binding, deletes the
+placeholders, proves zero Auth users and identities remain, verifies restored
+tables are readable, and removes both the temporary database and downloaded
+files. This is executable evidence that the retained database bundle can be
+loaded without restoring usable Auth state. It materializes and verifies the
+classified Storage files but does not restore a hosted Supabase project or
+repopulate the Supabase Storage service. Pull-request database CI also creates a
+classified local archive with a bound synthetic Member, proves a successful
+restore and reconciliation, forces one archive failure, and requires both
+disposable databases to be removed.
 
 Independently of GitHub scheduling, the AWS monitor lists exact versioned
 completion keys every hour, reads the newest current version, and validates its
@@ -222,11 +229,13 @@ Complete these steps in order:
    ```
 
    `DIRECT_URL` and `BACKUP_DATABASE_URL` must contain different passwords. The
-   command creates or normalizes one non-elevated, one-connection login, grants
-   only `provena_backup`, applies 25-minute statement, 5-second lock, and
-   5-minute idle-transaction limits, and verifies its real access and complete
-   database-table classification. It stores the login password as SCRAM-SHA-256
-   and never prints it.
+   command creates or normalizes one non-elevated login with exactly two
+   connections for the snapshot exporter and dump importer, grants only
+   `provena_backup`, applies a 25-minute statement limit, a 5-second lock limit,
+   and a 30-minute idle-transaction limit so the exported backup snapshot remains
+   valid for the bounded dump, and verifies concurrent snapshot import, real
+   access, and complete database-table classification. It stores the login
+   password as SCRAM-SHA-256 and never prints it.
 
 4. Populate the existing `production-backup` GitHub environment with exactly:
 
@@ -315,11 +324,12 @@ backup execution has produced a retained bundle:
    manifest, hashes, source project, current schema, classification, and typed
    recovery ref; reset the recovery project from checked migrations; prove the
    clean migration/classification/Storage baseline, zero Auth users/identities,
-   and absence of login-capable `provena_*` roles; restore the data-only `app`
-   archive with pinned PostgreSQL 17.6; verify migration state, schema, table
-   readability, and the same isolation boundary; then reset and verify the
-   recovery project again. The downloaded bundle is removed and no artifact is
-   uploaded.
+   and absence of login-capable `provena_*` roles; create only the cataloged
+   UUID-only Auth placeholders; restore the data-only `app` archive with pinned
+   PostgreSQL 17.6; clear every Member/Auth binding and remove the placeholders;
+   verify migration state, schema, table readability, zero Auth users/identities,
+   and the same isolation boundary; then reset and verify the recovery project
+   again. The downloaded bundle is removed and no artifact is uploaded.
 6. A hard cancellation can interrupt GitHub's `always()` cleanup. Until an
    operator has rerun and verified the cleanup command below from a reviewed
    protected shell, treat the recovery project as contaminated and do not use
@@ -344,11 +354,12 @@ The preflight deliberately fails before any recovery-target mutation when the
 manifest or current checked classification contains a Storage bucket. The
 bundle format does not preserve enough bucket/service metadata to claim a
 hosted Storage restore. This drill proves only current-schema `app` database
-recovery in the dedicated project. It does not restore Auth, Storage service
-state, Vault/root keys, runtime logins, provider/platform configuration, or
-feature-owned reconciliation; it does not test production cutover and makes no
-full-RTO claim. Older-schema restore, Storage-service restore, complete Supabase
-disaster recovery, retention deletion, and Object Lock automation remain
+recovery and the checked Member/Auth reconciliation in the dedicated project.
+It does not restore Auth, Storage service state, Vault/root keys, runtime logins,
+provider/platform configuration, or any other feature-owned reconciliation; it
+does not test production cutover and makes no full-RTO claim. Older-schema
+restore, Storage-service restore, complete Supabase disaster recovery, retention
+deletion, and Object Lock automation remain
 deferred. The 35-daily/12-monthly retention goal is therefore not yet enforced.
 Hosted runtime telemetry activation and general application alerting also
 remain separate from the implemented backup-specific monitor.

@@ -48,13 +48,13 @@ enabled = false
 [storage.vector]
 enabled = false
 
-# Only the local Auth service is scaffolded. Providers, hooks, users, and sign-in
-# flows are excluded from the infrastructure foundation.
+# OAuth user creation is admitted only through the database allowlist hook.
+# Email, SMS, phone, and anonymous signup surfaces remain disabled.
 [auth]
 enabled = true
 site_url = "http://127.0.0.1:3000"
 additional_redirect_urls = []
-enable_signup = false
+enable_signup = true
 enable_anonymous_sign_ins = false
 
 [auth.email]
@@ -62,6 +62,10 @@ enable_signup = false
 
 [auth.sms]
 enable_signup = false
+
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/private/before_user_created"
 
 [edge_runtime]
 enabled = false
