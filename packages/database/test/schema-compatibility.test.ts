@@ -5,6 +5,7 @@ import {
   MAX_SCHEMA_REVISION,
   MINIMUM_RUNTIME_SCHEMA_REVISION,
   MIN_SCHEMA_REVISION,
+  WEB_MIN_SCHEMA_REVISION,
 } from "../src/schema-compatibility.js";
 
 describe("schema compatibility", () => {
@@ -22,6 +23,31 @@ describe("schema compatibility", () => {
 
     expect(result).toEqual({ ...state, status: "compatible" });
     expect(Object.isFrozen(result)).toBe(true);
+  });
+
+  it("requires the Auth schema head for the guarded web runtime", () => {
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: "20260830020852",
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WEB_MIN_SCHEMA_REVISION,
+      ),
+    ).toEqual({ status: "incompatible" });
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: WEB_MIN_SCHEMA_REVISION,
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WEB_MIN_SCHEMA_REVISION,
+      ),
+    ).toEqual({
+      currentRevision: WEB_MIN_SCHEMA_REVISION,
+      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+      status: "compatible",
+    });
   });
 
   it.each([

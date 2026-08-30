@@ -29,11 +29,11 @@ export function createBrowserSuite({
     testDir: "./e2e",
     ...(testIgnore === undefined ? {} : { testIgnore }),
     ...(testMatch === undefined ? {} : { testMatch }),
-    fullyParallel: true,
+    fullyParallel: false,
     forbidOnly: isCI,
     failOnFlakyTests: isCI,
     retries: isCI ? 2 : 0,
-    ...(isCI ? { workers: 1 } : {}),
+    workers: 1,
     outputDir: `test-results/${reportName}`,
     reporter: isCI
       ? [
@@ -60,7 +60,7 @@ export function createBrowserSuite({
       baseURL,
       colorScheme: "light",
       screenshot: "only-on-failure",
-      trace: isCI ? "on-first-retry" : "retain-on-failure",
+      trace: "off",
     },
     projects: [
       {
@@ -73,6 +73,7 @@ export function createBrowserSuite({
     ],
     webServer: {
       command,
+      env: { APP_ORIGIN: baseURL },
       url: `${baseURL}${readinessPath}`,
       reuseExistingServer,
       timeout: 120_000,

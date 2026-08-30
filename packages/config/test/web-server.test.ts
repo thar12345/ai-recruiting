@@ -114,6 +114,48 @@ describe("web server environment", () => {
     },
   );
 
+  it.each(["local", "test"])(
+    "accepts the exact browser-test origins in %s",
+    (appEnv) => {
+      for (const appOrigin of [
+        "http://127.0.0.1:3100",
+        "http://127.0.0.1:3101",
+      ]) {
+        expect(
+          parseWebServerEnv({
+            ...localWebEnv,
+            APP_ENV: appEnv,
+            NEXT_PUBLIC_APP_ENV: appEnv,
+            APP_ORIGIN: appOrigin,
+          }).appOrigin,
+        ).toBe(appOrigin);
+      }
+    },
+  );
+
+  it.each(["local", "test"])(
+    "rejects near browser-test origin variants in %s",
+    (appEnv) => {
+      for (const appOrigin of [
+        "http://127.0.0.1:3099",
+        "http://127.0.0.1:3102",
+        "http://localhost:3100",
+        "http://127.0.0.2:3100",
+        "https://127.0.0.1:3100",
+        "http://127.0.0.1:3100/",
+      ]) {
+        expect(() =>
+          parseWebServerEnv({
+            ...localWebEnv,
+            APP_ENV: appEnv,
+            NEXT_PUBLIC_APP_ENV: appEnv,
+            APP_ORIGIN: appOrigin,
+          }),
+        ).toThrow(/APP_ORIGIN/);
+      }
+    },
+  );
+
   it.each(["staging", "production"])(
     "requires canonical HTTPS origins in %s",
     (appEnv) => {

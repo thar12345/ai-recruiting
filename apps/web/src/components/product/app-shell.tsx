@@ -14,7 +14,7 @@ import {
   SettingsIcon,
 } from "lucide-react";
 
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/sidebar";
 import { ProvenaMark } from "@/components/product/provena-mark";
 import { ThemeMenuGroup } from "@/components/product/theme-menu-group";
+import { signOut } from "@/lib/auth/actions";
 
 type ShellRoute = "/roles" | "/triage" | "/companies" | "/settings";
 
@@ -77,8 +78,21 @@ const subscribe = () => () => undefined;
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+type AppShellMember = Readonly<{
+  avatarUrl: string | null;
+  displayName: string | null;
+  initials: string;
+}>;
+
+export function AppShell({
+  children,
+  member,
+}: {
+  children: React.ReactNode;
+  member: AppShellMember;
+}) {
   const t = useTranslations("Product.Shell");
+  const memberLabel = member.displayName ?? t("memberFallback");
   const mounted = useSyncExternalStore(
     subscribe,
     getClientSnapshot,
@@ -119,10 +133,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   render={<SidebarMenuButton size="lg" />}
                   disabled={!mounted}
                 >
-                  <Avatar size="sm">
-                    <AvatarFallback>{t("memberInitials")}</AvatarFallback>
+                  <Avatar size="sm" aria-hidden="true">
+                    {member.avatarUrl === null ? null : (
+                      <AvatarImage
+                        src={member.avatarUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                      />
+                    )}
+                    <AvatarFallback>{member.initials}</AvatarFallback>
                   </Avatar>
-                  <span className="truncate">{t("memberName")}</span>
+                  <span className="truncate">{memberLabel}</span>
                   <ChevronUpIcon className="ml-auto" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -134,12 +155,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <ThemeMenuGroup />
                   </DropdownMenuGroup>
                   <DropdownMenuSeparator />
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem>
-                      <LogOutIcon />
-                      {t("signOut")}
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
+                  <form action={signOut}>
+                    <DropdownMenuGroup>
+                      <DropdownMenuItem
+                        render={<button type="submit" />}
+                        nativeButton
+                      >
+                        <LogOutIcon />
+                        {t("signOut")}
+                      </DropdownMenuItem>
+                    </DropdownMenuGroup>
+                  </form>
                 </DropdownMenuContent>
               </DropdownMenu>
             </SidebarMenuItem>

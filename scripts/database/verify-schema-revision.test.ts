@@ -5,6 +5,8 @@ import {
   MAX_SCHEMA_REVISION,
   MIN_SCHEMA_REVISION,
   MINIMUM_RUNTIME_SCHEMA_REVISION,
+  WEB_MIN_SCHEMA_REVISION,
+  WORKER_MIN_SCHEMA_REVISION,
 } from "../../packages/database/src/schema-compatibility.js";
 import {
   SchemaRevisionContractError,
@@ -26,6 +28,8 @@ test("accepts a compiled range whose max is the latest checked migration", () =>
     ...new Set([
       MIN_SCHEMA_REVISION,
       MINIMUM_RUNTIME_SCHEMA_REVISION,
+      WEB_MIN_SCHEMA_REVISION,
+      WORKER_MIN_SCHEMA_REVISION,
       MAX_SCHEMA_REVISION,
     ]),
   ].sort();

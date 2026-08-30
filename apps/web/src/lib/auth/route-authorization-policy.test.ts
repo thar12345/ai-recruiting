@@ -1,0 +1,84 @@
+// @vitest-environment node
+
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+const appDirectory = fileURLToPath(new URL("../../app", import.meta.url));
+const sourceDirectory = fileURLToPath(new URL("../..", import.meta.url));
+
+function relativeFiles(
+  directory: string,
+  predicate: (fileName: string) => boolean,
+): readonly string[] {
+  const results: string[] = [];
+  const visit = (current: string) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const absolute = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        visit(absolute);
+      } else if (entry.isFile() && predicate(entry.name)) {
+        results.push(path.relative(directory, absolute));
+      }
+    }
+  };
+  visit(directory);
+  return results.sort();
+}
+
+describe("web authorization inventory", () => {
+  it("keeps every human product leaf explicit about current-Member access", () => {
+    const publicOrTransitionPages = new Set([
+      "(auth)/login/page.tsx",
+      "(auth)/not-authorized/page.tsx",
+    ]);
+    const pages = relativeFiles(appDirectory, (name) => name === "page.tsx");
+
+    expect(pages).toContain("(auth)/login/page.tsx");
+    for (const page of pages) {
+      const source = readFileSync(path.join(appDirectory, page), "utf8");
+      if (publicOrTransitionPages.has(page)) {
+        expect(source, page).not.toContain("requireMember");
+      } else {
+        expect(source, page).toContain(
+          'import { requireMember } from "@/lib/auth/require-member";',
+        );
+        expect(source, page).toContain("await requireMember();");
+      }
+    }
+  });
+
+  it("keeps the unknown-route page behind the final Member guard", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "not-found.tsx"),
+      "utf8",
+    );
+
+    expect(source).toContain(
+      'import { requireMember } from "@/lib/auth/require-member";',
+    );
+    expect(source).toContain("await requireMember();");
+  });
+
+  it("requires every Route Handler to enter the reviewed route matrix", () => {
+    expect(relativeFiles(appDirectory, (name) => name === "route.ts")).toEqual([
+      "api/health/route.ts",
+      "api/ready/route.ts",
+      "auth/callback/route.ts",
+    ]);
+  });
+
+  it("requires every Server Action module to enter the reviewed action matrix", () => {
+    const actionModules = relativeFiles(
+      sourceDirectory,
+      (name) => name.endsWith(".ts") || name.endsWith(".tsx"),
+    ).filter((file) => {
+      const source = readFileSync(path.join(sourceDirectory, file), "utf8");
+      return /^\s*["']use server["'];/u.test(source);
+    });
+
+    expect(actionModules).toEqual(["lib/auth/actions.ts"]);
+  });
+});

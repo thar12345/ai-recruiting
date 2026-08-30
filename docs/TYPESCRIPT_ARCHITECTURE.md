@@ -1,18 +1,18 @@
 # Provena OS TypeScript Architecture
 
-**Status:** Accepted target contract; both deployables, workspace/config boundaries, generic runtime database access, the domain/application/database Auth admission and Member-access foundation, the neutral workflow runtime, runtime logging/tracing/error instrumentation, and the fixture-backed V1 frontend skeleton are implemented; Supabase SSR, guarded browser routes, and editable Settings membership remain target contracts<br>
+**Status:** Accepted target contract; both deployables, workspace/config boundaries, generic runtime database access, Google-only Supabase SSR and guarded Member access, the neutral workflow runtime, runtime logging/tracing/error instrumentation, and the fixture-backed V1 frontend skeleton are implemented; editable Settings membership and the remaining business slices remain target contracts<br>
 **Last updated:** August 30, 2026<br>
 **Authority:** [MVP PRD](./PRD.md), then accepted [ADRs](./adr/README.md)
 
 This document makes the TypeScript modular-monolith boundary executable. A new engineer should be able to scaffold packages, place code, and review imports without inventing another architecture.
 
-Sections describing business commands, Supabase SSR, Slack/providers, outbox
+Sections describing business commands, Slack/providers, outbox
 delivery, or business workflow behavior are contracts for the full-stack feature
-that owns that capability. The checked Auth foundation now provides normalized
-Member identity types, application authorization/binding operations, and the
-protected database adapter; its browser/session files below remain target paths
-until the guarded-app slice. A target file or route shown below should not be
-created early merely to satisfy this document.
+that owns that capability. The checked Auth slice provides normalized Member
+identity types, application authorization/binding operations, the protected
+database adapter, SSR session handling, callback/actions, and continuing page
+guards. A remaining target file or route shown below should not be created early
+merely to satisfy this document.
 
 ## Target repository tree
 
@@ -33,7 +33,7 @@ provena-os/
 │   │   ├── src/lib/supabase/
 │   │   ├── src/server/actions/      # thin authenticated Server Actions
 │   │   ├── src/server/routes/       # thin Route Handler composition
-│   │   └── src/proxy.ts             # one route/session proxy; currently guards the dev-only design system
+│   │   └── src/proxy.ts             # one optimistic Auth/route-session proxy
 │   └── workflows/                   # Next.js service deployed separately on Vercel
 │       ├── src/app/api/health/route.ts
 │       ├── src/app/api/ready/route.ts
@@ -163,26 +163,36 @@ The application layer declares repository, clock, ID, object-storage, provider, 
 Use `@supabase/ssr` for cookie-based Google Auth and keep the files explicit:
 
 ```text
-apps/web/src/lib/supabase/client.ts       # createBrowserClient; Auth and authorized Storage only
 apps/web/src/lib/supabase/server.ts       # createServerClient using next/headers cookies
-apps/web/src/lib/supabase/proxy.ts        # refresh/validate cookie session on matching routes
+apps/web/src/lib/supabase/proxy-session.ts # refresh/validate and replay cookies/headers
+apps/web/src/lib/auth/actions.ts          # Google initiation and idempotent local logout
 apps/web/src/lib/auth/require-member.ts   # verified user + current app.members lookup
-apps/web/src/app/auth/callback/route.ts   # exchangeCodeForSession, getUser, member bind, safe redirect
+apps/web/src/app/auth/callback/route.ts   # PKCE exchange, providerless session, member bind, safe redirect
 apps/web/src/app/(auth)/login/page.tsx
 apps/web/src/app/(auth)/not-authorized/page.tsx
 ```
 
-There is one root `apps/web/src/proxy.ts`. It currently makes the development design-system route unavailable outside development; the Auth feature extends the same proxy with Supabase cookie refresh. English is fixed in the `next-intl` request configuration and needs no proxy, cookie, or locale-routing layer.
+There is one root `apps/web/src/proxy.ts`. It preserves the bare production
+design-system `404`, operational route contracts, optimistic Supabase claim
+verification, cookie refresh, and fixed human/API classifications. English is
+fixed in the `next-intl` request configuration and needs no locale-routing
+layer.
 
 Rules:
 
 - Google OAuth is the only sign-in method and uses PKCE.
-- The callback runs `exchangeCodeForSession(code)` and then `getUser()` before binding a Member. Continuing guards use verified `getClaims()` where sufficient and `getUser()` when current server user data is required; never trust `getSession()` or an unsigned cookie.
+- The callback runs `exchangeCodeForSession(code)`, then re-persists only the
+  Supabase access/refresh pair through `setSession()` before binding a Member.
+  The verified user returned by that operation is authoritative; Google provider
+  tokens from the one-time exchange are never committed to the session cookie.
+  Continuing guards use `getUser()` before the current-Member lookup; only the
+  optimistic proxy uses verified `getClaims()`. Never trust `getSession()` or an
+  unsigned cookie.
 - Proxy refreshes session cookies only. It does not make the final authorization decision; pages/actions/routes still call `requireMember()`.
 - `requireMember()` verifies provider/email claims, then loads the active Member by both `auth_user_id` and normalized email. It runs on every protected page, Server Action, and human Route Handler.
 - The database Before User Created hook is the first allowlist gate; `requireMember()` is the continuing gate. Revocation therefore takes effect without waiting for JWT expiry.
 - Redirect destinations are selected from a fixed internal allowlist. Never redirect to an arbitrary query-string URL.
-- Browser Supabase access is limited to Auth and explicitly authorized private Storage operations. Browser code does not query `app` business tables.
+- The current browser receives only HttpOnly Auth cookies and never instantiates a Supabase client or queries `app` business tables. A later authorized private-Storage slice must add and review its browser boundary explicitly.
 - Apply private/no-store response headers to any response that refreshes or handles a session.
 
 ## Boundary validation and serialization
@@ -290,8 +300,8 @@ TypeScript infrastructure is ready for product code only when:
 - current English-copy catalogue, colour, unit, browser, and accessibility checks still pass;
 - `pnpm check:foundation` runs all static, database, integration, and build gates documented in [Local Development and Testing](./LOCAL_DEVELOPMENT_AND_TESTING.md).
 
-The checked Member-access package/repository foundation has its own local
-acceptance coverage. Supabase SSR and guarded product access, editable membership,
-other business commands, outbox delivery, and end-to-end product smoke paths
-become acceptance criteria for the full-stack feature that introduces each of
-them, not for the neutral infrastructure foundation.
+The checked Auth/Member-access slice has local unit, database, synthetic-session,
+browser, and accessibility coverage. Editable membership, other business
+commands, outbox delivery, and their end-to-end product smoke paths become
+acceptance criteria for the full-stack feature that introduces each of them,
+not for the neutral infrastructure foundation.

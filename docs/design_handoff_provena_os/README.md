@@ -67,9 +67,10 @@ below and are enforced by the current React implementation.
 
 The checked frontend recreates the wireframe structure with shadcn/ui under
 `apps/web`. It is intentionally fixture-backed: routes, responsive layout,
-cards, tables, dialogs, drawers, status variants, and empty states are present,
-while authentication, database reads, Server Actions, providers, and workflow
-logic remain for the PRD feature slices.
+cards, tables, dialogs, drawers, status variants, and empty states are present.
+Google Auth, current-Member access, shell identity, and logout now guard those
+screens; recruiting database reads and mutations, Settings membership commands,
+providers, and workflow logic remain for their PRD feature slices.
 
 | Product surface           | Route                                                      |
 | ------------------------- | ---------------------------------------------------------- |

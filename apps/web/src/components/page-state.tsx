@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 type PageStateProps = {
   eyebrow?: ReactNode;
   title: ReactNode;
-  description: ReactNode;
+  description?: ReactNode;
   action?: ReactNode;
   announceError?: boolean;
 };
@@ -30,7 +30,9 @@ export function PageState({
           <h1 className="font-heading type-display-title font-semibold tracking-display-title text-balance">
             {title}
           </h1>
-          <p className="text-pretty text-muted-foreground">{description}</p>
+          {description ? (
+            <p className="text-pretty text-muted-foreground">{description}</p>
+          ) : null}
         </div>
         {action ? <div>{action}</div> : null}
       </section>

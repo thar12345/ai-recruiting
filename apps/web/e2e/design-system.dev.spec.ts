@@ -1,6 +1,7 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import { expectNoAccessibilityViolations } from "./accessibility";
+import { test } from "./authenticated-test";
 
 function contrastRatio(foreground: string, background: string) {
   const luminance = (value: string) => {

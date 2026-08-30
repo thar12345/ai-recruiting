@@ -6,7 +6,7 @@ import { loadWorkflowsReadinessConfig } from "@provena/config/workflows-readines
 import {
   createDatabase,
   MAX_SCHEMA_REVISION,
-  MIN_SCHEMA_REVISION,
+  WORKER_MIN_SCHEMA_REVISION,
   type Database,
 } from "@provena/database";
 
@@ -20,8 +20,8 @@ vi.mock("@provena/config/workflows-readiness", () => ({
 
 vi.mock("@provena/database", () => ({
   createDatabase: vi.fn(),
-  MAX_SCHEMA_REVISION: "20260830020852",
-  MIN_SCHEMA_REVISION: "20260828111059",
+  MAX_SCHEMA_REVISION: "20260830094041",
+  WORKER_MIN_SCHEMA_REVISION: "20260828111059",
 }));
 
 vi.mock("../../../observability", () => ({
@@ -95,7 +95,7 @@ describe("workflows readiness route", () => {
     await expectJson(response, {
       minimumRuntimeSchemaRevision: "20260827114317",
       runtimeMaximumSchemaRevision: MAX_SCHEMA_REVISION,
-      runtimeMinimumSchemaRevision: MIN_SCHEMA_REVISION,
+      runtimeMinimumSchemaRevision: WORKER_MIN_SCHEMA_REVISION,
       schemaRevision: MAX_SCHEMA_REVISION,
       status: "ready",
     });

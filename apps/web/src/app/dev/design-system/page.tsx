@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { colourBook, type ColourToken } from "@/design-system/colour-registry";
+import { requireMember } from "@/lib/auth/require-member";
 import { cn } from "@/lib/utils";
 
 import { ThemeToggle } from "./theme-toggle";
@@ -57,6 +58,7 @@ export default async function DesignSystemPage() {
     notFound();
   }
 
+  await requireMember();
   const t = await getTranslations("DesignSystem");
   const selectItems = [
     { label: t("controls.selectActive"), value: "active" },

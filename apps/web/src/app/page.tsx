@@ -1,5 +1,8 @@
 import { redirect } from "next/navigation";
 
-export default function Home() {
+import { requireMember } from "@/lib/auth/require-member";
+
+export default async function Home() {
+  await requireMember();
   redirect("/roles");
 }

@@ -7,7 +7,7 @@ import {
 import {
   createDatabase,
   MAX_SCHEMA_REVISION,
-  MIN_SCHEMA_REVISION,
+  WEB_MIN_SCHEMA_REVISION,
   type Database,
 } from "@provena/database";
 import {
@@ -108,7 +108,7 @@ async function checkReadiness(request: Request): Promise<Response> {
     {
       minimumRuntimeSchemaRevision: compatibility.minimumRuntimeRevision,
       runtimeMaximumSchemaRevision: MAX_SCHEMA_REVISION,
-      runtimeMinimumSchemaRevision: MIN_SCHEMA_REVISION,
+      runtimeMinimumSchemaRevision: WEB_MIN_SCHEMA_REVISION,
       schemaRevision: compatibility.currentRevision,
       status: "ready",
     },

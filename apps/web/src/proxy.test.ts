@@ -1,0 +1,236 @@
+// @vitest-environment node
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { NextRequest, type NextResponse } from "next/server";
+
+import type {
+  ProxySessionState,
+  RefreshedProxySession,
+} from "@/lib/supabase/proxy-session";
+
+const refreshProxySession = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/supabase/proxy-session", () => ({ refreshProxySession }));
+
+import { config, proxy } from "./proxy";
+
+function request(pathname: string): NextRequest {
+  return new NextRequest(`https://app.provena.test${pathname}`);
+}
+
+function session(state: ProxySessionState): RefreshedProxySession {
+  return {
+    applyTo(response: NextResponse) {
+      response.headers.set("X-Test-Session-Applied", "true");
+      return response;
+    },
+    state,
+  };
+}
+
+async function expectNext(response: NextResponse): Promise<void> {
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-middleware-next")).toBe("1");
+}
+
+describe("root Auth proxy", () => {
+  beforeEach(() => {
+    refreshProxySession.mockReset();
+    refreshProxySession.mockResolvedValue(session("anonymous"));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(["/api/health", "/api/ready"])(
+    "preserves the %s operational contract without touching Auth",
+    async (pathname) => {
+      const response = await proxy(request(pathname));
+
+      await expectNext(response);
+      expect(refreshProxySession).not.toHaveBeenCalled();
+      expect(response.headers.get("cache-control")).toBeNull();
+    },
+  );
+
+  it.each([
+    "/_next/static/app.js",
+    "/brand/provena-logo.png",
+    "/favicon.ico",
+    "/robots.txt",
+    "/sitemap.xml",
+  ])("bypasses Auth for the static path %s", async (pathname) => {
+    const response = await proxy(request(pathname));
+
+    await expectNext(response);
+    expect(refreshProxySession).not.toHaveBeenCalled();
+  });
+
+  it("keeps the production design system a bare no-store 404", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+
+    const response = await proxy(request("/dev/design-system/internal"));
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.text()).toBe("");
+    expect(refreshProxySession).not.toHaveBeenCalled();
+  });
+
+  it("protects the development design system like a human page", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+
+    const response = await proxy(request("/dev/design-system"));
+
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      "https://app.provena.test/login",
+    );
+    expect(response.headers.get("x-test-session-applied")).toBe("true");
+  });
+
+  it.each(["/login", "/not-authorized", "/auth/callback"])(
+    "allows the Auth transition %s after session handling",
+    async (pathname) => {
+      refreshProxySession.mockResolvedValue(session("unavailable"));
+
+      const response = await proxy(request(pathname));
+
+      await expectNext(response);
+      expect(response.headers.get("x-test-session-applied")).toBe("true");
+    },
+  );
+
+  it("redirects an optimistic authenticated login request to the fixed workspace", async () => {
+    refreshProxySession.mockResolvedValue(session("authenticated"));
+
+    const response = await proxy(
+      request("/login?next=https://attacker.invalid/steal"),
+    );
+
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      "https://app.provena.test/roles",
+    );
+    expect(response.headers.get("x-test-session-applied")).toBe("true");
+  });
+
+  it("does not replay an authenticated login mutation against the workspace", async () => {
+    refreshProxySession.mockResolvedValue(session("authenticated"));
+
+    const response = await proxy(
+      new NextRequest("https://app.provena.test/login", {
+        method: "POST",
+        body: "server-action-body",
+      }),
+    );
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      "https://app.provena.test/roles",
+    );
+  });
+
+  it("redirects an anonymous human request to one fixed login path", async () => {
+    const response = await proxy(
+      request("/roles?next=https://attacker.invalid/steal#fragment"),
+    );
+
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      "https://app.provena.test/login",
+    );
+    expect(response.headers.get("x-test-session-applied")).toBe("true");
+  });
+
+  it("converts an anonymous protected mutation to a safe GET redirect", async () => {
+    const response = await proxy(
+      new NextRequest("https://app.provena.test/settings", {
+        method: "POST",
+        body: "sensitive-form-body",
+      }),
+    );
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      "https://app.provena.test/login",
+    );
+  });
+
+  it.each(["/api", "/api/candidates", "/api/health/internal"])(
+    "maps anonymous human API %s to JSON 401",
+    async (pathname) => {
+      const response = await proxy(request(pathname));
+
+      expect(response.status).toBe(401);
+      expect(response.headers.get("content-type")).toContain(
+        "application/json",
+      );
+      await expect(response.json()).resolves.toEqual({
+        status: "unauthenticated",
+      });
+    },
+  );
+
+  it.each([
+    ["/roles", 503, ""],
+    ["/api/candidates", 503, '{"status":"unavailable"}'],
+  ] as const)(
+    "fails closed when Auth is unavailable for %s",
+    async (pathname, status, body) => {
+      refreshProxySession.mockResolvedValue(session("unavailable"));
+
+      const response = await proxy(request(pathname));
+
+      expect(response.status).toBe(status);
+      expect(await response.text()).toBe(body);
+      expect(response.headers.get("x-test-session-applied")).toBe("true");
+    },
+  );
+
+  it.each(["/", "/roles", "/api/candidates"])(
+    "passes an authenticated optimistic request for %s to the final guard",
+    async (pathname) => {
+      refreshProxySession.mockResolvedValue(session("authenticated"));
+
+      const response = await proxy(request(pathname));
+
+      await expectNext(response);
+      expect(response.headers.get("x-test-session-applied")).toBe("true");
+    },
+  );
+});
+
+describe("proxy matcher", () => {
+  it.each([
+    "/",
+    "/roles",
+    "/api/health",
+    "/api/new-route",
+    "/favicon.ico",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/faviconXico-private",
+    "/robots.txt/private",
+    "/sitemap.xml-secret",
+    "/brand",
+    "/brandish/private",
+    "/_next",
+  ])("matches the guarded or explicitly classified path %s", (url) => {
+    expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url })).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    "/_next/static/chunks/app.js",
+    "/_next/image",
+    "/brand/provena-logo.png",
+  ])("excludes the static/framework path %s", (url) => {
+    expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url })).toBe(
+      false,
+    );
+  });
+});

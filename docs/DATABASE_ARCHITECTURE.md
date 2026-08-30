@@ -1,18 +1,18 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract; its empty, default-deny relational baseline is checked under ADR 0006, and the local Auth admission, Member binding, bootstrap, and recovery foundation is also checked, while guarded browser Auth, editable membership, hosted Auth activation, and other product behavior remain pending<br>
+**Status:** Accepted V1 logical/physical contract; its empty, default-deny relational baseline is checked under ADR 0006, and local Auth admission, Member binding, guarded browser access, bootstrap, and recovery are also checked, while editable membership, hosted Auth activation, and other product behavior remain pending<br>
 **Last updated:** August 30, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
 This document defines the canonical Supabase/PostgreSQL model for Provena OS. It covers the full V1 product even when an individual feature is temporarily descoped, so a shortcut in the first pilot does not force a destructive remodel later.
 
 The full table and enum catalog is materialized in checked SQL and Prisma as an
-empty, default-deny baseline. On this stack layer, the first feature slice is
-exercised only locally and adds the Auth admission hook, normalized Member-email
-invariant, protected lookup and binding, owner bootstrap, and bound-Member
-recovery behavior. It does not activate browser sessions, hosted Auth, Settings
-mutations, recruiting persistence, provider/AI execution, workflows, or UI
-mutations. Feature-owned vertical slices activate those behaviors and make
+empty, default-deny baseline. On this stack layer, Auth is exercised locally and
+adds the admission hook, normalized Member-email invariant, protected lookup and
+binding, owner bootstrap, guarded browser sessions, and bound-Member recovery
+behavior. It does not activate hosted Auth, Settings mutations, recruiting
+persistence, provider/AI execution, workflows, or recruiting UI mutations.
+Feature-owned vertical slices activate those behaviors and make
 forward-only schema changes where implementation reveals a small correction.
 
 ## Decisions at a glance
@@ -836,11 +836,11 @@ Two PRD flows need decisions before the transition function is finalized:
 
 ### Authentication flow
 
-The checked Auth foundation implements the database hook, canonical Member
-email rule, protected lookup and atomic binding, owner bootstrap, and their local
-tests. Google-provider configuration, browser sessions/callbacks, continuing web
-guards, Settings mutations, and every hosted activation step remain target
-behavior. The complete flow is:
+The checked Auth slices implement the database hook, canonical Member email
+rule, protected lookup and atomic binding, owner bootstrap, PKCE callback,
+continuing web guards, and their local synthetic tests. Google-provider
+configuration, Settings mutations, and every hosted activation step remain
+target behavior. The complete flow is:
 
 1. Enable Google OAuth only. Disable password, magic-link, phone, anonymous, and self-serve email sign-up paths.
 2. Configure a Supabase **Before User Created** hook in `private`. It accepts only the Google provider and a normalized, verified email already present as an active `app.members` row. The hook rejects any other attempted user creation before an `auth.users` row is made.

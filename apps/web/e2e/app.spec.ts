@@ -1,12 +1,13 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
+import { syntheticMemberDisplayName, test } from "./authenticated-test";
 
 async function openApplicationThemeMenu(page: Page) {
   const shell = englishMessages.Product.Shell;
   const memberMenuButton = page.getByRole("button", {
-    name: shell.memberName,
+    name: syntheticMemberDisplayName,
   });
 
   await expect(memberMenuButton).toBeEnabled();

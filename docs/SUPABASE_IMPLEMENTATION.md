@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, dormant V1 relational baseline, Auth admission/binding foundation, first-Member bootstrap command, bound-Member recovery reconciliation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, successful foundation and dormant-baseline staging runs through the additive-release workflow, the production backup database boundary, and manual hosted database-recovery automation are available; the guarded web Auth flow, editable Settings allowlist, hosted Auth activation, live production/recovery projects, and first hosted drill are not available<br>
+**Status:** Accepted design contract; the local database foundation, dormant V1 relational baseline, Auth admission/binding foundation, guarded Google web Auth flow, first-Member bootstrap command, bound-Member recovery reconciliation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, successful foundation and dormant-baseline staging runs through the additive-release workflow, the production backup database boundary, and manual hosted database-recovery automation are available; the editable Settings allowlist, hosted Auth activation, live production/recovery projects, and first hosted drill are not available<br>
 **Last updated:** August 30, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
@@ -229,10 +229,13 @@ Initialize once with the pinned CLI and commit the resulting `supabase/config.to
 - seed paths in deterministic order: `./seeds/00_reference.sql`, then `./seeds/90_development.sql`.
 
 The repository enables local Auth and Storage services. Local Auth registers the
-checked Before User Created hook while configuring no Google provider or Auth
-user; Storage still creates no bucket or policy. The guarded-app and future
-Storage slices add their provider/session or bucket configuration, synthetic
-fixtures, and tests with the feature that owns them.
+checked Before User Created hook while configuring no Google provider or durable
+seeded Auth user. Its email setting is enabled only so Playwright can obtain a
+password grant for an owner-SQL-created synthetic user; a public-key HTTP probe
+proves that random password signup is denied by the mandatory Google-only hook
+and leaves no matching Auth user or identity. Storage still creates no bucket or
+policy. Hosted provider configuration and future Storage buckets/policies remain
+with their owning activation or feature slice.
 
 Commit the order explicitly:
 
@@ -264,16 +267,20 @@ security-definer function. The legacy `private.current_schema_revision()`
 returns only that effective floor so the foundation deployment remains ready
 after the additive compatibility migration.
 
-Each deployable compiles two constants from `packages/database/src/schema-compatibility.ts`:
+The checked compatibility module compiles the database floor/head plus explicit
+deployable floors:
 
 ```ts
-export const MIN_SCHEMA_REVISION = "<oldest-compatible-migration>";
-export const MAX_SCHEMA_REVISION = "<newest-tested-migration>";
 export const MINIMUM_RUNTIME_SCHEMA_REVISION = "<database-compatibility-floor>";
+export const MAX_SCHEMA_REVISION = "<newest-tested-migration>";
+export const WEB_MIN_SCHEMA_REVISION = "<oldest-web-migration>";
+export const WORKER_MIN_SCHEMA_REVISION = "<oldest-worker-migration>";
 ```
 
-The application window `[MIN_SCHEMA_REVISION, MAX_SCHEMA_REVISION]` is ready
-only when it overlaps the database window
+`MIN_SCHEMA_REVISION` remains the oldest common application baseline used by
+schema/release tooling. Each runtime is ready only when its own window
+`[WEB_MIN_SCHEMA_REVISION, MAX_SCHEMA_REVISION]` or
+`[WORKER_MIN_SCHEMA_REVISION, MAX_SCHEMA_REVISION]` overlaps the database window
 `[minimum_runtime_revision, current_revision]`. The release workflow still
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
@@ -285,8 +292,8 @@ foundation deployment bridges the transition through
 database that lacks the state function it calls.
 
 `pnpm lint:schema-compatibility` verifies that the maximum is the newest
-checked migration, that the application minimum and database floor are present,
-and that both windows are ordered. This static check needs neither Docker nor
+checked migration, that the common/runtime minima and database floor are present,
+and that every window is ordered. This static check needs neither Docker nor
 database credentials.
 
 An additive migration retains the current floor. The hosted preflight permits
@@ -507,12 +514,15 @@ owns them; small shape corrections use forward Supabase SQL migrations.
 
 ### Auth and allowlist implementation
 
-The database admission foundation in this section is implemented. The browser
-session flow remains the next stack layer, and Settings mutations remain the
-layer after it. Checked local configuration registers the hook and permits new
-Auth users only so the hook can decide admission; email, SMS, phone, anonymous,
-and every non-Google product sign-in surface remain disabled. No Google client is
-configured, and no hosted hook selection or Member bootstrap has occurred.
+The database admission foundation and guarded browser session flow in this
+section are implemented. Settings mutations remain the next stack layer.
+Checked local configuration registers the hook and permits new Auth users only
+so the hook can decide admission. The local email setting exists solely for the
+synthetic browser fixture's password grant; public password signup is exercised
+and rejected through the mandatory Google-only hook before an Auth user or
+identity remains. SMS, phone, anonymous, and every non-Google product sign-in
+surface remain disabled. No Google client is configured, and no hosted hook
+selection or Member bootstrap has occurred.
 
 #### Database hook
 
@@ -536,13 +546,20 @@ revocation removes continuing access.
 
 The checked application/domain/database packages define normalized Member email,
 active-Member authorization, first-login binding, and the protected-function
-adapter. The guarded web layer still must add `@supabase/ssr` browser/server
-clients and extend the one Next.js `proxy.ts` for cookie refresh only.
-`/auth/callback` will call `exchangeCodeForSession(code)`, then `getUser()`,
-recheck the Member, and bind `members.auth_user_id` if it is unused.
-`requireMember()` will use a verified identity plus the current active Member on
-every protected request. Neither proxy nor a cookie-derived session is the
-authorization decision.
+adapter. The web uses exact-pinned `@supabase/ssr`/`supabase-js` clients; the one
+Next.js `proxy.ts` verifies optimistic claims, refreshes cookies, and preserves
+Supabase cache headers without querying the Member database.
+`/auth/callback` validates its query, exchanges the PKCE code, and immediately
+re-persists only the Supabase access/refresh tokens through `setSession()`. That
+operation obtains the authoritative Auth user while excluding Google's provider
+access/refresh tokens from the committed HttpOnly cookie. Cookie writes remain
+deferred until the exact verified Google identity is validated and the active
+Member is atomically bound; a denied or failed callback commits only proven
+sign-out state and otherwise discards the exchange. Cached `requireMember()`
+repeats `getUser()` plus the current active-Member check at every protected leaf.
+Neither proxy nor a cookie-derived session is the authorization decision. Web
+readiness requires the Auth migration head; workflow readiness retains its older
+runtime floor because it does not use the Member functions.
 
 The first Member is added only with:
 
@@ -752,13 +769,15 @@ Create the reusable infrastructure foundation in this order:
 11. independent backup, restore, retention, and recovery drills.
 12. the empty, default-deny V1 relational baseline and its complete Prisma projection under ADR 0006.
 13. the fail-closed Auth admission, current-Member binding, bootstrap, and recovery foundation.
+14. the Google-only PKCE callback, SSR session handling, continuing guards, and
+    synthetic browser acceptance lane.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
-foundation. Auth admission and Member binding are the first feature-owned
-activation over that baseline. The browser session flow, Settings mutations,
-provider integrations, live credential-store use, Storage buckets/policies,
-other protected product commands/repositories, and workflow behavior remain
-absent from this sequence and ship with their owning slices.
+foundation. Auth admission, Member binding, and the guarded browser flow are the
+first feature-owned activations over that baseline. Settings mutations, provider
+integrations, live credential-store use, Storage buckets/policies, other
+protected product commands/repositories, and workflow behavior remain absent
+from this sequence and ship with their owning slices.
 
 ## Foundation acceptance checklist
 

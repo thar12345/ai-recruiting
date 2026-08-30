@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local Auth admission and Member bootstrap checks, bound-Member backup reconciliation, local workflow checks and a successful credentialed staging canary, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, manual hosted database-recovery automation, and external backup-health alerting are available, while guarded browser Auth, hosted Auth/provider activation, production hosted resources, live application telemetry ingestion and alerting, live backup resources, and the first hosted recovery execution remain pending<br>
+**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local Auth admission and Member bootstrap checks, guarded browser Auth, bound-Member backup reconciliation, local workflow checks and a successful credentialed staging canary, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, manual hosted database-recovery automation, and external backup-health alerting are available, while hosted Auth/provider activation, production hosted resources, live application telemetry ingestion and alerting, live backup resources, and the first hosted recovery execution remain pending<br>
 **Last updated:** August 30, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -8,7 +8,7 @@ This document defines what “healthy” means and the first response to common 
 The infrastructure sequence owns neutral health/readiness, logging, release,
 backup, and recovery mechanisms. Member admission, first-Member bootstrap, and
 recovery reconciliation are executable only against the checked local database
-foundation. Browser/hosted Auth and product-specific alerts or runbooks for
+foundation. Hosted Auth and product-specific alerts or runbooks for
 Slack, providers, Storage objects, Vault credentials, inbox/outbox, and business
 records become executable only with the full-stack feature and approved hosted
 resources that own them. Their target handling remains documented here without
@@ -54,6 +54,40 @@ from HTTP alone: each feature that creates scheduled work, `job_runs`,
 inbox/outbox state, dead letters, or provider cursors also adds its own health
 signals and runbook.
 
+## Hosted Google Auth activation (not executed)
+
+The checked guarded web flow does not authorize or perform hosted configuration.
+Activation requires a separately approved change window, a named target, and a
+company-controlled Google OAuth client. For staging first, the operator must:
+
+1. Verify the exact Supabase project ref, application origin, deployed Git SHA,
+   Auth migration head, web readiness, and protected-environment approval.
+2. Bootstrap the first normalized active Member with the checked owner command;
+   record only the command result and target evidence, never the email or
+   credential-bearing database URL.
+3. In the target Google client, set the sole environment-specific authorized
+   redirect URI to the target Supabase `/auth/v1/callback` endpoint. Do not use a
+   wildcard, production client, or broader scopes than identity/profile/email.
+4. In the same verified Supabase target, set the site origin and exact app
+   `/auth/callback` redirect allow entry, register the checked Before User
+   Created hook, then enable Google as the only external sign-in provider.
+5. With synthetic staging accounts, prove allowed login reaches `/roles`, an
+   absent/revoked Member sees only the generic denial, logout clears access, and
+   revocation blocks the next protected request. Recheck health/readiness and
+   inspect only sanitized Auth/hook failure signals.
+6. Record the approver, target, SHA, provider/hook state, fixed redirect results,
+   and rollback decision. Production repeats this procedure under its own
+   approval and distinct OAuth client; staging evidence is not production
+   authority.
+
+Abort on any target mismatch, alternate provider, wildcard redirect, hook/grant
+failure, Member ambiguity, non-generic denial, or unguarded product response.
+Disable the Google provider first to stop new sessions, preserve the additive
+schema and Member history, and forward-fix the application or Auth configuration;
+never weaken or bypass the allowlist. Revoke active sessions through a separately
+reviewed Admin-credential boundary if incident scope requires it—the web runtime
+intentionally holds no service-role credential.
+
 ## Logs, traces, and errors
 
 The shared `@provena/observability` package now provides the runtime baseline:
@@ -75,6 +109,11 @@ The shared `@provena/observability` package now provides the runtime baseline:
   the sole OpenTelemetry provider and supplies automatic request/fetch tracing
   plus Prisma instrumentation. Sentry is initialized with
   `skipOpenTelemetrySetup: true`, so it does not install a competing provider.
+- Before web spans reach the automatic exporter, the first checked span
+  processor removes query/fragment data from URL, target, and referrer
+  attributes and clears the standardized query attribute. Development incoming
+  request logging excludes `/auth/callback`; callback codes and flow/provider
+  fields therefore do not enter the terminal or exported traces.
 - Sentry captures unhandled Next.js request errors, browser render/global
   errors, final Inngest failures, Pino logs, and the immutable `APP_VERSION`
   release. The Next.js build plugin uploads source maps and removes them from

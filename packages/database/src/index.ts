@@ -12,6 +12,8 @@ export {
   MAX_SCHEMA_REVISION,
   MINIMUM_RUNTIME_SCHEMA_REVISION,
   MIN_SCHEMA_REVISION,
+  WEB_MIN_SCHEMA_REVISION,
+  WORKER_MIN_SCHEMA_REVISION,
   type DatabaseSchemaState,
   type SchemaCompatibility,
 } from "./schema-compatibility.ts";

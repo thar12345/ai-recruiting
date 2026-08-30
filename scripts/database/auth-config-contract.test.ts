@@ -39,7 +39,7 @@ function assignments(section: TomlSection): Readonly<Record<string, string>> {
   return Object.freeze(Object.fromEntries(entries));
 }
 
-test("keeps the local Auth admission surfaces and hook exact", () => {
+test("keeps the local synthetic-session exception and Auth hook exact", () => {
   const authSections = sections(config).filter(({ name }) =>
     name.startsWith("auth"),
   );
@@ -58,7 +58,7 @@ test("keeps the local Auth admission surfaces and hook exact", () => {
     enabled: "true",
     site_url: '"http://127.0.0.1:3000"',
   });
-  assert.deepEqual(byName.get("auth.email"), { enable_signup: "false" });
+  assert.deepEqual(byName.get("auth.email"), { enable_signup: "true" });
   assert.deepEqual(byName.get("auth.sms"), { enable_signup: "false" });
   assert.deepEqual(byName.get("auth.hook.before_user_created"), {
     enabled: "true",
