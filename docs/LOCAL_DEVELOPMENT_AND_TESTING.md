@@ -234,6 +234,33 @@ owning full-stack features.
 
 ## Testing pyramid and commands
 
+### Changed-surface coverage obligations
+
+The repository commands below are gates, not a substitute for choosing tests
+that prove the changed behavior. Apply only the rows touched by a change, and
+put each regression at the closest reliable layer. When a contract changes,
+update its producers and consumers with their compatibility tests in the same
+pull request. Within a selected row, cover only the listed concerns that apply
+to the changed behavior and its boundaries.
+
+| Changed surface                                                          | Required focused proof                                                                                                                                   | Usual test layer or lane                                                                       |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Bug fix                                                                  | A regression that fails for the reported behavior before the fix and covers the relevant failure path                                                    | Closest Vitest, pgTAP, fixture-contract, or Playwright layer                                   |
+| Pure domain rule                                                         | Success and rejected transitions, policy/time boundaries, invariants, and typed errors                                                                   | Domain Vitest with fixed clocks and deterministic IDs                                          |
+| Application command/use case                                             | Authorization and scope, transaction behavior, idempotency/concurrency, outbox intent, and adapter failures                                              | Application Vitest with ports/fakes; database integration where transaction semantics matter   |
+| Form, Route Handler, event, provider response, or AI boundary            | Malformed and adversarial input, authentication/authorization, not-found/conflict behavior, schema versions, and safe serialization                      | Runtime-schema unit/route tests plus the owning integration layer                              |
+| SQL, role/grant/RLS, protected function, migration, or Prisma repository | Clean replay, least-privilege access, constraints/policies, compatibility ledger, drift, and repository mapping                                          | `pnpm db:reset`, pgTAP, database Vitest, `pnpm db:drift`, and `pnpm db:generate` as applicable |
+| Provider adapter or webhook                                              | Versioned redacted fixtures, signature/auth checks, mapping, transient/permanent errors, retry hints, dedupe, and reconciliation; no live calls in PR CI | Integration fixture contracts and feature-owned sandbox smoke only when its gate exists        |
+| Inngest function, outbox, or durable background work                     | Event validation, durable step boundaries, retries, cancellation/rechecks, concurrency, idempotency, crash recovery, and PII-free control data           | Workflow Vitest plus the local Inngest/integration lane                                        |
+| UI, catalogue copy, design token, or accessibility behavior              | Loading/empty/error/success states, interactions, keyboard/focus/labels/contrast, responsive behavior, and policy tests                                  | Testing Library/Vitest and Playwright/axe for affected critical journeys                       |
+| Shared DTO, event, package export, or wire format                        | Producer and consumer validation, backward/forward compatibility where required, serialization, and dependency-boundary enforcement                      | Contract tests, affected package/app tests, dependency lint, and builds                        |
+| Configuration, CI, release, backup, or recovery path                     | Missing/invalid input fails closed, dry or isolated success/failure paths, cleanup, observability, and an explicit rollback                              | Script/config unit tests, workflow contract tests, and the applicable protected or local smoke |
+
+Do not add broad end-to-end coverage when a deterministic lower layer proves the
+same behavior, but do not replace a critical cross-boundary journey with unit
+mocks. A verification-only pull request is acceptable when current evidence
+already satisfies the acceptance criteria and the result is recorded.
+
 ### Current fast pull-request default
 
 - formatting and ESLint, including dependency/server-only restrictions;
@@ -262,8 +289,9 @@ Vitest resolves the marker package `server-only` to a checked-in no-op test stub
 - a clean working-tree assertion after the complete replay.
 
 RLS, Auth, Storage, Vault, and product-table tests are added by the full-stack
-feature that creates those objects. Previous-release snapshot upgrade testing
-will join this lane after a released schema exists to snapshot.
+feature that creates those objects. A reusable previous-release snapshot upgrade
+lane is not implemented yet; the current checked migrations and pgTAP contracts
+exercise the foundation-to-additive transition during every clean replay.
 
 ### Feature-owned workflow/integration lane
 

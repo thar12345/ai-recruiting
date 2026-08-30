@@ -51,6 +51,8 @@ Then load only the references needed for the task:
 | Database or persistence               | Relevant `docs/DATABASE_ARCHITECTURE.md` section, `docs/SUPABASE_IMPLEMENTATION.md`, ADR 0001, nearby SQL and pgTAP     |
 | Workflow or provider integration      | `docs/INNGEST_AND_INTEGRATION_CONTRACTS.md`, relevant ADRs, event schemas, and adapter tests                            |
 | Hosted config, release, or operations | `docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md`, `docs/INFRASTRUCTURE_ARCHITECTURE.md`, and `docs/OPERATIONS_RUNBOOKS.md` |
+| Large, stacked, or cross-system work  | `docs/plans/README.md`, then copy `docs/plans/_template.md`                                                             |
+| Documentation maintenance             | `docs/DOCUMENTATION_MAINTENANCE.md`                                                                                     |
 
 Do not preload the entire documentation tree. When editing either Next.js app,
 also obey its generated `AGENTS.md` block and read the relevant installed guide
@@ -96,6 +98,12 @@ generated block.
 - Prefer the smallest clear implementation with explicit names. Remove dead code;
   do not add speculative abstractions, dependencies, feature flags, or fallback
   paths without a current requirement.
+- Comments preserve non-obvious rationale, external constraints, or a public
+  contract. Do not restate the code, narrate a task or pull request, use banner
+  comments as structure, retain commented-out code, or leave a vague `TODO`.
+  Concrete follow-ups name the missing behavior and link tracking when it exists.
+  Required tooling directives and generated-file notices are exempt; do not
+  hand-edit generated notices.
 
 ## Work and debugging loop
 

@@ -53,6 +53,14 @@ body:
     validations:
       required: false
   - type: textarea
+    id: planning-concurrency
+    attributes:
+      label: Planning and concurrency
+      description: For stacked or cross-system work, link the plan and name bases, owners, shared paths, fixed ports, Docker/database state, and other serialized resources.
+      placeholder: N/A for one bounded pull request, or link docs/plans/plan-name.md and list coordination rules.
+    validations:
+      required: false
+  - type: textarea
     id: validation
     attributes:
       label: Validation
