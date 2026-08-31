@@ -36,7 +36,7 @@ test("loads the checked production classification", () => {
       name: "app.schema_revisions",
     },
   ]);
-  assert.equal(exported.length, 88);
+  assert.equal(exported.length, 91);
   assert.equal(
     exported.every(({ name }) => name.startsWith("app.")),
     true,
