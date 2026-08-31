@@ -671,12 +671,55 @@
       "suppression": {
         "title": "Suppression list",
         "description": "Checked independently when candidates surface and again before send.",
+        "count": "{count, plural, =0 {No one suppressed} one {# person suppressed} other {# people suppressed}}",
+        "add": "Add to suppression",
         "searchLabel": "Search suppression list",
         "searchPlaceholder": "Search name, email, or LinkedIn URL",
+        "empty": {
+          "title": "No one is suppressed yet",
+          "description": "Add anyone this client has asked us never to contact. Unsubscribes and not-interested replies land here on their own."
+        },
+        "noResults": {
+          "title": "No matching entries",
+          "description": "No one on this list matches that search. Clear it to see everyone."
+        },
+        "reasons": {
+          "bounce": "Bounced",
+          "client_dnc": "Client do-not-contact",
+          "manual": "Added by hand",
+          "not_interested": "Not interested",
+          "other": "Other",
+          "unsubscribe": "Unsubscribed"
+        },
+        "dialog": {
+          "title": "Add to suppression list",
+          "description": "{company} — applies to every role, instantly.",
+          "close": "Close add to suppression list",
+          "confirm": "Suppress",
+          "consequence": "Suppression is immediate and company-wide: in-flight sequences stop, future sourcing runs skip this person, and the send-time check blocks them even if they are surfaced elsewhere."
+        },
         "form": {
           "name": "Name",
-          "identifier": "Email or LinkedIn URL",
-          "submit": "Add to suppression"
+          "email": "Email",
+          "emailPlaceholder": "name@example.com",
+          "linkedInUrl": "LinkedIn URL",
+          "linkedInUrlPlaceholder": "linkedin.com/in/profile",
+          "identifierHint": "Either identifier is enough, and both are allowed.",
+          "reason": "Reason",
+          "reasonHint": "Optional. Kept with the entry so the next person knows why."
+        },
+        "errors": {
+          "name": "Enter the person's name.",
+          "email": "That is not an email address we can match on. Check it and try again.",
+          "linkedInUrl": "That is not a LinkedIn profile URL. Use the linkedin.com/in/ address.",
+          "identifierRequired": "Enter an email address, a LinkedIn URL, or both.",
+          "reason": "That reason is too long to store. Shorten it and try again."
+        },
+        "feedback": {
+          "added": "{name} is now suppressed across every role at this company.",
+          "alreadySuppressed": "{name} was already suppressed. Nothing changed.",
+          "identifiersAdded": "{name} was already suppressed. The new identifier now blocks them too.",
+          "reactivated": "{name} is suppressed again across every role at this company."
         }
       }
     },
