@@ -1,7 +1,7 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime implemented; the business functions, events, ingress, Slack, and provider contracts below remain feature-owned targets<br>
-**Last updated:** August 28, 2026<br>
+**Status:** Neutral workflow runtime implemented. The durable dispatch foundation — the outbox state machine, the provider-effect lifecycle and its reconciliation contract, the webhook inbox path, and the outreach ports — is checked in `packages/domain`, `packages/application` and `packages/integrations` with in-memory fakes. The `private.claim_outbox_events`, `private.mark_outbox_published`, `private.fail_outbox_event` and `private.accept_webhook_event` functions this document names **do not exist yet**: no migration defines them, and `app.outbox_events`, `app.webhook_inbox`, `app.webhook_dedupe_keys` and `app.idempotency_records` grant nothing to `provena_web` or `provena_worker`. The remaining business functions, events, ingress, Slack, and provider contracts below are feature-owned targets<br>
+**Last updated:** August 31, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md) and [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md)
 
 This document constrains future feature implementations. The infrastructure

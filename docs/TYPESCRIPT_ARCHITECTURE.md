@@ -52,6 +52,7 @@ provena-os/
 │   │   └── src/generated/
 │   ├── domain/                      # pure business state, rules, values, errors
 │   ├── integrations/                # server-only provider adapters and signature verification
+│   │   └── src/outreach/execution.ts   # provider-neutral send/stop/reconcile/probe contract
 │   ├── observability/               # logger, tracing, Sentry, correlation context
 │   └── testkit/                     # synthetic factories, fakes, clocks, contract harnesses
 ├── supabase/

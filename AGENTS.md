@@ -9,22 +9,31 @@ Provena OS is internal recruiting operations software for one role end to end:
 intake, sourcing, CPL review, outreach, reply triage, and client approval through
 a Slack-native experience.
 
-Keep current behavior distinct from target architecture. The checked web routes
-currently render deterministic fixture-backed product states. The database layer
-contains the generic foundation plus a precreated, empty, default-deny V1
-relational baseline; table existence does not make product persistence or a
-business workflow live. Auth now has checked Google-only OAuth initiation, PKCE
-callback, SSR cookie handling, fail-closed admission/binding, continuing active-
-Member guards, shell identity, and logout; local/CI browser tests use only
-synthetic Supabase identities. Settings now lists active Members from PostgreSQL
-and provides audited add/reactivation and final-Member-safe revocation commands;
-revocation blocks the next guarded request without globally deleting Supabase
-sessions. Hosted Auth/provider activation, recruiting repositories and commands,
-provider/AI execution, and other product mutations remain inactive until their
-feature-owned vertical slices land. Verify this boundary in the code and
-`README.md`; update this section and the README when it changes. Never invent an
-API, table, provider capability, or deployment merely because a target document
-describes it.
+Keep current behavior distinct from target architecture. Most checked web routes
+still render deterministic fixture-backed product states. The database layer
+contains the generic foundation plus a precreated, default-deny V1 relational
+baseline; table existence does not make product persistence or a business
+workflow live. The Role Outreach tab is the first exception: ordering a sending
+domain, configuring an inbox daily cap, and the launch gate read and write
+PostgreSQL through `private.order_sending_domain`,
+`private.configure_inbox_daily_cap` and `private.launch_campaign`, and the
+warm-up readiness policy is a stored row rather than a constant. That slice
+appends an outbox row and makes no provider call; no dispatcher drains it yet,
+so no external side effect exists. The Company page suppression card and its
+modal are built and tested but hold their list in client state, because the
+protected functions and grants that would persist them are not written. Auth now
+has checked Google-only OAuth initiation, PKCE callback, SSR cookie handling,
+fail-closed admission/binding, continuing active-Member guards, shell identity,
+and logout; local/CI browser tests use only synthetic Supabase identities.
+Settings now lists active Members from PostgreSQL and provides audited
+add/reactivation and final-Member-safe revocation commands; revocation blocks
+the next guarded request without globally deleting Supabase sessions. Hosted
+Auth/provider activation, recruiting repositories and commands, provider/AI
+execution, and other product mutations remain inactive until their feature-owned
+vertical slices land. Verify this boundary in the code and `README.md`; update
+this section and the README when it changes. Never invent an API, table,
+provider capability, or deployment merely because a target document describes
+it.
 
 ## Sources of truth
 
@@ -158,7 +167,10 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
 - For user-visible web behavior, also run `pnpm test:e2e` and inspect the affected
   states at relevant viewport sizes.
 - For database objects or background jobs, run `pnpm check:foundation`.
-- For backup/recovery tooling, also run `pnpm backup:recovery:smoke`.
+- For backup/recovery tooling, also run `pnpm backup:recovery:smoke`. Run it
+  before `pnpm test:e2e` or after a reset: the browser fixtures leave companies
+  owned by synthetic Members whose auth identities the restore clears, and the
+  drill then fails on a foreign key rather than on anything the change did.
 - For documentation-only changes, run Prettier on touched files, run
   `git diff --check`, and verify changed links, paths, commands, and status claims.
 
