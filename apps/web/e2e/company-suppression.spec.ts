@@ -23,8 +23,12 @@ const syntheticProfileUrl =
  * "Suppress" and "Add to suppression" are both substrings of the dialog's
  * "Close add to suppression list" label.
  */
+// The card title is briefly present twice while the server-rendered node and
+// its hydrated replacement overlap, which fails strict mode on a loaded runner.
+// These cases assert the card is reachable, not how many copies exist mid-
+// hydration, so they match the first.
 function cardTitle(page: Page) {
-  return page.getByText(suppression.title, { exact: true });
+  return page.getByText(suppression.title, { exact: true }).first();
 }
 
 function nameField(page: Page) {
