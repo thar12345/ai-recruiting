@@ -158,13 +158,18 @@ test.describe("outreach sending setup", () => {
         ).toBeVisible();
         await expandSendingSetup(page);
         const needed = fixture.minimumHealthScore;
+        // The progress label is briefly present twice while the server-rendered
+        // copy and its hydrated replacement overlap, so match the first rather
+        // than asserting a count this test does not care about.
         await expect(
-          page.getByText(`health 61, needs ${String(needed)}`, {
-            exact: false,
-          }),
+          page
+            .getByText(`health 61, needs ${String(needed)}`, { exact: false })
+            .first(),
         ).toBeVisible();
         await expect(
-          page.getByText(`61 of ${String(needed)} needed`, { exact: false }),
+          page
+            .getByText(`61 of ${String(needed)} needed`, { exact: false })
+            .first(),
         ).toBeVisible();
         await expect(
           page.getByText(sending.inbox.safeToSendLabel),
@@ -379,10 +384,12 @@ test.describe("outreach sending setup", () => {
         await expandSendingSetup(page);
 
         await expect(
-          page.getByText(
-            `health 61, needs ${String(fixture.minimumHealthScore)}`,
-            { exact: false },
-          ),
+          page
+            .getByText(
+              `health 61, needs ${String(fixture.minimumHealthScore)}`,
+              { exact: false },
+            )
+            .first(),
         ).toBeVisible();
         const bodyScrollWidth = await page.evaluate(
           () => document.body.scrollWidth,
