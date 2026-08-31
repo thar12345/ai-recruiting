@@ -3,8 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": {},
+  "exports": {
+    "./outreach/execution": "./src/outreach/execution.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@provena/application": "workspace:*",
+    "server-only": "0.0.1"
   }
 }
