@@ -13,7 +13,7 @@
 
 Plain-English sketch of the main “things” in the system and how they connect. Get these right in V1 and every later wave just adds features on top.
 
-A Company is a client. It has many Roles, one Company Brain, its Slack connection, its sending domains and inboxes, one suppression list, and rollup stats.
+A Company is a client. It has many Roles, one Company Brain, its Slack connection, its sending domains and inboxes, one suppression list, and rollup stats. It also carries a locally persisted record of company-level facts — firmographics, logo, headcount, funding — with a last-refreshed timestamp, so product screens read from our own database instead of calling a provider (V1-INT-27).
 
 A Role is one job we’re filling. It belongs to a Company and has: a status (Draft / Active / Paused / Archived), a hiring manager, an assigned CPL, the job description, a scheduling link, a Slack channel, a weekly approval target, one Role Brain, its sourcing runs, its candidates, its outreach campaign, and its pile of feedback.
 
@@ -74,6 +74,9 @@ Surfaced → CPL-Approved or CPL-Rejected (with reason) → Published → In-Seq
 - **V1-INT-23 (AI):** When a Company is created, a research agent automatically searches the web and produces the Company Brain: what the company does, stage and funding, competitors, where their talent comes from, and selling points for candidates.
 - **V1-INT-24 (AI):** The Company Brain has a fixed output format (same sections every time). This is one agent run, not a research product — time-box it.
 - **V1-INT-25 (CPL):** The CPL can edit any Company Brain field.
+- **V1-INT-26:** The Company Brain is built from two sources, not one. Crunchbase supplies the hard firmographics as structured data — funding stage, rounds and amounts, investors, headcount, founding date, and the company logo — and the research agent (V1-INT-23) covers the qualitative half: what they do, competitors, where their talent comes from, and the sell-points. This is a V1 integration, not a contingency held in reserve: the fields it replaces are precisely the ones an agent fills in by inference when the web is vague, and they are load-bearing twice over — the sell-points a CPL pitches turn on stage and funding, and the company logos the review queue renders (V1-REV-11) have no other documented source. One caveat to plan around: Crunchbase has had no readiness work at all. Unlike Crust Data there is no verified account, endpoint, field, pricing, or data-rights review, so it needs its own go/no-go spike before build — entitlement, the fields above, and whether commercial terms permit storing and displaying firmographics and logos. The Company Brain’s fixed output shape (V1-INT-24) does not change; only where the facts come from does.
+- **V1-INT-27:** Company-level facts — firmographics, logo, headcount, funding, the fields behind V1-INT-23, and the company logos the review queue renders (V1-REV-11) — are persisted in our own PostgreSQL, not fetched from a provider on each read. Company data changes on the order of months while the review queue reads it hundreds of times an hour, so a card must never wait on a third-party call to draw. A scheduled background job refreshes each Company’s record monthly. The refresh touches machine-sourced fields only and never overwrites a field a CPL has edited (V1-INT-25) — a human correction outranks a provider, and silently reverting one would teach the CPL not to trust the screen. Every record shows when it was last refreshed.
+- **V1-INT-28 (Should):** Intake is not a single call. A recurring weekly sync between the CPL and the hiring manager keeps the Role Brain current as the client’s thinking moves — which is usually what sits behind a sudden run of rejections. Its Granola transcript is appended to the role exactly like the intake one, and the agent proposes Brain changes as a reviewable diff; nothing auto-applies, and the Brain approval gate (V1-INT-22) still holds. Keep the sync short: the point is to stop the Brain going stale, not to add a second heavy intake. (Team decision, Aug 2026: Hayk Ghonaghchyan asked that intake stay lightweight and run as a weekly cadence rather than one long up-front call.)
 
 ### 3.2 Sourcing
 
@@ -409,7 +412,7 @@ Pressing Reply opens a compose box sending from the campaign inbox (email) or th
 
 Header with the company name and status.
 
-The Company Brain in editable sections: what they do, stage/funding, competitors, talent pool, sell-points.
+The Company Brain in editable sections: what they do, stage/funding, competitors, talent pool, sell-points. Machine-sourced fields show when they were last refreshed (V1-INT-27); CPL-edited fields are marked as such and survive the monthly refresh.
 
 The company’s roles as a mini-table.
 
