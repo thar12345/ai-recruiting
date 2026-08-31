@@ -94,20 +94,31 @@ pnpm typecheck
 ```
 
 `pnpm db:reset` destroys and recreates only the local database. The checked
-migration history precreates the empty, default-deny V1 product relations in
-`app`; this gives feature developers a shared physical baseline without making
-the fixture-backed recruiting product persistent. The checked Auth and Member
-administration slices add the Google-only allowlist hook, protected
-current-Member lookup and atomic binding, an audited owner bootstrap command,
-active-Member listing, audited add/reactivation and final-Member-safe revocation,
-and bound-Member recovery handling. The checked candidate pipeline slice adds the
-guarded transition function that is the only way a candidacy changes state, its
-legal graph mirrored in `packages/domain`, and the append-only event log every
-transition writes. The web app adds Google OAuth initiation, a
-PKCE callback, SSR cookie refresh, continuing Member authorization, logout, and
-an authoritative Settings allowlist around the otherwise fixture-backed product.
+migration history precreates the default-deny V1 product relations in `app`;
+this gives feature developers a shared physical baseline, and a relation carries
+product state only once a feature slice adds the guarded functions and grants
+that reach it. The checked Auth and Member administration slices add the
+Google-only allowlist hook, protected current-Member lookup and atomic binding,
+an audited owner bootstrap command, active-Member listing, audited
+add/reactivation and final-Member-safe revocation, and bound-Member recovery
+handling. The checked candidate pipeline slice adds the guarded transition
+function that is the only way a candidacy changes state, its legal graph
+mirrored in `packages/domain`, and the append-only event log every transition
+writes. The checked outreach sending slice is the first product persistence:
+guarded functions order a sending domain, configure an inbox daily cap downward
+from the ceiling its provider account type carries, and refuse a launch whose
+warm-up, client-review or publication gates are unmet, with the readiness policy
+stored as a row so moving it is a settings change. That slice appends one
+`app.outbox_events` row and makes no provider call; nothing drains that outbox
+yet, so no external side effect exists. Company suppression and the durable
+dispatch foundation are checked as domain, application and UI code with
+in-memory ports, and neither persists: the protected functions and grants they
+need are not written. The web app adds Google OAuth initiation, a PKCE callback,
+SSR cookie refresh, continuing Member authorization, logout, and an
+authoritative Settings allowlist around the otherwise fixture-backed product.
 The hosted Google provider, hook selection, and Member bootstrap remain inactive
-pending separate approval. Protected database functions belong in `private`.
+pending separate approval.
+Protected database functions belong in `private`.
 Any feature that evolves the baseline still includes a forward migration,
 revision record, grants and RLS changes, pgTAP coverage, matching Prisma
 projection, schema compatibility bounds, backup classification, and synthetic
