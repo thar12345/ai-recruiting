@@ -6,14 +6,14 @@
 - CPL approval rate — of candidates the agent surfaces, how many does the CPL approve? Same bars.
 - Weekly approvals per role vs. target — the SLA the contract sells (3–5 client-approved candidates per role per week).
 - Reply rate on outreach (provisional bar: ~11%).
-- Time to first submitted candidate — from intake call to first candidate in the client’s Slack (target: under 5 business days).
+- Time to first submitted candidate — from intake call to first candidate in the client’s Slack (target: under 5 business days). The 4–5 day inbox warm-up (V1-OUT-27) is the binding constraint on this number; every other setup step can run in parallel with it.
 - CPL minutes per approved candidate — the number that decides whether one person can really run 30 roles.
 
 ## 2. Core Object Model
 
 Plain-English sketch of the main “things” in the system and how they connect. Get these right in V1 and every later wave just adds features on top.
 
-A Company is a client. It has many Roles, one Company Brain, its Slack connection, its sending domains and inboxes, one suppression list, and rollup stats.
+A Company is a client. It has many Roles, one Company Brain, its Slack connection, its sending domains and inboxes, one suppression list, and rollup stats. It also carries a locally persisted record of company-level facts — firmographics, logo, headcount, funding — with a last-refreshed timestamp, so product screens read from our own database instead of calling a provider (V1-INT-27).
 
 A Role is one job we’re filling. It belongs to a Company and has: a status (Draft / Active / Paused / Archived), a hiring manager, an assigned CPL, the job description, a scheduling link, a Slack channel, a weekly approval target, one Role Brain, its sourcing runs, its candidates, its outreach campaign, and its pile of feedback.
 
@@ -21,15 +21,15 @@ A Role Brain is what we know about the job: must-haves, nice-to-haves, anti-patt
 
 A Sourcing Run is one batch search for candidates. It stores the Strategy used (Filters = who’s in the pool; Criteria = how profiles are ranked), the batch of candidates it returned (default 300) with their scores, and which version of the Brain it ran on.
 
-A Candidate is one person, attached to one Role. They carry their profile data, their contact info once enriched, their tier and score and the one-line reason for it, their current state (see the pipeline states in §3.0), and every message ever exchanged with them.
+A Candidate is one person, attached to one Role. They carry their profile data — including their profile photo, their full work history, and the logos of the companies they have worked at (V1-REV-11/12) — their contact info once enriched, their tier and score and the one-line reason for it, their current state (see the pipeline states in §3.0), and every message ever exchanged with them.
 
-A Campaign is a Role’s outreach setup: which inbox sends, whose name it sends as (the hiring manager), and the email steps and delays.
+A Campaign is a Role’s outreach setup: which inbox sends, whose name it sends as (the hiring manager), the email steps and delays, and whether the current version of the sequence has been marked client-reviewed (V1-OUT-28).
 
-A Reply is an inbound message from a candidate, linked to its Candidate and Campaign, with an AI label (Interested / Not Interested / Auto-reply / Other).
+A Reply is an inbound message from a candidate, linked to its Candidate and Campaign, with an AI label (Interested / Not Interested / Other). A reply that cannot be linked to a Candidate is held in the Unmatched bucket until the CPL links it by hand (V1-TRI-17/24).
 
 A Submission is a candidate pushed to the client’s Slack: the note we wrote, the Slack message reference, the client’s decision, their feedback, and how long they took to decide.
 
-A Feedback Event is any rejection or pass with its reason — whether from the CPL or the client. This is the fuel for the learning loop. It gets its own table from day one, even though the automated learning lands in V2.
+A Feedback Event is any rejection or pass with its reason, and it records whose reason it is: the CPL’s judgment, the client’s decision, or the candidate’s own words when they turn us down (V1-TRI-23). Keeping the source distinct is not bookkeeping — “we think this person is too senior” and “this person says the comp is below their band” teach opposite lessons, and a learning loop that averages them will tune the Strategy away from good candidates for reasons that were never about fit. This is the fuel for that loop. It gets its own table from day one, even though the automated learning lands in V2.
 
 ## 3. Wave V1 — “One Role, End to End”
 
@@ -37,7 +37,7 @@ A Feedback Event is any rejection or pass with its reason — whether from the C
 
 **Definition of done:** one live role delivers 3 client-approved candidates in one week through the system.
 
-Requirement ids (V1-XXX-n) are stable and never reused: a gap in the numbering (e.g. V1-SRC-2, V1-OUT-6) marks a requirement that was merged or cut, on purpose — nothing is missing.
+Requirement ids (V1-XXX-n) are stable and never reused: a gap in the numbering (e.g. V1-SRC-2, V1-OUT-6, V1-TRI-12) marks a requirement that was merged or cut, on purpose — nothing is missing.
 
 V1 deliberately leaves out: LinkedIn campaign creation inside the OS (campaigns are built and run by hand in HeyReach — though LinkedIn _replies_ do sync read-only into Triage, §3.5), all ATS integrations (client do-not-contact lists come in by CSV in V1 — V1-INT-15; automatic ATS exclusion sync is V2), automated scheduling, calendar integrations, analytics dashboards, building our own email infrastructure (we rent Instantly), automated intake-call booking, and anything multi-CPL. All of it comes back in V2/V3. Scope note: all clients and candidates are US-based — this simplifies compliance and email timing (see the Open Questions section of the full PRD).
 
@@ -62,7 +62,7 @@ Surfaced → CPL-Approved or CPL-Rejected (with reason) → Published → In-Seq
 - **V1-INT-11:** When a JD URL is given, the system fetches the page and stores the extracted text on the role.
 - **V1-INT-12:** The form takes the client’s interview scheduling link (a Calendly or Cal.com URL) — the calendar of whoever takes the first interview, usually the hiring manager. The CPL collects it on the intake call; it’s what candidates receive in the intro email after client approval (V1-SCH-2).
 - **V1-INT-13:** The form takes the client’s Slack channel (picker or pasted channel ID).
-- **V1-INT-14:** The form takes a weekly approval target, defaulting to 3.
+- **V1-INT-14:** The form takes a weekly approval target, defaulting to 5 — the top of the range the contract sells, not the bottom.
 - **V1-INT-15:** The form accepts an optional do-not-contact CSV upload (emails and/or LinkedIn URLs) from the client — current employees, recent applicants, anyone off-limits. Uploaded entries go straight onto the Company’s suppression list (V1-SRC-19), so they’re blocked at both sourcing and send by the same machinery as everything else.
 - **V1-INT-16:** A role can be created with just Company + title; every other field can be filled in later.
 - **V1-INT-17:** A role cannot publish candidates to outreach until it has a JD, a Slack channel, and a warmed sending inbox. The OS shows exactly which of these are missing.
@@ -74,6 +74,9 @@ Surfaced → CPL-Approved or CPL-Rejected (with reason) → Published → In-Seq
 - **V1-INT-23 (AI):** When a Company is created, a research agent automatically searches the web and produces the Company Brain: what the company does, stage and funding, competitors, where their talent comes from, and selling points for candidates.
 - **V1-INT-24 (AI):** The Company Brain has a fixed output format (same sections every time). This is one agent run, not a research product — time-box it.
 - **V1-INT-25 (CPL):** The CPL can edit any Company Brain field.
+- **V1-INT-26:** The Company Brain is built from two sources, not one. Crunchbase supplies the hard firmographics as structured data — funding stage, rounds and amounts, investors, headcount, founding date, and the company logo — and the research agent (V1-INT-23) covers the qualitative half: what they do, competitors, where their talent comes from, and the sell-points. This is a V1 integration, not a contingency held in reserve: the fields it replaces are precisely the ones an agent fills in by inference when the web is vague, and they are load-bearing twice over — the sell-points a CPL pitches turn on stage and funding, and the company logos the review queue renders (V1-REV-11) have no other documented source. One caveat to plan around: Crunchbase has had no readiness work at all. Unlike Crust Data there is no verified account, endpoint, field, pricing, or data-rights review, so it needs its own go/no-go spike before build — entitlement, the fields above, and whether commercial terms permit storing and displaying firmographics and logos. The Company Brain’s fixed output shape (V1-INT-24) does not change; only where the facts come from does.
+- **V1-INT-27:** Company-level facts — firmographics, logo, headcount, funding, the fields behind V1-INT-23, and the company logos the review queue renders (V1-REV-11) — are persisted in our own PostgreSQL, not fetched from a provider on each read. Company data changes on the order of months while the review queue reads it hundreds of times an hour, so a card must never wait on a third-party call to draw. A scheduled background job refreshes each Company’s record monthly. The refresh touches machine-sourced fields only and never overwrites a field a CPL has edited (V1-INT-25) — a human correction outranks a provider, and silently reverting one would teach the CPL not to trust the screen. Every record shows when it was last refreshed.
+- **V1-INT-28 (Should):** Intake is not a single call. A recurring weekly sync between the CPL and the hiring manager keeps the Role Brain current as the client’s thinking moves — which is usually what sits behind a sudden run of rejections. Its Granola transcript is appended to the role exactly like the intake one, and the agent proposes Brain changes as a reviewable diff; nothing auto-applies, and the Brain approval gate (V1-INT-22) still holds. Keep the sync short: the point is to stop the Brain going stale, not to add a second heavy intake. (Team decision, Aug 2026: Hayk Ghonaghchyan asked that intake stay lightweight and run as a weekly cadence rather than one long up-front call.)
 
 ### 3.2 Sourcing
 
@@ -94,8 +97,9 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 - **V1-SRC-22:** In the agent path, the edit reason is captured automatically from the conversation — the CPL’s message is the reason, saved with the change. No separate “why?” field.
 - **V1-SRC-23 (CPL):** The secondary editing path is direct: Edit links on each block for mechanical changes (adjust a weight, delete a chip). Direct edits require the short one-line “why this change?” note before saving, since there’s no conversation to capture it from.
 - **V1-SRC-24:** Every Strategy change — agent-applied or direct — is stored as a Feedback Event with its reason, so future strategy generation learns from how the CPL corrects it.
-- **V1-SRC-25:** V1 scope boundary for the strategy agent, stated so it doesn’t creep during build: it edits the Strategy and nothing else. It does not diagnose rejections, analyze feedback, or answer open questions about the pipeline — that need is served by the proposed-diff mechanism (V1-SRC-11/12), and a conversational diagnostic layer is a V2 decision. If asked something out of scope, the agent says so and points at the relevant screen.
-- **V1-SRC-7:** A run pulls a batch of profiles from Crust Data’s search endpoint — default 300, CPL-adjustable from 100 to 500. Search-level data is cheap; the expensive per-person enrichment only happens later, at publish (V1-OUT-17) — so we cast a wide net and let our own scoring do the filtering.
+- **V1-SRC-25:** V1 scope boundary for the strategy agent, stated so it doesn’t creep during build. The fence is on what the agent may _change_, not on what it may _know_ (V1-SRC-27): the Strategy is the only object it writes to. It does not diagnose rejections, analyze the feedback corpus, or answer questions about pipeline performance — that need is served by the proposed-diff mechanism (V1-SRC-11/12), and a conversational diagnostic layer is a V2 decision. If asked something out of scope, the agent says so and points at the relevant screen.
+- **V1-SRC-27 (AI):** The strategy agent is given the Role Brain and the Company Brain in full as context, alongside the current Strategy and its version history. It is not a command parser that maps sentences onto edit actions — an agent that can only apply changes cannot tell the CPL whether a change is a good idea. Within that context it can explain why a block says what it says, answer questions grounded in the Brains, and push back when a request contradicts one of them: “dropping the tenure floor would let in the profile the hiring manager called out as too junior — still apply it?” Reasoning grounded in the Brains is in scope; writing anywhere but the Strategy is not.
+- **V1-SRC-7:** A run pulls a batch of profiles from Crust Data’s search endpoint — default 300, CPL-adjustable from 100 to 500. Search-level data is cheap. The two paid per-person calls are both held back behind our own scoring, and they are separate things that happen at different moments: **profile enrichment** buys extra evidence about a person (their About text, honors, certifications) and runs on Tier 1 only, after scoring (V1-REV-13); **contact enrichment** buys a personal email address and runs only at publish (V1-OUT-17). Neither ever runs on the whole batch. So we cast a wide net and let scoring do the filtering before we pay for anybody.
 - **V1-SRC-8 (AI):** An eval agent reads every pulled profile and scores it against the Criteria rubric — this is an AI judgment per profile, not a keyword match. Scores map to tiers by fixed thresholds (the thresholds themselves are plain code, not AI).
 - **V1-SRC-9 (AI):** Each candidate gets a Tier (1/2/3) and a one-sentence reason, both stored and shown on their card.
 - **V1-SRC-10:** Anti-patterns become hard filters where the data allows it, and score penalties where it doesn’t.
@@ -116,7 +120,7 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 **What happens:** the CPL flies through the batch, approving or rejecting, and every rejection teaches the system. This screen is where CPL hours go — treat its speed as a feature.
 
 - **V1-REV-1 (CPL):** The review queue shows one candidate card at a time.
-- **V1-REV-2:** A card shows: name, headline, current company and tenure, Tier, the ranking reason, and a LinkedIn link.
+- **V1-REV-2:** A card shows: name, headline, current company and tenure, Tier, the ranking reason, and a LinkedIn link — plus the profile media and work history required by V1-REV-11/12.
 - **V1-REV-3:** A card highlights which Criteria the profile matched and missed, so the CPL sees why it scored the way it did.
 - **V1-REV-4 (CPL):** Three large, clearly separated buttons under the card: Approve, Reject, Skip. Everything in V1 is clickable — no keyboard shortcuts (those arrive in V2 once the flows are settled — see V2-TRI-4).
 - **V1-REV-5:** Rejecting requires a reason. Never optional.
@@ -125,6 +129,9 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 - **V1-REV-8:** Every rejection is stored as a Feedback Event.
 - **V1-REV-9 (CPL):** A table view of the whole run supports bulk actions (e.g. approve all Tier 1, reject all Tier 3) with a confirm step.
 - **V1-REV-10:** Approved candidates land in the role’s Ready pool.
+- **V1-REV-11:** The card shows the candidate’s LinkedIn profile photo and the logo of each company in their history. This is not decoration. A recruiter reads a face and a row of logos faster than they read a paragraph, and “a Series B fintech you have heard of” lands as a logo in a way it never lands as a company name in body text — on a screen where CPL minutes per approved candidate is a North-Star metric, that difference compounds across a 300-profile batch. Company logos are served from the persisted company record that Crunchbase populates (V1-INT-26/27), never fetched per card. The profile photo is expected in the search-level payload and stored when the candidate is surfaced (V1-SRC-7) — but Crust Data’s documented search output does not name an image field either way, so confirming it is a go/no-go item on the same spike that clears the rest of sourcing; if search doesn’t carry it, the photo rides the Tier-1 enrichment path in V1-REV-13 rather than forcing a full-batch enrich. Either way review happens before contact enrichment (V1-OUT-17), so nothing on this card may depend on the publish-time step. A missing photo or logo renders as a neutral initial-based placeholder — the card never breaks and never blocks on a missing image.
+- **V1-REV-12:** The card shows the candidate’s work experience as a readable timeline — company, title, dates, and duration for each role, most recent first — not just their current position. Each role carries the description the candidate wrote under it, where the profile has one: “trained 12 BDRs and scaled pipeline from $1M to $4M” is the line that decides an approve in a single read, and it is the richest thing on a profile for this screen and the outreach hook alike (V1-OUT-29) — it is the candidate stating their own achievement in their own numbers, which is both more specific than anything we could infer and safe to quote back to them. Crust Data documents a `description` field on the role beside the title, and the sourcing request already asks for the `experience` block, so expect it at search level for the current role; whether past roles carry it too is unconfirmed and belongs on the sourcing spike’s go/no-go list, because it changes how good both this card and the outreach copy can be. Where a description is missing the timeline still renders on title, company, and dates alone. Tenure pattern is the thing the CPL is actually judging: two years in one seat reads differently from three eight-month stints, and neither is visible in a headline. Alongside it the card surfaces the profile’s notable detail — promotions within a company, and education; both come out of the employment/education view every search result already carries. The candidate’s own summary text is not reliably in that view and follows the enrichment path set out in V1-REV-13. All of it is profile data as pulled, never AI-summarized prose, because the CPL cannot verify a summary at review speed and an invented detail here becomes a rejection reason that teaches the system something false. The AI’s contribution to this screen stays exactly what it was: the tier, the one-line reason, and the matched-vs-missed criteria (V1-REV-3).
+- **V1-REV-13 (AI):** The card leads with standout signals — the two or three genuinely notable things this person has done, wherever the profile supports them: founded something, was employee #3, promoted twice in eighteen months, built an outbound motion from scratch, carried a number and beat it, came out of a name-brand team back when it was one. This is what a good recruiter’s eye catches in the first two seconds, and it is exactly what a tier score flattens away — the difference between “SDR, 3 years” and a person worth writing to. The AI’s job here is **selection, not authorship**: it picks facts already present in the profile and renders them as short chips, each carrying the same provenance link the Brain items use (V1-INT-20), so one click reveals the profile field it came from. It may not characterize, embellish, or infer — “grew the team” is a signal only if the profile says so, and a fabricated highlight is worse than none because it is the one thing on the card the CPL is most likely to repeat to the client. Where the profile supports nothing standout, the row is simply absent; that absence is honest and tells the CPL something on its own. Two sources, because the halves cost very differently. **Structural signals** — founded or co-founded something, was there when the company was twenty people, three titles in four years, an unusual trajectory — are computable from the employment and education view every search result already carries, so they cost nothing extra and appear on all 300. **Recognition signals** split once more, by which field holds them. Achievements the candidate wrote into a role description — “trained 12 BDRs,” “scaled pipeline to $4M,” “first rep hired” — ride along with the experience block the batch already requests (V1-REV-12), so wherever descriptions come back they cost nothing extra, and they are the best material on the card. Formal honors and certifications — President’s Club, awards, credentials — sit in dedicated fields that Crust Data’s search output does not reliably return, as does the profile-level summary; each of those needs a Profile Enrich call for that person. V1 runs that enrich on Tier 1 only, after scoring: those are the candidates the CPL reads closely and writes to, and confining it there keeps the added volume in the same order as publish-time enrichment rather than paying for all 300, half of which get rejected. Tier 2 gets a per-card “load full profile” action for when the CPL wants it; Tier 3 never enriches. These are the same signals the outreach hook draws on (V1-OUT-29), so the extraction runs once and serves both screens.
 
 ### 3.4 Outreach
 
@@ -134,9 +141,9 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 
 **What a campaign is.** One campaign per role. It has four parts: (1) a sending identity — which warmed inbox it sends from and whose name appears on the emails; (2) a sequence — 2–4 email steps spaced over days, ending in a polite breakup; (3) the copy — the actual words in the emails (subject lines and body text), AI-drafted and CPL-edited; (4) its members — the candidates the CPL has published into it. A candidate isn’t “in the campaign” until the CPL explicitly puts them there.
 
-**The life of a campaign, start to finish:** the CPL opens the role’s Outreach tab → the agent drafts the sequence copy → the CPL edits it → meanwhile the domain warms up (2–3 weeks — start this the day the client signs, it’s the longest lead time in the whole pipeline) → once the inbox is warmed, the CPL publishes candidates from the Ready pool → publishing triggers enrichment to find each person’s email → candidates with an email enter the sequence via Instantly; candidates without one are flagged LinkedIn-only and exported to HeyReach → sends go out day 0, day 3, day 7 → the moment anyone replies, their sequence stops and the reply lands in Triage. From here on, that candidate belongs to Triage (§3.5), not the campaign.
+**The life of a campaign, start to finish:** the CPL opens the role’s Outreach tab → the agent drafts the sequence copy → the CPL edits it → the CPL walks the client’s hiring manager through the sequence and marks it client-reviewed (V1-OUT-28) → meanwhile the domain warms up (4–5 days — still the longest single lead time in setup, so start it the day the client signs) → once the inbox is warmed and the sequence is client-reviewed, the CPL publishes candidates from the Ready pool → publishing triggers enrichment to find each person’s email → candidates with an email enter the sequence via Instantly; candidates without one are flagged LinkedIn-only and exported to HeyReach → sends go out day 0, day 3, day 7 → the moment anyone replies, their sequence stops and the reply lands in Triage. From here on, that candidate belongs to Triage (§3.5), not the campaign.
 
-**The two hard gates, and why each exists:** (1) warmed inbox — sending from a cold inbox torches deliverability for every future campaign on that domain; (2) explicit publish — no candidate is ever emailed automatically just because they were approved, so the CPL always controls exactly who gets contacted and when. Both are enforced by the Launch button staying disabled until every gate is green.
+**The three hard gates, and why each exists:** (1) warmed inbox — sending from a cold inbox torches deliverability for every future campaign on that domain; (2) client-reviewed sequence — the emails go out in the hiring manager’s name, from a domain wearing the client’s brand, so the client reads the words before they are sent rather than after (V1-OUT-28); (3) explicit publish — no candidate is ever emailed automatically just because they were approved, so the CPL always controls exactly who gets contacted and when. All three are enforced by the Launch button staying disabled until every gate is green.
 
 #### Sending infrastructure
 
@@ -144,8 +151,9 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 - **V1-OUT-2:** Inboxes are function-named, never person-named — recruiting@warpcareers.com, talent@warpcareers.com — so the warmed asset isn’t tied to one individual and stays usable across roles and hiring-manager changes.
 - **V1-OUT-3:** The email’s display name and signature are set per campaign and default to the hiring manager — e.g. from “Sarah at Warp <recruiting@warpcareers.com>”, signed by Sarah. The person-to-person feel that drives replies is kept, while the warmed infrastructure stays reusable.
 - **V1-OUT-26:** The OS shows each inbox’s warmup status and its “safe to send from” date.
+- **V1-OUT-27:** The warm-up period is 4–5 days, not the 2–3 weeks Instantly recommends. Their guidance is written for cold _sales_ outreach, where recipients mark mail as spam — and complaint rate is what deliverability actually turns on. Recruiting mail sent one-to-one in a hiring manager’s name, to people whose own careers it concerns, does not draw that complaint rate; the people who ignore it mostly just ignore it. Trading three weeks of setup for a few days is the difference between a role that starts sourcing in week one and one that starts in week four, and the first-submission target in the North-Star metrics assumes the shorter number. The gate itself does not soften: V1-OUT-4 still hard-blocks launch on an unwarmed inbox, the slow ramp (V1-OUT-5) still applies in full, and warm-up still runs permanently in the background. This is a shortened warm-up, not a skipped one. Treat 4–5 days as a measured assumption rather than a settled fact — the OS tracks bounce rate and spam-complaint rate per inbox from the first send, and if either climbs on the pilot client the number goes back up before a second client is onboarded.
 - **V1-OUT-4:** Campaigns cannot launch on an inbox that hasn’t finished warming up. Hard block.
-- **V1-OUT-5:** Each inbox has a hard daily cap of 30 cold emails per day — Instantly’s recommended deliverability ceiling for cold outreach (their number, not Gmail’s technical limit). New inboxes ramp: start around 10/day and rise gradually to 30 as warmup completes (Instantly’s slow-ramp feature does this automatically — turn it on). Warmup stays on permanently. The cap is configurable, but only downward in V1.
+- **V1-OUT-5:** Each inbox has a hard daily cap of 30 cold emails per day — Instantly’s recommended deliverability ceiling for cold outreach (their number, not Gmail’s technical limit). New inboxes ramp: start around 10/day on the first sending day and rise to the 30 ceiling over the following week or so (Instantly’s slow-ramp feature does this automatically — turn it on). The shortened warm-up (V1-OUT-27) makes the ramp more important, not less — it is the second half of the same protection, and it is not to be compressed alongside the warm-up. Warmup stays on permanently. The cap is configurable, but only downward in V1.
 
 #### Campaigns
 
@@ -153,18 +161,20 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 - **V1-OUT-8:** A campaign’s sequence is 2–4 email steps with day delays between them. Default: step 1 on day 0, step 2 on day 3, step 3 on day 7. The last step is the “breakup” — a short, polite final note (“closing the loop before we move forward with other candidates”) that consistently earns replies from people who meant to answer earlier.
 - **V1-OUT-9 (AI):** The agent drafts the copy for each step from the Role Brain, the Company Brain, and the candidate’s profile.
 - **V1-OUT-10:** Copy templates use explicit fill-in variables — {first_name}, {current_company}, {hook} — where {hook} is a one-line, candidate-specific opener the agent writes from their profile (“saw you built the outbound motion at Ramp from scratch”). Variables are visible in the editor exactly as written, so the CPL always knows what’s templated and what’s fixed — no invisible magic.
-- **V1-OUT-11 (CPL):** The CPL can preview any email exactly as a specific candidate will receive it.
+- **V1-OUT-11 (CPL):** The CPL can preview any email exactly as a specific candidate will receive it, carrying the same “grounded in” source line the submit note uses (V1-TRI-10), so the CPL can see which profile facts the personalization drew on before anything sends.
 - **V1-OUT-12 (CPL):** The CPL can edit every step’s copy.
+- **V1-OUT-28 (CPL):** The sequence editor carries a “Client reviewed” checkbox, and Launch is blocked until it is ticked. No email leaves the campaign until it is ticked, whatever order the CPL does publish and launch in. The flow it records is deliberately human: the CPL walks the client’s hiring manager through the sequence on a call, takes their changes, makes the edits themselves, and ticks the box. There is no client-facing approval screen in V1 — clients have no OS login (V1-PLT-1), and a Slack approval card for copy would be a second client approval surface built before the first one (§3.6) has run once. The box is CPL-attested: the OS stores who ticked it, when, and which sequence version they ticked. Editing any step afterwards clears it — otherwise the reviewed artifact and the sent artifact drift apart, which is the exact failure this gate exists to prevent.
+- **V1-OUT-29 (AI):** Personalization is a requirement, not a finish. A mail-merged {first_name} on otherwise generic copy reads as a blast and earns the reply rate of one, which puts the ~11% provisional bar out of reach. Every drafted email must carry both: (a) at least one specific, verifiable fact about _this_ candidate taken from their profile — something they built, a tenure, a promotion, a domain they have worked in, and first of all the standout signals already extracted and provenance-linked at review (V1-REV-13) — and (b) at least one Company Brain selling point chosen because it fits that candidate, not because it was first on the list. Both are grounded exactly as the submit note is (V1-TRI-10): the draft may assert only what the profile and the Brains actually say. An invented detail is a defect, not a matter of taste — a candidate who spots a fabricated claim about their own career is gone, and they are the kind of person who replies to say so. Where a profile is too thin to personalize honestly, the agent falls back to role-and-company-level copy and flags the candidate as generically drafted rather than inventing a hook.
 
 #### Publishing & sending
 
-**How enrichment works (plain English):** Sourcing gives us the professional profile — name, title, career history, LinkedIn URL — but not the thing we need to reach the person: a personal email. (Work emails are off-limits: monitored, awkward, and dead the day they leave.) Enrichment is the publish-time step that finds that address. V1 starts with Crust Data’s own person-enrichment API as the only enrichment source — we’re already paying them for sourcing, and one vendor is simpler than two. Whatever finds an address, a verification pass (is this mailbox real and accepting mail?) always follows, because sending to dead addresses causes bounces, and bounces poison a freshly warmed domain. Only verified emails enter a sequence; “found but unverified” counts as not deliverable. The CPL never touches any of this — it’s plumbing the OS calls over API when Publish is clicked.
+**How contact enrichment works (plain English):** This is the second of V1’s two paid per-person calls and should not be confused with the profile enrichment that runs at review (V1-REV-13) — that one buys evidence about a person, this one buys a way to reach them. Sourcing gives us the professional profile — name, title, career history, LinkedIn URL — but not the thing we need to contact them: a personal email. (Work emails are off-limits: monitored, awkward, and dead the day they leave.) Enrichment is the publish-time step that finds that address. V1 starts with Crust Data’s own person-enrichment API as the only enrichment source — we’re already paying them for sourcing, and one vendor is simpler than two. Whatever finds an address, a verification pass (is this mailbox real and accepting mail?) always follows, because sending to dead addresses causes bounces, and bounces poison a freshly warmed domain. Only verified emails enter a sequence; “found but unverified” counts as not deliverable. The CPL never touches any of this — it’s plumbing the OS calls over API when Publish is clicked.
 
 Clay is the contingency, not the default. Crust Data’s email coverage skews toward business emails, so its personal-email hit rate is the open risk. We measure it from day one: if fewer than ~70% of published candidates get a verified personal email from Crust Data over the first ~100 published, add Clay as the fallback layer — Clay is a waterfall over a dozen-plus contact-data providers (it tries provider #1, then #2 on a miss, paying only on hits), which is why its personal-email find-rate beats any single source. Wired in behind the same Publish button: try Crust first, fall through to Clay on a miss. Nothing about the CPL’s flow changes either way — the Publish button, the enrichment step, and the LinkedIn-only flag behave identically regardless of which vendor answers.
 
 - **V1-OUT-16 (CPL):** “Publish to Outreach” is an explicit action: from the Outreach tab, the CPL selects candidates from the Ready pool (all of them or a hand-picked subset) and confirms. Only then do those candidates belong to the campaign. Approving a candidate in the review queue never emails anyone by itself.
-- **V1-OUT-17:** Enrichment runs only when a candidate is published — never on the whole sourced batch. It’s the per-candidate cost of the pipeline: enriching all 300 sourced profiles would pay for the half the CPL rejects, while enriching only the ~30–50 published per batch makes the same budget go 5–10x further. V1 enriches through Crust Data’s person-enrichment API; the OS tracks the verified-personal-email hit rate, and Clay is added as the fallback waterfall only if Crust Data’s hit rate proves poor (below ~70% over the first ~100 published candidates). Results (verified email, or nothing) are stored on the Candidate record.
-- **V1-OUT-18:** A published candidate with no verified email after enrichment — whether nothing was found, or something was found but failed verification — is flagged “LinkedIn-only” and never enters the email sequence.
+- **V1-OUT-17:** Contact enrichment runs only when a candidate is published — never on the whole sourced batch. It’s the per-candidate cost of the pipeline: enriching all 300 sourced profiles would pay for the half the CPL rejects, while enriching only the ~30–50 published per batch makes the same budget go 5–10x further. V1 enriches through Crust Data’s person-enrichment API; the OS tracks the verified-personal-email hit rate, and Clay is added as the fallback waterfall only if Crust Data’s hit rate proves poor (below ~70% over the first ~100 published candidates). Results (verified email, or nothing) are stored on the Candidate record.
+- **V1-OUT-18:** A published candidate with no verified email after contact enrichment — whether nothing was found, or something was found but failed verification — is flagged “LinkedIn-only” and never enters the email sequence.
 - **V1-OUT-19 (CPL):** LinkedIn-only candidates export as a HeyReach-formatted CSV in one click. The CPL runs the LinkedIn campaign in HeyReach by hand; replies flow back automatically via the read-only sync (V1-TRI-16), so nothing is logged by hand.
 - **V1-OUT-20:** Published candidates with a deliverable email enter the sequence, and all sends execute through the Instantly API — our OS pushes the campaign, the leads, and each candidate’s personalized copy to Instantly, which schedules the actual sends within the daily cap.
 - **V1-OUT-21:** Any reply from a candidate stops their remaining sequence steps immediately (Instantly does this natively), and the reply flows into Triage (V1-TRI-1). A candidate who finishes all steps with no reply is marked “sequence completed — no response” and counts against the role’s runway math.
@@ -181,17 +191,18 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 **What happens:** replies from both channels land in one inbox, pre-sorted by AI. Email arrives via Instantly webhooks; LinkedIn arrives via a read-only sync from HeyReach’s API — campaigns still run in HeyReach by hand (V1-OUT-19), but replies come into Triage so the CPL works one inbox, not three tabs; the CPL turns “Interested” replies into polished submissions in seconds.
 
 - **V1-TRI-1:** Every email reply flows into the OS Triage inbox via Instantly webhooks.
-- **V1-TRI-2 (AI):** An AI labels each reply: Interested / Not Interested / Auto-reply (out-of-office) / Other.
+- **V1-TRI-2 (AI):** An AI labels each reply: Interested / Not Interested / Other. There is no Auto-reply category in V1, and the reason is worth recording so it doesn’t get added back: we send to personal addresses, never work ones (see the enrichment note in §3.4), and personal inboxes don’t send out-of-office autoresponders — an OOO is a corporate-email convention. The category would sit empty by construction. A machine reply that does arrive is labeled Other and worked from the manual-handling list (V1-TRI-14), which is also where V1 already sends every other odd case.
 - **V1-TRI-3:** The inbox is grouped by Company, then Role (Jooba’s layout — it works).
-- **V1-TRI-4 (CPL):** The CPL can correct a misclassified reply with a visible re-label control on the thread — a dropdown or button set with the four categories. One click moves the reply to the right tab, and the corrected label is stored (these corrections are the record of where the classifier errs — V2 uses them to improve it).
+- **V1-TRI-4 (CPL):** The CPL can correct a misclassified reply with a visible re-label control on the thread — a dropdown or button set with the three categories. One click moves the reply to the right tab, and the corrected label is stored (these corrections are the record of where the classifier errs — V2 uses them to improve it). Unmatched (V1-TRI-24) is not one of the options: it is a matching state, not a judgment about what the reply says.
 - **V1-TRI-5:** Opening a reply shows the full thread history with that candidate.
-- **V1-TRI-6 (CPL):** A row of buttons on every open reply: Submit, Decline, Reply, Not Interested. All clickable — no keyboard shortcuts in V1.
+- **V1-TRI-6 (CPL):** A row of buttons on every open reply: Submit, Decline, Reply, Not Interested. All clickable — no keyboard shortcuts in V1. The same row appears on every tab, because labels are guesses and buttons are decisions. Decline and Not Interested are not two names for one action and must not be built as one: **Decline** is _we_ said no — a good reply, but the CPL judges this person wrong for this role — and it closes the thread quietly **without** suppressing, so they stay contactable for another role at that company. **Not Interested** is _they_ said no, and it closes the thread **and** suppresses them company-wide (V1-OUT-22). Suppression is the whole difference between the two, and it is the consequential direction to get wrong — so the buttons are visually distinct and never rendered as an adjacent identical pair.
+- **V1-TRI-22 (CPL):** Decline requires a reason. The picker is the review queue’s (V1-REV-6): quick-pick chips from the Role Brain’s anti-patterns plus the standard set, free text on top, two clicks at most. It writes a Feedback Event whose source is CPL judgment — the same kind of signal a review-queue rejection carries, arriving later and worth more, because it is a judgment made after reading what the person actually wrote rather than their profile alone.
+- **V1-TRI-23 (CPL):** Not Interested requires a reason too, but a different kind: it records what _the candidate_ said, not what the CPL concluded. Its chips are the reasons people actually give — comp too low, happy where I am, not looking, wrong location, wrong seniority, bad timing — plus free text. It writes a Feedback Event tagged candidate-sourced. Keeping the two apart is the point (see the Feedback Event in §2): “too senior for this role” is a targeting error we should correct, while “the comp is below my band” is the market telling the client something, and only one of those should ever move the Strategy. Both reasons are visible on the candidate record and in the thread, so the next person to open it sees why it closed instead of finding a dead end. (Team decision, Aug 2026: Hayk Ghonaghchyan asked that a rejection in Triage always carry its specific reason rather than closing silently.)
 - **V1-TRI-7 (CPL):** Reply opens a compose box that sends from the campaign’s inbox.
 - **V1-TRI-8 (AI):** The agent suggests a draft response for common reply types — the same drafting agent serves both email and LinkedIn replies (V1-TRI-20), so building it once covers both channels.
 - **V1-TRI-9 (AI):** For an Interested reply, the OS auto-drafts a submit note: 2–3 client-facing sentences about the candidate.
 - **V1-TRI-10 (AI):** The submit note is built only from the candidate’s profile and their actual reply, and it displays a “grounded in: profile, reply” source line. No invented claims.
 - **V1-TRI-11 (CPL):** The CPL edits the note and hits Submit; that creates a Submission and posts the card to the client’s Slack.
-- **V1-TRI-12 (CPL):** An out-of-office (OOO) auto-reply can re-queue the candidate’s sequence 7 days later with one click.
 - **V1-TRI-13 (CPL):** A “use my other email” reply lets the CPL update the address and resume the sequence with one click.
 - **V1-TRI-14:** Any other odd case falls to a manual-handling list.
 - **V1-TRI-15:** Every edge case is logged with a type tag. This log decides what V3 automates.
@@ -199,20 +210,22 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 #### LinkedIn replies in Triage (read-only sync)
 
 - **V1-TRI-16:** The OS polls HeyReach’s API for new LinkedIn replies and pulls them into Triage. Read-only: campaign creation and management stay in HeyReach’s own dashboard (V1-OUT-19).
-- **V1-TRI-17:** Each synced reply is matched to its Candidate record by LinkedIn URL (the same URL we exported to HeyReach). A reply that can’t be matched lands in an “unmatched” list for the CPL to link manually.
-- **V1-TRI-18 (AI):** LinkedIn replies get the same AI labels as email (Interested / Not Interested / Auto-reply / Other), appear in the same grouped inbox, and carry a visible channel tag (LinkedIn vs. Email) on the thread.
+- **V1-TRI-17:** Each synced reply is matched to its Candidate record by LinkedIn URL (the same URL we exported to HeyReach). A reply that can’t be matched lands in the Unmatched bucket for the CPL to link manually (V1-TRI-24).
+- **V1-TRI-18 (AI):** LinkedIn replies get the same AI labels as email (Interested / Not Interested / Other), appear in the same grouped inbox, and carry a visible channel tag (LinkedIn vs. Email) on the thread.
 - **V1-TRI-19:** The full Submit flow works from a LinkedIn reply exactly as from email: grounded submit note, CPL edit, card to the client’s Slack.
 - **V1-TRI-20 (AI):** The agent drafts a suggested LinkedIn reply for the CPL, same as the email suggestions (V1-TRI-8).
 - **V1-TRI-21 (Should):** Sending the reply through HeyReach’s API from inside Triage — build only if the week-1 API spike confirms their reply-send endpoint works reliably on our plan. Fallback either way: a one-click “copy reply” button, and the CPL pastes it into HeyReach. Drafting is required; in-OS sending is the optional half.
+- **V1-TRI-24:** Unmatched is a visible tab in Triage alongside Interested / Not Interested / Other, with its own unread count. It is a different kind of thing from the other three — those say what a reply means, this one says we do not yet know who sent it — but it shares the tab row because the alternative is a side list nobody opens, and an unmatched reply is a real candidate answering real outreach. Linking a reply to its Candidate moves it into the normal flow with its AI label applied. In practice only LinkedIn replies land here (V1-TRI-17); email replies arrive from Instantly already tied to the lead we pushed.
 
 ### 3.6 Client Approval in Slack — the feedback wedge
 
 **What happens:** the client sees a candidate card in Slack and decides with one tap. A Pass always teaches us why. Everything here happens in the Slack Connect shared channel between our workspace and the client’s, posted by the Provena agent — our bot, which the client never has to install (per [ADR 0004](./adr/0004-slack-connect-topology.md), one Provena-workspace app whose bot is invited to each Connect channel). This module is the whole thesis — do not cut corners here.
 
-- **V1-CLI-1 (Client):** A Submission appears in the client’s channel as a card: name, headline, the 2–3 sentence note, a LinkedIn link.
+- **V1-CLI-1 (Client):** A Submission appears in the client’s channel as a card: name, headline, the 2–3 sentence note, a LinkedIn link. The card stays short on purpose — it is a decision surface, and the evidence behind it sits one tap away in the thread (V1-CLI-13).
 - **V1-CLI-2 (Client):** The card has two buttons: Approve intro and Pass.
 - **V1-CLI-3 (Client):** Discussion about a candidate happens in the card’s thread, so context stays attached.
 - **V1-CLI-12:** Every reply in a candidate card’s thread syncs to that candidate’s Submission record and is visible in the OS on the candidate (in the drawer’s message history, V1-SCR-9) — a transcript, so the CPL never digs through Slack for context. Thread content does NOT feed the learning loop or change sourcing in V1; only the structured Approve/Pass feedback does. (Team decision, Aug 2026: threads as learnable signal is a V2 question, gated by CPL confirmation if it happens at all.)
+- **V1-CLI-13:** The full message history with that candidate — every email and LinkedIn message in both directions, in order, with timestamps and a channel tag — is posted as the first threaded reply under the submission card. A hiring manager deciding on someone should be able to read what that person actually wrote, in their own words, without asking the CPL for it: “interested, currently at a Series B, wants to hear about the comp band” is our summary, while the two sentences the candidate typed are evidence, and evidence is what a one-tap Approve/Pass decision is short of. Posting it into the thread rather than onto the card keeps the channel scannable and keeps the transcript attached to the decision, mirroring how V1-CLI-12 already syncs that thread back to the Submission record. The transcript carries message content only — the candidate’s email address and phone number are withheld until the client approves the intro (V1-SCH-2), which is the point at which we hand the relationship over.
 - **V1-CLI-4 (Client):** Pass opens a short feedback form (Slack modal): quick-pick reasons drawn from the Role Brain’s anti-patterns, plus free text.
 - **V1-CLI-5:** Pass feedback is required. The modal cannot be submitted empty. (This is the wedge — never make it skippable.)
 - **V1-CLI-6:** Every Pass writes a Feedback Event and appends to the Role Brain’s learning corpus.
@@ -242,7 +255,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
   - Contacted / In-sequence — is the outreach machine actually running (raw volume counts).
   - Assignee — whose problem is it. Trivial with two CPLs, but it makes the table multi-CPL-ready with zero rework later.
 - **V1-DSH-2:** The Health cell shows three numbers, each tied to a specific CPL action:
-  - Approved-this-week vs. the role’s target (e.g. “2 / 3”) — behind means push more candidates through review or outreach.
+  - Approved-this-week vs. the role’s target (e.g. “3 / 5”) — behind means push more candidates through review or outreach.
   - Total submitted — climbing while approvals stall means sourcing is fine but the funnel is clogged at the client.
   - Pending submissions with their age (e.g. “2 pending · 2d”) — aging past a couple of days means chase the client (pairs with the nudge in V1-CLI-10).
 
@@ -291,7 +304,7 @@ Clicking a row opens that role.
 
 #### V1-SCR-4 — Create Role (full page or modal)
 
-Fields, per V1-INT-7–16: company picker (with inline create), role title, hiring manager name + email, JD (URL or pasted text), scheduling link, Slack channel, weekly target (pre-filled with 3), optional do-not-contact CSV upload.
+Fields, per V1-INT-7–16: company picker (with inline create), role title, hiring manager name + email, JD (URL or pasted text), scheduling link, Slack channel, weekly target (pre-filled with 5), optional do-not-contact CSV upload.
 
 Inline validation on every field.
 
@@ -315,7 +328,9 @@ Left: the Role Brain panel — one section per Brain field (must-haves, nice-to-
 
 Each extracted Brain item has a small link icon revealing the transcript line it came from.
 
-A transcript upload/paste area.
+A transcript upload/paste area — one control takes the intake call and every later weekly-sync transcript (V1-INT-28); each is listed with its date and which kind it was, so the Brain’s sources stay legible.
+
+When a transcript is added after the first one, the agent’s proposed Brain changes render as a reviewable diff inside the Brain panel — added, changed, and removed items marked per field, each accepted or rejected on its own. Nothing applies until the CPL accepts it. Accepted changes bump the Brain version, and the approval badge tracks which version was approved (V1-INT-22), so a Brain edited after approval reads as unapproved again until the CPL re-approves it.
 
 An “Approve Brain” button that flips to an “Approved ✓ (v2)” badge once approved.
 
@@ -349,7 +364,11 @@ Import controls at the bottom: CSV upload, paste-LinkedIn-URLs box.
 
 #### V1-SCR-8 — Review Queue (opened from a run; full-screen focus mode)
 
-One large centered candidate card: name, headline, current company + tenure, tier badge, ranking reason, matched-vs-missed criteria, LinkedIn link (opens a new tab).
+One large centered candidate card: profile photo, name, headline, current company + tenure, tier badge, ranking reason, matched-vs-missed criteria, LinkedIn link (opens a new tab).
+
+Directly under the name: the standout-signal chips (V1-REV-13), each clicking through to the profile field it came from. The row is absent, not empty-stated, when the profile supports nothing.
+
+Below that header, the work-experience timeline — one row per role with the company logo, title, dates, and duration — plus education and the profile’s own summary text (V1-REV-11/12). Missing photos and logos render as initial-based placeholders.
 
 Three big buttons under the card: Approve · Reject · Skip.
 
@@ -371,25 +390,27 @@ Drawer manual controls: change state, add to suppression, export to HeyReach CSV
 
 #### V1-SCR-10 — Role: Outreach tab (the campaign builder)
 
-Top: the sending setup card — domain + inbox names, warmup status and safe-to-send date, and the daily cap.
+Top: the sending setup card — domain + inbox names, warmup status and safe-to-send date (4–5 days, V1-OUT-27), and the daily cap.
 
 Middle: the sequence editor — one card per step showing day offset, subject, body with visible {variables}; add/remove/reorder steps.
 
+With the editor: the “Client reviewed” checkbox, showing who ticked it and when, and clearing itself whenever a step is edited (V1-OUT-28).
+
 Next to it: the preview pane with a candidate picker rendering the email exactly as that person will get it.
 
-Bottom: the “Publish candidates” flow — pick from the Ready pool, confirm, watch enrichment results come back (email found vs. LinkedIn-only).
+Bottom: the “Publish candidates” flow — pick from the Ready pool, confirm, watch contact-enrichment results come back (email found vs. LinkedIn-only).
 
-The Launch button, disabled until the inbox is warmed.
+The Launch button, disabled until the inbox is warmed and the sequence is marked client-reviewed. The disabled state names which gate is unmet.
 
 #### V1-SCR-11 — Triage
 
 Two-pane email-client layout.
 
-Left pane: the reply list grouped Company > Role, filter tabs across the top (Interested / Not Interested / Auto-reply / Other), a channel tag on each row (Email / LinkedIn), unread counts.
+Left pane: the reply list grouped Company > Role, filter tabs across the top (Interested / Not Interested / Other / Unmatched), a channel tag on each row (Email / LinkedIn), unread counts.
 
 Right pane: the selected thread in full.
 
-The button row: Submit · Decline · Reply · Not Interested, plus the re-label control (V1-TRI-4).
+The button row: Submit · Decline · Reply · Not Interested, plus the re-label control (V1-TRI-4). Decline and Not Interested each slide in their own required reason picker before the thread closes (V1-TRI-22/23).
 
 Pressing Submit opens the submit-note composer: the grounded draft pre-filled, the “grounded in: profile, reply” source line, an edit box, “Send to client Slack.”
 
@@ -399,7 +420,7 @@ Pressing Reply opens a compose box sending from the campaign inbox (email) or th
 
 Header with the company name and status.
 
-The Company Brain in editable sections: what they do, stage/funding, competitors, talent pool, sell-points.
+The Company Brain in editable sections: what they do, stage/funding, competitors, talent pool, sell-points. Machine-sourced fields show when they were last refreshed (V1-INT-27); CPL-edited fields are marked as such and survive the monthly refresh.
 
 The company’s roles as a mini-table.
 
