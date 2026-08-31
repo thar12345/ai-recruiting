@@ -74,6 +74,7 @@ model ai_runs {
   candidate_evaluations        candidate_evaluations[]
   company_brain_versions       company_brain_versions[]
   message_drafts               message_drafts[]
+  person_highlights            person_highlights[]
   replies                      replies[]
   reply_label_events           reply_label_events[]
   role_brain_versions          role_brain_versions[]
@@ -217,6 +218,7 @@ model campaign_versions {
   campaign_versions                                                        campaign_versions?             @relation("campaign_versionsTocampaign_versions", fields: [parent_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_versions_parent_version_fkey")
   other_campaign_versions                                                  campaign_versions[]            @relation("campaign_versionsTocampaign_versions")
   sending_inboxes                                                          sending_inboxes                @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "campaign_versions_sending_inbox_id_fkey")
+  campaigns_campaigns_client_reviewed_version_idTocampaign_versions        campaigns[]                    @relation("campaigns_client_reviewed_version_idTocampaign_versions")
   campaigns_campaigns_current_version_id_id_company_idTocampaign_versions  campaigns[]                    @relation("campaigns_current_version_id_id_company_idTocampaign_versions")
   campaigns_campaigns_launched_version_id_id_company_idTocampaign_versions campaigns[]                    @relation("campaigns_launched_version_id_id_company_idTocampaign_versions")
 
@@ -239,9 +241,14 @@ model campaigns {
   updated_at                                                                       DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   launched_at                                                                      DateTime?                      @db.Timestamptz(6)
   archived_at                                                                      DateTime?                      @db.Timestamptz(6)
+  client_reviewed_version_id                                                       String?                        @db.Uuid
+  client_reviewed_by_member_id                                                     String?                        @db.Uuid
+  client_reviewed_at                                                               DateTime?                      @db.Timestamptz(6)
   campaign_memberships                                                             campaign_memberships[]
   campaign_publication_batches                                                     campaign_publication_batches[]
   campaign_versions_campaign_versions_campaign_id_company_idTocampaigns            campaign_versions[]            @relation("campaign_versions_campaign_id_company_idTocampaigns")
+  members_campaigns_client_reviewed_by_member_idTomembers                          members?                       @relation("campaigns_client_reviewed_by_member_idTomembers", fields: [client_reviewed_by_member_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "campaigns_client_reviewed_member_fkey")
+  campaign_versions_campaigns_client_reviewed_version_idTocampaign_versions        campaign_versions?             @relation("campaigns_client_reviewed_version_idTocampaign_versions", fields: [client_reviewed_version_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "campaigns_client_reviewed_version_fkey")
   members                                                                          members                        @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   campaign_versions_campaigns_current_version_id_id_company_idTocampaign_versions  campaign_versions?             @relation("campaigns_current_version_id_id_company_idTocampaign_versions", fields: [current_version_id, id, company_id], references: [id, campaign_id, company_id], onUpdate: NoAction, map: "campaigns_current_version_fkey")
   campaign_versions_campaigns_launched_version_id_id_company_idTocampaign_versions campaign_versions?             @relation("campaigns_launched_version_id_id_company_idTocampaign_versions", fields: [launched_version_id, id, company_id], references: [id, campaign_id, company_id], onUpdate: NoAction, map: "campaigns_launched_version_fkey")
@@ -388,6 +395,7 @@ model companies {
   archived_at             DateTime?                 @db.Timestamptz(6)
   members                 members                   @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   company_brains          company_brains?
+  company_profile_facts   company_profile_facts[]
   company_suppressions    company_suppressions[]
   contact_safety_checks   contact_safety_checks[]
   contact_safety_subjects contact_safety_subjects[]
@@ -1000,10 +1008,12 @@ model members {
   audit_events                                                            audit_events[]
   campaign_publication_batches                                            campaign_publication_batches[]
   campaign_versions                                                       campaign_versions[]
+  campaigns_campaigns_client_reviewed_by_member_idTomembers               campaigns[]                    @relation("campaigns_client_reviewed_by_member_idTomembers")
   campaigns                                                               campaigns[]
   candidate_state_events                                                  candidate_state_events[]
   companies                                                               companies[]
   company_brain_versions                                                  company_brain_versions[]
+  company_profile_facts                                                   company_profile_facts[]
   company_suppressions_company_suppressions_created_by_member_idTomembers company_suppressions[]         @relation("company_suppressions_created_by_member_idTomembers")
   company_suppressions_company_suppressions_revoked_by_member_idTomembers company_suppressions[]         @relation("company_suppressions_revoked_by_member_idTomembers")
   contact_safety_checks                                                   contact_safety_checks[]
@@ -1313,6 +1323,7 @@ model people {
   merged_into_person_id                                                                    String?                    @db.Uuid
   created_at                                                                               DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                                                               DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  photo_url                                                                                String?
   audit_events                                                                             audit_events[]
   candidacies                                                                              candidacies[]
   candidate_state_events                                                                   candidate_state_events[]
@@ -1328,6 +1339,7 @@ model people {
   person_profile_snapshots_people_current_profile_snapshot_id_idToperson_profile_snapshots person_profile_snapshots?  @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots", fields: [current_profile_snapshot_id, id], references: [id, person_id], onUpdate: NoAction, map: "people_current_profile_snapshot_fkey")
   people                                                                                   people?                    @relation("peopleTopeople", fields: [merged_into_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   other_people                                                                             people[]                   @relation("peopleTopeople")
+  person_highlights                                                                        person_highlights[]
   person_identifiers                                                                       person_identifiers[]
   person_profile_snapshots_person_profile_snapshots_person_idTopeople                      person_profile_snapshots[] @relation("person_profile_snapshots_person_idTopeople")
   sourcing_run_results                                                                     sourcing_run_results[]
@@ -1374,9 +1386,12 @@ model person_profile_snapshots {
   observed_at                                                            DateTime                @db.Timestamptz(6)
   created_at                                                             DateTime                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   source_import_row_id                                                   String?                 @db.Uuid
+  photo_url                                                              String?
+  evidence_scope                                                         String                  @default("search")
   candidacies                                                            candidacies[]
   candidate_evaluations                                                  candidate_evaluations[]
   people_people_current_profile_snapshot_id_idToperson_profile_snapshots people[]                @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots")
+  person_highlights                                                      person_highlights[]
   people_person_profile_snapshots_person_idTopeople                      people                  @relation("person_profile_snapshots_person_idTopeople", fields: [person_id], references: [id], onUpdate: NoAction)
   provider_connections                                                   provider_connections?   @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   import_rows                                                            import_rows?            @relation(fields: [source_import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -1477,6 +1492,7 @@ model replies {
   handled_at           DateTime?            @db.Timestamptz(6)
   handled_by_member_id String?              @db.Uuid
   last_activity_at     DateTime             @db.Timestamptz(6)
+  close_outcome        String?
   campaigns            campaigns?           @relation(fields: [campaign_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   ai_runs              ai_runs?             @relation(fields: [classifier_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   members              members?             @relation(fields: [handled_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -1695,7 +1711,7 @@ model roles {
   slack_channel_id                                                                       String?                        @db.Uuid
   assigned_member_id                                                                     String?                        @db.Uuid
   current_job_description_id                                                             String?                        @db.Uuid
-  weekly_approval_target                                                                 Int                            @default(3) @db.SmallInt
+  weekly_approval_target                                                                 Int                            @default(5) @db.SmallInt
   client_review_enabled                                                                  Boolean                        @default(true)
   time_zone                                                                              String?
   intake_occurred_at                                                                     DateTime?                      @db.Timestamptz(6)
@@ -2318,6 +2334,52 @@ model webhook_inbox {
   @@schema("app")
 }
 
+model company_profile_facts {
+  id                        String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                String              @db.Uuid
+  source                    company_fact_source
+  external_company_id       String?
+  logo_url                  String?
+  primary_industry          String?
+  headcount                 Int?
+  founded_on                DateTime?           @db.Date
+  funding_stage             String?
+  last_funding_amount_cents BigInt?
+  last_funding_currency     String?
+  last_funding_on           DateTime?           @db.Date
+  investor_names            String[]
+  facts_json                Json?
+  retrieved_at              DateTime?           @db.Timestamptz(6)
+  refreshed_at              DateTime?           @db.Timestamptz(6)
+  refreshed_by_member_id    String?             @db.Uuid
+  created_at                DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  companies                 companies           @relation(fields: [company_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "company_profile_facts_company_fkey")
+  members                   members?            @relation(fields: [refreshed_by_member_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "company_profile_facts_member_fkey")
+
+  @@unique([company_id, source], map: "company_profile_facts_company_source_key")
+  @@index([source])
+  @@schema("app")
+}
+
+model person_highlights {
+  id                         String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id                  String                   @db.Uuid
+  person_profile_snapshot_id String                   @db.Uuid
+  ai_run_id                  String?                  @db.Uuid
+  label                      String
+  source_field               String
+  display_order              Int                      @db.SmallInt
+  created_at                 DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  ai_runs                    ai_runs?                 @relation(fields: [ai_run_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "person_highlights_ai_run_fkey")
+  people                     people                   @relation(fields: [person_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "person_highlights_person_fkey")
+  person_profile_snapshots   person_profile_snapshots @relation(fields: [person_profile_snapshot_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "person_highlights_snapshot_fkey")
+
+  @@unique([person_profile_snapshot_id, display_order], map: "person_highlights_snapshot_order_key")
+  @@index([person_id], map: "person_highlights_person_idx")
+  @@schema("app")
+}
+
 enum message_direction {
   inbound
   outbound
@@ -2329,7 +2391,6 @@ enum message_direction {
 enum reply_label {
   interested
   not_interested
-  auto_reply
   other
 
   @@schema("app")
@@ -2520,6 +2581,8 @@ enum feedback_kind {
   strategy_edit
   reply_label_correction
   manual_note
+  triage_decline
+  candidate_not_interested
 
   @@schema("app")
 }
@@ -2546,6 +2609,14 @@ enum message_channel {
   email
   linkedin
   slack
+
+  @@schema("app")
+}
+
+enum company_fact_source {
+  crunchbase
+  web_research
+  member
 
   @@schema("app")
 }

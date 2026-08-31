@@ -70,6 +70,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.company_profile_facts",
+      "disposition": "exported"
+    },
+    {
       "name": "app.company_suppression_identifiers",
       "disposition": "exported"
     },
@@ -191,6 +195,10 @@
     },
     {
       "name": "app.people",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_highlights",
       "disposition": "exported"
     },
     {
