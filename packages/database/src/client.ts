@@ -3,6 +3,7 @@ import type {
   CandidatePipelinePort,
   MemberAccessPort,
   MemberAdministrationPort,
+  OutreachSendingPort,
 } from "@provena/application";
 import type { PoolConfig } from "pg";
 
@@ -23,6 +24,7 @@ import {
   type MemberAccessQueryExecutor,
 } from "./member-access-repository.ts";
 import { createMemberAdministrationRepository } from "./member-administration-repository.ts";
+import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 export type DatabaseRuntime =
@@ -34,7 +36,11 @@ export interface CreateDatabaseOptions {
 }
 
 export interface Database
-  extends CandidatePipelinePort, MemberAccessPort, MemberAdministrationPort {
+  extends
+    CandidatePipelinePort,
+    MemberAccessPort,
+    MemberAdministrationPort,
+    OutreachSendingPort {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
   readonly close: () => Promise<void>;
 }
@@ -175,6 +181,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const outreachSending = createOutreachSendingRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const database = Object.freeze({
     addAllowlistMember: async (
       ...arguments_: Parameters<MemberAdministrationPort["addAllowlistMember"]>
@@ -191,6 +201,16 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return memberAccess.bindAuthenticatedMember(...arguments_);
+    },
+    checkSendingDomainAvailability: async (
+      ...arguments_: Parameters<
+        OutreachSendingPort["checkSendingDomainAvailability"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.checkSendingDomainAvailability(...arguments_);
     },
     checkSchemaCompatibility: async (): Promise<SchemaCompatibility> => {
       if (closed) throw new RuntimeDatabaseError();
@@ -227,6 +247,14 @@ export function createDatabase(
       });
       return closing;
     },
+    configureInboxDailyCap: async (
+      ...arguments_: Parameters<OutreachSendingPort["configureInboxDailyCap"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.configureInboxDailyCap(...arguments_);
+    },
     findActiveMember: async (
       ...arguments_: Parameters<MemberAccessPort["findActiveMember"]>
     ) => {
@@ -235,6 +263,14 @@ export function createDatabase(
       }
       return memberAccess.findActiveMember(...arguments_);
     },
+    launchCampaign: async (
+      ...arguments_: Parameters<OutreachSendingPort["launchCampaign"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.launchCampaign(...arguments_);
+    },
     listActiveMembers: async (
       ...arguments_: Parameters<MemberAdministrationPort["listActiveMembers"]>
     ) => {
@@ -242,6 +278,22 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return memberAdministration.listActiveMembers(...arguments_);
+    },
+    loadRoleOutreachSetup: async (
+      ...arguments_: Parameters<OutreachSendingPort["loadRoleOutreachSetup"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.loadRoleOutreachSetup(...arguments_);
+    },
+    orderSendingDomain: async (
+      ...arguments_: Parameters<OutreachSendingPort["orderSendingDomain"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.orderSendingDomain(...arguments_);
     },
     // Operator screens and background provider work both move candidates, so
     // this is the one port the worker runtime shares with the web runtime.
