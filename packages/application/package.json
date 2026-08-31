@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@provena/contracts": "workspace:*",
     "@provena/domain": "workspace:*"
   },
   "devDependencies": {

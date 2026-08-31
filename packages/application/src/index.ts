@@ -33,3 +33,77 @@ export {
   type RevokeAllowlistMemberPortResult,
   type RevokeAllowlistMemberResult,
 } from "./member-administration.ts";
+export {
+  type OperatorAlert,
+  type OperatorAlertPort,
+  type OperatorAlertSubjectType,
+} from "./operator-alerts.ts";
+export {
+  dispatchOutboxBatch,
+  type ClaimedOutboxEvent,
+  type DispatchOutboxBatchCommand,
+  type DispatchOutboxBatchResult,
+  type OutboxDispatchOutcome,
+  type OutboxDispatchPort,
+  type OutboxEventPublisherPort,
+  type OutboxFinalizationOutcome,
+  type PublishOutcome,
+} from "./outbox-dispatch.ts";
+export {
+  reportOutboxHealth,
+  type OutboxHealthPort,
+  type OutboxHealthReport,
+} from "./outbox-observability.ts";
+export {
+  describeOutreachSendRequest,
+  type ContactEnrichmentOutcome,
+  type ContactEnrichmentPort,
+  type ContactEnrichmentRequest,
+  type ContactEvidence,
+  type EnrichmentProvider,
+  type OutreachRecipient,
+  type OutreachSendDescription,
+  type OutreachSendPort,
+  type OutreachSendRequest,
+  type OutreachStopRequest,
+  type ProviderCallContext,
+  type ProviderCallOutcome,
+  type ProviderErrorKind,
+  type ProviderHealth,
+  type ReplyObservation,
+  type ReplySyncPage,
+  type ReplySyncPageRequest,
+  type ReplySyncPort,
+} from "./outreach-ports.ts";
+export {
+  executeProviderEffect,
+  providerEffectFollowUp,
+  raiseProviderEffectAlert,
+  type ExecuteProviderEffectOptions,
+  type ExecuteProviderEffectResult,
+  type ProviderEffectAttempt,
+  type ProviderEffectFollowUp,
+  type ProviderIdempotencyClaim,
+  type ProviderIdempotencyPort,
+  type RaiseProviderEffectAlertCommand,
+} from "./provider-effects.ts";
+export {
+  acceptWebhookDelivery,
+  processWebhookDelivery,
+  type AcceptWebhookDeliveryCommand,
+  type AcceptWebhookDeliveryResult,
+  type ClaimedWebhookDelivery,
+  type ProcessWebhookDeliveryResult,
+  type WebhookAcceptPortResult,
+  type WebhookApplyOutcome,
+  type WebhookEventRouterPort,
+  type WebhookFinalizationOutcome,
+  type WebhookInboxPort,
+  type WebhookInspection,
+} from "./webhook-inbox.ts";
+export {
+  outboxDispatchTelemetry,
+  providerEffectTelemetry,
+  webhookDeliveryTelemetry,
+  type TelemetryRecord,
+} from "./telemetry.ts";
