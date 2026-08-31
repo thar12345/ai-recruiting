@@ -62,7 +62,7 @@ Surfaced → CPL-Approved or CPL-Rejected (with reason) → Published → In-Seq
 - **V1-INT-11:** When a JD URL is given, the system fetches the page and stores the extracted text on the role.
 - **V1-INT-12:** The form takes the client’s interview scheduling link (a Calendly or Cal.com URL) — the calendar of whoever takes the first interview, usually the hiring manager. The CPL collects it on the intake call; it’s what candidates receive in the intro email after client approval (V1-SCH-2).
 - **V1-INT-13:** The form takes the client’s Slack channel (picker or pasted channel ID).
-- **V1-INT-14:** The form takes a weekly approval target, defaulting to 3.
+- **V1-INT-14:** The form takes a weekly approval target, defaulting to 5 — the top of the range the contract sells, not the bottom.
 - **V1-INT-15:** The form accepts an optional do-not-contact CSV upload (emails and/or LinkedIn URLs) from the client — current employees, recent applicants, anyone off-limits. Uploaded entries go straight onto the Company’s suppression list (V1-SRC-19), so they’re blocked at both sourcing and send by the same machinery as everything else.
 - **V1-INT-16:** A role can be created with just Company + title; every other field can be filled in later.
 - **V1-INT-17:** A role cannot publish candidates to outreach until it has a JD, a Slack channel, and a warmed sending inbox. The OS shows exactly which of these are missing.
@@ -242,7 +242,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
   - Contacted / In-sequence — is the outreach machine actually running (raw volume counts).
   - Assignee — whose problem is it. Trivial with two CPLs, but it makes the table multi-CPL-ready with zero rework later.
 - **V1-DSH-2:** The Health cell shows three numbers, each tied to a specific CPL action:
-  - Approved-this-week vs. the role’s target (e.g. “2 / 3”) — behind means push more candidates through review or outreach.
+  - Approved-this-week vs. the role’s target (e.g. “3 / 5”) — behind means push more candidates through review or outreach.
   - Total submitted — climbing while approvals stall means sourcing is fine but the funnel is clogged at the client.
   - Pending submissions with their age (e.g. “2 pending · 2d”) — aging past a couple of days means chase the client (pairs with the nudge in V1-CLI-10).
 
@@ -291,7 +291,7 @@ Clicking a row opens that role.
 
 #### V1-SCR-4 — Create Role (full page or modal)
 
-Fields, per V1-INT-7–16: company picker (with inline create), role title, hiring manager name + email, JD (URL or pasted text), scheduling link, Slack channel, weekly target (pre-filled with 3), optional do-not-contact CSV upload.
+Fields, per V1-INT-7–16: company picker (with inline create), role title, hiring manager name + email, JD (URL or pasted text), scheduling link, Slack channel, weekly target (pre-filled with 5), optional do-not-contact CSV upload.
 
 Inline validation on every field.
 
