@@ -1,0 +1,187 @@
+import {
+  findUnsafeEventValues,
+  type OutboxWorkloadLane,
+} from "@provena/domain";
+import { z } from "zod";
+
+/**
+ * The event registry the outbox dispatcher validates against. An `event_type`
+ * stored on a row is untrusted input by the time the dispatcher reads it: it was
+ * written by an older deployment, and Inngest will persist whatever we send.
+ * Everything therefore round-trips through this file, and an entry that is not
+ * here is dead-lettered rather than guessed.
+ *
+ * Only the four events this durable foundation itself produces and consumes are
+ * registered. The remaining events named in the integration contracts belong to
+ * the feature that introduces their database state; registering them early would
+ * claim a behavior that does not exist.
+ */
+
+/**
+ * The PII-minimized envelope every Provena event extends. Every field is either
+ * an opaque UUID or a controlled value, and the object is strict, so a handler
+ * that wants a name, an address, or a message body has to reload it from
+ * PostgreSQL inside the step that uses it.
+ */
+export const outboxEventEnvelopeSchema = z
+  .object({
+    candidacyId: z.uuid().nullable(),
+    causationId: z.uuid().nullable(),
+    companyId: z.uuid().nullable(),
+    correlationId: z.uuid(),
+    outboxEventId: z.uuid().nullable(),
+    recordId: z.uuid(),
+    roleId: z.uuid().nullable(),
+    schemaVersion: z.literal(1),
+  })
+  .strict();
+
+export type OutboxEventEnvelope = z.infer<typeof outboxEventEnvelopeSchema>;
+
+export type OutboxEventName =
+  | "provena/outbox.scan.requested.v1"
+  | "provena/provider-command.execute.requested.v1"
+  | "provena/provider.reconcile.requested.v1"
+  | "provena/webhook.process.requested.v1";
+
+export type OutboxEventRegistryEntry = Readonly<{
+  /**
+   * Provena-side observability only. Inngest configuration owns concurrency, so
+   * this value never throttles anything; it exists because `app.outbox_events`
+   * has no lane column and the W9 alarms need to tell an operator's Slack action
+   * apart from a nightly reconciliation sweep.
+   */
+  lane: OutboxWorkloadLane;
+  schema: typeof outboxEventEnvelopeSchema;
+  schemaVersion: 1;
+}>;
+
+export const outboxEventRegistry: Readonly<
+  Record<OutboxEventName, OutboxEventRegistryEntry>
+> = Object.freeze({
+  "provena/outbox.scan.requested.v1": Object.freeze({
+    lane: "recovery",
+    schema: outboxEventEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/provider-command.execute.requested.v1": Object.freeze({
+    lane: "interactive",
+    schema: outboxEventEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/provider.reconcile.requested.v1": Object.freeze({
+    lane: "integration",
+    schema: outboxEventEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/webhook.process.requested.v1": Object.freeze({
+    lane: "interactive",
+    schema: outboxEventEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+});
+
+export const outboxEventNames: readonly OutboxEventName[] = Object.freeze(
+  Object.keys(outboxEventRegistry).sort() as OutboxEventName[],
+);
+
+export function isOutboxEventName(value: string): value is OutboxEventName {
+  return Object.hasOwn(outboxEventRegistry, value);
+}
+
+export type OutboxEventValidationError = Readonly<{
+  code:
+    | "event_payload_contains_personal_data"
+    | "invalid_event_payload"
+    | "unknown_event_type"
+    | "unsupported_schema_version";
+  kind: "validation";
+  /**
+   * Dotted paths only. A rejected payload is the last place to start quoting
+   * values, because the reason it was rejected may be that it holds personal
+   * data.
+   */
+  paths: readonly string[];
+}>;
+
+export type OutboxEventValidationResult =
+  | Readonly<{
+      ok: true;
+      value: Readonly<{
+        envelope: OutboxEventEnvelope;
+        eventName: OutboxEventName;
+        lane: OutboxWorkloadLane;
+      }>;
+    }>
+  | Readonly<{ error: OutboxEventValidationError; ok: false }>;
+
+function validationError(
+  code: OutboxEventValidationError["code"],
+  paths: readonly string[] = [],
+): OutboxEventValidationResult {
+  return Object.freeze({
+    error: Object.freeze({
+      code,
+      kind: "validation",
+      paths: Object.freeze(paths),
+    }),
+    ok: false,
+  });
+}
+
+/**
+ * Validate one stored outbox row before it is published.
+ *
+ * Every failure here is permanent: an unknown name, an unsupported version, and
+ * a payload that no longer parses are all states a retry cannot improve. The
+ * dispatcher dead-letters them and raises an operator task rather than spending
+ * the retry budget.
+ */
+export function validateOutboxEvent(
+  eventType: string,
+  schemaVersion: number,
+  payload: unknown,
+): OutboxEventValidationResult {
+  if (!isOutboxEventName(eventType)) {
+    return validationError("unknown_event_type");
+  }
+
+  const entry = outboxEventRegistry[eventType];
+  if (schemaVersion !== entry.schemaVersion) {
+    return validationError("unsupported_schema_version");
+  }
+
+  // Scanned before parsing, and only when the payload is a JSON object: strict
+  // parsing would reject an extra field carrying an address as a plain shape
+  // error, which is true but hides the reason that matters.
+  if (
+    typeof payload === "object" &&
+    payload !== null &&
+    !Array.isArray(payload)
+  ) {
+    const unsafe = findUnsafeEventValues(payload);
+    if (unsafe.length > 0) {
+      return validationError(
+        "event_payload_contains_personal_data",
+        unsafe.map(({ path }) => path),
+      );
+    }
+  }
+
+  const parsed = entry.schema.safeParse(payload);
+  if (!parsed.success) {
+    return validationError(
+      "invalid_event_payload",
+      parsed.error.issues.map((issue) => issue.path.join(".")),
+    );
+  }
+
+  return Object.freeze({
+    ok: true,
+    value: Object.freeze({
+      envelope: parsed.data,
+      eventName: eventType,
+      lane: entry.lane,
+    }),
+  });
+}

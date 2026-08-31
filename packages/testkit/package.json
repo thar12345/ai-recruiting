@@ -7,6 +7,17 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@provena/application": "workspace:*",
+    "@provena/contracts": "workspace:*",
+    "@provena/domain": "workspace:*",
+    "@provena/integrations": "workspace:*"
+  },
+  "devDependencies": {
+    "vitest": "4.1.11"
   }
 }
