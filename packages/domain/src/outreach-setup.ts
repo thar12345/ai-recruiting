@@ -67,6 +67,7 @@ export type InboxUnusableReason =
   | "warmup_paused";
 
 export type CampaignLaunchGate =
+  | "campaign_cap_override"
   | "client_review"
   | "inbox_account_type"
   | "inbox_unusable"
@@ -87,6 +88,7 @@ export const campaignLaunchGates = Object.freeze([
   "warmup_health",
   "inbox_unusable",
   "inbox_account_type",
+  "campaign_cap_override",
   "client_review",
   "published_members",
 ] as const satisfies readonly CampaignLaunchGate[]);
@@ -192,6 +194,8 @@ export type CampaignLaunchDecision =
 export type CampaignLaunchInput = Readonly<{
   clientReviewedVersionId: string | null;
   currentVersionId: string | null;
+  /** The version's requested cap, which may not exceed the inbox's. */
+  dailyCapOverride: number | null;
   inbox: SendingInboxReadiness | null;
   publishedMemberCount: number;
 }>;
@@ -233,8 +237,17 @@ export function evaluateCampaignLaunch(
     ) {
       unmet.push("inbox_unusable");
     }
-    if (input.inbox.effectiveDailyCap === null)
+    if (input.inbox.effectiveDailyCap === null) {
       unmet.push("inbox_account_type");
+    } else if (
+      input.dailyCapOverride !== null &&
+      input.dailyCapOverride > input.inbox.effectiveDailyCap
+    ) {
+      // PRD V1-OUT-5: a version asking for more than the inbox allows is
+      // refused rather than quietly clamped, so the disagreement about how much
+      // this inbox may send is visible instead of silently resolved.
+      unmet.push("campaign_cap_override");
+    }
   }
 
   // PRD V1-OUT-28: the gate is met only when a version exists and it is the

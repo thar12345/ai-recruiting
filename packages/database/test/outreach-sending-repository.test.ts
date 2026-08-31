@@ -31,6 +31,7 @@ const actor: OutreachActor = Object.freeze({
 });
 
 const summaryRow = Object.freeze({
+  campaignDailyCapOverride: null,
   campaignId,
   campaignLockVersion: 0n,
   campaignSendingInboxId: inboxId,

@@ -57,6 +57,7 @@ const campaignStatuses: ReadonlySet<string> = new Set([
 const warmupStatuses: ReadonlySet<string> = new Set(inboxWarmupStatuses);
 
 const summaryKeys = Object.freeze([
+  "campaignDailyCapOverride",
   "campaignId",
   "campaignLockVersion",
   "campaignSendingInboxId",
@@ -302,6 +303,11 @@ function mapCampaign(
   return Object.freeze({
     clientReviewedVersionId: readNullableUuid(row.clientReviewedVersionId),
     currentVersionId: readNullableUuid(row.currentVersionId),
+    dailyCapOverride: readNullableSmallInt(
+      row.campaignDailyCapOverride,
+      1,
+      32_767,
+    ),
     id,
     launchedVersionId: readNullableUuid(row.launchedVersionId),
     lockVersion: readBigInt(row.campaignLockVersion),
@@ -573,6 +579,7 @@ export function createOutreachSendingRepository(
             loaded.sender_display_name as "senderDisplayName",
             loaded.signature_text as "signatureText",
             loaded.campaign_sending_inbox_id as "campaignSendingInboxId",
+            loaded.campaign_daily_cap_override as "campaignDailyCapOverride",
             loaded.published_member_count as "publishedMemberCount",
             loaded.policy_minimum_warmup_hours as "policyMinimumWarmupHours",
             loaded.policy_minimum_health_score as "policyMinimumHealthScore"

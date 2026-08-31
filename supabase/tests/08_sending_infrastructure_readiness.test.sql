@@ -1,6 +1,6 @@
 begin;
 
-select plan(32);
+select plan(34);
 
 select ok(
   exists (
@@ -588,6 +588,89 @@ select is(
   ),
   'draft',
   'no blocked launch attempt moved the campaign out of draft'
+);
+
+-- PRD V1-OUT-5: the version override's upper bound is the inbox's effective
+-- cap. It is refused rather than clamped, so the disagreement is visible.
+-- Versions are immutable, so a changed cap is a new version, which is exactly
+-- how the sequence editor will have to do it too.
+create function pg_temp.add_capped_version(
+  p_version_number integer,
+  p_daily_cap_override smallint
+)
+returns void
+language plpgsql
+as $add_capped_version$
+declare
+  new_version_id uuid := pg_catalog.gen_random_uuid();
+  target_campaign_id uuid :=
+    (select value from sending_fixture_ids where label = 'campaign');
+begin
+  insert into app.campaign_versions (
+    id,
+    campaign_id,
+    company_id,
+    version_number,
+    sending_inbox_id,
+    sender_display_name,
+    signature_text,
+    daily_cap_override,
+    schema_version,
+    created_by_member_id
+  )
+  select
+    new_version_id,
+    target_campaign_id,
+    version_row.company_id,
+    p_version_number,
+    version_row.sending_inbox_id,
+    version_row.sender_display_name,
+    version_row.signature_text,
+    p_daily_cap_override,
+    1,
+    version_row.created_by_member_id
+  from app.campaign_versions as version_row
+  where version_row.campaign_id = target_campaign_id
+    and version_row.version_number = 1;
+
+  update app.campaigns
+  set current_version_id = new_version_id
+  where id = target_campaign_id;
+end
+$add_capped_version$;
+
+select pg_temp.add_capped_version(2, 45::smallint);
+
+select ok(
+  (
+    select launched.unmet_gates
+    from private.launch_campaign(
+      '00000000-0000-4000-8000-000000000811',
+      '00000000-0000-4000-8000-000000000801',
+      (select value from sending_fixture_ids where label = 'campaign'),
+      null::bigint,
+      '00000000-0000-4000-8000-000000000841'
+    ) as launched
+  ) @> array['campaign_cap_override'],
+  'a version asking for more than the inbox allows is refused, not clamped'
+);
+
+select pg_temp.add_capped_version(3, 8::smallint);
+
+select ok(
+  not (
+    (
+      select launched.unmet_gates
+      from private.launch_campaign(
+        '00000000-0000-4000-8000-000000000811',
+        '00000000-0000-4000-8000-000000000801',
+        (select value from sending_fixture_ids where label = 'campaign'),
+        null::bigint,
+        '00000000-0000-4000-8000-000000000841'
+      ) as launched
+    ) @> array['campaign_cap_override']
+  ),
+  'an override at or below the inbox cap raises no gate'
 );
 
 select is(

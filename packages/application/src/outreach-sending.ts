@@ -42,6 +42,7 @@ export type SendingDomainSnapshot = Readonly<{
 export type CampaignSnapshot = Readonly<{
   clientReviewedVersionId: string | null;
   currentVersionId: string | null;
+  dailyCapOverride: number | null;
   id: string;
   launchedVersionId: string | null;
   lockVersion: bigint;
@@ -225,6 +226,7 @@ export function projectRoleOutreachSetup(
   const launch = evaluateCampaignLaunch({
     clientReviewedVersionId: snapshot.campaign?.clientReviewedVersionId ?? null,
     currentVersionId: snapshot.campaign?.currentVersionId ?? null,
+    dailyCapOverride: snapshot.campaign?.dailyCapOverride ?? null,
     inbox: campaignInbox,
     publishedMemberCount: snapshot.publishedMemberCount,
   });

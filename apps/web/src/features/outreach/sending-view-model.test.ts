@@ -44,6 +44,7 @@ function snapshot(
     campaign: Object.freeze({
       clientReviewedVersionId: null,
       currentVersionId: versionId,
+      dailyCapOverride: null,
       id: "33333333-3333-4333-8333-333333333333",
       launchedVersionId: null,
       lockVersion: BigInt(7),
@@ -180,6 +181,7 @@ describe("the Outreach sending view model", () => {
         campaign: Object.freeze({
           clientReviewedVersionId: versionId,
           currentVersionId: versionId,
+          dailyCapOverride: null,
           id: "33333333-3333-4333-8333-333333333333",
           launchedVersionId: versionId,
           lockVersion: BigInt(9),

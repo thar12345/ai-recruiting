@@ -213,10 +213,39 @@ describe("the campaign launch decision", () => {
       evaluateCampaignLaunch({
         clientReviewedVersionId: versionId,
         currentVersionId: versionId,
+        dailyCapOverride: null,
         inbox: warm(),
         publishedMemberCount: 3,
       }),
     ).toEqual({ ok: true });
+  });
+
+  // PRD V1-OUT-5: a version asking for more than the inbox allows is refused
+  // rather than quietly clamped down to what the inbox can do.
+  it("refuses a version cap override above the inbox's effective cap", () => {
+    expect(
+      evaluateCampaignLaunch({
+        clientReviewedVersionId: versionId,
+        currentVersionId: versionId,
+        dailyCapOverride: 45,
+        inbox: warm(),
+        publishedMemberCount: 3,
+      }),
+    ).toEqual({ ok: false, unmet: ["campaign_cap_override"] });
+  });
+
+  it("accepts a version cap override at or below the inbox's cap", () => {
+    for (const dailyCapOverride of [30, 12]) {
+      expect(
+        evaluateCampaignLaunch({
+          clientReviewedVersionId: versionId,
+          currentVersionId: versionId,
+          dailyCapOverride,
+          inbox: warm(),
+          publishedMemberCount: 3,
+        }),
+      ).toEqual({ ok: true });
+    }
   });
 
   // PRD V1-OUT-4 is a hard block, and PRD V1-OUT-28/16 are separate blocks. A
@@ -225,6 +254,7 @@ describe("the campaign launch decision", () => {
     const result = evaluateCampaignLaunch({
       clientReviewedVersionId: null,
       currentVersionId: versionId,
+      dailyCapOverride: null,
       inbox: evaluateSendingInbox(
         inbox({
           healthScore: 72,
@@ -249,6 +279,7 @@ describe("the campaign launch decision", () => {
     const result = evaluateCampaignLaunch({
       clientReviewedVersionId: null,
       currentVersionId: null,
+      dailyCapOverride: null,
       inbox: warm(),
       publishedMemberCount: 3,
     });
@@ -263,6 +294,7 @@ describe("the campaign launch decision", () => {
     const result = evaluateCampaignLaunch({
       clientReviewedVersionId: "44444444-4444-4444-8444-444444444444",
       currentVersionId: versionId,
+      dailyCapOverride: null,
       inbox: warm(),
       publishedMemberCount: 3,
     });
@@ -274,6 +306,7 @@ describe("the campaign launch decision", () => {
     const result = evaluateCampaignLaunch({
       clientReviewedVersionId: null,
       currentVersionId: null,
+      dailyCapOverride: null,
       inbox: null,
       publishedMemberCount: 0,
     });
@@ -293,6 +326,7 @@ describe("the campaign launch decision", () => {
     const result = evaluateCampaignLaunch({
       clientReviewedVersionId: versionId,
       currentVersionId: versionId,
+      dailyCapOverride: null,
       inbox: evaluateSendingInbox(
         inbox({ dailyCapCeiling: null, providerAccountType: null }),
         policy,
@@ -308,6 +342,7 @@ describe("the campaign launch decision", () => {
     const result = evaluateCampaignLaunch({
       clientReviewedVersionId: versionId,
       currentVersionId: versionId,
+      dailyCapOverride: null,
       inbox: evaluateSendingInbox(
         inbox({ warmupStatus: "paused" }),
         policy,

@@ -268,6 +268,7 @@ returns table (
   sender_display_name text,
   signature_text text,
   campaign_sending_inbox_id uuid,
+  campaign_daily_cap_override smallint,
   published_member_count bigint,
   policy_minimum_warmup_hours integer,
   policy_minimum_health_score smallint
@@ -298,6 +299,7 @@ as $function$
     version_row.sender_display_name,
     version_row.signature_text,
     version_row.sending_inbox_id,
+    version_row.daily_cap_override,
     coalesce(membership_count.total, 0),
     policy.minimum_warmup_hours,
     policy.minimum_health_score
@@ -992,10 +994,20 @@ begin
     if inbox_record.daily_cap_ceiling is null then
       gates := pg_catalog.array_append(gates, 'inbox_account_type');
     else
-      resolved_cap := least(
-        coalesce(inbox_record.daily_cap, inbox_record.daily_cap_ceiling),
-        coalesce(version_record.daily_cap_override, inbox_record.daily_cap_ceiling)
-      );
+      resolved_cap :=
+        coalesce(inbox_record.daily_cap, inbox_record.daily_cap_ceiling);
+
+      -- A version asking to send more than the inbox allows is refused rather
+      -- than quietly clamped. Silently lowering a send volume the operator
+      -- chose would hide a real disagreement about how much this inbox may do.
+      if version_record.daily_cap_override is not null
+        and version_record.daily_cap_override > resolved_cap
+      then
+        gates := pg_catalog.array_append(gates, 'campaign_cap_override');
+      else
+        resolved_cap :=
+          coalesce(version_record.daily_cap_override, resolved_cap);
+      end if;
     end if;
   end if;
 

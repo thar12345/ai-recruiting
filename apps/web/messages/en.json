@@ -1008,7 +1008,8 @@
             "reviewed": "Reviewed",
             "notReviewed": "Not reviewed yet",
             "published": "{count, number} published",
-            "nonePublished": "None published"
+            "nonePublished": "None published",
+            "capOverride": "Sequence asks for more than the cap"
           },
           "reasons": {
             "notStarted": "Warmup has not started on the campaign's inbox.",
@@ -1021,7 +1022,8 @@
             "noInbox": "The campaign has no sending inbox.",
             "noSequence": "The campaign has no sequence version.",
             "clientReview": "The sequence has not been marked client-reviewed for this version.",
-            "noMembers": "No candidates have been published into the campaign."
+            "noMembers": "No candidates have been published into the campaign.",
+            "capOverride": "The sequence asks to send more each day than this inbox allows."
           },
           "feedback": {
             "launched": "The campaign is launched.",

@@ -53,6 +53,7 @@ const inboxGates: ReadonlySet<CampaignLaunchGate> = new Set([
   "warmup_health",
   "inbox_unusable",
   "inbox_account_type",
+  "campaign_cap_override",
 ]);
 
 const gateOrder = Object.freeze([
@@ -136,6 +137,8 @@ function LaunchFeedback({
         return t("launch.reasons.inboxUnusable");
       case "inbox_account_type":
         return t("launch.reasons.accountUnknown");
+      case "campaign_cap_override":
+        return t("launch.reasons.capOverride");
       case "sending_inbox":
         return t("launch.reasons.noInbox");
       case "sequence_version":
@@ -199,6 +202,9 @@ export function LaunchCard({ view }: Readonly<{ view: OutreachSendingView }>) {
   function detailFor(gate: (typeof gateOrder)[number]): string {
     switch (gate) {
       case "warmedInbox":
+        if (view.launchGates.includes("campaign_cap_override")) {
+          return t("launch.gates.capOverride");
+        }
         if (warmedInboxMet) {
           return t("launch.gates.inboxReady", {
             inbox: campaignInbox?.email ?? "",
