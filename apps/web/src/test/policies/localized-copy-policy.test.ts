@@ -3,7 +3,7 @@
 import { fileURLToPath } from "node:url";
 
 import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 const webRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const configPath = fileURLToPath(
@@ -17,6 +17,17 @@ const localizationRuleIds = new Set([
   "no-restricted-syntax",
   "react/jsx-no-literals",
 ]);
+
+// ESLint resolves the flat config and loads every plugin lazily on its first
+// lintText call, which on a loaded CI runner exceeds vitest's five-second
+// default. Left implicit, that one-time cost is charged to whichever case runs
+// first and fails it; priming here attributes setup to setup and leaves the
+// assertions and their timeout untouched.
+beforeAll(async () => {
+  await eslint.lintText("export const Warmup = 1;\n", {
+    filePath: "src/warmup.ts",
+  });
+}, 60_000);
 
 async function lintLocalization(source: string, filePath = "src/fixture.tsx") {
   const [result] = await eslint.lintText(source, { filePath });
