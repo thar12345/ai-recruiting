@@ -279,23 +279,30 @@ export const sendingDomain = Object.freeze({
 });
 
 /**
- * Two inboxes, both already warm. Warmup is the longest lead time in the
- * pipeline, so the fixture starts past it: the outreach work being built
- * against this data is gated on a warmed inbox and would otherwise be
- * untestable for the first two to three weeks.
+ * Two inboxes. The primary is past the readiness gate on both operands so the
+ * outreach work gated on a warmed inbox is testable from the first seed; the
+ * second is mid-warmup, which is the state the sending setup card spends most
+ * of a real client's first week in. Local parts are function names because the
+ * schema will not accept anything else (PRD V1-OUT-2). Caps are left
+ * unconfigured so the effective cap comes from the account type's ceiling
+ * (PRD V1-OUT-5) rather than from a number written here.
  */
 export const sendingInboxes = Object.freeze([
   Object.freeze({
-    dailyCap: 30,
+    accountType: "dfy_mailbox",
+    dailyCapCeiling: 30,
+    healthScore: 96,
     label: "sending-inbox:recruiting",
     localPart: "recruiting",
-    warmedDaysAgo: 21,
+    warmupStartedDaysAgo: 21,
   }),
   Object.freeze({
-    dailyCap: 30,
+    accountType: "airmail_mailbox",
+    dailyCapCeiling: 20,
+    healthScore: 61,
     label: "sending-inbox:talent",
     localPart: "talent",
-    warmedDaysAgo: 14,
+    warmupStartedDaysAgo: 2,
   }),
 ]);
 

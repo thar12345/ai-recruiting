@@ -166,11 +166,17 @@ test("every Brain item has a stable key and any evidence line exists", () => {
   }
 });
 
-test("both seeded inboxes are already past warmup and within the daily ceiling", () => {
+test("seeded inboxes carry both readiness operands and a derived cap ceiling", () => {
   assert.ok(sendingInboxes.length >= 1);
   for (const inbox of sendingInboxes) {
-    assert.ok(inbox.warmedDaysAgo > 0);
-    assert.ok(inbox.dailyCap >= 1 && inbox.dailyCap <= 30);
-    assert.ok(!inbox.localPart.includes("@"));
+    assert.ok(inbox.warmupStartedDaysAgo > 0);
+    assert.ok(inbox.healthScore >= 0 && inbox.healthScore <= 100);
+    assert.ok(inbox.dailyCapCeiling >= 1);
+    assert.ok(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/u.test(inbox.localPart));
   }
+
+  // The fixture must cover both sides of the gate or the warming state on the
+  // Outreach tab is only reachable by hand.
+  assert.ok(sendingInboxes.some((inbox) => inbox.healthScore >= 90));
+  assert.ok(sendingInboxes.some((inbox) => inbox.warmupStartedDaysAgo < 4));
 });
