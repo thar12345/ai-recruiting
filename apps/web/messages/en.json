@@ -887,6 +887,7 @@
         "domainTitle": "Sending domain · {domain}",
         "orderedDescription": "Ordered {date} · {count, plural, one {# inbox} other {# inboxes}}",
         "orderedUnknown": "Order date not recorded",
+        "statusOrdered": "Ordered, not started",
         "statusWarming": "Warming up",
         "statusWarmed": "Warmed",
         "toggle": "Toggle sending setup details",

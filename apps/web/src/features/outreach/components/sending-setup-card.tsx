@@ -416,6 +416,28 @@ export function SendingSetupMissingRoleCard() {
   );
 }
 
+/**
+ * The domain summary badge. "Warming up" may only appear once at least one
+ * inbox actually carries a warm-up clock, because nothing starts one until the
+ * provider has been handed the order - and until then a progress-shaped label
+ * invites a CPL to wait for a date that will never arrive.
+ */
+function domainStatusKey(
+  anySendable: boolean,
+  anyWarmupStarted: boolean,
+): "statusOrdered" | "statusWarmed" | "statusWarming" {
+  if (anySendable) return "statusWarmed";
+  return anyWarmupStarted ? "statusWarming" : "statusOrdered";
+}
+
+function domainStatusVariant(
+  anySendable: boolean,
+  anyWarmupStarted: boolean,
+): "secondary" | "success" | "warning" {
+  if (anySendable) return "success";
+  return anyWarmupStarted ? "warning" : "secondary";
+}
+
 export function SendingSetupCard({
   openOrderDialog = false,
   view,
@@ -451,6 +473,13 @@ export function SendingSetupCard({
   }
 
   const anySendable = view.inboxes.some((inbox) => inbox.sendable);
+  // A domain whose inboxes have no warm-up clock is not warming: nothing has
+  // been handed to the provider yet, so the badge must not imply elapsed
+  // progress a CPL would wait on. The inbox rows already draw this line
+  // between "not started" and "warming"; the summary badge follows it.
+  const anyWarmupStarted = view.inboxes.some(
+    (inbox) => inbox.warmupStatus !== "not_started",
+  );
 
   return (
     <Collapsible className="group/setup" defaultOpen={!anySendable}>
@@ -471,8 +500,8 @@ export function SendingSetupCard({
                 })}
           </CardDescription>
           <CardAction className="col-start-1 row-span-1 row-start-3 mt-2 flex flex-wrap items-center gap-2 justify-self-start sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:justify-self-end">
-            <Badge variant={anySendable ? "success" : "warning"}>
-              {anySendable ? t("statusWarmed") : t("statusWarming")}
+            <Badge variant={domainStatusVariant(anySendable, anyWarmupStarted)}>
+              {t(domainStatusKey(anySendable, anyWarmupStarted))}
             </Badge>
             <CollapsibleTrigger
               render={

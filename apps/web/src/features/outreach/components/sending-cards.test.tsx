@@ -215,6 +215,46 @@ describe("SendingSetupCard", () => {
 
   // The wireframe collapses the setup card once an inbox is warmed, and opens
   // it while the CPL is still waiting on one.
+  // A freshly ordered domain has handed nothing to a provider, so no clock is
+  // running. Labelling it "Warming up" invites the CPL to wait for a date that
+  // will never arrive, so the badge distinguishes the two.
+  it("does not claim a freshly ordered domain is warming", () => {
+    const { unmount } = renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox({
+              elapsedHours: null,
+              healthScore: null,
+              safeToSendAt: null,
+              sendable: false,
+              timeProgress: null,
+              unusableReason: "account_type_unknown",
+              warmupStatus: "not_started",
+            }),
+          ]),
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Ordered, not started")).toBeVisible();
+    expect(screen.queryByText("Warming up")).toBeNull();
+    unmount();
+
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox({ sendable: false, warmupStatus: "warming" }),
+          ]),
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Warming up")).toBeVisible();
+    expect(screen.queryByText("Ordered, not started")).toBeNull();
+  });
+
   it("collapses once an inbox is warmed and stays open while warming", () => {
     const { unmount } = renderWithIntl(<SendingSetupCard view={view()} />);
 
