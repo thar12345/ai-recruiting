@@ -788,8 +788,6 @@
         "dismiss": "Dismiss",
         "edit": "Edit",
         "exportHeyReach": "Export LinkedIn-only",
-        "launch": "Launch campaign",
-        "orderDomain": "Order domain",
         "pause": "Pause campaign",
         "publishCandidates": "Publish candidates",
         "publishMore": "Publish more"
@@ -798,9 +796,7 @@
         "available": "Available",
         "copyReviewed": "Copy reviewed",
         "live": "Live",
-        "sending": "Sending",
-        "warmed": "Warmed",
-        "warming": "Warming"
+        "sending": "Sending"
       },
       "email": {
         "from": "From",
@@ -809,25 +805,6 @@
         "senderAddress": "{sender} <{email}>"
       },
       "cards": {
-        "sending": {
-          "title": "Sending setup",
-          "noDomainDescription": "{company} does not have a sending domain for this role yet.",
-          "leadTimeTitle": "Allow time for warmup",
-          "leadTimeDescription": "A new domain and inbox typically need about three weeks of warmup before launch.",
-          "domainTitle": "Sending domain · {domain}",
-          "orderedDescription": "Ordered {date} · two inboxes are warming",
-          "campaignDescription": "Ready for {sender} to send from {inbox}.",
-          "liveDescription": "{sender} is sending from {inbox}.",
-          "dailyCap": "{sent, number} / {total, number} sent today",
-          "toggle": "Toggle sending setup details",
-          "warmupValue": "{percent, number}% · safe {date}",
-          "warmedTitle": "Primary inbox warmed on {date}",
-          "warmedDescription": "{inbox} remains available as a warmed spare.",
-          "capLabel": "Daily send cap",
-          "capRamping": "Ramping from {from, number} to {to, number} per day",
-          "capReady": "{count, number} per day",
-          "senderLabel": "Sender identity"
-        },
         "sequence": {
           "remove": "Remove step {step, number}",
           "title": "Sequence · {count, number} steps",
@@ -894,28 +871,6 @@
         "suppression": {
           "title": "Suppression",
           "description": "Every candidate is checked against {company} suppression before each send."
-        },
-        "launch": {
-          "title": "Launch",
-          "description": "Both gates must pass before sending can begin.",
-          "liveDescription": "The campaign is live and sending within the configured daily cap.",
-          "gatesLegend": "Campaign launch gates",
-          "gates": {
-            "warmedInbox": "Warmed inbox",
-            "candidatesPublished": "Candidates published"
-          },
-          "states": {
-            "noDomain": "No domain ordered",
-            "warming": "Warming · safe {date}",
-            "inboxReady": "Ready · {inbox}",
-            "needsWarmedInbox": "Needs a warmed inbox",
-            "nonePublished": "No candidates published",
-            "published": "{count, number} candidates ready"
-          },
-          "liveFooter": "Pause prevents future sends; replies continue to sync.",
-          "readyFooter": "All launch gates are complete.",
-          "oneGateRemaining": "Publish candidates to unlock launch.",
-          "lockedFooter": "Complete sending setup and publish candidates to unlock launch."
         }
       },
       "dialogs": {
@@ -960,6 +915,167 @@
           "noticeTitle": "Company-wide suppression",
           "noticeDescription": "This record is checked when candidates surface and again immediately before every send.",
           "confirm": "Add to suppression"
+        }
+      },
+      "sending": {
+        "title": "Sending setup",
+        "loadingDescription": "Loading the sending domain and its inboxes.",
+        "unavailableTitle": "Sending setup could not be loaded",
+        "unavailableDescription": "The sending domain and inbox records are temporarily unreadable. Reload the page; nothing has been changed.",
+        "missingRoleTitle": "No sending setup for this role",
+        "missingRoleDescription": "This role has no stored record, so there is no sending domain to show or order.",
+        "noDomainDescription": "{company} has no sending domain yet. Outreach sends from a lookalike domain that every {company} campaign reuses.",
+        "leadTimeTitle": "Warmup is the longest lead time in setup",
+        "leadTimeDescription": "An inbox needs at least {days, number} days of warmup and a healthy score before it can send. Order the domain the day the client signs.",
+        "domainTitle": "Sending domain · {domain}",
+        "orderedDescription": "Ordered {date} · {count, plural, one {# inbox} other {# inboxes}}",
+        "orderedUnknown": "Order date not recorded",
+        "statusOrdered": "Ordered, not started",
+        "statusWarming": "Warming up",
+        "statusWarmed": "Warmed",
+        "toggle": "Toggle sending setup details",
+        "noInboxTitle": "No inboxes on this domain",
+        "noInboxDescription": "The domain was ordered without an inbox, so nothing can send from it yet.",
+        "senderLabel": "Sends as",
+        "senderAddress": "{sender} <{email}>",
+        "senderUnset": "Not set yet",
+        "signatureLabel": "Signed",
+        "actions": {
+          "cancel": "Cancel",
+          "closeDialog": "Close dialog"
+        },
+        "feedback": {
+          "unavailable": "The service is temporarily unavailable. Nothing was changed."
+        },
+        "inbox": {
+          "campaignInbox": "Campaign inbox",
+          "gateSeparator": " · ",
+          "progressValue": "{percent, number}% through warmup",
+          "readyLine": "Ready to send from",
+          "readySinceLine": "Ready to send from since {date}",
+          "unknownDate": "Not scheduled yet",
+          "healthLabel": "Health score",
+          "healthValue": "{score, number} of {needs, number} needed",
+          "healthUnknownValue": "Not reported yet · {needs, number} needed",
+          "safeToSendLabel": "Safe to send from",
+          "rampLabel": "Daily cap",
+          "capValue": "{count, number} per day",
+          "capRamping": "Ramping toward {to, number} per day",
+          "capUnknown": "No cap until the provider account type is recorded",
+          "statuses": {
+            "ready": "Ready",
+            "warming": "Warming",
+            "notStarted": "Not started",
+            "paused": "Paused",
+            "failed": "Failed",
+            "retired": "Retired",
+            "warmupOff": "Warmup off",
+            "accountUnknown": "Account type unknown"
+          },
+          "gates": {
+            "notStarted": "warmup has not started",
+            "timeFloor": "{elapsed, number} of {required, number} hours warmed · safe {date}",
+            "health": "health {score, number}, needs {needs, number}",
+            "healthUnknown": "health not reported, needs {needs, number}",
+            "unusable": "this inbox is not available for sending",
+            "accountUnknown": "no provider account type recorded"
+          }
+        },
+        "cap": {
+          "label": "Daily cap for {email}",
+          "apply": "Lower cap",
+          "applyPending": "Lowering…",
+          "hint": "Currently {current, number} per day. This provider account allows at most {ceiling, number}, and V1 only lowers the cap.",
+          "unknownTitle": "No daily cap yet",
+          "unknownDescription": "The cap comes from the provider account type, which has not been recorded for this inbox. Nothing can send from it until it is.",
+          "feedback": {
+            "lowered": "Daily cap lowered.",
+            "aboveCeiling": "That is above what this provider account allows.",
+            "raiseForbidden": "The daily cap can only be lowered.",
+            "noAccountType": "This inbox has no recorded provider account type, so it has no cap to change.",
+            "invalid": "Enter a whole number of emails per day."
+          }
+        },
+        "order": {
+          "trigger": "Order sending domain",
+          "title": "Order sending domain",
+          "description": "Create dedicated sending infrastructure for {company}.",
+          "unclaimed": "Availability checked on order",
+          "addInbox": "Add another inbox",
+          "removeInbox": "Remove the {localPart} inbox",
+          "confirm": "Order domain and inboxes",
+          "confirmPending": "Recording the order…",
+          "warmupTitle": "Warmup starts after the domain is provisioned",
+          "warmupDescription": "No campaign can launch until an inbox has warmed for {days, number} days and reports a health score of at least {score, number}.",
+          "fields": {
+            "domain": "Domain",
+            "domainDescription": "Defaults to the client name followed by careers.com. Edit it if the client wants a different lookalike, such as warprecruiting.com. Provena checks it has not already ordered this domain when you confirm; the registrar is only checked once the order reaches the provider.",
+            "domainInvalid": "Enter a domain name such as warprecruiting.com \u2014 lowercase letters, numbers and hyphens, with at least one dot and no scheme.",
+            "inboxes": "Inboxes",
+            "inboxesDescription": "Inboxes are function-named, never person-named, so the warmed asset survives a hiring-manager change. One inbox per campaign; add more only when the client runs several roles at once.",
+            "sendsAs": "Sends as",
+            "sendsAsDescription": "Defaults to {manager}, the role's hiring manager. This name and address appear in every outbound email.",
+            "sendsAsFallback": "No hiring manager is recorded for this role, so this defaults to {company}.",
+            "signature": "Signature",
+            "signatureDescription": "Signed at the foot of every email. It belongs to this campaign, not to the inbox."
+          },
+          "feedback": {
+            "ordered": "Order recorded. Provisioning and warmup start next; nothing has been sent.",
+            "domainTaken": "That domain has already been ordered.",
+            "personNamed": "Inboxes must be function-named, never person-named.",
+            "inboxRequired": "Order at least one inbox.",
+            "roleMissing": "This role no longer exists.",
+            "invalid": "Check the domain, inbox names, and sender identity."
+          }
+        },
+        "launch": {
+          "title": "Launch",
+          "description": "Every gate must pass before any email is sent. None of them can be overridden.",
+          "liveTitle": "The campaign is live",
+          "liveDescription": "Sending is under way within the configured daily cap.",
+          "liveInbox": "Sending from {inbox}, up to {cap, number} emails a day.",
+          "liveUnknownInbox": "Sending from the campaign's inbox.",
+          "unavailableTitle": "Launch gates could not be checked",
+          "unavailableDescription": "The sending setup is unreadable, so no gate can be confirmed. Launching stays blocked until it can.",
+          "gatesLegend": "Campaign launch gates",
+          "action": "Launch campaign",
+          "pending": "Launching…",
+          "readyFooter": "All launch gates are complete.",
+          "blockedFooter": "{count, plural, one {# gate is} other {# gates are}} not met.",
+          "gates": {
+            "warmedInbox": "Warmed inbox",
+            "clientReview": "Client reviewed",
+            "candidatesPublished": "Candidates published",
+            "noDomain": "No domain ordered",
+            "warming": "Warming · safe {date}",
+            "warmingUnknown": "Warmup has not started",
+            "inboxReady": "Ready · {inbox}",
+            "reviewed": "Reviewed",
+            "notReviewed": "Not reviewed yet",
+            "published": "{count, number} published",
+            "nonePublished": "None published",
+            "capOverride": "Sequence asks for more than the cap"
+          },
+          "reasons": {
+            "notStarted": "Warmup has not started on the campaign's inbox.",
+            "timeFloor": "The inbox is still warming; it is safe to send from {date}.",
+            "health": "Warming: health {score, number}, needs {needs, number}.",
+            "healthUnknown": "The inbox has not reported a health score, and {needs, number} is required.",
+            "unknownDate": "a date that has not been set",
+            "inboxUnusable": "The campaign's inbox is paused, failed, retired, or has warmup switched off.",
+            "accountUnknown": "The inbox has no recorded provider account type, so it has no daily cap.",
+            "noInbox": "The campaign has no sending inbox.",
+            "noSequence": "The campaign has no sequence version.",
+            "clientReview": "The sequence has not been marked client-reviewed for this version.",
+            "noMembers": "No candidates have been published into the campaign.",
+            "capOverride": "The sequence asks to send more each day than this inbox allows."
+          },
+          "feedback": {
+            "launched": "The campaign is launched.",
+            "blockedTitle": "Launch refused",
+            "conflict": "The campaign changed while you were looking at it. Reload and try again.",
+            "missing": "This campaign no longer exists."
+          }
         }
       }
     },

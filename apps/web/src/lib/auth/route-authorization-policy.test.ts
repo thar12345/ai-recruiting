@@ -80,8 +80,31 @@ describe("web authorization inventory", () => {
     });
 
     expect(actionModules).toEqual([
+      "features/outreach/sending-actions.ts",
       "features/settings/member-actions.ts",
       "lib/auth/actions.ts",
     ]);
+  });
+
+  // A Server Function is reachable by direct POST, so every mutating action
+  // module must re-establish the caller's Member standing itself rather than
+  // trusting the page that rendered the form.
+  it("re-checks the current Member inside every product Server Action", () => {
+    for (const file of [
+      "features/outreach/sending-actions.ts",
+      "features/settings/member-actions.ts",
+    ]) {
+      const source = readFileSync(path.join(sourceDirectory, file), "utf8");
+      expect(source, file).toContain(
+        'import { requireActiveMember } from "@/lib/auth/require-member";',
+      );
+      for (const action of source.matchAll(/export async function (\w+)/gu)) {
+        const body = source.slice(source.indexOf(action[0]));
+        expect(
+          body.slice(0, body.indexOf("\n}\n")),
+          `${file}:${action[1] ?? ""}`,
+        ).toContain("await requireActiveMember()");
+      }
+    }
   });
 });

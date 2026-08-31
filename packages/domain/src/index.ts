@@ -29,6 +29,56 @@ export {
   type VerifiedGoogleMemberReference,
 } from "./member.ts";
 export {
+  evaluateInboxDailyCapChange,
+  resolveInboxDailyCap,
+  type InboxCapChangeError,
+  type InboxCapChangeResult,
+  type InboxCapConfiguration,
+  type InboxCapUnknown,
+  type ResolvedInboxCap,
+} from "./inbox-daily-cap.ts";
+export {
+  evaluateInboxWarmupGate,
+  inboxWarmupStatuses,
+  projectSafeToSendAt,
+  warmupTimeProgress,
+  type InboxWarmupGateFailure,
+  type InboxWarmupGateResult,
+  type InboxWarmupObservation,
+  type InboxWarmupPolicy,
+  type InboxWarmupStatus,
+} from "./inbox-warmup.ts";
+export {
+  campaignLaunchGates,
+  deriveOutreachSetupState,
+  evaluateCampaignLaunch,
+  evaluateSendingInbox,
+  isCampaignLaunchGate,
+  outreachSetupStates,
+  selectCampaignInbox,
+  type CampaignLaunchDecision,
+  type CampaignLaunchGate,
+  type CampaignLaunchInput,
+  type InboxUnusableReason,
+  type OutreachSetupInput,
+  type OutreachSetupState,
+  type SendingInboxReadiness,
+  type SendingInboxSnapshot,
+} from "./outreach-setup.ts";
+export {
+  composeInboxEmail,
+  defaultSendingIdentity,
+  lookalikeDomainSuffix,
+  normalizeInboxLocalPart,
+  normalizeSendingDomainName,
+  normalizeSendingIdentity,
+  proposeLookalikeDomain,
+  type SendingDomainName,
+  type SendingIdentity,
+  type SendingIdentityError,
+  type SendingIdentityResult,
+} from "./sending-identity.ts";
+export {
   checkOutboxFinalization,
   isTerminalOutboxStatus,
   outboxEligibilityWindowMs,

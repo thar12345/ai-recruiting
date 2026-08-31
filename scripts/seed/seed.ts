@@ -458,29 +458,110 @@ async function seedSendingInfrastructure(
     ],
   );
 
+  // PRD V1-OUT-26/27: the readiness gate reads the warm-up clock and the health
+  // score, so the fixture writes those and lets the derived safe-to-send date
+  // and warm-up status follow from the checked policy rather than restating a
+  // date the gate would disagree with.
   for (const inbox of sendingInboxes) {
     await query(
       `insert into app.sending_inboxes (
-         id, sending_domain_id, company_id, local_part, email, warmup_status,
-         warmup_enabled, safe_to_send_at, daily_cap, health_status,
-         last_health_sync_at
+         id, sending_domain_id, company_id, local_part, email,
+         warmup_status, warmup_enabled, slow_ramp_enabled,
+         warmup_started_at, warmup_health_score, safe_to_send_at,
+         provider_account_type, daily_cap_ceiling,
+         health_status, last_health_sync_at
        )
-       values (
+       select
          $1::uuid, $2::uuid, $3::uuid, $4::text, $5::extensions.citext,
-         'ready', true, $6::timestamptz, $7::smallint, 'healthy', $8::timestamptz
-       )`,
+         case
+           when private.inbox_warmup_is_ready(
+             $6::timestamptz,
+             $7::smallint,
+             policy.minimum_warmup_hours,
+             policy.minimum_health_score,
+             $8::timestamptz
+           )
+           then 'ready'::app.inbox_warmup_status
+           else 'warming'::app.inbox_warmup_status
+         end,
+         true,
+         true,
+         $6::timestamptz,
+         $7::smallint,
+         private.inbox_safe_to_send_at($6::timestamptz, policy.minimum_warmup_hours),
+         $9::text,
+         $10::smallint,
+         case when $7::smallint >= policy.minimum_health_score
+           then 'healthy' else 'warming' end,
+         $8::timestamptz
+       from app.sending_warmup_policy as policy
+       where policy.id`,
       [
         fixtureId(inbox.label),
         domainId,
         companyId,
         inbox.localPart,
         `${inbox.localPart}@${sendingDomain.name}`,
-        daysAgo(now, inbox.warmedDaysAgo),
-        inbox.dailyCap,
+        daysAgo(now, inbox.warmupStartedDaysAgo),
+        inbox.healthScore,
         hoursAgo(now, 2),
+        inbox.accountType,
+        inbox.dailyCapCeiling,
       ],
     );
   }
+
+  await seedCampaign(query, now);
+}
+
+/**
+ * PRD V1-OUT-3/7: one campaign per Role, carrying the per-campaign sending
+ * identity. The identity defaults to the Role's hiring manager, which is the
+ * whole point of storing it on the version rather than on the warmed inbox.
+ */
+async function seedCampaign(query: QueryRunner, now: Date): Promise<void> {
+  const memberId = fixtureId(cplMember.label);
+  const companyId = fixtureId(company.label);
+  const roleId = fixtureId(role.label);
+  const campaignId = fixtureId("campaign:sr-sdr");
+  const versionId = fixtureId("campaign-version:sr-sdr-1");
+  const primaryInbox = sendingInboxes[0];
+  if (primaryInbox === undefined) fail();
+
+  await query("set constraints all deferred");
+  await query(
+    `insert into app.campaigns (
+       id, company_id, role_id, status, current_version_id,
+       created_by_member_id, created_at, updated_at
+     )
+     values (
+       $1::uuid, $2::uuid, $3::uuid, 'draft', $4::uuid, $5::uuid,
+       $6::timestamptz, $6::timestamptz
+     )`,
+    [campaignId, companyId, roleId, versionId, memberId, daysAgo(now, 20)],
+  );
+
+  await query(
+    `insert into app.campaign_versions (
+       id, campaign_id, company_id, version_number, sending_inbox_id,
+       sender_display_name, signature_text, schema_version,
+       created_by_member_id, created_at
+     )
+     values (
+       $1::uuid, $2::uuid, $3::uuid, 1, $4::uuid, $5::text, $6::text, 1,
+       $7::uuid, $8::timestamptz
+     )`,
+    [
+      versionId,
+      campaignId,
+      companyId,
+      fixtureId(primaryInbox.label),
+      `${role.hiringManagerName} at ${company.name}`,
+      role.hiringManagerName,
+      memberId,
+      daysAgo(now, 20),
+    ],
+  );
 }
 
 async function seedPerson(

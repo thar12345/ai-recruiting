@@ -266,7 +266,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260830115000",
+        currentRevision: "20260831071531",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -275,11 +275,32 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260830115000",
+      currentRevision: "20260831071531",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });
     expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
+
+    await database.close();
+  });
+
+  // The Outreach tab reads columns the sending-infrastructure revision added,
+  // so the web runtime must refuse a database that predates it rather than
+  // rendering a screen from columns that are not there.
+  it("refuses a database below the web runtime floor", async () => {
+    prismaClient.queryRaw.mockResolvedValue([
+      {
+        currentRevision: "20260830224500",
+        minimumRuntimeRevision: "20260827114317",
+      },
+    ]);
+    const database = createDatabase(connectionString, {
+      runtime: "web-readiness",
+    });
+
+    await expect(database.checkSchemaCompatibility()).resolves.toEqual({
+      status: "incompatible",
+    });
 
     await database.close();
   });

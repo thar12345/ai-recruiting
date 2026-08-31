@@ -270,12 +270,24 @@
       "disposition": "migration-recreated"
     },
     {
+      "name": "app.sending_account_types",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.sending_domains",
       "disposition": "exported"
     },
     {
+      "name": "app.sending_inbox_function_names",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.sending_inboxes",
       "disposition": "exported"
+    },
+    {
+      "name": "app.sending_warmup_policy",
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.sequence_enrollments",

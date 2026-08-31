@@ -74,8 +74,11 @@ values
   ('role_requests'),
   ('role_target_events'),
   ('roles'),
+  ('sending_account_types'),
   ('sending_domains'),
+  ('sending_inbox_function_names'),
   ('sending_inboxes'),
+  ('sending_warmup_policy'),
   ('sequence_enrollments'),
   ('sequence_step_executions'),
   ('slack_channels'),
@@ -117,7 +120,7 @@ select is(
     )
     from expected_v1_product_tables as expected
   ),
-  'the application schema contains exactly the 88 accepted V1 product tables'
+  'the application schema contains exactly the 91 accepted V1 product tables'
 );
 
 select is(

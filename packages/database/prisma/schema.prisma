@@ -1047,6 +1047,7 @@ model members {
   roles_roles_assigned_member_idTomembers                                 roles[]                        @relation("roles_assigned_member_idTomembers")
   roles_roles_created_by_member_idTomembers                               roles[]                        @relation("roles_created_by_member_idTomembers")
   sending_domains                                                         sending_domains[]
+  sending_warmup_policy                                                   sending_warmup_policy[]
   sourcing_runs                                                           sourcing_runs[]
   strategy_approvals                                                      strategy_approvals[]
   strategy_expansion_proposals                                            strategy_expansion_proposals[]
@@ -1785,33 +1786,41 @@ model sending_domains {
 }
 
 model sending_inboxes {
-  id                          String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sending_domain_id           String                    @db.Uuid
-  company_id                  String                    @db.Uuid
-  local_part                  String
-  email                       String                    @unique @db.Citext
-  warmup_status               inbox_warmup_status       @default(not_started)
-  warmup_enabled              Boolean                   @default(true)
-  safe_to_send_at             DateTime?                 @db.Timestamptz(6)
-  daily_cap                   Int                       @default(30) @db.SmallInt
-  provider_reported_daily_cap Int?                      @db.SmallInt
-  health_status               String                    @default("unknown")
-  last_health_sync_at         DateTime?                 @db.Timestamptz(6)
-  provider_connection_id      String?                   @db.Uuid
-  provider_mapping_id         String?                   @db.Uuid
-  created_at                  DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                  DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  retired_at                  DateTime?                 @db.Timestamptz(6)
-  campaign_versions           campaign_versions[]
-  message_participants        message_participants[]
-  messages                    messages[]
-  companies                   companies                 @relation(fields: [company_id], references: [id], onUpdate: NoAction)
-  sending_domains             sending_domains           @relation(fields: [sending_domain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sending_inboxes_domain_company_fkey")
-  provider_connections        provider_connections?     @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  provider_object_mappings    provider_object_mappings? @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onDelete: Restrict, onUpdate: NoAction, map: "sending_inboxes_provider_mapping_id_fkey")
+  id                           String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sending_domain_id            String                       @db.Uuid
+  company_id                   String                       @db.Uuid
+  local_part                   String
+  email                        String                       @unique @db.Citext
+  warmup_status                inbox_warmup_status          @default(not_started)
+  warmup_enabled               Boolean                      @default(true)
+  safe_to_send_at              DateTime?                    @db.Timestamptz(6)
+  daily_cap                    Int?                         @db.SmallInt
+  provider_reported_daily_cap  Int?                         @db.SmallInt
+  health_status                String                       @default("unknown")
+  last_health_sync_at          DateTime?                    @db.Timestamptz(6)
+  provider_connection_id       String?                      @db.Uuid
+  provider_mapping_id          String?                      @db.Uuid
+  created_at                   DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                   DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  retired_at                   DateTime?                    @db.Timestamptz(6)
+  warmup_started_at            DateTime?                    @db.Timestamptz(6)
+  warmup_health_score          Int?                         @db.SmallInt
+  slow_ramp_enabled            Boolean                      @default(true)
+  provider_account_type        String?
+  daily_cap_ceiling            Int?                         @db.SmallInt
+  campaign_versions            campaign_versions[]
+  message_participants         message_participants[]
+  messages                     messages[]
+  sending_account_types        sending_account_types?       @relation(fields: [provider_account_type, daily_cap_ceiling], references: [account_type, daily_cap_ceiling], onDelete: Restrict, onUpdate: NoAction, map: "sending_inboxes_account_type_fkey")
+  companies                    companies                    @relation(fields: [company_id], references: [id], onUpdate: NoAction)
+  sending_domains              sending_domains              @relation(fields: [sending_domain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sending_inboxes_domain_company_fkey")
+  sending_inbox_function_names sending_inbox_function_names @relation(fields: [local_part], references: [local_part], onUpdate: NoAction, map: "sending_inboxes_local_part_function_fkey")
+  provider_connections         provider_connections?        @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  provider_object_mappings     provider_object_mappings?    @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onDelete: Restrict, onUpdate: NoAction, map: "sending_inboxes_provider_mapping_id_fkey")
 
   @@unique([id, company_id, provider_connection_id], map: "sending_inboxes_id_company_connection_key")
   @@unique([id, company_id], map: "sending_inboxes_id_company_key")
+  @@index([sending_domain_id, warmup_status], map: "sending_inboxes_domain_warmup_idx")
   @@schema("app")
 }
 
@@ -2377,6 +2386,38 @@ model person_highlights {
 
   @@unique([person_profile_snapshot_id, display_order], map: "person_highlights_snapshot_order_key")
   @@index([person_id], map: "person_highlights_person_idx")
+  @@schema("app")
+}
+
+model sending_account_types {
+  account_type      String            @id
+  daily_cap_ceiling Int               @db.SmallInt
+  purpose           String
+  added_at          DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_inboxes   sending_inboxes[]
+
+  @@unique([account_type, daily_cap_ceiling], map: "sending_account_types_ceiling_key")
+  @@schema("app")
+}
+
+model sending_inbox_function_names {
+  local_part      String            @id
+  purpose         String
+  added_at        DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  retired_at      DateTime?         @db.Timestamptz(6)
+  sending_inboxes sending_inboxes[]
+
+  @@schema("app")
+}
+
+model sending_warmup_policy {
+  id                   Boolean  @id @default(true)
+  minimum_warmup_hours Int
+  minimum_health_score Int      @db.SmallInt
+  updated_by_member_id String?  @db.Uuid
+  updated_at           DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members              members? @relation(fields: [updated_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_warmup_policy_member_fkey")
+
   @@schema("app")
 }
 

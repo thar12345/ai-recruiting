@@ -4,7 +4,6 @@ import { useTranslations } from "next-intl";
 import {
   CheckCircle2Icon,
   ChevronDownIcon,
-  Clock3Icon,
   DownloadIcon,
   GripVerticalIcon,
   PlusIcon,
@@ -13,7 +12,6 @@ import {
   XIcon,
 } from "lucide-react";
 
-import { OrderDomainDialog } from "@/features/companies/components/order-domain-dialog";
 import {
   Alert,
   AlertAction,
@@ -57,11 +55,6 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
-  Progress,
-  ProgressLabel,
-  ProgressValue,
-} from "@/components/ui/progress";
-import {
   Select,
   SelectContent,
   SelectGroup,
@@ -79,18 +72,68 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { LaunchCard } from "@/features/outreach/components/launch-card";
+import { LaunchUnavailableCard } from "@/features/outreach/components/launch-unavailable-card";
+import {
+  SendingSetupCard,
+  SendingSetupMissingRoleCard,
+  SendingSetupUnavailableCard,
+} from "@/features/outreach/components/sending-setup-card";
+import type { OutreachSendingData } from "@/features/outreach/sending-view-model";
 
 export type OutreachState =
   "fresh" | "warming" | "ready" | "published" | "live" | "live-batch";
-
-type PrelaunchOutreachState = Exclude<OutreachState, "live" | "live-batch">;
 
 export type OutreachDialog = "order" | "publish" | "suppression";
 
 export type OutreachScreenProps = {
   dialog?: OutreachDialog;
-  state?: OutreachState;
+  sending: OutreachSendingData;
 };
+
+/**
+ * The Sequence and Members cards are still fixture-backed placeholders owned by
+ * later slices, so they take the coarse visual state the sending half derived.
+ * The tab keeps rendering one route in five states; only the Sending setup and
+ * Launch cards read persisted data in this slice.
+ */
+function placeholderStateFor(sending: OutreachSendingData): OutreachState {
+  if (sending.status !== "ready") return "fresh";
+  switch (sending.view.state) {
+    case "no_domain":
+      return "fresh";
+    case "warming":
+      return "warming";
+    case "ready":
+      return "ready";
+    case "published":
+      return "published";
+    case "live":
+      return "live";
+  }
+}
+
+function SendingSetup({
+  dialog,
+  sending,
+}: {
+  dialog: OutreachDialog | undefined;
+  sending: OutreachSendingData;
+}) {
+  if (sending.status === "unavailable") return <SendingSetupUnavailableCard />;
+  if (sending.status === "not_found") return <SendingSetupMissingRoleCard />;
+  return (
+    <SendingSetupCard
+      openOrderDialog={dialog === "order"}
+      view={sending.view}
+    />
+  );
+}
+
+function Launch({ sending }: { sending: OutreachSendingData }) {
+  if (sending.status !== "ready") return <LaunchUnavailableCard />;
+  return <LaunchCard view={sending.view} />;
+}
 
 type MemberStatus =
   "inSequence" | "replied" | "completed" | "bounced" | "unsubscribed";
@@ -389,184 +432,6 @@ function SuppressionDialog({ defaultOpen = false }: { defaultOpen?: boolean }) {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function SendingSetupCard({
-  dialog,
-  state,
-}: {
-  dialog: OutreachDialog | undefined;
-  state: OutreachState;
-}) {
-  const t = useTranslations("Product.Outreach");
-
-  if (state === "fresh") {
-    return (
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>{t("cards.sending.title")}</CardTitle>
-          <CardDescription>
-            {t("cards.sending.noDomainDescription", {
-              company: CAMPAIGN.company,
-            })}
-          </CardDescription>
-          <CardAction>
-            <OrderDomainDialog
-              company={CAMPAIGN.company}
-              defaultOpen={dialog === "order"}
-              domain={CAMPAIGN.domain}
-              inbox={CAMPAIGN.inbox}
-              sender={CAMPAIGN.sender}
-              triggerLabel={t("actions.orderDomain")}
-            />
-          </CardAction>
-        </CardHeader>
-        <CardContent>
-          <Alert variant="warning">
-            <Clock3Icon aria-hidden="true" />
-            <AlertTitle>{t("cards.sending.leadTimeTitle")}</AlertTitle>
-            <AlertDescription>
-              {t("cards.sending.leadTimeDescription")}
-            </AlertDescription>
-          </Alert>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const isWarming = state === "warming";
-  const isLive = state === "live" || state === "live-batch";
-
-  return (
-    <Collapsible className="group/setup" defaultOpen={isWarming}>
-      <Card size="sm">
-        <CardHeader className="has-data-[slot=card-action]:grid-cols-1 sm:has-data-[slot=card-action]:grid-cols-[1fr_auto]">
-          <CardTitle>
-            {t("cards.sending.domainTitle", { domain: CAMPAIGN.domain })}
-          </CardTitle>
-          <CardDescription>
-            {isWarming
-              ? t("cards.sending.orderedDescription", {
-                  date: CAMPAIGN.orderedDate,
-                })
-              : isLive
-                ? t("cards.sending.liveDescription", {
-                    inbox: CAMPAIGN.inbox,
-                    sender: CAMPAIGN.sender,
-                  })
-                : t("cards.sending.campaignDescription", {
-                    inbox: CAMPAIGN.inbox,
-                    sender: CAMPAIGN.sender,
-                  })}
-          </CardDescription>
-          <CardAction className="col-start-1 row-span-1 row-start-3 mt-2 flex flex-wrap items-center gap-2 justify-self-start sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:justify-self-end">
-            <Badge variant={isWarming ? "warning" : "success"}>
-              {isWarming
-                ? t("statuses.warming")
-                : isLive
-                  ? t("statuses.sending")
-                  : t("statuses.warmed")}
-            </Badge>
-            {isLive ? (
-              <Badge variant="outline">
-                {t("cards.sending.dailyCap", { sent: 18, total: 30 })}
-              </Badge>
-            ) : null}
-            <CollapsibleTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t("cards.sending.toggle")}
-                />
-              }
-            >
-              <ChevronDownIcon
-                data-icon="inline-start"
-                aria-hidden="true"
-                className="transition-transform group-data-open/setup:rotate-180"
-              />
-            </CollapsibleTrigger>
-          </CardAction>
-        </CardHeader>
-
-        <CollapsibleContent>
-          <CardContent className="flex flex-col gap-4">
-            {isWarming ? (
-              <div className="grid gap-4 lg:grid-cols-2">
-                <Progress value={68} aria-label={CAMPAIGN.inbox}>
-                  <ProgressLabel>{CAMPAIGN.inbox}</ProgressLabel>
-                  <ProgressValue>
-                    {(_, value) =>
-                      t("cards.sending.warmupValue", {
-                        date: CAMPAIGN.safeDate,
-                        percent: value ?? 68,
-                      })
-                    }
-                  </ProgressValue>
-                </Progress>
-                <Progress value={41} aria-label={CAMPAIGN.spareInbox}>
-                  <ProgressLabel>{CAMPAIGN.spareInbox}</ProgressLabel>
-                  <ProgressValue>
-                    {(_, value) =>
-                      t("cards.sending.warmupValue", {
-                        date: CAMPAIGN.spareSafeDate,
-                        percent: value ?? 41,
-                      })
-                    }
-                  </ProgressValue>
-                </Progress>
-              </div>
-            ) : (
-              <Alert variant="success">
-                <CheckCircle2Icon data-icon="inline-start" aria-hidden="true" />
-                <AlertTitle>
-                  {t("cards.sending.warmedTitle", {
-                    date: CAMPAIGN.safeDate,
-                  })}
-                </AlertTitle>
-                <AlertDescription>
-                  {t("cards.sending.warmedDescription", {
-                    inbox: CAMPAIGN.spareInbox,
-                  })}
-                </AlertDescription>
-              </Alert>
-            )}
-
-            <dl className="grid gap-3 text-sm md:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <dt className="font-medium">{t("cards.sending.capLabel")}</dt>
-                <dd className="text-muted-foreground">
-                  {isWarming
-                    ? t("cards.sending.capRamping", { from: 12, to: 30 })
-                    : t("cards.sending.capReady", { count: 30 })}
-                </dd>
-              </div>
-              <div className="flex flex-col gap-1">
-                <dt className="font-medium">
-                  {t("cards.sending.senderLabel")}
-                </dt>
-                <dd className="text-muted-foreground">
-                  {t("email.senderAddress", {
-                    email: CAMPAIGN.inbox,
-                    sender: CAMPAIGN.sender,
-                  })}
-                </dd>
-              </div>
-            </dl>
-          </CardContent>
-        </CollapsibleContent>
-
-        {isLive ? (
-          <CardFooter className="justify-end">
-            <Button type="button" variant="outline" size="sm">
-              {t("actions.pause")}
-            </Button>
-          </CardFooter>
-        ) : null}
-      </Card>
-    </Collapsible>
   );
 }
 
@@ -1004,93 +869,9 @@ function SuppressionCard({ dialog }: { dialog: OutreachDialog | undefined }) {
   );
 }
 
-function GateRow({
-  checked,
-  description,
-  label,
-}: {
-  checked: boolean;
-  description: string;
-  label: string;
-}) {
-  return (
-    <Field orientation="horizontal" data-disabled>
-      <Checkbox checked={checked} disabled aria-label={label} />
-      <div className="flex min-w-0 flex-1 items-center justify-between gap-4">
-        <span className="font-medium">{label}</span>
-        <Badge variant={checked ? "success" : "warning"}>{description}</Badge>
-      </div>
-    </Field>
-  );
-}
-
-function LaunchCard({ state }: { state: PrelaunchOutreachState }) {
+export function OutreachScreen({ dialog, sending }: OutreachScreenProps) {
   const t = useTranslations("Product.Outreach");
-  const inboxReady = state !== "fresh" && state !== "warming";
-  const membersReady = state === "published";
-
-  function inboxDescription() {
-    if (state === "fresh") return t("cards.launch.states.noDomain");
-    if (state === "warming") {
-      return t("cards.launch.states.warming", { date: CAMPAIGN.safeDate });
-    }
-    return t("cards.launch.states.inboxReady", { inbox: CAMPAIGN.inbox });
-  }
-
-  function membersDescription() {
-    if (state === "fresh" || state === "warming") {
-      return t("cards.launch.states.needsWarmedInbox");
-    }
-    if (state === "ready") return t("cards.launch.states.nonePublished");
-    return t("cards.launch.states.published", { count: 22 });
-  }
-
-  return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>{t("cards.launch.title")}</CardTitle>
-        <CardDescription>{t("cards.launch.description")}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <FieldSet>
-          <FieldLegend className="sr-only">
-            {t("cards.launch.gatesLegend")}
-          </FieldLegend>
-          <FieldGroup className="gap-3">
-            <GateRow
-              checked={inboxReady}
-              label={t("cards.launch.gates.warmedInbox")}
-              description={inboxDescription()}
-            />
-            <GateRow
-              checked={membersReady}
-              label={t("cards.launch.gates.candidatesPublished")}
-              description={membersDescription()}
-            />
-          </FieldGroup>
-        </FieldSet>
-      </CardContent>
-      <CardFooter className="gap-3">
-        <Button type="button" disabled={!membersReady}>
-          {t("actions.launch")}
-        </Button>
-        <p className="text-xs text-muted-foreground">
-          {membersReady
-            ? t("cards.launch.readyFooter")
-            : inboxReady
-              ? t("cards.launch.oneGateRemaining")
-              : t("cards.launch.lockedFooter")}
-        </p>
-      </CardFooter>
-    </Card>
-  );
-}
-
-export function OutreachScreen({
-  dialog,
-  state = "live",
-}: OutreachScreenProps) {
-  const t = useTranslations("Product.Outreach");
+  const state = placeholderStateFor(sending);
 
   return (
     <section
@@ -1101,14 +882,11 @@ export function OutreachScreen({
         {t("title")}
       </h2>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-        <SendingSetupCard dialog={dialog} state={state} />
+        <SendingSetup dialog={dialog} sending={sending} />
         <SequenceCard state={state} />
         <MembersCard dialog={dialog} state={state} />
-        {state === "live" || state === "live-batch" ? (
-          <SuppressionCard dialog={dialog} />
-        ) : (
-          <LaunchCard state={state} />
-        )}
+        <Launch sending={sending} />
+        {state === "live" ? <SuppressionCard dialog={dialog} /> : null}
       </div>
     </section>
   );

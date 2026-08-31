@@ -35,8 +35,12 @@ const productionProjectRef = "abcdefghijklmnopqrst";
 const stagingProjectRef = "bcdefghijklmnopqrstu";
 const recoveryProjectRef = "cdefghijklmnopqrstuv";
 const bundleRoot = "/tmp/provena-hosted-recovery-bundle";
-const exportedTables = readProductionBackupClassification()
-  .databaseTables.filter(({ disposition }) => disposition === "exported")
+const classification = readProductionBackupClassification();
+const exportedTables = classification.databaseTables
+  .filter(({ disposition }) => disposition === "exported")
+  .map(({ name }) => name);
+const excludedTables = classification.databaseTables
+  .filter(({ disposition }) => disposition !== "exported")
   .map(({ name }) => name);
 const config: HostedProductionRecoveryConfig = {
   directUrl: `postgresql://postgres.${recoveryProjectRef}:secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require`,
@@ -60,7 +64,7 @@ const manifest: ProductionBackupManifest = {
   database: {
     archivePath: "database/app-data.dump",
     boundAuthUserIdsPath: "database/bound-auth-user-ids.json",
-    excludedTables: ["app.schema_revisions"],
+    excludedTables,
     exportedTables,
   },
   files: [
