@@ -25,6 +25,7 @@ values
   ('company_brain_sources'),
   ('company_brain_versions'),
   ('company_brains'),
+  ('company_profile_facts'),
   ('company_suppression_identifiers'),
   ('company_suppressions'),
   ('contact_methods'),
@@ -56,6 +57,7 @@ values
   ('operator_tasks'),
   ('outbox_events'),
   ('people'),
+  ('person_highlights'),
   ('person_identifiers'),
   ('person_profile_snapshots'),
   ('provider_connections'),
@@ -115,7 +117,7 @@ select is(
     )
     from expected_v1_product_tables as expected
   ),
-  'the application schema contains exactly the 86 accepted V1 product tables'
+  'the application schema contains exactly the 88 accepted V1 product tables'
 );
 
 select is(
@@ -326,16 +328,17 @@ select is(
     "campaign_member_status": ["pending_enrichment", "email_eligible", "linkedin_only", "blocked", "enrolled", "completed"],
     "campaign_status": ["draft", "ready", "launched", "paused", "archived"],
     "candidate_pipeline_state": ["surfaced", "cpl_approved", "cpl_rejected", "published", "in_sequence", "replied", "submitted", "client_approved", "client_passed", "introduced", "scheduled", "interviewing", "offer"],
+    "company_fact_source": ["crunchbase", "web_research", "member"],
     "company_status": ["active", "archived"],
     "connection_status": ["pending", "connected", "degraded", "disconnected", "revoked"],
     "contact_verification": ["unverified", "verified", "invalid", "risky"],
     "domain_status": ["requested", "provisioning", "warming", "ready", "failed", "retired"],
-    "feedback_kind": ["cpl_rejection", "client_pass", "strategy_edit", "reply_label_correction", "manual_note"],
+    "feedback_kind": ["cpl_rejection", "client_pass", "strategy_edit", "reply_label_correction", "manual_note", "triage_decline", "candidate_not_interested"],
     "inbox_warmup_status": ["not_started", "warming", "ready", "paused", "failed", "retired"],
     "member_status": ["active", "revoked"],
     "message_channel": ["email", "linkedin", "slack"],
     "message_direction": ["inbound", "outbound", "internal"],
-    "reply_label": ["interested", "not_interested", "auto_reply", "other"],
+    "reply_label": ["interested", "not_interested", "other"],
     "review_action": ["approve", "reject", "skip"],
     "role_status": ["draft", "active", "paused", "archived"],
     "run_source": ["crust_search", "candidate_csv", "linkedin_url_import"],
