@@ -23,7 +23,7 @@ A Sourcing Run is one batch search for candidates. It stores the Strategy used (
 
 A Candidate is one person, attached to one Role. They carry their profile data — including their profile photo, their full work history, and the logos of the companies they have worked at (V1-REV-11/12) — their contact info once enriched, their tier and score and the one-line reason for it, their current state (see the pipeline states in §3.0), and every message ever exchanged with them.
 
-A Campaign is a Role’s outreach setup: which inbox sends, whose name it sends as (the hiring manager), and the email steps and delays.
+A Campaign is a Role’s outreach setup: which inbox sends, whose name it sends as (the hiring manager), the email steps and delays, and whether the current version of the sequence has been marked client-reviewed (V1-OUT-28).
 
 A Reply is an inbound message from a candidate, linked to its Candidate and Campaign, with an AI label (Interested / Not Interested / Other). A reply that cannot be linked to a Candidate is held in the Unmatched bucket until the CPL links it by hand (V1-TRI-17/24).
 
@@ -142,7 +142,7 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 
 **The life of a campaign, start to finish:** the CPL opens the role’s Outreach tab → the agent drafts the sequence copy → the CPL edits it → the CPL walks the client’s hiring manager through the sequence and marks it client-reviewed (V1-OUT-28) → meanwhile the domain warms up (4–5 days — still the longest single lead time in setup, so start it the day the client signs) → once the inbox is warmed and the sequence is client-reviewed, the CPL publishes candidates from the Ready pool → publishing triggers enrichment to find each person’s email → candidates with an email enter the sequence via Instantly; candidates without one are flagged LinkedIn-only and exported to HeyReach → sends go out day 0, day 3, day 7 → the moment anyone replies, their sequence stops and the reply lands in Triage. From here on, that candidate belongs to Triage (§3.5), not the campaign.
 
-**The two hard gates, and why each exists:** (1) warmed inbox — sending from a cold inbox torches deliverability for every future campaign on that domain; (2) explicit publish — no candidate is ever emailed automatically just because they were approved, so the CPL always controls exactly who gets contacted and when. Both are enforced by the Launch button staying disabled until every gate is green.
+**The three hard gates, and why each exists:** (1) warmed inbox — sending from a cold inbox torches deliverability for every future campaign on that domain; (2) client-reviewed sequence — the emails go out in the hiring manager’s name, from a domain wearing the client’s brand, so the client reads the words before they are sent rather than after (V1-OUT-28); (3) explicit publish — no candidate is ever emailed automatically just because they were approved, so the CPL always controls exactly who gets contacted and when. All three are enforced by the Launch button staying disabled until every gate is green.
 
 #### Sending infrastructure
 
@@ -160,8 +160,10 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 - **V1-OUT-8:** A campaign’s sequence is 2–4 email steps with day delays between them. Default: step 1 on day 0, step 2 on day 3, step 3 on day 7. The last step is the “breakup” — a short, polite final note (“closing the loop before we move forward with other candidates”) that consistently earns replies from people who meant to answer earlier.
 - **V1-OUT-9 (AI):** The agent drafts the copy for each step from the Role Brain, the Company Brain, and the candidate’s profile.
 - **V1-OUT-10:** Copy templates use explicit fill-in variables — {first_name}, {current_company}, {hook} — where {hook} is a one-line, candidate-specific opener the agent writes from their profile (“saw you built the outbound motion at Ramp from scratch”). Variables are visible in the editor exactly as written, so the CPL always knows what’s templated and what’s fixed — no invisible magic.
-- **V1-OUT-11 (CPL):** The CPL can preview any email exactly as a specific candidate will receive it.
+- **V1-OUT-11 (CPL):** The CPL can preview any email exactly as a specific candidate will receive it, carrying the same “grounded in” source line the submit note uses (V1-TRI-10), so the CPL can see which profile facts the personalization drew on before anything sends.
 - **V1-OUT-12 (CPL):** The CPL can edit every step’s copy.
+- **V1-OUT-28 (CPL):** The sequence editor carries a “Client reviewed” checkbox, and Launch is blocked until it is ticked. No email leaves the campaign until it is ticked, whatever order the CPL does publish and launch in. The flow it records is deliberately human: the CPL walks the client’s hiring manager through the sequence on a call, takes their changes, makes the edits themselves, and ticks the box. There is no client-facing approval screen in V1 — clients have no OS login (V1-PLT-1), and a Slack approval card for copy would be a second client approval surface built before the first one (§3.6) has run once. The box is CPL-attested: the OS stores who ticked it, when, and which sequence version they ticked. Editing any step afterwards clears it — otherwise the reviewed artifact and the sent artifact drift apart, which is the exact failure this gate exists to prevent.
+- **V1-OUT-29 (AI):** Personalization is a requirement, not a finish. A mail-merged {first_name} on otherwise generic copy reads as a blast and earns the reply rate of one, which puts the ~11% provisional bar out of reach. Every drafted email must carry both: (a) at least one specific, verifiable fact about _this_ candidate taken from their profile — something they built, a tenure, a promotion, a domain they have worked in, and first of all the standout signals already extracted and provenance-linked at review (V1-REV-13) — and (b) at least one Company Brain selling point chosen because it fits that candidate, not because it was first on the list. Both are grounded exactly as the submit note is (V1-TRI-10): the draft may assert only what the profile and the Brains actually say. An invented detail is a defect, not a matter of taste — a candidate who spots a fabricated claim about their own career is gone, and they are the kind of person who replies to say so. Where a profile is too thin to personalize honestly, the agent falls back to role-and-company-level copy and flags the candidate as generically drafted rather than inventing a hook.
 
 #### Publishing & sending
 
@@ -218,10 +220,11 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 
 **What happens:** the client sees a candidate card in Slack and decides with one tap. A Pass always teaches us why. Everything here happens in the Slack Connect shared channel between our workspace and the client’s, posted by the Provena agent — our bot, which the client never has to install (per [ADR 0004](./adr/0004-slack-connect-topology.md), one Provena-workspace app whose bot is invited to each Connect channel). This module is the whole thesis — do not cut corners here.
 
-- **V1-CLI-1 (Client):** A Submission appears in the client’s channel as a card: name, headline, the 2–3 sentence note, a LinkedIn link.
+- **V1-CLI-1 (Client):** A Submission appears in the client’s channel as a card: name, headline, the 2–3 sentence note, a LinkedIn link. The card stays short on purpose — it is a decision surface, and the evidence behind it sits one tap away in the thread (V1-CLI-13).
 - **V1-CLI-2 (Client):** The card has two buttons: Approve intro and Pass.
 - **V1-CLI-3 (Client):** Discussion about a candidate happens in the card’s thread, so context stays attached.
 - **V1-CLI-12:** Every reply in a candidate card’s thread syncs to that candidate’s Submission record and is visible in the OS on the candidate (in the drawer’s message history, V1-SCR-9) — a transcript, so the CPL never digs through Slack for context. Thread content does NOT feed the learning loop or change sourcing in V1; only the structured Approve/Pass feedback does. (Team decision, Aug 2026: threads as learnable signal is a V2 question, gated by CPL confirmation if it happens at all.)
+- **V1-CLI-13:** The full message history with that candidate — every email and LinkedIn message in both directions, in order, with timestamps and a channel tag — is posted as the first threaded reply under the submission card. A hiring manager deciding on someone should be able to read what that person actually wrote, in their own words, without asking the CPL for it: “interested, currently at a Series B, wants to hear about the comp band” is our summary, while the two sentences the candidate typed are evidence, and evidence is what a one-tap Approve/Pass decision is short of. Posting it into the thread rather than onto the card keeps the channel scannable and keeps the transcript attached to the decision, mirroring how V1-CLI-12 already syncs that thread back to the Submission record. The transcript carries message content only — the candidate’s email address and phone number are withheld until the client approves the intro (V1-SCH-2), which is the point at which we hand the relationship over.
 - **V1-CLI-4 (Client):** Pass opens a short feedback form (Slack modal): quick-pick reasons drawn from the Role Brain’s anti-patterns, plus free text.
 - **V1-CLI-5:** Pass feedback is required. The modal cannot be submitted empty. (This is the wedge — never make it skippable.)
 - **V1-CLI-6:** Every Pass writes a Feedback Event and appends to the Role Brain’s learning corpus.
@@ -388,11 +391,13 @@ Top: the sending setup card — domain + inbox names, warmup status and safe-to-
 
 Middle: the sequence editor — one card per step showing day offset, subject, body with visible {variables}; add/remove/reorder steps.
 
+With the editor: the “Client reviewed” checkbox, showing who ticked it and when, and clearing itself whenever a step is edited (V1-OUT-28).
+
 Next to it: the preview pane with a candidate picker rendering the email exactly as that person will get it.
 
 Bottom: the “Publish candidates” flow — pick from the Ready pool, confirm, watch contact-enrichment results come back (email found vs. LinkedIn-only).
 
-The Launch button, disabled until the inbox is warmed.
+The Launch button, disabled until the inbox is warmed and the sequence is marked client-reviewed. The disabled state names which gate is unmet.
 
 #### V1-SCR-11 — Triage
 
