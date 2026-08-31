@@ -25,11 +25,11 @@ A Candidate is one person, attached to one Role. They carry their profile data, 
 
 A Campaign is a Role’s outreach setup: which inbox sends, whose name it sends as (the hiring manager), and the email steps and delays.
 
-A Reply is an inbound message from a candidate, linked to its Candidate and Campaign, with an AI label (Interested / Not Interested / Auto-reply / Other).
+A Reply is an inbound message from a candidate, linked to its Candidate and Campaign, with an AI label (Interested / Not Interested / Other). A reply that cannot be linked to a Candidate is held in the Unmatched bucket until the CPL links it by hand (V1-TRI-17/24).
 
 A Submission is a candidate pushed to the client’s Slack: the note we wrote, the Slack message reference, the client’s decision, their feedback, and how long they took to decide.
 
-A Feedback Event is any rejection or pass with its reason — whether from the CPL or the client. This is the fuel for the learning loop. It gets its own table from day one, even though the automated learning lands in V2.
+A Feedback Event is any rejection or pass with its reason, and it records whose reason it is: the CPL’s judgment, the client’s decision, or the candidate’s own words when they turn us down (V1-TRI-23). Keeping the source distinct is not bookkeeping — “we think this person is too senior” and “this person says the comp is below their band” teach opposite lessons, and a learning loop that averages them will tune the Strategy away from good candidates for reasons that were never about fit. This is the fuel for that loop. It gets its own table from day one, even though the automated learning lands in V2.
 
 ## 3. Wave V1 — “One Role, End to End”
 
@@ -37,7 +37,7 @@ A Feedback Event is any rejection or pass with its reason — whether from the C
 
 **Definition of done:** one live role delivers 3 client-approved candidates in one week through the system.
 
-Requirement ids (V1-XXX-n) are stable and never reused: a gap in the numbering (e.g. V1-SRC-2, V1-OUT-6) marks a requirement that was merged or cut, on purpose — nothing is missing.
+Requirement ids (V1-XXX-n) are stable and never reused: a gap in the numbering (e.g. V1-SRC-2, V1-OUT-6, V1-TRI-12) marks a requirement that was merged or cut, on purpose — nothing is missing.
 
 V1 deliberately leaves out: LinkedIn campaign creation inside the OS (campaigns are built and run by hand in HeyReach — though LinkedIn _replies_ do sync read-only into Triage, §3.5), all ATS integrations (client do-not-contact lists come in by CSV in V1 — V1-INT-15; automatic ATS exclusion sync is V2), automated scheduling, calendar integrations, analytics dashboards, building our own email infrastructure (we rent Instantly), automated intake-call booking, and anything multi-CPL. All of it comes back in V2/V3. Scope note: all clients and candidates are US-based — this simplifies compliance and email timing (see the Open Questions section of the full PRD).
 
@@ -182,17 +182,18 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 **What happens:** replies from both channels land in one inbox, pre-sorted by AI. Email arrives via Instantly webhooks; LinkedIn arrives via a read-only sync from HeyReach’s API — campaigns still run in HeyReach by hand (V1-OUT-19), but replies come into Triage so the CPL works one inbox, not three tabs; the CPL turns “Interested” replies into polished submissions in seconds.
 
 - **V1-TRI-1:** Every email reply flows into the OS Triage inbox via Instantly webhooks.
-- **V1-TRI-2 (AI):** An AI labels each reply: Interested / Not Interested / Auto-reply (out-of-office) / Other.
+- **V1-TRI-2 (AI):** An AI labels each reply: Interested / Not Interested / Other. There is no Auto-reply category in V1, and the reason is worth recording so it doesn’t get added back: we send to personal addresses, never work ones (see the enrichment note in §3.4), and personal inboxes don’t send out-of-office autoresponders — an OOO is a corporate-email convention. The category would sit empty by construction. A machine reply that does arrive is labeled Other and worked from the manual-handling list (V1-TRI-14), which is also where V1 already sends every other odd case.
 - **V1-TRI-3:** The inbox is grouped by Company, then Role (Jooba’s layout — it works).
-- **V1-TRI-4 (CPL):** The CPL can correct a misclassified reply with a visible re-label control on the thread — a dropdown or button set with the four categories. One click moves the reply to the right tab, and the corrected label is stored (these corrections are the record of where the classifier errs — V2 uses them to improve it).
+- **V1-TRI-4 (CPL):** The CPL can correct a misclassified reply with a visible re-label control on the thread — a dropdown or button set with the three categories. One click moves the reply to the right tab, and the corrected label is stored (these corrections are the record of where the classifier errs — V2 uses them to improve it). Unmatched (V1-TRI-24) is not one of the options: it is a matching state, not a judgment about what the reply says.
 - **V1-TRI-5:** Opening a reply shows the full thread history with that candidate.
-- **V1-TRI-6 (CPL):** A row of buttons on every open reply: Submit, Decline, Reply, Not Interested. All clickable — no keyboard shortcuts in V1.
+- **V1-TRI-6 (CPL):** A row of buttons on every open reply: Submit, Decline, Reply, Not Interested. All clickable — no keyboard shortcuts in V1. The same row appears on every tab, because labels are guesses and buttons are decisions. Decline and Not Interested are not two names for one action and must not be built as one: **Decline** is _we_ said no — a good reply, but the CPL judges this person wrong for this role — and it closes the thread quietly **without** suppressing, so they stay contactable for another role at that company. **Not Interested** is _they_ said no, and it closes the thread **and** suppresses them company-wide (V1-OUT-22). Suppression is the whole difference between the two, and it is the consequential direction to get wrong — so the buttons are visually distinct and never rendered as an adjacent identical pair.
+- **V1-TRI-22 (CPL):** Decline requires a reason. The picker is the review queue’s (V1-REV-6): quick-pick chips from the Role Brain’s anti-patterns plus the standard set, free text on top, two clicks at most. It writes a Feedback Event whose source is CPL judgment — the same kind of signal a review-queue rejection carries, arriving later and worth more, because it is a judgment made after reading what the person actually wrote rather than their profile alone.
+- **V1-TRI-23 (CPL):** Not Interested requires a reason too, but a different kind: it records what _the candidate_ said, not what the CPL concluded. Its chips are the reasons people actually give — comp too low, happy where I am, not looking, wrong location, wrong seniority, bad timing — plus free text. It writes a Feedback Event tagged candidate-sourced. Keeping the two apart is the point (see the Feedback Event in §2): “too senior for this role” is a targeting error we should correct, while “the comp is below my band” is the market telling the client something, and only one of those should ever move the Strategy. Both reasons are visible on the candidate record and in the thread, so the next person to open it sees why it closed instead of finding a dead end. (Team decision, Aug 2026: Hayk Ghonaghchyan asked that a rejection in Triage always carry its specific reason rather than closing silently.)
 - **V1-TRI-7 (CPL):** Reply opens a compose box that sends from the campaign’s inbox.
 - **V1-TRI-8 (AI):** The agent suggests a draft response for common reply types — the same drafting agent serves both email and LinkedIn replies (V1-TRI-20), so building it once covers both channels.
 - **V1-TRI-9 (AI):** For an Interested reply, the OS auto-drafts a submit note: 2–3 client-facing sentences about the candidate.
 - **V1-TRI-10 (AI):** The submit note is built only from the candidate’s profile and their actual reply, and it displays a “grounded in: profile, reply” source line. No invented claims.
 - **V1-TRI-11 (CPL):** The CPL edits the note and hits Submit; that creates a Submission and posts the card to the client’s Slack.
-- **V1-TRI-12 (CPL):** An out-of-office (OOO) auto-reply can re-queue the candidate’s sequence 7 days later with one click.
 - **V1-TRI-13 (CPL):** A “use my other email” reply lets the CPL update the address and resume the sequence with one click.
 - **V1-TRI-14:** Any other odd case falls to a manual-handling list.
 - **V1-TRI-15:** Every edge case is logged with a type tag. This log decides what V3 automates.
@@ -200,11 +201,12 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 #### LinkedIn replies in Triage (read-only sync)
 
 - **V1-TRI-16:** The OS polls HeyReach’s API for new LinkedIn replies and pulls them into Triage. Read-only: campaign creation and management stay in HeyReach’s own dashboard (V1-OUT-19).
-- **V1-TRI-17:** Each synced reply is matched to its Candidate record by LinkedIn URL (the same URL we exported to HeyReach). A reply that can’t be matched lands in an “unmatched” list for the CPL to link manually.
-- **V1-TRI-18 (AI):** LinkedIn replies get the same AI labels as email (Interested / Not Interested / Auto-reply / Other), appear in the same grouped inbox, and carry a visible channel tag (LinkedIn vs. Email) on the thread.
+- **V1-TRI-17:** Each synced reply is matched to its Candidate record by LinkedIn URL (the same URL we exported to HeyReach). A reply that can’t be matched lands in the Unmatched bucket for the CPL to link manually (V1-TRI-24).
+- **V1-TRI-18 (AI):** LinkedIn replies get the same AI labels as email (Interested / Not Interested / Other), appear in the same grouped inbox, and carry a visible channel tag (LinkedIn vs. Email) on the thread.
 - **V1-TRI-19:** The full Submit flow works from a LinkedIn reply exactly as from email: grounded submit note, CPL edit, card to the client’s Slack.
 - **V1-TRI-20 (AI):** The agent drafts a suggested LinkedIn reply for the CPL, same as the email suggestions (V1-TRI-8).
 - **V1-TRI-21 (Should):** Sending the reply through HeyReach’s API from inside Triage — build only if the week-1 API spike confirms their reply-send endpoint works reliably on our plan. Fallback either way: a one-click “copy reply” button, and the CPL pastes it into HeyReach. Drafting is required; in-OS sending is the optional half.
+- **V1-TRI-24:** Unmatched is a visible tab in Triage alongside Interested / Not Interested / Other, with its own unread count. It is a different kind of thing from the other three — those say what a reply means, this one says we do not yet know who sent it — but it shares the tab row because the alternative is a side list nobody opens, and an unmatched reply is a real candidate answering real outreach. Linking a reply to its Candidate moves it into the normal flow with its AI label applied. In practice only LinkedIn replies land here (V1-TRI-17); email replies arrive from Instantly already tied to the lead we pushed.
 
 ### 3.6 Client Approval in Slack — the feedback wedge
 
@@ -386,11 +388,11 @@ The Launch button, disabled until the inbox is warmed.
 
 Two-pane email-client layout.
 
-Left pane: the reply list grouped Company > Role, filter tabs across the top (Interested / Not Interested / Auto-reply / Other), a channel tag on each row (Email / LinkedIn), unread counts.
+Left pane: the reply list grouped Company > Role, filter tabs across the top (Interested / Not Interested / Other / Unmatched), a channel tag on each row (Email / LinkedIn), unread counts.
 
 Right pane: the selected thread in full.
 
-The button row: Submit · Decline · Reply · Not Interested, plus the re-label control (V1-TRI-4).
+The button row: Submit · Decline · Reply · Not Interested, plus the re-label control (V1-TRI-4). Decline and Not Interested each slide in their own required reason picker before the thread closes (V1-TRI-22/23).
 
 Pressing Submit opens the submit-note composer: the grounded draft pre-filled, the “grounded in: profile, reply” source line, an edit box, “Send to client Slack.”
 
