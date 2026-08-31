@@ -22,9 +22,11 @@ first.
 
 ### Success measures
 
-- A Role with two assigned inboxes can be configured for more than one inbox's
-  daily cap, and the effective figure the Outreach tab reports is the sum of its
-  assigned inboxes rather than one inbox's ceiling.
+- A Role with two assigned inboxes reports the sum of their caps as its
+  effective capacity, rather than one inbox's ceiling.
+- The Outreach tab makes it visible that a Role's capacity is limited by how
+  many mailboxes it holds, so the CPL can see when more throughput needs a
+  purchase rather than a setting.
 - Assigning an inbox already held by another Role is refused by the database,
   not by application care.
 - Archiving a Role returns its inboxes to the spare pool, and a paused Role
@@ -50,6 +52,16 @@ it:
   checks whether another campaign already holds it.
 - `app.role_status` is `draft | active | paused | archived`. There is no
   `filled` state, so "the Role is filled" is `archived`.
+- **An inbox is a purchased asset, not a row.** Inboxes arrive from Instantly's
+  done-for-you order (`POST /api/v2/dfy-email-account-orders`), which
+  `docs/INTEGRATION_API_READINESS.md` records as a chargeable side effect
+  requiring a paid plan and a payment method, and which the provider spike plan
+  records as irreversible: "an ordered domain cannot be un-ordered". Google and
+  AirMail allow **up to five accounts per domain**; Microsoft/Outlook is quoted
+  at 50-100. Each mailbox then warms for four to five days before it can send.
+- Nothing in the checked code places that order. The order flow appends one
+  `app.outbox_events` row and stops, and no dispatcher drains it, so every
+  inbox this plan allocates is bookkeeping over an asset Instantly owns.
 - The domain is already company-scoped and shared: the sending loader joins
   `live_domain.company_id = role_row.company_id`, so a second Role at a Company
   correctly sees the existing domain rather than being offered a new one.
@@ -60,7 +72,11 @@ In scope: the assignment model and its exclusivity, reclamation on archive, the
 effective-capacity calculation, the Outreach tab's inbox list, the Company
 page's read-only register, and the PRD amendments these force.
 
-Out of scope: send-time rotation across a Role's inboxes, which belongs with the
+Out of scope: **ordering additional mailboxes**, which is an Instantly
+done-for-you call and therefore gated on the outbox dispatcher and the provider
+adapter that do not yet exist. This plan allocates and reclaims inboxes that
+already exist; it does not buy them. Also out of scope: send-time rotation
+across a Role's inboxes, which belongs with the
 send loop that does not yet exist; per-inbox bounce and complaint tracking
 (V1-OUT-27 promises it and nothing implements it); provider synchronisation of
 warm-up state.
@@ -86,6 +102,15 @@ version churn that a campaign-version join table would expose capacity to.
 `job_description_versions_id_role_key` already bind ownership this way. A unique
 `(id, assigned_role_id)` plus a composite reference from the campaign version
 means a version cannot name an inbox its Role does not hold.
+
+**Capacity is bought, so the model must not pretend otherwise.** Giving a Role a
+second inbox is a purchase with a four-to-five day lead time, not a
+configuration change, and a warm spare is a mailbox being paid for while it
+sends nothing. That is a defensible insurance premium against the warm-up being
+the binding constraint on first submission, but it is a cost decision for the
+account owner rather than a default this plan should assume. The five-per-domain
+ceiling is a provider and plan constraint: per the dossier it is validated at
+order time and the raw provider error is kept, never encoded as a domain rule.
 
 **Reclamation happens on archive only.** A paused Role keeps its inboxes: pausing
 is temporary, and a resumed Role that lost its warmed capacity would wait out the
@@ -141,15 +166,19 @@ Each slice runs `pnpm check`; S1, S2 and S4 additionally run
 
 ## Open decisions
 
-| Decision                                                                  | Options                                                                                 | Owner      | Needed by     |
-| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ---------- | ------------- |
-| How sends distribute across a Role's inboxes                              | Round-robin per send, fill-then-spill, or per-batch assignment                          | Engineer B | The send loop |
-| Whether sender identity may differ per inbox                              | V1-OUT-3 sets it per campaign today, so all of a Role's inboxes send as the same person | Product    | S2            |
-| Where the daily cap is counted                                            | Per inbox across every campaign using it, never per campaign                            | Engineer B | The send loop |
-| Whether an archived Role's inbox is reassignable immediately or cools off | Immediate, or a quarantine window after a campaign stops                                | Product    | S1            |
+| Decision                                                                  | Options                                                                                                      | Owner         | Needed by                                   |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------- | ------------------------------------------- |
+| How sends distribute across a Role's inboxes                              | Round-robin per send, fill-then-spill, or per-batch assignment                                               | Engineer B    | The send loop                               |
+| Whether sender identity may differ per inbox                              | V1-OUT-3 sets it per campaign today, so all of a Role's inboxes send as the same person                      | Product       | S2                                          |
+| Where the daily cap is counted                                            | Per inbox across every campaign using it, never per campaign                                                 | Engineer B    | The send loop                               |
+| Whether an archived Role's inbox is reassignable immediately or cools off | Immediate, or a quarantine window after a campaign stops                                                     | Product       | S1                                          |
+| How many mailboxes to buy per domain up front                             | One per expected concurrent Role, plus a spare, against the five-per-domain ceiling and the per-mailbox cost | Account owner | The pilot order                             |
+| What happens when a Company needs a sixth mailbox                         | A second sending domain, which is another chargeable order and another warm-up                               | Product       | Before a Company runs five concurrent Roles |
+| Whether a spare is worth its cost                                         | A paid idle mailbox against a four-to-five day wait for the next Role                                        | Account owner | The pilot order                             |
 
 ## Progress log
 
-| Date         | SHA       | Change or evidence                                                                                                           | Next step                               |
-| ------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `2026-08-31` | `cf13f4d` | Plan drafted after establishing that the current binding is per campaign version and that the PRD is silent on inbox sharing | Agree the migration lane, then start S1 |
+| Date         | SHA       | Change or evidence                                                                                                                                                                                                                                                                                                                                                                                                            | Next step                                  |
+| ------------ | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `2026-08-31` | `cf13f4d` | Plan drafted after establishing that the current binding is per campaign version and that the PRD is silent on inbox sharing                                                                                                                                                                                                                                                                                                  | Agree the migration lane, then start S1    |
+| `2026-08-31` | `cf13f4d` | Corrected after review: the first draft treated an inbox as a row to allocate. An inbox is a mailbox bought from Instantly's done-for-you order - chargeable, irreversible, capped at five per domain on Google and AirMail, and four to five days from usable. Ordering more is out of scope until the dispatcher and adapter exist, and the cost of a spare is an open decision for the account owner rather than a default | Confirm the pilot order quantity before S1 |
