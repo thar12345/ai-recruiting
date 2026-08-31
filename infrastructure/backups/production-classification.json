@@ -271,7 +271,7 @@
     },
     {
       "name": "app.sending_account_types",
-      "disposition": "exported"
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.sending_domains",
@@ -279,7 +279,7 @@
     },
     {
       "name": "app.sending_inbox_function_names",
-      "disposition": "exported"
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.sending_inboxes",
@@ -287,7 +287,7 @@
     },
     {
       "name": "app.sending_warmup_policy",
-      "disposition": "exported"
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.sequence_enrollments",

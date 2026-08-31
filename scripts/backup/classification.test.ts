@@ -30,13 +30,29 @@ test("loads the checked production classification", () => {
 
   assert.equal(classification.formatVersion, 1);
   assert.deepEqual(classification.storageBuckets, []);
+  // A table a migration populates cannot also be restored from a backup: the
+  // recovery drill replays migrations and then restores data, so the second
+  // pass would collide with the first. Release-shipped reference and policy
+  // rows therefore sit on the migration side of the contract.
   assert.deepEqual(recreated, [
     {
       disposition: "migration-recreated",
       name: "app.schema_revisions",
     },
+    {
+      disposition: "migration-recreated",
+      name: "app.sending_account_types",
+    },
+    {
+      disposition: "migration-recreated",
+      name: "app.sending_inbox_function_names",
+    },
+    {
+      disposition: "migration-recreated",
+      name: "app.sending_warmup_policy",
+    },
   ]);
-  assert.equal(exported.length, 91);
+  assert.equal(exported.length, 88);
   assert.equal(
     exported.every(({ name }) => name.startsWith("app.")),
     true,
@@ -87,7 +103,9 @@ test("requires every live app table to have one disposition", () => {
   assert.deepEqual(
     verifyDatabaseBackupClassification(classification, inventory),
     {
-      excludedTables: ["app.schema_revisions"],
+      excludedTables: classification.databaseTables
+        .filter(({ disposition }) => disposition === "migration-recreated")
+        .map(({ name }) => name),
       exportedTables: classification.databaseTables
         .filter(({ disposition }) => disposition === "exported")
         .map(({ name }) => name),
