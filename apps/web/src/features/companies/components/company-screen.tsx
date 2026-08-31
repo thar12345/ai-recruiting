@@ -3,12 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import {
-  ExternalLinkIcon,
-  PlusIcon,
-  SearchIcon,
-  ShieldCheckIcon,
-} from "lucide-react";
+import { ExternalLinkIcon } from "lucide-react";
 
 import { PageHeader } from "@/components/product/page-header";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -22,16 +17,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { CompanySuppressionCard } from "@/features/companies/components/company-suppression-card";
 import { OrderDomainDialog } from "@/features/companies/components/order-domain-dialog";
+import { buildSuppressionEntry } from "@/features/companies/suppression-entries";
 import {
   Table,
   TableBody,
@@ -96,8 +86,20 @@ const companyFixtures = {
       },
     ],
     suppression: [
-      { name: "Marcus Lee", identifier: "marcus@example.com" },
-      { name: "Avery Ross", identifier: "linkedin.com/in/avery-ross" },
+      {
+        displayName: "Marcus Lee",
+        identifiers: [{ kind: "email", value: "marcus@example.com" }],
+        reason: "unsubscribe",
+        suppressionId: "fixture-warp-1",
+      },
+      {
+        displayName: "Avery Ross",
+        identifiers: [
+          { kind: "linkedin_url", value: "linkedin.com/in/avery-ross" },
+        ],
+        reason: "client_dnc",
+        suppressionId: "fixture-warp-2",
+      },
     ],
     inboxes: [
       {
@@ -141,8 +143,20 @@ const companyFixtures = {
       },
     ],
     suppression: [
-      { name: "Taylor Wong", identifier: "taylor@example.com" },
-      { name: "Morgan Patel", identifier: "linkedin.com/in/morgan-patel" },
+      {
+        displayName: "Taylor Wong",
+        identifiers: [{ kind: "email", value: "taylor@example.com" }],
+        reason: "bounce",
+        suppressionId: "fixture-nimbus-1",
+      },
+      {
+        displayName: "Morgan Patel",
+        identifiers: [
+          { kind: "linkedin_url", value: "linkedin.com/in/morgan-patel" },
+        ],
+        reason: "not_interested",
+        suppressionId: "fixture-nimbus-2",
+      },
     ],
     inboxes: [
       {
@@ -391,67 +405,13 @@ export function CompanyScreen({ companyId = "warp" }: CompanyScreenProps) {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("suppression.title")}</CardTitle>
-              <CardDescription>{t("suppression.description")}</CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <InputGroup>
-                <InputGroupAddon>
-                  <SearchIcon />
-                </InputGroupAddon>
-                <InputGroupInput
-                  aria-label={t("suppression.searchLabel")}
-                  placeholder={t("suppression.searchPlaceholder")}
-                />
-              </InputGroup>
-              <div className="flex flex-col gap-2">
-                {company.suppression.map((entry) => (
-                  <div
-                    key={entry.identifier}
-                    className="flex items-center justify-between gap-3 rounded-lg bg-muted/50 px-3 py-2"
-                  >
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="font-medium">{entry.name}</span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {entry.identifier}
-                      </span>
-                    </div>
-                    <ShieldCheckIcon className="text-muted-foreground" />
-                  </div>
-                ))}
-              </div>
-              <Separator />
-              <form
-                className="flex flex-col gap-4"
-                onSubmit={(event) => event.preventDefault()}
-              >
-                <FieldGroup className="grid gap-3 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel htmlFor="suppression-name">
-                      {t("suppression.form.name")}
-                    </FieldLabel>
-                    <Input id="suppression-name" name="name" required />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="suppression-identifier">
-                      {t("suppression.form.identifier")}
-                    </FieldLabel>
-                    <Input
-                      id="suppression-identifier"
-                      name="identifier"
-                      required
-                    />
-                  </Field>
-                </FieldGroup>
-                <Button type="submit" variant="outline">
-                  <PlusIcon data-icon="inline-start" />
-                  {t("suppression.form.submit")}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
+          <CompanySuppressionCard
+            companyId={companyId}
+            companyName={company.name}
+            entries={company.suppression
+              .map(buildSuppressionEntry)
+              .filter((entry) => entry !== null)}
+          />
         </div>
       </div>
     </div>
