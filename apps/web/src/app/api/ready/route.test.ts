@@ -57,9 +57,32 @@ function databaseHandle(
     }),
     bindAuthenticatedMember: vi.fn().mockResolvedValue(null),
     checkSchemaCompatibility: vi.fn().mockResolvedValue(compatibility),
+    checkSendingDomainAvailability: vi
+      .fn()
+      .mockResolvedValue("actor_forbidden"),
     close: vi.fn().mockResolvedValue(undefined),
+    configureInboxDailyCap: vi.fn().mockResolvedValue({
+      dailyCap: null,
+      dailyCapCeiling: null,
+      outcome: "actor_forbidden",
+    }),
     findActiveMember: vi.fn().mockResolvedValue(null),
+    launchCampaign: vi.fn().mockResolvedValue({
+      effectiveDailyCap: null,
+      healthScore: null,
+      lockVersion: null,
+      minimumHealthScore: 90,
+      minimumWarmupHours: 96,
+      outcome: "actor_forbidden",
+      safeToSendAt: null,
+      unmetGates: [],
+      warmupStartedAt: null,
+    }),
     listActiveMembers: vi.fn().mockResolvedValue([]),
+    loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
+    orderSendingDomain: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     recordTransition: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     revokeAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
