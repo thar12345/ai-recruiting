@@ -6,7 +6,7 @@
 - CPL approval rate — of candidates the agent surfaces, how many does the CPL approve? Same bars.
 - Weekly approvals per role vs. target — the SLA the contract sells (3–5 client-approved candidates per role per week).
 - Reply rate on outreach (provisional bar: ~11%).
-- Time to first submitted candidate — from intake call to first candidate in the client’s Slack (target: under 5 business days).
+- Time to first submitted candidate — from intake call to first candidate in the client’s Slack (target: under 5 business days). The 4–5 day inbox warm-up (V1-OUT-27) is the binding constraint on this number; every other setup step can run in parallel with it.
 - CPL minutes per approved candidate — the number that decides whether one person can really run 30 roles.
 
 ## 2. Core Object Model
@@ -134,7 +134,7 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 
 **What a campaign is.** One campaign per role. It has four parts: (1) a sending identity — which warmed inbox it sends from and whose name appears on the emails; (2) a sequence — 2–4 email steps spaced over days, ending in a polite breakup; (3) the copy — the actual words in the emails (subject lines and body text), AI-drafted and CPL-edited; (4) its members — the candidates the CPL has published into it. A candidate isn’t “in the campaign” until the CPL explicitly puts them there.
 
-**The life of a campaign, start to finish:** the CPL opens the role’s Outreach tab → the agent drafts the sequence copy → the CPL edits it → meanwhile the domain warms up (2–3 weeks — start this the day the client signs, it’s the longest lead time in the whole pipeline) → once the inbox is warmed, the CPL publishes candidates from the Ready pool → publishing triggers enrichment to find each person’s email → candidates with an email enter the sequence via Instantly; candidates without one are flagged LinkedIn-only and exported to HeyReach → sends go out day 0, day 3, day 7 → the moment anyone replies, their sequence stops and the reply lands in Triage. From here on, that candidate belongs to Triage (§3.5), not the campaign.
+**The life of a campaign, start to finish:** the CPL opens the role’s Outreach tab → the agent drafts the sequence copy → the CPL edits it → the CPL walks the client’s hiring manager through the sequence and marks it client-reviewed (V1-OUT-28) → meanwhile the domain warms up (4–5 days — still the longest single lead time in setup, so start it the day the client signs) → once the inbox is warmed and the sequence is client-reviewed, the CPL publishes candidates from the Ready pool → publishing triggers enrichment to find each person’s email → candidates with an email enter the sequence via Instantly; candidates without one are flagged LinkedIn-only and exported to HeyReach → sends go out day 0, day 3, day 7 → the moment anyone replies, their sequence stops and the reply lands in Triage. From here on, that candidate belongs to Triage (§3.5), not the campaign.
 
 **The two hard gates, and why each exists:** (1) warmed inbox — sending from a cold inbox torches deliverability for every future campaign on that domain; (2) explicit publish — no candidate is ever emailed automatically just because they were approved, so the CPL always controls exactly who gets contacted and when. Both are enforced by the Launch button staying disabled until every gate is green.
 
@@ -144,8 +144,9 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 - **V1-OUT-2:** Inboxes are function-named, never person-named — recruiting@warpcareers.com, talent@warpcareers.com — so the warmed asset isn’t tied to one individual and stays usable across roles and hiring-manager changes.
 - **V1-OUT-3:** The email’s display name and signature are set per campaign and default to the hiring manager — e.g. from “Sarah at Warp <recruiting@warpcareers.com>”, signed by Sarah. The person-to-person feel that drives replies is kept, while the warmed infrastructure stays reusable.
 - **V1-OUT-26:** The OS shows each inbox’s warmup status and its “safe to send from” date.
+- **V1-OUT-27:** The warm-up period is 4–5 days, not the 2–3 weeks Instantly recommends. Their guidance is written for cold _sales_ outreach, where recipients mark mail as spam — and complaint rate is what deliverability actually turns on. Recruiting mail sent one-to-one in a hiring manager’s name, to people whose own careers it concerns, does not draw that complaint rate; the people who ignore it mostly just ignore it. Trading three weeks of setup for a few days is the difference between a role that starts sourcing in week one and one that starts in week four, and the first-submission target in the North-Star metrics assumes the shorter number. The gate itself does not soften: V1-OUT-4 still hard-blocks launch on an unwarmed inbox, the slow ramp (V1-OUT-5) still applies in full, and warm-up still runs permanently in the background. This is a shortened warm-up, not a skipped one. Treat 4–5 days as a measured assumption rather than a settled fact — the OS tracks bounce rate and spam-complaint rate per inbox from the first send, and if either climbs on the pilot client the number goes back up before a second client is onboarded.
 - **V1-OUT-4:** Campaigns cannot launch on an inbox that hasn’t finished warming up. Hard block.
-- **V1-OUT-5:** Each inbox has a hard daily cap of 30 cold emails per day — Instantly’s recommended deliverability ceiling for cold outreach (their number, not Gmail’s technical limit). New inboxes ramp: start around 10/day and rise gradually to 30 as warmup completes (Instantly’s slow-ramp feature does this automatically — turn it on). Warmup stays on permanently. The cap is configurable, but only downward in V1.
+- **V1-OUT-5:** Each inbox has a hard daily cap of 30 cold emails per day — Instantly’s recommended deliverability ceiling for cold outreach (their number, not Gmail’s technical limit). New inboxes ramp: start around 10/day on the first sending day and rise to the 30 ceiling over the following week or so (Instantly’s slow-ramp feature does this automatically — turn it on). The shortened warm-up (V1-OUT-27) makes the ramp more important, not less — it is the second half of the same protection, and it is not to be compressed alongside the warm-up. Warmup stays on permanently. The cap is configurable, but only downward in V1.
 
 #### Campaigns
 
@@ -371,7 +372,7 @@ Drawer manual controls: change state, add to suppression, export to HeyReach CSV
 
 #### V1-SCR-10 — Role: Outreach tab (the campaign builder)
 
-Top: the sending setup card — domain + inbox names, warmup status and safe-to-send date, and the daily cap.
+Top: the sending setup card — domain + inbox names, warmup status and safe-to-send date (4–5 days, V1-OUT-27), and the daily cap.
 
 Middle: the sequence editor — one card per step showing day offset, subject, body with visible {variables}; add/remove/reorder steps.
 
