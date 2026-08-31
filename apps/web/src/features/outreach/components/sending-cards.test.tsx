@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -16,6 +16,7 @@ vi.mock("@/features/outreach/sending-actions", () => ({
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { LaunchCard } from "./launch-card";
+import { OrderDomainDialog } from "./order-domain-dialog";
 import {
   SendingSetupCard,
   SendingSetupMissingRoleCard,
@@ -344,5 +345,63 @@ describe("LaunchCard", () => {
     expect(
       screen.queryByRole("button", { name: "Launch campaign" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+// PRD V1-OUT-1: `{client}careers.com` is the proposal the CPL starts from, not
+// a constraint. Nothing below this component restricts the suffix, so a client
+// who wants a different lookalike is an edit rather than a code change.
+describe("OrderDomainDialog", () => {
+  beforeEach(() => {
+    mocks.orderSendingDomainAction.mockReset();
+  });
+
+  function openOrderDialog() {
+    return renderWithIntl(
+      <OrderDomainDialog
+        defaultOpen
+        view={view({
+          campaignId: null,
+          campaignInboxId: null,
+          campaignLockVersion: null,
+          domain: null,
+          inboxes: Object.freeze([]),
+          state: "no_domain",
+        })}
+      />,
+    );
+  }
+
+  it("proposes the lookalike domain and lets the CPL replace it", () => {
+    openOrderDialog();
+
+    const domain = screen.getByLabelText("Domain");
+    expect(domain).toHaveValue("warpcareers.com");
+
+    fireEvent.change(domain, { target: { value: "warprecruiting.com" } });
+
+    expect(domain).toHaveValue("warprecruiting.com");
+    expect(domain).toHaveAttribute("name", "domainName");
+    // The inbox preview follows the edited domain rather than the proposal.
+    expect(
+      screen.getByDisplayValue("recruiting@warprecruiting.com"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Order domain and inboxes" }),
+    ).toBeEnabled();
+  });
+
+  it("refuses a malformed domain before the action is called", () => {
+    openOrderDialog();
+
+    const domain = screen.getByLabelText("Domain");
+    fireEvent.change(domain, { target: { value: "https://warp" } });
+
+    expect(domain).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/enter a domain name/iu)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Order domain and inboxes" }),
+    ).toBeDisabled();
+    expect(mocks.orderSendingDomainAction).not.toHaveBeenCalled();
   });
 });

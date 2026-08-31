@@ -65,9 +65,18 @@ test.describe("outreach sending setup", () => {
 
         const dialog = page.getByRole("dialog");
         await expect(dialog).toBeVisible();
+        const domainField = dialog.getByLabel(sending.order.fields.domain);
+        await expect(domainField).toHaveValue(/careers\.com$/u);
+        const proposedDomain = await domainField.inputValue();
+
+        // PRD V1-OUT-1: the lookalike is the proposal the CPL starts from, so a
+        // client wanting a different suffix is an edit rather than a deploy.
+        await expect(domainField).toBeEditable();
+        await domainField.fill("warprecruiting.com");
         await expect(
-          dialog.getByLabel(sending.order.fields.domain),
-        ).toHaveValue(/careers\.com$/u);
+          dialog.getByRole("listitem").first().getByRole("textbox"),
+        ).toHaveValue("recruiting@warprecruiting.com");
+        await domainField.fill(proposedDomain);
         await expect(
           dialog.getByLabel(sending.order.fields.sendsAs),
         ).toHaveValue(`Sarah Chen at ${fixture.companyName}`);

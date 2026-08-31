@@ -12,6 +12,8 @@ import {
   XIcon,
 } from "lucide-react";
 
+import { normalizeSendingDomainName } from "@provena/domain";
+
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -46,8 +48,14 @@ import {
 /**
  * PRD V1-OUT-1: the CPL orders the lookalike domain from inside the OS. The
  * confirmation persists the order and appends an outbox row; the provider call
- * is a separate slice, so the availability shown here is Provena's own record
- * of what has been ordered and the copy says exactly that.
+ * is a separate slice, so no registrar is consulted here and the copy says so.
+ *
+ * `{client}careers.com` is the proposal, not the rule. Nothing below this
+ * component constrains the suffix — the schema, `normalizeSendingDomainName`
+ * and the Server Action all accept any well-formed hostname — so a client who
+ * wants `{client}recruiting.com` is a CPL edit rather than a code change. The
+ * field validates against the same normalizer the Server Action re-runs, so a
+ * malformed hostname is refused here instead of failing after submission.
  */
 
 function ConfirmButton({ disabled }: Readonly<{ disabled: boolean }>) {
@@ -145,9 +153,19 @@ export function OrderDomainDialog({
       ) ?? null,
     [localParts],
   );
-  const domainName = view.proposedDomainName ?? "";
+  const [domainName, setDomainName] = useState<string>(
+    view.proposedDomainName ?? "",
+  );
+  // The Server Action re-runs this exact normalizer, so the field refuses what
+  // the command would refuse rather than letting the round trip discover it.
+  const normalizedDomain = useMemo(
+    () => normalizeSendingDomainName(domainName),
+    [domainName],
+  );
+  const domainInvalid = domainName.trim() !== "" && !normalizedDomain.ok;
+  const previewDomain = normalizedDomain.ok ? normalizedDomain.value : "";
   const canSubmit =
-    domainName !== "" &&
+    normalizedDomain.ok &&
     localParts.length > 0 &&
     view.proposedSenderDisplayName !== "";
 
@@ -181,8 +199,6 @@ export function OrderDomainDialog({
             value={localParts.join(",")}
             readOnly
           />
-          <input type="hidden" name="domainName" value={domainName} readOnly />
-
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor={`${fieldId}-domain`}>
@@ -191,20 +207,25 @@ export function OrderDomainDialog({
               <div className="flex flex-wrap items-center gap-2">
                 <Input
                   id={`${fieldId}-domain`}
+                  name="domainName"
                   value={domainName}
-                  readOnly
+                  onChange={(event) => setDomainName(event.target.value)}
+                  disabled={pending}
+                  aria-invalid={domainInvalid}
+                  aria-describedby={`${fieldId}-domain-description`}
+                  autoComplete="off"
+                  spellCheck={false}
                   className="min-w-0 flex-1"
                 />
-                <Badge variant="success">
-                  <CheckCircle2Icon
-                    data-icon="inline-start"
-                    aria-hidden="true"
-                  />
+                <Badge variant="secondary">
+                  <Clock3Icon data-icon="inline-start" aria-hidden="true" />
                   {t("order.unclaimed")}
                 </Badge>
               </div>
-              <FieldDescription>
-                {t("order.fields.domainDescription")}
+              <FieldDescription id={`${fieldId}-domain-description`}>
+                {domainInvalid
+                  ? t("order.fields.domainInvalid")
+                  : t("order.fields.domainDescription")}
               </FieldDescription>
             </Field>
 
@@ -217,7 +238,7 @@ export function OrderDomainDialog({
                   <li key={localPart} className="flex items-center gap-2">
                     <Input
                       id={`${fieldId}-inbox-${String(index)}`}
-                      value={`${localPart}@${domainName}`}
+                      value={`${localPart}@${previewDomain}`}
                       readOnly
                       className="min-w-0 flex-1"
                     />
