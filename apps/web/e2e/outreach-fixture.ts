@@ -31,12 +31,21 @@ export type OutreachFixture = Readonly<{
   companyId: string;
   companyName: string;
   domainName: string | null;
+  /**
+   * The shipped readiness threshold, read from `app.sending_warmup_policy`
+   * rather than restated. The gate's copy names the number in force, so a
+   * specification asserting a literal would fail the next time the policy row
+   * moves - which is a settings change, not a code change.
+   */
+  minimumHealthScore: number;
   roleId: string;
   warmedInboxEmail: string | null;
   warmingInboxEmail: string | null;
 }>;
 
 const fixtureFailureMessage = "Synthetic outreach fixture setup failed.";
+const missingPolicyMessage =
+  "app.sending_warmup_policy holds no row, so the readiness gate has no threshold.";
 const hourInMilliseconds = 3_600_000;
 
 // A fixture failure is a test-authoring bug, so the database's own message is
@@ -78,6 +87,7 @@ export async function createOutreachFixture(
   const domainId = randomUUID();
   const warmedInboxId = randomUUID();
   const warmingInboxId = randomUUID();
+  let minimumHealthScore: number | null = null;
   const campaignId = randomUUID();
   const versionId = randomUUID();
   const companyName = `Outreach ${suffix}`;
@@ -317,6 +327,13 @@ export async function createOutreachFixture(
         );
       }
 
+      const policy = await owner.query<{ minimumHealthScore: number }>(
+        `select policy_row.minimum_health_score as "minimumHealthScore"
+         from app.sending_warmup_policy as policy_row
+         where policy_row.id`,
+      );
+      minimumHealthScore = policy.rows[0]?.minimumHealthScore ?? null;
+
       await owner.query("commit");
     } catch (error) {
       await owner.query("rollback").catch(() => undefined);
@@ -324,10 +341,13 @@ export async function createOutreachFixture(
     }
   });
 
+  if (minimumHealthScore === null) fail(new Error(missingPolicyMessage));
+
   return Object.freeze({
     companyId,
     companyName,
     domainName: hasDomain ? domainName : null,
+    minimumHealthScore,
     roleId,
     warmedInboxEmail: hasWarmedInbox ? warmedInboxEmail : null,
     warmingInboxEmail: hasDomain ? warmingInboxEmail : null,

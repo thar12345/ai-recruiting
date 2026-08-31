@@ -157,8 +157,15 @@ test.describe("outreach sending setup", () => {
           page.getByText(`Sending domain · ${fixture.domainName ?? ""}`),
         ).toBeVisible();
         await expandSendingSetup(page);
-        await expect(page.getByText(/health 61, needs 90/iu)).toBeVisible();
-        await expect(page.getByText(/61 of 90 needed/iu)).toBeVisible();
+        const needed = fixture.minimumHealthScore;
+        await expect(
+          page.getByText(`health 61, needs ${String(needed)}`, {
+            exact: false,
+          }),
+        ).toBeVisible();
+        await expect(
+          page.getByText(`61 of ${String(needed)} needed`, { exact: false }),
+        ).toBeVisible();
         await expect(
           page.getByText(sending.inbox.safeToSendLabel),
         ).toBeVisible();
@@ -207,7 +214,9 @@ test.describe("outreach sending setup", () => {
         await expect(refusal).toContainText(
           sending.launch.feedback.blockedTitle,
         );
-        await expect(refusal).toContainText(/health 61, needs 90/iu);
+        await expect(refusal).toContainText(
+          `health 61, needs ${String(fixture.minimumHealthScore)}`,
+        );
         // The refusal must not imply the warm-up gate is the only one.
         await expect(refusal).toContainText(/client-reviewed/iu);
         await expect(refusal).toContainText(
@@ -369,7 +378,12 @@ test.describe("outreach sending setup", () => {
         await page.goto(`/roles/${fixture.roleId}/outreach`);
         await expandSendingSetup(page);
 
-        await expect(page.getByText(/health 61, needs 90/iu)).toBeVisible();
+        await expect(
+          page.getByText(
+            `health 61, needs ${String(fixture.minimumHealthScore)}`,
+            { exact: false },
+          ),
+        ).toBeVisible();
         const bodyScrollWidth = await page.evaluate(
           () => document.body.scrollWidth,
         );

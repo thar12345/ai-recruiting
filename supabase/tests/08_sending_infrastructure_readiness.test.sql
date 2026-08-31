@@ -181,7 +181,7 @@ select is(
     select policy_row.minimum_warmup_hours || ':' || policy_row.minimum_health_score
     from app.sending_warmup_policy as policy_row
   ),
-  '96:90',
+  '96:70',
   'the readiness policy ships as data at the four-day floor'
 );
 
@@ -419,6 +419,9 @@ select is(
   'an inbox with no recorded account type has no configurable cap'
 );
 
+-- The clock is satisfied and the health score is not, so the cases below prove
+-- that elapsed time alone does not open the gate. The score must stay under
+-- app.sending_warmup_policy.minimum_health_score for that to hold.
 update app.sending_inboxes
 set
   provider_account_type = 'airmail_mailbox',
@@ -426,7 +429,7 @@ set
   warmup_status = 'warming',
   warmup_started_at = pg_catalog.transaction_timestamp()
     - pg_catalog.make_interval(hours => 120),
-  warmup_health_score = 72
+  warmup_health_score = 61
 where id = (select value from sending_fixture_ids where label = 'inbox');
 
 select is(

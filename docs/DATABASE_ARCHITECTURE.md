@@ -555,7 +555,7 @@ What each provider account type actually permits. Columns: `account_type` (PK), 
 
 #### `sending_warmup_policy`
 
-The readiness gate's two policy values, as one row. Columns: boolean `id` (PK, CHECK `id` so exactly one row can exist), `minimum_warmup_hours`, `minimum_health_score`, nullable `updated_by_member_id`, `updated_at`. V1-OUT-27 requires both to be changeable as a settings change; a hosted environment variable would have needed a redeploy, so they are rows read at gate time. The shipped floor is 96 hours, the bottom of the PRD's four-to-five day range. The health threshold ships at 90 and is expected to move once the pilot account reports a real series.
+The readiness gate's two policy values, as one row. Columns: boolean `id` (PK, CHECK `id` so exactly one row can exist), `minimum_warmup_hours`, `minimum_health_score`, nullable `updated_by_member_id`, `updated_at`. V1-OUT-27 requires both to be changeable as a settings change; a hosted environment variable would have needed a redeploy, so they are rows read at gate time. The shipped floor is 96 hours, the bottom of the PRD's four-to-five day range. The health threshold ships at 70. It is deliberately not the 90 Instantly's guidance names, because that figure arrives together with the two-to-three week warm-up V1-OUT-27 already rejects; keeping both would leave health binding at roughly two weeks and make the four-to-five day policy decorative. The time floor is therefore the gate and health is the circuit breaker for a domain warming badly. 70 is a placeholder chosen for coherence rather than derived from evidence — nothing writes a health score until provider synchronisation lands — and provider spike P3 is expected to move it onto the first observed series.
 
 #### `sending_inboxes`
 

@@ -80,9 +80,23 @@ values
 -- threshold). Both policy values are rows rather than constants or environment
 -- variables, because the requirement is that a settings change moves them while
 -- a hosted environment variable would need a redeploy. The 96-hour floor is the
--- bottom of the PRD's four-to-five day range. The health threshold is still an
--- open provider-spike decision and is expected to move once the pilot account
--- reports a real series, which is exactly why it is data.
+-- bottom of the PRD's four-to-five day range.
+--
+-- The health threshold ships at 70, and the number it is deliberately not is
+-- 90. Instantly's guidance names "health above 90" in the same breath as
+-- "two to three weeks of warm-up"; those are one recommendation for cold sales
+-- mail, and V1-OUT-27 already rejects its timing half on the grounds that
+-- recruiting mail sent one-to-one draws a materially lower complaint rate.
+-- Taking the aggressive half of the time decision and the conservative half of
+-- the health decision would leave health binding at roughly two weeks and make
+-- the four-to-five day policy decorative. So the time floor is the gate, and
+-- this operand is the circuit breaker that holds the door shut for a domain
+-- warming badly rather than the bar for a domain warming excellently.
+--
+-- 70 is a placeholder chosen for coherence with the policy above, not a value
+-- derived from evidence: no account has ever reported a score, because nothing
+-- writes one until provider synchronisation lands. Provider spike P3 records
+-- the first real series and this value is expected to move onto it.
 create table app.sending_warmup_policy (
   -- One row by construction: the gate must never be ambiguous about which
   -- policy it read.
@@ -108,7 +122,7 @@ insert into app.sending_warmup_policy (
   minimum_warmup_hours,
   minimum_health_score
 )
-values (96, 90);
+values (96, 70);
 
 -- PRD V1-OUT-26/27: the gate needs operands. The baseline stored an outcome
 -- (warmup_status, safe_to_send_at) but neither input, so readiness could only
