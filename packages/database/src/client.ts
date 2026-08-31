@@ -3,6 +3,7 @@ import type {
   CandidatePipelinePort,
   MemberAccessPort,
   MemberAdministrationPort,
+  CompanySuppressionPort,
   OutreachSendingPort,
 } from "@provena/application";
 import type { PoolConfig } from "pg";
@@ -24,6 +25,10 @@ import {
   type MemberAccessQueryExecutor,
 } from "./member-access-repository.ts";
 import { createMemberAdministrationRepository } from "./member-administration-repository.ts";
+import {
+  createCompanySuppressionRepository,
+  type CompanySuppressionActorSession,
+} from "./company-suppression-repository.ts";
 import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
@@ -33,12 +38,20 @@ export type DatabaseRuntime =
 export interface CreateDatabaseOptions {
   readonly onError?: () => void;
   readonly runtime: DatabaseRuntime;
+  /**
+   * The authenticated session the guarded suppression functions verify as a
+   * pair. Suppression commands are unavailable without it, because
+   * `SuppressionActor` carries only a member id and a member id alone proves
+   * nothing about who is calling.
+   */
+  readonly suppressionActor?: CompanySuppressionActorSession;
 }
 
 export interface Database
   extends
     CandidatePipelinePort,
     MemberAccessPort,
+    CompanySuppressionPort,
     MemberAdministrationPort,
     OutreachSendingPort {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
@@ -185,7 +198,39 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const suppressionActor = options.suppressionActor;
+  const companySuppression =
+    suppressionActor === undefined
+      ? null
+      : createCompanySuppressionRepository(
+          executeMemberAccessQuery,
+          () => new RuntimeDatabaseError(),
+          suppressionActor,
+        );
+
+  function requireCompanySuppression(): CompanySuppressionPort {
+    if (closed || options.runtime !== "web" || companySuppression === null) {
+      throw new RuntimeDatabaseError();
+    }
+    return companySuppression;
+  }
   const database = Object.freeze({
+    applyCompanySuppression: async (
+      ...arguments_: Parameters<
+        CompanySuppressionPort["applyCompanySuppression"]
+      >
+    ) => requireCompanySuppression().applyCompanySuppression(...arguments_),
+    findActiveCompanySuppressions: async (
+      ...arguments_: Parameters<
+        CompanySuppressionPort["findActiveCompanySuppressions"]
+      >
+    ) =>
+      requireCompanySuppression().findActiveCompanySuppressions(...arguments_),
+    revokeCompanySuppression: async (
+      ...arguments_: Parameters<
+        CompanySuppressionPort["revokeCompanySuppression"]
+      >
+    ) => requireCompanySuppression().revokeCompanySuppression(...arguments_),
     addAllowlistMember: async (
       ...arguments_: Parameters<MemberAdministrationPort["addAllowlistMember"]>
     ) => {

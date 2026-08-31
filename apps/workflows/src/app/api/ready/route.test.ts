@@ -53,7 +53,14 @@ function databaseHandle(
     addAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    applyCompanySuppression: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     bindAuthenticatedMember: vi.fn().mockResolvedValue(null),
+    findActiveCompanySuppressions: vi.fn().mockResolvedValue([]),
+    revokeCompanySuppression: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     checkSchemaCompatibility: vi.fn().mockResolvedValue(compatibility),
     checkSendingDomainAvailability: vi
       .fn()

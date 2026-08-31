@@ -17,3 +17,8 @@ export {
   type DatabaseSchemaState,
   type SchemaCompatibility,
 } from "./schema-compatibility.ts";
+export {
+  createCompanySuppressionRepository,
+  type CompanySuppressionActorSession,
+  type CompanySuppressionQueryExecutor,
+} from "./company-suppression-repository.ts";
