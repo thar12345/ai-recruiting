@@ -1,2 +1,32 @@
 // Deterministic test fakes and fixtures are exported from this boundary.
-export {};
+export { TestClock, testUuid } from "./clock.ts";
+export {
+  InMemoryOutbox,
+  RecordingEventPublisher,
+  RecordingOperatorAlerts,
+  StubOutboxHealth,
+  type AppendOutboxRow,
+  type OutboxRow,
+  type PublisherBehavior,
+} from "./outbox-fakes.ts";
+export {
+  assertNoPersonalData,
+  findPersonalDataLeaks,
+  syntheticPersonalData,
+  syntheticPersonalDataValues,
+  type PersonalDataLeak,
+} from "./personal-data-canary.ts";
+export {
+  FakeContactEnrichmentProvider,
+  FakeOutreachSendProvider,
+  FakeReplySyncProvider,
+  InMemoryProviderIdempotency,
+  type ReconcileBehavior,
+  type SendBehavior,
+} from "./provider-fakes.ts";
+export {
+  FakeWebhookRouter,
+  InMemoryWebhookInbox,
+  type RoutedObservation,
+  type WebhookRow,
+} from "./webhook-fakes.ts";
