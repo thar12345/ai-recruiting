@@ -328,7 +328,9 @@ Left: the Role Brain panel — one section per Brain field (must-haves, nice-to-
 
 Each extracted Brain item has a small link icon revealing the transcript line it came from.
 
-A transcript upload/paste area.
+A transcript upload/paste area — one control takes the intake call and every later weekly-sync transcript (V1-INT-28); each is listed with its date and which kind it was, so the Brain’s sources stay legible.
+
+When a transcript is added after the first one, the agent’s proposed Brain changes render as a reviewable diff inside the Brain panel — added, changed, and removed items marked per field, each accepted or rejected on its own. Nothing applies until the CPL accepts it. Accepted changes bump the Brain version, and the approval badge tracks which version was approved (V1-INT-22), so a Brain edited after approval reads as unapproved again until the CPL re-approves it.
 
 An “Approve Brain” button that flips to an “Approved ✓ (v2)” badge once approved.
 
