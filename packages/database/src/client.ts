@@ -287,6 +287,14 @@ export function createDatabase(
       }
       return memberAccess.bindAuthenticatedMember(...arguments_);
     },
+    assignSendingInbox: async (
+      ...arguments_: Parameters<OutreachSendingPort["assignSendingInbox"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.assignSendingInbox(...arguments_);
+    },
     checkSendingDomainAvailability: async (
       ...arguments_: Parameters<
         OutreachSendingPort["checkSendingDomainAvailability"]

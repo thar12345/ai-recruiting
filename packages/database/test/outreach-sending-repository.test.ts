@@ -58,6 +58,7 @@ const summaryRow = Object.freeze({
 });
 
 const inboxRow = Object.freeze({
+  inboxAssignedRoleId: roleId,
   inboxDailyCap: null,
   inboxDailyCapCeiling: 30,
   inboxEmail: "recruiting@warpcareers.com",
@@ -136,6 +137,7 @@ describe("loading the Role outreach setup", () => {
     });
     expect(setup?.inboxes).toEqual([
       {
+        assignedRoleId: roleId,
         dailyCap: null,
         dailyCapCeiling: 30,
         email: "recruiting@warpcareers.com",

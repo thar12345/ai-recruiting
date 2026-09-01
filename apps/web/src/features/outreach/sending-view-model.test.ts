@@ -17,10 +17,13 @@ function hoursBefore(hours: number): Date {
   return new Date(now.getTime() - hours * 3_600_000);
 }
 
+const roleId = "66666666-6666-4666-8666-666666666666";
+
 function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
+    assignedRoleId: roleId,
     dailyCap: null,
     dailyCapCeiling: 30,
     email: "recruiting@warpcareers.com",

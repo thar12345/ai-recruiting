@@ -35,6 +35,7 @@ export {
 } from "./member-administration.ts";
 export {
   checkSendingDomainAvailability,
+  claimSendingInbox,
   configureInboxDailyCap,
   launchCampaign,
   loadRoleOutreachSetup,
@@ -42,6 +43,9 @@ export {
   projectRoleOutreachSetup,
   type CampaignLaunchBlocked,
   type CampaignSnapshot,
+  type AssignSendingInboxCommand,
+  type AssignSendingInboxPortResult,
+  type ClaimSendingInboxResult,
   type ConfigureInboxDailyCapCommand,
   type ConfigureInboxDailyCapError,
   type ConfigureInboxDailyCapPortResult,
