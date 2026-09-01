@@ -1,0 +1,740 @@
+# Live Roles home and Create Role implementation plan
+
+| Field                    | Value                                               |
+| ------------------------ | --------------------------------------------------- |
+| Status                   | `Active`                                            |
+| Owner                    | Engineer A                                          |
+| Tracking                 | Directly requested; link the stack tracking issue   |
+| Target                   | A1 — Roles home and Create Role                     |
+| Target branch            | `main`                                              |
+| Verified repository base | `f362a90ec70d6cca6dd73cf2f598410eae184bc6`          |
+| Last verified            | `2026-09-01`                                        |
+| Review cadence           | Before each branch cut and after dependency changes |
+
+## Outcome
+
+An admitted CPL lands on a PostgreSQL-backed Roles table, can create a durable
+Draft Role from the modal with only Company and title, can supply every optional
+intake field, and can open the persisted Role to see truthful setup and readiness
+state. Health is derived from authoritative history. The feature consumes
+Engineer B's read and suppression contracts without changing B-owned behavior.
+
+### Success measures
+
+- `/roles` contains no production fixture rows, counts, identity, or health.
+- A minimal submission creates exactly one Draft and redirects to its UUID route.
+- All optional intake fields round-trip; JD URL failure supports paste fallback.
+- Inline Company creation durably requests exactly one Company Brain run.
+- A valid DNC import activates canonical Company suppression atomically.
+- The checklist reports JD, Slack, and warmed-inbox state; Brain approval gates
+  Sourcing, Candidates, and Outreach separately.
+- The complete stack passes `pnpm check`, `pnpm check:foundation`, and
+  `pnpm test:e2e` with synthetic identities and provider fixtures only.
+
+## Current evidence
+
+| Claim                                                       | Evidence or reproduction                                                                                                                             | Source/path                                                                                                              | Verified at            |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| Roles home is fixture-backed                                | `roleRows` supplies every row and tab contents                                                                                                       | `apps/web/src/features/roles/components/roles-screen.tsx`                                                                | `f362a90 / 2026-09-01` |
+| Create Role does not persist                                | `handleSubmit` only resets local form state and closes the modal                                                                                     | `apps/web/src/features/roles/components/roles-screen.tsx`                                                                | `f362a90 / 2026-09-01` |
+| Role routes fall back to one fixture identity               | Header and overview props default from `roleOverviewFixture`                                                                                         | `apps/web/src/features/roles/components/role-workspace-header.tsx`; `role-overview-screen.tsx`                           | `f362a90 / 2026-09-01` |
+| The generic Role relations exist but A1 commands do not     | Baseline contains Companies, Roles, target events, JDs, Brains, imports, and the event log; no live Role repository/command is exported              | `supabase/migrations/20260830020852_create_v1_product_schema_baseline.sql`; `packages/application/src`                   | `f362a90 / 2026-09-01` |
+| Checked database defaults conflict with the requested value | A later migration and Prisma use `5`; the baseline and database architecture use `3`                                                                 | `supabase/migrations/20260830224500_add_review_evidence_and_company_facts.sql`; `packages/database/prisma/schema.prisma` | `f362a90 / 2026-09-01` |
+| Company Brain execution is not live                         | The event registry has only foundation events and the Inngest route registers only the infrastructure canary                                         | `packages/contracts/src/outbox-events.ts`; `apps/workflows/src/app/api/inngest/route.ts`                                 | `f362a90 / 2026-09-01` |
+| Existing suppression is not safe for A1 intake              | The command blocks memberships without their required reason, stops enrollments without Company scope, and does not append provider-stop outbox work | `supabase/migrations/20260831213321_activate_company_suppression.sql`                                                    | `f362a90 / 2026-09-01` |
+
+### Known gaps and assumptions
+
+- B-A1-READ, B-A1-SUPPRESSION, and A3-COMPANY-BRAIN are explicit prerequisites
+  below. A slice does not duplicate their implementation when a prerequisite is
+  late.
+- This plan changes the default for newly created Roles to `3`. It does not
+  rewrite existing Role projections or target history.
+- A1 owns the Role properties and checklist portions of Overview. A2 retains
+  ownership of transcript, Role Brain generation/edit/approval, and sourcing
+  command enforcement.
+- Provider availability and hosted configuration are not evidence that a local
+  schema object exists or that an integration is live.
+
+## Scope
+
+### In scope
+
+- Database-backed Active, Draft, and Archived Role views and counts.
+- Event-derived Role health plus B-owned Contacted/In-sequence projections.
+- Existing and inline-created Company intake.
+- Draft Role creation, idempotency, target history, audit, and real navigation.
+- Optional HM, JD, scheduling, Slack, target, and DNC inputs.
+- Safe server-side JD URL retrieval and text extraction.
+- Persisted Role setup editing needed after a minimum create.
+- Three-part publish-readiness display and Role Brain tab gating.
+- Domain, application, database, pgTAP, component, and browser coverage.
+
+### Non-goals
+
+- Role Brain extraction or approval implementation, owned by A2.
+- Company Brain provider selection or research implementation, owned by A3.
+- Campaign publication, launch, sending, Slack mutation, or outreach behavior.
+- Replacing B's activity, warm-up, or suppression sources of truth.
+- Hosted database mutation, deployment, or real provider traffic.
+- Dashboard charts or persisted health counters.
+
+### Constraints
+
+- Supabase SQL migrations are the only DDL authority. Changes are forward-only
+  and keep Prisma projections and schema compatibility synchronized.
+- Product reads and writes use protected, active-Member-pair-checked functions;
+  no direct runtime table privileges are introduced.
+- External provider calls never run in a database transaction. Durable intent
+  precedes Company Brain execution.
+- JD, CSV, provider, and form inputs are untrusted and runtime-validated.
+- PII and fetched content do not enter event, outbox, audit, idempotency, or log
+  payloads.
+- Engineer A does not modify Engineer B's owned modules, tables, or commands.
+- Database resets and fixed-port browser/workflow tests are serialized.
+
+## Sources and decisions
+
+| Question                            | Authority                                                                  | Consequence for this plan                                                                                            |
+| ----------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| What A1 must deliver                | `docs/PRD.md` V1-INT-6…17 and V1-DSH-1…4; `docs/BUILD_PLAN.md` A1          | The stack ends with the complete modal, dashboard, checklist, and gates—not schema-only capability.                  |
+| Screen composition and interactions | `docs/design_handoff_provena_os/README.md`, screens `2c`, `2d`, `2r`, `2n` | Create Role remains a modal; dirty dismissal and table composition follow the handoff.                               |
+| Weekly target default               | Requested A1 contract; V1-INT-14 as corrected by P0                        | New Roles default to `3`; existing target history is untouched.                                                      |
+| Lifecycle tabs                      | V1-DSH-3 plus the A1 decision recorded here                                | Active includes `active` and `paused`; Draft and Archived match exact states.                                        |
+| Operational source of truth         | `docs/DATABASE_ARCHITECTURE.md`; ADR 0006                                  | PostgreSQL is canonical; dormant baseline tables are activated only by feature-owned protected operations.           |
+| Migration authority                 | ADR 0001                                                                   | Use a forward Supabase migration, pgTAP, Prisma projection, revision, and compatibility update together.             |
+| External side effects               | ADR 0005                                                                   | Persist a PII-free outbox request before Company Brain handoff; no direct agent call in the request.                 |
+| B boundary                          | `docs/BUILD_PLAN.md` interface contracts                                   | A consumes reviewed activity, Slack, warm-up, and suppression contracts; it never writes B-owned state directly.     |
+| User-visible copy and styling       | `docs/LOCALIZATION.md`, `docs/COLOUR_SYSTEM.md`, `docs/TYPOGRAPHY.md`      | Copy comes from `apps/web/messages/en.json`; warning and error state uses semantic tokens and text, not color alone. |
+
+### Locked A1 policies
+
+- `weeklyApprovalTarget` defaults to `3` and accepts integers `1..50`.
+- The creating active Member is the initial assignee.
+- Inline Company creation requires a name; its domain is optional.
+- A Draft snapshots the Company time zone when one exists and may otherwise
+  remain null. Dashboard calculations use Role time zone, then Company time
+  zone, then UTC. Activation still requires an explicit valid time zone.
+- Approved-this-week counts distinct candidacies entering `client_approved` in
+  the Role-local Monday-to-Sunday week.
+- Total submitted counts distinct candidacies that have ever entered
+  `submitted` in the Candidate state event log.
+- Pending counts candidacies whose latest ordered state event is `submitted`;
+  age begins at the event that entered the current pending state.
+- Pending is overdue after more than two Monday-to-Friday business days.
+  Holidays are not modeled in A1. The separate V1 nudge threshold remains more
+  than three business days.
+- Contacted is the B-owned count of distinct candidacies with successful first
+  outbound contact. In-sequence is the B-owned count of active accepted
+  enrollments. Dependency failure is `unavailable`, never zero.
+- DNC input is UTF-8 CSV with an optional BOM, RFC 4180 quoting, at most 256 KiB
+  and 5,000 data rows. Headers are case-insensitive `email`, `linkedin_url`, and
+  optional `name`; each row needs at least one contact identifier.
+- JD URL extraction accepts public HTTPS HTML, XHTML, or plain text, at most 2
+  MiB fetched and 250,000 normalized characters. It follows at most five safe
+  redirects within a ten-second total deadline.
+- The publish checklist has exactly JD, connected Company Slack channel, and
+  warmed inbox. Brain approval is a separate tab gate.
+- “Company Brain started” means durable enqueue plus acceptance by A3's
+  registered consumer. Before that handoff, UI copy may say only “Research
+  queued.”
+
+## Architecture and contract impact
+
+| Surface                  | Current behavior                            | Intended change                                                                                | Compatibility or failure concern                                                          |
+| ------------------------ | ------------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Product/domain           | Fixture rows and local form state           | Validated Role dashboard, intake, health, readiness, and edit policies                         | Do not infer successful readiness from missing data.                                      |
+| Data/migrations          | Default-deny baseline; later default is `5` | Protected Role reads/commands, target default `3`, indexes only after measured query evidence  | Old applications must remain compatible with the expanded schema.                         |
+| API/events/serialization | No A1 command/event contract                | Strict action schemas, idempotent create/update, PII-free Company Brain event                  | Unknown or old events dead-letter rather than being guessed.                              |
+| UI/copy/accessibility    | Fixture table and inert modal               | Server-loaded states, functional dialog/combobox/fields, errors, confirmation, real navigation | Preserve keyboard focus, native links, responsive containment, and no-color-only meaning. |
+| Providers/workflows      | No Company Brain handler; no JD adapter     | Bounded JD fetch adapter and A3-owned Brain consumer                                           | Tests use fakes; provider failure cannot create partial Role state.                       |
+| Config/security/privacy  | No A1 runtime grants                        | Narrow execute grants and active actor binding on every protected operation                    | Revoked, mismatched, worker, backup, and API actors fail closed.                          |
+| Operations/observability | No A1 correlation path                      | Correlation/idempotency IDs and sanitized audit/outbox evidence                                | Do not log names, emails, URLs, JD text, or CSV identifiers.                              |
+
+### Invariants
+
+- Company + title is the only minimum payload; blank optional values persist as
+  null rather than placeholders.
+- One accepted create request produces at most one Company, Role, target event,
+  Role Brain root, Company Brain request, and import.
+- Creation is atomic across all selected inputs; a DNC or persistence failure
+  leaves no partial business records.
+- Health is derived from immutable event/decision facts and target history;
+  counters are not a source of truth.
+- Slack and suppression remain Company-scoped at every read and write.
+- Readiness and Brain approval are rechecked server-side by the command that
+  relies on them; UI state is never authority.
+- Production Role routes never fall back to synthetic fixtures.
+
+### Failure and degraded behavior
+
+- A dashboard database failure renders a localized unavailable state. A B read
+  failure renders the affected metric/checklist operand as unavailable.
+- JD fetching completes before the creation transaction. Fetch failure keeps
+  the modal values, explains the failure, and focuses paste fallback; it writes
+  no Role or idempotency success.
+- CSV parsing completes before the transaction and returns row-numbered,
+  value-redacted errors. Any suppression failure rolls back the entire command.
+- An unknown Role UUID produces localized not-found. A revoked Member's next
+  protected request is rejected.
+- Company Brain workflow failure is persisted as retryable A3 job state; Role
+  creation remains durable and does not claim research completed.
+
+## External dependencies
+
+| ID               | Owner         | Required contract                                                                                                                                                                            | Needed by                  | Completion evidence                                                                                          |
+| ---------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| B-A1-READ        | Engineer B    | Batched Role activity read with explicit unavailable state; Company-scoped connected Slack channel directory; stable warm-up setup destination; existing stored warm-up readiness projection | P1, P2, P5                 | Public application contracts, scope/failure tests, and a merged B-owned PR                                   |
+| B-A1-SUPPRESSION | Engineer B    | Transaction-callable canonical suppression accepting `client_dnc`, `intake_dnc_csv`, import-row provenance, and correlation; Company-scoped stop plus durable provider-stop intent           | P4                         | Idempotency, blocked-reason, Company-scope, outbox, surface-time, and send-time tests in a merged B-owned PR |
+| A3-COMPANY-BRAIN | Engineer A/A3 | Registered `provena/company-brain.generate.requested.v1` envelope, dispatcher path, idempotent consumer, persisted job/run state, fake test adapter                                          | P2 contract; P6 end to end | PII-free registry/schema tests, workflow integration evidence, and a merged A3-owned PR                      |
+
+When a prerequisite lands on `main`, rebase the active A1 stack from P0 upward,
+record every changed base SHA, and rerun affected checks. Do not copy prerequisite
+implementation into an A1 branch.
+
+## Delivery graph
+
+```text
+B-A1-READ ───────────────► P1 ──► P2 ──► P3 ──► P4 ──► P5 ──► P6
+A3-COMPANY-BRAIN contract ───────► P2                         ▲
+B-A1-SUPPRESSION ─────────────────────────► P4                │
+A3-COMPANY-BRAIN consumer ────────────────────────────────────┘
+
+P0 ──────────────────────► P1
+```
+
+| ID  | Outcome                                   | Branch                        | Base branch/PR | Base SHA                                   | Depends on                       | Owner      | Status           | PR                   |
+| --- | ----------------------------------------- | ----------------------------- | -------------- | ------------------------------------------ | -------------------------------- | ---------- | ---------------- | -------------------- |
+| P0  | Lock A1 contracts and delivery boundaries | `docs/a1-role-intake-plan`    | `main`         | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | N/A                              | Engineer A | Ready for review | Record after opening |
+| P1  | Serve the live Roles dashboard            | `feat/a1-live-roles-home`     | P0 PR          | Record P0 head before branch cut           | P0, B-A1-READ                    | Engineer A | Planned          | Not opened           |
+| P2  | Create atomic Draft Roles                 | `feat/a1-create-role-draft`   | P1 PR          | Record P1 head before branch cut           | P1, A3 event contract            | Engineer A | Planned          | Not opened           |
+| P3  | Fetch and extract JD URLs safely          | `feat/a1-jd-url-extraction`   | P2 PR          | Record P2 head before branch cut           | P2                               | Engineer A | Planned          | Not opened           |
+| P4  | Apply DNC CSV intake atomically           | `feat/a1-dnc-intake-import`   | P3 PR          | Record P3 head before branch cut           | P3, B-A1-SUPPRESSION             | Engineer A | Planned          | Not opened           |
+| P5  | Persist Role setup and enforce readiness  | `feat/a1-role-readiness`      | P4 PR          | Record P4 head before branch cut           | P4, B-A1-READ, A2 component seam | Engineer A | Planned          | Not opened           |
+| P6  | Verify the complete A1 journey            | `test/a1-role-intake-journey` | P5 PR          | Record P5 head before branch cut           | P5, A3 consumer                  | Engineer A | Planned          | Not opened           |
+
+### Stack rules
+
+- Each A1 pull request targets its immediate predecessor. P0 alone targets
+  `main` when first opened.
+- Before beginning a slice, record its predecessor's full head SHA in this plan
+  and verify that the branch contains every listed external prerequisite.
+- After a predecessor merges, rebase the next branch onto updated `main`, retarget
+  its PR, review the complete changed diff, and update this plan.
+- Every slice remains green and reviewable; unsupported controls are not left
+  visible and inert in an intermediate branch.
+- Shared canonical files, migration numbering, generated schema, message
+  catalogues, fixed ports, and local Supabase resets are serialized.
+- No slice commits another contributor's unrelated changes or rewrites a shared
+  branch.
+
+## Concurrency and conflict map
+
+| Path or resource                                              | Writers/users                           | Conflict or side effect                             | Coordination rule                                                              | Owner                  |
+| ------------------------------------------------------------- | --------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------- |
+| `docs/PRD.md`, `docs/BUILD_PLAN.md`, database architecture    | P0; later product plans                 | Conflicting requirements                            | P0 resolves target/lifecycle contracts; rebase before any later edit           | P0 owner               |
+| `supabase/migrations`, schema revision, pgTAP                 | P1, P2, P4, P5; B/A3 prerequisites      | Migration ordering and shared disposable DB         | Generate a fresh forward migration after rebasing; serialize reset/drift lanes | Active migration owner |
+| `packages/database/prisma/schema.prisma` and generated client | P2 and other schema work                | Mechanical projection conflicts                     | Rebase, edit schema source once, regenerate through repository commands        | P2 owner               |
+| Package public barrels and database client wiring             | P1–P5                                   | Cross-slice export conflicts                        | Predecessor owns current contract; successor extends public exports only       | Active slice owner     |
+| `apps/web/messages/en.json`                                   | P1–P6 and other UI work                 | Catalogue conflicts                                 | Rebase immediately before editing and keep keys feature-scoped                 | Active UI owner        |
+| Role layout/header/Overview components                        | P5 and A2                               | A1/A2 composition conflict                          | A1 owns properties/checklist/header data; A2 owns Brain/transcript panels      | P5 and A2 owners       |
+| B outreach, Slack, and suppression modules                    | B prerequisites; A1 consumes            | Ownership and semantic drift                        | B publishes application contracts; A1 does not edit or deep-import B paths     | Engineer B             |
+| Outbox registry and Company Brain workflow                    | A3 and P2                               | Event may be enqueued before consumer is registered | A3 contract lands first; P2 consumes it; P6 proves dispatcher/consumer handoff | A3 owner               |
+| `pnpm-lock.yaml`                                              | P3 if extraction dependency is approved | Lockfile merge conflict                             | Rebase before dependency change; add the smallest reviewed dependency          | P3 owner               |
+| Ports 3000, 3001, local Supabase, shared Docker               | P1–P6 and other agents                  | Tests reset data and contend for services           | One owner runs server-backed tests at a time and stops only its own processes  | Test runner            |
+
+### Handoff contract
+
+- A completed slice reports its branch/head SHA, PR URL, complete diff base,
+  exact validation commands/results, migration/revision changes, and residual
+  risks before the next branch is cut.
+- The next owner verifies `git status`, rechecks its nearest `AGENTS.md`, reads
+  the relevant installed Next.js guide for any web edit, and records the base
+  SHA before changing files.
+- B and A3 prerequisites report public contract names and tests, not private
+  implementation instructions. A1 consumes only checked exports.
+- The agent that starts a local service owns cleanup. `pnpm check:foundation`
+  and browser lanes never run concurrently in the shared checkout.
+
+## Slice details
+
+### P0 — Lock A1 contracts and coordination
+
+**Outcome:** Product, architecture, ownership, dependency, migration, and
+validation decisions are actionable before implementation begins.
+
+**Base branch/PR:** `main`
+
+**Base SHA:** `f362a90ec70d6cca6dd73cf2f598410eae184bc6`
+
+**Depends on:** N/A
+
+**Owned paths and resources:**
+
+- `docs/plans/a1-roles-home-and-create-role.md` — active coordination record.
+- `docs/PRD.md`, `docs/BUILD_PLAN.md`, `docs/DATABASE_ARCHITECTURE.md` — lasting
+  target-default and paused-lifecycle decisions.
+
+**Behavior and boundaries:**
+
+- Resolve the weekly target to `3` and map paused Roles under Active.
+- Record every policy, slice base, dependency, B boundary, and validation gate.
+- Do not change README or root `AGENTS.md` current-live claims before behavior is
+  implemented.
+
+**Acceptance criteria:**
+
+- [x] No authoritative target document says a new Role defaults to `5`.
+- [x] The active plan contains P0–P6, external dependencies, exact P0 base, and
+      rules for recording future bases.
+- [x] Lifecycle, health, timezone, CSV, JD, Brain, checklist, and ownership
+      decisions are testable.
+- [x] Documentation-only validation is recorded truthfully.
+
+**Validation:**
+
+- `pnpm exec prettier --check docs/plans/a1-roles-home-and-create-role.md docs/PRD.md docs/BUILD_PLAN.md docs/DATABASE_ARCHITECTURE.md`
+- `git diff --check`
+
+**Documentation and observability:** This slice is documentation-only. Current
+implementation status remains unchanged.
+
+**Risk, rollout, and rollback:**
+
+- Risk: A target-contract edit could be mistaken for live schema behavior.
+- Rollout: Merge before implementation and keep current-state docs unchanged.
+- Rollback: Supersede the documented product decision; no runtime state changes.
+
+**Handoff:** P1 records the accepted P0 head and B-A1-READ contract before its
+first edit.
+
+### P1 — Serve the live Roles dashboard from PostgreSQL
+
+**Outcome:** `/roles` displays persisted Role rows, lifecycle counts, event-based
+health, and B activity facts, and each row opens its real UUID.
+
+**Base branch/PR:** P0 PR
+
+**Base SHA:** Record P0 head before branch cut.
+
+**Depends on:** P0, B-A1-READ
+
+**Owned paths and resources:**
+
+- Role dashboard domain/application/database modules and public exports.
+- A forward protected-read migration, pgTAP coverage, and measured query indexes.
+- `/roles` server data loader, table/tabs/states, real Role identity loader, and
+  localized copy.
+
+**Behavior and boundaries:**
+
+- Add active-Member-pair-checked, bounded protected reads for lifecycle counts,
+  filtered Role rows, active Company search, and minimal Role identity.
+- Active selects `active` plus `paused`; other tabs select their exact state.
+- Derive approved, submitted, pending, oldest pending age, and target from
+  ordered events/history at one explicit `asOf` timestamp.
+- Batch Contacted/In-sequence through B-A1-READ. Preserve `unavailable`.
+- Give the Role name a native link while making pointer row activation match the
+  wireframe. Preserve modifier click, keyboard navigation, focus, and Company
+  link behavior.
+- Render ready, empty, unavailable, unauthorized, and not-found states without
+  fixture fallback.
+
+**Acceptance criteria:**
+
+- [ ] Fixture rows/counts/identity are absent from production Role routes.
+- [ ] Active is the canonical default; query-backed tabs survive reload and
+      browser navigation; archived Roles never appear there.
+- [ ] Seeded event history produces exact health values and instruction labels.
+- [ ] B failure displays Unavailable, not `0`.
+- [ ] Unknown Role IDs return localized not-found.
+- [ ] Protected functions reject anonymous, revoked, mismatched, worker, backup,
+      and API identities and expose no direct table grants.
+- [ ] The table remains accessible and contained at 320 px, with no charts.
+
+**Validation:**
+
+- Focused domain, application, database, web, and pgTAP tests.
+- `EXPLAIN (ANALYZE, BUFFERS)` against representative synthetic event volume.
+- `pnpm check`; `pnpm check:foundation`; `pnpm test:e2e`.
+
+**Documentation and observability:** Add sanitized correlation/error context to
+the loader boundary; update only claims that become live in this slice.
+
+**Risk, rollout, and rollback:**
+
+- Risk: event ordering/timezone bugs can misstate contractual health.
+- Rollout: expand protected reads first, then switch UI; no counter backfill.
+- Rollback: return UI to the prior compatible release while leaving reads in
+  place; never restore fixture fallback as degraded production behavior.
+
+**Handoff:** Report query plans, metric fixtures, B contract version, migration
+revision, and P1 head to P2.
+
+### P2 — Create atomic Draft Roles from the modal
+
+**Outcome:** An existing or inline-created Company plus title creates one durable
+Draft; supported optional pasted JD and setup fields persist and redirect to the
+real Role.
+
+**Base branch/PR:** P1 PR
+
+**Base SHA:** Record P1 head before branch cut.
+
+**Depends on:** P1, A3-COMPANY-BRAIN event contract
+
+**Owned paths and resources:**
+
+- Role intake domain, application command/ports, repository, protected command,
+  migration, pgTAP, Prisma default/revision, action, modal, and tests.
+
+**Behavior and boundaries:**
+
+- Strictly validate existing/new Company, title, optional HM/email, pasted JD,
+  Calendly/Cal.com URL, Company Slack UUID, target `1..50`, idempotency UUID, and
+  correlation UUID.
+- Change the database and Prisma default to `3` with a forward migration; do not
+  rewrite existing targets.
+- In one transaction: authorize the actor, claim idempotency/request hash,
+  resolve or create Company/slug, create Company Brain root and PII-free request
+  when new, create Draft/assignee/timezone, target event sequence 1, Role Brain
+  root, optional immutable pasted-JD version/pointer, redacted audits, and return
+  persisted IDs.
+- Resolve Slack through the B directory and recheck connected Company ownership
+  in PostgreSQL. A1 never creates Slack records.
+- Replace the monolithic fixture form with installed Dialog, Combobox, and Field
+  primitives. Initial state is empty except target `3`; only Company/title are
+  required; validation runs on blur and submit.
+- Route X, Cancel, Escape, and backdrop through one dirty-confirm state machine.
+  Disable duplicate submission and dismissal while pending. Success revalidates
+  `/roles` and redirects to `/roles/{id}`.
+- Do not expose JD URL or CSV controls until P3/P4 make them functional.
+
+**Acceptance criteria:**
+
+- [ ] Minimal existing-Company creation survives reload with the creator assigned.
+- [ ] Inline Company creation produces one Company, Role, Brain root, and durable
+      A3 request only after submit; domain remains optional.
+- [ ] Blank optional inputs persist as null; valid optional inputs round-trip.
+- [ ] Pasted JD creates immutable version 1 and its current pointer.
+- [ ] Cross-Company/disconnected Slack IDs fail closed.
+- [ ] Same idempotency key/payload replays the original result; changed payload
+      conflicts; rapid double-click produces one Role.
+- [ ] Transaction failure preserves form state and leaves no partial records.
+- [ ] Every dirty dismissal path has identical confirm, focus, and reset behavior.
+
+**Validation:**
+
+- Domain normalization, application authorization/replay/concurrency, repository,
+  pgTAP grant/atomicity/provenance, component, and browser tests.
+- `pnpm check`; `pnpm check:foundation`; `pnpm test:e2e`.
+
+**Documentation and observability:** Record a non-PII audit/correlation trail and
+update the plan with the A3 event contract version.
+
+**Risk, rollout, and rollback:**
+
+- Risk: partial writes or duplicate submit could create duplicate live intent.
+- Rollout: database command first, compatible UI second; event consumer already
+  recognizes the contract.
+- Rollback: disable the action/modal while preserving created records, audits,
+  and queued work.
+
+**Handoff:** Report protected command contract, migration/revision, action error
+union, A3 event version, and P2 head to P3.
+
+### P3 — Fetch and extract job descriptions safely
+
+**Outcome:** A JD can be pasted or supplied as a public HTTPS URL; successful
+Google Doc/generic ATS text is persisted and failure guides the CPL to paste.
+
+**Base branch/PR:** P2 PR
+
+**Base SHA:** Record P2 head before branch cut.
+
+**Depends on:** P2
+
+**Owned paths and resources:**
+
+- JD fetch application port, server-only adapter, reviewed extraction dependency
+  if needed, synthetic corpus, action integration, and modal error states.
+
+**Behavior and boundaries:**
+
+- Accept HTTPS only; reject credentials, nonstandard ports, and non-public
+  IPv4/IPv6 results before every request and redirect to resist SSRF and DNS
+  rebinding.
+- Enforce five redirects, ten seconds total, 2 MiB response, allowed MIME types,
+  and 250,000 normalized characters. Strip scripts, styles, forms, controls, and
+  hidden/non-content markup.
+- Support public Google Doc text export and generic ATS HTML behind one tested
+  application port. No tests call live sites.
+- Fetch before the transaction and never trust browser-round-tripped extraction.
+  On success persist source URL, extracted/effective text, checksum, fetch status,
+  and timestamp. Never retain/log a response body.
+- On typed fetch failure, keep all fields, focus the JD error, and offer paste or
+  clear-and-submit. No business/idempotency success row is written.
+
+**Acceptance criteria:**
+
+- [ ] Synthetic Google Doc, ATS HTML, XHTML, and plain-text fixtures normalize
+      to expected immutable JD content.
+- [ ] Private/metadata address, rebinding, redirect loop, timeout, MIME, size,
+      empty extraction, and malformed response paths fail safely.
+- [ ] Paste mode performs no network request.
+- [ ] URL failure-to-paste creates one Role, not duplicates.
+- [ ] Errors and logs reveal no fetched content or resolved private address.
+
+**Validation:**
+
+- JD adapter contract/corpus tests, intake action tests, and browser fallback test.
+- `pnpm check`; `pnpm check:foundation`; `pnpm test:e2e`.
+
+**Documentation and observability:** Document typed sanitized error codes and
+adapter limits; record no fetched body in telemetry.
+
+**Risk, rollout, and rollback:**
+
+- Risk: SSRF, resource exhaustion, or brittle extraction.
+- Rollout: enable only after the complete safety corpus passes.
+- Rollback: disable URL mode while retaining paste mode and stored JD versions.
+
+**Handoff:** Report adapter limits, dependency/lockfile change, corpus results,
+and P3 head to P4.
+
+### P4 — Apply DNC CSV intake atomically
+
+**Outcome:** A bounded optional CSV becomes canonical Company suppression in the
+same transaction as Role creation, with no retained raw upload.
+
+**Base branch/PR:** P3 PR
+
+**Base SHA:** Record P3 head before branch cut.
+
+**Depends on:** P3, B-A1-SUPPRESSION
+
+**Owned paths and resources:**
+
+- A1 CSV parser/normalizer, composite Role-create integration, import provenance,
+  modal file/errors, and A1-owned tests. B retains suppression machinery.
+
+**Behavior and boundaries:**
+
+- Parse the complete UTF-8/RFC-4180 file before the transaction, enforce locked
+  size/row/header rules, normalize canonical identifiers, and deduplicate.
+- Return row-numbered errors without echoing names, emails, or URLs.
+- In the create transaction, add one DNC import, one import row per normalized
+  subject, invoke B's `client_dnc`/`intake_dnc_csv` operation with import-row
+  provenance, attach suppression IDs, and finish Role/idempotency only if every
+  row succeeds.
+- Do not retain raw file bytes or raise the global Server Action body limit.
+- Repeat client-side extension/size checks server-side. File reselection behavior
+  after errors must be explicit when browser security prevents preservation.
+
+**Acceptance criteria:**
+
+- [ ] BOM, CRLF, quoted fields, casing, duplicates, email-only, LinkedIn-only,
+      and combined rows follow the locked contract.
+- [ ] Any invalid or failed row leaves no Company, Role, import, suppression,
+      audit, outbox, or successful idempotency residue.
+- [ ] Replay duplicates no import, suppression, event, membership stop, or
+      provider-stop intent.
+- [ ] Suppression and in-flight stops affect only the selected Company and are
+      honored at surface and send time.
+- [ ] Raw identifiers are absent from logs, errors, audits, and outbox payloads.
+
+**Validation:**
+
+- CSV table/fuzz tests, application atomicity/replay tests, B contract tests,
+  pgTAP provenance/scope/grant tests, and browser success/failure tests.
+- `pnpm check`; `pnpm check:foundation`; `pnpm test:e2e`.
+
+**Documentation and observability:** Record import counts and redacted error
+codes; never persist the upload merely for diagnostics.
+
+**Risk, rollout, and rollback:**
+
+- Risk: an incomplete cascade could contact an off-limits person.
+- Rollout: expose the file field only after B's contract and both suppression
+  checkpoints pass.
+- Rollback: disable new imports; existing suppression remains active and changes
+  only through audited revocation.
+
+**Handoff:** Report B contract revision, parser limits, atomicity evidence, and P4
+head to P5.
+
+### P5 — Persist Role setup and enforce readiness
+
+**Outcome:** A persisted Role exposes and edits its real A1 properties, reports
+the three publish prerequisites, and gates tabs from persisted Brain approval.
+
+**Base branch/PR:** P4 PR
+
+**Base SHA:** Record P4 head before branch cut.
+
+**Depends on:** P4, B-A1-READ, agreed A2 component seam
+
+**Owned paths and resources:**
+
+- Role workspace projection/update command, protected SQL and pgTAP, Role
+  identity/layout data, A1 property editor, checklist, tab gate, and tests.
+
+**Behavior and boundaries:**
+
+- Load real Role/Company identity, lifecycle, lock version, assignee, intake
+  properties, current JD metadata, Company Slack state, Brain current/approved
+  pointers, and B warm-up state.
+- Add an optimistic `expectedLockVersion` update for A1 properties. Company is
+  immutable. Target changes append history; JD changes create immutable versions;
+  Slack is rechecked for Company/connection scope; conflicts ask for reload.
+- Render exactly JD, Slack channel, and warmed inbox as `met`, `unmet`, or
+  `unavailable`, with localized fix actions. Unavailable never renders green.
+- Keep Brain approval outside the checklist. Only equality between the current
+  Brain version and non-null latest approved version unlocks Sourcing,
+  Candidates, and Outreach tab navigation; a newer edit relocks them.
+- Overview remains accessible. Warm-up Fix uses B's stable setup destination.
+  A1 does not modify or wrap B's Outreach route/commands.
+- A2 owns the Brain/transcript component and approval command. A1 provides
+  persisted identities and composes at the agreed boundary.
+
+**Acceptance criteria:**
+
+- [ ] A newly created Role displays its real Company/title/Draft state and null
+      optional properties without fixture fallback.
+- [ ] Missing properties can be completed later; target/JD history and optimistic
+      conflicts remain correct.
+- [ ] All checklist truth-table combinations and dependency-unavailable states
+      are tested; the card has exactly three rows and working fixes.
+- [ ] Empty, draft, approved, and later-edited Brain states lock/unlock/relock tabs.
+- [ ] Direct A-owned downstream commands recheck approval server-side.
+- [ ] No A1 diff touches B-owned outreach components, tables, or commands.
+
+**Validation:**
+
+- Workspace/readiness domain tests, update authorization/concurrency tests,
+  pgTAP, components, browser gate/edit journeys, axe, and responsive inspection.
+- `pnpm check`; `pnpm check:foundation`; `pnpm test:e2e`.
+
+**Documentation and observability:** Audit safe changed-field names and conflicts,
+not old/new PII values; record B warm-up contract/version.
+
+**Risk, rollout, and rollback:**
+
+- Risk: stale or unavailable readiness might falsely permit action.
+- Rollout: deploy server-side reads/checks before relying on UI projection.
+- Rollback: disable property updates; leave compatible read functions/history.
+
+**Handoff:** Report workspace schema, checklist/gating truth tables, A2/B seam
+evidence, and P5 head to P6.
+
+### P6 — Verify the complete A1 Role intake journey
+
+**Outcome:** Database-backed browser evidence proves the entire A1 workflow,
+production fixtures are retired, and current-behavior documentation is accurate.
+
+**Base branch/PR:** P5 PR
+
+**Base SHA:** Record P5 head before branch cut.
+
+**Depends on:** P5, A3-COMPANY-BRAIN consumer
+
+**Owned paths and resources:**
+
+- Focused Role intake Playwright fixtures/specs, production fixture cleanup,
+  README/root-instruction current boundary, and final plan evidence.
+
+**Behavior and boundaries:**
+
+- Exercise product mutations through the UI with unique synthetic Companies and
+  Roles. Direct fixture SQL may establish otherwise unreachable prerequisite
+  states but may not bypass the behavior under test.
+- Prove tabs/health/activity, minimal and complete creation, inline Company
+  handoff, pasted and URL JD paths, valid/invalid CSV, idempotency, all dismissal
+  mechanisms, reload, setup edits, checklist, and Brain lock/unlock/relock.
+- Prove database/B/A3 failures never become empty, zero, ready, or completed.
+- Remove dead fixture defaults/imports from production Role routes; fixtures may
+  remain only in tests or explicit preview seams.
+- Update README and root `AGENTS.md` only now, distinguishing live A1 persistence
+  from A2/A3/provider capabilities that remain inactive.
+
+**Acceptance criteria:**
+
+- [ ] `/` sends an admitted Member to live `/roles`; Active is default and every
+      tab/navigation state survives reload/back.
+- [ ] Health and B activity match authoritative seeded facts.
+- [ ] Minimal and complete Role journeys persist once and reload accurately.
+- [ ] Company Brain enqueue reaches the fake A3 consumer exactly once.
+- [ ] DNC entries block both safety checkpoints; invalid input fully rolls back.
+- [ ] JD failure-to-paste, dirty dismissal, unknown Role, dependency failure,
+      checklist fixes, and Brain relock paths are covered.
+- [ ] Keyboard-only, axe, reduced-motion, light/dark, desktop, and 320 px checks
+      pass without real provider traffic.
+- [ ] Source checks show no production Role route importing fixture identity or
+      rows.
+- [ ] Final docs accurately state what is and is not live.
+
+**Validation:**
+
+- Focused package, pgTAP, component, and browser suites.
+- `pnpm check`.
+- `pnpm check:foundation`, then recreate browser fixtures because it resets data.
+- `pnpm test:e2e`.
+- `git diff --check` and complete P0…P6 diff review against the actual base.
+
+**Documentation and observability:** Update README, root `AGENTS.md`, this plan's
+evidence/status, and any implementation-status claims changed by A1.
+
+**Risk, rollout, and rollback:**
+
+- Risk: broad final fixture removal may reveal an untested dependency.
+- Rollout: merge only after application and database CI for the complete stack
+  are green; deployment and hosted migration remain separately authorized work.
+- Rollback: revert compatible application behavior without deleting A1 data;
+  repair database mistakes only with reviewed forward migrations.
+
+**Handoff:** Close A1 only after every success measure has linked evidence and all
+external dependencies are live in the tested environment.
+
+## Rollout and recovery
+
+| Phase       | Entry condition                                  | Action                                                                  | Evidence                                    | Abort/rollback condition                                                          |
+| ----------- | ------------------------------------------------ | ----------------------------------------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------- |
+| Contract    | P0 accepted and prerequisite owners agree        | Merge target decisions and publish dependency contracts                 | Plan/PR reviews and contract tests          | Contract ambiguity or ownership overlap returns to P0                             |
+| Expand      | Relevant predecessor and prerequisites are green | Apply protected reads/commands and compatible schema changes locally/CI | Clean replay, drift, pgTAP, schema revision | Privilege, replay, compatibility, or scope failure stops the stack                |
+| Application | Database contract supports old and new compute   | Switch Role reads/actions slice by slice                                | Package, component, and browser evidence    | Fixture fallback, partial writes, false readiness, or PII leakage reverts compute |
+| Verify      | P5 and A3 consumer are integrated                | Run P6 complete journey and update current-state docs                   | Final validation table and both CI lanes    | Any required journey or dependency remains unproven                               |
+
+There is no destructive schema rollback. Application rollback leaves compatible
+expanded objects in place; corrections use forward migrations. Existing Roles,
+target history, suppressions, audits, and queued work are preserved.
+
+## Validation evidence
+
+| Scope             | Command or evidence                                                                                                                   | Result                               | SHA/date               | Owner       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ---------------------- | ----------- |
+| P0 formatting     | `pnpm exec prettier --write docs/plans/a1-roles-home-and-create-role.md docs/PRD.md docs/BUILD_PLAN.md docs/DATABASE_ARCHITECTURE.md` | Passed                               | `f362a90 / 2026-09-01` | P0 owner    |
+| P0 diff integrity | `git diff --check`                                                                                                                    | Passed                               | `f362a90 / 2026-09-01` | P0 owner    |
+| Repository        | `pnpm check`                                                                                                                          | Planned for every code slice         | Record per PR          | Slice owner |
+| Database          | `pnpm check:foundation`                                                                                                               | Planned for P1–P6                    | Record per PR          | Slice owner |
+| Browser           | `pnpm test:e2e`                                                                                                                       | Planned for every user-visible slice | Record per PR          | Slice owner |
+| Remote CI         | Application and database workflows                                                                                                    | Planned                              | Link per PR            | Stack owner |
+
+## Open decisions
+
+No product decision blocks P0. The external contracts above remain delivery
+dependencies, not invitations for A1 to choose or implement B/A3 internals.
+
+## Progress log
+
+| Date       | SHA                                        | Change or evidence                                                                                                                                   | Next step                                                |
+| ---------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 2026-09-01 | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | Verified current fixture behavior, schema/default conflict, dormant Company Brain path, and unsafe suppression seam; activated and validated P0 plan | Open the P0 PR and record its URL/head before cutting P1 |
+
+## Completion and archive
+
+- [ ] Outcome and acceptance criteria are evidenced.
+- [ ] Every stack branch targets the recorded base and applicable CI is green.
+- [ ] External dependencies and shared resources are released or handed off.
+- [ ] Lasting product and architecture decisions live in canonical docs.
+- [ ] Operational ownership, rollback, risks, and follow-ups are recorded.
+- [ ] The plan status is `Done` or `Superseded` and its successor is linked.
