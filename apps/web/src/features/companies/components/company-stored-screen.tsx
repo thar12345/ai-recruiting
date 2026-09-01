@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useTransition } from "react";
 
 import { CompanyScreen } from "@/features/companies/components/company-screen";
 import { addCompanySuppressionAction } from "@/features/companies/suppression-actions";
@@ -26,6 +26,9 @@ export function CompanyStoredScreen({
     addCompanySuppressionAction,
     idleSuppressionMutationState,
   );
+  // useActionState's dispatch has to run inside a transition when it is called
+  // from an event handler rather than a form action, or React drops it.
+  const [, startSubmit] = useTransition();
 
   return (
     <CompanyScreen
@@ -40,7 +43,7 @@ export function CompanyStoredScreen({
           data.set("email", form.email);
           data.set("linkedInUrl", form.linkedInUrl);
           data.set("reasonNote", form.reasonNote);
-          submit(data);
+          startSubmit(() => submit(data));
         },
         suppressions: toSuppressionEntries(view.suppressions),
       }}

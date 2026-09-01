@@ -17,6 +17,7 @@ import {
   roleBrainSectionCoverage,
   roleBrainVersion,
   sendingDomain,
+  companySuppressions,
   sendingInboxes,
   slackFixture,
   sourceTypeFor,
@@ -457,6 +458,59 @@ async function seedSendingInfrastructure(
       memberId,
     ],
   );
+
+  // PRD V1-OUT-25 and V1-INT-15. Written directly rather than through
+  // private.apply_company_suppression, because that command requires an active
+  // Member session and the fixture CPL is deliberately not on the allowlist.
+  for (const entry of companySuppressions) {
+    const suppressionId = fixtureId(entry.label);
+    await query(
+      `insert into app.company_suppressions (
+         id, company_id, display_name, reason, source_type,
+         created_by_actor_kind, created_by_member_id, created_at
+       )
+       values ($1::uuid, $2::uuid, $3::text, $4::text, $5::text,
+         'member'::app.actor_kind, $6::uuid, $7::timestamptz)`,
+      [
+        suppressionId,
+        companyId,
+        entry.displayName,
+        entry.reason,
+        entry.sourceType,
+        memberId,
+        daysAgo(now, 12),
+      ],
+    );
+    await query(
+      `insert into app.company_suppression_identifiers (
+         id, suppression_id, company_id, kind, raw_value, normalized_value
+       )
+       values ($1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, $6::text)`,
+      [
+        fixtureId(`${entry.label}-identifier`),
+        suppressionId,
+        companyId,
+        entry.identifierKind,
+        entry.identifierValue,
+        entry.identifierValue,
+      ],
+    );
+    await query(
+      `insert into app.suppression_events (
+         id, suppression_id, action, reason, actor_kind, actor_member_id,
+         occurred_at
+       )
+       values ($1::uuid, $2::uuid, 'added', $3::text, 'member'::app.actor_kind,
+         $4::uuid, $5::timestamptz)`,
+      [
+        fixtureId(`${entry.label}-event`),
+        suppressionId,
+        entry.reason,
+        memberId,
+        daysAgo(now, 12),
+      ],
+    );
+  }
 
   // PRD V1-OUT-26/27: the readiness gate reads the warm-up clock and the health
   // score, so the fixture writes those and lets the derived safe-to-send date

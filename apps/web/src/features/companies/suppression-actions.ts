@@ -11,7 +11,6 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import {
-  idleSuppressionMutationState,
   type SuppressionErrorCode,
   type SuppressionMutationState,
 } from "@/features/companies/suppression-action-state";
@@ -113,5 +112,3 @@ export async function addCompanySuppressionAction(
     return failed("unavailable");
   }
 }
-
-export { idleSuppressionMutationState };
