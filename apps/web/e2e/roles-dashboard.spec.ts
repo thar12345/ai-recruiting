@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -17,6 +17,60 @@ const common = englishMessages.Product.Common;
 const notFoundCopy = englishMessages.AppState.notFound;
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+
+async function expectDeferredRoleDependencies(
+  page: Page,
+  input: Readonly<{
+    companySlug: string;
+    roleId: string;
+  }>,
+): Promise<void> {
+  await expect(
+    page.getByText(role.overview.companyBrain.ready, { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(role.overview.checklist.complete, { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(role.overview.companyBrain.unavailableSummary),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: role.overview.companyBrain.view }),
+  ).toHaveAttribute("href", `/companies/${input.companySlug}`);
+
+  const checklist = page.getByRole("region", {
+    name: role.overview.checklist.title,
+  });
+  await expect(checklist.getByRole("listitem")).toHaveCount(3);
+  for (const item of [
+    role.overview.checklist.items.jobDescription,
+    role.overview.checklist.items.slackChannel,
+    role.overview.checklist.items.warmedInbox,
+  ]) {
+    await expect(
+      checklist.getByRole("listitem", {
+        name: `${item}: ${role.overview.checklist.unavailable}`,
+      }),
+    ).toBeVisible();
+  }
+  await expect(checklist.getByRole("button")).toHaveCount(0);
+  await expect(checklist.getByRole("link")).toHaveCount(0);
+
+  await expect(
+    page.getByRole("link", { name: role.header.tabs.overview }),
+  ).toHaveAttribute("href", `/roles/${input.roleId}`);
+  for (const tab of [
+    role.header.tabs.sourcing,
+    role.header.tabs.candidates,
+    role.header.tabs.outreach,
+  ]) {
+    const lockedTab = page.getByRole("button", { name: tab });
+    await expect(lockedTab).toBeDisabled();
+    await expect(lockedTab).toHaveAccessibleDescription(
+      role.header.gate.brainUnavailable,
+    );
+  }
+}
 
 test.describe("live Roles register", () => {
   test("loads Active by default and preserves route-backed lifecycle navigation", async ({
@@ -125,50 +179,12 @@ test.describe("live Roles register", () => {
         .getByText(role.overview.properties.fields.company, { exact: true })
         .locator("xpath=ancestor::dl"),
     ).toContainText(fixture.companyName);
-    await expect(
-      page.getByText(role.overview.companyBrain.ready, { exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByText(role.overview.checklist.complete, { exact: true }),
-    ).toHaveCount(0);
     await expect(page.getByText("warp.dev/careers/sr-sdr")).toHaveCount(0);
     await expect(page.getByText("#warp-recruiting")).toHaveCount(0);
-    await expect(
-      page.getByText(role.overview.companyBrain.unavailableSummary),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: role.overview.companyBrain.view }),
-    ).toHaveAttribute("href", `/companies/${fixture.companySlug}`);
-
-    const checklist = page.getByRole("region", {
-      name: role.overview.checklist.title,
+    await expectDeferredRoleDependencies(page, {
+      companySlug: fixture.companySlug,
+      roleId: fixture.activeRoleId,
     });
-    await expect(checklist.getByRole("listitem")).toHaveCount(3);
-    for (const item of [
-      role.overview.checklist.items.jobDescription,
-      role.overview.checklist.items.slackChannel,
-      role.overview.checklist.items.warmedInbox,
-    ]) {
-      await expect(
-        checklist.getByRole("listitem", {
-          name: `${item}: ${role.overview.checklist.unavailable}`,
-        }),
-      ).toBeVisible();
-    }
-    await expect(checklist.getByRole("button")).toHaveCount(0);
-    await expect(checklist.getByRole("link")).toHaveCount(0);
-
-    for (const tab of [
-      role.header.tabs.sourcing,
-      role.header.tabs.candidates,
-      role.header.tabs.outreach,
-    ]) {
-      const lockedTab = page.getByRole("button", { name: tab });
-      await expect(lockedTab).toBeDisabled();
-      await expect(lockedTab).toHaveAccessibleDescription(
-        role.header.gate.brainUnavailable,
-      );
-    }
 
     await page.setViewportSize({ width: 320, height: 800 });
     const workspaceOverflow = await page
@@ -188,7 +204,7 @@ test.describe("live Roles register", () => {
     await expect(page.getByText("Warp · Sr SDR")).toHaveCount(0);
   });
 
-  test("falls back from an unsafe JD URL and creates one atomic Draft", async ({
+  test("falls back from an unsafe JD URL, creates one atomic Draft, and reopens it safely", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -460,6 +476,27 @@ test.describe("live Roles register", () => {
     expect(evidence.idempotency.completedAt).toBeInstanceOf(Date);
     expect(evidence.idempotency.idempotencyKey).toMatch(uuidPattern);
     expect(evidence.idempotency.requestHash).toMatch(/^[0-9a-f]{64}$/u);
+    await page.goto("/roles?status=draft");
+    await expect(page).toHaveURL("/roles?status=draft");
+    const createdRoleLink = page.getByRole("link", { name: roleTitle });
+    await expect(createdRoleLink).toBeVisible();
+    await page.reload();
+    await expect(createdRoleLink).toBeVisible();
+    await createdRoleLink.click();
+
+    await expect(page).toHaveURL(`/roles/${roleId}`);
+    await expect(page.getByRole("heading", { name: roleTitle })).toBeVisible();
+    await expect(
+      page.getByText(role.header.status.draft, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: fixture.companyName }),
+    ).toHaveAttribute("href", `/companies/${fixture.companySlug}`);
+    await expectDeferredRoleDependencies(page, {
+      companySlug: fixture.companySlug,
+      roleId,
+    });
+
     expect(
       await readRoleIntakeArtifactCounts({
         companyId: fixture.companyId,

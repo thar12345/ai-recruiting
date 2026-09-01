@@ -203,15 +203,15 @@ A3-COMPANY-BRAIN consumer ──────────────────
 P0 ──────────────────────► P1
 ```
 
-| ID  | Outcome                                   | Branch                        | Base branch/PR | Base SHA                                   | Depends on                       | Owner      | Status                         | PR                                                         |
-| --- | ----------------------------------------- | ----------------------------- | -------------- | ------------------------------------------ | -------------------------------- | ---------- | ------------------------------ | ---------------------------------------------------------- |
-| P0  | Lock A1 contracts and delivery boundaries | `docs/a1-role-intake-plan`    | `main`         | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | N/A                              | Engineer A | In review                      | [#156](https://github.com/provena-eng/provena-os/pull/156) |
-| P1  | Serve the live Roles dashboard            | `feat/a1-live-roles-home`     | P0 PR          | `ebfbb044839a75e1309178e239a2578a4e377485` | P0; B-A1-READ for activity       | Engineer A | In review                      | [#157](https://github.com/provena-eng/provena-os/pull/157) |
-| P2  | Create atomic Draft Roles                 | `feat/a1-create-role-draft`   | P1 PR          | `5b942256087ccac0be83998720b6437bf7ea5e01` | P1, A3 event, B-A1-READ          | Engineer A | In review; mergeable fallbacks | [#158](https://github.com/provena-eng/provena-os/pull/158) |
-| P3  | Fetch and extract JD URLs safely          | `feat/a1-jd-url-extraction`   | P2 PR          | `bf458601495ab03b4708e07c9d1123f3e7e4e3d9` | P2                               | Engineer A | In review                      | [#159](https://github.com/provena-eng/provena-os/pull/159) |
-| P4  | Apply DNC CSV intake atomically           | `feat/a1-dnc-intake-import`   | P3 PR          | `8fcce828242fdefe3e333c65db192ca0152d3840` | P3, B-A1-SUPPRESSION             | Engineer A | In review; mergeable fallback  | [#160](https://github.com/provena-eng/provena-os/pull/160) |
-| P5  | Persist Role setup and enforce readiness  | `feat/a1-role-readiness`      | P4 PR          | `d5734f62998a186becd4ad222653918e309a2e91` | P4, B-A1-READ, A2 component seam | Engineer A | In review; mergeable fallback  | [#161](https://github.com/provena-eng/provena-os/pull/161) |
-| P6  | Verify the complete A1 journey            | `test/a1-role-intake-journey` | P5 PR          | Record P5 head before branch cut           | P5, A3 consumer                  | Engineer A | Planned                        | Not opened                                                 |
+| ID  | Outcome                                   | Branch                        | Base branch/PR | Base SHA                                   | Depends on                       | Owner      | Status                          | PR                                                         |
+| --- | ----------------------------------------- | ----------------------------- | -------------- | ------------------------------------------ | -------------------------------- | ---------- | ------------------------------- | ---------------------------------------------------------- |
+| P0  | Lock A1 contracts and delivery boundaries | `docs/a1-role-intake-plan`    | `main`         | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | N/A                              | Engineer A | In review                       | [#156](https://github.com/provena-eng/provena-os/pull/156) |
+| P1  | Serve the live Roles dashboard            | `feat/a1-live-roles-home`     | P0 PR          | `ebfbb044839a75e1309178e239a2578a4e377485` | P0; B-A1-READ for activity       | Engineer A | In review                       | [#157](https://github.com/provena-eng/provena-os/pull/157) |
+| P2  | Create atomic Draft Roles                 | `feat/a1-create-role-draft`   | P1 PR          | `5b942256087ccac0be83998720b6437bf7ea5e01` | P1, A3 event, B-A1-READ          | Engineer A | In review; mergeable fallbacks  | [#158](https://github.com/provena-eng/provena-os/pull/158) |
+| P3  | Fetch and extract JD URLs safely          | `feat/a1-jd-url-extraction`   | P2 PR          | `bf458601495ab03b4708e07c9d1123f3e7e4e3d9` | P2                               | Engineer A | In review                       | [#159](https://github.com/provena-eng/provena-os/pull/159) |
+| P4  | Apply DNC CSV intake atomically           | `feat/a1-dnc-intake-import`   | P3 PR          | `8fcce828242fdefe3e333c65db192ca0152d3840` | P3, B-A1-SUPPRESSION             | Engineer A | In review; mergeable fallback   | [#160](https://github.com/provena-eng/provena-os/pull/160) |
+| P5  | Persist Role setup and enforce readiness  | `feat/a1-role-readiness`      | P4 PR          | `d5734f62998a186becd4ad222653918e309a2e91` | P4, B-A1-READ, A2 component seam | Engineer A | In review; mergeable fallback   | [#161](https://github.com/provena-eng/provena-os/pull/161) |
+| P6  | Verify the complete A1 journey            | `test/a1-role-intake-journey` | P5 PR          | `f7dfcfa74d45af4c571e53c8f6924b6bc14695ae` | P5; A3 consumer for completion   | Engineer A | In progress; mergeable fallback | Not opened                                                 |
 
 ### Stack rules
 
@@ -685,9 +685,33 @@ production fixtures are retired, and current-behavior documentation is accurate.
 
 **Base branch/PR:** P5 PR
 
-**Base SHA:** Record P5 head before branch cut.
+**Base SHA:** `f7dfcfa74d45af4c571e53c8f6924b6bc14695ae`
 
-**Depends on:** P5, A3-COMPANY-BRAIN consumer
+**Depends on:** P5; A3-COMPANY-BRAIN consumer for the complete A1 outcome
+
+**Current fallback scope:** The user authorized a mergeable,
+dependency-aware verification slice before every complete-journey prerequisite
+is published. P6 verifies the supported existing-Company, unsafe-URL-to-paste
+Draft path, reload/reopen persistence, and fail-closed fallback states without
+skipped assertions, fabricated persistence, or provider traffic. It does not
+close A1 or treat an unavailable dependency as successful. The remaining
+limitations are explicit:
+
+- **A3:** no Company Brain consumer exists, so the enqueue-to-consumer journey
+  and exactly-once consumer evidence remain unavailable.
+- **B:** B-A1-READ is unpublished, so activity and warm-up facts remain
+  unavailable rather than fabricated from B-owned storage.
+- **A2:** the Role Brain component and approval seam are unpublished, so Brain
+  approval cannot be exercised and downstream tab controls remain locked.
+- **DNC:** B-A1-SUPPRESSION is unpublished, so the CSV control remains disabled,
+  handcrafted uploads fail closed, and no import or suppression effect is
+  claimed.
+- **Setup:** persisted setup reads, edits, checklist fixes, and optimistic
+  concurrency are not implemented; the three checklist facts remain
+  unavailable.
+- **Direct routes:** the fallback verifies disabled tab controls only. It does
+  not claim direct-route or downstream-command enforcement while those routes
+  remain fixture-backed.
 
 **Owned paths and resources:**
 
@@ -710,6 +734,10 @@ production fixtures are retired, and current-behavior documentation is accurate.
 
 **Acceptance criteria:**
 
+- [x] The mergeable interim journey verifies unsafe URL failure with zero
+      residue, paste-to-Draft exact-once persistence, Draft-register
+      reload/reopen, and the P4/P5 unavailable states without skips or
+      fabricated dependency behavior.
 - [ ] `/` sends an admitted Member to live `/roles`; Active is default and every
       tab/navigation state survives reload/back.
 - [ ] Health and B activity match authoritative seeded facts.
@@ -738,8 +766,10 @@ evidence/status, and any implementation-status claims changed by A1.
 **Risk, rollout, and rollback:**
 
 - Risk: broad final fixture removal may reveal an untested dependency.
-- Rollout: merge only after application and database CI for the complete stack
-  are green; deployment and hosted migration remain separately authorized work.
+- Rollout: merge the interim verification after its supported checks pass, but
+  do not close A1 or enable blocked paths until the complete dependency-backed
+  journey and both CI lanes are green. Deployment and hosted migration remain
+  separately authorized work.
 - Rollback: revert compatible application behavior without deleting A1 data;
   repair database mistakes only with reviewed forward migrations.
 
@@ -785,6 +815,10 @@ target history, suppressions, audits, and queued work are preserved.
 | P5 review         | Complete diff review against P4                                                                                                       | Passed with no material findings after narrowing the documented fallback to disabled tab controls rather than direct-route enforcement             | `0fc25c6 / 2026-09-01` | P5 owner    |
 | P5 repository     | `pnpm check`                                                                                                                          | Passed: format, lint, architecture, types, 1,004 script, 257 domain, 159 application, 173 database, 112 integration, and 536 web tests plus builds | `0fc25c6 / 2026-09-01` | P5 owner    |
 | P5 browser        | `pnpm test:e2e`                                                                                                                       | Passed: 45 production and 1 development Playwright checks, including neutral readiness states and locked tab controls at 320 px with axe           | `0fc25c6 / 2026-09-01` | P5 owner    |
+| P6 review         | Complete diff review against P5                                                                                                       | Passed with no material findings; unsupported A3, B, A2, DNC, setup, and direct-route claims remain absent                                         | P6 / 2026-09-01        | P6 owner    |
+| P6 repository     | `pnpm check`                                                                                                                          | Passed: format, lint, architecture, types, 1,004 script, 257 domain, 159 application, 173 database, 112 integration, and 536 web tests plus builds | P6 / 2026-09-01        | P6 owner    |
+| P6 foundation     | `pnpm check:foundation`                                                                                                               | Passed: clean 14-migration replay, 426 pgTAP assertions, zero drift, Auth checks, builds, and workflow smoke                                       | P6 / 2026-09-01        | P6 owner    |
+| P6 browser        | `pnpm test:e2e`                                                                                                                       | Passed: 45 production and 1 development Playwright checks, including exact-once Draft reload/reopen and explicit dependency fallbacks              | P6 / 2026-09-01        | P6 owner    |
 
 ## Open decisions
 
@@ -822,6 +856,7 @@ not claim direct-route enforcement.
 | 2026-09-01 | `aa3d6aa9f8c4e08f469263515bd5f219a6136668` | Opened the complete P3 vertical slice as [PR #159](https://github.com/provena-eng/provena-os/pull/159) against P2 after all applicable local gates and independent reviews passed            | Record the P3 handoff and wait for both remote CI lanes  |
 | 2026-09-01 | `639d4cc64cdb88874afac14e739ba8bf08e0000d` | Opened the mergeable P4 fallback as [PR #160](https://github.com/provena-eng/provena-os/pull/160) against P3; CSV stays disabled and handcrafted upload intent fails before the Role command | Record the P4 handoff and wait for both remote CI lanes  |
 | 2026-09-01 | `0fc25c63c18e5ccd62b49e0c0657360d74c45907` | Opened the mergeable P5 fallback as [PR #161](https://github.com/provena-eng/provena-os/pull/161) against P4; setup and Brain dependencies remain explicitly unavailable and fail closed     | Record the P5 handoff and cut P6                         |
+| 2026-09-01 | P6 working tree                            | Added exact-once Draft reload/reopen browser evidence and retained explicit P4/P5 unavailable states; all repository, foundation, and browser gates passed                                   | Commit P6 and open its stacked PR                        |
 
 ## Completion and archive
 
