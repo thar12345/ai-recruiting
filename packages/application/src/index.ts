@@ -169,3 +169,12 @@ export {
   type SuppressionTriggerRefused,
   type SurfaceSuppressionCheck,
 } from "./company-suppression.ts";
+export {
+  loadCompanyPage,
+  type CompanyOverviewPort,
+  type CompanyOverviewSnapshot,
+  type CompanyPageData,
+  type CompanySendingDomainSnapshot,
+  type CompanySendingInboxSnapshot,
+  type CompanySuppressionListEntry,
+} from "./company-overview.ts";

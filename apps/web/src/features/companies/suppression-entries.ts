@@ -1,7 +1,9 @@
 import {
   evaluateManualSuppressionIntent,
+  isSuppressionReason,
   normalizeSuppressionIdentifier,
   reconcileSuppressionAdd,
+  suppressionIdentifierKinds,
   type CompanySuppressionRecord,
   type ManualSuppressionError,
   type NormalizedSuppressionIdentifier,
@@ -213,5 +215,50 @@ export function searchSuppressionEntries(
         identifier.normalizedValue,
       ]),
     ].some((value) => value.normalize("NFKC").toLowerCase().includes(needle)),
+  );
+}
+
+/**
+ * Project the stored list onto what the card renders.
+ *
+ * The stored row carries the normalized value only, which is also the value the
+ * checks compare, so it stands in for the raw one here: showing a CPL what the
+ * list actually matches on is more useful than showing what somebody typed.
+ */
+export function toSuppressionEntries(
+  stored: readonly Readonly<{
+    displayName: string | null;
+    identifiers: readonly Readonly<{ kind: string; normalizedValue: string }>[];
+    reason: string;
+    suppressionId: string;
+  }>[],
+): readonly SuppressionEntry[] {
+  return Object.freeze(
+    stored.flatMap((entry) => {
+      if (!isSuppressionReason(entry.reason)) return [];
+      const identifiers = entry.identifiers.flatMap((identifier) =>
+        suppressionIdentifierKinds.includes(
+          identifier.kind as SuppressionIdentifierKind,
+        )
+          ? [
+              Object.freeze({
+                kind: identifier.kind as SuppressionIdentifierKind,
+                normalizedValue: identifier.normalizedValue,
+                rawValue: identifier.normalizedValue,
+              }),
+            ]
+          : [],
+      );
+      if (identifiers.length === 0) return [];
+
+      return [
+        Object.freeze({
+          displayName: entry.displayName ?? identifiers[0]!.normalizedValue,
+          identifiers: Object.freeze(identifiers),
+          reason: entry.reason,
+          suppressionId: entry.suppressionId,
+        }),
+      ];
+    }),
   );
 }
