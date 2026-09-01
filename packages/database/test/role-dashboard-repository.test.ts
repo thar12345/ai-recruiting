@@ -198,9 +198,10 @@ describe("Role dashboard database repository", () => {
       ],
       outcome: "loaded",
     });
-    expect(execute.mock.calls[1]?.[0].join("?")).toContain(
-      "private.search_active_role_companies(",
-    );
+    const companySearchSql = execute.mock.calls[1]?.[0].join("?");
+    expect(companySearchSql).toContain("private.search_active_role_companies(");
+    expect(companySearchSql).toContain("?::pg_catalog.int4");
+    expect(companySearchSql).not.toContain("pg_catalog.integer");
     expect(execute.mock.calls[1]?.slice(1)).toEqual([
       actor.actorMemberId,
       actor.actorAuthUserId,

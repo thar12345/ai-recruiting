@@ -74,6 +74,9 @@ function databaseHandle(
       dailyCapCeiling: null,
       outcome: "actor_forbidden",
     }),
+    createDraftRole: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     findActiveMember: vi.fn().mockResolvedValue(null),
     launchCampaign: vi.fn().mockResolvedValue({
       effectiveDailyCap: null,

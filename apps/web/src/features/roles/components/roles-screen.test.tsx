@@ -1,10 +1,16 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ push: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  createRoleDraftAction: vi.fn(),
+  push: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => Object.freeze({ push: mocks.push }),
+}));
+vi.mock("@/features/roles/role-intake-actions", () => ({
+  createRoleDraftAction: mocks.createRoleDraftAction,
 }));
 
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -20,6 +26,14 @@ function readyState(
   return {
     status: "ready",
     view: {
+      companyOptions: [
+        {
+          companyId: "00000000-0000-4000-8000-000000000401",
+          name: "Acme",
+          primaryDomain: "acme.example",
+          slug: "acme",
+        },
+      ],
       counts: { active: 2, archived: 4, draft: 1 },
       filter: "active",
       rows: [
@@ -51,7 +65,12 @@ function readyState(
 }
 
 describe("RolesScreen", () => {
-  beforeEach(() => mocks.push.mockReset());
+  beforeEach(() => {
+    mocks.createRoleDraftAction
+      .mockReset()
+      .mockResolvedValue({ status: "idle" });
+    mocks.push.mockReset();
+  });
 
   it("renders persisted counts, health instructions, paused state, and real zero activity", () => {
     renderWithIntl(<RolesScreen state={readyState()} />);

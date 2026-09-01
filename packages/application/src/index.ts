@@ -201,3 +201,19 @@ export {
   type SearchRoleCompaniesPortResult,
   type StoredRoleDashboardRow,
 } from "./role-dashboard.ts";
+export {
+  createDraftRole,
+  type CreateDraftRoleCommand,
+  type CreateDraftRoleError,
+  type CreateDraftRolePortCommand,
+  type CreateDraftRolePortResult,
+  type CreateDraftRoleResult,
+  type DraftRoleCreation,
+  type RoleIntakeActor,
+  type RoleIntakeCompanyInactive,
+  type RoleIntakeCompanyNotFound,
+  type RoleIntakeForbidden,
+  type RoleIntakeIdempotencyConflict,
+  type RoleIntakeInvalidRequest,
+  type RoleIntakePort,
+} from "./role-intake.ts";

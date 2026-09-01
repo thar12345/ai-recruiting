@@ -526,7 +526,7 @@ export function createRoleDashboardRepository(
             ${actor.actorMemberId}::pg_catalog.uuid,
             ${actor.actorAuthUserId}::pg_catalog.uuid,
             ${normalizedQuery}::pg_catalog.text,
-            ${query.limit}::pg_catalog.integer
+            ${query.limit}::pg_catalog.int4
           ) as loaded
         `;
         return mapCompanies(result, query.limit);

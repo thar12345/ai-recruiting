@@ -1,0 +1,346 @@
+/**
+ * Pure normalization for the A1 Create Role boundary. The application and
+ * database layers receive one canonical shape, while failures identify only a
+ * field and a stable code so names, email addresses, URLs, and JD content never
+ * need to appear in an error or log record.
+ */
+
+export type RoleIntakeInput = Readonly<{
+  hiringManagerEmail: unknown;
+  hiringManagerName: unknown;
+  pastedJobDescription: unknown;
+  schedulingUrl: unknown;
+  title: unknown;
+  weeklyApprovalTarget: unknown;
+}>;
+
+export type NormalizedRoleIntake = Readonly<{
+  hiringManagerEmail: string | null;
+  hiringManagerName: string | null;
+  pastedJobDescription: string | null;
+  schedulingUrl: string | null;
+  title: string;
+  weeklyApprovalTarget: number;
+}>;
+
+export type RoleIntakeValidationField =
+  | "hiring_manager_email"
+  | "hiring_manager_name"
+  | "pasted_job_description"
+  | "scheduling_url"
+  | "title"
+  | "weekly_approval_target";
+
+export type RoleIntakeValidationError = Readonly<{
+  code:
+    | "invalid_role_hiring_manager_email"
+    | "invalid_role_hiring_manager_name"
+    | "invalid_role_pasted_job_description"
+    | "invalid_role_scheduling_url"
+    | "invalid_role_title"
+    | "invalid_role_weekly_approval_target"
+    | "role_title_required";
+  field: RoleIntakeValidationField;
+  kind: "validation";
+}>;
+
+export type RoleIntakeValidationResult =
+  | Readonly<{ ok: true; value: NormalizedRoleIntake }>
+  | Readonly<{ error: RoleIntakeValidationError; ok: false }>;
+
+export const roleWeeklyApprovalTargetMinimum = 1 as const;
+export const roleWeeklyApprovalTargetMaximum = 50 as const;
+export const rolePastedJobDescriptionMaximumCharacters = 250_000 as const;
+
+const maximumTitleLength = 200;
+const maximumHiringManagerNameLength = 200;
+const maximumHiringManagerEmailLength = 320;
+const maximumSchedulingUrlLength = 2_048;
+const boundaryWhitespacePattern = /^\s+|\s+$/gu;
+const whitespaceRunPattern = /\s+/gu;
+const whitespacePattern = /\s/u;
+const disallowedSingleLineControlPattern = /[\u0000-\u001f\u007f]/u;
+const disallowedMultilineControlPattern =
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
+const visibleAsciiPattern = /^[\u0021-\u007e]+$/u;
+const emailLocalPartPattern = /^[a-z0-9!#$%&'*+/=?^_`{|}~.-]+$/u;
+const emailDomainLabelPattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
+
+function validationError(
+  code: RoleIntakeValidationError["code"],
+  field: RoleIntakeValidationField,
+): RoleIntakeValidationError {
+  return Object.freeze({ code, field, kind: "validation" });
+}
+
+const titleRequired = validationError("role_title_required", "title");
+const invalidTitle = validationError("invalid_role_title", "title");
+const invalidHiringManagerName = validationError(
+  "invalid_role_hiring_manager_name",
+  "hiring_manager_name",
+);
+const invalidHiringManagerEmail = validationError(
+  "invalid_role_hiring_manager_email",
+  "hiring_manager_email",
+);
+const invalidPastedJobDescription = validationError(
+  "invalid_role_pasted_job_description",
+  "pasted_job_description",
+);
+const invalidSchedulingUrl = validationError(
+  "invalid_role_scheduling_url",
+  "scheduling_url",
+);
+const invalidWeeklyApprovalTarget = validationError(
+  "invalid_role_weekly_approval_target",
+  "weekly_approval_target",
+);
+
+type NormalizedField<T> =
+  | Readonly<{ ok: true; value: T }>
+  | Readonly<{ error: RoleIntakeValidationError; ok: false }>;
+
+function isBlankOptional(value: unknown): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    (typeof value === "string" &&
+      value.replaceAll(boundaryWhitespacePattern, "") === "")
+  );
+}
+
+function normalizeSingleLine(
+  value: unknown,
+  maximumLength: number,
+  error: RoleIntakeValidationError,
+): NormalizedField<string> {
+  if (typeof value !== "string") {
+    return Object.freeze({ error, ok: false });
+  }
+
+  const normalized = value
+    .normalize("NFKC")
+    .replaceAll(boundaryWhitespacePattern, "")
+    .replaceAll(whitespaceRunPattern, " ");
+  if (
+    normalized === "" ||
+    normalized.length > maximumLength ||
+    disallowedSingleLineControlPattern.test(normalized)
+  ) {
+    return Object.freeze({ error, ok: false });
+  }
+  return Object.freeze({ ok: true, value: normalized });
+}
+
+function normalizeOptionalSingleLine(
+  value: unknown,
+  maximumLength: number,
+  error: RoleIntakeValidationError,
+): NormalizedField<string | null> {
+  if (isBlankOptional(value)) {
+    return Object.freeze({ ok: true, value: null });
+  }
+  return normalizeSingleLine(value, maximumLength, error);
+}
+
+function normalizeTitle(value: unknown): NormalizedField<string> {
+  if (isBlankOptional(value)) {
+    return Object.freeze({ error: titleRequired, ok: false });
+  }
+  return normalizeSingleLine(value, maximumTitleLength, invalidTitle);
+}
+
+function normalizeHiringManagerEmail(
+  value: unknown,
+): NormalizedField<string | null> {
+  if (isBlankOptional(value)) {
+    return Object.freeze({ ok: true, value: null });
+  }
+  if (typeof value !== "string") {
+    return Object.freeze({ error: invalidHiringManagerEmail, ok: false });
+  }
+
+  const normalized = value
+    .normalize("NFKC")
+    .replaceAll(boundaryWhitespacePattern, "")
+    .toLowerCase();
+  const separator = normalized.indexOf("@");
+  const localPart = normalized.slice(0, separator);
+  const domain = normalized.slice(separator + 1);
+  const domainLabels = domain.split(".");
+  if (
+    normalized.length < 3 ||
+    normalized.length > maximumHiringManagerEmailLength ||
+    !visibleAsciiPattern.test(normalized) ||
+    separator <= 0 ||
+    separator !== normalized.lastIndexOf("@") ||
+    localPart.length > 64 ||
+    localPart.startsWith(".") ||
+    localPart.endsWith(".") ||
+    localPart.includes("..") ||
+    !emailLocalPartPattern.test(localPart) ||
+    domain.length > 253 ||
+    domainLabels.length < 2 ||
+    domainLabels.some(
+      (label) => label.length > 63 || !emailDomainLabelPattern.test(label),
+    )
+  ) {
+    return Object.freeze({ error: invalidHiringManagerEmail, ok: false });
+  }
+  return Object.freeze({ ok: true, value: normalized });
+}
+
+/** Share the authoritative optional-email rule with an interactive form. */
+export function isValidOptionalRoleHiringManagerEmail(value: unknown): boolean {
+  return normalizeHiringManagerEmail(value).ok;
+}
+
+function normalizePastedJobDescription(
+  value: unknown,
+): NormalizedField<string | null> {
+  if (isBlankOptional(value)) {
+    return Object.freeze({ ok: true, value: null });
+  }
+  if (
+    typeof value !== "string" ||
+    value.length > rolePastedJobDescriptionMaximumCharacters
+  ) {
+    return Object.freeze({ error: invalidPastedJobDescription, ok: false });
+  }
+
+  const normalized = value
+    .normalize("NFKC")
+    .replaceAll("\r\n", "\n")
+    .replaceAll("\r", "\n")
+    .replaceAll(boundaryWhitespacePattern, "");
+  if (
+    normalized === "" ||
+    Array.from(normalized).length > rolePastedJobDescriptionMaximumCharacters ||
+    disallowedMultilineControlPattern.test(normalized)
+  ) {
+    return Object.freeze({ error: invalidPastedJobDescription, ok: false });
+  }
+  return Object.freeze({ ok: true, value: normalized });
+}
+
+function isSchedulingHost(hostname: string): boolean {
+  return (
+    hostname === "cal.com" ||
+    hostname.endsWith(".cal.com") ||
+    hostname === "calendly.com" ||
+    hostname.endsWith(".calendly.com")
+  );
+}
+
+function normalizeSchedulingUrl(
+  value: unknown,
+): NormalizedField<string | null> {
+  if (isBlankOptional(value)) {
+    return Object.freeze({ ok: true, value: null });
+  }
+  if (typeof value !== "string") {
+    return Object.freeze({ error: invalidSchedulingUrl, ok: false });
+  }
+
+  const candidate = value
+    .normalize("NFKC")
+    .replaceAll(boundaryWhitespacePattern, "");
+  if (
+    candidate.length > maximumSchedulingUrlLength ||
+    whitespacePattern.test(candidate) ||
+    disallowedSingleLineControlPattern.test(candidate)
+  ) {
+    return Object.freeze({ error: invalidSchedulingUrl, ok: false });
+  }
+
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    return Object.freeze({ error: invalidSchedulingUrl, ok: false });
+  }
+
+  const hasSchedulingPath = url.pathname
+    .split("/")
+    .some((segment) => segment !== "");
+  if (
+    url.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.port !== "" ||
+    !isSchedulingHost(url.hostname) ||
+    !hasSchedulingPath
+  ) {
+    return Object.freeze({ error: invalidSchedulingUrl, ok: false });
+  }
+
+  return Object.freeze({ ok: true, value: url.href });
+}
+
+/** Share the authoritative optional scheduling-link rule with the web form. */
+export function isValidOptionalRoleSchedulingUrl(value: unknown): boolean {
+  return normalizeSchedulingUrl(value).ok;
+}
+
+function normalizeWeeklyApprovalTarget(
+  value: unknown,
+): NormalizedField<number> {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < roleWeeklyApprovalTargetMinimum ||
+    value > roleWeeklyApprovalTargetMaximum
+  ) {
+    return Object.freeze({ error: invalidWeeklyApprovalTarget, ok: false });
+  }
+  return Object.freeze({ ok: true, value });
+}
+
+/** Normalize the complete Draft Role intake in deterministic field order. */
+export function normalizeRoleIntake(
+  input: RoleIntakeInput,
+): RoleIntakeValidationResult {
+  if (typeof input !== "object" || input === null) {
+    return Object.freeze({ error: invalidTitle, ok: false });
+  }
+
+  const title = normalizeTitle(input.title);
+  if (!title.ok) return title;
+
+  const hiringManagerName = normalizeOptionalSingleLine(
+    input.hiringManagerName,
+    maximumHiringManagerNameLength,
+    invalidHiringManagerName,
+  );
+  if (!hiringManagerName.ok) return hiringManagerName;
+
+  const hiringManagerEmail = normalizeHiringManagerEmail(
+    input.hiringManagerEmail,
+  );
+  if (!hiringManagerEmail.ok) return hiringManagerEmail;
+
+  const pastedJobDescription = normalizePastedJobDescription(
+    input.pastedJobDescription,
+  );
+  if (!pastedJobDescription.ok) return pastedJobDescription;
+
+  const schedulingUrl = normalizeSchedulingUrl(input.schedulingUrl);
+  if (!schedulingUrl.ok) return schedulingUrl;
+
+  const weeklyApprovalTarget = normalizeWeeklyApprovalTarget(
+    input.weeklyApprovalTarget,
+  );
+  if (!weeklyApprovalTarget.ok) return weeklyApprovalTarget;
+
+  return Object.freeze({
+    ok: true,
+    value: Object.freeze({
+      hiringManagerEmail: hiringManagerEmail.value,
+      hiringManagerName: hiringManagerName.value,
+      pastedJobDescription: pastedJobDescription.value,
+      schedulingUrl: schedulingUrl.value,
+      title: title.value,
+      weeklyApprovalTarget: weeklyApprovalTarget.value,
+    }),
+  });
+}

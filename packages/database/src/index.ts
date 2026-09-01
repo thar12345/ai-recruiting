@@ -31,3 +31,7 @@ export {
   createRoleDashboardRepository,
   type RoleDashboardQueryExecutor,
 } from "./role-dashboard-repository.ts";
+export {
+  createRoleIntakeRepository,
+  type RoleIntakeQueryExecutor,
+} from "./role-intake-repository.ts";

@@ -8,11 +8,13 @@ const mocks = vi.hoisted(() => ({
   loadRolesDashboard: vi.fn(),
   redirect: vi.fn(),
   requireActiveMember: vi.fn(),
+  searchActiveRoleCompanies: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
   loadRolesDashboard: mocks.loadRolesDashboard,
+  searchActiveRoleCompanies: mocks.searchActiveRoleCompanies,
 }));
 vi.mock("@provena/config/web-server", () => ({
   webServerConfig: Object.freeze({ databaseUrl: "postgresql://test-only" }),
@@ -84,6 +86,17 @@ describe("loadRolesPageData", () => {
     mocks.close.mockReset().mockResolvedValue(undefined);
     mocks.createDatabase.mockReset().mockReturnValue(database);
     mocks.loadRolesDashboard.mockReset().mockResolvedValue(loadedResult());
+    mocks.searchActiveRoleCompanies.mockReset().mockResolvedValue({
+      companies: [
+        {
+          companyId,
+          name: "Acme",
+          primaryDomain: "acme.example",
+          slug: "acme",
+        },
+      ],
+      ok: true,
+    });
     mocks.redirect.mockReset().mockImplementation((destination: string) => {
       throw new Error(`redirect:${destination}`);
     });
@@ -96,6 +109,14 @@ describe("loadRolesPageData", () => {
     expect(result).toEqual({
       status: "ready",
       view: {
+        companyOptions: [
+          {
+            companyId,
+            name: "Acme",
+            primaryDomain: "acme.example",
+            slug: "acme",
+          },
+        ],
         counts: { active: 2, archived: 4, draft: 1 },
         filter: "active",
         rows: [
@@ -142,7 +163,12 @@ describe("loadRolesPageData", () => {
         filter: "active",
       }),
     );
-    expect(JSON.stringify(result)).not.toContain(companyId);
+    expect(mocks.searchActiveRoleCompanies).toHaveBeenCalledWith(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      limit: 50,
+      query: "",
+    });
     expect(JSON.stringify(result)).not.toContain(assigneeId);
     expect(JSON.stringify(result)).not.toContain("ada@example.invalid");
     expect(mocks.close).toHaveBeenCalledOnce();
@@ -164,6 +190,18 @@ describe("loadRolesPageData", () => {
     });
 
     await expect(loadRolesPageData("draft")).rejects.toThrow(
+      "redirect:/not-authorized",
+    );
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("closes the database before redirecting a forbidden company search", async () => {
+    mocks.searchActiveRoleCompanies.mockResolvedValue({
+      error: { code: "roles_dashboard_forbidden", kind: "forbidden" },
+      ok: false,
+    });
+
+    await expect(loadRolesPageData("active")).rejects.toThrow(
       "redirect:/not-authorized",
     );
     expect(mocks.close).toHaveBeenCalledOnce();

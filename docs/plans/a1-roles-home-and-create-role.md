@@ -203,15 +203,15 @@ A3-COMPANY-BRAIN consumer ──────────────────
 P0 ──────────────────────► P1
 ```
 
-| ID  | Outcome                                   | Branch                        | Base branch/PR | Base SHA                                   | Depends on                       | Owner      | Status    | PR                                                         |
-| --- | ----------------------------------------- | ----------------------------- | -------------- | ------------------------------------------ | -------------------------------- | ---------- | --------- | ---------------------------------------------------------- |
-| P0  | Lock A1 contracts and delivery boundaries | `docs/a1-role-intake-plan`    | `main`         | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | N/A                              | Engineer A | In review | [#156](https://github.com/provena-eng/provena-os/pull/156) |
-| P1  | Serve the live Roles dashboard            | `feat/a1-live-roles-home`     | P0 PR          | `ebfbb044839a75e1309178e239a2578a4e377485` | P0; B-A1-READ for activity       | Engineer A | In review | [#157](https://github.com/provena-eng/provena-os/pull/157) |
-| P2  | Create atomic Draft Roles                 | `feat/a1-create-role-draft`   | P1 PR          | Record P1 head before branch cut           | P1, A3 event contract            | Engineer A | Planned   | Not opened                                                 |
-| P3  | Fetch and extract JD URLs safely          | `feat/a1-jd-url-extraction`   | P2 PR          | Record P2 head before branch cut           | P2                               | Engineer A | Planned   | Not opened                                                 |
-| P4  | Apply DNC CSV intake atomically           | `feat/a1-dnc-intake-import`   | P3 PR          | Record P3 head before branch cut           | P3, B-A1-SUPPRESSION             | Engineer A | Planned   | Not opened                                                 |
-| P5  | Persist Role setup and enforce readiness  | `feat/a1-role-readiness`      | P4 PR          | Record P4 head before branch cut           | P4, B-A1-READ, A2 component seam | Engineer A | Planned   | Not opened                                                 |
-| P6  | Verify the complete A1 journey            | `test/a1-role-intake-journey` | P5 PR          | Record P5 head before branch cut           | P5, A3 consumer                  | Engineer A | Planned   | Not opened                                                 |
+| ID  | Outcome                                   | Branch                        | Base branch/PR | Base SHA                                   | Depends on                       | Owner      | Status                   | PR                                                         |
+| --- | ----------------------------------------- | ----------------------------- | -------------- | ------------------------------------------ | -------------------------------- | ---------- | ------------------------ | ---------------------------------------------------------- |
+| P0  | Lock A1 contracts and delivery boundaries | `docs/a1-role-intake-plan`    | `main`         | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | N/A                              | Engineer A | In review                | [#156](https://github.com/provena-eng/provena-os/pull/156) |
+| P1  | Serve the live Roles dashboard            | `feat/a1-live-roles-home`     | P0 PR          | `ebfbb044839a75e1309178e239a2578a4e377485` | P0; B-A1-READ for activity       | Engineer A | In review                | [#157](https://github.com/provena-eng/provena-os/pull/157) |
+| P2  | Create atomic Draft Roles                 | `feat/a1-create-role-draft`   | P1 PR          | `5b942256087ccac0be83998720b6437bf7ea5e01` | P1, A3 event, B-A1-READ          | Engineer A | In progress (draft core) | Not opened                                                 |
+| P3  | Fetch and extract JD URLs safely          | `feat/a1-jd-url-extraction`   | P2 PR          | Record P2 head before branch cut           | P2                               | Engineer A | Planned                  | Not opened                                                 |
+| P4  | Apply DNC CSV intake atomically           | `feat/a1-dnc-intake-import`   | P3 PR          | Record P3 head before branch cut           | P3, B-A1-SUPPRESSION             | Engineer A | Planned                  | Not opened                                                 |
+| P5  | Persist Role setup and enforce readiness  | `feat/a1-role-readiness`      | P4 PR          | Record P4 head before branch cut           | P4, B-A1-READ, A2 component seam | Engineer A | Planned                  | Not opened                                                 |
+| P6  | Verify the complete A1 journey            | `test/a1-role-intake-journey` | P5 PR          | Record P5 head before branch cut           | P5, A3 consumer                  | Engineer A | Planned                  | Not opened                                                 |
 
 ### Stack rules
 
@@ -389,9 +389,16 @@ real Role.
 
 **Base branch/PR:** P1 PR
 
-**Base SHA:** Record P1 head before branch cut.
+**Base SHA:** `5b942256087ccac0be83998720b6437bf7ea5e01`
 
-**Depends on:** P1, A3-COMPANY-BRAIN event contract
+**Depends on:** P1, A3-COMPANY-BRAIN event contract, B-A1-READ for Slack
+
+**Current draft scope:** The A3 Company Brain event and B-owned Slack directory
+contracts are not published. This branch therefore implements only the
+independently shippable existing-Company core: Draft, initial target event, Role
+Brain root, optional pasted JD, idempotency, redacted audit, and the functional
+modal fields. It does not expose inline Company or Slack controls and cannot be
+marked P2-complete until those owners publish their checked contracts.
 
 **Owned paths and resources:**
 
@@ -422,16 +429,16 @@ real Role.
 
 **Acceptance criteria:**
 
-- [ ] Minimal existing-Company creation survives reload with the creator assigned.
+- [x] Minimal existing-Company creation survives reload with the creator assigned.
 - [ ] Inline Company creation produces one Company, Role, Brain root, and durable
       A3 request only after submit; domain remains optional.
-- [ ] Blank optional inputs persist as null; valid optional inputs round-trip.
-- [ ] Pasted JD creates immutable version 1 and its current pointer.
+- [x] Blank optional inputs persist as null; valid optional inputs round-trip.
+- [x] Pasted JD creates immutable version 1 and its current pointer.
 - [ ] Cross-Company/disconnected Slack IDs fail closed.
-- [ ] Same idempotency key/payload replays the original result; changed payload
+- [x] Same idempotency key/payload replays the original result; changed payload
       conflicts; rapid double-click produces one Role.
-- [ ] Transaction failure preserves form state and leaves no partial records.
-- [ ] Every dirty dismissal path has identical confirm, focus, and reset behavior.
+- [x] Transaction failure preserves form state and leaves no partial records.
+- [x] Every dirty dismissal path has identical confirm, focus, and reset behavior.
 
 **Validation:**
 
@@ -445,8 +452,8 @@ update the plan with the A3 event contract version.
 **Risk, rollout, and rollback:**
 
 - Risk: partial writes or duplicate submit could create duplicate live intent.
-- Rollout: database command first, compatible UI second; event consumer already
-  recognizes the contract.
+- Rollout: database command first, compatible UI second; inline Company and Slack
+  remain hidden until their A3/B contracts are published and integrated.
 - Rollback: disable the action/modal while preserving created records, audits,
   and queued work.
 
@@ -729,7 +736,11 @@ target history, suppressions, audits, and queued work are preserved.
 | P1 repository     | `pnpm check`                                                                                                                          | Passed: 1,004 script, 180 domain, 111 application, 139 database, and 487 web tests plus lint/type/build gates | P1 / 2026-09-01        | P1 owner    |
 | P1 database       | `pnpm check:foundation`                                                                                                               | Passed: clean replay, 368 pgTAP assertions, drift, builds, and workflow smoke                                 | P1 / 2026-09-01        | P1 owner    |
 | P1 browser        | `pnpm test:e2e`                                                                                                                       | Passed: 44 production and 1 development Playwright checks                                                     | P1 / 2026-09-01        | P1 owner    |
-| Remote CI         | Application and database workflows                                                                                                    | Pending on [PR #157](https://github.com/provena-eng/provena-os/pull/157)                                      | P1 / 2026-09-01        | Stack owner |
+| P1 remote CI      | Application and database workflows                                                                                                    | Passed: Verify and Database foundation on [PR #157](https://github.com/provena-eng/provena-os/pull/157)       | P1 / 2026-09-01        | Stack owner |
+| P2 concurrency    | Forced two-session `private.create_role_draft` race with a delayed insert                                                             | Passed: `created` + `replayed`; one Role, claim, audit, target event, and Brain                               | P2 / 2026-09-01        | P2 owner    |
+| P2 repository     | `pnpm check` after the full `pnpm check:foundation` run                                                                               | Passed: format, lint, architecture, types, 232 domain, 135 application, 161 database, 514 web tests, builds   | P2 / 2026-09-01        | P2 owner    |
+| P2 database       | `pnpm check:foundation`                                                                                                               | Passed: clean 13-migration replay, 402 pgTAP assertions, zero drift, Auth checks, builds, and workflow smoke  | P2 / 2026-09-01        | P2 owner    |
+| P2 browser        | `pnpm test:e2e`                                                                                                                       | Passed: 45 production and 1 development Playwright checks, including the Create Role modal at 320px with axe  | P2 / 2026-09-01        | P2 owner    |
 
 ## Open decisions
 
@@ -738,14 +749,19 @@ dependencies, not invitations for A1 to choose or implement B/A3 internals.
 
 ## Progress log
 
-| Date       | SHA                                        | Change or evidence                                                                                                                                    | Next step                                                |
-| ---------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| 2026-09-01 | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | Verified current fixture behavior, schema/default conflict, dormant Company Brain path, and unsafe suppression seam; activated and validated P0 plan  | Open the P0 PR and record its URL/head before cutting P1 |
-| 2026-09-01 | `4f22319cdf4db3be6ea217d6778e83f3221956ac` | Opened P0 as [PR #156](https://github.com/provena-eng/provena-os/pull/156) against `main` after targeted formatting and diff-integrity checks passed  | Cut P1 from the recorded P0 head                         |
-| 2026-09-01 | `ebfbb044839a75e1309178e239a2578a4e377485` | Recorded the P0 handoff and cut `feat/a1-live-roles-home`; absent B-A1-READ remains explicit Unavailable with no A-owned compatibility implementation | Validate P1 and open its PR against P0                   |
-| 2026-09-01 | P1 working tree                            | Activated protected Role dashboard reads and the live `/roles` register; final review removed B-table coupling and fixture setup claims               | Run exact validation gates                               |
-| 2026-09-01 | P1 working tree                            | Passed the final query plan, focused database tests, `pnpm check`, `pnpm check:foundation`, and all 45 Playwright checks                              | Commit P1 and open its stacked PR                        |
-| 2026-09-01 | `7c4284300029ce1ba3e25d75b9c12c8a5dc1b0e3` | Opened P1 as [PR #157](https://github.com/provena-eng/provena-os/pull/157) against P0 after all local validation gates passed                         | Record the P1 handoff head and cut P2                    |
+| Date       | SHA                                        | Change or evidence                                                                                                                                                              | Next step                                                |
+| ---------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 2026-09-01 | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | Verified current fixture behavior, schema/default conflict, dormant Company Brain path, and unsafe suppression seam; activated and validated P0 plan                            | Open the P0 PR and record its URL/head before cutting P1 |
+| 2026-09-01 | `4f22319cdf4db3be6ea217d6778e83f3221956ac` | Opened P0 as [PR #156](https://github.com/provena-eng/provena-os/pull/156) against `main` after targeted formatting and diff-integrity checks passed                            | Cut P1 from the recorded P0 head                         |
+| 2026-09-01 | `ebfbb044839a75e1309178e239a2578a4e377485` | Recorded the P0 handoff and cut `feat/a1-live-roles-home`; absent B-A1-READ remains explicit Unavailable with no A-owned compatibility implementation                           | Validate P1 and open its PR against P0                   |
+| 2026-09-01 | P1 working tree                            | Activated protected Role dashboard reads and the live `/roles` register; final review removed B-table coupling and fixture setup claims                                         | Run exact validation gates                               |
+| 2026-09-01 | P1 working tree                            | Passed the final query plan, focused database tests, `pnpm check`, `pnpm check:foundation`, and all 45 Playwright checks                                                        | Commit P1 and open its stacked PR                        |
+| 2026-09-01 | `7c4284300029ce1ba3e25d75b9c12c8a5dc1b0e3` | Opened P1 as [PR #157](https://github.com/provena-eng/provena-os/pull/157) against P0 after all local validation gates passed                                                   | Record the P1 handoff head and cut P2                    |
+| 2026-09-01 | `5b942256087ccac0be83998720b6437bf7ea5e01` | Recorded the P1 handoff and cut `feat/a1-create-role-draft`; dependency scan found no active A3 Company Brain or B Slack contract                                               | Build the independent P2 core as a draft PR              |
+| 2026-09-01 | `5b942256087ccac0be83998720b6437bf7ea5e01` | P1 remote Verify and Database foundation checks passed on PR #157; P2 retained the exact green head as its base                                                                 | Validate and open the partial P2 draft                   |
+| 2026-09-01 | P2 working tree                            | Implemented and validated the existing-Company Draft core through the protected command, modal, and real browser; A3 inline Company and B Slack remain unimplemented by design  | Commit P2 and open its stacked draft PR                  |
+| 2026-09-01 | P2 working tree                            | Final review retained terminal failure claims, preserved committed results across disconnect cleanup, cleared corrected server errors, and tightened pending/focus/mobile tests | Rerun final repository and browser gates                 |
+| 2026-09-01 | P2 working tree                            | Final `pnpm check`, `pnpm check:foundation`, and 45-production-plus-1-development Playwright gates passed after the reviewed fixes                                              | Commit P2 and open its stacked draft PR                  |
 
 ## Completion and archive
 

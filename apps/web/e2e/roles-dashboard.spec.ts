@@ -1,15 +1,21 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { expect } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { createRolesDashboardFixture } from "./roles-dashboard-fixture";
+import {
+  createRolesDashboardFixture,
+  readCreatedDraftRoleEvidence,
+} from "./roles-dashboard-fixture";
 
 const roles = englishMessages.Product.Roles;
 const role = englishMessages.Product.Role;
+const common = englishMessages.Product.Common;
 const notFoundCopy = englishMessages.AppState.notFound;
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
 test.describe("live Roles register", () => {
   test("loads Active by default and preserves route-backed lifecycle navigation", async ({
@@ -138,6 +144,216 @@ test.describe("live Roles register", () => {
       page.getByText(`${fixture.companyName} · ${fixture.activeRoleTitle}`),
     ).toBeVisible();
     await expect(page.getByText("Warp · Sr SDR")).toHaveCount(0);
+  });
+
+  test("creates and opens an atomic Draft for an existing Company", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    const suffix = randomUUID().slice(0, 8);
+    const roleTitle = `Founding Account Executive ${suffix}`;
+    const hiringManagerName = "Synthetic Hiring Manager";
+    const hiringManagerEmail = `manager.${suffix}@example.test`;
+    const pastedJobDescription =
+      "Build a synthetic enterprise pipeline and document every handoff.";
+    const schedulingUrl = `https://cal.com/provena-${suffix}/interview`;
+    const weeklyApprovalTarget = 7;
+
+    await page.goto("/roles");
+    await page.getByRole("button", { name: roles.create.trigger }).click();
+    const dialog = page.getByRole("dialog", { name: roles.create.title });
+    await expect(dialog).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "create-role-mobile-axe-results",
+      page,
+      testInfo,
+    });
+
+    const companyInput = dialog.getByLabel(roles.create.company.label);
+    const titleInput = dialog.getByLabel(roles.create.roleTitle.label);
+    const managerNameInput = dialog.getByLabel(roles.create.managerName.label);
+    const managerEmailInput = dialog.getByLabel(
+      roles.create.managerEmail.label,
+    );
+    const jobDescriptionInput = dialog.getByLabel(roles.create.jd.label);
+    const schedulingInput = dialog.getByLabel(roles.create.scheduling.label);
+    const targetInput = dialog.getByLabel(roles.create.target.label);
+
+    await expect(companyInput).toHaveValue("");
+    await expect(titleInput).toHaveValue("");
+    await expect(managerNameInput).toHaveValue("");
+    await expect(managerEmailInput).toHaveValue("");
+    await expect(jobDescriptionInput).toHaveValue("");
+    await expect(schedulingInput).toHaveValue("");
+    await expect(targetInput).toHaveValue("3");
+    await expect(dialog.getByLabel("Slack channel")).toHaveCount(0);
+    await expect(dialog.getByLabel("Do-not-contact CSV")).toHaveCount(0);
+    await expect(
+      dialog.getByText("+ Create new company inline", { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      dialog.getByPlaceholder("Paste the job description or a public URL"),
+    ).toHaveCount(0);
+
+    await dialog.getByRole("button", { name: roles.create.submit }).click();
+    await expect(
+      dialog.getByText(roles.create.company.required, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText(roles.create.roleTitle.required, { exact: true }),
+    ).toBeVisible();
+
+    await managerEmailInput.fill("not-an-email");
+    await managerEmailInput.blur();
+    await schedulingInput.fill("https://example.com/interview");
+    await schedulingInput.blur();
+    await targetInput.fill("51");
+    await targetInput.blur();
+    await expect(
+      dialog.getByText(roles.create.managerEmail.invalid, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText(roles.create.scheduling.invalid, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText(roles.create.target.invalid, { exact: true }),
+    ).toBeVisible();
+
+    await dialog.getByRole("button", { name: common.cancel }).click();
+    const discardDialog = page.getByRole("dialog", {
+      name: roles.create.discard.title,
+    });
+    await expect(discardDialog).toBeVisible();
+    await discardDialog
+      .getByRole("button", { name: roles.create.discard.keepEditing })
+      .click();
+    await expect(dialog).toBeVisible();
+    await expect(managerEmailInput).toHaveValue("not-an-email");
+    await expect(targetInput).toHaveValue("51");
+
+    await dialog
+      .getByRole("button", { name: roles.create.company.triggerLabel })
+      .click();
+    await companyInput.fill(fixture.companyName);
+    const companyOption = page
+      .getByRole("option")
+      .filter({ hasText: fixture.companyName });
+    await expect(companyOption).toHaveCount(1);
+    await companyOption.click();
+    await expect(companyInput).toHaveValue(fixture.companyName);
+
+    await titleInput.fill(roleTitle);
+    await managerNameInput.fill(hiringManagerName);
+    await managerEmailInput.fill(hiringManagerEmail);
+    await jobDescriptionInput.fill(pastedJobDescription);
+    await schedulingInput.fill(schedulingUrl);
+    await targetInput.fill(String(weeklyApprovalTarget));
+
+    await Promise.all([
+      page.waitForURL(/\/roles\/[0-9a-f-]+$/u),
+      dialog.getByRole("button", { name: roles.create.submit }).click(),
+    ]);
+    const roleId = new URL(page.url()).pathname.split("/").at(-1);
+    if (roleId === undefined || !uuidPattern.test(roleId)) {
+      throw new Error("Create Role did not navigate to a canonical Role ID.");
+    }
+    await expect(page).toHaveURL(`/roles/${roleId}`);
+    await expect(page.getByRole("heading", { name: roleTitle })).toBeVisible();
+    await expect(
+      page.getByText(role.header.status.draft, { exact: true }),
+    ).toBeVisible();
+
+    const evidence = await readCreatedDraftRoleEvidence(roleId);
+    const jobDescription = evidence.jobDescription;
+    if (jobDescription === null) {
+      throw new Error("Create Role did not persist the pasted JD.");
+    }
+    expect(evidence.role).toEqual({
+      assignedMemberId: syntheticSession.ids.memberId,
+      companyId: fixture.companyId,
+      createdByMemberId: syntheticSession.ids.memberId,
+      currentJobDescriptionId: jobDescription.id,
+      hiringManagerEmail,
+      hiringManagerName,
+      id: roleId,
+      schedulingUrl,
+      status: "draft",
+      timeZone: fixture.companyTimeZone,
+      title: roleTitle,
+      weeklyApprovalTarget,
+    });
+    expect(evidence.company).toEqual({
+      id: fixture.companyId,
+      timeZone: fixture.companyTimeZone,
+    });
+    expect(evidence.target).toEqual({
+      actorMemberId: syntheticSession.ids.memberId,
+      newTarget: weeklyApprovalTarget,
+      oldTarget: null,
+      reason: "initial_role_target",
+      roleId,
+      sequenceNumber: 1,
+    });
+    expect(evidence.brain).toEqual({
+      currentVersionId: null,
+      id: evidence.brain.id,
+      latestApprovedVersionId: null,
+      roleId,
+    });
+    expect(evidence.brain.id).toMatch(uuidPattern);
+    expect(jobDescription).toEqual({
+      contentChecksum: createHash("sha256")
+        .update(pastedJobDescription)
+        .digest("hex"),
+      createdByMemberId: syntheticSession.ids.memberId,
+      effectiveText: pastedJobDescription,
+      fetchStatus: "succeeded",
+      id: jobDescription.id,
+      pastedText: pastedJobDescription,
+      roleId,
+      sourceKind: "pasted_text",
+      versionNumber: 1,
+    });
+    expect(jobDescription.id).toMatch(uuidPattern);
+    expect(evidence.audit).toEqual({
+      action: "role.draft_created",
+      actorKind: "member",
+      afterJson: {
+        companyId: fixture.companyId,
+        hasPastedJobDescription: true,
+        status: "draft",
+        weeklyTarget: weeklyApprovalTarget,
+      },
+      beforeJson: null,
+      correlationId: evidence.audit.correlationId,
+      memberId: syntheticSession.ids.memberId,
+      resourceId: roleId,
+      resourceType: "role",
+    });
+    expect(evidence.audit.correlationId).toMatch(uuidPattern);
+    expect(evidence.idempotency).toEqual({
+      completedAt: evidence.idempotency.completedAt,
+      idempotencyKey: evidence.idempotency.idempotencyKey,
+      requestHash: evidence.idempotency.requestHash,
+      resourceId: roleId,
+      resourceType: "role",
+      responseJson: {
+        companyId: fixture.companyId,
+        jobDescriptionVersionId: jobDescription.id,
+        roleBrainId: evidence.brain.id,
+        roleId,
+      },
+      scope: "role.create_draft",
+      status: "completed",
+    });
+    expect(evidence.idempotency.completedAt).toBeInstanceOf(Date);
+    expect(evidence.idempotency.idempotencyKey).toMatch(uuidPattern);
+    expect(evidence.idempotency.requestHash).toMatch(/^[0-9a-f]{64}$/u);
   });
 
   for (const [surface, suffix] of [

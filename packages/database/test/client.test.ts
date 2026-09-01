@@ -42,6 +42,19 @@ const memberIdentity = Object.freeze({
   displayName: "Provena Operator",
   email: normalizedEmail(),
 });
+const roleDraftCommand = Object.freeze({
+  actorAuthUserId: memberIdentity.authUserId,
+  actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  companyId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  correlationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  hiringManagerEmail: null,
+  hiringManagerName: null,
+  idempotencyKey: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+  pastedJobDescription: null,
+  schedulingUrl: null,
+  title: "Account Executive",
+  weeklyApprovalTarget: 3,
+});
 
 describe("runtime database client", () => {
   beforeEach(() => {
@@ -231,6 +244,31 @@ describe("runtime database client", () => {
     expect(prismaClient.queryRaw).toHaveBeenCalledTimes(3);
   });
 
+  it("exposes protected Draft Role creation only on an open web handle", async () => {
+    const roleId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    prismaClient.queryRaw.mockResolvedValue([
+      {
+        companyId: roleDraftCommand.companyId,
+        jobDescriptionVersionId: null,
+        outcome: "created",
+        roleBrainId: "99999999-9999-4999-8999-999999999999",
+        roleId,
+        wasReplayed: false,
+      },
+    ]);
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    await expect(database.createDraftRole(roleDraftCommand)).resolves.toEqual({
+      outcome: "created",
+      role: expect.objectContaining({ roleId }),
+    });
+
+    await database.close();
+    await expect(
+      database.createDraftRole(roleDraftCommand),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+  });
+
   it("fails closed before querying from a non-interactive runtime", async () => {
     const database = createDatabase(connectionString, { runtime: "worker" });
 
@@ -258,6 +296,9 @@ describe("runtime database client", () => {
         targetMemberId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
       }),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.createDraftRole(roleDraftCommand),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prismaClient.queryRaw).not.toHaveBeenCalled();
 
     await database.close();
@@ -266,7 +307,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260901090000",
+        currentRevision: "20260901120000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -275,7 +316,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260901090000",
+      currentRevision: "20260901120000",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });
@@ -284,12 +325,12 @@ describe("runtime database client", () => {
     await database.close();
   });
 
-  // The default Roles screen requires the dashboard functions, so the web
-  // runtime must refuse a database that predates them.
+  // Role intake requires the draft command, so the web runtime must refuse a
+  // database that predates it even if dashboard reads are present.
   it("refuses a database below the web runtime floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260830224500",
+        currentRevision: "20260901090000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);

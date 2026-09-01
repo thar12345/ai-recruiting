@@ -29,6 +29,19 @@ export {
   type RoleLifecycleStatus,
 } from "./role-dashboard.ts";
 export {
+  isValidOptionalRoleHiringManagerEmail,
+  isValidOptionalRoleSchedulingUrl,
+  normalizeRoleIntake,
+  rolePastedJobDescriptionMaximumCharacters,
+  roleWeeklyApprovalTargetMaximum,
+  roleWeeklyApprovalTargetMinimum,
+  type NormalizedRoleIntake,
+  type RoleIntakeInput,
+  type RoleIntakeValidationError,
+  type RoleIntakeValidationField,
+  type RoleIntakeValidationResult,
+} from "./role-intake.ts";
+export {
   normalizeMemberEmail,
   type ActiveMember,
   type AllowlistMember,

@@ -7,6 +7,7 @@ import type {
   CompanySuppressionPort,
   OutreachSendingPort,
   RoleDashboardPort,
+  RoleIntakePort,
 } from "@provena/application";
 import type { PoolConfig } from "pg";
 
@@ -34,6 +35,7 @@ import {
 } from "./company-suppression-repository.ts";
 import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
 import { createRoleDashboardRepository } from "./role-dashboard-repository.ts";
+import { createRoleIntakeRepository } from "./role-intake-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 export type DatabaseRuntime =
@@ -59,7 +61,8 @@ export interface Database
     CompanySuppressionPort,
     MemberAdministrationPort,
     OutreachSendingPort,
-    RoleDashboardPort {
+    RoleDashboardPort,
+    RoleIntakePort {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
   readonly close: () => Promise<void>;
 }
@@ -208,6 +211,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const roleIntake = createRoleIntakeRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const suppressionActor = options.suppressionActor;
   const companySuppression =
     suppressionActor === undefined
@@ -339,6 +346,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return outreachSending.configureInboxDailyCap(...arguments_);
+    },
+    createDraftRole: async (
+      ...arguments_: Parameters<RoleIntakePort["createDraftRole"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleIntake.createDraftRole(...arguments_);
     },
     findActiveMember: async (
       ...arguments_: Parameters<MemberAccessPort["findActiveMember"]>

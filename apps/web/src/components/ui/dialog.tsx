@@ -42,10 +42,12 @@ function DialogOverlay({
 function DialogContent({
   className,
   children,
+  closeDisabled = false,
   closeLabel,
   showCloseButton = true,
   ...props
 }: DialogPrimitive.Popup.Props & {
+  closeDisabled?: boolean;
   closeLabel?: string;
   showCloseButton?: boolean;
 }) {
@@ -70,6 +72,7 @@ function DialogContent({
                 variant="ghost"
                 className="absolute top-2 right-2"
                 size="icon-sm"
+                disabled={closeDisabled}
               />
             }
           >

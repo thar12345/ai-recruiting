@@ -1712,7 +1712,7 @@ model roles {
   slack_channel_id                                                                       String?                        @db.Uuid
   assigned_member_id                                                                     String?                        @db.Uuid
   current_job_description_id                                                             String?                        @db.Uuid
-  weekly_approval_target                                                                 Int                            @default(5) @db.SmallInt
+  weekly_approval_target                                                                 Int                            @default(3) @db.SmallInt
   client_review_enabled                                                                  Boolean                        @default(true)
   time_zone                                                                              String?
   intake_occurred_at                                                                     DateTime?                      @db.Timestamptz(6)

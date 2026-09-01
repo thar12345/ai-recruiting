@@ -25,8 +25,13 @@ active-Member-pair-checked protected functions. Contacted/In-sequence remains
 explicitly unavailable until Engineer B publishes B-A1-READ; A1 does not inspect
 B-owned tables as a substitute. A live Role overview shows persisted identity
 but keeps setup facts unavailable or empty instead of presenting fixture facts
-as stored truth. Create Role and the remaining Role panels are still
-fixture-backed until their vertical slices land. The Company page suppression
+as stored truth. Create Role can atomically persist a Draft for an existing
+active Company through `private.create_role_draft`, including its initial target
+event, Role Brain root, optional pasted-JD version, idempotency record, and
+redacted audit. Inline Company creation, Slack selection, JD URL extraction, and
+intake suppression CSVs remain inactive until their feature-owned contracts
+land; this slice appends no outbox row and makes no provider call. The remaining
+Role panels are still fixture-backed until their vertical slices land. The Company page suppression
 card and its modal are built and tested but hold their list in client state,
 because the protected functions and grants that would persist them are not
 written. Auth now has checked Google-only

@@ -143,46 +143,46 @@
         "trigger": "New Role",
         "title": "New Role",
         "description": "Start with a company and role title. Everything else can be completed later.",
-        "createCompanyOption": "+ Create new company inline",
         "company": {
           "label": "Company *",
-          "required": "Select or create a company.",
+          "required": "Select a company.",
           "placeholder": "Search companies",
           "empty": "No company found.",
+          "searching": "Searching companies…",
+          "searchUnavailable": "Company search is unavailable. Try again.",
           "triggerLabel": "Open company options",
-          "clearLabel": "Clear company",
-          "newName": "New company name *",
-          "newDomain": "Company website *",
-          "researchDescription": "Creating the draft also starts Company Brain research from this domain."
+          "clearLabel": "Clear company"
         },
         "roleTitle": {
-          "label": "Role title *"
+          "label": "Role title *",
+          "placeholder": "e.g. Founding Account Executive",
+          "required": "Enter a role title.",
+          "tooLong": "Keep the role title to 200 characters or fewer."
         },
         "managerName": {
-          "label": "Hiring manager name"
+          "label": "Hiring manager name",
+          "tooLong": "Keep the hiring manager name to 200 characters or fewer."
         },
         "managerEmail": {
-          "label": "Hiring manager email"
+          "label": "Hiring manager email",
+          "invalid": "Enter a valid hiring manager email."
         },
         "jd": {
           "label": "Job description",
-          "placeholder": "Paste the job description or a public URL"
+          "pastePlaceholder": "Paste the job description",
+          "pasteDescription": "A public URL can be added after secure extraction is connected.",
+          "tooLong": "Keep the pasted job description to 250,000 characters or fewer."
         },
         "scheduling": {
           "label": "Scheduling link",
-          "placeholder": "https://cal.com/…"
-        },
-        "slack": {
-          "label": "Slack channel",
-          "placeholder": "#warp-recruiting"
+          "placeholder": "https://cal.com/…",
+          "description": "Use a secure Calendly or Cal.com link.",
+          "invalid": "Enter a valid Calendly or Cal.com HTTPS link."
         },
         "target": {
           "label": "Weekly approval target",
-          "description": "Defaults to three client-approved candidates each week."
-        },
-        "upload": {
-          "label": "Do-not-contact CSV",
-          "description": "Optional · emails and LinkedIn URLs are added to company suppression."
+          "description": "Defaults to three client-approved candidates each week.",
+          "invalid": "Enter a weekly target from 1 to 50."
         },
         "discard": {
           "title": "Discard this role draft?",
@@ -190,7 +190,15 @@
           "keepEditing": "Keep editing",
           "confirm": "Discard changes"
         },
-        "submit": "Create as Draft"
+        "feedback": {
+          "companyInactive": "That company is no longer active. Choose another company.",
+          "companyNotFound": "That company is no longer available. Choose another company.",
+          "idempotencyConflict": "This draft changed while it was being saved. Close the modal and try again.",
+          "invalidInput": "Review the highlighted fields and try again.",
+          "unavailable": "The role could not be created. Your entries are still here; try again."
+        },
+        "submit": "Create as Draft",
+        "submitting": "Creating Draft…"
       }
     },
     "Role": {

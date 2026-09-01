@@ -2,6 +2,8 @@ import "server-only";
 
 import {
   loadRolesDashboard,
+  searchActiveRoleCompanies,
+  type RoleCompanyOption,
   type RoleDashboardRow,
 } from "@provena/application";
 import { webServerConfig } from "@provena/config/web-server";
@@ -36,6 +38,7 @@ export type RoleDashboardRowView = Readonly<{
 }>;
 
 export type RolesDashboardView = Readonly<{
+  companyOptions: readonly RoleCompanyOption[];
   counts: Readonly<{ active: number; archived: number; draft: number }>;
   filter: RoleDashboardFilter;
   rows: readonly RoleDashboardRowView[];
@@ -79,6 +82,7 @@ export async function loadRolesPageData(
   const actor = await requireActiveMember();
   let database: Database | undefined;
   let result: Awaited<ReturnType<typeof loadRolesDashboard>>;
+  let companyResult: Awaited<ReturnType<typeof searchActiveRoleCompanies>>;
 
   try {
     database = createDatabase(webServerConfig.databaseUrl, {
@@ -88,23 +92,32 @@ export async function loadRolesPageData(
         memberId: actor.id,
       },
     });
-    result = await loadRolesDashboard(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
-      asOf: new Date(),
-      filter,
-    });
+    [result, companyResult] = await Promise.all([
+      loadRolesDashboard(database, {
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        asOf: new Date(),
+        filter,
+      }),
+      searchActiveRoleCompanies(database, {
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        limit: 50,
+        query: "",
+      }),
+    ]);
     await database.close();
   } catch {
     await database?.close().catch(() => undefined);
     return Object.freeze({ status: "unavailable" });
   }
 
-  if (!result.ok) redirect("/not-authorized");
+  if (!result.ok || !companyResult.ok) redirect("/not-authorized");
 
   return Object.freeze({
     status: "ready",
     view: Object.freeze({
+      companyOptions: companyResult.companies,
       counts: Object.freeze({ ...result.counts }),
       filter: result.filter,
       rows: Object.freeze(result.rows.map(projectRow)),
