@@ -32,7 +32,7 @@ export type SendingMutationState =
   | Readonly<{ block: LaunchBlockDetail; status: "blocked" }>
   | Readonly<{ code: SendingErrorCode; status: "error" }>
   | Readonly<{
-      code: "cap-lowered" | "domain-ordered" | "launched";
+      code: "cap-lowered" | "domain-ordered" | "inbox-claimed" | "launched";
       status: "success";
     }>;
 
