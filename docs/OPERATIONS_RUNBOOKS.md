@@ -1,7 +1,7 @@
 # Provena OS Operations and Runbooks
 
 **Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local Auth admission and Member bootstrap checks, guarded browser Auth, bound-Member backup reconciliation, local workflow checks and a successful credentialed staging canary, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, manual hosted database-recovery automation, and external backup-health alerting are available, while hosted Auth/provider activation, production hosted resources, live application telemetry ingestion and alerting, live backup resources, and the first hosted recovery execution remain pending<br>
-**Last updated:** August 30, 2026
+**Last updated:** September 1, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
 
@@ -53,6 +53,11 @@ execution plumbing and writes no product state. Workflow health is not inferred
 from HTTP alone: each feature that creates scheduled work, `job_runs`,
 inbox/outbox state, dead letters, or provider cursors also adds its own health
 signals and runbook.
+
+Inngest exposes terminal run status and trace output through separately hydrated
+state. The hosted release gate therefore keeps its bounded poll running when a
+completed canary has no output yet. It succeeds only on the exact expected
+output and fails closed on a mismatched app, function, or present output.
 
 ## Hosted Google Auth activation (not executed)
 

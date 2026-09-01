@@ -1202,15 +1202,20 @@ jobs:
               continue
             fi
             test "${run_http_status}" = "200"
+            jq --exit-status --arg run_id "${run_id}" '
+              .data.id == $run_id and
+              .data.app.id == "provena-workflows" and
+              .data.function.id == "infrastructure-canary"
+            ' "${run_file}" > /dev/null
             run_status="$(jq --exit-status --raw-output '.data.status' "${run_file}")"
             if [[ "${run_status}" == "COMPLETED" ]]; then
-              jq --exit-status '
-                .data.app.id == "provena-workflows" and
-                .data.function.id == "infrastructure-canary" and
+              if jq --exit-status '
                 .data.output == {"status":"ok"}
-              ' "${run_file}" > /dev/null
-              completed=true
-              break
+              ' "${run_file}" > /dev/null; then
+                completed=true
+                break
+              fi
+              jq --exit-status '.data.output == null' "${run_file}" > /dev/null
             fi
             case "${run_status}" in FAILED|CANCELLED) exit 1 ;; esac
             if [[ "${attempt}" != "30" ]]; then sleep 2; fi
@@ -1964,15 +1969,20 @@ jobs:
                 continue
               fi
               test "${run_http_status}" = "200"
+              jq --exit-status --arg run_id "${run_id}" '
+                .data.id == $run_id and
+                .data.app.id == "provena-workflows" and
+                .data.function.id == "infrastructure-canary"
+              ' "${run_file}" > /dev/null
               run_status="$(jq --exit-status --raw-output '.data.status' "${run_file}")"
               if [[ "${run_status}" == "COMPLETED" ]]; then
-                jq --exit-status '
-                  .data.app.id == "provena-workflows" and
-                  .data.function.id == "infrastructure-canary" and
+                if jq --exit-status '
                   .data.output == {"status":"ok"}
-                ' "${run_file}" > /dev/null
-                completed=true
-                break
+                ' "${run_file}" > /dev/null; then
+                  completed=true
+                  break
+                fi
+                jq --exit-status '.data.output == null' "${run_file}" > /dev/null
               fi
               case "${run_status}" in FAILED|CANCELLED) exit 1 ;; esac
               if [[ "${attempt}" != "30" ]]; then sleep 2; fi
