@@ -3,10 +3,10 @@ import "server-only";
 import {
   loadCompanyPage,
   type CompanySendingDomainSnapshot,
+  type CompanySuppressionListEntry,
 } from "@provena/application";
 import { webServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
-import type { CompanySuppressionRecord } from "@provena/domain";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
 
@@ -24,7 +24,7 @@ export type CompanyPageView = Readonly<{
   domains: readonly CompanySendingDomainSnapshot[];
   name: string;
   slug: string;
-  suppressions: readonly CompanySuppressionRecord[];
+  suppressions: readonly CompanySuppressionListEntry[];
 }>;
 
 export type CompanyPageState =
@@ -50,11 +50,6 @@ export async function loadCompanyPageData(
       return Object.freeze({ status: "not_found" });
     }
 
-    const suppressions = await database.findActiveCompanySuppressions({
-      companyId: page.overview.companyId,
-      identifiers: [],
-      personId: null,
-    });
     await database.close();
 
     return Object.freeze({
@@ -64,7 +59,7 @@ export async function loadCompanyPageData(
         domains: page.domains,
         name: page.overview.name,
         slug: page.overview.slug,
-        suppressions,
+        suppressions: page.suppressions,
       }),
     });
   } catch {

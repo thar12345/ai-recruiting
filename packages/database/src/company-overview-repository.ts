@@ -1,5 +1,6 @@
 import type {
   CompanyOverviewPort,
+  CompanySuppressionListEntry,
   CompanyOverviewSnapshot,
   CompanySendingDomainSnapshot,
   CompanySendingInboxSnapshot,
@@ -211,8 +212,75 @@ export function createCompanyOverviewRepository(
     );
   }
 
+  async function loadCompanySuppressionList(
+    companyId: string,
+  ): Promise<readonly CompanySuppressionListEntry[]> {
+    const result = await execute`
+      select
+        found.suppression_id as "suppressionId",
+        found.display_name as "displayName",
+        found.reason as "reason",
+        found.identifier_kind as "identifierKind",
+        found.identifier_normalized_value as "identifierNormalizedValue"
+      from private.find_active_company_suppressions(
+        ${session.memberId}::uuid,
+        ${session.authUserId}::uuid,
+        ${companyId}::uuid
+      ) as found
+    `;
+
+    const entries = new Map<
+      string,
+      {
+        displayName: string | null;
+        identifiers: { kind: string; normalizedValue: string }[];
+        reason: string;
+      }
+    >();
+
+    for (const row of rows(result)) {
+      const suppressionId = readUuid(row.suppressionId);
+      const reason = readText(row.reason);
+      const kind = readText(row.identifierKind);
+      const normalizedValue = readText(row.identifierNormalizedValue);
+      if (
+        suppressionId === null ||
+        reason === null ||
+        kind === null ||
+        normalizedValue === null
+      ) {
+        throw createError();
+      }
+
+      const existing = entries.get(suppressionId);
+      if (existing === undefined) {
+        entries.set(suppressionId, {
+          displayName: readText(row.displayName),
+          identifiers: [{ kind, normalizedValue }],
+          reason,
+        });
+      } else {
+        existing.identifiers.push({ kind, normalizedValue });
+      }
+    }
+
+    return Object.freeze(
+      [...entries.entries()].map(([suppressionId, entry]) =>
+        Object.freeze({
+          displayName: entry.displayName,
+          identifiers: Object.freeze(
+            entry.identifiers.map((identifier) => Object.freeze(identifier)),
+          ),
+          reason: entry.reason,
+          suppressionId,
+        }),
+      ),
+    );
+  }
+
   return Object.freeze({
     loadCompanyOverview,
     loadCompanySendingInfrastructure,
+    loadCompanySuppressionList,
   });
 }

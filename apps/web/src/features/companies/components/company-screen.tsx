@@ -21,7 +21,10 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { CompanySuppressionCard } from "@/features/companies/components/company-suppression-card";
 import { OrderDomainDialog } from "@/features/companies/components/order-domain-dialog";
-import { buildSuppressionEntry } from "@/features/companies/suppression-entries";
+import {
+  buildSuppressionEntry,
+  type SuppressionEntry,
+} from "@/features/companies/suppression-entries";
 import {
   Table,
   TableBody,
@@ -177,13 +180,31 @@ const companyFixtures = {
 
 export type CompanyScreenProps = {
   companyId?: string;
+  /**
+   * The Company's stored suppression list and the action that records an
+   * addition. Supplied by the page once the Company resolves; absent on the
+   * fixture screens, which keep their own list.
+   */
+  stored?: Readonly<{
+    companyId: string;
+    persist: (form: {
+      displayName: string;
+      email: string;
+      linkedInUrl: string;
+      reasonNote: string;
+    }) => void;
+    suppressions: readonly SuppressionEntry[];
+  }>;
 };
 
 function inboxStatusVariant(status: "warmed" | "warming") {
   return status === "warmed" ? ("success" as const) : ("warning" as const);
 }
 
-export function CompanyScreen({ companyId = "warp" }: CompanyScreenProps) {
+export function CompanyScreen({
+  companyId = "warp",
+  stored,
+}: CompanyScreenProps) {
   const common = useTranslations("Product.Common");
   const t = useTranslations("Product.Company");
   const company =
@@ -406,11 +427,15 @@ export function CompanyScreen({ companyId = "warp" }: CompanyScreenProps) {
           </Card>
 
           <CompanySuppressionCard
-            companyId={companyId}
+            companyId={stored?.companyId ?? companyId}
             companyName={company.name}
-            entries={company.suppression
-              .map(buildSuppressionEntry)
-              .filter((entry) => entry !== null)}
+            entries={
+              stored?.suppressions ??
+              company.suppression
+                .map(buildSuppressionEntry)
+                .filter((entry) => entry !== null)
+            }
+            {...(stored === undefined ? {} : { persist: stored.persist })}
           />
         </div>
       </div>

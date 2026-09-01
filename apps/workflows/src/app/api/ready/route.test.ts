@@ -60,6 +60,7 @@ function databaseHandle(
     findActiveCompanySuppressions: vi.fn().mockResolvedValue([]),
     loadCompanyOverview: vi.fn().mockResolvedValue(null),
     loadCompanySendingInfrastructure: vi.fn().mockResolvedValue([]),
+    loadCompanySuppressionList: vi.fn().mockResolvedValue([]),
     revokeCompanySuppression: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),

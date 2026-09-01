@@ -243,6 +243,11 @@ export function createDatabase(
       >
     ) =>
       requireCompanyOverview().loadCompanySendingInfrastructure(...arguments_),
+    loadCompanySuppressionList: async (
+      ...arguments_: Parameters<
+        CompanyOverviewPort["loadCompanySuppressionList"]
+      >
+    ) => requireCompanyOverview().loadCompanySuppressionList(...arguments_),
     applyCompanySuppression: async (
       ...arguments_: Parameters<
         CompanySuppressionPort["applyCompanySuppression"]

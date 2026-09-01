@@ -176,4 +176,5 @@ export {
   type CompanyPageData,
   type CompanySendingDomainSnapshot,
   type CompanySendingInboxSnapshot,
+  type CompanySuppressionListEntry,
 } from "./company-overview.ts";

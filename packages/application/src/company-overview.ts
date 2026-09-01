@@ -38,7 +38,23 @@ export type CompanySendingDomainSnapshot = Readonly<{
   status: string;
 }>;
 
+/**
+ * The suppression list as the Company page shows it. Distinct from
+ * `CompanySuppressionRecord`, which is the matching shape and deliberately
+ * carries no display name or reason: what a check compares and what a CPL reads
+ * are different things, and the check must not depend on the second.
+ */
+export type CompanySuppressionListEntry = Readonly<{
+  displayName: string | null;
+  identifiers: readonly Readonly<{ kind: string; normalizedValue: string }>[];
+  reason: string;
+  suppressionId: string;
+}>;
+
 export interface CompanyOverviewPort {
+  readonly loadCompanySuppressionList: (
+    companyId: string,
+  ) => Promise<readonly CompanySuppressionListEntry[]>;
   readonly loadCompanyOverview: (
     slug: string,
   ) => Promise<CompanyOverviewSnapshot | null>;
@@ -50,6 +66,7 @@ export interface CompanyOverviewPort {
 export type CompanyPageData = Readonly<{
   domains: readonly CompanySendingDomainSnapshot[];
   overview: CompanyOverviewSnapshot;
+  suppressions: readonly CompanySuppressionListEntry[];
 }>;
 
 /**
@@ -67,5 +84,8 @@ export async function loadCompanyPage(
   const domains = await companies.loadCompanySendingInfrastructure(
     overview.companyId,
   );
-  return Object.freeze({ domains, overview });
+  const suppressions = await companies.loadCompanySuppressionList(
+    overview.companyId,
+  );
+  return Object.freeze({ domains, overview, suppressions });
 }
