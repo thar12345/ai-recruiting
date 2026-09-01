@@ -200,8 +200,11 @@ pages through a server-only adapter before the database write; private or
 reserved destinations, unsafe redirects, unsupported content, and bounded
 resource failures leave no Role or idempotency claim and preserve paste as the
 fallback. Inline Company creation, Slack selection, and intake suppression CSVs
-remain inactive, and the activity column is explicitly unavailable pending
-B-A1-READ. The live Overview keeps unread setup facts
+remain inactive. Create Role renders the CSV control disabled and
+non-submitting; a handcrafted upload fails closed before the Role creation
+database command runs, while creating a Draft without a CSV remains available.
+The activity column is explicitly unavailable pending B-A1-READ. The live
+Overview keeps unread setup facts
 unavailable rather than treating fixture values as stored truth. Google-only login, session guards, current-Member reauthorization, real
 shell identity, and logout are implemented; the checked local/CI browser suite
 uses synthetic Supabase identities and never calls Google. The Settings Member

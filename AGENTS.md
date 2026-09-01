@@ -33,8 +33,11 @@ after authorization and idempotency preflight but before the write transaction;
 it blocks private/reserved destinations and bounds redirects, time, MIME, bytes,
 and extracted text. Failure writes nothing and returns the operator to the
 preserved paste fallback. Inline Company creation, Slack selection, and intake
-suppression CSVs remain inactive until their feature-owned contracts land; this
-slice appends no outbox row and makes no credentialed provider or mutation call.
+suppression CSV imports remain inactive until their feature-owned contracts
+land. Create Role shows the CSV as a disabled, non-submitting fallback; a
+handcrafted upload field fails closed before the Role creation database command
+runs. This slice appends no outbox row and makes no credentialed provider or
+mutation call.
 The remaining Role panels are still fixture-backed until their vertical slices
 land. The Company page suppression card and its modal are built and tested but
 hold their list in client state, because the protected functions and grants that

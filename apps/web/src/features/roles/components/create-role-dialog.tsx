@@ -767,6 +767,22 @@ function CreateRoleForm({
             {targetError}
           </FieldError>
         </Field>
+
+        <Field className="sm:col-span-2" data-disabled>
+          <FieldLabel htmlFor={`${fieldPrefix}-suppression-csv`}>
+            {t("suppressionCsv.label")}
+          </FieldLabel>
+          <Input
+            id={`${fieldPrefix}-suppression-csv`}
+            accept=".csv,text/csv"
+            aria-describedby={`${fieldPrefix}-suppression-csv-description`}
+            disabled
+            type="file"
+          />
+          <FieldDescription id={`${fieldPrefix}-suppression-csv-description`}>
+            {t("suppressionCsv.description")}
+          </FieldDescription>
+        </Field>
       </FieldGroup>
 
       <DialogFooter>

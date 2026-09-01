@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  assessRoleIntakeSuppressionReadiness: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   createDraftRole: vi.fn(),
@@ -15,6 +16,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
+  assessRoleIntakeSuppressionReadiness:
+    mocks.assessRoleIntakeSuppressionReadiness,
   createDraftRole: mocks.createDraftRole,
   searchActiveRoleCompanies: mocks.searchActiveRoleCompanies,
 }));
@@ -68,6 +71,19 @@ function form(overrides: Readonly<Record<string, string>> = {}): FormData {
 
 describe("createRoleDraftAction", () => {
   beforeEach(() => {
+    mocks.assessRoleIntakeSuppressionReadiness
+      .mockReset()
+      .mockImplementation((hasUpload: boolean) =>
+        hasUpload
+          ? {
+              error: {
+                code: "role_intake_suppression_unavailable",
+                kind: "unavailable",
+              },
+              ok: false,
+            }
+          : { ok: true, outcome: "not_requested" },
+      );
     mocks.close.mockReset().mockResolvedValue(undefined);
     mocks.createDatabase.mockReset().mockReturnValue(database);
     mocks.createDraftRole.mockReset();
@@ -173,6 +189,31 @@ describe("createRoleDraftAction", () => {
       status: "error",
     });
     expect(mocks.createDraftRole).not.toHaveBeenCalled();
+  });
+
+  it("refuses a manually supplied DNC CSV before the Role creation command", async () => {
+    const data = form();
+    data.set(
+      "doNotContactCsv",
+      new File(["email\nsynthetic@example.test"], "suppression.csv", {
+        type: "text/csv",
+      }),
+    );
+
+    const result = await createRoleDraftAction(idleRoleIntakeActionState, data);
+
+    expect(result).toEqual({
+      code: "unavailable",
+      field: null,
+      status: "error",
+    });
+    expect(JSON.stringify(result)).not.toMatch(/synthetic|email|csv|@/iu);
+    expect(mocks.assessRoleIntakeSuppressionReadiness).toHaveBeenCalledWith(
+      true,
+    );
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+    expect(mocks.createDraftRole).not.toHaveBeenCalled();
+    expect(mocks.close).not.toHaveBeenCalled();
   });
 
   it("uses the explicit fallback submitter to create without a JD", async () => {

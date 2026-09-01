@@ -221,6 +221,12 @@ export {
   type RoleIntakePort,
 } from "./role-intake.ts";
 export {
+  assessRoleIntakeSuppressionReadiness,
+  type RoleIntakeSuppressionReadinessResult,
+  type RoleIntakeSuppressionRequestInvalid,
+  type RoleIntakeSuppressionUnavailable,
+} from "./role-intake-suppression.ts";
+export {
   JOB_DESCRIPTION_RESOLUTION_ERROR_CODES,
   publicJobDescriptionResolutionFailure,
   resolvePublicJobDescription,

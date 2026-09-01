@@ -203,15 +203,15 @@ A3-COMPANY-BRAIN consumer ──────────────────
 P0 ──────────────────────► P1
 ```
 
-| ID  | Outcome                                   | Branch                        | Base branch/PR | Base SHA                                   | Depends on                       | Owner      | Status                      | PR                                                         |
-| --- | ----------------------------------------- | ----------------------------- | -------------- | ------------------------------------------ | -------------------------------- | ---------- | --------------------------- | ---------------------------------------------------------- |
-| P0  | Lock A1 contracts and delivery boundaries | `docs/a1-role-intake-plan`    | `main`         | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | N/A                              | Engineer A | In review                   | [#156](https://github.com/provena-eng/provena-os/pull/156) |
-| P1  | Serve the live Roles dashboard            | `feat/a1-live-roles-home`     | P0 PR          | `ebfbb044839a75e1309178e239a2578a4e377485` | P0; B-A1-READ for activity       | Engineer A | In review                   | [#157](https://github.com/provena-eng/provena-os/pull/157) |
-| P2  | Create atomic Draft Roles                 | `feat/a1-create-role-draft`   | P1 PR          | `5b942256087ccac0be83998720b6437bf7ea5e01` | P1, A3 event, B-A1-READ          | Engineer A | Draft; dependencies pending | [#158](https://github.com/provena-eng/provena-os/pull/158) |
-| P3  | Fetch and extract JD URLs safely          | `feat/a1-jd-url-extraction`   | P2 PR          | `bf458601495ab03b4708e07c9d1123f3e7e4e3d9` | P2                               | Engineer A | In review                   | [#159](https://github.com/provena-eng/provena-os/pull/159) |
-| P4  | Apply DNC CSV intake atomically           | `feat/a1-dnc-intake-import`   | P3 PR          | Record P3 head before branch cut           | P3, B-A1-SUPPRESSION             | Engineer A | Blocked: B contract absent  | Not opened                                                 |
-| P5  | Persist Role setup and enforce readiness  | `feat/a1-role-readiness`      | P4 PR          | Record P4 head before branch cut           | P4, B-A1-READ, A2 component seam | Engineer A | Planned                     | Not opened                                                 |
-| P6  | Verify the complete A1 journey            | `test/a1-role-intake-journey` | P5 PR          | Record P5 head before branch cut           | P5, A3 consumer                  | Engineer A | Planned                     | Not opened                                                 |
+| ID  | Outcome                                   | Branch                        | Base branch/PR | Base SHA                                   | Depends on                       | Owner      | Status                                  | PR                                                         |
+| --- | ----------------------------------------- | ----------------------------- | -------------- | ------------------------------------------ | -------------------------------- | ---------- | --------------------------------------- | ---------------------------------------------------------- |
+| P0  | Lock A1 contracts and delivery boundaries | `docs/a1-role-intake-plan`    | `main`         | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | N/A                              | Engineer A | In review                               | [#156](https://github.com/provena-eng/provena-os/pull/156) |
+| P1  | Serve the live Roles dashboard            | `feat/a1-live-roles-home`     | P0 PR          | `ebfbb044839a75e1309178e239a2578a4e377485` | P0; B-A1-READ for activity       | Engineer A | In review                               | [#157](https://github.com/provena-eng/provena-os/pull/157) |
+| P2  | Create atomic Draft Roles                 | `feat/a1-create-role-draft`   | P1 PR          | `5b942256087ccac0be83998720b6437bf7ea5e01` | P1, A3 event, B-A1-READ          | Engineer A | In review; mergeable fallbacks          | [#158](https://github.com/provena-eng/provena-os/pull/158) |
+| P3  | Fetch and extract JD URLs safely          | `feat/a1-jd-url-extraction`   | P2 PR          | `bf458601495ab03b4708e07c9d1123f3e7e4e3d9` | P2                               | Engineer A | In review                               | [#159](https://github.com/provena-eng/provena-os/pull/159) |
+| P4  | Apply DNC CSV intake atomically           | `feat/a1-dnc-intake-import`   | P3 PR          | `8fcce828242fdefe3e333c65db192ca0152d3840` | P3, B-A1-SUPPRESSION             | Engineer A | Ready for review; mergeable placeholder | Not opened                                                 |
+| P5  | Persist Role setup and enforce readiness  | `feat/a1-role-readiness`      | P4 PR          | Record P4 head before branch cut           | P4, B-A1-READ, A2 component seam | Engineer A | Planned                                 | Not opened                                                 |
+| P6  | Verify the complete A1 journey            | `test/a1-role-intake-journey` | P5 PR          | Record P5 head before branch cut           | P5, A3 consumer                  | Engineer A | Planned                                 | Not opened                                                 |
 
 ### Stack rules
 
@@ -221,8 +221,9 @@ P0 ──────────────────────► P1
   and verify that the branch contains every listed external prerequisite.
 - After a predecessor merges, rebase the next branch onto updated `main`, retarget
   its PR, review the complete changed diff, and update this plan.
-- Every slice remains green and reviewable; unsupported controls are not left
-  visible and inert in an intermediate branch.
+- Every slice remains green and reviewable. Unsupported controls are either
+  omitted or rendered as explicitly unavailable, disabled, non-submitting
+  fallbacks; they never appear actionable before their dependency is live.
 - Shared canonical files, migration numbering, generated schema, message
   catalogues, fixed ports, and local Supabase resets are serialized.
 - No slice commits another contributor's unrelated changes or rewrites a shared
@@ -529,9 +530,22 @@ same transaction as Role creation, with no retained raw upload.
 
 **Base branch/PR:** P3 PR
 
-**Base SHA:** Record P3 head before branch cut.
+**Base SHA:** `8fcce828242fdefe3e333c65db192ca0152d3840`
 
 **Depends on:** P3, B-A1-SUPPRESSION
+
+**Current placeholder scope:** The user authorized a mergeable stacked
+placeholder while the B-A1-SUPPRESSION contract is unpublished. This branch
+exports an A1-owned readiness gate and integrates it at the Create Role action
+boundary. The modal renders an accessible disabled, non-submitting file control
+and explains that the Role can be created without a CSV. A manually supplied
+upload field returns a sanitized unavailable result before the Role creation
+database command runs. The gate accepts only an upload-presence boolean, so it
+receives and retains no CSV bytes or identifiers, calls no B-owned code, and
+makes no database or provider write. It is independently safe to merge because
+the existing no-upload Draft path stays available; the atomic import outcome
+and its remaining acceptance criteria stay incomplete until the reviewed B
+contract replaces this gate.
 
 **Owned paths and resources:**
 
@@ -553,6 +567,9 @@ same transaction as Role creation, with no retained raw upload.
 
 **Acceptance criteria:**
 
+- [x] The disabled control submits no file, and a handcrafted upload is refused
+      before the Role creation database command runs, without retaining or
+      returning raw input; the existing no-upload path remains available.
 - [ ] BOM, CRLF, quoted fields, casing, duplicates, email-only, LinkedIn-only,
       and combined rows follow the locked contract.
 - [ ] Any invalid or failed row leaves no Company, Role, import, suppression,
@@ -575,8 +592,8 @@ codes; never persist the upload merely for diagnostics.
 **Risk, rollout, and rollback:**
 
 - Risk: an incomplete cascade could contact an off-limits person.
-- Rollout: expose the file field only after B's contract and both suppression
-  checkpoints pass.
+- Rollout: enable and name the file field only after B's contract and both
+  suppression checkpoints pass.
 - Rollback: disable new imports; existing suppression remains active and changes
   only through audited revocation.
 

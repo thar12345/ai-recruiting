@@ -192,6 +192,9 @@ test.describe("live Roles register", () => {
     );
     const schedulingInput = dialog.getByLabel(roles.create.scheduling.label);
     const targetInput = dialog.getByLabel(roles.create.target.label);
+    const suppressionCsvInput = dialog.getByLabel(
+      roles.create.suppressionCsv.label,
+    );
 
     await expect(companyInput).toHaveValue("");
     await expect(titleInput).toHaveValue("");
@@ -203,7 +206,14 @@ test.describe("live Roles register", () => {
     await expect(schedulingInput).toHaveValue("");
     await expect(targetInput).toHaveValue("3");
     await expect(dialog.getByLabel("Slack channel")).toHaveCount(0);
-    await expect(dialog.getByLabel("Do-not-contact CSV")).toHaveCount(0);
+    await expect(suppressionCsvInput).toBeVisible();
+    await expect(suppressionCsvInput).toBeDisabled();
+    await expect(suppressionCsvInput).not.toHaveAttribute("name");
+    await expect(
+      dialog.getByText(roles.create.suppressionCsv.description, {
+        exact: true,
+      }),
+    ).toBeVisible();
     await expect(
       dialog.getByText("+ Create new company inline", { exact: true }),
     ).toHaveCount(0);

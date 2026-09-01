@@ -5,6 +5,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import {
+  assessRoleIntakeSuppressionReadiness,
   createDraftRole,
   searchActiveRoleCompanies,
 } from "@provena/application";
@@ -23,6 +24,7 @@ import { publicJobDescriptionResolver } from "@/server/job-description-resolver"
 
 const maximumShortFieldLength = 2_048;
 const maximumJobDescriptionLength = 250_000;
+const suppressionCsvField = "doNotContactCsv";
 const companySearchSchema = z.string().trim().max(200);
 const requiredKeys = new Set([
   "companyId",
@@ -148,6 +150,11 @@ export async function createRoleDraftAction(
   formData: FormData,
 ): Promise<RoleIntakeActionState> {
   const actor = await requireActiveMember();
+  const suppressionReadiness = assessRoleIntakeSuppressionReadiness(
+    formData.has(suppressionCsvField),
+  );
+  if (!suppressionReadiness.ok) return failed("unavailable");
+
   const parsed = inputSchema.safeParse(exactFormData(formData));
   if (!parsed.success) return failed("invalid-input");
 

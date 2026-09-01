@@ -79,9 +79,7 @@ describe("CreateRoleDialog", () => {
     expect(
       within(dialog).queryByLabelText("Slack channel"),
     ).not.toBeInTheDocument();
-    expect(
-      within(dialog).queryByLabelText("Do-not-contact CSV"),
-    ).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Do-not-contact CSV")).toBeDisabled();
     expect(
       within(dialog).getByPlaceholderText("Paste the job description"),
     ).toBeInTheDocument();
@@ -91,6 +89,25 @@ describe("CreateRoleDialog", () => {
     expect(
       within(dialog).queryByPlaceholderText("https://docs.google.com/…"),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows a disabled DNC CSV fallback that cannot enter FormData", () => {
+    const dialog = renderDialog();
+    const input = within(dialog).getByLabelText("Do-not-contact CSV");
+
+    expect(input).toBeVisible();
+    expect(input).toBeDisabled();
+    expect(input).not.toHaveAttribute("name");
+    expect(input).toHaveAttribute("accept", ".csv,text/csv");
+    expect(
+      within(dialog).getByText(
+        "CSV upload is unavailable until Company suppression intake is connected. You can create the Draft without a CSV.",
+      ),
+    ).toBeVisible();
+
+    const formElement = input.closest("form");
+    if (formElement === null) throw new Error("Create Role form is missing");
+    expect(new FormData(formElement).has("doNotContactCsv")).toBe(false);
   });
 
   it("validates required and optional fields inline before dispatch", async () => {

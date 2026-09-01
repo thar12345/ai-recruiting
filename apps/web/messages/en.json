@@ -200,6 +200,10 @@
           "description": "Defaults to three client-approved candidates each week.",
           "invalid": "Enter a weekly target from 1 to 50."
         },
+        "suppressionCsv": {
+          "label": "Do-not-contact CSV",
+          "description": "CSV upload is unavailable until Company suppression intake is connected. You can create the Draft without a CSV."
+        },
         "discard": {
           "title": "Discard this role draft?",
           "description": "Your unsaved changes will be lost.",
