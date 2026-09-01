@@ -33,8 +33,8 @@ select is(
         and attribute.attname = 'weekly_approval_target'
     ) as attribute_default
   ),
-  '5',
-  'the weekly approval target defaults to five'
+  '3',
+  'the weekly approval target defaults to three'
 );
 
 -- PRD V1-TRI-2: the Auto-reply label is gone, not merely unused.

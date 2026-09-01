@@ -19,6 +19,44 @@ export {
   type NormalizedCandidateTransition,
 } from "./candidate-pipeline.ts";
 export {
+  projectRoleHealthSignals,
+  roleDashboardFilters,
+  roleLifecycleStatuses,
+  roleStatusMatchesDashboardFilter,
+  type RoleDashboardFilter,
+  type RoleHealthFacts,
+  type RoleHealthSignals,
+  type RoleLifecycleStatus,
+} from "./role-dashboard.ts";
+export {
+  isValidOptionalRoleHiringManagerEmail,
+  isValidOptionalRoleJobDescriptionUrl,
+  isValidOptionalRoleSchedulingUrl,
+  normalizeRoleIntake,
+  roleJobDescriptionUrlMaximumCharacters,
+  rolePastedJobDescriptionMaximumCharacters,
+  roleWeeklyApprovalTargetMaximum,
+  roleWeeklyApprovalTargetMinimum,
+  type NormalizedRoleIntake,
+  type NormalizedRoleJobDescription,
+  type RoleIntakeInput,
+  type RoleIntakeValidationError,
+  type RoleIntakeValidationField,
+  type RoleIntakeValidationResult,
+} from "./role-intake.ts";
+export {
+  projectRoleReadiness,
+  rolePublishChecklistIds,
+  type RoleBrainApprovalOperand,
+  type RolePublishChecklistId,
+  type RolePublishChecklistItem,
+  type RolePublishChecklistState,
+  type RoleReadinessInput,
+  type RoleReadinessOperand,
+  type RoleReadinessProjection,
+  type RoleWorkspaceTabGate,
+} from "./role-readiness.ts";
+export {
   normalizeMemberEmail,
   type ActiveMember,
   type AllowlistMember,

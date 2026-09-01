@@ -1,0 +1,560 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import { expect, type Page } from "@playwright/test";
+
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test } from "./authenticated-test";
+import {
+  createRolesDashboardFixture,
+  readCreatedDraftRoleEvidence,
+  readRoleIntakeArtifactCounts,
+} from "./roles-dashboard-fixture";
+
+const roles = englishMessages.Product.Roles;
+const role = englishMessages.Product.Role;
+const common = englishMessages.Product.Common;
+const notFoundCopy = englishMessages.AppState.notFound;
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+
+async function expectDeferredRoleDependencies(
+  page: Page,
+  input: Readonly<{
+    companySlug: string;
+    roleId: string;
+  }>,
+): Promise<void> {
+  await expect(
+    page.getByText(role.overview.companyBrain.ready, { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(role.overview.checklist.complete, { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(role.overview.companyBrain.unavailableSummary),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: role.overview.companyBrain.view }),
+  ).toHaveAttribute("href", `/companies/${input.companySlug}`);
+
+  const checklist = page.getByRole("region", {
+    name: role.overview.checklist.title,
+  });
+  await expect(checklist.getByRole("listitem")).toHaveCount(3);
+  for (const item of [
+    role.overview.checklist.items.jobDescription,
+    role.overview.checklist.items.slackChannel,
+    role.overview.checklist.items.warmedInbox,
+  ]) {
+    await expect(
+      checklist.getByRole("listitem", {
+        name: `${item}: ${role.overview.checklist.unavailable}`,
+      }),
+    ).toBeVisible();
+  }
+  await expect(checklist.getByRole("button")).toHaveCount(0);
+  await expect(checklist.getByRole("link")).toHaveCount(0);
+
+  await expect(
+    page.getByRole("link", { name: role.header.tabs.overview }),
+  ).toHaveAttribute("href", `/roles/${input.roleId}`);
+  for (const tab of [
+    role.header.tabs.sourcing,
+    role.header.tabs.candidates,
+    role.header.tabs.outreach,
+  ]) {
+    const lockedTab = page.getByRole("button", { name: tab });
+    await expect(lockedTab).toBeDisabled();
+    await expect(lockedTab).toHaveAccessibleDescription(
+      role.header.gate.brainUnavailable,
+    );
+  }
+}
+
+test.describe("live Roles register", () => {
+  test("loads Active by default and preserves route-backed lifecycle navigation", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+
+    const response = await page.goto("/roles");
+    expect(response?.status()).toBe(200);
+    await expect(page).toHaveURL("/roles");
+    await expect(
+      page.getByRole("tab", { name: `Active ${fixture.counts.active}` }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(
+      page.getByRole("link", { name: fixture.activeRoleTitle }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: fixture.pausedRoleTitle }),
+    ).toBeVisible();
+    await expect(page.getByText(fixture.draftRoleTitle)).toBeHidden();
+
+    await page
+      .getByRole("tab", { name: `Draft ${fixture.counts.draft}` })
+      .click();
+    await expect(page).toHaveURL("/roles?status=draft");
+    await expect(
+      page.getByRole("link", { name: fixture.draftRoleTitle }),
+    ).toBeVisible();
+    await expect(page.getByText(fixture.activeRoleTitle)).toBeHidden();
+
+    await page
+      .getByRole("tab", { name: `Archived ${fixture.counts.archived}` })
+      .click();
+    await expect(page).toHaveURL("/roles?status=archived");
+    await expect(
+      page.getByRole("link", { name: fixture.archivedRoleTitle }),
+    ).toBeVisible();
+
+    await page.goBack();
+    await expect(page).toHaveURL("/roles?status=draft");
+    await page.reload();
+    await expect(
+      page.getByRole("link", { name: fixture.draftRoleTitle }),
+    ).toBeVisible();
+    await page.getByRole("link", { name: fixture.draftRoleTitle }).click();
+    await expect(page).toHaveURL(`/roles/${fixture.draftRoleId}`);
+    await expect(
+      page.getByText(role.header.status.draft, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(role.overview.properties.fields.clientReview, {
+        exact: true,
+      }),
+    ).toHaveCount(0);
+  });
+
+  test("renders event-derived health and opens the persisted Role from its row", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    await page.goto("/roles");
+    const roleRow = page
+      .getByRole("link", { name: fixture.activeRoleTitle })
+      .locator("xpath=ancestor::tr");
+
+    await expect(
+      roleRow.getByText(
+        `${fixture.health.approvedThisWeek} / ${fixture.health.weeklyTarget} approved this week`,
+      ),
+    ).toBeVisible();
+    await expect(
+      roleRow.getByText(`${fixture.health.totalSubmitted} submitted total`),
+    ).toBeVisible();
+    const pendingAgeUnit =
+      fixture.health.oldestPendingBusinessDays === 1
+        ? "business day"
+        : "business days";
+    await expect(
+      roleRow.getByText(
+        `${fixture.health.pendingCount} pending · oldest ${fixture.health.oldestPendingBusinessDays} ${pendingAgeUnit}`,
+      ),
+    ).toBeVisible();
+    await expect(
+      roleRow.getByText(roles.table.activity.unavailable, { exact: true }),
+    ).toBeVisible();
+    await expect(roleRow.getByText("0 / 0", { exact: true })).toHaveCount(0);
+
+    await roleRow.getByText(roles.table.health.submittedInstruction).click();
+    await expect(page).toHaveURL(`/roles/${fixture.activeRoleId}`);
+    await expect(
+      page.getByRole("heading", { name: fixture.activeRoleTitle }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: fixture.companyName }),
+    ).toHaveAttribute("href", `/companies/${fixture.companySlug}`);
+    await expect(
+      page
+        .getByText(role.overview.properties.fields.company, { exact: true })
+        .locator("xpath=ancestor::dl"),
+    ).toContainText(fixture.companyName);
+    await expect(page.getByText("warp.dev/careers/sr-sdr")).toHaveCount(0);
+    await expect(page.getByText("#warp-recruiting")).toHaveCount(0);
+    await expectDeferredRoleDependencies(page, {
+      companySlug: fixture.companySlug,
+      roleId: fixture.activeRoleId,
+    });
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    const workspaceOverflow = await page
+      .locator('[data-slot="sidebar-inset"]')
+      .evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(workspaceOverflow).toBeLessThanOrEqual(1);
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-readiness-fallback-mobile-axe-results",
+      page,
+      testInfo,
+    });
+
+    await page.goto(`/roles/${fixture.activeRoleId}/review`);
+    await expect(
+      page.getByText(`${fixture.companyName} · ${fixture.activeRoleTitle}`),
+    ).toBeVisible();
+    await expect(page.getByText("Warp · Sr SDR")).toHaveCount(0);
+  });
+
+  test("falls back from an unsafe JD URL, creates one atomic Draft, and reopens it safely", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    const suffix = randomUUID().slice(0, 8);
+    const roleTitle = `Founding Account Executive ${suffix}`;
+    const hiringManagerName = "Synthetic Hiring Manager";
+    const hiringManagerEmail = `manager.${suffix}@example.test`;
+    const pastedJobDescription =
+      "Build a synthetic enterprise pipeline and document every handoff.";
+    const schedulingUrl = `https://cal.com/provena-${suffix}/interview`;
+    const weeklyApprovalTarget = 7;
+
+    await page.goto("/roles");
+    await page.getByRole("button", { name: roles.create.trigger }).click();
+    const dialog = page.getByRole("dialog", { name: roles.create.title });
+    await expect(dialog).toBeVisible();
+    await expectNoAccessibilityViolations({
+      attachmentName: "create-role-mobile-axe-results",
+      page,
+      testInfo,
+    });
+
+    const companyInput = dialog.getByLabel(roles.create.company.label);
+    const titleInput = dialog.getByLabel(roles.create.roleTitle.label);
+    const managerNameInput = dialog.getByLabel(roles.create.managerName.label);
+    const managerEmailInput = dialog.getByLabel(
+      roles.create.managerEmail.label,
+    );
+    const pasteMode = dialog.getByRole("button", {
+      name: roles.create.jd.pasteMode,
+    });
+    const urlMode = dialog.getByRole("button", {
+      name: roles.create.jd.urlMode,
+    });
+    const jobDescriptionInput = dialog.getByPlaceholder(
+      roles.create.jd.pastePlaceholder,
+    );
+    const schedulingInput = dialog.getByLabel(roles.create.scheduling.label);
+    const targetInput = dialog.getByLabel(roles.create.target.label);
+    const suppressionCsvInput = dialog.getByLabel(
+      roles.create.suppressionCsv.label,
+    );
+
+    await expect(companyInput).toHaveValue("");
+    await expect(titleInput).toHaveValue("");
+    await expect(managerNameInput).toHaveValue("");
+    await expect(managerEmailInput).toHaveValue("");
+    await expect(jobDescriptionInput).toHaveValue("");
+    await expect(pasteMode).toHaveAttribute("aria-pressed", "true");
+    await expect(urlMode).toHaveAttribute("aria-pressed", "false");
+    await expect(schedulingInput).toHaveValue("");
+    await expect(targetInput).toHaveValue("3");
+    await expect(dialog.getByLabel("Slack channel")).toHaveCount(0);
+    await expect(suppressionCsvInput).toBeVisible();
+    await expect(suppressionCsvInput).toBeDisabled();
+    await expect(suppressionCsvInput).not.toHaveAttribute("name");
+    await expect(
+      dialog.getByText(roles.create.suppressionCsv.description, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText("+ Create new company inline", { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      dialog.getByPlaceholder("Paste the job description or a public URL"),
+    ).toHaveCount(0);
+
+    await dialog.getByRole("button", { name: roles.create.submit }).click();
+    await expect(
+      dialog.getByText(roles.create.company.required, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText(roles.create.roleTitle.required, { exact: true }),
+    ).toBeVisible();
+
+    await managerEmailInput.fill("not-an-email");
+    await managerEmailInput.blur();
+    await schedulingInput.fill("https://example.com/interview");
+    await schedulingInput.blur();
+    await targetInput.fill("51");
+    await targetInput.blur();
+    await expect(
+      dialog.getByText(roles.create.managerEmail.invalid, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText(roles.create.scheduling.invalid, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText(roles.create.target.invalid, { exact: true }),
+    ).toBeVisible();
+
+    await dialog.getByRole("button", { name: common.cancel }).click();
+    const discardDialog = page.getByRole("dialog", {
+      name: roles.create.discard.title,
+    });
+    await expect(discardDialog).toBeVisible();
+    await discardDialog
+      .getByRole("button", { name: roles.create.discard.keepEditing })
+      .click();
+    await expect(dialog).toBeVisible();
+    await expect(managerEmailInput).toHaveValue("not-an-email");
+    await expect(targetInput).toHaveValue("51");
+
+    await dialog
+      .getByRole("button", { name: roles.create.company.triggerLabel })
+      .click();
+    await companyInput.fill(fixture.companyName);
+    const companyOption = page
+      .getByRole("option")
+      .filter({ hasText: fixture.companyName });
+    await expect(companyOption).toHaveCount(1);
+    await companyOption.click();
+    await expect(companyInput).toHaveValue(fixture.companyName);
+
+    await titleInput.fill(roleTitle);
+    await managerNameInput.fill(hiringManagerName);
+    await managerEmailInput.fill(hiringManagerEmail);
+    await schedulingInput.fill(schedulingUrl);
+    await targetInput.fill(String(weeklyApprovalTarget));
+
+    const idempotencyKey = await dialog
+      .locator('input[name="idempotencyKey"]')
+      .inputValue();
+    expect(idempotencyKey).toMatch(uuidPattern);
+    await urlMode.click();
+    const jobDescriptionUrlInput = dialog.getByPlaceholder(
+      roles.create.jd.urlPlaceholder,
+    );
+    const blockedJobDescriptionUrl = `https://localhost/private-job-${suffix}`;
+    await jobDescriptionUrlInput.fill(blockedJobDescriptionUrl);
+    await dialog.getByRole("button", { name: roles.create.submit }).click();
+
+    await expect(
+      dialog.getByText(roles.create.jd.fallback.blocked, { exact: true }),
+    ).toBeVisible();
+    await expect(jobDescriptionInput).toBeFocused();
+    await expect(jobDescriptionInput).toHaveValue("");
+    await expect(urlMode).toHaveAttribute("aria-pressed", "false");
+    await expect(pasteMode).toHaveAttribute("aria-pressed", "true");
+    await expectNoAccessibilityViolations({
+      attachmentName: "create-role-jd-fallback-mobile-axe-results",
+      page,
+      testInfo,
+    });
+    expect(
+      await readRoleIntakeArtifactCounts({
+        companyId: fixture.companyId,
+        idempotencyKey,
+        roleTitle,
+      }),
+    ).toEqual({
+      auditEvents: 0,
+      idempotencyRecords: 0,
+      jobDescriptions: 0,
+      roleBrains: 0,
+      roles: 0,
+      targetEvents: 0,
+    });
+
+    await jobDescriptionInput.fill(pastedJobDescription);
+
+    await Promise.all([
+      page.waitForURL(/\/roles\/[0-9a-f-]+$/u),
+      dialog.getByRole("button", { name: roles.create.submit }).click(),
+    ]);
+    const roleId = new URL(page.url()).pathname.split("/").at(-1);
+    if (roleId === undefined || !uuidPattern.test(roleId)) {
+      throw new Error("Create Role did not navigate to a canonical Role ID.");
+    }
+    await expect(page).toHaveURL(`/roles/${roleId}`);
+    await expect(page.getByRole("heading", { name: roleTitle })).toBeVisible();
+    await expect(
+      page.getByText(role.header.status.draft, { exact: true }),
+    ).toBeVisible();
+
+    const evidence = await readCreatedDraftRoleEvidence(roleId);
+    const jobDescription = evidence.jobDescription;
+    if (jobDescription === null) {
+      throw new Error("Create Role did not persist the pasted JD.");
+    }
+    expect(evidence.role).toEqual({
+      assignedMemberId: syntheticSession.ids.memberId,
+      companyId: fixture.companyId,
+      createdByMemberId: syntheticSession.ids.memberId,
+      currentJobDescriptionId: jobDescription.id,
+      hiringManagerEmail,
+      hiringManagerName,
+      id: roleId,
+      schedulingUrl,
+      status: "draft",
+      timeZone: fixture.companyTimeZone,
+      title: roleTitle,
+      weeklyApprovalTarget,
+    });
+    expect(evidence.company).toEqual({
+      id: fixture.companyId,
+      timeZone: fixture.companyTimeZone,
+    });
+    expect(evidence.target).toEqual({
+      actorMemberId: syntheticSession.ids.memberId,
+      newTarget: weeklyApprovalTarget,
+      oldTarget: null,
+      reason: "initial_role_target",
+      roleId,
+      sequenceNumber: 1,
+    });
+    expect(evidence.brain).toEqual({
+      currentVersionId: null,
+      id: evidence.brain.id,
+      latestApprovedVersionId: null,
+      roleId,
+    });
+    expect(evidence.brain.id).toMatch(uuidPattern);
+    expect(jobDescription).toEqual({
+      contentChecksum: createHash("sha256")
+        .update(pastedJobDescription)
+        .digest("hex"),
+      createdByMemberId: syntheticSession.ids.memberId,
+      effectiveText: pastedJobDescription,
+      extractedText: null,
+      fetchStatus: "succeeded",
+      fetchedAt: jobDescription.fetchedAt,
+      id: jobDescription.id,
+      pastedText: pastedJobDescription,
+      roleId,
+      sourceKind: "pasted_text",
+      sourceUrl: null,
+      versionNumber: 1,
+    });
+    expect(jobDescription.id).toMatch(uuidPattern);
+    expect(jobDescription.fetchedAt).toBeInstanceOf(Date);
+    expect(evidence.audit).toEqual({
+      action: "role.draft_created",
+      actorKind: "member",
+      afterJson: {
+        companyId: fixture.companyId,
+        hasPastedJobDescription: true,
+        status: "draft",
+        weeklyTarget: weeklyApprovalTarget,
+      },
+      beforeJson: null,
+      correlationId: evidence.audit.correlationId,
+      memberId: syntheticSession.ids.memberId,
+      resourceId: roleId,
+      resourceType: "role",
+    });
+    expect(evidence.audit.correlationId).toMatch(uuidPattern);
+    expect(evidence.idempotency).toEqual({
+      completedAt: evidence.idempotency.completedAt,
+      idempotencyKey: evidence.idempotency.idempotencyKey,
+      requestHash: evidence.idempotency.requestHash,
+      resourceId: roleId,
+      resourceType: "role",
+      responseJson: {
+        companyId: fixture.companyId,
+        jobDescriptionVersionId: jobDescription.id,
+        roleBrainId: evidence.brain.id,
+        roleId,
+      },
+      scope: "role.create_draft",
+      status: "completed",
+    });
+    expect(evidence.idempotency.completedAt).toBeInstanceOf(Date);
+    expect(evidence.idempotency.idempotencyKey).toMatch(uuidPattern);
+    expect(evidence.idempotency.requestHash).toMatch(/^[0-9a-f]{64}$/u);
+    await page.goto("/roles?status=draft");
+    await expect(page).toHaveURL("/roles?status=draft");
+    const createdRoleLink = page.getByRole("link", { name: roleTitle });
+    await expect(createdRoleLink).toBeVisible();
+    await page.reload();
+    await expect(createdRoleLink).toBeVisible();
+    await createdRoleLink.click();
+
+    await expect(page).toHaveURL(`/roles/${roleId}`);
+    await expect(page.getByRole("heading", { name: roleTitle })).toBeVisible();
+    await expect(
+      page.getByText(role.header.status.draft, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: fixture.companyName }),
+    ).toHaveAttribute("href", `/companies/${fixture.companySlug}`);
+    await expectDeferredRoleDependencies(page, {
+      companySlug: fixture.companySlug,
+      roleId,
+    });
+
+    expect(
+      await readRoleIntakeArtifactCounts({
+        companyId: fixture.companyId,
+        idempotencyKey,
+        roleTitle,
+      }),
+    ).toEqual({
+      auditEvents: 1,
+      idempotencyRecords: 1,
+      jobDescriptions: 1,
+      roleBrains: 1,
+      roles: 1,
+      targetEvents: 1,
+    });
+  });
+
+  for (const [surface, suffix] of [
+    ["workspace", ""],
+    ["review", "/review"],
+  ] as const) {
+    test(`renders localized not-found for an unknown Role ${surface}`, async ({
+      page,
+    }) => {
+      await page.goto(`/roles/${randomUUID()}${suffix}`);
+
+      await expect(page).toHaveTitle(notFoundCopy.documentTitle);
+      await expect(
+        page.getByRole("heading", { level: 1, name: notFoundCopy.title }),
+      ).toBeVisible();
+      await expect(page.locator('head meta[name="robots"]')).toHaveAttribute(
+        "content",
+        "noindex",
+      );
+    });
+  }
+
+  test("keeps the live table accessible and contained at 320 pixels", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto("/roles");
+
+    await expect(
+      page.getByRole("link", { name: fixture.activeRoleTitle }),
+    ).toBeVisible();
+    const workspaceOverflow = await page
+      .locator('[data-slot="sidebar-inset"]')
+      .evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(workspaceOverflow).toBeLessThanOrEqual(1);
+    await expectNoAccessibilityViolations({
+      attachmentName: "roles-dashboard-mobile-axe-results",
+      page,
+      testInfo,
+    });
+  });
+});

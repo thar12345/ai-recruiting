@@ -163,7 +163,13 @@ function tierBadgeVariant(tier: number) {
   return tier === 1 ? ("info" as const) : ("secondary" as const);
 }
 
-export function ReviewScreen() {
+export function ReviewScreen({
+  companyName,
+  roleTitle,
+}: {
+  companyName: string;
+  roleTitle: string;
+}) {
   const t = useTranslations("Product.Role");
   const pathname = usePathname();
   const [view, setView] = useState<"focus" | "table">("focus");
@@ -212,8 +218,8 @@ export function ReviewScreen() {
           </Button>
           <span className="truncate text-sm text-muted-foreground">
             {t("review.topbar.breadcrumb", {
-              company: "Warp",
-              role: "Sr SDR",
+              company: companyName,
+              role: roleTitle,
             })}
           </span>
         </div>

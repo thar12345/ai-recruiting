@@ -39,4 +39,20 @@ describe("CompanyScreen suppression fixtures", () => {
     expect(screen.queryByText("Marcus Lee")).not.toBeInTheDocument();
     expect(screen.queryByText("marcus@example.com")).not.toBeInTheDocument();
   });
+
+  it("does not link fixture Roles into the live Role workspace", () => {
+    renderWithIntl(<CompanyScreen companyId="warp" />);
+
+    expect(screen.getByRole("table", { name: "Roles" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Roles" })).toHaveAttribute(
+      "tabindex",
+      "0",
+    );
+    expect(
+      document.querySelector('a[href="/roles/demo-role"]'),
+    ).not.toBeInTheDocument();
+    expect(
+      document.querySelector('a[href="/roles/founding-ae"]'),
+    ).not.toBeInTheDocument();
+  });
 });

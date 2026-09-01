@@ -1,9 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { ExternalLinkIcon } from "lucide-react";
 
 import { PageHeader } from "@/components/product/page-header";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -318,17 +316,15 @@ export function CompanyScreen({
               <CardDescription>{t("roles.description")}</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
-              <Table>
+              <Table
+                aria-label={t("roles.title")}
+                scrollRegionLabel={t("roles.title")}
+              >
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("roles.columns.role")}</TableHead>
                     <TableHead>{t("roles.columns.status")}</TableHead>
                     <TableHead>{t("roles.columns.health")}</TableHead>
-                    <TableHead>
-                      <span className="sr-only">
-                        {t("roles.columns.actions")}
-                      </span>
-                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -345,17 +341,6 @@ export function CompanyScreen({
                           approved: role.approved,
                           target: role.target,
                         })}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          render={<Link href={`/roles/${role.id}`} />}
-                          nativeButton={false}
-                          variant="ghost"
-                          size="sm"
-                        >
-                          {t("roles.open")}
-                          <ExternalLinkIcon data-icon="inline-end" />
-                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
