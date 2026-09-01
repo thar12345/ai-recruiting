@@ -2,11 +2,18 @@
  * PRD V1-OUT-1/2/3: the naming rules for the sending asset, and the sending
  * identity that rides on top of it.
  *
- * The approved function names themselves live in
- * `app.sending_inbox_function_names` and are enforced by a foreign key, so this
- * module validates shape only and never restates the list. A local part that
- * passes here can still be refused by the database, and that refusal is the
- * authority.
+ * A mailbox may be named whatever the client asked for (PRD V1-OUT-2,
+ * overridden 2026-09-01), so this module validates that a local part is a
+ * deliverable address and nothing more. `sarah.chen` is as acceptable as
+ * `recruiting`.
+ *
+ * '+' is the one character deliberately excluded from an otherwise permissive
+ * rule, and not on taste: RFC 5233 gives it to subaddressing, and
+ * `company-suppression` strips a plus-tag when deciding whether two addresses
+ * are the same mailbox. A mailbox genuinely containing '+' would be collapsed
+ * onto a different one by that check, which is a correctness problem rather
+ * than a naming preference. The same shape is enforced by
+ * `sending_inboxes_local_part_check`, and that refusal is the authority.
  */
 
 export type SendingDomainName = string;
@@ -28,7 +35,7 @@ export type SendingIdentity = Readonly<{
   signatureText: string;
 }>;
 
-const localPartPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+const localPartPattern = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/u;
 const domainLabelPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 const boundaryWhitespacePattern =
   /^[\u0009-\u000d\u0020]+|[\u0009-\u000d\u0020]+$/gu;

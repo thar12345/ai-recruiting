@@ -135,7 +135,6 @@ const orderOutcomes: ReadonlySet<string> = new Set([
   "actor_forbidden",
   "role_not_found",
   "domain_already_ordered",
-  "inbox_not_function_named",
   "inbox_required",
   "invalid_request",
 ]);

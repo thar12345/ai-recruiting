@@ -80,7 +80,8 @@ test.describe("outreach sending setup", () => {
         await expect(
           dialog.getByLabel(sending.order.fields.sendsAs),
         ).toHaveValue(`Sarah Chen at ${fixture.companyName}`);
-        // PRD V1-OUT-2: the proposal is function-named.
+        // PRD V1-OUT-2: the default proposal is still function-named, even though a
+        // person-named mailbox is now accepted.
         await expect(
           dialog.getByRole("listitem").first().getByRole("textbox"),
         ).toHaveValue(/^recruiting@/u);

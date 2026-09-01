@@ -1070,7 +1070,7 @@
             "domainDescription": "Defaults to the client name followed by careers.com. Edit it if the client wants a different lookalike, such as warprecruiting.com. Provena checks it has not already ordered this domain when you confirm; the registrar is only checked once the order reaches the provider.",
             "domainInvalid": "Enter a domain name such as warprecruiting.com — lowercase letters, numbers and hyphens, with at least one dot and no scheme.",
             "inboxes": "Inboxes",
-            "inboxesDescription": "Inboxes are function-named, never person-named, so the warmed asset survives a hiring-manager change. One inbox per campaign; add more only when the client runs several roles at once.",
+            "inboxesDescription": "Name the mailbox whatever the client wants — a function like recruiting@, or a person like sarah.chen@. One inbox per campaign; add more only when the client runs several roles at once.",
             "sendsAs": "Sends as",
             "sendsAsDescription": "Defaults to {manager}, the role's hiring manager. This name and address appear in every outbound email.",
             "sendsAsFallback": "No hiring manager is recorded for this role, so this defaults to {company}.",
@@ -1080,7 +1080,7 @@
           "feedback": {
             "ordered": "Order recorded. Provisioning and warmup start next; nothing has been sent.",
             "domainTaken": "That domain has already been ordered.",
-            "personNamed": "Inboxes must be function-named, never person-named.",
+            "localPartInvalid": "Use letters and numbers, separated by dots, hyphens or underscores.",
             "inboxRequired": "Order at least one inbox.",
             "roleMissing": "This role no longer exists.",
             "invalid": "Check the domain, inbox names, and sender identity."

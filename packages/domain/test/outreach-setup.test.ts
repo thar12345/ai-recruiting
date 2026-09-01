@@ -380,18 +380,36 @@ describe("the campaign launch decision", () => {
 });
 
 describe("sending names and identity", () => {
-  it("normalizes an approved-shaped function local part", () => {
+  it("normalizes a local part to its lowercase, trimmed form", () => {
     expect(normalizeInboxLocalPart("  Recruiting ")).toEqual({
       ok: true,
       value: "recruiting",
     });
   });
 
+  // PRD V1-OUT-2, overridden: the client picks the name, so a person's name is
+  // as acceptable as a function's.
+  it.each(["sarah.chen", "sarah-chen", "sarah_chen", "recruiting", "hiring2"])(
+    "accepts %o as an inbox local part",
+    (input) => {
+      expect(normalizeInboxLocalPart(input)).toEqual({
+        ok: true,
+        value: input,
+      });
+    },
+  );
+
+  // '+' is excluded because company suppression strips a plus-tag when deciding
+  // whether two addresses are one mailbox, so a mailbox containing one would be
+  // collapsed onto a different mailbox.
   it.each([
     "",
-    "sarah.chen",
     "re cruiting",
     "-talent",
+    ".talent",
+    "talent.",
+    "sarah..chen",
+    "sarah+chen",
     "talent@x",
     "a".repeat(65),
   ])("refuses %o as an inbox local part", (input) => {

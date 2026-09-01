@@ -92,8 +92,8 @@ function OrderFeedback({
       case "domain-already-ordered":
         message = t("order.feedback.domainTaken");
         break;
-      case "inbox-not-function-named":
-        message = t("order.feedback.personNamed");
+      case "inbox-local-part-invalid":
+        message = t("order.feedback.localPartInvalid");
         break;
       case "inbox-required":
         message = t("order.feedback.inboxRequired");
