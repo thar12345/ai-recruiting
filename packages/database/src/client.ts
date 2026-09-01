@@ -3,6 +3,7 @@ import type {
   CandidatePipelinePort,
   MemberAccessPort,
   MemberAdministrationPort,
+  CompanyOverviewPort,
   CompanySuppressionPort,
   OutreachSendingPort,
 } from "@provena/application";
@@ -25,6 +26,7 @@ import {
   type MemberAccessQueryExecutor,
 } from "./member-access-repository.ts";
 import { createMemberAdministrationRepository } from "./member-administration-repository.ts";
+import { createCompanyOverviewRepository } from "./company-overview-repository.ts";
 import {
   createCompanySuppressionRepository,
   type CompanySuppressionActorSession,
@@ -51,6 +53,7 @@ export interface Database
   extends
     CandidatePipelinePort,
     MemberAccessPort,
+    CompanyOverviewPort,
     CompanySuppressionPort,
     MemberAdministrationPort,
     OutreachSendingPort {
@@ -208,6 +211,22 @@ export function createDatabase(
           suppressionActor,
         );
 
+  const companyOverview =
+    suppressionActor === undefined
+      ? null
+      : createCompanyOverviewRepository(
+          executeMemberAccessQuery,
+          () => new RuntimeDatabaseError(),
+          suppressionActor,
+        );
+
+  function requireCompanyOverview(): CompanyOverviewPort {
+    if (closed || options.runtime !== "web" || companyOverview === null) {
+      throw new RuntimeDatabaseError();
+    }
+    return companyOverview;
+  }
+
   function requireCompanySuppression(): CompanySuppressionPort {
     if (closed || options.runtime !== "web" || companySuppression === null) {
       throw new RuntimeDatabaseError();
@@ -215,6 +234,15 @@ export function createDatabase(
     return companySuppression;
   }
   const database = Object.freeze({
+    loadCompanyOverview: async (
+      ...arguments_: Parameters<CompanyOverviewPort["loadCompanyOverview"]>
+    ) => requireCompanyOverview().loadCompanyOverview(...arguments_),
+    loadCompanySendingInfrastructure: async (
+      ...arguments_: Parameters<
+        CompanyOverviewPort["loadCompanySendingInfrastructure"]
+      >
+    ) =>
+      requireCompanyOverview().loadCompanySendingInfrastructure(...arguments_),
     applyCompanySuppression: async (
       ...arguments_: Parameters<
         CompanySuppressionPort["applyCompanySuppression"]

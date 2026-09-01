@@ -22,3 +22,8 @@ export {
   type CompanySuppressionActorSession,
   type CompanySuppressionQueryExecutor,
 } from "./company-suppression-repository.ts";
+export {
+  createCompanyOverviewRepository,
+  type CompanyOverviewActorSession,
+  type CompanyOverviewQueryExecutor,
+} from "./company-overview-repository.ts";

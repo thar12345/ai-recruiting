@@ -58,6 +58,8 @@ function databaseHandle(
     }),
     bindAuthenticatedMember: vi.fn().mockResolvedValue(null),
     findActiveCompanySuppressions: vi.fn().mockResolvedValue([]),
+    loadCompanyOverview: vi.fn().mockResolvedValue(null),
+    loadCompanySendingInfrastructure: vi.fn().mockResolvedValue([]),
     revokeCompanySuppression: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
