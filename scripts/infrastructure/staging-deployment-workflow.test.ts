@@ -368,7 +368,15 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(canary, /functions\/infrastructure-canary\/invoke/u);
   assert.match(canary, /200\|201\|202\|409/u);
   assert.match(canary, /includeOutput=true/u);
+  assert.match(canary, /[.]data[.]id == \$run_id/u);
+  assert.match(canary, /[.]data[.]app[.]id == "provena-workflows"/u);
+  assert.match(canary, /[.]data[.]function[.]id == "infrastructure-canary"/u);
   assert.match(canary, /[.]data[.]output == \{"status":"ok"\}/u);
+  assert.match(canary, /[.]data[.]output == null/u);
+  assert.ok(
+    canary.indexOf('.data.output == {"status":"ok"}') <
+      canary.indexOf(".data.output == null"),
+  );
 });
 
 test("preflights hosted credentials and restores exact deployments on failure", () => {
