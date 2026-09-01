@@ -35,6 +35,7 @@ export function CompanyStoredScreen({
       companyId={view.slug}
       stored={{
         companyId: view.companyId,
+        domains: view.domains,
         persist: (form) => {
           const data = new FormData();
           data.set("companyId", view.companyId);

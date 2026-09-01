@@ -1,5 +1,7 @@
 "use client";
 
+import type { CompanySendingDomainSnapshot } from "@provena/application";
+
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 
@@ -18,6 +20,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { CompanySuppressionCard } from "@/features/companies/components/company-suppression-card";
+import { CompanySendingRegister } from "@/features/companies/components/company-sending-register";
 import { OrderDomainDialog } from "@/features/companies/components/order-domain-dialog";
 import {
   buildSuppressionEntry,
@@ -192,6 +195,12 @@ export type CompanyScreenProps = {
       reasonNote: string;
     }) => void;
     suppressions: readonly SuppressionEntry[];
+    /**
+     * The Company's sending register: its domains, their inboxes, and which
+     * Role holds each. Read-only - ordering creates a Role's campaign version,
+     * so it belongs on that Role's Outreach tab.
+     */
+    domains: readonly CompanySendingDomainSnapshot[];
   }>;
 };
 
@@ -355,59 +364,80 @@ export function CompanyScreen({
             <CardHeader>
               <CardTitle>{t("infrastructure.title")}</CardTitle>
               <CardDescription>
-                {t("infrastructure.description")}
+                {stored === undefined
+                  ? t("infrastructure.description")
+                  : t("infrastructure.registerDescription")}
               </CardDescription>
-              <CardAction>
-                <OrderDomainDialog
-                  company={company.name}
-                  domain={company.domain}
-                  inbox={company.inboxes[0].address}
-                  sender="Hayk G."
-                  triggerLabel={t("infrastructure.order")}
-                />
-              </CardAction>
+              {/*
+                PRD V1-OUT-1, amended: ordering creates the Role's campaign
+                version, and a Company page has no Role in context. With stored
+                data the card is a read-only register; a Role orders from its
+                Outreach tab.
+              */}
+              {stored === undefined ? (
+                <CardAction>
+                  <OrderDomainDialog
+                    company={company.name}
+                    domain={company.domain}
+                    inbox={company.inboxes[0].address}
+                    sender="Hayk G."
+                    triggerLabel={t("infrastructure.order")}
+                  />
+                </CardAction>
+              ) : null}
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-col gap-0.5">
-                  <span className="font-medium">{company.domain}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {t("infrastructure.ordered", { date: company.orderedDate })}
-                  </span>
-                </div>
-                <Badge variant="success">{t("infrastructure.warmed")}</Badge>
-              </div>
-              <Separator />
-              <div className="flex flex-col gap-3">
-                {company.inboxes.map((inbox) => (
-                  <div
-                    key={inbox.address}
-                    className="flex flex-wrap items-center justify-between gap-2"
-                  >
+              {stored === undefined ? null : (
+                <CompanySendingRegister domains={stored.domains} />
+              )}
+              {stored !== undefined ? null : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-col gap-0.5">
-                      <span className="font-medium">{inbox.address}</span>
+                      <span className="font-medium">{company.domain}</span>
                       <span className="text-xs text-muted-foreground">
-                        {inbox.assignment ?? t("infrastructure.unassigned")}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {t("infrastructure.safeDate", {
-                          date: inbox.safeDate,
+                        {t("infrastructure.ordered", {
+                          date: company.orderedDate,
                         })}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant={inboxStatusVariant(inbox.status)}>
-                        {inbox.status === "warmed"
-                          ? t("infrastructure.warmed")
-                          : t("infrastructure.warming")}
-                      </Badge>
-                      <Badge variant="outline">
-                        {t("infrastructure.cap", { count: 30 })}
-                      </Badge>
-                    </div>
+                    <Badge variant="success">
+                      {t("infrastructure.warmed")}
+                    </Badge>
                   </div>
-                ))}
-              </div>
+                  <Separator />
+                  <div className="flex flex-col gap-3">
+                    {company.inboxes.map((inbox) => (
+                      <div
+                        key={inbox.address}
+                        className="flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-medium">{inbox.address}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {inbox.assignment ?? t("infrastructure.unassigned")}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {t("infrastructure.safeDate", {
+                              date: inbox.safeDate,
+                            })}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={inboxStatusVariant(inbox.status)}>
+                            {inbox.status === "warmed"
+                              ? t("infrastructure.warmed")
+                              : t("infrastructure.warming")}
+                          </Badge>
+                          <Badge variant="outline">
+                            {t("infrastructure.cap", { count: 30 })}
+                          </Badge>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
             </CardContent>
           </Card>
 

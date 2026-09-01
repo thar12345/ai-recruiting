@@ -736,7 +736,12 @@
         "warming": "Warming",
         "safeDate": "Safe to send {date}",
         "cap": "{count, number}/day cap",
-        "unassigned": "Warm spare · unassigned"
+        "unassigned": "Warm spare · unassigned",
+        "registerDescription": "Domains and inboxes for this client, and which role holds each. Ordering happens on a role's Outreach tab.",
+        "emptyTitle": "No sending infrastructure yet",
+        "emptyDescription": "A role orders the domain and its inboxes from its Outreach tab.",
+        "heldBy": "Held by {role}",
+        "capUnknown": "No cap until the account type is recorded"
       },
       "suppression": {
         "title": "Suppression list",
