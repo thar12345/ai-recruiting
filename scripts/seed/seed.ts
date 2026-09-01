@@ -437,6 +437,7 @@ async function seedSendingInfrastructure(
 ): Promise<void> {
   const memberId = fixtureId(cplMember.label);
   const companyId = fixtureId(company.label);
+  const roleId = fixtureId(role.label);
   const domainId = fixtureId(sendingDomain.label);
   const orderedAt = daysAgo(now, 24);
 
@@ -523,7 +524,8 @@ async function seedSendingInfrastructure(
          warmup_status, warmup_enabled, slow_ramp_enabled,
          warmup_started_at, warmup_health_score, safe_to_send_at,
          provider_account_type, daily_cap_ceiling,
-         health_status, last_health_sync_at
+         health_status, last_health_sync_at,
+         assigned_role_id, assigned_at
        )
        select
          $1::uuid, $2::uuid, $3::uuid, $4::text, $5::extensions.citext,
@@ -547,7 +549,9 @@ async function seedSendingInfrastructure(
          $10::smallint,
          case when $7::smallint >= policy.minimum_health_score
            then 'healthy' else 'warming' end,
-         $8::timestamptz
+         $8::timestamptz,
+         $11::uuid,
+         case when $11::uuid is null then null else $8::timestamptz end
        from app.sending_warmup_policy as policy
        where policy.id`,
       [
@@ -561,6 +565,9 @@ async function seedSendingInfrastructure(
         hoursAgo(now, 2),
         inbox.accountType,
         inbox.dailyCapCeiling,
+        // The spare is warmed and held by nobody, which is what keeps the
+        // warm-up off the critical path for the next Role.
+        inbox.assignedToRole ? roleId : null,
       ],
     );
   }
