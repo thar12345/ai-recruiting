@@ -131,9 +131,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260831235929",
   }),
   Object.freeze({
+    filename: "20260901010242_assign_sending_inboxes_to_roles.sql",
+    name: "assign_sending_inboxes_to_roles",
+    statements: Object.freeze(["select 12"]),
+    version: "20260901010242",
+  }),
+  Object.freeze({
     filename: "20260901090000_activate_role_dashboard_reads.sql",
     name: "activate_role_dashboard_reads",
-    statements: Object.freeze(["select 12"]),
+    statements: Object.freeze(["select 13"]),
     version: "20260901090000",
   }),
 ]);
