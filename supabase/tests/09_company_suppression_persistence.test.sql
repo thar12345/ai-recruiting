@@ -161,7 +161,9 @@ select is(
 
 select is(
   (
-    select pg_catalog.count(*)::integer from app.company_suppressions
+    select pg_catalog.count(*)::integer
+    from app.company_suppressions as suppression
+    where suppression.company_id = '00000000-0000-4000-8000-000000000921'
   ),
   0,
   'a refused actor writes no suppression'
@@ -238,7 +240,10 @@ select is(
   (
     select pg_catalog.count(*)::integer
     from app.suppression_events as event
+    join app.company_suppressions as suppression
+      on suppression.id = event.suppression_id
     where event.action = 'added'
+      and suppression.company_id = '00000000-0000-4000-8000-000000000921'
   ),
   1,
   'creating a suppression appends its event'
@@ -264,7 +269,11 @@ select is(
 );
 
 select is(
-  (select pg_catalog.count(*)::integer from app.company_suppressions),
+  (
+    select pg_catalog.count(*)::integer
+    from app.company_suppressions as suppression
+    where suppression.company_id = '00000000-0000-4000-8000-000000000921'
+  ),
   1,
   'a repeat add creates no second aggregate'
 );
@@ -326,6 +335,7 @@ select ok(
     select 1
     from app.company_suppressions as suppression
     where suppression.reason = 'client_dnc'
+      and suppression.company_id = '00000000-0000-4000-8000-000000000921'
       and suppression.person_id is null
   ),
   'an unmatched suppression records with no Person and blocks at surface later'
@@ -343,6 +353,7 @@ select is(
         select suppression.id
         from app.company_suppressions as suppression
         where suppression.reason = 'client_dnc'
+          and suppression.company_id = '00000000-0000-4000-8000-000000000921'
       ),
       'Client withdrew the request',
       pg_catalog.transaction_timestamp(),
@@ -358,6 +369,7 @@ select ok(
     select 1
     from app.company_suppressions as suppression
     where suppression.reason = 'client_dnc'
+      and suppression.company_id = '00000000-0000-4000-8000-000000000921'
       and not suppression.is_active
       and suppression.revoked_at is not null
       and suppression.revoked_by_member_id
@@ -387,7 +399,11 @@ select is(
 );
 
 select is(
-  (select pg_catalog.count(*)::integer from app.company_suppressions),
+  (
+    select pg_catalog.count(*)::integer
+    from app.company_suppressions as suppression
+    where suppression.company_id = '00000000-0000-4000-8000-000000000921'
+  ),
   2,
   'reactivation creates no third aggregate'
 );
