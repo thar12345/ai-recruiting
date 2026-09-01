@@ -168,6 +168,37 @@ describe("SendingSetupCard", () => {
     expect(screen.getByText(/warms for 4 days/iu)).toBeVisible();
   });
 
+  // A Role that already sends can still be short of capacity, and capacity is
+  // the sum of the caps it holds. Hiding the spare once the first inbox lands
+  // would make that sum unreachable past one term.
+  it("offers a free spare to a Role that already holds an inbox", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox({ sendable: false, warmupStatus: "warming" }),
+          ]),
+          sendingCapacity: null,
+          state: "warming",
+          spareInboxes: Object.freeze([
+            inbox({
+              email: "talent@warpcareers.com",
+              id: "77777777-7777-4777-8777-777777777777",
+              localPart: "talent",
+            }),
+          ]),
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/add another inbox/iu)).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: "Use talent@warpcareers.com for this role",
+      }),
+    ).toBeEnabled();
+  });
+
   it("shows the Role's capacity as the sum of the inboxes it holds", () => {
     renderWithIntl(
       <SendingSetupCard

@@ -602,6 +602,32 @@ export function SendingSetupCard({
               </ul>
             )}
 
+            {/*
+              A Role's throughput is the sum of the caps of the inboxes it
+              holds, so a Role that already sends can still need more. Claiming
+              a warmed spare adds that capacity immediately; ordering a mailbox
+              costs money and waits out a warm-up, so the spare is offered first.
+            */}
+            {view.inboxes.length === 0 ||
+            view.spareInboxes.length === 0 ? null : (
+              <div className="flex flex-col gap-2 border-t pt-4">
+                <p className="text-sm font-medium">{t("spareTitle")}</p>
+                <p className="text-sm text-muted-foreground">
+                  {t("spareDescription", { count: view.spareInboxes.length })}
+                </p>
+                <div className="flex flex-col gap-2">
+                  {view.spareInboxes.map((spare) => (
+                    <ClaimSpareForm
+                      key={spare.id}
+                      email={spare.email}
+                      inboxId={spare.id}
+                      roleId={view.roleId}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
             <dl className="grid gap-3 text-sm md:grid-cols-2">
               <div className="flex flex-col gap-1">
                 <dt className="font-medium">{t("senderLabel")}</dt>
