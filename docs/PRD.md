@@ -23,7 +23,7 @@ A Sourcing Run is one batch search for candidates. It stores the Strategy used (
 
 A Candidate is one person, attached to one Role. They carry their profile data — including their profile photo, their full work history, and the logos of the companies they have worked at (V1-REV-11/12) — their contact info once enriched, their tier and score and the one-line reason for it, their current state (see the pipeline states in §3.0), and every message ever exchanged with them.
 
-A Campaign is a Role’s outreach setup: which inbox sends, whose name it sends as (the hiring manager), the email steps and delays, and whether the current version of the sequence has been marked client-reviewed (V1-OUT-28).
+A Campaign is a Role’s outreach setup: which inboxes send, whose name it sends as (the hiring manager), the email steps and delays, and whether the current version of the sequence has been marked client-reviewed (V1-OUT-28).
 
 A Reply is an inbound message from a candidate, linked to its Candidate and Campaign, with an AI label (Interested / Not Interested / Other). A reply that cannot be linked to a Candidate is held in the Unmatched bucket until the CPL links it by hand (V1-TRI-17/24).
 
@@ -62,7 +62,7 @@ Surfaced → CPL-Approved or CPL-Rejected (with reason) → Published → In-Seq
 - **V1-INT-11:** When a JD URL is given, the system fetches the page and stores the extracted text on the role.
 - **V1-INT-12:** The form takes the client’s interview scheduling link (a Calendly or Cal.com URL) — the calendar of whoever takes the first interview, usually the hiring manager. The CPL collects it on the intake call; it’s what candidates receive in the intro email after client approval (V1-SCH-2).
 - **V1-INT-13:** The form takes the client’s Slack channel (picker or pasted channel ID).
-- **V1-INT-14:** The form takes a weekly approval target, defaulting to 5 — the top of the range the contract sells, not the bottom.
+- **V1-INT-14:** The form takes a weekly approval target, defaulting to 3. The CPL can raise it within the supported range when the client contract calls for a higher weekly commitment.
 - **V1-INT-15:** The form accepts an optional do-not-contact CSV upload (emails and/or LinkedIn URLs) from the client — current employees, recent applicants, anyone off-limits. Uploaded entries go straight onto the Company’s suppression list (V1-SRC-19), so they’re blocked at both sourcing and send by the same machinery as everything else.
 - **V1-INT-16:** A role can be created with just Company + title; every other field can be filled in later.
 - **V1-INT-17:** A role cannot publish candidates to outreach until it has a JD, a Slack channel, and a warmed sending inbox. The OS shows exactly which of these are missing.
@@ -148,12 +148,15 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 #### Sending infrastructure
 
 - **V1-OUT-1 (CPL):** The CPL can order a lookalike domain for a client from inside the OS, via Instantly’s done-for-you domain service (pattern: {client}careers.com — e.g. warpcareers.com).
-- **V1-OUT-2:** Inboxes are function-named, never person-named — recruiting@warpcareers.com, talent@warpcareers.com — so the warmed asset isn’t tied to one individual and stays usable across roles and hiring-manager changes.
+- **V1-OUT-2:** Inboxes are function-named, never person-named — recruiting@warpcareers.com, talent@warpcareers.com — so the warmed asset isn’t tied to one individual and stays usable across roles and hiring-manager changes. Reusable **over time, not concurrently**: a Role holds its inboxes exclusively while it runs, and an inbox returns to the spare pool when that Role is archived. Sending domains are shared by every Role at a Company; inboxes are not.
+- **V1-OUT-2a:** A Role that holds no inbox at a Company that already has a domain is a state of its own, not “no domain”: the domain is warmed and sending for another Role, and what this Role needs is an inbox rather than a second domain. The OS offers it any warmed inbox no Role holds — claiming one is what lets a second Role start sending the day it opens rather than waiting out another warm-up — and says plainly when every inbox is held and another mailbox has to be ordered.
 - **V1-OUT-3:** The email’s display name and signature are set per campaign and default to the hiring manager — e.g. from “Sarah at Warp <recruiting@warpcareers.com>”, signed by Sarah. The person-to-person feel that drives replies is kept, while the warmed infrastructure stays reusable.
 - **V1-OUT-26:** The OS shows each inbox’s warmup status and its “safe to send from” date.
 - **V1-OUT-27:** The warm-up period is 4–5 days, not the 2–3 weeks Instantly recommends. Their guidance is written for cold _sales_ outreach, where recipients mark mail as spam — and complaint rate is what deliverability actually turns on. Recruiting mail sent one-to-one in a hiring manager’s name, to people whose own careers it concerns, does not draw that complaint rate; the people who ignore it mostly just ignore it. Trading three weeks of setup for a few days is the difference between a role that starts sourcing in week one and one that starts in week four, and the first-submission target in the North-Star metrics assumes the shorter number. The gate itself does not soften: V1-OUT-4 still hard-blocks launch on an unwarmed inbox, the slow ramp (V1-OUT-5) still applies in full, and warm-up still runs permanently in the background. This is a shortened warm-up, not a skipped one. Treat 4–5 days as a measured assumption rather than a settled fact — the OS tracks bounce rate and spam-complaint rate per inbox from the first send, and if either climbs on the pilot client the number goes back up before a second client is onboarded.
 - **V1-OUT-4:** Campaigns cannot launch on an inbox that hasn’t finished warming up. Hard block.
-- **V1-OUT-5:** Each inbox has a hard daily cap of 30 cold emails per day — Instantly’s recommended deliverability ceiling for cold outreach (their number, not Gmail’s technical limit). New inboxes ramp: start around 10/day on the first sending day and rise to the 30 ceiling over the following week or so (Instantly’s slow-ramp feature does this automatically — turn it on). The shortened warm-up (V1-OUT-27) makes the ramp more important, not less — it is the second half of the same protection, and it is not to be compressed alongside the warm-up. Warmup stays on permanently. The cap is configurable, but only downward in V1.
+- **V1-OUT-5:** Each inbox has a hard daily cap — 30 cold emails per day for a standard mailbox — Instantly’s recommended deliverability ceiling for cold outreach (their number, not Gmail’s technical limit). New inboxes ramp: start around 10/day on the first sending day and rise to the 30 ceiling over the following week or so (Instantly’s slow-ramp feature does this automatically — turn it on). The shortened warm-up (V1-OUT-27) makes the ramp more important, not less — it is the second half of the same protection, and it is not to be compressed alongside the warm-up. Warmup stays on permanently. The cap is configurable, but only downward in V1.
+
+  The ceiling belongs to the **mailbox**, and it derives from the ordered account type rather than being one number for every inbox: Instantly's done-for-you AirMail product caps nearer 20/day, and the pilot order decides which applies. So a Role's sending capacity is **the sum of the caps of the inboxes it holds**, and a Role that needs more volume holds another inbox rather than a higher number. Two Roles may not share one, because a three-step sequence turns fifty published candidates into roughly a hundred and fifty sends a week — one inbox's entire ceiling — and sharing would silently halve both Roles against a target neither could then hit. Google and AirMail allow up to five accounts per domain, which is a provider constraint checked when an order is placed rather than a rule encoded here.
 
 #### Campaigns
 
@@ -255,14 +258,14 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
   - Contacted / In-sequence — is the outreach machine actually running (raw volume counts).
   - Assignee — whose problem is it. Trivial with two CPLs, but it makes the table multi-CPL-ready with zero rework later.
 - **V1-DSH-2:** The Health cell shows three numbers, each tied to a specific CPL action:
-  - Approved-this-week vs. the role’s target (e.g. “3 / 5”) — behind means push more candidates through review or outreach.
+  - Approved-this-week vs. the role’s target (e.g. “2 / 3”) — behind means push more candidates through review or outreach.
   - Total submitted — climbing while approvals stall means sourcing is fine but the funnel is clogged at the client.
   - Pending submissions with their age (e.g. “2 pending · 2d”) — aging past a couple of days means chase the client (pairs with the nudge in V1-CLI-10).
 
   Health is the SLA the contract sells, rendered as a glance — it is the point of the whole dashboard; the other columns are context.
 
 - **V1-DSH-3:** Three tabs separate the role lifecycle:
-  - Active — the daily working book; the default view.
+  - Active — the daily working book and the default view; paused roles remain here with a visible Paused status so operational records never disappear.
   - Draft — roles being set up: created but Brain unapproved, inbox still warming.
   - Archived — filled or cancelled; history.
 
@@ -302,11 +305,11 @@ A “+ New Role” button, top-right.
 
 Clicking a row opens that role.
 
-#### V1-SCR-4 — Create Role (full page or modal)
+#### V1-SCR-4 — Create Role modal
 
-Fields, per V1-INT-7–16: company picker (with inline create), role title, hiring manager name + email, JD (URL or pasted text), scheduling link, Slack channel, weekly target (pre-filled with 5), optional do-not-contact CSV upload.
+The modal opens over `/roles`. Fields, per V1-INT-7–16: company picker (with inline create), role title, hiring manager name + email, JD (URL or pasted text), scheduling link, Slack channel, weekly target (pre-filled with 3), optional do-not-contact CSV upload.
 
-Inline validation on every field.
+Inline validation runs when a field loses focus and again on submit.
 
 Saving creates the role as Draft and opens it.
 

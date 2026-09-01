@@ -1,8 +1,8 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime implemented. The durable dispatch foundation — the outbox state machine, the provider-effect lifecycle and its reconciliation contract, the webhook inbox path, and the outreach ports — is checked in `packages/domain`, `packages/application` and `packages/integrations` with in-memory fakes. The `private.claim_outbox_events`, `private.mark_outbox_published`, `private.fail_outbox_event` and `private.accept_webhook_event` functions this document names **do not exist yet**: no migration defines them, and `app.outbox_events`, `app.webhook_inbox`, `app.webhook_dedupe_keys` and `app.idempotency_records` grant nothing to `provena_web` or `provena_worker`. The remaining business functions, events, ingress, Slack, and provider contracts below are feature-owned targets<br>
-**Last updated:** August 31, 2026<br>
-**Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md) and [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md)
+**Status:** Neutral workflow runtime implemented. The hardened, synchronous JD extraction adapter is checked and used by Draft Role intake; it has no credentials and no pull-request test calls a live site. The durable dispatch foundation — the outbox state machine, the provider-effect lifecycle and its reconciliation contract, the webhook inbox path, and the outreach ports — is checked in `packages/domain`, `packages/application` and `packages/integrations` with in-memory fakes. The `private.claim_outbox_events`, `private.mark_outbox_published`, `private.fail_outbox_event` and `private.accept_webhook_event` functions this document names **do not exist yet**: no migration defines them, and `app.outbox_events`, `app.webhook_inbox`, `app.webhook_dedupe_keys` and `app.idempotency_records` grant nothing to `provena_web` or `provena_worker`. The remaining business functions, events, ingress, Slack, and provider contracts below are feature-owned targets<br>
+**Last updated:** September 1, 2026<br>
+**Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
 This document constrains future feature implementations. The infrastructure
 sequence may scaffold the separate workflow deployable, its signed registry,
@@ -249,6 +249,23 @@ Each method accepts an internal validated input plus `ProviderCallContext`, retu
 | Company research | Company Brain version/sources                                       | bounded fixed-schema research                                                                                 | provider selection, citations, timeout/error behavior                         |
 
 Provider capability gates choose adapter configuration, not canonical data shape. The fake adapter must implement the same application port so product development can proceed without an external account.
+
+### Checked JD extraction contract
+
+The checked credentialless adapter accepts public HTTPS Google Docs and generic
+HTML, XHTML, or plain-text pages. It revalidates and pins public DNS on every
+hop, follows at most five redirects, uses a two-second connection and ten-second
+total deadline, limits compressed and decoded content to 2 MiB each, and limits
+normalized output to 250,000 Unicode code points. Pull-request tests use only
+synthetic responses.
+
+The application-visible failure codes are `invalid_url`,
+`blocked_destination`, `redirect_limit`, `timeout`, `http_status`, `too_large`,
+`unsupported_mime`, `login_required`, `empty`, and `extraction_failed`. They
+contain only a correlation ID and route every operator failure to the paste
+fallback. Telemetry records that code plus extractor version, source family, and
+coarse duration/size buckets; URLs, hosts, resolved addresses, headers, and
+response bodies are forbidden.
 
 ## Suppression and send safety
 

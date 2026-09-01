@@ -79,20 +79,53 @@
         "archived": "Archived {count, number}"
       },
       "table": {
-        "title": "Active roles",
-        "description": "The current operating book and delivery health for each role.",
+        "views": {
+          "active": {
+            "title": "Active roles",
+            "description": "Active and paused roles with their current delivery health."
+          },
+          "draft": {
+            "title": "Draft roles",
+            "description": "Roles being prepared before they become active."
+          },
+          "archived": {
+            "title": "Archived roles",
+            "description": "Filled or cancelled roles retained as history."
+          }
+        },
         "columns": {
           "role": "Role",
           "company": "Company",
           "health": "Health",
-          "contacted": "Contacted",
-          "inSequence": "In sequence",
+          "activity": "Contacted / In sequence",
           "assignee": "Assignee"
         },
-        "healthApproved": "{approved, number} / {target, number} approved this week",
-        "healthSubmitted": "{submitted, number} submitted · {pending, plural, =0 {none pending} one {# pending · {days, number}d} other {# pending · {days, number}d}}"
+        "paused": "Paused",
+        "unassigned": "Unassigned",
+        "activity": {
+          "value": "{contacted, number} / {inSequence, number}",
+          "unavailable": "Unavailable"
+        },
+        "health": {
+          "approved": "{approved, number} / {target, number} approved this week",
+          "approvalBehind": "Push more candidates.",
+          "approvalOnTarget": "Weekly target met.",
+          "submitted": "{count, number} submitted total",
+          "submittedInstruction": "Compare with approvals for a client bottleneck.",
+          "pendingCount": "{count, plural, =0 {None pending} one {# pending} other {# pending}}",
+          "pendingAge": "{days, plural, one {oldest # business day} other {oldest # business days}}",
+          "pendingAgeUnavailable": "age unavailable",
+          "pendingWithAge": "{count} · {age}",
+          "pendingNone": "No client follow-up needed.",
+          "pendingCurrent": "Awaiting client review.",
+          "pendingOverdue": "Client follow-up is due — chase the client."
+        }
       },
       "empty": {
+        "active": {
+          "title": "No active roles",
+          "description": "Active and paused roles will appear here."
+        },
         "draft": {
           "title": "No draft roles",
           "description": "Roles being prepared will appear here until their setup is complete."
@@ -102,50 +135,74 @@
           "description": "Filled or cancelled roles will remain available here as history."
         }
       },
+      "unavailable": {
+        "title": "Roles are temporarily unavailable",
+        "description": "The live role register could not be loaded. Try again."
+      },
       "create": {
         "trigger": "New Role",
         "title": "New Role",
         "description": "Start with a company and role title. Everything else can be completed later.",
-        "createCompanyOption": "+ Create new company inline",
         "company": {
           "label": "Company *",
-          "required": "Select or create a company.",
+          "required": "Select a company.",
           "placeholder": "Search companies",
           "empty": "No company found.",
+          "searching": "Searching companies…",
+          "searchUnavailable": "Company search is unavailable. Try again.",
           "triggerLabel": "Open company options",
-          "clearLabel": "Clear company",
-          "newName": "New company name *",
-          "newDomain": "Company website *",
-          "researchDescription": "Creating the draft also starts Company Brain research from this domain."
+          "clearLabel": "Clear company"
         },
         "roleTitle": {
-          "label": "Role title *"
+          "label": "Role title *",
+          "placeholder": "e.g. Founding Account Executive",
+          "required": "Enter a role title.",
+          "tooLong": "Keep the role title to 200 characters or fewer."
         },
         "managerName": {
-          "label": "Hiring manager name"
+          "label": "Hiring manager name",
+          "tooLong": "Keep the hiring manager name to 200 characters or fewer."
         },
         "managerEmail": {
-          "label": "Hiring manager email"
+          "label": "Hiring manager email",
+          "invalid": "Enter a valid hiring manager email."
         },
         "jd": {
           "label": "Job description",
-          "placeholder": "Paste the job description or a public URL"
+          "pasteMode": "Paste text",
+          "urlMode": "Use a URL",
+          "pastePlaceholder": "Paste the job description",
+          "pasteDescription": "Paste text now, or switch back to a URL without losing your entry.",
+          "urlPlaceholder": "https://docs.google.com/…",
+          "urlDescription": "Use a public HTTPS Google Doc or ATS page. Provena extracts and stores the text securely.",
+          "invalidUrl": "Enter a public HTTPS Google Doc or ATS URL.",
+          "tooLong": "Keep the pasted job description to 250,000 characters or fewer.",
+          "fallback": {
+            "invalid": "That URL is not a supported public HTTPS page. Paste the job description to continue.",
+            "blocked": "That URL does not resolve to a public page. Paste the job description to continue.",
+            "timeout": "The page took too long to read. Paste the job description to continue.",
+            "unavailable": "We could not read that page. Paste the job description to continue.",
+            "tooLarge": "That page is too large to extract safely. Paste the job description to continue.",
+            "unsupported": "That page is not supported text or HTML. Paste the job description to continue.",
+            "empty": "We could not find a job description on that page. Paste the job description to continue.",
+            "pasteAction": "Paste job description",
+            "omitAction": "Create without a JD"
+          }
         },
         "scheduling": {
           "label": "Scheduling link",
-          "placeholder": "https://cal.com/…"
-        },
-        "slack": {
-          "label": "Slack channel",
-          "placeholder": "#warp-recruiting"
+          "placeholder": "https://cal.com/…",
+          "description": "Use a secure Calendly or Cal.com link.",
+          "invalid": "Enter a valid Calendly or Cal.com HTTPS link."
         },
         "target": {
           "label": "Weekly approval target",
-          "description": "Defaults to three client-approved candidates each week."
+          "description": "Defaults to three client-approved candidates each week.",
+          "invalid": "Enter a weekly target from 1 to 50."
         },
-        "upload": {
+        "suppressionCsv": {
           "label": "Do-not-contact CSV",
-          "description": "Optional · emails and LinkedIn URLs are added to company suppression."
+          "description": "CSV upload is unavailable until Company suppression intake is connected. You can create the Draft without a CSV."
         },
         "discard": {
           "title": "Discard this role draft?",
@@ -153,7 +210,15 @@
           "keepEditing": "Keep editing",
           "confirm": "Discard changes"
         },
-        "submit": "Create as Draft"
+        "feedback": {
+          "companyInactive": "That company is no longer active. Choose another company.",
+          "companyNotFound": "That company is no longer available. Choose another company.",
+          "idempotencyConflict": "This draft changed while it was being saved. Close the modal and try again.",
+          "invalidInput": "Review the highlighted fields and try again.",
+          "unavailable": "The role could not be created. Your entries are still here; try again."
+        },
+        "submit": "Create as Draft",
+        "submitting": "Creating Draft…"
       }
     },
     "Role": {
@@ -171,14 +236,23 @@
           "sourcing": "Sourcing",
           "candidates": "Candidates",
           "outreach": "Outreach"
+        },
+        "gate": {
+          "brainUnavailable": "Role Brain approval is unavailable. Sourcing, Candidates, and Outreach stay locked.",
+          "brainNotApproved": "Approve the current Role Brain to unlock Sourcing, Candidates, and Outreach."
         }
       },
       "overview": {
         "label": "Role overview",
         "summaryLabel": "Role readiness and health",
+        "unavailable": {
+          "label": "Unavailable",
+          "description": "Live setup details are not available for this role."
+        },
         "properties": {
           "title": "Role properties",
           "description": "Select any field to edit",
+          "unavailableDescription": "Only the persisted company is available until role setup is connected.",
           "fields": {
             "company": "Company",
             "hiringManager": "Hiring manager",
@@ -261,19 +335,13 @@
           "items": {
             "jobDescription": "Job description",
             "slackChannel": "Slack channel",
-            "warmedInbox": "Warmed inbox",
-            "brainApproved": "Role Brain approved"
+            "warmedInbox": "Warmed inbox"
           },
-          "fromUrl": "Added from public URL",
-          "warmingRemaining": "{days, number} days remaining",
-          "warmingSafeDate": "Safe to send {date}",
-          "brainVersion": "Version {version, number}",
-          "approveBelow": "Approve below",
-          "needsTranscript": "Add a transcript first",
+          "itemsLabel": "Publish prerequisites",
+          "itemState": "{item}: {state}",
           "complete": "Complete",
           "incomplete": "Incomplete",
-          "fix": "Fix",
-          "fixItem": "Fix {item}"
+          "unavailable": "Unavailable"
         },
         "thisWeek": {
           "title": "This week",
@@ -287,6 +355,8 @@
           "title": "Company Brain",
           "description": "Shared context for every role at {company}.",
           "ready": "Ready",
+          "unavailable": "Unavailable",
+          "unavailableSummary": "Company Brain status is not available for this role.",
           "summary": "Company research, positioning, competitors, and reusable candidate sell-points.",
           "view": "View Company Brain"
         },
@@ -933,14 +1003,14 @@
         "leadTimeTitle": "Warmup is the longest lead time in setup",
         "leadTimeDescription": "An inbox needs at least {days, number} days of warmup and a healthy score before it can send. Order the domain the day the client signs.",
         "domainTitle": "Sending domain · {domain}",
-        "orderedDescription": "Ordered {date} · {count, plural, one {# inbox} other {# inboxes}}",
+        "orderedDescription": "Ordered {date} · {count, plural, one {# inbox} other {# inboxes}} held by this role",
         "orderedUnknown": "Order date not recorded",
         "statusOrdered": "Ordered, not started",
         "statusWarming": "Warming up",
         "statusWarmed": "Warmed",
         "toggle": "Toggle sending setup details",
-        "noInboxTitle": "No inboxes on this domain",
-        "noInboxDescription": "The domain was ordered without an inbox, so nothing can send from it yet.",
+        "noInboxTitle": "This role has no inbox yet",
+        "noInboxDescription": "{company} already sends from {domain}, but no inbox there is assigned to this role. The daily cap belongs to the mailbox, so each role holds its own rather than sharing one and halving both.",
         "senderLabel": "Sends as",
         "senderAddress": "{sender} <{email}>",
         "senderUnset": "Not set yet",
@@ -1081,6 +1151,20 @@
             "conflict": "The campaign changed while you were looking at it. Reload and try again.",
             "missing": "This campaign no longer exists."
           }
+        },
+        "capacityLabel": "Role sending capacity",
+        "capacityValue": "{total, number} per day across {count, plural, one {# inbox} other {# inboxes}}",
+        "capacityNone": "No capacity yet — this role holds no inbox that can send",
+        "claimSpare": "Use {email} for this role",
+        "spareTitle": "Add another inbox",
+        "spareDescription": "{count, plural, one {# mailbox on this domain is} other {# mailboxes on this domain are}} free. Claiming one adds its cap to this role, rather than paying for another mailbox and waiting out its warm-up.",
+        "claimPending": "Claiming…",
+        "noSpareTitle": "No warmed inbox is free",
+        "noSpareDescription": "Every inbox on {domain} is held by another role. Another mailbox has to be ordered from the provider, and it warms for {days, number} days before it can send.",
+        "claimFeedback": {
+          "claimed": "{email} is now this role's inbox.",
+          "held": "That inbox is already held by another role.",
+          "unavailable": "The inbox could not be claimed. Nothing has changed."
         }
       }
     },

@@ -232,7 +232,7 @@ The current projection for one job being filled.
 | `created_at`, `updated_at`                 | `timestamptz`  | Required                                                             |
 | `activated_at`, `paused_at`, `archived_at` | `timestamptz?` | Lifecycle timestamps                                                 |
 
-Indexes: `(status, updated_at DESC)`, `(company_id, status)`, `(assigned_member_id, status)`. A check/transition function keeps lifecycle timestamps consistent and blocks activation without a time zone. `paused` Roles remain outside the three main dashboard tabs unless product design says whether they appear under Active.
+Indexes: `(status, updated_at DESC)`, `(company_id, status)`, `(assigned_member_id, status)`. A check/transition function keeps lifecycle timestamps consistent and blocks activation without a time zone. The dashboard maps `paused` Roles into the Active tab and renders their Paused status explicitly, so an operational Role never disappears from all three V1 views.
 
 The publish-gate query is computed, not stored: current JD has usable text, Role has a healthy Slack channel, and the selected campaign version uses a warmed inbox. Publishing must re-check these conditions transactionally rather than trust a UI checklist.
 
@@ -1175,7 +1175,7 @@ The database can retain the facts for each option, but these semantics cannot be
 20. **Supabase plan gate:** Production must leave Free and enable backup/PITR meeting the 15-minute database RPO and four-hour RTO before live PII; assign named restore owners and record drills.
 21. **Migration authority (resolved):** [ADR 0001](./adr/0001-supabase-sql-migrations.md) selects Supabase SQL exclusively. Clean replay and drift checks remain mandatory verification, not an open choice.
 22. **Field-encryption boundary:** Approve whether contact/message content needs application-level encryption beyond platform encryption at rest. If yes, define KMS ownership, rotation, blind-HMAC matching, search limitations, and deletion behavior before those columns hold live PII.
-23. **Paused Roles:** The core enum includes `paused`, but the V1 dashboard names only Active, Draft, and Archived tabs. Decide whether Paused is a filter within Active or a separate view so records do not disappear from operations.
+23. **Paused Roles (resolved for V1):** The Active dashboard tab includes both `active` and `paused` Roles. Paused rows retain a visible Paused status; Draft and Archived continue to map to their exact lifecycle values.
 
 ## Official implementation references
 

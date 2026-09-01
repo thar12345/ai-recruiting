@@ -6,6 +6,8 @@ import type {
   CompanyOverviewPort,
   CompanySuppressionPort,
   OutreachSendingPort,
+  RoleDashboardPort,
+  RoleIntakePort,
 } from "@provena/application";
 import type { PoolConfig } from "pg";
 
@@ -32,6 +34,8 @@ import {
   type CompanySuppressionActorSession,
 } from "./company-suppression-repository.ts";
 import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
+import { createRoleDashboardRepository } from "./role-dashboard-repository.ts";
+import { createRoleIntakeRepository } from "./role-intake-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 export type DatabaseRuntime =
@@ -56,7 +60,9 @@ export interface Database
     CompanyOverviewPort,
     CompanySuppressionPort,
     MemberAdministrationPort,
-    OutreachSendingPort {
+    OutreachSendingPort,
+    RoleDashboardPort,
+    RoleIntakePort {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
   readonly close: () => Promise<void>;
 }
@@ -201,6 +207,14 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const roleDashboard = createRoleDashboardRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const roleIntake = createRoleIntakeRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const suppressionActor = options.suppressionActor;
   const companySuppression =
     suppressionActor === undefined
@@ -280,6 +294,14 @@ export function createDatabase(
       }
       return memberAccess.bindAuthenticatedMember(...arguments_);
     },
+    assignSendingInbox: async (
+      ...arguments_: Parameters<OutreachSendingPort["assignSendingInbox"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.assignSendingInbox(...arguments_);
+    },
     checkSendingDomainAvailability: async (
       ...arguments_: Parameters<
         OutreachSendingPort["checkSendingDomainAvailability"]
@@ -333,6 +355,22 @@ export function createDatabase(
       }
       return outreachSending.configureInboxDailyCap(...arguments_);
     },
+    createDraftRole: async (
+      ...arguments_: Parameters<RoleIntakePort["createDraftRole"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleIntake.createDraftRole(...arguments_);
+    },
+    preflightDraftRole: async (
+      ...arguments_: Parameters<RoleIntakePort["preflightDraftRole"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleIntake.preflightDraftRole(...arguments_);
+    },
     findActiveMember: async (
       ...arguments_: Parameters<MemberAccessPort["findActiveMember"]>
     ) => {
@@ -365,6 +403,30 @@ export function createDatabase(
       }
       return outreachSending.loadRoleOutreachSetup(...arguments_);
     },
+    loadRoleActivity: async (
+      ...arguments_: Parameters<RoleDashboardPort["loadRoleActivity"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleDashboard.loadRoleActivity(...arguments_);
+    },
+    loadRoleDashboard: async (
+      ...arguments_: Parameters<RoleDashboardPort["loadRoleDashboard"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleDashboard.loadRoleDashboard(...arguments_);
+    },
+    loadRoleIdentity: async (
+      ...arguments_: Parameters<RoleDashboardPort["loadRoleIdentity"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleDashboard.loadRoleIdentity(...arguments_);
+    },
     orderSendingDomain: async (
       ...arguments_: Parameters<OutreachSendingPort["orderSendingDomain"]>
     ) => {
@@ -395,6 +457,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return memberAdministration.revokeAllowlistMember(...arguments_);
+    },
+    searchActiveRoleCompanies: async (
+      ...arguments_: Parameters<RoleDashboardPort["searchActiveRoleCompanies"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleDashboard.searchActiveRoleCompanies(...arguments_);
     },
   } satisfies Database);
 

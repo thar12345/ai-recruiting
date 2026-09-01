@@ -2,11 +2,8 @@
 
 import type { CompanySendingDomainSnapshot } from "@provena/application";
 
-import { CompanySendingRegister } from "@/features/companies/components/company-sending-register";
-import Link from "next/link";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { ExternalLinkIcon } from "lucide-react";
 
 import { PageHeader } from "@/components/product/page-header";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -23,6 +20,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { CompanySuppressionCard } from "@/features/companies/components/company-suppression-card";
+import { CompanySendingRegister } from "@/features/companies/components/company-sending-register";
 import { OrderDomainDialog } from "@/features/companies/components/order-domain-dialog";
 import {
   buildSuppressionEntry,
@@ -327,17 +325,15 @@ export function CompanyScreen({
               <CardDescription>{t("roles.description")}</CardDescription>
             </CardHeader>
             <CardContent className="p-0">
-              <Table>
+              <Table
+                aria-label={t("roles.title")}
+                scrollRegionLabel={t("roles.title")}
+              >
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("roles.columns.role")}</TableHead>
                     <TableHead>{t("roles.columns.status")}</TableHead>
                     <TableHead>{t("roles.columns.health")}</TableHead>
-                    <TableHead>
-                      <span className="sr-only">
-                        {t("roles.columns.actions")}
-                      </span>
-                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -354,17 +350,6 @@ export function CompanyScreen({
                           approved: role.approved,
                           target: role.target,
                         })}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          render={<Link href={`/roles/${role.id}`} />}
-                          nativeButton={false}
-                          variant="ghost"
-                          size="sm"
-                        >
-                          {t("roles.open")}
-                          <ExternalLinkIcon data-icon="inline-end" />
-                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}

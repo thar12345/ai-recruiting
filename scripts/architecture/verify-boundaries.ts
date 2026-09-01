@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { ESLint } from "eslint";
@@ -14,6 +15,7 @@ const fixtureRoot = fileURLToPath(new URL("./fixtures/", import.meta.url));
 type ImportCase = {
   allowed: boolean;
   name: string;
+  ruleId?: "no-restricted-imports" | "no-restricted-syntax";
   source: string;
 };
 
@@ -36,7 +38,7 @@ async function verifyEslintCases(
     );
 
     const restrictedImports = result.messages.filter(
-      ({ ruleId }) => ruleId === "no-restricted-imports",
+      ({ ruleId }) => ruleId === (importCase.ruleId ?? "no-restricted-imports"),
     );
 
     if (importCase.allowed) {
@@ -67,6 +69,25 @@ function runDependencyFixture(...inputs: string[]) {
 }
 
 async function main() {
+  const integrationsManifest: unknown = JSON.parse(
+    readFileSync(
+      fileURLToPath(
+        new URL("../../packages/integrations/package.json", import.meta.url),
+      ),
+      "utf8",
+    ),
+  );
+  assert(
+    typeof integrationsManifest === "object" &&
+      integrationsManifest !== null &&
+      "exports" in integrationsManifest &&
+      typeof integrationsManifest.exports === "object" &&
+      integrationsManifest.exports !== null,
+    "integrations must declare reviewed subpath exports",
+  );
+  assert.equal("./jd-extraction" in integrationsManifest.exports, true);
+  assert.equal("." in integrationsManifest.exports, false);
+
   const packageEslint = new ESLint({
     cwd: repositoryRoot,
     overrideConfigFile: fileURLToPath(
@@ -134,6 +155,12 @@ async function main() {
         name: "provider ingress",
         source: 'import "@provena/integrations/slack/ingress";',
       },
+      {
+        allowed: true,
+        name: "dynamic provider ingress literal",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/slack/ingress");',
+      },
       ...["workflows", "workflows-readiness", "release", "test"].map(
         (subpath) => ({
           allowed: false,
@@ -141,6 +168,50 @@ async function main() {
           source: `import "@provena/config/${subpath}";`,
         }),
       ),
+      {
+        allowed: false,
+        name: "credentialless execution outside server composition",
+        source: 'import "@provena/integrations/jd-extraction";',
+      },
+      {
+        allowed: false,
+        name: "dynamic credentialless execution outside server composition",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/jd-extraction");',
+      },
+      {
+        allowed: false,
+        name: "interpolated integration import outside server composition",
+        ruleId: "no-restricted-syntax",
+        source:
+          "declare const name: string; void import(`@provena/integrations/${name}`);",
+      },
+      {
+        allowed: false,
+        name: "type-asserted integration import outside server composition",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/jd-extraction" as string);',
+      },
+      {
+        allowed: false,
+        name: "concatenated integration import outside server composition",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/" + "jd-extraction");',
+      },
+      {
+        allowed: false,
+        name: "identifier integration import outside server composition",
+        ruleId: "no-restricted-syntax",
+        source:
+          'const adapter = "@provena/integrations/jd-extraction"; void import(adapter);',
+      },
+      {
+        allowed: false,
+        name: "integration re-export outside server composition",
+        ruleId: "no-restricted-syntax",
+        source:
+          'export { createPublicJobDescriptionResolver } from "@provena/integrations/jd-extraction";',
+      },
       {
         allowed: false,
         name: "provider execution",
@@ -157,6 +228,115 @@ async function main() {
         source: 'import "@provena/testkit";',
       },
     ]);
+
+    await verifyEslintCases(
+      webEslint,
+      "src/server/job-description-resolver.ts",
+      [
+        {
+          allowed: true,
+          name: "credentialless JD server composition",
+          source: 'import "@provena/integrations/jd-extraction";',
+        },
+        {
+          allowed: true,
+          name: "dynamic credentialless JD server composition",
+          ruleId: "no-restricted-syntax",
+          source: 'void import("@provena/integrations/jd-extraction");',
+        },
+        {
+          allowed: false,
+          name: "interpolated integration import in designated composition",
+          ruleId: "no-restricted-syntax",
+          source:
+            "declare const name: string; void import(`@provena/integrations/${name}`);",
+        },
+        {
+          allowed: false,
+          name: "type-asserted integration import in designated composition",
+          ruleId: "no-restricted-syntax",
+          source:
+            'void import("@provena/integrations/jd-extraction" as string);',
+        },
+        {
+          allowed: false,
+          name: "concatenated integration import in designated composition",
+          ruleId: "no-restricted-syntax",
+          source: 'void import("@provena/integrations/" + "jd-extraction");',
+        },
+        {
+          allowed: false,
+          name: "identifier integration import in designated composition",
+          ruleId: "no-restricted-syntax",
+          source:
+            'const adapter = "@provena/integrations/jd-extraction"; void import(adapter);',
+        },
+        {
+          allowed: false,
+          name: "nested JD adapter internals",
+          source: 'import "@provena/integrations/jd-extraction/internal";',
+        },
+        {
+          allowed: false,
+          name: "dynamic nested JD adapter internals",
+          ruleId: "no-restricted-syntax",
+          source:
+            'void import("@provena/integrations/jd-extraction/internal");',
+        },
+        {
+          allowed: false,
+          name: "client JD adapter import",
+          ruleId: "no-restricted-syntax",
+          source:
+            '"use client";\nimport "@provena/integrations/jd-extraction";',
+        },
+        {
+          allowed: false,
+          name: "dynamic client JD adapter import",
+          ruleId: "no-restricted-syntax",
+          source:
+            '"use client";\nvoid import("@provena/integrations/jd-extraction");',
+        },
+        {
+          allowed: false,
+          name: "template-literal dynamic client JD adapter import",
+          ruleId: "no-restricted-syntax",
+          source:
+            '"use client";\nvoid import(`@provena/integrations/jd-extraction`);',
+        },
+        {
+          allowed: false,
+          name: "client JD adapter named re-export in designated composition",
+          ruleId: "no-restricted-syntax",
+          source:
+            '"use client";\nexport { createPublicJobDescriptionResolver } from "@provena/integrations/jd-extraction";',
+        },
+        {
+          allowed: false,
+          name: "JD adapter wildcard re-export in designated composition",
+          ruleId: "no-restricted-syntax",
+          source: 'export * from "@provena/integrations/jd-extraction";',
+        },
+      ],
+    );
+
+    await verifyEslintCases(
+      webEslint,
+      "src/server/actions/jd-extraction-fixture.ts",
+      [
+        {
+          allowed: false,
+          name: "credentialless execution outside designated composition",
+          source: 'import "@provena/integrations/jd-extraction";',
+        },
+        {
+          allowed: false,
+          name: "dynamic execution outside designated composition",
+          ruleId: "no-restricted-syntax",
+          source: 'void import("@provena/integrations/jd-extraction");',
+        },
+      ],
+    );
   } finally {
     process.chdir(originalWorkingDirectory);
   }

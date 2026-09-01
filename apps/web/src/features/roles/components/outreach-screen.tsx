@@ -94,13 +94,16 @@ export type OutreachScreenProps = {
 /**
  * The Sequence and Members cards are still fixture-backed placeholders owned by
  * later slices, so they take the coarse visual state the sending half derived.
- * The tab keeps rendering one route in five states; only the Sending setup and
+ * The tab keeps rendering one route in six states; only the Sending setup and
  * Launch cards read persisted data in this slice.
  */
 function placeholderStateFor(sending: OutreachSendingData): OutreachState {
   if (sending.status !== "ready") return "fresh";
   switch (sending.view.state) {
     case "no_domain":
+    // A Role with no inbox of its own has nothing to sequence or publish
+    // against either, so the placeholder cards read the same as a fresh Role.
+    case "no_inbox":
       return "fresh";
     case "warming":
       return "warming";

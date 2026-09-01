@@ -113,7 +113,13 @@ Read-only polling cannot guarantee immediate provider-side suppression. The spik
 
 Granola is a transcript source, not a required API integration in V1: the CPL pastes or uploads its output. Stored transcript lines provide evidence references for extracted Role Brain items.
 
-JD URLs are fetched only by a hardened server-side extraction boundary: allowlisted protocols, redirect and timeout limits, response-size and content-type checks, private/reserved-network blocking, sanitization, and explicit failure states. Provena stores the original URL, extracted text, and provenance; pasted text remains the fallback.
+JD URLs are fetched synchronously from the web deployable only through the
+credentialless, server-only exception in
+[ADR 0007](./adr/0007-bounded-web-document-extraction.md). The hardened boundary
+allows public HTTPS, enforces redirect and timeout limits, bounds compressed and
+decoded bytes plus extracted text, checks content type, pins public DNS results,
+parses markup inertly, and returns explicit safe failures. Provena stores the
+original URL, extracted text, and provenance; pasted text remains the fallback.
 
 The web-research provider for the one-shot Company Brain is not selected. It sits behind a bounded research adapter and must return source provenance plus the fixed PRD schema.
 

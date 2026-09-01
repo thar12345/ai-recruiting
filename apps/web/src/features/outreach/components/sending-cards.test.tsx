@@ -2,12 +2,14 @@ import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  claimSendingInboxAction: vi.fn(),
   configureInboxDailyCapAction: vi.fn(),
   launchCampaignAction: vi.fn(),
   orderSendingDomainAction: vi.fn(),
 }));
 
 vi.mock("@/features/outreach/sending-actions", () => ({
+  claimSendingInboxAction: mocks.claimSendingInboxAction,
   configureInboxDailyCapAction: mocks.configureInboxDailyCapAction,
   launchCampaignAction: mocks.launchCampaignAction,
   orderSendingDomainAction: mocks.orderSendingDomainAction,
@@ -78,6 +80,8 @@ function view(
     proposedSenderDisplayName: "Sarah Chen at Warp",
     proposedSignatureText: "Sarah Chen",
     publishedMemberCount: 0,
+    sendingCapacity: 30,
+    spareInboxes: Object.freeze([]),
     roleId: "66666666-6666-4666-8666-666666666666",
     senderDisplayName: "Sarah Chen at Warp",
     signatureText: "Sarah Chen",
@@ -113,6 +117,146 @@ describe("SendingSetupCard", () => {
   });
 
   // PRD V1-OUT-26/27: the card shows the status, both operands, and the date.
+  // PRD V1-OUT-5: the cap belongs to the mailbox, so a Role holding two inboxes
+  // has both their caps. Showing one ceiling would understate it and hide that
+  // more volume needs another mailbox rather than a setting.
+  // A second Role at a Company whose domain is already sending. It holds no
+  // inbox, and the Company plainly has a domain - so telling it there is no
+  // domain, and offering to order another, would be false twice over.
+  it("offers a warm spare rather than a second domain", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([]),
+          sendingCapacity: null,
+          spareInboxes: Object.freeze([
+            inbox({
+              email: "talent@warpcareers.com",
+              id: "77777777-7777-4777-8777-777777777777",
+              localPart: "talent",
+            }),
+          ]),
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/this role has no inbox yet/iu)).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: "Use talent@warpcareers.com for this role",
+      }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Order sending domain" }),
+    ).toBeNull();
+  });
+
+  // With every inbox held, the honest answer is that another mailbox has to be
+  // bought and warmed - not that a button will fix it.
+  it("says another mailbox must be ordered when no spare is free", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([]),
+          sendingCapacity: null,
+          spareInboxes: Object.freeze([]),
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/no warmed inbox is free/iu)).toBeVisible();
+    expect(screen.getByText(/warms for 4 days/iu)).toBeVisible();
+  });
+
+  // A Role that already sends can still be short of capacity, and capacity is
+  // the sum of the caps it holds. Hiding the spare once the first inbox lands
+  // would make that sum unreachable past one term.
+  it("offers a free spare to a Role that already holds an inbox", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox({ sendable: false, warmupStatus: "warming" }),
+          ]),
+          sendingCapacity: null,
+          state: "warming",
+          spareInboxes: Object.freeze([
+            inbox({
+              email: "talent@warpcareers.com",
+              id: "77777777-7777-4777-8777-777777777777",
+              localPart: "talent",
+            }),
+          ]),
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/add another inbox/iu)).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: "Use talent@warpcareers.com for this role",
+      }),
+    ).toBeEnabled();
+  });
+
+  it("shows the Role's capacity as the sum of the inboxes it holds", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox(),
+            inbox({
+              dailyCapCeiling: 20,
+              effectiveDailyCap: 20,
+              email: "talent@warpcareers.com",
+              id: "77777777-7777-4777-8777-777777777777",
+              localPart: "talent",
+            }),
+          ]),
+          sendingCapacity: 50,
+        })}
+      />,
+    );
+
+    // The summary composes several fragments, so match the element's own text.
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.textContent?.includes("50 per day across 2 inboxes") ===
+          true,
+        { selector: "[data-slot='card-description']" },
+      ),
+    ).toBeVisible();
+  });
+
+  it("says a Role with nothing sendable has no capacity yet", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox({
+              effectiveDailyCap: null,
+              healthScore: 61,
+              sendable: false,
+              unmet: Object.freeze(["health_below_threshold" as const]),
+              warmupStatus: "warming",
+            }),
+          ]),
+          sendingCapacity: null,
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.textContent?.toLowerCase().includes("no capacity yet") ===
+          true,
+        { selector: "[data-slot='card-description']" },
+      ),
+    ).toBeVisible();
+  });
+
   it("names the unmet health operand on a warming inbox", () => {
     renderWithIntl(
       <SendingSetupCard
