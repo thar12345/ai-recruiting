@@ -19,6 +19,16 @@ export {
   type NormalizedCandidateTransition,
 } from "./candidate-pipeline.ts";
 export {
+  projectRoleHealthSignals,
+  roleDashboardFilters,
+  roleLifecycleStatuses,
+  roleStatusMatchesDashboardFilter,
+  type RoleDashboardFilter,
+  type RoleHealthFacts,
+  type RoleHealthSignals,
+  type RoleLifecycleStatus,
+} from "./role-dashboard.ts";
+export {
   normalizeMemberEmail,
   type ActiveMember,
   type AllowlistMember,

@@ -1,0 +1,114 @@
+// @vitest-environment node
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  close: vi.fn(),
+  createDatabase: vi.fn(),
+  loadRoleIdentity: vi.fn(),
+  redirect: vi.fn(),
+  requireActiveMember: vi.fn(),
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("@provena/application", () => ({
+  loadRoleIdentity: mocks.loadRoleIdentity,
+}));
+vi.mock("@provena/config/web-server", () => ({
+  webServerConfig: Object.freeze({ databaseUrl: "postgresql://test-only" }),
+}));
+vi.mock("@provena/database", () => ({
+  createDatabase: mocks.createDatabase,
+}));
+vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
+vi.mock("@/lib/auth/require-member", () => ({
+  requireActiveMember: mocks.requireActiveMember,
+}));
+
+import { loadRoleWorkspaceData } from "./role-workspace-data";
+
+const actor = Object.freeze({
+  authUserId: "00000000-0000-4000-8000-000000000201",
+  id: "00000000-0000-4000-8000-000000000101",
+});
+const roleId = "00000000-0000-4000-8000-000000000301";
+const database = Object.freeze({ close: mocks.close });
+
+describe("loadRoleWorkspaceData", () => {
+  beforeEach(() => {
+    mocks.close.mockReset().mockResolvedValue(undefined);
+    mocks.createDatabase.mockReset().mockReturnValue(database);
+    mocks.loadRoleIdentity.mockReset().mockResolvedValue({
+      identity: {
+        company: {
+          companyId: "00000000-0000-4000-8000-000000000401",
+          name: "Acme",
+          slug: "acme",
+        },
+        roleId,
+        status: "draft",
+        title: "Account Executive",
+      },
+      ok: true,
+    });
+    mocks.redirect.mockReset().mockImplementation((destination: string) => {
+      throw new Error(`redirect:${destination}`);
+    });
+    mocks.requireActiveMember.mockReset().mockResolvedValue(actor);
+  });
+
+  it("maps the persisted Role and Company identity without fixture fallback", async () => {
+    await expect(loadRoleWorkspaceData(roleId)).resolves.toEqual({
+      status: "ready",
+      view: {
+        companyName: "Acme",
+        companySlug: "acme",
+        roleId,
+        status: "draft",
+        title: "Account Executive",
+      },
+    });
+    expect(mocks.loadRoleIdentity).toHaveBeenCalledWith(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId,
+    });
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("preserves not-found and redirects a forbidden actor only after close", async () => {
+    mocks.loadRoleIdentity.mockResolvedValueOnce({
+      error: { code: "role_not_found", kind: "not_found" },
+      ok: false,
+    });
+    await expect(loadRoleWorkspaceData(roleId)).resolves.toEqual({
+      status: "not_found",
+    });
+
+    mocks.loadRoleIdentity.mockResolvedValueOnce({
+      error: { code: "roles_dashboard_forbidden", kind: "forbidden" },
+      ok: false,
+    });
+    await expect(loadRoleWorkspaceData(roleId)).rejects.toThrow(
+      "redirect:/not-authorized",
+    );
+    expect(mocks.close).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["query", "close"] as const)(
+    "degrades a %s failure to unavailable",
+    async (failure) => {
+      if (failure === "query") {
+        mocks.loadRoleIdentity.mockRejectedValue(
+          new Error("private query detail"),
+        );
+      } else {
+        mocks.close.mockRejectedValue(new Error("private close detail"));
+      }
+
+      await expect(loadRoleWorkspaceData(roleId)).resolves.toEqual({
+        status: "unavailable",
+      });
+    },
+  );
+});

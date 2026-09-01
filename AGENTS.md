@@ -19,12 +19,20 @@ PostgreSQL through `private.order_sending_domain`,
 `private.configure_inbox_daily_cap` and `private.launch_campaign`, and the
 warm-up readiness policy is a stored row rather than a constant. That slice
 appends an outbox row and makes no provider call; no dispatcher drains it yet,
-so no external side effect exists. The Company page suppression card and its
-modal are built and tested but hold their list in client state, because the
-protected functions and grants that would persist them are not written. Auth now
-has checked Google-only OAuth initiation, PKCE callback, SSR cookie handling,
-fail-closed admission/binding, continuing active-Member guards, shell identity,
-and logout; local/CI browser tests use only synthetic Supabase identities.
+so no external side effect exists. The Roles home is a read-only exception: its
+lifecycle tabs, event-derived health, and Role route identity load through
+active-Member-pair-checked protected functions. Contacted/In-sequence remains
+explicitly unavailable until Engineer B publishes B-A1-READ; A1 does not inspect
+B-owned tables as a substitute. A live Role overview shows persisted identity
+but keeps setup facts unavailable or empty instead of presenting fixture facts
+as stored truth. Create Role and the remaining Role panels are still
+fixture-backed until their vertical slices land. The Company page suppression
+card and its modal are built and tested but hold their list in client state,
+because the protected functions and grants that would persist them are not
+written. Auth now has checked Google-only
+OAuth initiation, PKCE callback, SSR cookie handling, fail-closed
+admission/binding, continuing active-Member guards, shell identity, and logout;
+local/CI browser tests use only synthetic Supabase identities.
 Settings now lists active Members from PostgreSQL and provides audited
 add/reactivation and final-Member-safe revocation commands; revocation blocks
 the next guarded request without globally deleting Supabase sessions. Hosted

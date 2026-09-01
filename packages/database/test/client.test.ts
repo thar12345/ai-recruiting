@@ -266,7 +266,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260831071531",
+        currentRevision: "20260901090000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -275,7 +275,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260831071531",
+      currentRevision: "20260901090000",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });
@@ -284,9 +284,8 @@ describe("runtime database client", () => {
     await database.close();
   });
 
-  // The Outreach tab reads columns the sending-infrastructure revision added,
-  // so the web runtime must refuse a database that predates it rather than
-  // rendering a screen from columns that are not there.
+  // The default Roles screen requires the dashboard functions, so the web
+  // runtime must refuse a database that predates them.
   it("refuses a database below the web runtime floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {

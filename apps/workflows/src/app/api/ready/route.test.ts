@@ -87,12 +87,24 @@ function databaseHandle(
       warmupStartedAt: null,
     }),
     listActiveMembers: vi.fn().mockResolvedValue([]),
+    loadRoleActivity: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    loadRoleDashboard: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    loadRoleIdentity: vi.fn().mockResolvedValue({
+      outcome: "not_found",
+    }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
     orderSendingDomain: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     recordTransition: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     revokeAllowlistMember: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    searchActiveRoleCompanies: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
   } satisfies Database;

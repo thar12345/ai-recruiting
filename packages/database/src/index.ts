@@ -27,3 +27,7 @@ export {
   type CompanyOverviewActorSession,
   type CompanyOverviewQueryExecutor,
 } from "./company-overview-repository.ts";
+export {
+  createRoleDashboardRepository,
+  type RoleDashboardQueryExecutor,
+} from "./role-dashboard-repository.ts";

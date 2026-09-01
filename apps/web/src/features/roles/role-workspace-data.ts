@@ -1,0 +1,66 @@
+import "server-only";
+
+import { loadRoleIdentity } from "@provena/application";
+import { webServerConfig } from "@provena/config/web-server";
+import { createDatabase, type Database } from "@provena/database";
+import type { RoleLifecycleStatus } from "@provena/domain";
+import { redirect } from "next/navigation";
+
+import { requireActiveMember } from "@/lib/auth/require-member";
+
+export type RoleWorkspaceView = Readonly<{
+  companyName: string;
+  companySlug: string;
+  roleId: string;
+  status: RoleLifecycleStatus;
+  title: string;
+}>;
+
+export type RoleWorkspaceDataState =
+  | Readonly<{ status: "ready"; view: RoleWorkspaceView }>
+  | Readonly<{ status: "not_found" }>
+  | Readonly<{ status: "unavailable" }>;
+
+/** Resolve a persisted Role identity without leaking the database record. */
+export async function loadRoleWorkspaceData(
+  roleId: string,
+): Promise<RoleWorkspaceDataState> {
+  const actor = await requireActiveMember();
+  let database: Database | undefined;
+  let result: Awaited<ReturnType<typeof loadRoleIdentity>>;
+
+  try {
+    database = createDatabase(webServerConfig.databaseUrl, {
+      runtime: "web",
+      suppressionActor: {
+        authUserId: actor.authUserId,
+        memberId: actor.id,
+      },
+    });
+    result = await loadRoleIdentity(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId,
+    });
+    await database.close();
+  } catch {
+    await database?.close().catch(() => undefined);
+    return Object.freeze({ status: "unavailable" });
+  }
+
+  if (!result.ok) {
+    if (result.error.kind === "forbidden") redirect("/not-authorized");
+    return Object.freeze({ status: "not_found" });
+  }
+
+  return Object.freeze({
+    status: "ready",
+    view: Object.freeze({
+      companyName: result.identity.company.name,
+      companySlug: result.identity.company.slug,
+      roleId: result.identity.roleId,
+      status: result.identity.status,
+      title: result.identity.title,
+    }),
+  });
+}

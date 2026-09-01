@@ -79,20 +79,53 @@
         "archived": "Archived {count, number}"
       },
       "table": {
-        "title": "Active roles",
-        "description": "The current operating book and delivery health for each role.",
+        "views": {
+          "active": {
+            "title": "Active roles",
+            "description": "Active and paused roles with their current delivery health."
+          },
+          "draft": {
+            "title": "Draft roles",
+            "description": "Roles being prepared before they become active."
+          },
+          "archived": {
+            "title": "Archived roles",
+            "description": "Filled or cancelled roles retained as history."
+          }
+        },
         "columns": {
           "role": "Role",
           "company": "Company",
           "health": "Health",
-          "contacted": "Contacted",
-          "inSequence": "In sequence",
+          "activity": "Contacted / In sequence",
           "assignee": "Assignee"
         },
-        "healthApproved": "{approved, number} / {target, number} approved this week",
-        "healthSubmitted": "{submitted, number} submitted · {pending, plural, =0 {none pending} one {# pending · {days, number}d} other {# pending · {days, number}d}}"
+        "paused": "Paused",
+        "unassigned": "Unassigned",
+        "activity": {
+          "value": "{contacted, number} / {inSequence, number}",
+          "unavailable": "Unavailable"
+        },
+        "health": {
+          "approved": "{approved, number} / {target, number} approved this week",
+          "approvalBehind": "Push more candidates.",
+          "approvalOnTarget": "Weekly target met.",
+          "submitted": "{count, number} submitted total",
+          "submittedInstruction": "Compare with approvals for a client bottleneck.",
+          "pendingCount": "{count, plural, =0 {None pending} one {# pending} other {# pending}}",
+          "pendingAge": "{days, plural, one {oldest # business day} other {oldest # business days}}",
+          "pendingAgeUnavailable": "age unavailable",
+          "pendingWithAge": "{count} · {age}",
+          "pendingNone": "No client follow-up needed.",
+          "pendingCurrent": "Awaiting client review.",
+          "pendingOverdue": "Client follow-up is due — chase the client."
+        }
       },
       "empty": {
+        "active": {
+          "title": "No active roles",
+          "description": "Active and paused roles will appear here."
+        },
         "draft": {
           "title": "No draft roles",
           "description": "Roles being prepared will appear here until their setup is complete."
@@ -101,6 +134,10 @@
           "title": "No archived roles",
           "description": "Filled or cancelled roles will remain available here as history."
         }
+      },
+      "unavailable": {
+        "title": "Roles are temporarily unavailable",
+        "description": "The live role register could not be loaded. Try again."
       },
       "create": {
         "trigger": "New Role",
@@ -176,9 +213,14 @@
       "overview": {
         "label": "Role overview",
         "summaryLabel": "Role readiness and health",
+        "unavailable": {
+          "label": "Unavailable",
+          "description": "Live setup details are not available for this role."
+        },
         "properties": {
           "title": "Role properties",
           "description": "Select any field to edit",
+          "unavailableDescription": "Only the persisted company is available until role setup is connected.",
           "fields": {
             "company": "Company",
             "hiringManager": "Hiring manager",
@@ -287,6 +329,8 @@
           "title": "Company Brain",
           "description": "Shared context for every role at {company}.",
           "ready": "Ready",
+          "unavailable": "Unavailable",
+          "unavailableSummary": "Company Brain status is not available for this role.",
           "summary": "Company research, positioning, competitors, and reusable candidate sell-points.",
           "view": "View Company Brain"
         },

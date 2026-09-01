@@ -4,6 +4,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
+import type { RoleLifecycleStatus } from "@provena/domain";
 
 import {
   Breadcrumb,
@@ -14,25 +15,12 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import type {
-  RoleBrainStatus,
-  RoleLifecycleStatus,
-  RoleOverviewModel,
-  RoleWorkspaceState,
-} from "@/features/roles/overview-fixtures";
-import {
-  roleOverviewFixture,
-  roleOverviewModelsByState,
-} from "@/features/roles/overview-fixtures";
+import { Button, buttonVariants } from "@/components/ui/button";
+import type { RoleBrainStatus } from "@/features/roles/overview-fixtures";
 import { cn } from "@/lib/utils";
 
-export type {
-  RoleBrainStatus,
-  RoleLifecycleStatus,
-  RoleOverviewModel,
-  RoleWorkspaceState,
-} from "@/features/roles/overview-fixtures";
+export type { RoleBrainStatus } from "@/features/roles/overview-fixtures";
+export type { RoleLifecycleStatus } from "@provena/domain";
 
 export type RoleWorkspaceTab =
   "overview" | "sourcing" | "candidates" | "outreach";
@@ -72,6 +60,8 @@ const workspaceTabs = [
   },
 ] as const satisfies readonly WorkspaceTabItem[];
 
+const currentPageAriaValue = "page" as const;
+
 function inferActiveTab(pathname: string): RoleWorkspaceTab {
   if (pathname.endsWith("/sourcing")) {
     return "sourcing";
@@ -90,38 +80,28 @@ function inferActiveTab(pathname: string): RoleWorkspaceTab {
 
 export type RoleWorkspaceHeaderProps = {
   activeTab?: RoleWorkspaceTab;
-  companyId?: string;
-  companyName?: string;
-  roleId?: string;
-  roleTitle?: string;
-  model?: RoleOverviewModel;
-  lifecycleStatus?: RoleLifecycleStatus;
-  brainStatus?: RoleBrainStatus;
-  /** @deprecated Prefer model for new feature work. */
-  state?: RoleWorkspaceState;
+  companyName: string;
+  companySlug: string;
+  roleId: string;
+  roleTitle: string;
+  lifecycleStatus: RoleLifecycleStatus;
+  brainStatus: RoleBrainStatus;
   className?: string;
 };
 
 export function RoleWorkspaceHeader({
   activeTab,
-  companyId = roleOverviewFixture.role.companyId,
-  companyName = roleOverviewFixture.role.company,
+  companyName,
+  companySlug,
   roleId,
-  roleTitle = roleOverviewFixture.role.title,
-  model,
+  roleTitle,
   lifecycleStatus,
   brainStatus,
-  state = "active",
   className,
 }: RoleWorkspaceHeaderProps) {
   const pathname = usePathname();
   const t = useTranslations("Product.Role");
   const selectedTab = activeTab ?? inferActiveTab(pathname);
-  const legacyModel = roleOverviewModelsByState[state];
-  const resolvedLifecycleStatus =
-    lifecycleStatus ?? model?.lifecycleStatus ?? legacyModel.lifecycleStatus;
-  const resolvedBrainStatus =
-    brainStatus ?? model?.setup.brainStatus ?? legacyModel.setup.brainStatus;
   const lifecycleBadge = {
     active: {
       label: t("header.status.active"),
@@ -139,10 +119,8 @@ export function RoleWorkspaceHeader({
       label: t("header.status.paused"),
       variant: "warning" as const,
     },
-  }[resolvedLifecycleStatus];
-  const resolvedRoleId =
-    roleId ?? pathname.match(/^\/roles\/([^/]+)/)?.[1] ?? "demo-role";
-  const roleRoot = `/roles/${resolvedRoleId}`;
+  }[lifecycleStatus];
+  const roleRoot = `/roles/${roleId}`;
 
   return (
     <header className={cn("border-b bg-card px-4 pt-4 md:px-6", className)}>
@@ -151,7 +129,7 @@ export function RoleWorkspaceHeader({
           <BreadcrumbList>
             <BreadcrumbItem>
               <BreadcrumbLink
-                render={<Link href={`/companies/${companyId}` as Route} />}
+                render={<Link href={`/companies/${companySlug}` as Route} />}
               >
                 {companyName}
               </BreadcrumbLink>
@@ -175,7 +153,7 @@ export function RoleWorkspaceHeader({
             {workspaceTabs.map((tab) => {
               const isSelected = selectedTab === tab.id;
               const isLocked =
-                resolvedBrainStatus !== "approved" && tab.id !== "overview";
+                brainStatus !== "approved" && tab.id !== "overview";
 
               if (isLocked) {
                 return (
@@ -191,23 +169,18 @@ export function RoleWorkspaceHeader({
               }
 
               return (
-                <Button
+                <Link
                   key={tab.id}
-                  variant="ghost"
+                  href={`${roleRoot}${tab.suffix}` as Route}
+                  aria-current={isSelected ? currentPageAriaValue : undefined}
                   className={cn(
+                    buttonVariants({ variant: "ghost" }),
                     "rounded-none border-x-0 border-t-0 border-b-2 border-transparent",
                     { "border-primary": isSelected },
                   )}
-                  render={
-                    <Link
-                      href={`${roleRoot}${tab.suffix}` as Route}
-                      aria-current={isSelected}
-                    />
-                  }
-                  nativeButton={false}
                 >
                   {t(tab.labelKey)}
-                </Button>
+                </Link>
               );
             })}
           </div>

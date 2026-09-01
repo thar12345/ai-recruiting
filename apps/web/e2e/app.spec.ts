@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { syntheticMemberDisplayName, test } from "./authenticated-test";
+import { createStoredRoleFixture } from "./roles-dashboard-fixture";
 
 async function openApplicationThemeMenu(page: Page) {
   const shell = englishMessages.Product.Shell;
@@ -61,26 +62,30 @@ test.describe("application shell", () => {
 
   test("keeps the core recruiting workspaces routable and accessible", async ({
     page,
+    syntheticSession,
   }, testInfo) => {
+    const storedRole = await createStoredRoleFixture(
+      syntheticSession.ids.memberId,
+    );
     const routes = [
-      ["/roles/demo-role", "Sr SDR", "role-overview"],
+      [`/roles/${storedRole.roleId}`, storedRole.roleTitle, "role-overview"],
       [
-        "/roles/demo-role/sourcing",
+        `/roles/${storedRole.roleId}/sourcing`,
         englishMessages.Product.Role.header.tabs.sourcing,
         "role-sourcing",
       ],
       [
-        "/roles/demo-role/review",
+        `/roles/${storedRole.roleId}/review`,
         englishMessages.Product.Role.review.actions.approve,
         "role-review",
       ],
       [
-        "/roles/demo-role/candidates",
+        `/roles/${storedRole.roleId}/candidates`,
         englishMessages.Product.Role.header.tabs.candidates,
         "role-candidates",
       ],
       [
-        "/roles/demo-role/outreach",
+        `/roles/${storedRole.roleId}/outreach`,
         englishMessages.Product.Role.header.tabs.outreach,
         "role-outreach",
       ],
@@ -127,6 +132,12 @@ test.describe("application shell", () => {
         ),
       )
       .toBe("dark");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: englishMessages.Product.Roles.title,
+      }),
+    ).toBeVisible();
     await expectNoAccessibilityViolations({
       attachmentName: "roles-dark-axe-results",
       page,
@@ -237,10 +248,14 @@ test.describe("application shell", () => {
 
   test("exposes state seams for review decisions and sourcing runs", async ({
     page,
+    syntheticSession,
   }) => {
     const role = englishMessages.Product.Role;
+    const storedRole = await createStoredRoleFixture(
+      syntheticSession.ids.memberId,
+    );
 
-    await page.goto("/roles/demo-role/review");
+    await page.goto(`/roles/${storedRole.roleId}/review`);
     await expect(
       page.getByText("Candidate 12 of 87", { exact: true }),
     ).toBeVisible();
@@ -277,10 +292,10 @@ test.describe("application shell", () => {
       .getByRole("button", { name: role.review.table.confirmation.cancel })
       .click();
 
-    await page.goto("/roles/demo-role/sourcing");
+    await page.goto(`/roles/${storedRole.roleId}/sourcing`);
     await page.getByRole("button", { name: /^Run 2/ }).click();
     await expect(
-      page.locator('a[href="/roles/demo-role/review?run=2"]'),
+      page.locator(`a[href="/roles/${storedRole.roleId}/review?run=2"]`),
     ).toBeVisible();
     await expect(page.getByText("Quinn Davis", { exact: true })).toBeHidden();
     await page

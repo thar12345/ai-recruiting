@@ -110,14 +110,18 @@ from the ceiling its provider account type carries, and refuse a launch whose
 warm-up, client-review or publication gates are unmet, with the readiness policy
 stored as a row so moving it is a settings change. That slice appends one
 `app.outbox_events` row and makes no provider call; nothing drains that outbox
-yet, so no external side effect exists. Company suppression and the durable
-dispatch foundation are checked as domain, application and UI code with
-in-memory ports, and neither persists: the protected functions and grants they
-need are not written. The web app adds Google OAuth initiation, a PKCE callback,
-SSR cookie refresh, continuing Member authorization, logout, and an
-authoritative Settings allowlist around the otherwise fixture-backed product.
-The hosted Google provider, hook selection, and Member bootstrap remain inactive
-pending separate approval.
+yet, so no external side effect exists. The checked Roles dashboard slice adds
+active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
+Role route identity. Contacted/In-sequence stays explicitly unavailable until
+Engineer B publishes B-A1-READ; the A1 slice does not inspect B-owned tables as a
+substitute and adds no recruiting mutation. Company suppression
+and the durable dispatch foundation are checked as domain, application and UI
+code with in-memory ports, and neither persists: the protected functions and
+grants they need are not written. The web app adds Google OAuth initiation, a
+PKCE callback, SSR cookie refresh, continuing Member authorization, logout, and
+an authoritative Settings allowlist around the remaining fixture-backed
+surfaces. The hosted Google provider, hook selection, and Member bootstrap
+remain inactive pending separate approval.
 Protected database functions belong in `private`.
 Any feature that evolves the baseline still includes a forward migration,
 revision record, grants and RLS changes, pgTAP coverage, matching Prisma
@@ -183,32 +187,37 @@ CPL journey. It follows the checked
 and the [PRD](docs/PRD.md) for product vocabulary and workflow boundaries. The
 [colour](docs/COLOUR_SYSTEM.md) and [typography](docs/TYPOGRAPHY.md) contracts
 define the semantic palette and compact Instrument Sans hierarchy.
-Recruiting screens currently render deterministic fixture data and presentation
-states. Google-only login, session guards, current-Member reauthorization, real
+Most recruiting screens currently render deterministic fixture data and
+presentation states. `/roles` is read-only PostgreSQL-backed for lifecycle
+counts, rows, event-derived health, and persisted Role identity. Its activity
+column is explicitly unavailable pending B-A1-READ, its Create Role modal is not
+persistent, and the live Overview keeps unread setup facts unavailable rather
+than treating fixture values as stored truth. Google-only login, session guards, current-Member reauthorization, real
 shell identity, and logout are implemented; the checked local/CI browser suite
 uses synthetic Supabase identities and never calls Google. The Settings Member
 list and add/reactivate/revoke actions are authoritative PostgreSQL-backed
-behavior, while its provider connection cards remain fixtures. Revocation blocks
-the next guarded request but does not globally delete Supabase Auth sessions.
-Recruiting persistence, provider calls, and other business mutations still
-belong to their vertical feature slices. Hosted Google Auth remains inactive
-until a separately approved activation.
+behavior, while its provider connection cards remain fixtures. Revocation
+blocks the next guarded request but does not globally delete Supabase Auth
+sessions. Recruiting mutations beyond the checked Outreach slice, provider
+calls, and other business mutations still belong to their vertical feature
+slices. Hosted Google Auth remains inactive until a separately approved
+activation.
 
-| Route                                  | Skeleton surface                                     |
-| -------------------------------------- | ---------------------------------------------------- |
-| `/`                                    | redirects to the Roles workspace                     |
-| `/login`                               | sole public human product entry                      |
-| `/not-authorized`                      | generic Auth denial transition with logout           |
-| `/roles`                               | Active/Draft/Archived roles dashboard + Create Role  |
-| `/roles/[roleId]`                      | role Overview and shared role header                 |
-| `/roles/[roleId]/sourcing`             | strategy, sourcing runs, results, and imports        |
-| `/roles/[roleId]/review`               | focused card/table review queue                      |
-| `/roles/[roleId]/candidates`           | candidate table and detail drawer                    |
-| `/roles/[roleId]/outreach`             | sending, sequence, members, launch, and suppression  |
-| `/triage`                              | grouped reply list and thread workspace              |
-| `/companies`, `/companies/[companyId]` | company list and Company Brain/infrastructure detail |
-| `/settings`                            | live member allowlist + fixture connection status    |
-| `/dev/design-system` (development)     | colour, typography, and component reference          |
+| Route                                  | Current surface                                             |
+| -------------------------------------- | ----------------------------------------------------------- |
+| `/`                                    | redirects to the Roles workspace                            |
+| `/login`                               | sole public human product entry                             |
+| `/not-authorized`                      | generic Auth denial transition with logout                  |
+| `/roles`                               | live lifecycle dashboard + non-persistent Create Role modal |
+| `/roles/[roleId]`                      | live Role identity + fail-closed unavailable setup facts    |
+| `/roles/[roleId]/sourcing`             | strategy, sourcing runs, results, and imports               |
+| `/roles/[roleId]/review`               | live Role identity + fixture-backed focused review queue    |
+| `/roles/[roleId]/candidates`           | candidate table and detail drawer                           |
+| `/roles/[roleId]/outreach`             | sending, sequence, members, launch, and suppression         |
+| `/triage`                              | grouped reply list and thread workspace                     |
+| `/companies`, `/companies/[companyId]` | company list and Company Brain/infrastructure detail        |
+| `/settings`                            | live member allowlist + fixture connection status           |
+| `/dev/design-system` (development)     | colour, typography, and component reference                 |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

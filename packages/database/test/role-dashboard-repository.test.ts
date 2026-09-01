@@ -1,0 +1,264 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  createRoleDashboardRepository,
+  type RoleDashboardQueryExecutor,
+} from "../src/role-dashboard-repository.js";
+
+const actor = Object.freeze({
+  actorAuthUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+});
+const roleId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const asOf = new Date("2026-09-01T16:00:00.000Z");
+const safeDatabaseError = "The runtime database is unavailable.";
+
+const dashboardRow = Object.freeze({
+  activeCount: 1n,
+  approvedThisWeek: 1n,
+  archivedCount: 2n,
+  assigneeDisplayName: "Ari CPL",
+  assigneeEmail: "ari@example.com",
+  assigneeMemberId: actor.actorMemberId,
+  companyId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  companyName: "Acme",
+  companySlug: "acme",
+  draftCount: 3n,
+  oldestPendingBusinessDays: 3,
+  outcome: "loaded",
+  pendingCount: 2n,
+  roleId,
+  roleStatus: "active",
+  roleTitle: "Account Executive",
+  totalSubmitted: 8n,
+  weeklyTarget: 3,
+});
+
+describe("Role dashboard database repository", () => {
+  let execute: ReturnType<typeof vi.fn<RoleDashboardQueryExecutor>>;
+
+  beforeEach(() => {
+    execute = vi.fn<RoleDashboardQueryExecutor>();
+  });
+
+  function repository() {
+    return createRoleDashboardRepository(
+      execute,
+      () => new Error(safeDatabaseError),
+    );
+  }
+
+  it("loads and strictly maps dashboard rows through only the protected read", async () => {
+    execute.mockResolvedValue([dashboardRow]);
+
+    await expect(
+      repository().loadRoleDashboard({ ...actor, asOf, filter: "active" }),
+    ).resolves.toEqual({
+      counts: { active: 1, archived: 2, draft: 3 },
+      outcome: "loaded",
+      rows: [
+        {
+          assignee: {
+            displayName: "Ari CPL",
+            email: "ari@example.com",
+            memberId: actor.actorMemberId,
+          },
+          company: {
+            companyId: dashboardRow.companyId,
+            name: "Acme",
+            slug: "acme",
+          },
+          health: {
+            approvedThisWeek: 1,
+            oldestPendingBusinessDays: 3,
+            pendingCount: 2,
+            totalSubmitted: 8,
+            weeklyTarget: 3,
+          },
+          roleId,
+          status: "active",
+          title: "Account Executive",
+        },
+      ],
+    });
+    const [query, ...values] = execute.mock.calls[0] ?? [];
+    expect(query?.join("?")).toContain("private.load_roles_dashboard(");
+    expect(query?.join("?")).not.toContain("app.roles");
+    expect(values).toEqual([
+      actor.actorMemberId,
+      actor.actorAuthUserId,
+      "active",
+      asOf,
+    ]);
+  });
+
+  it("distinguishes an empty loaded tab from a forbidden actor", async () => {
+    execute.mockResolvedValueOnce([
+      {
+        ...dashboardRow,
+        approvedThisWeek: null,
+        assigneeDisplayName: null,
+        assigneeEmail: null,
+        assigneeMemberId: null,
+        companyId: null,
+        companyName: null,
+        companySlug: null,
+        oldestPendingBusinessDays: null,
+        pendingCount: null,
+        roleId: null,
+        roleStatus: null,
+        roleTitle: null,
+        totalSubmitted: null,
+        weeklyTarget: null,
+      },
+    ]);
+    await expect(
+      repository().loadRoleDashboard({ ...actor, asOf, filter: "active" }),
+    ).resolves.toMatchObject({ outcome: "loaded", rows: [] });
+
+    execute.mockResolvedValueOnce([
+      Object.fromEntries(
+        Object.keys(dashboardRow).map((key) => [
+          key,
+          key === "outcome" ? "actor_forbidden" : null,
+        ]),
+      ),
+    ]);
+    await expect(
+      repository().loadRoleDashboard({ ...actor, asOf, filter: "active" }),
+    ).resolves.toEqual({ outcome: "actor_forbidden" });
+  });
+
+  it.each([
+    { ...dashboardRow, oldestPendingBusinessDays: null },
+    { ...dashboardRow, roleStatus: "draft" },
+    { ...dashboardRow, unknown: "field" },
+    { ...dashboardRow, activeCount: BigInt(Number.MAX_SAFE_INTEGER) + 1n },
+    { ...dashboardRow, assigneeEmail: null },
+  ])("fails closed on malformed dashboard output", async (row) => {
+    execute.mockResolvedValue([row]);
+
+    await expect(
+      repository().loadRoleDashboard({ ...actor, asOf, filter: "active" }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("leaves B-owned activity unavailable without querying B-owned facts", async () => {
+    await expect(
+      repository().loadRoleActivity({ ...actor, asOf, roleIds: [roleId] }),
+    ).resolves.toEqual({ outcome: "unavailable" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("maps Role identity and active Company search without raw-table access", async () => {
+    execute.mockResolvedValueOnce([
+      {
+        companyId: dashboardRow.companyId,
+        companyName: "Acme",
+        companySlug: "acme",
+        outcome: "loaded",
+        roleId,
+        roleStatus: "paused",
+        roleTitle: "Account Executive",
+      },
+    ]);
+    await expect(
+      repository().loadRoleIdentity({ ...actor, roleId }),
+    ).resolves.toMatchObject({
+      identity: { roleId, status: "paused", title: "Account Executive" },
+      outcome: "loaded",
+    });
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.load_role_identity(",
+    );
+
+    execute.mockResolvedValueOnce([
+      {
+        companyId: dashboardRow.companyId,
+        companyName: "Acme",
+        companySlug: "acme",
+        outcome: "loaded",
+        primaryDomain: "acme.example",
+      },
+    ]);
+    await expect(
+      repository().searchActiveRoleCompanies({
+        ...actor,
+        limit: 20,
+        query: " Acme ",
+      }),
+    ).resolves.toEqual({
+      companies: [
+        {
+          companyId: dashboardRow.companyId,
+          name: "Acme",
+          primaryDomain: "acme.example",
+          slug: "acme",
+        },
+      ],
+      outcome: "loaded",
+    });
+    expect(execute.mock.calls[1]?.[0].join("?")).toContain(
+      "private.search_active_role_companies(",
+    );
+    expect(execute.mock.calls[1]?.slice(1)).toEqual([
+      actor.actorMemberId,
+      actor.actorAuthUserId,
+      "Acme",
+      20,
+    ]);
+  });
+
+  it("fails closed when Role identity does not match the requested Role", async () => {
+    execute.mockResolvedValue([
+      {
+        companyId: dashboardRow.companyId,
+        companyName: "Acme",
+        companySlug: "acme",
+        outcome: "loaded",
+        roleId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        roleStatus: "active",
+        roleTitle: "Wrong Role",
+      },
+    ]);
+
+    await expect(
+      repository().loadRoleIdentity({ ...actor, roleId }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("fails closed when Company search exceeds the requested limit", async () => {
+    execute.mockResolvedValue([
+      {
+        companyId: dashboardRow.companyId,
+        companyName: "Acme",
+        companySlug: "acme",
+        outcome: "loaded",
+        primaryDomain: "acme.example",
+      },
+      {
+        companyId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        companyName: "Beta",
+        companySlug: "beta",
+        outcome: "loaded",
+        primaryDomain: "beta.example",
+      },
+    ]);
+
+    await expect(
+      repository().searchActiveRoleCompanies({
+        ...actor,
+        limit: 1,
+        query: "",
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("sanitizes driver failures without exposing their detail", async () => {
+    execute.mockRejectedValue(new Error("driver leaked operator@example.com"));
+
+    await expect(
+      repository().loadRoleDashboard({ ...actor, asOf, filter: "active" }),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});
