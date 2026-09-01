@@ -209,6 +209,9 @@ export {
   type CreateDraftRolePortResult,
   type CreateDraftRoleResult,
   type DraftRoleCreation,
+  type PreflightDraftRolePortCommand,
+  type PreflightDraftRolePortResult,
+  type PreparedRoleJobDescription,
   type RoleIntakeActor,
   type RoleIntakeCompanyInactive,
   type RoleIntakeCompanyNotFound,
@@ -217,3 +220,16 @@ export {
   type RoleIntakeInvalidRequest,
   type RoleIntakePort,
 } from "./role-intake.ts";
+export {
+  JOB_DESCRIPTION_RESOLUTION_ERROR_CODES,
+  publicJobDescriptionResolutionFailure,
+  resolvePublicJobDescription,
+  type JobDescriptionResolutionErrorCode,
+  type JobDescriptionSourceFamily,
+  type JobDescriptionSourceKind,
+  type PublicJobDescriptionResolution,
+  type PublicJobDescriptionResolutionError,
+  type PublicJobDescriptionResolverPort,
+  type ResolvedPublicJobDescription,
+  type ResolvePublicJobDescriptionInput,
+} from "./job-descriptions/index.ts";

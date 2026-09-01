@@ -1,9 +1,17 @@
 import {
   normalizeRoleIntake,
   type NormalizedRoleIntake,
+  type NormalizedRoleJobDescription,
   type RoleIntakeInput,
   type RoleIntakeValidationError,
 } from "@provena/domain";
+
+import {
+  publicJobDescriptionResolutionFailure,
+  resolvePublicJobDescription,
+  type PublicJobDescriptionResolutionError,
+  type PublicJobDescriptionResolverPort,
+} from "./job-descriptions/public-job-description-resolver.ts";
 
 /** The authenticated pair every protected Role command checks again. */
 export type RoleIntakeActor = Readonly<{
@@ -25,14 +33,31 @@ export type CreateDraftRoleCommand = RoleIntakeInput &
     idempotencyKey: unknown;
   }>;
 
-/** The canonical command a database adapter is allowed to receive. */
-export type CreateDraftRolePortCommand = NormalizedRoleIntake &
+type RoleIntakePortCommandBase = Omit<NormalizedRoleIntake, "jobDescription"> &
   RoleIntakeActor &
   Readonly<{
     companyId: string;
     correlationId: string;
     idempotencyKey: string;
   }>;
+
+/** Stable user intent inspected before any optional URL network request. */
+export type PreflightDraftRolePortCommand = RoleIntakePortCommandBase &
+  Readonly<{ jobDescription: NormalizedRoleJobDescription }>;
+
+export type PreparedRoleJobDescription =
+  | Readonly<{ kind: "none" }>
+  | Readonly<{ kind: "pasted_text"; text: string }>
+  | Readonly<{
+      contentChecksum: string;
+      extractedText: string;
+      kind: "url";
+      sourceUrl: string;
+    }>;
+
+/** The canonical, server-prepared command a database adapter may persist. */
+export type CreateDraftRolePortCommand = RoleIntakePortCommandBase &
+  Readonly<{ jobDescription: PreparedRoleJobDescription }>;
 
 export type DraftRoleCreation = Readonly<{
   companyId: string;
@@ -55,10 +80,25 @@ export type CreateDraftRolePortResult =
         | "invalid_request";
     }>;
 
+export type PreflightDraftRolePortResult =
+  | Readonly<{ outcome: "ready" }>
+  | Readonly<{ outcome: "replayed"; role: DraftRoleCreation }>
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "company_inactive"
+        | "company_not_found"
+        | "idempotency_conflict"
+        | "invalid_request";
+    }>;
+
 export interface RoleIntakePort {
   readonly createDraftRole: (
     command: CreateDraftRolePortCommand,
   ) => Promise<CreateDraftRolePortResult>;
+  readonly preflightDraftRole: (
+    command: PreflightDraftRolePortCommand,
+  ) => Promise<PreflightDraftRolePortResult>;
 }
 
 export type RoleIntakeForbidden = Readonly<{
@@ -92,6 +132,7 @@ export type CreateDraftRoleError =
   | RoleIntakeForbidden
   | RoleIntakeIdempotencyConflict
   | RoleIntakeInvalidRequest
+  | PublicJobDescriptionResolutionError
   | RoleIntakeValidationError;
 
 export type CreateDraftRoleResult =
@@ -134,13 +175,49 @@ function isUuid(value: unknown): value is string {
   return typeof value === "string" && canonicalUuidPattern.test(value);
 }
 
+function portFailure(
+  outcome:
+    | "actor_forbidden"
+    | "company_inactive"
+    | "company_not_found"
+    | "idempotency_conflict"
+    | "invalid_request",
+): CreateDraftRoleError {
+  switch (outcome) {
+    case "actor_forbidden":
+      return roleIntakeForbidden;
+    case "company_not_found":
+      return roleIntakeCompanyNotFound;
+    case "company_inactive":
+      return roleIntakeCompanyInactive;
+    case "idempotency_conflict":
+      return roleIntakeIdempotencyConflict;
+    case "invalid_request":
+      return roleIntakeInvalidRequest;
+  }
+}
+
+function isPreparedResolvedText(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.trim() !== "" &&
+    Array.from(value).length <= 250_000 &&
+    !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(value)
+  );
+}
+
+function isContentChecksum(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
+}
+
 /**
  * Create one Draft for an existing active Company. The protected port owns the
  * transaction, authorization recheck, idempotency claim, and persisted roots;
  * this use case guarantees that it sees only normalized, bounded values.
  */
 export async function createDraftRole(
-  roles: Pick<RoleIntakePort, "createDraftRole">,
+  roles: RoleIntakePort,
+  jobDescriptions: PublicJobDescriptionResolverPort,
   command: CreateDraftRoleCommand,
 ): Promise<CreateDraftRoleResult> {
   if (
@@ -165,7 +242,7 @@ export async function createDraftRole(
     return Object.freeze({ error: intake.error, ok: false });
   }
 
-  const result = await roles.createDraftRole({
+  const preflightCommand = Object.freeze({
     actorAuthUserId: command.actorAuthUserId.toLowerCase(),
     actorMemberId: command.actorMemberId.toLowerCase(),
     companyId: command.companyId.toLowerCase(),
@@ -173,11 +250,78 @@ export async function createDraftRole(
     hiringManagerEmail: intake.value.hiringManagerEmail,
     hiringManagerName: intake.value.hiringManagerName,
     idempotencyKey: command.idempotencyKey.toLowerCase(),
-    pastedJobDescription: intake.value.pastedJobDescription,
+    jobDescription: intake.value.jobDescription,
     schedulingUrl: intake.value.schedulingUrl,
     title: intake.value.title,
     weeklyApprovalTarget: intake.value.weeklyApprovalTarget,
-  });
+  } satisfies PreflightDraftRolePortCommand);
+
+  const preflight = await roles.preflightDraftRole(preflightCommand);
+  if (preflight.outcome === "replayed") {
+    return Object.freeze({
+      ok: true,
+      outcome: "replayed",
+      role: preflight.role,
+    });
+  }
+  if (preflight.outcome !== "ready") {
+    return Object.freeze({
+      error: portFailure(preflight.outcome),
+      ok: false,
+    });
+  }
+
+  let jobDescription: PreparedRoleJobDescription;
+  switch (intake.value.jobDescription.kind) {
+    case "none":
+      jobDescription = Object.freeze({ kind: "none" });
+      break;
+    case "pasted_text":
+      jobDescription = Object.freeze({
+        kind: "pasted_text",
+        text: intake.value.jobDescription.text,
+      });
+      break;
+    case "url": {
+      const resolution = await resolvePublicJobDescription(jobDescriptions, {
+        correlationId: preflightCommand.correlationId,
+        sourceUrl: intake.value.jobDescription.sourceUrl,
+      });
+      if (!resolution.ok) {
+        const failure = publicJobDescriptionResolutionFailure(
+          resolution.error.code,
+          preflightCommand.correlationId,
+        );
+        if (failure.ok) throw new Error("Invalid resolver failure.");
+        return Object.freeze({ error: failure.error, ok: false });
+      }
+      if (
+        !isPreparedResolvedText(resolution.value.text) ||
+        !isContentChecksum(resolution.value.contentChecksum)
+      ) {
+        const failure = publicJobDescriptionResolutionFailure(
+          "extraction_failed",
+          preflightCommand.correlationId,
+        );
+        if (failure.ok) throw new Error("Invalid resolver failure.");
+        return Object.freeze({ error: failure.error, ok: false });
+      }
+      jobDescription = Object.freeze({
+        contentChecksum: resolution.value.contentChecksum,
+        extractedText: resolution.value.text,
+        kind: "url",
+        sourceUrl: intake.value.jobDescription.sourceUrl,
+      });
+      break;
+    }
+  }
+
+  const result = await roles.createDraftRole(
+    Object.freeze({
+      ...preflightCommand,
+      jobDescription,
+    }),
+  );
 
   switch (result.outcome) {
     case "created":
@@ -188,17 +332,10 @@ export async function createDraftRole(
         role: result.role,
       });
     case "actor_forbidden":
-      return Object.freeze({ error: roleIntakeForbidden, ok: false });
     case "company_not_found":
-      return Object.freeze({ error: roleIntakeCompanyNotFound, ok: false });
     case "company_inactive":
-      return Object.freeze({ error: roleIntakeCompanyInactive, ok: false });
     case "idempotency_conflict":
-      return Object.freeze({
-        error: roleIntakeIdempotencyConflict,
-        ok: false,
-      });
     case "invalid_request":
-      return Object.freeze({ error: roleIntakeInvalidRequest, ok: false });
+      return Object.freeze({ error: portFailure(result.outcome), ok: false });
   }
 }

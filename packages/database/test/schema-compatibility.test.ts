@@ -28,7 +28,7 @@ describe("schema compatibility", () => {
     expect(Object.isFrozen(result)).toBe(true);
   });
 
-  it("requires the Role dashboard schema head for the web runtime", () => {
+  it("requires the JD URL Role-intake schema head for the web runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {

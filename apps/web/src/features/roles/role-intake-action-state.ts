@@ -2,7 +2,7 @@ export type RoleIntakeField =
   | "companyId"
   | "hiringManagerEmail"
   | "hiringManagerName"
-  | "pastedJobDescription"
+  | "jobDescription"
   | "roleTitle"
   | "schedulingUrl"
   | "weeklyApprovalTarget";
@@ -12,6 +12,16 @@ export type RoleIntakeActionErrorCode =
   | "company-not-found"
   | "idempotency-conflict"
   | "invalid-input"
+  | "jd-blocked-destination"
+  | "jd-empty"
+  | "jd-extraction-failed"
+  | "jd-http-status"
+  | "jd-invalid-url"
+  | "jd-login-required"
+  | "jd-redirect-limit"
+  | "jd-timeout"
+  | "jd-too-large"
+  | "jd-unsupported-mime"
   | "unavailable";
 
 export type RoleIntakeActionState =

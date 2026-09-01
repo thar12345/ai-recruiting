@@ -169,9 +169,25 @@
         },
         "jd": {
           "label": "Job description",
+          "pasteMode": "Paste text",
+          "urlMode": "Use a URL",
           "pastePlaceholder": "Paste the job description",
-          "pasteDescription": "A public URL can be added after secure extraction is connected.",
-          "tooLong": "Keep the pasted job description to 250,000 characters or fewer."
+          "pasteDescription": "Paste text now, or switch back to a URL without losing your entry.",
+          "urlPlaceholder": "https://docs.google.com/…",
+          "urlDescription": "Use a public HTTPS Google Doc or ATS page. Provena extracts and stores the text securely.",
+          "invalidUrl": "Enter a public HTTPS Google Doc or ATS URL.",
+          "tooLong": "Keep the pasted job description to 250,000 characters or fewer.",
+          "fallback": {
+            "invalid": "That URL is not a supported public HTTPS page. Paste the job description to continue.",
+            "blocked": "That URL does not resolve to a public page. Paste the job description to continue.",
+            "timeout": "The page took too long to read. Paste the job description to continue.",
+            "unavailable": "We could not read that page. Paste the job description to continue.",
+            "tooLarge": "That page is too large to extract safely. Paste the job description to continue.",
+            "unsupported": "That page is not supported text or HTML. Paste the job description to continue.",
+            "empty": "We could not find a job description on that page. Paste the job description to continue.",
+            "pasteAction": "Paste job description",
+            "omitAction": "Create without a JD"
+          }
         },
         "scheduling": {
           "label": "Scheduling link",

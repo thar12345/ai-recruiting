@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   isValidOptionalRoleHiringManagerEmail,
+  isValidOptionalRoleJobDescriptionUrl,
   isValidOptionalRoleSchedulingUrl,
   normalizeRoleIntake,
+  roleJobDescriptionUrlMaximumCharacters,
   rolePastedJobDescriptionMaximumCharacters,
 } from "../src/index.js";
 
@@ -11,7 +13,8 @@ function intake(overrides: Record<string, unknown> = {}) {
   return {
     hiringManagerEmail: null,
     hiringManagerName: null,
-    pastedJobDescription: null,
+    jobDescriptionMode: "pasted_text",
+    jobDescriptionValue: null,
     schedulingUrl: null,
     title: "Account Executive",
     weeklyApprovalTarget: 3,
@@ -63,13 +66,13 @@ describe("Role intake normalization", () => {
         normalized({
           hiringManagerEmail: blank,
           hiringManagerName: blank,
-          pastedJobDescription: blank,
+          jobDescriptionValue: blank,
           schedulingUrl: blank,
         }),
       ).toMatchObject({
         hiringManagerEmail: null,
         hiringManagerName: null,
-        pastedJobDescription: null,
+        jobDescription: { kind: "none" },
         schedulingUrl: null,
       });
     }
@@ -140,25 +143,31 @@ describe("Role intake normalization", () => {
   it("preserves JD paragraphs while normalizing line endings and compatibility text", () => {
     expect(
       normalized({
-        pastedJobDescription:
+        jobDescriptionValue:
           " \r\nBuild the ＳＤＲ team.\r\n\r\nOwn pipeline.\r\n ",
-      }).pastedJobDescription,
-    ).toBe("Build the SDR team.\n\nOwn pipeline.");
+      }).jobDescription,
+    ).toEqual({
+      kind: "pasted_text",
+      text: "Build the SDR team.\n\nOwn pipeline.",
+    });
   });
 
   it("accepts the JD character ceiling and rejects content beyond it", () => {
     expect(
       normalized({
-        pastedJobDescription: "a".repeat(
+        jobDescriptionValue: "a".repeat(
           rolePastedJobDescriptionMaximumCharacters,
         ),
-      }).pastedJobDescription,
-    ).toHaveLength(rolePastedJobDescriptionMaximumCharacters);
+      }).jobDescription,
+    ).toEqual({
+      kind: "pasted_text",
+      text: "a".repeat(rolePastedJobDescriptionMaximumCharacters),
+    });
 
     expect(
       normalizeRoleIntake(
         intake({
-          pastedJobDescription: "a".repeat(
+          jobDescriptionValue: "a".repeat(
             rolePastedJobDescriptionMaximumCharacters + 1,
           ),
         }),
@@ -171,19 +180,91 @@ describe("Role intake normalization", () => {
 
   it.each([42, "Role\u0000description"])(
     "rejects malformed pasted JD content without echoing it",
-    (pastedJobDescription) => {
-      const result = normalizeRoleIntake(intake({ pastedJobDescription }));
+    (jobDescriptionValue) => {
+      const result = normalizeRoleIntake(intake({ jobDescriptionValue }));
 
       expect(result).toMatchObject({
         error: {
           code: "invalid_role_pasted_job_description",
-          field: "pasted_job_description",
+          field: "job_description",
         },
         ok: false,
       });
-      expect(JSON.stringify(result)).not.toContain(
-        String(pastedJobDescription),
+      expect(JSON.stringify(result)).not.toContain(String(jobDescriptionValue));
+    },
+  );
+
+  it("canonicalizes a public HTTPS JD URL without fetching it", () => {
+    expect(
+      normalized({
+        jobDescriptionMode: "url",
+        jobDescriptionValue:
+          "HTTPS://JOBS.EXAMPLE.COM:443/openings/sales%20lead?team=go-to-market#role",
+      }).jobDescription,
+    ).toEqual({
+      kind: "url",
+      sourceUrl:
+        "https://jobs.example.com/openings/sales%20lead?team=go-to-market#role",
+    });
+  });
+
+  it("exposes the same optional JD URL rule to interactive clients", () => {
+    expect(isValidOptionalRoleJobDescriptionUrl(" ")).toBe(true);
+    expect(
+      isValidOptionalRoleJobDescriptionUrl("https://jobs.example.com/role"),
+    ).toBe(true);
+    expect(isValidOptionalRoleJobDescriptionUrl("https://127.0.0.1/role")).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    "http://jobs.example.com/role",
+    "https://person:secret@jobs.example.com/role",
+    "https://jobs.example.com:8443/role",
+    "https://127.0.0.1/role",
+    "https://2130706433/role",
+    "https://[::1]/role",
+    "https://jobs.example.com/a b",
+    "https://jobs.example.com/a\\b",
+    "https://jobs.example.com/a\uFF3Cb",
+    "https://jobs.example.com/a\u3000b",
+    "https://jobs.example.com/role\u0000",
+    "not-a-url",
+    "x".repeat(roleJobDescriptionUrlMaximumCharacters + 1),
+  ])(
+    "rejects the unsafe or malformed JD URL %s without echoing it",
+    (value) => {
+      const result = normalizeRoleIntake(
+        intake({ jobDescriptionMode: "url", jobDescriptionValue: value }),
       );
+
+      expect(result).toMatchObject({
+        error: {
+          code: "invalid_role_job_description_url",
+          field: "job_description",
+        },
+        ok: false,
+      });
+      expect(JSON.stringify(result)).not.toContain(value);
+    },
+  );
+
+  it.each([null, "paste", 1])(
+    "rejects the unknown JD mode %s even when the value is blank",
+    (jobDescriptionMode) => {
+      expect(
+        normalizeRoleIntake(
+          intake({ jobDescriptionMode, jobDescriptionValue: null }),
+        ),
+      ).toEqual({
+        error: {
+          code: "invalid_role_job_description_mode",
+          field: "job_description_mode",
+          kind: "validation",
+        },
+        ok: false,
+      });
     },
   );
 

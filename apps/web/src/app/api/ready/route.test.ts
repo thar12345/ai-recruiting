@@ -105,6 +105,9 @@ function databaseHandle(
     orderSendingDomain: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    preflightDraftRole: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     recordTransition: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     revokeAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",

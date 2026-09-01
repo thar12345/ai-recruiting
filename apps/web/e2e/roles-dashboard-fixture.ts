@@ -75,11 +75,14 @@ export type CreatedDraftRoleEvidence = Readonly<{
     contentChecksum: string;
     createdByMemberId: string;
     effectiveText: string;
+    extractedText: string | null;
     fetchStatus: string;
+    fetchedAt: Date;
     id: string;
-    pastedText: string;
+    pastedText: string | null;
     roleId: string;
     sourceKind: string;
+    sourceUrl: string | null;
     versionNumber: number;
   }> | null;
   role: Readonly<{
@@ -104,6 +107,15 @@ export type CreatedDraftRoleEvidence = Readonly<{
     roleId: string;
     sequenceNumber: number;
   }>;
+}>;
+
+export type RoleIntakeArtifactCounts = Readonly<{
+  auditEvents: number;
+  idempotencyRecords: number;
+  jobDescriptions: number;
+  roleBrains: number;
+  roles: number;
+  targetEvents: number;
 }>;
 
 type DashboardActor = Readonly<{
@@ -154,11 +166,14 @@ type CreatedDraftRoleRow = Readonly<{
   jd_content_checksum: string | null;
   jd_created_by_member_id: string | null;
   jd_effective_text: string | null;
+  jd_extracted_text: string | null;
   jd_fetch_status: string | null;
+  jd_fetched_at: Date | null;
   jd_id: string | null;
   jd_pasted_text: string | null;
   jd_role_id: string | null;
   jd_source_kind: string | null;
+  jd_source_url: string | null;
   jd_version_number: number | null;
   role_id: string;
   role_status: string;
@@ -174,6 +189,15 @@ type CreatedDraftRoleRow = Readonly<{
   weekly_approval_target: number;
 }>;
 
+type RoleIntakeArtifactCountRow = Readonly<{
+  audit_event_count: string;
+  idempotency_record_count: string;
+  job_description_count: string;
+  role_brain_count: string;
+  role_count: string;
+  target_event_count: string;
+}>;
+
 function fail(cause: unknown): never {
   throw new Error(fixtureFailureMessage, { cause });
 }
@@ -186,9 +210,12 @@ function createdJobDescription(
     row.jd_role_id === null &&
     row.jd_version_number === null &&
     row.jd_source_kind === null &&
+    row.jd_source_url === null &&
     row.jd_pasted_text === null &&
+    row.jd_extracted_text === null &&
     row.jd_effective_text === null &&
     row.jd_fetch_status === null &&
+    row.jd_fetched_at === null &&
     row.jd_content_checksum === null &&
     row.jd_created_by_member_id === null
   ) {
@@ -199,24 +226,40 @@ function createdJobDescription(
     row.jd_role_id === null ||
     row.jd_version_number === null ||
     row.jd_source_kind === null ||
-    row.jd_pasted_text === null ||
     row.jd_effective_text === null ||
     row.jd_fetch_status === null ||
+    row.jd_fetched_at === null ||
     row.jd_content_checksum === null ||
     row.jd_created_by_member_id === null
   ) {
     fail("incomplete Job Description evidence");
+  }
+  if (
+    (row.jd_source_kind === "pasted_text" &&
+      (row.jd_pasted_text === null ||
+        row.jd_source_url !== null ||
+        row.jd_extracted_text !== null)) ||
+    (row.jd_source_kind === "url" &&
+      (row.jd_pasted_text !== null ||
+        row.jd_source_url === null ||
+        row.jd_extracted_text === null)) ||
+    (row.jd_source_kind !== "pasted_text" && row.jd_source_kind !== "url")
+  ) {
+    fail("invalid Job Description provenance evidence");
   }
 
   return Object.freeze({
     contentChecksum: row.jd_content_checksum,
     createdByMemberId: row.jd_created_by_member_id,
     effectiveText: row.jd_effective_text,
+    extractedText: row.jd_extracted_text,
     fetchStatus: row.jd_fetch_status,
+    fetchedAt: row.jd_fetched_at,
     id: row.jd_id,
     pastedText: row.jd_pasted_text,
     roleId: row.jd_role_id,
     sourceKind: row.jd_source_kind,
+    sourceUrl: row.jd_source_url,
     versionNumber: row.jd_version_number,
   });
 }
@@ -304,9 +347,12 @@ export async function readCreatedDraftRoleEvidence(
                jd_row.role_id::text as jd_role_id,
                jd_row.version_number as jd_version_number,
                jd_row.source_kind as jd_source_kind,
+               jd_row.source_url as jd_source_url,
                jd_row.pasted_text as jd_pasted_text,
+               jd_row.extracted_text as jd_extracted_text,
                jd_row.effective_text as jd_effective_text,
                jd_row.fetch_status::text as jd_fetch_status,
+               jd_row.fetched_at as jd_fetched_at,
                jd_row.content_checksum as jd_content_checksum,
                jd_row.created_by_member_id::text as jd_created_by_member_id,
                audit_row.action as audit_action,
@@ -407,6 +453,73 @@ export async function readCreatedDraftRoleEvidence(
               roleId: row.target_role_id,
               sequenceNumber: Number(row.target_sequence_number),
             }),
+          });
+        } catch (error) {
+          await owner.query("rollback").catch(() => undefined);
+          fail(error);
+        }
+      },
+    );
+  } catch (error) {
+    fail(error);
+  }
+}
+
+export async function readRoleIntakeArtifactCounts(input: {
+  companyId: string;
+  idempotencyKey: string;
+  roleTitle: string;
+}): Promise<RoleIntakeArtifactCounts> {
+  try {
+    return await withOwnerClient(
+      "provena_e2e_role_draft_artifact_counts",
+      async (owner) => {
+        await owner.query("begin transaction read only");
+        try {
+          await owner.query("set local role provena_migrator");
+          const result = await owner.query<RoleIntakeArtifactCountRow>(
+            `select
+               pg_catalog.count(distinct role_row.id)::text as role_count,
+               pg_catalog.count(distinct target_row.id)::text
+                 as target_event_count,
+               pg_catalog.count(distinct brain_row.id)::text
+                 as role_brain_count,
+               pg_catalog.count(distinct jd_row.id)::text
+                 as job_description_count,
+               pg_catalog.count(distinct audit_row.id)::text
+                 as audit_event_count,
+               (
+                 select pg_catalog.count(*)::text
+                 from app.idempotency_records as idempotency_row
+                 where idempotency_row.scope = 'role.create_draft'
+                   and idempotency_row.idempotency_key = $3::text
+               ) as idempotency_record_count
+             from app.roles as role_row
+             left join app.role_target_events as target_row
+               on target_row.role_id = role_row.id
+             left join app.role_brains as brain_row
+               on brain_row.role_id = role_row.id
+             left join app.job_description_versions as jd_row
+               on jd_row.role_id = role_row.id
+             left join app.audit_events as audit_row
+               on audit_row.resource_type = 'role'
+              and audit_row.resource_id = role_row.id
+             where role_row.company_id = $1::uuid
+               and role_row.title = $2::text`,
+            [input.companyId, input.roleTitle, input.idempotencyKey],
+          );
+          const row = result.rows[0];
+          if (result.rows.length !== 1 || row === undefined) {
+            fail("Role intake artifact counts were not returned");
+          }
+          await owner.query("commit");
+          return Object.freeze({
+            auditEvents: Number(row.audit_event_count),
+            idempotencyRecords: Number(row.idempotency_record_count),
+            jobDescriptions: Number(row.job_description_count),
+            roleBrains: Number(row.role_brain_count),
+            roles: Number(row.role_count),
+            targetEvents: Number(row.target_event_count),
           });
         } catch (error) {
           await owner.query("rollback").catch(() => undefined);

@@ -8,16 +8,22 @@
 export type RoleIntakeInput = Readonly<{
   hiringManagerEmail: unknown;
   hiringManagerName: unknown;
-  pastedJobDescription: unknown;
+  jobDescriptionMode: unknown;
+  jobDescriptionValue: unknown;
   schedulingUrl: unknown;
   title: unknown;
   weeklyApprovalTarget: unknown;
 }>;
 
+export type NormalizedRoleJobDescription =
+  | Readonly<{ kind: "none" }>
+  | Readonly<{ kind: "pasted_text"; text: string }>
+  | Readonly<{ kind: "url"; sourceUrl: string }>;
+
 export type NormalizedRoleIntake = Readonly<{
   hiringManagerEmail: string | null;
   hiringManagerName: string | null;
-  pastedJobDescription: string | null;
+  jobDescription: NormalizedRoleJobDescription;
   schedulingUrl: string | null;
   title: string;
   weeklyApprovalTarget: number;
@@ -26,7 +32,8 @@ export type NormalizedRoleIntake = Readonly<{
 export type RoleIntakeValidationField =
   | "hiring_manager_email"
   | "hiring_manager_name"
-  | "pasted_job_description"
+  | "job_description"
+  | "job_description_mode"
   | "scheduling_url"
   | "title"
   | "weekly_approval_target";
@@ -35,6 +42,8 @@ export type RoleIntakeValidationError = Readonly<{
   code:
     | "invalid_role_hiring_manager_email"
     | "invalid_role_hiring_manager_name"
+    | "invalid_role_job_description_mode"
+    | "invalid_role_job_description_url"
     | "invalid_role_pasted_job_description"
     | "invalid_role_scheduling_url"
     | "invalid_role_title"
@@ -51,6 +60,7 @@ export type RoleIntakeValidationResult =
 export const roleWeeklyApprovalTargetMinimum = 1 as const;
 export const roleWeeklyApprovalTargetMaximum = 50 as const;
 export const rolePastedJobDescriptionMaximumCharacters = 250_000 as const;
+export const roleJobDescriptionUrlMaximumCharacters = 2_048 as const;
 
 const maximumTitleLength = 200;
 const maximumHiringManagerNameLength = 200;
@@ -59,7 +69,9 @@ const maximumSchedulingUrlLength = 2_048;
 const boundaryWhitespacePattern = /^\s+|\s+$/gu;
 const whitespaceRunPattern = /\s+/gu;
 const whitespacePattern = /\s/u;
+const backslashPattern = /\\/u;
 const disallowedSingleLineControlPattern = /[\u0000-\u001f\u007f]/u;
+const disallowedUrlControlPattern = /[\u0000-\u001f\u007f-\u009f]/u;
 const disallowedMultilineControlPattern =
   /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u;
 const visibleAsciiPattern = /^[\u0021-\u007e]+$/u;
@@ -85,7 +97,15 @@ const invalidHiringManagerEmail = validationError(
 );
 const invalidPastedJobDescription = validationError(
   "invalid_role_pasted_job_description",
-  "pasted_job_description",
+  "job_description",
+);
+const invalidJobDescriptionMode = validationError(
+  "invalid_role_job_description_mode",
+  "job_description_mode",
+);
+const invalidJobDescriptionUrl = validationError(
+  "invalid_role_job_description_url",
+  "job_description",
 );
 const invalidSchedulingUrl = validationError(
   "invalid_role_scheduling_url",
@@ -197,9 +217,9 @@ export function isValidOptionalRoleHiringManagerEmail(value: unknown): boolean {
 
 function normalizePastedJobDescription(
   value: unknown,
-): NormalizedField<string | null> {
+): NormalizedField<string> {
   if (isBlankOptional(value)) {
-    return Object.freeze({ ok: true, value: null });
+    return Object.freeze({ error: invalidPastedJobDescription, ok: false });
   }
   if (
     typeof value !== "string" ||
@@ -221,6 +241,98 @@ function normalizePastedJobDescription(
     return Object.freeze({ error: invalidPastedJobDescription, ok: false });
   }
   return Object.freeze({ ok: true, value: normalized });
+}
+
+function isIpLiteralHostname(hostname: string): boolean {
+  if (hostname.includes(":")) return true;
+
+  const labels = hostname.split(".");
+  return (
+    labels.length === 4 &&
+    labels.every((label) => {
+      if (!/^\d{1,3}$/u.test(label)) return false;
+      const value = Number(label);
+      return value >= 0 && value <= 255;
+    })
+  );
+}
+
+function normalizeJobDescriptionUrl(value: unknown): NormalizedField<string> {
+  if (
+    typeof value !== "string" ||
+    value.length > roleJobDescriptionUrlMaximumCharacters ||
+    whitespacePattern.test(value) ||
+    backslashPattern.test(value) ||
+    disallowedUrlControlPattern.test(value)
+  ) {
+    return Object.freeze({ error: invalidJobDescriptionUrl, ok: false });
+  }
+
+  const candidate = value.normalize("NFKC");
+  if (
+    candidate === "" ||
+    candidate.length > roleJobDescriptionUrlMaximumCharacters ||
+    whitespacePattern.test(candidate) ||
+    backslashPattern.test(candidate) ||
+    disallowedUrlControlPattern.test(candidate)
+  ) {
+    return Object.freeze({ error: invalidJobDescriptionUrl, ok: false });
+  }
+
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    return Object.freeze({ error: invalidJobDescriptionUrl, ok: false });
+  }
+
+  if (
+    url.protocol !== "https:" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.port !== "" ||
+    url.hostname === "" ||
+    isIpLiteralHostname(url.hostname)
+  ) {
+    return Object.freeze({ error: invalidJobDescriptionUrl, ok: false });
+  }
+
+  return Object.freeze({ ok: true, value: url.href });
+}
+
+/** Share the authoritative optional public-JD URL rule with the web form. */
+export function isValidOptionalRoleJobDescriptionUrl(value: unknown): boolean {
+  return isBlankOptional(value) || normalizeJobDescriptionUrl(value).ok;
+}
+
+function normalizeJobDescription(
+  mode: unknown,
+  value: unknown,
+): NormalizedField<NormalizedRoleJobDescription> {
+  if (mode !== "pasted_text" && mode !== "url") {
+    return Object.freeze({ error: invalidJobDescriptionMode, ok: false });
+  }
+  if (isBlankOptional(value)) {
+    return Object.freeze({ ok: true, value: Object.freeze({ kind: "none" }) });
+  }
+
+  if (mode === "pasted_text") {
+    const pasted = normalizePastedJobDescription(value);
+    return pasted.ok
+      ? Object.freeze({
+          ok: true,
+          value: Object.freeze({ kind: "pasted_text", text: pasted.value }),
+        })
+      : pasted;
+  }
+
+  const sourceUrl = normalizeJobDescriptionUrl(value);
+  return sourceUrl.ok
+    ? Object.freeze({
+        ok: true,
+        value: Object.freeze({ kind: "url", sourceUrl: sourceUrl.value }),
+      })
+    : sourceUrl;
 }
 
 function isSchedulingHost(hostname: string): boolean {
@@ -319,10 +431,11 @@ export function normalizeRoleIntake(
   );
   if (!hiringManagerEmail.ok) return hiringManagerEmail;
 
-  const pastedJobDescription = normalizePastedJobDescription(
-    input.pastedJobDescription,
+  const jobDescription = normalizeJobDescription(
+    input.jobDescriptionMode,
+    input.jobDescriptionValue,
   );
-  if (!pastedJobDescription.ok) return pastedJobDescription;
+  if (!jobDescription.ok) return jobDescription;
 
   const schedulingUrl = normalizeSchedulingUrl(input.schedulingUrl);
   if (!schedulingUrl.ok) return schedulingUrl;
@@ -337,7 +450,7 @@ export function normalizeRoleIntake(
     value: Object.freeze({
       hiringManagerEmail: hiringManagerEmail.value,
       hiringManagerName: hiringManagerName.value,
-      pastedJobDescription: pastedJobDescription.value,
+      jobDescription: jobDescription.value,
       schedulingUrl: schedulingUrl.value,
       title: title.value,
       weeklyApprovalTarget: weeklyApprovalTarget.value,

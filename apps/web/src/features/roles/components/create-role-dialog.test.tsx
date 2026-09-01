@@ -53,7 +53,7 @@ describe("CreateRoleDialog", () => {
     });
   });
 
-  it("opens empty except for target three and exposes only functional P2 fields", () => {
+  it("opens in Paste text mode empty except for target three", () => {
     const dialog = renderDialog();
 
     expect(within(dialog).getByLabelText("Company *")).toHaveValue("");
@@ -85,6 +85,12 @@ describe("CreateRoleDialog", () => {
     expect(
       within(dialog).getByPlaceholderText("Paste the job description"),
     ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Paste text" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(dialog).queryByPlaceholderText("https://docs.google.com/…"),
+    ).not.toBeInTheDocument();
   });
 
   it("validates required and optional fields inline before dispatch", async () => {
@@ -118,6 +124,14 @@ describe("CreateRoleDialog", () => {
       target: { value: "51" },
     });
     fireEvent.blur(within(dialog).getByLabelText("Weekly approval target"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use a URL" }));
+    fireEvent.change(
+      within(dialog).getByPlaceholderText("https://docs.google.com/…"),
+      { target: { value: "http://jobs.example.test/role" } },
+    );
+    fireEvent.blur(
+      within(dialog).getByPlaceholderText("https://docs.google.com/…"),
+    );
 
     expect(
       within(dialog).getByText("Enter a valid hiring manager email."),
@@ -128,6 +142,54 @@ describe("CreateRoleDialog", () => {
     expect(
       within(dialog).getByText("Enter a weekly target from 1 to 50."),
     ).toBeVisible();
+    expect(
+      within(dialog).getByText("Enter a public HTTPS Google Doc or ATS URL."),
+    ).toBeVisible();
+  });
+
+  it("preserves both JD entries while submitting only the active mode", async () => {
+    const dialog = renderDialog();
+    const paste = within(dialog).getByPlaceholderText(
+      "Paste the job description",
+    );
+    fireEvent.change(paste, { target: { value: "Pasted role text" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use a URL" }));
+    const url = within(dialog).getByPlaceholderText(
+      "https://docs.google.com/…",
+    );
+    fireEvent.change(url, {
+      target: { value: "https://jobs.example.test/founding-ae" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Paste text" }));
+    expect(
+      within(dialog).getByPlaceholderText("Paste the job description"),
+    ).toHaveValue("Pasted role text");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use a URL" }));
+    expect(
+      within(dialog).getByPlaceholderText("https://docs.google.com/…"),
+    ).toHaveValue("https://jobs.example.test/founding-ae");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open company options" }),
+    );
+    fireEvent.click(await screen.findByRole("option", { name: /Acme/u }));
+    fireEvent.change(within(dialog).getByLabelText("Role title *"), {
+      target: { value: "Founding AE" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create as Draft" }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.createRoleDraftAction).toHaveBeenCalledOnce(),
+    );
+    const request = mocks.createRoleDraftAction.mock.calls[0]?.[1];
+    expect(request).toBeInstanceOf(FormData);
+    expect((request as FormData).get("jobDescriptionMode")).toBe("url");
+    expect((request as FormData).get("jobDescriptionValue")).toBe(
+      "https://jobs.example.test/founding-ae",
+    );
+    expect((request as FormData).has("pastedJobDescription")).toBe(false);
   });
 
   it("searches beyond the initial Company page", async () => {
@@ -210,6 +272,98 @@ describe("CreateRoleDialog", () => {
       ),
     ).not.toBeInTheDocument();
     expect(idempotencyInput.value).not.toBe(failedIdempotencyKey);
+  });
+
+  it("preserves the form and focuses paste fallback after URL extraction fails", async () => {
+    mocks.createRoleDraftAction.mockResolvedValueOnce({
+      code: "jd-blocked-destination",
+      field: "jobDescription",
+      status: "error",
+    });
+    const dialog = renderDialog();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open company options" }),
+    );
+    fireEvent.click(await screen.findByRole("option", { name: /Acme/u }));
+    fireEvent.change(within(dialog).getByLabelText("Role title *"), {
+      target: { value: "Founding AE" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Hiring manager name"), {
+      target: { value: "Ari Manager" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use a URL" }));
+    fireEvent.change(
+      within(dialog).getByPlaceholderText("https://docs.google.com/…"),
+      { target: { value: "https://localhost/private-job" } },
+    );
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create as Draft" }),
+    );
+
+    expect(
+      await within(dialog).findByText(
+        "That URL does not resolve to a public page. Paste the job description to continue.",
+      ),
+    ).toBeVisible();
+    const paste = within(dialog).getByPlaceholderText(
+      "Paste the job description",
+    );
+    await waitFor(() => expect(paste).toHaveFocus());
+    expect(within(dialog).getByLabelText("Role title *")).toHaveValue(
+      "Founding AE",
+    );
+    expect(within(dialog).getByLabelText("Hiring manager name")).toHaveValue(
+      "Ari Manager",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use a URL" }));
+    expect(
+      within(dialog).getByPlaceholderText("https://docs.google.com/…"),
+    ).toHaveValue("https://localhost/private-job");
+    expect(
+      within(dialog).queryByText(
+        "That URL does not resolve to a public page. Paste the job description to continue.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("submits an explicit omit intent from the URL failure fallback", async () => {
+    mocks.createRoleDraftAction
+      .mockResolvedValueOnce({
+        code: "jd-timeout",
+        field: "jobDescription",
+        status: "error",
+      })
+      .mockResolvedValueOnce({ status: "idle" });
+    const dialog = renderDialog();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open company options" }),
+    );
+    fireEvent.click(await screen.findByRole("option", { name: /Acme/u }));
+    fireEvent.change(within(dialog).getByLabelText("Role title *"), {
+      target: { value: "Founding AE" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use a URL" }));
+    fireEvent.change(
+      within(dialog).getByPlaceholderText("https://docs.google.com/…"),
+      { target: { value: "https://jobs.example.test/slow" } },
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create as Draft" }),
+    );
+    fireEvent.click(
+      await within(dialog).findByRole("button", {
+        name: "Create without a JD",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.createRoleDraftAction).toHaveBeenCalledTimes(2),
+    );
+    const retry = mocks.createRoleDraftAction.mock.calls[1]?.[1];
+    expect(retry).toBeInstanceOf(FormData);
+    expect((retry as FormData).get("jobDescriptionFallback")).toBe("omit");
+    expect((retry as FormData).get("jobDescriptionMode")).toBe("pasted_text");
   });
 
   it("reuses the idempotency key after an unavailable result and an edit", async () => {

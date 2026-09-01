@@ -355,6 +355,14 @@ export function createDatabase(
       }
       return roleIntake.createDraftRole(...arguments_);
     },
+    preflightDraftRole: async (
+      ...arguments_: Parameters<RoleIntakePort["preflightDraftRole"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleIntake.preflightDraftRole(...arguments_);
+    },
     findActiveMember: async (
       ...arguments_: Parameters<MemberAccessPort["findActiveMember"]>
     ) => {

@@ -208,8 +208,8 @@ P0 ──────────────────────► P1
 | P0  | Lock A1 contracts and delivery boundaries | `docs/a1-role-intake-plan`    | `main`         | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | N/A                              | Engineer A | In review                   | [#156](https://github.com/provena-eng/provena-os/pull/156) |
 | P1  | Serve the live Roles dashboard            | `feat/a1-live-roles-home`     | P0 PR          | `ebfbb044839a75e1309178e239a2578a4e377485` | P0; B-A1-READ for activity       | Engineer A | In review                   | [#157](https://github.com/provena-eng/provena-os/pull/157) |
 | P2  | Create atomic Draft Roles                 | `feat/a1-create-role-draft`   | P1 PR          | `5b942256087ccac0be83998720b6437bf7ea5e01` | P1, A3 event, B-A1-READ          | Engineer A | Draft; dependencies pending | [#158](https://github.com/provena-eng/provena-os/pull/158) |
-| P3  | Fetch and extract JD URLs safely          | `feat/a1-jd-url-extraction`   | P2 PR          | Record P2 head before branch cut           | P2                               | Engineer A | Planned                     | Not opened                                                 |
-| P4  | Apply DNC CSV intake atomically           | `feat/a1-dnc-intake-import`   | P3 PR          | Record P3 head before branch cut           | P3, B-A1-SUPPRESSION             | Engineer A | Planned                     | Not opened                                                 |
+| P3  | Fetch and extract JD URLs safely          | `feat/a1-jd-url-extraction`   | P2 PR          | `bf458601495ab03b4708e07c9d1123f3e7e4e3d9` | P2                               | Engineer A | Ready for review            | Not opened                                                 |
+| P4  | Apply DNC CSV intake atomically           | `feat/a1-dnc-intake-import`   | P3 PR          | Record P3 head before branch cut           | P3, B-A1-SUPPRESSION             | Engineer A | Blocked: B contract absent  | Not opened                                                 |
 | P5  | Persist Role setup and enforce readiness  | `feat/a1-role-readiness`      | P4 PR          | Record P4 head before branch cut           | P4, B-A1-READ, A2 component seam | Engineer A | Planned                     | Not opened                                                 |
 | P6  | Verify the complete A1 journey            | `test/a1-role-intake-journey` | P5 PR          | Record P5 head before branch cut           | P5, A3 consumer                  | Engineer A | Planned                     | Not opened                                                 |
 
@@ -467,7 +467,7 @@ Google Doc/generic ATS text is persisted and failure guides the CPL to paste.
 
 **Base branch/PR:** P2 PR
 
-**Base SHA:** Record P2 head before branch cut.
+**Base SHA:** `bf458601495ab03b4708e07c9d1123f3e7e4e3d9`
 
 **Depends on:** P2
 
@@ -475,6 +475,9 @@ Google Doc/generic ATS text is persisted and failure guides the CPL to paste.
 
 - JD fetch application port, server-only adapter, reviewed extraction dependency
   if needed, synthetic corpus, action integration, and modal error states.
+- The exact credentialless web composition exception is governed by
+  [ADR 0007](../adr/0007-bounded-web-document-extraction.md); it grants no access
+  to Engineer B's execution adapters.
 
 **Behavior and boundaries:**
 
@@ -494,13 +497,13 @@ Google Doc/generic ATS text is persisted and failure guides the CPL to paste.
 
 **Acceptance criteria:**
 
-- [ ] Synthetic Google Doc, ATS HTML, XHTML, and plain-text fixtures normalize
+- [x] Synthetic Google Doc, ATS HTML, XHTML, and plain-text fixtures normalize
       to expected immutable JD content.
-- [ ] Private/metadata address, rebinding, redirect loop, timeout, MIME, size,
+- [x] Private/metadata address, rebinding, redirect loop, timeout, MIME, size,
       empty extraction, and malformed response paths fail safely.
-- [ ] Paste mode performs no network request.
-- [ ] URL failure-to-paste creates one Role, not duplicates.
-- [ ] Errors and logs reveal no fetched content or resolved private address.
+- [x] Paste mode performs no network request.
+- [x] URL failure-to-paste creates one Role, not duplicates.
+- [x] Errors and logs reveal no fetched content or resolved private address.
 
 **Validation:**
 
@@ -727,25 +730,32 @@ target history, suppressions, audits, and queued work are preserved.
 
 ## Validation evidence
 
-| Scope             | Command or evidence                                                                                                                   | Result                                                                                                        | SHA/date               | Owner       |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------- | ----------- |
-| P0 formatting     | `pnpm exec prettier --write docs/plans/a1-roles-home-and-create-role.md docs/PRD.md docs/BUILD_PLAN.md docs/DATABASE_ARCHITECTURE.md` | Passed                                                                                                        | `f362a90 / 2026-09-01` | P0 owner    |
-| P0 diff integrity | `git diff --check`                                                                                                                    | Passed                                                                                                        | `f362a90 / 2026-09-01` | P0 owner    |
-| P1 query plan     | `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` with 100 Roles, 20k candidacies, and 108k state events                                      | Passed: 57.953 ms; 51,793 shared hits; zero reads/temp spill                                                  | P1 / 2026-09-01        | P1 owner    |
-| P1 focused DB     | Repository tests plus `12_role_dashboard_reads.test.sql` through the rolled-back focused pgTAP run                                    | Passed: 12 repository tests; 25 pgTAP assertions                                                              | P1 / 2026-09-01        | P1 owner    |
-| P1 repository     | `pnpm check`                                                                                                                          | Passed: 1,004 script, 180 domain, 111 application, 139 database, and 487 web tests plus lint/type/build gates | P1 / 2026-09-01        | P1 owner    |
-| P1 database       | `pnpm check:foundation`                                                                                                               | Passed: clean replay, 368 pgTAP assertions, drift, builds, and workflow smoke                                 | P1 / 2026-09-01        | P1 owner    |
-| P1 browser        | `pnpm test:e2e`                                                                                                                       | Passed: 44 production and 1 development Playwright checks                                                     | P1 / 2026-09-01        | P1 owner    |
-| P1 remote CI      | Application and database workflows                                                                                                    | Passed: Verify and Database foundation on [PR #157](https://github.com/provena-eng/provena-os/pull/157)       | P1 / 2026-09-01        | Stack owner |
-| P2 concurrency    | Forced two-session `private.create_role_draft` race with a delayed insert                                                             | Passed: `created` + `replayed`; one Role, claim, audit, target event, and Brain                               | P2 / 2026-09-01        | P2 owner    |
-| P2 repository     | `pnpm check` after the full `pnpm check:foundation` run                                                                               | Passed: format, lint, architecture, types, 232 domain, 135 application, 161 database, 514 web tests, builds   | P2 / 2026-09-01        | P2 owner    |
-| P2 database       | `pnpm check:foundation`                                                                                                               | Passed: clean 13-migration replay, 402 pgTAP assertions, zero drift, Auth checks, builds, and workflow smoke  | P2 / 2026-09-01        | P2 owner    |
-| P2 browser        | `pnpm test:e2e`                                                                                                                       | Passed: 45 production and 1 development Playwright checks, including the Create Role modal at 320px with axe  | P2 / 2026-09-01        | P2 owner    |
+| Scope             | Command or evidence                                                                                                                   | Result                                                                                                                               | SHA/date               | Owner       |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- | ----------- |
+| P0 formatting     | `pnpm exec prettier --write docs/plans/a1-roles-home-and-create-role.md docs/PRD.md docs/BUILD_PLAN.md docs/DATABASE_ARCHITECTURE.md` | Passed                                                                                                                               | `f362a90 / 2026-09-01` | P0 owner    |
+| P0 diff integrity | `git diff --check`                                                                                                                    | Passed                                                                                                                               | `f362a90 / 2026-09-01` | P0 owner    |
+| P1 query plan     | `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` with 100 Roles, 20k candidacies, and 108k state events                                      | Passed: 57.953 ms; 51,793 shared hits; zero reads/temp spill                                                                         | P1 / 2026-09-01        | P1 owner    |
+| P1 focused DB     | Repository tests plus `12_role_dashboard_reads.test.sql` through the rolled-back focused pgTAP run                                    | Passed: 12 repository tests; 25 pgTAP assertions                                                                                     | P1 / 2026-09-01        | P1 owner    |
+| P1 repository     | `pnpm check`                                                                                                                          | Passed: 1,004 script, 180 domain, 111 application, 139 database, and 487 web tests plus lint/type/build gates                        | P1 / 2026-09-01        | P1 owner    |
+| P1 database       | `pnpm check:foundation`                                                                                                               | Passed: clean replay, 368 pgTAP assertions, drift, builds, and workflow smoke                                                        | P1 / 2026-09-01        | P1 owner    |
+| P1 browser        | `pnpm test:e2e`                                                                                                                       | Passed: 44 production and 1 development Playwright checks                                                                            | P1 / 2026-09-01        | P1 owner    |
+| P1 remote CI      | Application and database workflows                                                                                                    | Passed: Verify and Database foundation on [PR #157](https://github.com/provena-eng/provena-os/pull/157)                              | P1 / 2026-09-01        | Stack owner |
+| P2 concurrency    | Forced two-session `private.create_role_draft` race with a delayed insert                                                             | Passed: `created` + `replayed`; one Role, claim, audit, target event, and Brain                                                      | P2 / 2026-09-01        | P2 owner    |
+| P2 repository     | `pnpm check` after the full `pnpm check:foundation` run                                                                               | Passed: format, lint, architecture, types, 232 domain, 135 application, 161 database, 514 web tests, builds                          | P2 / 2026-09-01        | P2 owner    |
+| P2 database       | `pnpm check:foundation`                                                                                                               | Passed: clean 13-migration replay, 402 pgTAP assertions, zero drift, Auth checks, builds, and workflow smoke                         | P2 / 2026-09-01        | P2 owner    |
+| P2 browser        | `pnpm test:e2e`                                                                                                                       | Passed: 45 production and 1 development Playwright checks, including the Create Role modal at 320px with axe                         | P2 / 2026-09-01        | P2 owner    |
+| P3 resolver       | Synthetic adapter corpus and independent security review                                                                              | Passed: 112 adapter tests; credential, login-page, SSRF, resource, redaction, and import-boundary findings resolved                  | P3 / 2026-09-01        | P3 owner    |
+| P3 repository     | `pnpm check`                                                                                                                          | Passed: format, lint, architecture, types, 250 domain, 152 application, 173 database, 112 integration, and 529 web tests plus builds | P3 / 2026-09-01        | P3 owner    |
+| P3 database       | `pnpm check:foundation`                                                                                                               | Passed: clean 14-migration replay, 426 pgTAP assertions, zero drift, Auth checks, builds, and workflow smoke                         | P3 / 2026-09-01        | P3 owner    |
+| P3 browser        | `pnpm test:e2e`                                                                                                                       | Passed: 45 production and 1 development Playwright checks, including atomic URL-failure-to-paste intake and axe                      | P3 / 2026-09-01        | P3 owner    |
 
 ## Open decisions
 
 No product decision blocks P0. The external contracts above remain delivery
 dependencies, not invitations for A1 to choose or implement B/A3 internals.
+P4 remains blocked because no checked or remote branch publishes the required
+`B-A1-SUPPRESSION` transaction contract; the current suppression function lacks
+import-row provenance, Company-scoped stops, and durable provider-stop intent.
 
 ## Progress log
 
@@ -763,6 +773,10 @@ dependencies, not invitations for A1 to choose or implement B/A3 internals.
 | 2026-09-01 | P2 working tree                            | Final review retained terminal failure claims, preserved committed results across disconnect cleanup, cleared corrected server errors, and tightened pending/focus/mobile tests | Rerun final repository and browser gates                 |
 | 2026-09-01 | P2 working tree                            | Final `pnpm check`, `pnpm check:foundation`, and 45-production-plus-1-development Playwright gates passed after the reviewed fixes                                              | Commit P2 and open its stacked draft PR                  |
 | 2026-09-01 | `997e0b6d0085999c317bdf93c43e8652cf3b2ffc` | Opened the dependency-gated P2 core as draft [PR #158](https://github.com/provena-eng/provena-os/pull/158) against P1 after every applicable local gate passed                  | Record the P2 handoff and wait for both remote CI lanes  |
+| 2026-09-01 | `bf458601495ab03b4708e07c9d1123f3e7e4e3d9` | P2 remote Verify and Database foundation checks passed on [PR #158](https://github.com/provena-eng/provena-os/pull/158); cut `feat/a1-jd-url-extraction` from that exact head   | Implement the independent P3 vertical slice              |
+| 2026-09-01 | P3 working tree                            | Added bounded credentialless JD extraction, exact read-only replay preflight, atomic URL provenance, paste fallback, and the accepted web composition boundary                  | Complete independent resolver and database review        |
+| 2026-09-01 | P3 working tree                            | Resolved review findings for SQL null/blank fail-closed behavior, credential URL families, structural login detection, C1 controls, and computed integration-import bypasses    | Rerun all applicable gates                               |
+| 2026-09-01 | P3 working tree                            | Final `pnpm check`, `pnpm check:foundation`, and 45-production-plus-1-development Playwright gates passed; P4 dependency audit confirmed `B-A1-SUPPRESSION` is still absent     | Commit P3 and open its stacked PR                        |
 
 ## Completion and archive
 

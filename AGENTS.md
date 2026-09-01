@@ -27,14 +27,18 @@ B-owned tables as a substitute. A live Role overview shows persisted identity
 but keeps setup facts unavailable or empty instead of presenting fixture facts
 as stored truth. Create Role can atomically persist a Draft for an existing
 active Company through `private.create_role_draft`, including its initial target
-event, Role Brain root, optional pasted-JD version, idempotency record, and
-redacted audit. Inline Company creation, Slack selection, JD URL extraction, and
-intake suppression CSVs remain inactive until their feature-owned contracts
-land; this slice appends no outbox row and makes no provider call. The remaining
-Role panels are still fixture-backed until their vertical slices land. The Company page suppression
-card and its modal are built and tested but hold their list in client state,
-because the protected functions and grants that would persist them are not
-written. Auth now has checked Google-only
+event, Role Brain root, optional pasted or public-URL JD version, idempotency
+record, and redacted audit. URL mode performs a hardened server-side HTTPS fetch
+after authorization and idempotency preflight but before the write transaction;
+it blocks private/reserved destinations and bounds redirects, time, MIME, bytes,
+and extracted text. Failure writes nothing and returns the operator to the
+preserved paste fallback. Inline Company creation, Slack selection, and intake
+suppression CSVs remain inactive until their feature-owned contracts land; this
+slice appends no outbox row and makes no credentialed provider or mutation call.
+The remaining Role panels are still fixture-backed until their vertical slices
+land. The Company page suppression card and its modal are built and tested but
+hold their list in client state, because the protected functions and grants that
+would persist them are not written. Auth now has checked Google-only
 OAuth initiation, PKCE callback, SSR cookie handling, fail-closed
 admission/binding, continuing active-Member guards, shell identity, and logout;
 local/CI browser tests use only synthetic Supabase identities.

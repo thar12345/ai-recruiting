@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   createDraftRole: vi.fn(),
+  publicJobDescriptionResolver: Object.freeze({ resolve: vi.fn() }),
   redirect: vi.fn(),
   revalidatePath: vi.fn(),
   requireActiveMember: vi.fn(),
@@ -27,6 +28,9 @@ vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
+}));
+vi.mock("@/server/job-description-resolver", () => ({
+  publicJobDescriptionResolver: mocks.publicJobDescriptionResolver,
 }));
 
 import { idleRoleIntakeActionState } from "./role-intake-action-state";
@@ -50,7 +54,8 @@ function form(overrides: Readonly<Record<string, string>> = {}): FormData {
     hiringManagerEmail: "manager@example.com",
     hiringManagerName: "Ari Manager",
     idempotencyKey,
-    pastedJobDescription: "Build the first sales team.",
+    jobDescriptionMode: "pasted_text",
+    jobDescriptionValue: "Build the first sales team.",
     roleTitle: "Founding Account Executive",
     schedulingUrl: "https://cal.com/ari/interview",
     weeklyApprovalTarget: "3",
@@ -95,21 +100,26 @@ describe("createRoleDraftAction", () => {
       "postgresql://test-only",
       { runtime: "web" },
     );
-    expect(mocks.createDraftRole).toHaveBeenCalledWith(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
-      companyId,
-      correlationId: expect.stringMatching(
-        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
-      ),
-      hiringManagerEmail: "manager@example.com",
-      hiringManagerName: "Ari Manager",
-      idempotencyKey,
-      pastedJobDescription: "Build the first sales team.",
-      schedulingUrl: "https://cal.com/ari/interview",
-      title: "Founding Account Executive",
-      weeklyApprovalTarget: 3,
-    });
+    expect(mocks.createDraftRole).toHaveBeenCalledWith(
+      database,
+      mocks.publicJobDescriptionResolver,
+      {
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        companyId,
+        correlationId: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+        ),
+        hiringManagerEmail: "manager@example.com",
+        hiringManagerName: "Ari Manager",
+        idempotencyKey,
+        jobDescriptionMode: "pasted_text",
+        jobDescriptionValue: "Build the first sales team.",
+        schedulingUrl: "https://cal.com/ari/interview",
+        title: "Founding Account Executive",
+        weeklyApprovalTarget: 3,
+      },
+    );
     expect(mocks.close).toHaveBeenCalledOnce();
     expect(mocks.revalidatePath).toHaveBeenNthCalledWith(1, "/roles");
     expect(mocks.revalidatePath).toHaveBeenNthCalledWith(2, `/roles/${roleId}`);
@@ -150,19 +160,51 @@ describe("createRoleDraftAction", () => {
     expect(mocks.searchActiveRoleCompanies).not.toHaveBeenCalled();
   });
 
-  it.each([{ companyId: "" }, { weeklyApprovalTarget: "0" }] as const)(
-    "returns a transport validation failure",
-    async (overrides) => {
-      await expect(
-        createRoleDraftAction(idleRoleIntakeActionState, form(overrides)),
-      ).resolves.toEqual({
-        code: "invalid-input",
-        field: null,
-        status: "error",
-      });
-      expect(mocks.createDraftRole).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    { companyId: "" },
+    { jobDescriptionMode: "other" },
+    { weeklyApprovalTarget: "0" },
+  ] as const)("returns a transport validation failure", async (overrides) => {
+    await expect(
+      createRoleDraftAction(idleRoleIntakeActionState, form(overrides)),
+    ).resolves.toEqual({
+      code: "invalid-input",
+      field: null,
+      status: "error",
+    });
+    expect(mocks.createDraftRole).not.toHaveBeenCalled();
+  });
+
+  it("uses the explicit fallback submitter to create without a JD", async () => {
+    mocks.createDraftRole.mockResolvedValue({
+      ok: true,
+      outcome: "created",
+      role: {
+        companyId,
+        jobDescriptionVersionId: null,
+        roleBrainId: "66666666-6666-4666-8666-666666666666",
+        roleId,
+      },
+    });
+    const data = form({
+      jobDescriptionMode: "url",
+      jobDescriptionValue: "https://localhost/private-job",
+    });
+    data.set("jobDescriptionFallback", "omit");
+
+    await expect(
+      createRoleDraftAction(idleRoleIntakeActionState, data),
+    ).rejects.toThrow(`redirect:/roles/${roleId}`);
+
+    expect(mocks.createDraftRole).toHaveBeenCalledWith(
+      database,
+      mocks.publicJobDescriptionResolver,
+      expect.objectContaining({
+        jobDescriptionMode: "pasted_text",
+        jobDescriptionValue: "",
+      }),
+    );
+  });
 
   it("rejects unknown or duplicate form fields", async () => {
     const unknown = form();
@@ -218,6 +260,46 @@ describe("createRoleDraftAction", () => {
       status: "error",
     });
   });
+
+  it.each([
+    ["invalid_url", "jd-invalid-url"],
+    ["blocked_destination", "jd-blocked-destination"],
+    ["redirect_limit", "jd-redirect-limit"],
+    ["timeout", "jd-timeout"],
+    ["http_status", "jd-http-status"],
+    ["too_large", "jd-too-large"],
+    ["unsupported_mime", "jd-unsupported-mime"],
+    ["login_required", "jd-login-required"],
+    ["empty", "jd-empty"],
+    ["extraction_failed", "jd-extraction-failed"],
+  ] as const)(
+    "maps sanitized JD resolution code %s",
+    async (code, actionCode) => {
+      mocks.createDraftRole.mockResolvedValue({
+        error: {
+          code,
+          correlationId: "77777777-7777-4777-8777-777777777777",
+          kind: "job_description_resolution_failed",
+        },
+        ok: false,
+      });
+
+      await expect(
+        createRoleDraftAction(
+          idleRoleIntakeActionState,
+          form({
+            jobDescriptionMode: "url",
+            jobDescriptionValue: "https://jobs.example.test/role",
+          }),
+        ),
+      ).resolves.toEqual({
+        code: actionCode,
+        field: "jobDescription",
+        status: "error",
+      });
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    },
+  );
 
   it("redirects a forbidden actor and exposes no command detail", async () => {
     mocks.createDraftRole.mockResolvedValue({

@@ -8,6 +8,7 @@ import { test } from "./authenticated-test";
 import {
   createRolesDashboardFixture,
   readCreatedDraftRoleEvidence,
+  readRoleIntakeArtifactCounts,
 } from "./roles-dashboard-fixture";
 
 const roles = englishMessages.Product.Roles;
@@ -146,7 +147,7 @@ test.describe("live Roles register", () => {
     await expect(page.getByText("Warp · Sr SDR")).toHaveCount(0);
   });
 
-  test("creates and opens an atomic Draft for an existing Company", async ({
+  test("falls back from an unsafe JD URL and creates one atomic Draft", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -180,7 +181,15 @@ test.describe("live Roles register", () => {
     const managerEmailInput = dialog.getByLabel(
       roles.create.managerEmail.label,
     );
-    const jobDescriptionInput = dialog.getByLabel(roles.create.jd.label);
+    const pasteMode = dialog.getByRole("button", {
+      name: roles.create.jd.pasteMode,
+    });
+    const urlMode = dialog.getByRole("button", {
+      name: roles.create.jd.urlMode,
+    });
+    const jobDescriptionInput = dialog.getByPlaceholder(
+      roles.create.jd.pastePlaceholder,
+    );
     const schedulingInput = dialog.getByLabel(roles.create.scheduling.label);
     const targetInput = dialog.getByLabel(roles.create.target.label);
 
@@ -189,6 +198,8 @@ test.describe("live Roles register", () => {
     await expect(managerNameInput).toHaveValue("");
     await expect(managerEmailInput).toHaveValue("");
     await expect(jobDescriptionInput).toHaveValue("");
+    await expect(pasteMode).toHaveAttribute("aria-pressed", "true");
+    await expect(urlMode).toHaveAttribute("aria-pressed", "false");
     await expect(schedulingInput).toHaveValue("");
     await expect(targetInput).toHaveValue("3");
     await expect(dialog.getByLabel("Slack channel")).toHaveCount(0);
@@ -250,9 +261,49 @@ test.describe("live Roles register", () => {
     await titleInput.fill(roleTitle);
     await managerNameInput.fill(hiringManagerName);
     await managerEmailInput.fill(hiringManagerEmail);
-    await jobDescriptionInput.fill(pastedJobDescription);
     await schedulingInput.fill(schedulingUrl);
     await targetInput.fill(String(weeklyApprovalTarget));
+
+    const idempotencyKey = await dialog
+      .locator('input[name="idempotencyKey"]')
+      .inputValue();
+    expect(idempotencyKey).toMatch(uuidPattern);
+    await urlMode.click();
+    const jobDescriptionUrlInput = dialog.getByPlaceholder(
+      roles.create.jd.urlPlaceholder,
+    );
+    const blockedJobDescriptionUrl = `https://localhost/private-job-${suffix}`;
+    await jobDescriptionUrlInput.fill(blockedJobDescriptionUrl);
+    await dialog.getByRole("button", { name: roles.create.submit }).click();
+
+    await expect(
+      dialog.getByText(roles.create.jd.fallback.blocked, { exact: true }),
+    ).toBeVisible();
+    await expect(jobDescriptionInput).toBeFocused();
+    await expect(jobDescriptionInput).toHaveValue("");
+    await expect(urlMode).toHaveAttribute("aria-pressed", "false");
+    await expect(pasteMode).toHaveAttribute("aria-pressed", "true");
+    await expectNoAccessibilityViolations({
+      attachmentName: "create-role-jd-fallback-mobile-axe-results",
+      page,
+      testInfo,
+    });
+    expect(
+      await readRoleIntakeArtifactCounts({
+        companyId: fixture.companyId,
+        idempotencyKey,
+        roleTitle,
+      }),
+    ).toEqual({
+      auditEvents: 0,
+      idempotencyRecords: 0,
+      jobDescriptions: 0,
+      roleBrains: 0,
+      roles: 0,
+      targetEvents: 0,
+    });
+
+    await jobDescriptionInput.fill(pastedJobDescription);
 
     await Promise.all([
       page.waitForURL(/\/roles\/[0-9a-f-]+$/u),
@@ -312,14 +363,18 @@ test.describe("live Roles register", () => {
         .digest("hex"),
       createdByMemberId: syntheticSession.ids.memberId,
       effectiveText: pastedJobDescription,
+      extractedText: null,
       fetchStatus: "succeeded",
+      fetchedAt: jobDescription.fetchedAt,
       id: jobDescription.id,
       pastedText: pastedJobDescription,
       roleId,
       sourceKind: "pasted_text",
+      sourceUrl: null,
       versionNumber: 1,
     });
     expect(jobDescription.id).toMatch(uuidPattern);
+    expect(jobDescription.fetchedAt).toBeInstanceOf(Date);
     expect(evidence.audit).toEqual({
       action: "role.draft_created",
       actorKind: "member",
@@ -354,6 +409,20 @@ test.describe("live Roles register", () => {
     expect(evidence.idempotency.completedAt).toBeInstanceOf(Date);
     expect(evidence.idempotency.idempotencyKey).toMatch(uuidPattern);
     expect(evidence.idempotency.requestHash).toMatch(/^[0-9a-f]{64}$/u);
+    expect(
+      await readRoleIntakeArtifactCounts({
+        companyId: fixture.companyId,
+        idempotencyKey,
+        roleTitle,
+      }),
+    ).toEqual({
+      auditEvents: 1,
+      idempotencyRecords: 1,
+      jobDescriptions: 1,
+      roleBrains: 1,
+      roles: 1,
+      targetEvents: 1,
+    });
   });
 
   for (const [surface, suffix] of [

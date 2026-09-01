@@ -3,6 +3,7 @@
 import type { RoleCompanyOption } from "@provena/application";
 import {
   isValidOptionalRoleHiringManagerEmail,
+  isValidOptionalRoleJobDescriptionUrl,
   isValidOptionalRoleSchedulingUrl,
 } from "@provena/domain";
 import { CircleAlertIcon, LoaderCircleIcon, PlusIcon } from "lucide-react";
@@ -42,9 +43,12 @@ import {
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   idleRoleIntakeActionState,
   type RoleIntakeActionState,
@@ -64,6 +68,7 @@ const maximumUrlLength = 2_048;
 type DraftValues = Readonly<{
   hiringManagerEmail: string;
   hiringManagerName: string;
+  jobDescriptionUrl: string;
   pastedJobDescription: string;
   roleTitle: string;
   schedulingUrl: string;
@@ -75,6 +80,7 @@ type ClientErrors = Partial<Record<RoleIntakeField, string>>;
 const initialValues: DraftValues = Object.freeze({
   hiringManagerEmail: "",
   hiringManagerName: "",
+  jobDescriptionUrl: "",
   pastedJobDescription: "",
   roleTitle: "",
   schedulingUrl: "",
@@ -93,15 +99,28 @@ function ServerFeedback({
   state,
 }: Readonly<{ id: string; state: RoleIntakeActionState }>) {
   const t = useTranslations("Product.Roles.create");
-  if (state.status === "idle") return null;
+  if (state.status === "idle" || state.field === "jobDescription") return null;
 
-  const message = {
-    "company-inactive": t("feedback.companyInactive"),
-    "company-not-found": t("feedback.companyNotFound"),
-    "idempotency-conflict": t("feedback.idempotencyConflict"),
-    "invalid-input": t("feedback.invalidInput"),
-    unavailable: t("feedback.unavailable"),
-  }[state.code];
+  let message: string;
+  switch (state.code) {
+    case "company-inactive":
+      message = t("feedback.companyInactive");
+      break;
+    case "company-not-found":
+      message = t("feedback.companyNotFound");
+      break;
+    case "idempotency-conflict":
+      message = t("feedback.idempotencyConflict");
+      break;
+    case "invalid-input":
+      message = t("feedback.invalidInput");
+      break;
+    case "unavailable":
+      message = t("feedback.unavailable");
+      break;
+    default:
+      return null;
+  }
 
   return (
     <Alert id={id} variant="destructive" role="alert" aria-live="assertive">
@@ -141,14 +160,38 @@ function CreateRoleForm({
   const [companySearchStatus, setCompanySearchStatus] = useState<
     "idle" | "searching" | "unavailable"
   >("idle");
+  const [jobDescriptionMode, setJobDescriptionMode] = useState<
+    "pasted_text" | "url"
+  >("pasted_text");
   const [values, setValues] = useState<DraftValues>(initialValues);
   const [touched, setTouched] = useState<ReadonlySet<RoleIntakeField>>(
     () => new Set(),
   );
   const [dismissedServerState, setDismissedServerState] =
     useState<RoleIntakeActionState | null>(null);
+  const handledJobDescriptionFailure = useRef<RoleIntakeActionState | null>(
+    null,
+  );
+  const pastedJobDescriptionRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => onPendingChange(pending), [onPendingChange, pending]);
+
+  useEffect(() => {
+    if (
+      state.status !== "error" ||
+      state.field !== "jobDescription" ||
+      handledJobDescriptionFailure.current === state
+    ) {
+      return;
+    }
+    handledJobDescriptionFailure.current = state;
+    setJobDescriptionMode("pasted_text");
+    setTouched((current) => new Set(current).add("jobDescription"));
+    const frame = requestAnimationFrame(() =>
+      pastedJobDescriptionRef.current?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [state]);
 
   useEffect(() => {
     const query = companyQuery.trim();
@@ -178,7 +221,7 @@ function CreateRoleForm({
     };
   }, [companyQuery]);
 
-  function allErrors(): ClientErrors {
+  function allErrors(omitJobDescription = false): ClientErrors {
     const errors: ClientErrors = {};
     if (selectedCompany === null) {
       errors.companyId = t("company.required");
@@ -199,9 +242,18 @@ function CreateRoleForm({
       errors.hiringManagerEmail = t("managerEmail.invalid");
     }
     if (
+      !omitJobDescription &&
+      jobDescriptionMode === "pasted_text" &&
       values.pastedJobDescription.trim().length > maximumJobDescriptionLength
     ) {
-      errors.pastedJobDescription = t("jd.tooLong");
+      errors.jobDescription = t("jd.tooLong");
+    }
+    if (
+      !omitJobDescription &&
+      jobDescriptionMode === "url" &&
+      !isValidOptionalRoleJobDescriptionUrl(values.jobDescriptionUrl)
+    ) {
+      errors.jobDescription = t("jd.invalidUrl");
     }
     if (
       values.schedulingUrl.trim() !== "" &&
@@ -225,6 +277,34 @@ function CreateRoleForm({
     dismissedServerState === state ? idleRoleIntakeActionState : state;
   const serverField =
     effectiveState.status === "error" ? effectiveState.field : null;
+  const hasGlobalFeedback =
+    effectiveState.status === "error" &&
+    effectiveState.field !== "jobDescription";
+
+  function jobDescriptionFailureMessage(): string | null {
+    if (
+      effectiveState.status !== "error" ||
+      effectiveState.field !== "jobDescription"
+    ) {
+      return null;
+    }
+    switch (effectiveState.code) {
+      case "jd-invalid-url":
+        return t("jd.fallback.invalid");
+      case "jd-blocked-destination":
+        return t("jd.fallback.blocked");
+      case "jd-timeout":
+        return t("jd.fallback.timeout");
+      case "jd-too-large":
+        return t("jd.fallback.tooLarge");
+      case "jd-unsupported-mime":
+        return t("jd.fallback.unsupported");
+      case "jd-empty":
+        return t("jd.fallback.empty");
+      default:
+        return t("jd.fallback.unavailable");
+    }
+  }
 
   function touch(field: RoleIntakeField) {
     setTouched((current) => new Set(current).add(field));
@@ -244,7 +324,11 @@ function CreateRoleForm({
 
   function updateValue(field: keyof DraftValues, value: string) {
     onDirty();
-    dismissServerError(field);
+    dismissServerError(
+      field === "jobDescriptionUrl" || field === "pastedJobDescription"
+        ? "jobDescription"
+        : field,
+    );
     setValues((current) => ({ ...current, [field]: value }));
   }
 
@@ -257,7 +341,12 @@ function CreateRoleForm({
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    const nextErrors = allErrors();
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const omitJobDescription =
+      submitter instanceof HTMLButtonElement &&
+      submitter.name === "jobDescriptionFallback" &&
+      submitter.value === "omit";
+    const nextErrors = allErrors(omitJobDescription);
     if (Object.keys(nextErrors).length === 0) return;
     event.preventDefault();
     setTouched(
@@ -265,7 +354,7 @@ function CreateRoleForm({
         "companyId",
         "hiringManagerEmail",
         "hiringManagerName",
-        "pastedJobDescription",
+        "jobDescription",
         "roleTitle",
         "schedulingUrl",
         "weeklyApprovalTarget",
@@ -277,16 +366,26 @@ function CreateRoleForm({
   const titleError = errorFor("roleTitle");
   const managerNameError = errorFor("hiringManagerName");
   const managerEmailError = errorFor("hiringManagerEmail");
-  const jdError = errorFor("pastedJobDescription");
+  const jdError =
+    serverField === "jobDescription" ? undefined : errorFor("jobDescription");
+  const jdFailureMessage = jobDescriptionFailureMessage();
   const schedulingError = errorFor("schedulingUrl");
   const targetError = errorFor("weeklyApprovalTarget");
+  const jobDescriptionDescriptionId = `${fieldPrefix}-jd-description`;
+  const jobDescriptionErrorId = `${fieldPrefix}-jd-error`;
+  const pastedJobDescriptionDescribedBy =
+    jdError !== undefined || jdFailureMessage !== null
+      ? [jobDescriptionDescriptionId, jobDescriptionErrorId].join(" ")
+      : jobDescriptionDescriptionId;
+  const jobDescriptionUrlDescribedBy =
+    jdError === undefined
+      ? jobDescriptionDescriptionId
+      : [jobDescriptionDescriptionId, jobDescriptionErrorId].join(" ");
 
   return (
     <form
       action={action}
-      aria-describedby={
-        effectiveState.status === "error" ? feedbackId : undefined
-      }
+      aria-describedby={hasGlobalFeedback ? feedbackId : undefined}
       className="contents"
       noValidate
       onSubmit={handleSubmit}
@@ -492,30 +591,118 @@ function CreateRoleForm({
           </FieldError>
         </Field>
 
-        <Field className="sm:col-span-2" data-invalid={jdError !== undefined}>
-          <FieldLabel htmlFor={`${fieldPrefix}-job-description`}>
+        <FieldSet className="gap-3 sm:col-span-2">
+          <FieldLegend id={`${fieldPrefix}-jd-legend`} variant="label">
             {t("jd.label")}
-          </FieldLabel>
-          <Textarea
-            id={`${fieldPrefix}-job-description`}
-            aria-describedby={
-              jdError === undefined ? undefined : `${fieldPrefix}-jd-error`
-            }
-            aria-invalid={jdError !== undefined}
-            className="min-h-24"
+          </FieldLegend>
+          <ToggleGroup
+            aria-labelledby={`${fieldPrefix}-jd-legend`}
             disabled={pending}
-            maxLength={maximumJobDescriptionLength + 1}
-            name="pastedJobDescription"
-            placeholder={t("jd.pastePlaceholder")}
-            value={values.pastedJobDescription}
-            onBlur={() => touch("pastedJobDescription")}
-            onChange={(event) =>
-              updateValue("pastedJobDescription", event.target.value)
-            }
+            spacing={0}
+            value={[jobDescriptionMode]}
+            variant="outline"
+            onValueChange={(selection) => {
+              const nextMode = selection[0];
+              if (nextMode !== "pasted_text" && nextMode !== "url") return;
+              onDirty();
+              dismissServerError("jobDescription");
+              setJobDescriptionMode(nextMode);
+            }}
+          >
+            <ToggleGroupItem
+              id={`${fieldPrefix}-jd-paste-mode`}
+              value="pasted_text"
+            >
+              {t("jd.pasteMode")}
+            </ToggleGroupItem>
+            <ToggleGroupItem id={`${fieldPrefix}-jd-url-mode`} value="url">
+              {t("jd.urlMode")}
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <input
+            name="jobDescriptionMode"
+            type="hidden"
+            value={jobDescriptionMode}
+            readOnly
           />
-          <FieldDescription>{t("jd.pasteDescription")}</FieldDescription>
-          <FieldError id={`${fieldPrefix}-jd-error`}>{jdError}</FieldError>
-        </Field>
+          <Field
+            data-invalid={jdError !== undefined || jdFailureMessage !== null}
+          >
+            {jobDescriptionMode === "pasted_text" ? (
+              <Textarea
+                ref={pastedJobDescriptionRef}
+                id={`${fieldPrefix}-job-description`}
+                aria-describedby={pastedJobDescriptionDescribedBy}
+                aria-invalid={
+                  jdError !== undefined || jdFailureMessage !== null
+                }
+                aria-labelledby={`${fieldPrefix}-jd-legend ${fieldPrefix}-jd-paste-mode`}
+                className="min-h-24"
+                disabled={pending}
+                maxLength={maximumJobDescriptionLength + 1}
+                name="jobDescriptionValue"
+                placeholder={t("jd.pastePlaceholder")}
+                value={values.pastedJobDescription}
+                onBlur={() => touch("jobDescription")}
+                onChange={(event) =>
+                  updateValue("pastedJobDescription", event.target.value)
+                }
+              />
+            ) : (
+              <Input
+                id={`${fieldPrefix}-job-description-url`}
+                aria-describedby={jobDescriptionUrlDescribedBy}
+                aria-invalid={jdError !== undefined}
+                aria-labelledby={`${fieldPrefix}-jd-legend ${fieldPrefix}-jd-url-mode`}
+                autoComplete="url"
+                disabled={pending}
+                maxLength={maximumUrlLength + 1}
+                name="jobDescriptionValue"
+                placeholder={t("jd.urlPlaceholder")}
+                type="url"
+                value={values.jobDescriptionUrl}
+                onBlur={() => touch("jobDescription")}
+                onChange={(event) =>
+                  updateValue("jobDescriptionUrl", event.target.value)
+                }
+              />
+            )}
+            <FieldDescription id={jobDescriptionDescriptionId}>
+              {jobDescriptionMode === "pasted_text"
+                ? t("jd.pasteDescription")
+                : t("jd.urlDescription")}
+            </FieldDescription>
+            <FieldError id={jobDescriptionErrorId}>
+              {jdFailureMessage === null ? (
+                jdError
+              ) : (
+                <span className="flex flex-col items-start gap-2">
+                  <span>{jdFailureMessage}</span>
+                  <span className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      type="button"
+                      variant="outline"
+                      onClick={() => pastedJobDescriptionRef.current?.focus()}
+                    >
+                      {t("jd.fallback.pasteAction")}
+                    </Button>
+                    <Button
+                      disabled={pending}
+                      name="jobDescriptionFallback"
+                      size="sm"
+                      type="submit"
+                      value="omit"
+                      variant="outline"
+                    >
+                      {t("jd.fallback.omitAction")}
+                    </Button>
+                  </span>
+                </span>
+              )}
+            </FieldError>
+          </Field>
+        </FieldSet>
 
         <Field data-invalid={schedulingError !== undefined}>
           <FieldLabel htmlFor={`${fieldPrefix}-scheduling`}>

@@ -8,8 +8,125 @@ const localizedTextPropName =
 const localizedTextPropSelector = `JSXAttribute[name.name=${localizedTextPropName}]`;
 const copyPolicyMessage =
   "User-facing copy must come from the locale message catalog.";
+const integrationReexportRestrictions = [
+  {
+    selector:
+      ":matches(ExportAllDeclaration, ExportNamedDeclaration)[source.value=/^@provena\\/integrations(?:\\/|$)/]",
+    message:
+      "Integration adapters cannot be re-exported from the web deployable.",
+  },
+];
+const clientJdAdapterRestrictions = [
+  {
+    selector:
+      'Program:has(> ExpressionStatement[directive="use client"]) > ImportDeclaration[source.value="@provena/integrations/jd-extraction"]',
+    message:
+      "Client Components cannot import the server-only JD extraction adapter.",
+  },
+  {
+    selector:
+      'Program:has(> ExpressionStatement[directive="use client"]) ImportExpression[source.value="@provena/integrations/jd-extraction"]',
+    message:
+      "Client Components cannot dynamically import the server-only JD extraction adapter.",
+  },
+  {
+    selector:
+      'Program:has(> ExpressionStatement[directive="use client"]) ImportExpression > TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked="@provena/integrations/jd-extraction"]',
+    message:
+      "Client Components cannot dynamically import the server-only JD extraction adapter.",
+  },
+];
+
+function webRestrictedDynamicImports(allowJdExtraction) {
+  const integrationModulePattern = allowJdExtraction
+    ? "/^@provena\\/integrations(?:$|\\/(?!(?:[^/]+\\/ingress|jd-extraction)$))/"
+    : "/^@provena\\/integrations(?:$|\\/(?![^/]+\\/ingress$))/";
+  const message =
+    "Dynamic integration imports must use a reviewed web subpath and server-only composition boundary.";
+
+  return [
+    {
+      selector: 'ImportExpression[source.type!="Literal"]',
+      message:
+        "Computed dynamic imports are not statically reviewable in the web deployable.",
+    },
+    {
+      selector: `ImportExpression[source.value=${integrationModulePattern}]`,
+      message,
+    },
+    {
+      selector: `ImportExpression > TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked=${integrationModulePattern}]`,
+      message,
+    },
+    {
+      selector:
+        "ImportExpression > TemplateLiteral[expressions.length>0] > TemplateElement[value.raw=/^@provena\\/integrations(?:\\/|$)/]",
+      message,
+    },
+  ];
+}
+
+function webRestrictedImports(allowJdExtraction) {
+  const integrationSubpaths = allowJdExtraction
+    ? "^@provena/integrations/(?!(?:[^/]+/ingress|jd-extraction)$)"
+    : "^@provena/integrations/(?![^/]+/ingress$)";
+
+  return [
+    "error",
+    {
+      paths: [
+        {
+          name: "@provena/config",
+          message:
+            "The config package has no root export; use a web-approved subpath.",
+        },
+        {
+          name: "@provena/integrations",
+          message:
+            "The integrations package has no root export; use a reviewed subpath.",
+        },
+        {
+          name: "@provena/testkit",
+          message: "The web production boundary cannot import test-only code.",
+        },
+      ],
+      patterns: [
+        {
+          group: [
+            "@provena/*/src",
+            "@provena/*/src/**",
+            "@provena/*/generated",
+            "@provena/*/generated/**",
+          ],
+          message:
+            "Import the package's reviewed public export instead of a private path.",
+        },
+        {
+          regex: "^@provena/config/(?!web-(?:public|readiness|server)$)",
+          message:
+            "The web deployable may import only its reviewed web config subpaths.",
+        },
+        {
+          regex: integrationSubpaths,
+          message:
+            "The web deployable may import only provider ingress subpaths and the server-only JD resolver.",
+        },
+        {
+          group: [
+            "@provena/testkit/**",
+            "@provena/workflows",
+            "@provena/workflows/**",
+          ],
+          message:
+            "The web production boundary cannot import worker or test code.",
+        },
+      ],
+    },
+  ];
+}
 
 const catalogBackedCopyRestrictions = [
+  ...clientJdAdapterRestrictions,
   {
     selector: `${localizedTextPropSelector}[value.type="Literal"][value.value=/\\S/]`,
     message: copyPolicyMessage,
@@ -77,58 +194,11 @@ const eslintConfig = defineConfig([
       "src/test/**",
     ],
     rules: {
-      "no-restricted-imports": [
+      "no-restricted-imports": webRestrictedImports(false),
+      "no-restricted-syntax": [
         "error",
-        {
-          paths: [
-            {
-              name: "@provena/config",
-              message:
-                "The config package has no root export; use a web-approved subpath.",
-            },
-            {
-              name: "@provena/integrations",
-              message:
-                "The integrations package has no root export; use a provider ingress subpath.",
-            },
-            {
-              name: "@provena/testkit",
-              message:
-                "The web production boundary cannot import test-only code.",
-            },
-          ],
-          patterns: [
-            {
-              group: [
-                "@provena/*/src",
-                "@provena/*/src/**",
-                "@provena/*/generated",
-                "@provena/*/generated/**",
-              ],
-              message:
-                "Import the package's reviewed public export instead of a private path.",
-            },
-            {
-              regex: "^@provena/config/(?!web-(?:public|readiness|server)$)",
-              message:
-                "The web deployable may import only its reviewed web config subpaths.",
-            },
-            {
-              regex: "^@provena/integrations/(?![^/]+/ingress$)",
-              message:
-                "The web deployable may import only provider ingress subpaths.",
-            },
-            {
-              group: [
-                "@provena/testkit/**",
-                "@provena/workflows",
-                "@provena/workflows/**",
-              ],
-              message:
-                "The web production boundary cannot import worker or test code.",
-            },
-          ],
-        },
+        ...webRestrictedDynamicImports(false),
+        ...integrationReexportRestrictions,
       ],
     },
   },
@@ -148,7 +218,25 @@ const eslintConfig = defineConfig([
           noStrings: true,
         },
       ],
-      "no-restricted-syntax": ["error", ...catalogBackedCopyRestrictions],
+      "no-restricted-syntax": [
+        "error",
+        ...webRestrictedDynamicImports(false),
+        ...integrationReexportRestrictions,
+        ...catalogBackedCopyRestrictions,
+      ],
+    },
+  },
+  {
+    files: ["src/server/job-description-resolver.ts"],
+    ignores: ["src/**/*.test.{ts,tsx}", "src/**/*.spec.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": webRestrictedImports(true),
+      "no-restricted-syntax": [
+        "error",
+        ...webRestrictedDynamicImports(true),
+        ...integrationReexportRestrictions,
+        ...catalogBackedCopyRestrictions,
+      ],
     },
   },
   // Override default ignores of eslint-config-next.

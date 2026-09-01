@@ -30,12 +30,15 @@ export {
 } from "./role-dashboard.ts";
 export {
   isValidOptionalRoleHiringManagerEmail,
+  isValidOptionalRoleJobDescriptionUrl,
   isValidOptionalRoleSchedulingUrl,
   normalizeRoleIntake,
+  roleJobDescriptionUrlMaximumCharacters,
   rolePastedJobDescriptionMaximumCharacters,
   roleWeeklyApprovalTargetMaximum,
   roleWeeklyApprovalTargetMinimum,
   type NormalizedRoleIntake,
+  type NormalizedRoleJobDescription,
   type RoleIntakeInput,
   type RoleIntakeValidationError,
   type RoleIntakeValidationField,

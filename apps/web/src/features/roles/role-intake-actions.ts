@@ -19,20 +19,23 @@ import {
   type RoleIntakeField,
 } from "@/features/roles/role-intake-action-state";
 import { requireActiveMember } from "@/lib/auth/require-member";
+import { publicJobDescriptionResolver } from "@/server/job-description-resolver";
 
 const maximumShortFieldLength = 2_048;
 const maximumJobDescriptionLength = 250_000;
 const companySearchSchema = z.string().trim().max(200);
-const expectedKeys = new Set([
+const requiredKeys = new Set([
   "companyId",
   "hiringManagerEmail",
   "hiringManagerName",
   "idempotencyKey",
-  "pastedJobDescription",
+  "jobDescriptionMode",
+  "jobDescriptionValue",
   "roleTitle",
   "schedulingUrl",
   "weeklyApprovalTarget",
 ]);
+const optionalKeys = new Set(["jobDescriptionFallback"]);
 
 const inputSchema = z
   .object({
@@ -40,7 +43,9 @@ const inputSchema = z
     hiringManagerEmail: z.string().max(maximumShortFieldLength),
     hiringManagerName: z.string().max(maximumShortFieldLength),
     idempotencyKey: z.uuid(),
-    pastedJobDescription: z.string().max(maximumJobDescriptionLength + 1),
+    jobDescriptionFallback: z.literal("omit").optional(),
+    jobDescriptionMode: z.enum(["pasted_text", "url"]),
+    jobDescriptionValue: z.string().max(maximumJobDescriptionLength + 1),
     roleTitle: z.string().max(maximumShortFieldLength),
     schedulingUrl: z.string().max(maximumShortFieldLength),
     weeklyApprovalTarget: z
@@ -57,9 +62,13 @@ function exactFormData(
     (key) => !key.startsWith("$ACTION_"),
   );
   if (
-    keys.length !== expectedKeys.size ||
+    (keys.length !== requiredKeys.size &&
+      keys.length !== requiredKeys.size + 1) ||
+    Array.from(requiredKeys).some((key) => !keys.includes(key)) ||
     keys.some(
-      (key) => !expectedKeys.has(key) || formData.getAll(key).length !== 1,
+      (key) =>
+        (!requiredKeys.has(key) && !optionalKeys.has(key)) ||
+        formData.getAll(key).length !== 1,
     )
   ) {
     return null;
@@ -80,7 +89,8 @@ function actionField(field: string): RoleIntakeField | null {
       {
         hiring_manager_email: "hiringManagerEmail",
         hiring_manager_name: "hiringManagerName",
-        pasted_job_description: "pastedJobDescription",
+        job_description: "jobDescription",
+        job_description_mode: "jobDescription",
         scheduling_url: "schedulingUrl",
         title: "roleTitle",
         weekly_approval_target: "weeklyApprovalTarget",
@@ -142,7 +152,7 @@ export async function createRoleDraftAction(
   if (!parsed.success) return failed("invalid-input");
 
   const result = await executeDatabase((database) =>
-    createDraftRole(database, {
+    createDraftRole(database, publicJobDescriptionResolver, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       companyId: parsed.data.companyId,
@@ -150,7 +160,14 @@ export async function createRoleDraftAction(
       hiringManagerEmail: parsed.data.hiringManagerEmail,
       hiringManagerName: parsed.data.hiringManagerName,
       idempotencyKey: parsed.data.idempotencyKey,
-      pastedJobDescription: parsed.data.pastedJobDescription,
+      jobDescriptionMode:
+        parsed.data.jobDescriptionFallback === "omit"
+          ? "pasted_text"
+          : parsed.data.jobDescriptionMode,
+      jobDescriptionValue:
+        parsed.data.jobDescriptionFallback === "omit"
+          ? ""
+          : parsed.data.jobDescriptionValue,
       schedulingUrl: parsed.data.schedulingUrl,
       title: parsed.data.roleTitle,
       weeklyApprovalTarget: parsed.data.weeklyApprovalTarget,
@@ -170,6 +187,26 @@ export async function createRoleDraftAction(
         return failed("idempotency-conflict");
       case "role_intake_invalid_request":
         return failed("invalid-input");
+      case "invalid_url":
+        return failed("jd-invalid-url", "jobDescription");
+      case "blocked_destination":
+        return failed("jd-blocked-destination", "jobDescription");
+      case "redirect_limit":
+        return failed("jd-redirect-limit", "jobDescription");
+      case "timeout":
+        return failed("jd-timeout", "jobDescription");
+      case "http_status":
+        return failed("jd-http-status", "jobDescription");
+      case "too_large":
+        return failed("jd-too-large", "jobDescription");
+      case "unsupported_mime":
+        return failed("jd-unsupported-mime", "jobDescription");
+      case "login_required":
+        return failed("jd-login-required", "jobDescription");
+      case "empty":
+        return failed("jd-empty", "jobDescription");
+      case "extraction_failed":
+        return failed("jd-extraction-failed", "jobDescription");
       default:
         return failed("invalid-input", actionField(result.error.field));
     }
