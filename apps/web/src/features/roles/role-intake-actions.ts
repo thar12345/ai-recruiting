@@ -9,7 +9,7 @@ import {
   createDraftRole,
   searchActiveRoleCompanies,
 } from "@provena/application";
-import { webServerConfig } from "@provena/config/web-server";
+import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -106,7 +106,9 @@ async function executeDatabase<T>(
 ): Promise<T | null> {
   let database: Database | undefined;
   try {
-    database = createDatabase(webServerConfig.databaseUrl, { runtime: "web" });
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
     return await operation(database);
   } catch {
     return null;

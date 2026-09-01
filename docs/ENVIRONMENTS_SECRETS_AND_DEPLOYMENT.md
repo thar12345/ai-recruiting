@@ -76,10 +76,11 @@ Never place secrets in GitHub Actions command output, Vercel build logs, Sentry 
 ## Exact environment-variable catalog
 
 `packages/config` validates each deployable's exact projection at its composition
-boundary. Web configuration is loaded during application composition; workflow
-configuration is loaded when `/api/inngest` handles a request so a build needs
-no runtime secrets. The narrow readiness projections validate lazily per request
-so invalid state can return the fixed `initializing` response without exposing an error.
+boundary. Web configuration is loaded at request composition, and workflow
+configuration is loaded when `/api/inngest` handles a request, so candidate
+builds need no runtime secrets. The narrow readiness projections validate lazily
+per request so invalid state can return the fixed `initializing` response without
+exposing an error.
 `APP_ENV` is always explicit and cannot be inferred from `NODE_ENV`.
 
 ### Shared non-secret variables

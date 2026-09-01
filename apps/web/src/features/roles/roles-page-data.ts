@@ -6,7 +6,7 @@ import {
   type RoleCompanyOption,
   type RoleDashboardRow,
 } from "@provena/application";
-import { webServerConfig } from "@provena/config/web-server";
+import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import type { RoleDashboardFilter, RoleLifecycleStatus } from "@provena/domain";
 import { redirect } from "next/navigation";
@@ -85,7 +85,7 @@ export async function loadRolesPageData(
   let companyResult: Awaited<ReturnType<typeof searchActiveRoleCompanies>>;
 
   try {
-    database = createDatabase(webServerConfig.databaseUrl, {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
       suppressionActor: {
         authUserId: actor.authUserId,
