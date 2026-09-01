@@ -1,7 +1,7 @@
 import "server-only";
 
 import { authorizeActiveMember } from "@provena/application";
-import { webServerConfig } from "@provena/config/web-server";
+import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase } from "@provena/database";
 import type { ActiveMember } from "@provena/domain";
 import {
@@ -128,7 +128,7 @@ async function loadActiveMember(): Promise<ActiveMember> {
   const identity = parseVerifiedGoogleUser(authResult.data.user);
   if (identity === null) redirect("/not-authorized");
 
-  const database = createDatabase(webServerConfig.databaseUrl, {
+  const database = createDatabase(loadWebServerConfig().databaseUrl, {
     runtime: "web",
   });
   let result: Awaited<ReturnType<typeof authorizeActiveMember>>;
