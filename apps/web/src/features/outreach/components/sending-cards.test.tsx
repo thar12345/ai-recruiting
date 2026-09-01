@@ -2,12 +2,14 @@ import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  claimSendingInboxAction: vi.fn(),
   configureInboxDailyCapAction: vi.fn(),
   launchCampaignAction: vi.fn(),
   orderSendingDomainAction: vi.fn(),
 }));
 
 vi.mock("@/features/outreach/sending-actions", () => ({
+  claimSendingInboxAction: mocks.claimSendingInboxAction,
   configureInboxDailyCapAction: mocks.configureInboxDailyCapAction,
   launchCampaignAction: mocks.launchCampaignAction,
   orderSendingDomainAction: mocks.orderSendingDomainAction,
@@ -79,6 +81,7 @@ function view(
     proposedSignatureText: "Sarah Chen",
     publishedMemberCount: 0,
     sendingCapacity: 30,
+    spareInboxes: Object.freeze([]),
     roleId: "66666666-6666-4666-8666-666666666666",
     senderDisplayName: "Sarah Chen at Warp",
     signatureText: "Sarah Chen",
@@ -117,6 +120,54 @@ describe("SendingSetupCard", () => {
   // PRD V1-OUT-5: the cap belongs to the mailbox, so a Role holding two inboxes
   // has both their caps. Showing one ceiling would understate it and hide that
   // more volume needs another mailbox rather than a setting.
+  // A second Role at a Company whose domain is already sending. It holds no
+  // inbox, and the Company plainly has a domain - so telling it there is no
+  // domain, and offering to order another, would be false twice over.
+  it("offers a warm spare rather than a second domain", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([]),
+          sendingCapacity: null,
+          spareInboxes: Object.freeze([
+            inbox({
+              email: "talent@warpcareers.com",
+              id: "77777777-7777-4777-8777-777777777777",
+              localPart: "talent",
+            }),
+          ]),
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/this role has no inbox yet/iu)).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: "Use talent@warpcareers.com for this role",
+      }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Order sending domain" }),
+    ).toBeNull();
+  });
+
+  // With every inbox held, the honest answer is that another mailbox has to be
+  // bought and warmed - not that a button will fix it.
+  it("says another mailbox must be ordered when no spare is free", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([]),
+          sendingCapacity: null,
+          spareInboxes: Object.freeze([]),
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/no warmed inbox is free/iu)).toBeVisible();
+    expect(screen.getByText(/warms for 4 days/iu)).toBeVisible();
+  });
+
   it("shows the Role's capacity as the sum of the inboxes it holds", () => {
     renderWithIntl(
       <SendingSetupCard

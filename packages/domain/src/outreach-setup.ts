@@ -24,10 +24,11 @@ import {
  */
 
 export type OutreachSetupState =
-  "live" | "no_domain" | "published" | "ready" | "warming";
+  "live" | "no_domain" | "no_inbox" | "published" | "ready" | "warming";
 
 export const outreachSetupStates = Object.freeze([
   "no_domain",
+  "no_inbox",
   "warming",
   "ready",
   "published",
@@ -229,7 +230,12 @@ export function deriveOutreachSetupState(
   ) {
     return "live";
   }
-  if (!input.hasSendingDomain || input.inboxes.length === 0) return "no_domain";
+  if (!input.hasSendingDomain) return "no_domain";
+  // The Company has a domain and this Role holds nothing on it. That is not
+  // "no domain": the domain is warmed and sending for another Role, and what
+  // this Role needs is an inbox of its own - a spare it can claim, or another
+  // mailbox ordered from the provider. Different message, different action.
+  if (input.inboxes.length === 0) return "no_inbox";
   if (!input.inboxes.some((candidate) => candidate.sendable)) return "warming";
   return input.publishedMemberCount > 0 ? "published" : "ready";
 }

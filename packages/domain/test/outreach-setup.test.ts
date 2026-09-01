@@ -180,9 +180,10 @@ describe("the derived Outreach tab state", () => {
       now,
     );
 
-  it("covers exactly the five states the wireframe names", () => {
+  it("covers exactly the six states the tab renders", () => {
     expect(outreachSetupStates).toEqual([
       "no_domain",
+      "no_inbox",
       "warming",
       "ready",
       "published",
@@ -200,8 +201,10 @@ describe("the derived Outreach tab state", () => {
         publishedMemberCount: 0,
       },
     ],
+    // The Company's domain is warmed and sending for another Role. This Role
+    // needs an inbox of its own, not a second domain.
     [
-      "no_domain",
+      "no_inbox",
       {
         campaignStatus: "draft",
         hasSendingDomain: true,

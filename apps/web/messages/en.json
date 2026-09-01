@@ -934,8 +934,8 @@
         "statusWarming": "Warming up",
         "statusWarmed": "Warmed",
         "toggle": "Toggle sending setup details",
-        "noInboxTitle": "No inboxes on this domain",
-        "noInboxDescription": "The domain was ordered without an inbox, so nothing can send from it yet.",
+        "noInboxTitle": "This role has no inbox yet",
+        "noInboxDescription": "{company} already sends from {domain}. Each role needs its own inbox, because the daily cap belongs to the mailbox and two roles sharing one would halve them both.",
         "senderLabel": "Sends as",
         "senderAddress": "{sender} <{email}>",
         "senderUnset": "Not set yet",
@@ -1079,7 +1079,16 @@
         },
         "capacityLabel": "Role sending capacity",
         "capacityValue": "{total, number} per day across {count, plural, one {# inbox} other {# inboxes}}",
-        "capacityNone": "No capacity yet — this role holds no inbox that can send"
+        "capacityNone": "No capacity yet — this role holds no inbox that can send",
+        "claimSpare": "Use {email} for this role",
+        "claimPending": "Claiming…",
+        "noSpareTitle": "No warmed inbox is free",
+        "noSpareDescription": "Every inbox on {domain} is held by another role. Another mailbox has to be ordered from the provider, and it warms for {days, number} days before it can send.",
+        "claimFeedback": {
+          "claimed": "{email} is now this role's inbox.",
+          "held": "That inbox is already held by another role.",
+          "unavailable": "The inbox could not be claimed. Nothing has changed."
+        }
       }
     },
     "Triage": {

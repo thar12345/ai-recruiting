@@ -1,4 +1,6 @@
 import type {
+  AssignSendingInboxCommand,
+  AssignSendingInboxPortResult,
   CampaignSnapshot,
   ConfigureInboxDailyCapPortResult,
   LaunchCampaignPortResult,
@@ -38,6 +40,15 @@ const maximumInboxesPerDomain = 50;
 const maximumIdempotencyKeyLength = 200;
 const maximumTextLength = 2_000;
 const failureMessage = "Invalid outreach sending result.";
+const assignOutcomes = new Set([
+  "actor_forbidden",
+  "already_assigned",
+  "assigned",
+  "inbox_held",
+  "inbox_not_found",
+  "inbox_other_company",
+  "role_not_found",
+]);
 
 const domainStatuses: ReadonlySet<string> = new Set([
   "requested",
@@ -393,7 +404,32 @@ export function createOutreachSendingRepository(
     return Object.freeze(rows.map((row) => mapInbox(row)));
   }
 
+  async function assignSendingInbox(
+    command: AssignSendingInboxCommand,
+  ): Promise<AssignSendingInboxPortResult> {
+    const rows = await execute`
+      select
+  assigned.outcome as "outcome",
+  assigned.held_by_role_id as "heldByRoleId"
+      from private.assign_sending_inbox(
+  ${normalizeUuidInput(command.actorMemberId)}::pg_catalog.uuid,
+  ${normalizeUuidInput(command.actorAuthUserId)}::pg_catalog.uuid,
+  ${normalizeUuidInput(command.sendingInboxId)}::pg_catalog.uuid,
+  ${normalizeUuidInput(command.roleId)}::pg_catalog.uuid
+      ) as assigned
+    `;
+    const row = Array.isArray(rows) ? rows.at(0) : undefined;
+    if (!isRecord(row)) fail();
+    const outcome = row.outcome;
+    if (typeof outcome !== "string" || !assignOutcomes.has(outcome)) fail();
+    return Object.freeze({
+      heldByRoleId: readNullableUuid(row.heldByRoleId),
+      outcome: outcome as AssignSendingInboxPortResult["outcome"],
+    });
+  }
+
   return Object.freeze({
+    assignSendingInbox,
     checkSendingDomainAvailability: async (
       actor,
       domainName,
@@ -692,6 +728,7 @@ export function createOutreachSendingRepository(
         if (outcome !== "ordered" && outcome !== "already_ordered") {
           return Object.freeze({ outcome });
         }
+
         return Object.freeze({
           campaignId: readNullableUuid(row.orderedCampaignId),
           outboxEventId: readUuid(row.orderedOutboxEventId),

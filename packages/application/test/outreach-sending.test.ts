@@ -90,6 +90,10 @@ function port(
   overrides: Partial<OutreachSendingPort> = {},
 ): OutreachSendingPort {
   return Object.freeze({
+    assignSendingInbox: vi.fn(async () => ({
+      heldByRoleId: null,
+      outcome: "assigned" as const,
+    })),
     checkSendingDomainAvailability: vi.fn(async () => "unclaimed" as const),
     configureInboxDailyCap: vi.fn(
       async (): Promise<ConfigureInboxDailyCapPortResult> => ({
