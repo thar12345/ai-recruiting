@@ -204,8 +204,13 @@ remain inactive. Create Role renders the CSV control disabled and
 non-submitting; a handcrafted upload fails closed before the Role creation
 database command runs, while creating a Draft without a CSV remains available.
 The activity column is explicitly unavailable pending B-A1-READ. The live
-Overview keeps unread setup facts
-unavailable rather than treating fixture values as stored truth. Google-only login, session guards, current-Member reauthorization, real
+Overview keeps unread setup facts unavailable rather than treating fixture
+values as stored truth. Its publish checklist contains only JD, Slack channel,
+and warmed inbox; each currently renders unavailable while the A1 setup
+projection and B-A1-READ are absent. Brain approval is a separate unavailable
+gate until the A2 seam lands. The Sourcing, Candidates, and Outreach tab controls
+are disabled with an explanation; this fallback does not guard direct sub-route
+URLs. Google-only login, session guards, current-Member reauthorization, real
 shell identity, and logout are implemented; the checked local/CI browser suite
 uses synthetic Supabase identities and never calls Google. The Settings Member
 list and add/reactivate/revoke actions are authoritative PostgreSQL-backed

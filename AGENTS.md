@@ -25,7 +25,12 @@ active-Member-pair-checked protected functions. Contacted/In-sequence remains
 explicitly unavailable until Engineer B publishes B-A1-READ; A1 does not inspect
 B-owned tables as a substitute. A live Role overview shows persisted identity
 but keeps setup facts unavailable or empty instead of presenting fixture facts
-as stored truth. Create Role can atomically persist a Draft for an existing
+as stored truth. Its publish checklist is exactly JD, Slack channel, and warmed
+inbox; all three currently render unavailable while the A1 setup projection and
+B-A1-READ are absent. Brain approval remains a separate unavailable gate until
+the A2 seam lands. The Sourcing, Candidates, and Outreach tab controls are
+disabled with an explanation, but direct sub-route enforcement is not implemented
+by this fallback. Create Role can atomically persist a Draft for an existing
 active Company through `private.create_role_draft`, including its initial target
 event, Role Brain root, optional pasted or public-URL JD version, idempotency
 record, and redacted audit. URL mode performs a hardened server-side HTTPS fetch

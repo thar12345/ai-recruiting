@@ -4,7 +4,10 @@ import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import type { RoleLifecycleStatus } from "@provena/domain";
+import type {
+  RoleLifecycleStatus,
+  RoleWorkspaceTabGate,
+} from "@provena/domain";
 
 import {
   Breadcrumb,
@@ -16,10 +19,8 @@ import {
 } from "@/components/ui/breadcrumb";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import type { RoleBrainStatus } from "@/features/roles/overview-fixtures";
 import { cn } from "@/lib/utils";
 
-export type { RoleBrainStatus } from "@/features/roles/overview-fixtures";
 export type { RoleLifecycleStatus } from "@provena/domain";
 
 export type RoleWorkspaceTab =
@@ -61,6 +62,7 @@ const workspaceTabs = [
 ] as const satisfies readonly WorkspaceTabItem[];
 
 const currentPageAriaValue = "page" as const;
+const lockedTabsDescriptionId = "role-workspace-locked-tabs-description";
 
 function inferActiveTab(pathname: string): RoleWorkspaceTab {
   if (pathname.endsWith("/sourcing")) {
@@ -85,7 +87,7 @@ export type RoleWorkspaceHeaderProps = {
   roleId: string;
   roleTitle: string;
   lifecycleStatus: RoleLifecycleStatus;
-  brainStatus: RoleBrainStatus;
+  tabGate: RoleWorkspaceTabGate;
   className?: string;
 };
 
@@ -96,7 +98,7 @@ export function RoleWorkspaceHeader({
   roleId,
   roleTitle,
   lifecycleStatus,
-  brainStatus,
+  tabGate,
   className,
 }: RoleWorkspaceHeaderProps) {
   const pathname = usePathname();
@@ -121,6 +123,14 @@ export function RoleWorkspaceHeader({
     },
   }[lifecycleStatus];
   const roleRoot = `/roles/${roleId}`;
+  const lockedTabsDescription =
+    tabGate.state === "locked"
+      ? t(
+          tabGate.reason === "brain_unavailable"
+            ? "header.gate.brainUnavailable"
+            : "header.gate.brainNotApproved",
+        )
+      : undefined;
 
   return (
     <header className={cn("border-b bg-card px-4 pt-4 md:px-6", className)}>
@@ -153,7 +163,7 @@ export function RoleWorkspaceHeader({
             {workspaceTabs.map((tab) => {
               const isSelected = selectedTab === tab.id;
               const isLocked =
-                brainStatus !== "approved" && tab.id !== "overview";
+                tabGate.state === "locked" && tab.id !== "overview";
 
               if (isLocked) {
                 return (
@@ -162,6 +172,7 @@ export function RoleWorkspaceHeader({
                     variant="ghost"
                     className="rounded-none"
                     disabled
+                    aria-describedby={lockedTabsDescriptionId}
                   >
                     {t(tab.labelKey)}
                   </Button>
@@ -184,6 +195,14 @@ export function RoleWorkspaceHeader({
               );
             })}
           </div>
+          {lockedTabsDescription ? (
+            <p
+              id={lockedTabsDescriptionId}
+              className="mt-2 type-body text-muted-foreground"
+            >
+              {lockedTabsDescription}
+            </p>
+          ) : null}
         </nav>
       </div>
     </header>

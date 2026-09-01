@@ -3,7 +3,11 @@ import "server-only";
 import { loadRoleIdentity } from "@provena/application";
 import { webServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
-import type { RoleLifecycleStatus } from "@provena/domain";
+import {
+  projectRoleReadiness,
+  type RoleLifecycleStatus,
+  type RoleReadinessProjection,
+} from "@provena/domain";
 import { redirect } from "next/navigation";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
@@ -11,6 +15,7 @@ import { requireActiveMember } from "@/lib/auth/require-member";
 export type RoleWorkspaceView = Readonly<{
   companyName: string;
   companySlug: string;
+  readiness: RoleReadinessProjection;
   roleId: string;
   status: RoleLifecycleStatus;
   title: string;
@@ -20,6 +25,14 @@ export type RoleWorkspaceDataState =
   | Readonly<{ status: "ready"; view: RoleWorkspaceView }>
   | Readonly<{ status: "not_found" }>
   | Readonly<{ status: "unavailable" }>;
+
+const unavailable = Object.freeze({ availability: "unavailable" as const });
+const unavailableRoleReadiness = projectRoleReadiness({
+  brainApproval: unavailable,
+  jobDescription: unavailable,
+  slackChannel: unavailable,
+  warmedInbox: unavailable,
+});
 
 /** Resolve a persisted Role identity without leaking the database record. */
 export async function loadRoleWorkspaceData(
@@ -58,6 +71,7 @@ export async function loadRoleWorkspaceData(
     view: Object.freeze({
       companyName: result.identity.company.name,
       companySlug: result.identity.company.slug,
+      readiness: unavailableRoleReadiness,
       roleId: result.identity.roleId,
       status: result.identity.status,
       title: result.identity.title,

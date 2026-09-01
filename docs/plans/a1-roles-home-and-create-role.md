@@ -203,15 +203,15 @@ A3-COMPANY-BRAIN consumer ──────────────────
 P0 ──────────────────────► P1
 ```
 
-| ID  | Outcome                                   | Branch                        | Base branch/PR | Base SHA                                   | Depends on                       | Owner      | Status                         | PR                                                         |
-| --- | ----------------------------------------- | ----------------------------- | -------------- | ------------------------------------------ | -------------------------------- | ---------- | ------------------------------ | ---------------------------------------------------------- |
-| P0  | Lock A1 contracts and delivery boundaries | `docs/a1-role-intake-plan`    | `main`         | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | N/A                              | Engineer A | In review                      | [#156](https://github.com/provena-eng/provena-os/pull/156) |
-| P1  | Serve the live Roles dashboard            | `feat/a1-live-roles-home`     | P0 PR          | `ebfbb044839a75e1309178e239a2578a4e377485` | P0; B-A1-READ for activity       | Engineer A | In review                      | [#157](https://github.com/provena-eng/provena-os/pull/157) |
-| P2  | Create atomic Draft Roles                 | `feat/a1-create-role-draft`   | P1 PR          | `5b942256087ccac0be83998720b6437bf7ea5e01` | P1, A3 event, B-A1-READ          | Engineer A | In review; mergeable fallbacks | [#158](https://github.com/provena-eng/provena-os/pull/158) |
-| P3  | Fetch and extract JD URLs safely          | `feat/a1-jd-url-extraction`   | P2 PR          | `bf458601495ab03b4708e07c9d1123f3e7e4e3d9` | P2                               | Engineer A | In review                      | [#159](https://github.com/provena-eng/provena-os/pull/159) |
-| P4  | Apply DNC CSV intake atomically           | `feat/a1-dnc-intake-import`   | P3 PR          | `8fcce828242fdefe3e333c65db192ca0152d3840` | P3, B-A1-SUPPRESSION             | Engineer A | In review; mergeable fallback  | [#160](https://github.com/provena-eng/provena-os/pull/160) |
-| P5  | Persist Role setup and enforce readiness  | `feat/a1-role-readiness`      | P4 PR          | Record P4 head before branch cut           | P4, B-A1-READ, A2 component seam | Engineer A | Planned                        | Not opened                                                 |
-| P6  | Verify the complete A1 journey            | `test/a1-role-intake-journey` | P5 PR          | Record P5 head before branch cut           | P5, A3 consumer                  | Engineer A | Planned                        | Not opened                                                 |
+| ID  | Outcome                                   | Branch                        | Base branch/PR | Base SHA                                   | Depends on                       | Owner      | Status                          | PR                                                         |
+| --- | ----------------------------------------- | ----------------------------- | -------------- | ------------------------------------------ | -------------------------------- | ---------- | ------------------------------- | ---------------------------------------------------------- |
+| P0  | Lock A1 contracts and delivery boundaries | `docs/a1-role-intake-plan`    | `main`         | `f362a90ec70d6cca6dd73cf2f598410eae184bc6` | N/A                              | Engineer A | In review                       | [#156](https://github.com/provena-eng/provena-os/pull/156) |
+| P1  | Serve the live Roles dashboard            | `feat/a1-live-roles-home`     | P0 PR          | `ebfbb044839a75e1309178e239a2578a4e377485` | P0; B-A1-READ for activity       | Engineer A | In review                       | [#157](https://github.com/provena-eng/provena-os/pull/157) |
+| P2  | Create atomic Draft Roles                 | `feat/a1-create-role-draft`   | P1 PR          | `5b942256087ccac0be83998720b6437bf7ea5e01` | P1, A3 event, B-A1-READ          | Engineer A | In review; mergeable fallbacks  | [#158](https://github.com/provena-eng/provena-os/pull/158) |
+| P3  | Fetch and extract JD URLs safely          | `feat/a1-jd-url-extraction`   | P2 PR          | `bf458601495ab03b4708e07c9d1123f3e7e4e3d9` | P2                               | Engineer A | In review                       | [#159](https://github.com/provena-eng/provena-os/pull/159) |
+| P4  | Apply DNC CSV intake atomically           | `feat/a1-dnc-intake-import`   | P3 PR          | `8fcce828242fdefe3e333c65db192ca0152d3840` | P3, B-A1-SUPPRESSION             | Engineer A | In review; mergeable fallback   | [#160](https://github.com/provena-eng/provena-os/pull/160) |
+| P5  | Persist Role setup and enforce readiness  | `feat/a1-role-readiness`      | P4 PR          | `d5734f62998a186becd4ad222653918e309a2e91` | P4, B-A1-READ, A2 component seam | Engineer A | In progress; mergeable fallback | Not opened                                                 |
+| P6  | Verify the complete A1 journey            | `test/a1-role-intake-journey` | P5 PR          | Record P5 head before branch cut           | P5, A3 consumer                  | Engineer A | Planned                         | Not opened                                                 |
 
 ### Stack rules
 
@@ -607,9 +607,20 @@ the three publish prerequisites, and gates tabs from persisted Brain approval.
 
 **Base branch/PR:** P4 PR
 
-**Base SHA:** Record P4 head before branch cut.
+**Base SHA:** `d5734f62998a186becd4ad222653918e309a2e91`
 
 **Depends on:** P4, B-A1-READ, agreed A2 component seam
+
+**Current fallback scope:** The user authorized a mergeable readiness slice
+while the complete A1 workspace projection, B-A1-READ, and the A2 component seam
+are unpublished. A1 owns the pure three-item checklist and Brain-version gating
+policy. The live Role workspace continues to load its persisted identity, but
+supplies JD, Slack, warm-up, and Brain approval as explicitly `unavailable`; it
+performs no new setup or dependency-owned query and invents no setup value. The
+checklist therefore renders exactly three neutral unavailable rows, and the
+three downstream tab controls remain disabled with a visible reason. No
+property editor, optimistic update, direct-route gate, or dependency-owned
+behavior is claimed by this fallback.
 
 **Owned paths and resources:**
 
@@ -636,6 +647,9 @@ the three publish prerequisites, and gates tabs from persisted Brain approval.
 
 **Acceptance criteria:**
 
+- [x] The mergeable fallback projects the exact ordered three-row checklist,
+      distinguishes met/unmet/unavailable in pure tests, and fails Brain tab
+      controls closed when approval data is unavailable.
 - [ ] A newly created Role displays its real Company/title/Draft state and null
       optional properties without fixture fallback.
 - [ ] Missing properties can be completed later; target/JD history and optimistic

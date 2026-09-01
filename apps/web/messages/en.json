@@ -236,6 +236,10 @@
           "sourcing": "Sourcing",
           "candidates": "Candidates",
           "outreach": "Outreach"
+        },
+        "gate": {
+          "brainUnavailable": "Role Brain approval is unavailable. Sourcing, Candidates, and Outreach stay locked.",
+          "brainNotApproved": "Approve the current Role Brain to unlock Sourcing, Candidates, and Outreach."
         }
       },
       "overview": {
@@ -331,19 +335,13 @@
           "items": {
             "jobDescription": "Job description",
             "slackChannel": "Slack channel",
-            "warmedInbox": "Warmed inbox",
-            "brainApproved": "Role Brain approved"
+            "warmedInbox": "Warmed inbox"
           },
-          "fromUrl": "Added from public URL",
-          "warmingRemaining": "{days, number} days remaining",
-          "warmingSafeDate": "Safe to send {date}",
-          "brainVersion": "Version {version, number}",
-          "approveBelow": "Approve below",
-          "needsTranscript": "Add a transcript first",
+          "itemsLabel": "Publish prerequisites",
+          "itemState": "{item}: {state}",
           "complete": "Complete",
           "incomplete": "Incomplete",
-          "fix": "Fix",
-          "fixItem": "Fix {item}"
+          "unavailable": "Unavailable"
         },
         "thisWeek": {
           "title": "This week",

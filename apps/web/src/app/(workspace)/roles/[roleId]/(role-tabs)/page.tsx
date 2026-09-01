@@ -34,6 +34,7 @@ export default async function RoleOverviewPage(
       companySlug={state.view.companySlug}
       detailsAvailability="unavailable"
       model={model}
+      readiness={state.view.readiness}
     />
   );
 }

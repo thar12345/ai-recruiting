@@ -1,9 +1,10 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import type { RoleReadinessProjection } from "@provena/domain";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -824,139 +825,80 @@ function RoleBrainCard({
 }
 
 function PublishChecklistCard({
-  detailsAvailable,
-  model,
+  readiness,
 }: {
-  detailsAvailable: boolean;
-  model: RoleOverviewModel;
+  readiness: RoleReadinessProjection;
 }) {
   const t = useTranslations("Product.Role");
-  const isApproved = detailsAvailable && model.setup.brainStatus === "approved";
-  const isPublished =
-    detailsAvailable && model.setup.publishStatus === "published";
-  const checklist = [
-    {
-      id: "job-description",
-      label: t("overview.checklist.items.jobDescription"),
-      detail: detailsAvailable
-        ? t("overview.checklist.fromUrl")
-        : t("overview.unavailable.label"),
-      complete: detailsAvailable,
-      fixHref: undefined,
-      showFix: false,
-    },
-    {
-      id: "slack-channel",
-      label: t("overview.checklist.items.slackChannel"),
-      detail: detailsAvailable
-        ? roleOverviewFixture.role.slackChannel
-        : t("overview.unavailable.label"),
-      complete: detailsAvailable,
-      fixHref: undefined,
-      showFix: false,
-    },
-    {
-      id: "warmed-inbox",
-      label: t("overview.checklist.items.warmedInbox"),
-      detail: !detailsAvailable
-        ? t("overview.unavailable.label")
-        : isPublished
-          ? t("overview.checklist.warmingRemaining", {
-              days: roleOverviewFixture.sending.remainingDays,
-            })
-          : t("overview.checklist.warmingSafeDate", {
-              date: roleOverviewFixture.sending.safeDate,
-            }),
-      complete: false,
-      fixHref: undefined,
-      showFix: detailsAvailable,
-    },
-    {
-      id: "brain-approved",
-      label: t("overview.checklist.items.brainApproved"),
-      detail: !detailsAvailable
-        ? t("overview.unavailable.label")
-        : isApproved
-          ? t("overview.checklist.brainVersion", {
-              version: roleOverviewFixture.brainVersion,
-            })
-          : model.setup.brainStatus === "draft"
-            ? t("overview.checklist.approveBelow")
-            : t("overview.checklist.needsTranscript"),
-      complete: isApproved,
-      fixHref: "#role-brain",
-      showFix: detailsAvailable,
-    },
-  ];
+  const titleId = useId();
+  const descriptionId = useId();
+  const itemLabels = {
+    job_description: t("overview.checklist.items.jobDescription"),
+    slack_channel: t("overview.checklist.items.slackChannel"),
+    warmed_inbox: t("overview.checklist.items.warmedInbox"),
+  } as const;
+  const stateLabels = {
+    met: t("overview.checklist.complete"),
+    unavailable: t("overview.checklist.unavailable"),
+    unmet: t("overview.checklist.incomplete"),
+  } as const;
+  const stateVariants = {
+    met: "success",
+    unavailable: "secondary",
+    unmet: "warning",
+  } as const;
+  const stateIcons = {
+    met: CircleCheckBigIcon,
+    unavailable: CircleIcon,
+    unmet: CircleIcon,
+  } as const;
 
   return (
-    <Card size="sm">
+    <Card
+      size="sm"
+      role="region"
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
+    >
       <CardHeader>
-        <CardTitle>{t("overview.checklist.title")}</CardTitle>
-        <CardDescription>{t("overview.checklist.description")}</CardDescription>
+        <CardTitle id={titleId}>{t("overview.checklist.title")}</CardTitle>
+        <CardDescription id={descriptionId}>
+          {t("overview.checklist.description")}
+        </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {checklist.map((item) => (
-          <div
-            key={item.id}
-            className="grid grid-cols-[auto_1fr_auto] items-center gap-2"
-          >
-            <span>
-              {item.complete ? (
-                <CircleCheckBigIcon
-                  aria-hidden="true"
-                  className="size-4 text-success"
-                />
-              ) : (
-                <CircleIcon
-                  aria-hidden="true"
-                  className="size-4 text-warning"
-                />
-              )}
-              <span className="sr-only">
-                {item.complete
-                  ? t("overview.checklist.complete")
-                  : t("overview.checklist.incomplete")}
-              </span>
-            </span>
-            <span>{item.label}</span>
-            <div className="flex items-center justify-end gap-1">
-              <span
-                className={cn("text-right text-muted-foreground", {
-                  "font-medium text-warning": !item.complete,
+      <CardContent>
+        <ul
+          aria-label={t("overview.checklist.itemsLabel")}
+          className="flex flex-col gap-3"
+        >
+          {readiness.checklist.map((item) => {
+            const itemLabel = itemLabels[item.id];
+            const stateLabel = stateLabels[item.state];
+            const StatusIcon = stateIcons[item.state];
+
+            return (
+              <li
+                key={item.id}
+                aria-label={t("overview.checklist.itemState", {
+                  item: itemLabel,
+                  state: stateLabel,
                 })}
+                className="grid grid-cols-[auto_1fr_auto] items-center gap-2"
               >
-                {item.detail}
-              </span>
-              {!item.complete && item.showFix ? (
-                item.fixHref === undefined ? (
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="xs"
-                    aria-label={t("overview.checklist.fixItem", {
-                      item: item.label,
-                    })}
-                  >
-                    {t("overview.checklist.fix")}
-                  </Button>
-                ) : (
-                  <Button
-                    variant="link"
-                    size="xs"
-                    aria-label={t("overview.checklist.fixItem", {
-                      item: item.label,
-                    })}
-                    render={<a href={item.fixHref} />}
-                    nativeButton={false}
-                  >
-                    {t("overview.checklist.fix")}
-                  </Button>
-                )
-              ) : null}
-            </div>
-          </div>
-        ))}
+                <StatusIcon
+                  aria-hidden="true"
+                  className={cn("size-4", {
+                    "text-muted-foreground": item.state === "unavailable",
+                    "text-success": item.state === "met",
+                    "text-warning": item.state === "unmet",
+                  })}
+                />
+                <span>{itemLabel}</span>
+                <Badge variant={stateVariants[item.state]}>{stateLabel}</Badge>
+              </li>
+            );
+          })}
+        </ul>
       </CardContent>
     </Card>
   );
@@ -1350,6 +1292,7 @@ function PipelineCard({
 export type RoleOverviewScreenProps = {
   companyName: string;
   companySlug: string;
+  readiness: RoleReadinessProjection;
   detailsAvailability?: "available" | "unavailable";
   model?: RoleOverviewModel;
   /** @deprecated Prefer model for new feature work. */
@@ -1364,6 +1307,7 @@ export type RoleOverviewScreenProps = {
 export function RoleOverviewScreen({
   companyName,
   companySlug,
+  readiness,
   detailsAvailability = "available",
   model,
   state = "active",
@@ -1406,10 +1350,7 @@ export function RoleOverviewScreen({
             aria-label={t("overview.summaryLabel")}
             className="flex min-w-0 flex-col gap-4"
           >
-            <PublishChecklistCard
-              detailsAvailable={detailsAvailable}
-              model={resolvedModel}
-            />
+            <PublishChecklistCard readiness={readiness} />
             <ThisWeekCard
               detailsAvailable={detailsAvailable}
               lifecycleStatus={resolvedModel.lifecycleStatus}

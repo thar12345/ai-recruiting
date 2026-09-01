@@ -63,6 +63,14 @@ describe("loadRoleWorkspaceData", () => {
       view: {
         companyName: "Acme",
         companySlug: "acme",
+        readiness: {
+          checklist: [
+            { id: "job_description", state: "unavailable" },
+            { id: "slack_channel", state: "unavailable" },
+            { id: "warmed_inbox", state: "unavailable" },
+          ],
+          tabGate: { reason: "brain_unavailable", state: "locked" },
+        },
         roleId,
         status: "draft",
         title: "Account Executive",
@@ -73,7 +81,29 @@ describe("loadRoleWorkspaceData", () => {
       actorMemberId: actor.id,
       roleId,
     });
+    expect(mocks.loadRoleIdentity).toHaveBeenCalledOnce();
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps readiness unavailable and deeply frozen until its read contracts land", async () => {
+    const result = await loadRoleWorkspaceData(roleId);
+
+    expect(result.status).toBe("ready");
+    if (result.status !== "ready") return;
+
+    expect(result.view.readiness).toEqual({
+      checklist: [
+        { id: "job_description", state: "unavailable" },
+        { id: "slack_channel", state: "unavailable" },
+        { id: "warmed_inbox", state: "unavailable" },
+      ],
+      tabGate: { reason: "brain_unavailable", state: "locked" },
+    });
+    expect(Object.isFrozen(result.view)).toBe(true);
+    expect(Object.isFrozen(result.view.readiness)).toBe(true);
+    expect(Object.isFrozen(result.view.readiness.checklist)).toBe(true);
+    expect(result.view.readiness.checklist.every(Object.isFrozen)).toBe(true);
+    expect(Object.isFrozen(result.view.readiness.tabGate)).toBe(true);
   });
 
   it("preserves not-found and redirects a forbidden actor only after close", async () => {

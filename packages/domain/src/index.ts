@@ -45,6 +45,18 @@ export {
   type RoleIntakeValidationResult,
 } from "./role-intake.ts";
 export {
+  projectRoleReadiness,
+  rolePublishChecklistIds,
+  type RoleBrainApprovalOperand,
+  type RolePublishChecklistId,
+  type RolePublishChecklistItem,
+  type RolePublishChecklistState,
+  type RoleReadinessInput,
+  type RoleReadinessOperand,
+  type RoleReadinessProjection,
+  type RoleWorkspaceTabGate,
+} from "./role-readiness.ts";
+export {
   normalizeMemberEmail,
   type ActiveMember,
   type AllowlistMember,

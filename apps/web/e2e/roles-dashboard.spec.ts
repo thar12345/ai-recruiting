@@ -80,7 +80,7 @@ test.describe("live Roles register", () => {
   test("renders event-derived health and opens the persisted Role from its row", async ({
     page,
     syntheticSession,
-  }) => {
+  }, testInfo) => {
     const fixture = await createRolesDashboardFixture({
       authUserId: syntheticSession.ids.authUserId,
       memberId: syntheticSession.ids.memberId,
@@ -139,6 +139,47 @@ test.describe("live Roles register", () => {
     await expect(
       page.getByRole("link", { name: role.overview.companyBrain.view }),
     ).toHaveAttribute("href", `/companies/${fixture.companySlug}`);
+
+    const checklist = page.getByRole("region", {
+      name: role.overview.checklist.title,
+    });
+    await expect(checklist.getByRole("listitem")).toHaveCount(3);
+    for (const item of [
+      role.overview.checklist.items.jobDescription,
+      role.overview.checklist.items.slackChannel,
+      role.overview.checklist.items.warmedInbox,
+    ]) {
+      await expect(
+        checklist.getByRole("listitem", {
+          name: `${item}: ${role.overview.checklist.unavailable}`,
+        }),
+      ).toBeVisible();
+    }
+    await expect(checklist.getByRole("button")).toHaveCount(0);
+    await expect(checklist.getByRole("link")).toHaveCount(0);
+
+    for (const tab of [
+      role.header.tabs.sourcing,
+      role.header.tabs.candidates,
+      role.header.tabs.outreach,
+    ]) {
+      const lockedTab = page.getByRole("button", { name: tab });
+      await expect(lockedTab).toBeDisabled();
+      await expect(lockedTab).toHaveAccessibleDescription(
+        role.header.gate.brainUnavailable,
+      );
+    }
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    const workspaceOverflow = await page
+      .locator('[data-slot="sidebar-inset"]')
+      .evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(workspaceOverflow).toBeLessThanOrEqual(1);
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-readiness-fallback-mobile-axe-results",
+      page,
+      testInfo,
+    });
 
     await page.goto(`/roles/${fixture.activeRoleId}/review`);
     await expect(

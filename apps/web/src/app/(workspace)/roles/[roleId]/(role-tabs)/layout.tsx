@@ -21,7 +21,7 @@ export default async function RoleTabsLayout(
         companyName={state.view.companyName}
         companySlug={state.view.companySlug}
         lifecycleStatus={state.view.status}
-        brainStatus="empty"
+        tabGate={state.view.readiness.tabGate}
       />
       {props.children}
     </>
