@@ -147,13 +147,15 @@ export async function createOutreachFixture(
              warmup_status, warmup_enabled, slow_ramp_enabled,
              warmup_started_at, warmup_health_score, safe_to_send_at,
              provider_account_type, daily_cap_ceiling,
-             health_status, last_health_sync_at
+             health_status, last_health_sync_at,
+             assigned_role_id, assigned_at
            )
            select
              $1::uuid, $2::uuid, $3::uuid, 'talent', $4::extensions.citext,
              'warming', true, true, $5::timestamptz, 61,
              private.inbox_safe_to_send_at($5::timestamptz, policy.minimum_warmup_hours),
-             'airmail_mailbox', 20, 'warming', $6::timestamptz
+             'airmail_mailbox', 20, 'warming', $6::timestamptz,
+             $7::uuid, $6::timestamptz
            from app.sending_warmup_policy as policy
            where policy.id`,
           [
@@ -163,6 +165,7 @@ export async function createOutreachFixture(
             warmingInboxEmail,
             hoursAgo(36),
             hoursAgo(2),
+            roleId,
           ],
         );
 
@@ -173,13 +176,15 @@ export async function createOutreachFixture(
                warmup_status, warmup_enabled, slow_ramp_enabled,
                warmup_started_at, warmup_health_score, safe_to_send_at,
                provider_account_type, daily_cap_ceiling,
-               health_status, last_health_sync_at
+               health_status, last_health_sync_at,
+               assigned_role_id, assigned_at
              )
              select
                $1::uuid, $2::uuid, $3::uuid, 'recruiting', $4::extensions.citext,
                'ready', true, true, $5::timestamptz, 96,
                private.inbox_safe_to_send_at($5::timestamptz, policy.minimum_warmup_hours),
-               'dfy_mailbox', 30, 'healthy', $6::timestamptz
+               'dfy_mailbox', 30, 'healthy', $6::timestamptz,
+               $7::uuid, $6::timestamptz
              from app.sending_warmup_policy as policy
              where policy.id`,
             [
@@ -189,6 +194,7 @@ export async function createOutreachFixture(
               warmedInboxEmail,
               hoursAgo(500),
               hoursAgo(2),
+              roleId,
             ],
           );
         }
