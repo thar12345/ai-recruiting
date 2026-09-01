@@ -42,7 +42,9 @@ Both current deployables expose:
 Each hosted release checks both protected production-target candidates while
 the prior project deployments remain canonical. It cuts over workflows first,
 repeats liveness and readiness, verifies the cloud registry, and runs the
-triggerless infrastructure canary before cutting over and rechecking web.
+triggerless infrastructure canary before cutting over and rechecking web. The
+release reads and verifies the web and worker runtime minima independently so a
+deployable is never checked against the other runtime's compatibility floor.
 Staging [run 33233289031](https://github.com/provena-eng/provena-os/actions/runs/33233289031)
 completed that path for commit
 `6c302ee6b6577c85b4fabff3d0be7dca21e30e7c` on August 29, 2026. Production

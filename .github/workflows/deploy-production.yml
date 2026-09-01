@@ -173,26 +173,36 @@ jobs:
           pnpm exec tsx -e '
             import {
               MAX_SCHEMA_REVISION,
-              MIN_SCHEMA_REVISION,
               MINIMUM_RUNTIME_SCHEMA_REVISION,
+              WEB_MIN_SCHEMA_REVISION,
+              WORKER_MIN_SCHEMA_REVISION,
             } from "./packages/database/src/schema-compatibility.ts";
             process.stdout.write(JSON.stringify({
               head: MAX_SCHEMA_REVISION,
               minimumRuntime: MINIMUM_RUNTIME_SCHEMA_REVISION,
               runtimeMaximum: MAX_SCHEMA_REVISION,
-              runtimeMinimum: MIN_SCHEMA_REVISION,
+              webRuntimeMinimum: WEB_MIN_SCHEMA_REVISION,
+              workerRuntimeMinimum: WORKER_MIN_SCHEMA_REVISION,
             }));
           ' > "${contract_file}"
           jq --exit-status '
-            (keys | sort) == ["head", "minimumRuntime", "runtimeMaximum", "runtimeMinimum"] and
+            (keys | sort) == [
+              "head",
+              "minimumRuntime",
+              "runtimeMaximum",
+              "webRuntimeMinimum",
+              "workerRuntimeMinimum"
+            ] and
             ([.[]] | all(type == "string" and test("^[0-9]{14}$"))) and
             .minimumRuntime <= .head and
-            .runtimeMinimum <= .runtimeMaximum
+            .webRuntimeMinimum <= .runtimeMaximum and
+            .workerRuntimeMinimum <= .runtimeMaximum
           ' "${contract_file}" > /dev/null
           echo "head=$(jq --raw-output '.head' "${contract_file}")" >> "${GITHUB_OUTPUT}"
           echo "minimum_runtime=$(jq --raw-output '.minimumRuntime' "${contract_file}")" >> "${GITHUB_OUTPUT}"
           echo "runtime_maximum=$(jq --raw-output '.runtimeMaximum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
-          echo "runtime_minimum=$(jq --raw-output '.runtimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
+          echo "web_runtime_minimum=$(jq --raw-output '.webRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
+          echo "worker_runtime_minimum=$(jq --raw-output '.workerRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
 
       - name: Build production web candidate
         env:
@@ -834,7 +844,7 @@ jobs:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
-          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.worker_runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
           TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -973,7 +983,7 @@ jobs:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
-          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.worker_runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
           TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -1308,7 +1318,7 @@ jobs:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
-          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
           TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -1451,7 +1461,7 @@ jobs:
         env:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
-          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
           TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
@@ -1514,7 +1524,8 @@ jobs:
             echo "- Web candidate deployment ID: \`${{ steps.candidate.outputs.id }}\`"
             echo "- Canonical web deployment ID: \`${{ steps.web_canonical.outputs.id }}\`"
             echo "- Canonical web origin: ${VERCEL_WEB_ORIGIN}"
-            echo "- Candidate runtime range: \`${{ steps.schema.outputs.runtime_minimum }}..${{ steps.schema.outputs.runtime_maximum }}\`"
+            echo "- Workflow candidate runtime range: \`${{ steps.schema.outputs.worker_runtime_minimum }}..${{ steps.schema.outputs.runtime_maximum }}\`"
+            echo "- Web candidate runtime range: \`${{ steps.schema.outputs.web_runtime_minimum }}..${{ steps.schema.outputs.runtime_maximum }}\`"
             echo "- Web liveness and readiness: passed"
           } >> "${GITHUB_STEP_SUMMARY}"
 
@@ -1705,7 +1716,7 @@ jobs:
           REGISTRY_RESYNCED: ${{ steps.recovery.outputs.registry_resynced }}
           RETAINED_WORKFLOW_CANDIDATE: ${{ steps.recovery.outputs.retained_workflow_candidate }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
-          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_WORKER_RUNTIME_MINIMUM: ${{ steps.schema.outputs.worker_runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
           TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -1826,7 +1837,7 @@ jobs:
           if [[ "${RETAINED_WORKFLOW_CANDIDATE}" == "true" ]]; then
             recovered_workflow_format=window
             recovered_workflow_runtime_maximum="${TARGET_RUNTIME_MAXIMUM}"
-            recovered_workflow_runtime_minimum="${TARGET_RUNTIME_MINIMUM}"
+            recovered_workflow_runtime_minimum="${TARGET_WORKER_RUNTIME_MINIMUM}"
           fi
 
           workflow_readiness_file="${RUNNER_TEMP}/production-workflows-recovery-readiness.json"

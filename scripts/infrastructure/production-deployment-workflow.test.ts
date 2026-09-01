@@ -139,6 +139,60 @@ test("keeps one protected manual production release boundary", () => {
   );
 });
 
+test("checks web and workflow runtimes against their own schema floors", () => {
+  const schema = step(
+    "Read checked schema contract",
+    "Build production web candidate",
+  );
+  assert.match(schema, /webRuntimeMinimum: WEB_MIN_SCHEMA_REVISION/u);
+  assert.match(schema, /workerRuntimeMinimum: WORKER_MIN_SCHEMA_REVISION/u);
+  assert.match(schema, /web_runtime_minimum=.*[.]webRuntimeMinimum/u);
+  assert.match(schema, /worker_runtime_minimum=.*[.]workerRuntimeMinimum/u);
+  assert.doesNotMatch(schema, /echo "runtime_minimum=/u);
+
+  for (const [name, nextName] of [
+    [
+      "Check production workflow candidate",
+      "Record production workflow candidate identity",
+    ],
+    [
+      "Check canonical production workflow",
+      "Sync and verify production workflow registry",
+    ],
+  ] as const) {
+    assert.match(
+      step(name, nextName),
+      /TARGET_RUNTIME_MINIMUM: \$\{\{ steps[.]schema[.]outputs[.]worker_runtime_minimum \}\}/u,
+    );
+  }
+
+  for (const [name, nextName] of [
+    [
+      "Check production web candidate readiness",
+      "Record production web candidate identity",
+    ],
+    ["Check canonical production web readiness", "Record deployment evidence"],
+  ] as const) {
+    assert.match(
+      step(name, nextName),
+      /TARGET_RUNTIME_MINIMUM: \$\{\{ steps[.]schema[.]outputs[.]web_runtime_minimum \}\}/u,
+    );
+  }
+
+  const recovery = workflow.slice(
+    workflow.indexOf("- name: Verify recovered production service"),
+  );
+  assert.match(
+    recovery,
+    /TARGET_WORKER_RUNTIME_MINIMUM: \$\{\{ steps[.]schema[.]outputs[.]worker_runtime_minimum \}\}/u,
+  );
+  assert.match(
+    recovery,
+    /recovered_workflow_runtime_minimum="\$\{TARGET_WORKER_RUNTIME_MINIMUM\}"/u,
+  );
+  assert.doesNotMatch(workflow, /steps[.]schema[.]outputs[.]runtime_minimum/u);
+});
+
 test("releases only an immutable main commit that passed staging", () => {
   const authorization = step(
     "Authorize staged production release",
