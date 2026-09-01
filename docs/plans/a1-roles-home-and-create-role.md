@@ -710,8 +710,9 @@ limitations are explicit:
   concurrency are not implemented; the three checklist facts remain
   unavailable.
 - **Direct routes:** the fallback verifies disabled tab controls only. It does
-  not claim direct-route or downstream-command enforcement while those routes
-  remain fixture-backed.
+  not claim direct-route or downstream-command enforcement; direct routes
+  remain reachable and outside this fallback gate, including the existing live
+  Outreach sending slice.
 
 **Owned paths and resources:**
 
@@ -735,9 +736,9 @@ limitations are explicit:
 **Acceptance criteria:**
 
 - [x] The mergeable interim journey verifies unsafe URL failure with zero
-      residue, paste-to-Draft exact-once persistence, Draft-register
-      reload/reopen, and the P4/P5 unavailable states without skips or
-      fabricated dependency behavior.
+      residue, one atomic pasted Draft with exact-one artifact counts after
+      Draft-register reload/reopen, and the P4/P5 unavailable states without
+      skips or fabricated dependency behavior.
 - [ ] `/` sends an admitted Member to live `/roles`; Active is default and every
       tab/navigation state survives reload/back.
 - [ ] Health and B activity match authoritative seeded facts.
@@ -818,7 +819,7 @@ target history, suppressions, audits, and queued work are preserved.
 | P6 review         | Complete diff review against P5                                                                                                       | Passed with no material findings; unsupported A3, B, A2, DNC, setup, and direct-route claims remain absent                                         | `eb22aae / 2026-09-01` | P6 owner    |
 | P6 repository     | `pnpm check`                                                                                                                          | Passed: format, lint, architecture, types, 1,004 script, 257 domain, 159 application, 173 database, 112 integration, and 536 web tests plus builds | `eb22aae / 2026-09-01` | P6 owner    |
 | P6 foundation     | `pnpm check:foundation`                                                                                                               | Passed: clean 14-migration replay, 426 pgTAP assertions, zero drift, Auth checks, builds, and workflow smoke                                       | `eb22aae / 2026-09-01` | P6 owner    |
-| P6 browser        | `pnpm test:e2e`                                                                                                                       | Passed: 45 production and 1 development Playwright checks, including exact-once Draft reload/reopen and explicit dependency fallbacks              | `eb22aae / 2026-09-01` | P6 owner    |
+| P6 browser        | `pnpm test:e2e`                                                                                                                       | Passed: 45 production and 1 development Playwright checks, including exact-one artifact counts after Draft reload/reopen and explicit fallbacks    | `eb22aae / 2026-09-01` | P6 owner    |
 
 ## Open decisions
 
@@ -856,7 +857,7 @@ not claim direct-route enforcement.
 | 2026-09-01 | `aa3d6aa9f8c4e08f469263515bd5f219a6136668` | Opened the complete P3 vertical slice as [PR #159](https://github.com/provena-eng/provena-os/pull/159) against P2 after all applicable local gates and independent reviews passed            | Record the P3 handoff and wait for both remote CI lanes  |
 | 2026-09-01 | `639d4cc64cdb88874afac14e739ba8bf08e0000d` | Opened the mergeable P4 fallback as [PR #160](https://github.com/provena-eng/provena-os/pull/160) against P3; CSV stays disabled and handcrafted upload intent fails before the Role command | Record the P4 handoff and wait for both remote CI lanes  |
 | 2026-09-01 | `0fc25c63c18e5ccd62b49e0c0657360d74c45907` | Opened the mergeable P5 fallback as [PR #161](https://github.com/provena-eng/provena-os/pull/161) against P4; setup and Brain dependencies remain explicitly unavailable and fail closed     | Record the P5 handoff and cut P6                         |
-| 2026-09-01 | `eb22aae3ac0bce5f37cad3a98f05fa8c7311fa64` | Opened mergeable P6 verification as [PR #162](https://github.com/provena-eng/provena-os/pull/162) against P5 after exact-once Draft, fallback, and all local gates passed                    | Record the P6 handoff and wait for both remote CI lanes  |
+| 2026-09-01 | `eb22aae3ac0bce5f37cad3a98f05fa8c7311fa64` | Opened mergeable P6 verification as [PR #162](https://github.com/provena-eng/provena-os/pull/162) against P5 after exact-one artifact, fallback, and all local gates passed                  | Record the P6 handoff and wait for both remote CI lanes  |
 
 ## Completion and archive
 
