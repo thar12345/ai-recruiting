@@ -1010,7 +1010,7 @@
           "fields": {
             "domain": "Domain",
             "domainDescription": "Defaults to the client name followed by careers.com. Edit it if the client wants a different lookalike, such as warprecruiting.com. Provena checks it has not already ordered this domain when you confirm; the registrar is only checked once the order reaches the provider.",
-            "domainInvalid": "Enter a domain name such as warprecruiting.com \u2014 lowercase letters, numbers and hyphens, with at least one dot and no scheme.",
+            "domainInvalid": "Enter a domain name such as warprecruiting.com — lowercase letters, numbers and hyphens, with at least one dot and no scheme.",
             "inboxes": "Inboxes",
             "inboxesDescription": "Inboxes are function-named, never person-named, so the warmed asset survives a hiring-manager change. One inbox per campaign; add more only when the client runs several roles at once.",
             "sendsAs": "Sends as",
@@ -1076,7 +1076,10 @@
             "conflict": "The campaign changed while you were looking at it. Reload and try again.",
             "missing": "This campaign no longer exists."
           }
-        }
+        },
+        "capacityLabel": "Role sending capacity",
+        "capacityValue": "{total, number} per day across {count, plural, one {# inbox} other {# inboxes}}",
+        "capacityNone": "No capacity yet — this role holds no inbox that can send"
       }
     },
     "Triage": {

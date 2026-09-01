@@ -68,6 +68,12 @@ export type OutreachSendingView = Readonly<{
   proposedSignatureText: string;
   publishedMemberCount: number;
   roleId: string;
+  /**
+   * The sum of the caps of the sendable inboxes this Role holds, or null when
+   * it holds none that can send. Throughput is how many mailboxes a Role has,
+   * so the card must show the total rather than one inbox's ceiling.
+   */
+  sendingCapacity: number | null;
   senderDisplayName: string | null;
   signatureText: string | null;
   state: OutreachSetupState;
@@ -147,7 +153,7 @@ export function toOutreachSendingView(
           }),
     hiringManagerName: setup.hiringManagerName,
     inboxes: Object.freeze(
-      setup.inboxes.map((readiness) =>
+      setup.roleInboxes.map((readiness) =>
         Object.freeze({
           configuredDailyCap: readiness.inbox.dailyCap,
           dailyCapCeiling: readiness.inbox.dailyCapCeiling,
@@ -186,6 +192,7 @@ export function toOutreachSendingView(
     proposedSignatureText: setup.proposedIdentity?.signatureText ?? "",
     publishedMemberCount: setup.publishedMemberCount,
     roleId: setup.roleId,
+    sendingCapacity: setup.sendingCapacity,
     senderDisplayName: setup.campaign?.senderDisplayName ?? null,
     signatureText: setup.campaign?.signatureText ?? null,
     state: setup.state,

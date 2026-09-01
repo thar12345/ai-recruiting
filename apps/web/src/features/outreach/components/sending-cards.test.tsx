@@ -78,6 +78,7 @@ function view(
     proposedSenderDisplayName: "Sarah Chen at Warp",
     proposedSignatureText: "Sarah Chen",
     publishedMemberCount: 0,
+    sendingCapacity: 30,
     roleId: "66666666-6666-4666-8666-666666666666",
     senderDisplayName: "Sarah Chen at Warp",
     signatureText: "Sarah Chen",
@@ -113,6 +114,67 @@ describe("SendingSetupCard", () => {
   });
 
   // PRD V1-OUT-26/27: the card shows the status, both operands, and the date.
+  // PRD V1-OUT-5: the cap belongs to the mailbox, so a Role holding two inboxes
+  // has both their caps. Showing one ceiling would understate it and hide that
+  // more volume needs another mailbox rather than a setting.
+  it("shows the Role's capacity as the sum of the inboxes it holds", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox(),
+            inbox({
+              dailyCapCeiling: 20,
+              effectiveDailyCap: 20,
+              email: "talent@warpcareers.com",
+              id: "77777777-7777-4777-8777-777777777777",
+              localPart: "talent",
+            }),
+          ]),
+          sendingCapacity: 50,
+        })}
+      />,
+    );
+
+    // The summary composes several fragments, so match the element's own text.
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.textContent?.includes("50 per day across 2 inboxes") ===
+          true,
+        { selector: "[data-slot='card-description']" },
+      ),
+    ).toBeVisible();
+  });
+
+  it("says a Role with nothing sendable has no capacity yet", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox({
+              effectiveDailyCap: null,
+              healthScore: 61,
+              sendable: false,
+              unmet: Object.freeze(["health_below_threshold" as const]),
+              warmupStatus: "warming",
+            }),
+          ]),
+          sendingCapacity: null,
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.textContent?.toLowerCase().includes("no capacity yet") ===
+          true,
+        { selector: "[data-slot='card-description']" },
+      ),
+    ).toBeVisible();
+  });
+
   it("names the unmet health operand on a warming inbox", () => {
     renderWithIntl(
       <SendingSetupCard

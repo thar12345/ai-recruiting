@@ -6,7 +6,9 @@ import {
   normalizeInboxLocalPart,
   normalizeSendingDomainName,
   normalizeSendingIdentity,
+  resolveRoleSendingCapacity,
   selectCampaignInbox,
+  selectRoleInboxes,
   type CampaignLaunchGate,
   type InboxWarmupPolicy,
   type OutreachSetupState,
@@ -189,13 +191,22 @@ export type RoleOutreachSetup = Readonly<{
   companySlug: string;
   domain: SendingDomainSnapshot | null;
   hiringManagerName: string | null;
+  /** Every inbox on the domain, including those other Roles hold. */
   inboxes: readonly SendingInboxReadiness[];
   launchGates: readonly CampaignLaunchGate[];
   policy: InboxWarmupPolicy;
   proposedIdentity: SendingIdentity | null;
   publishedMemberCount: number;
   roleId: string;
+  /** The inboxes this Role holds. Capacity and the gate read these. */
+  roleInboxes: readonly SendingInboxReadiness[];
   roleTitle: string;
+  /**
+   * The sum of the caps of the sendable inboxes this Role holds, or null when
+   * it holds none that can send. A Role's throughput is how many mailboxes it
+   * has, not a fixed thirty a day.
+   */
+  sendingCapacity: number | null;
   state: OutreachSetupState;
 }>;
 
@@ -213,14 +224,19 @@ export function projectRoleOutreachSetup(
       evaluateSendingInbox(inbox, snapshot.policy, now),
     ),
   );
+  // Only the inboxes this Role holds. An inbox another Role is sending from is
+  // not available to this one: its daily cap is already spoken for.
+  const roleInboxes = selectRoleInboxes(inboxes, snapshot.roleId);
   const campaignInbox = selectCampaignInbox(
     inboxes,
     snapshot.campaign?.sendingInboxId ?? null,
+    snapshot.roleId,
   );
+  const sendingCapacity = resolveRoleSendingCapacity(roleInboxes);
   const state = deriveOutreachSetupState({
     campaignStatus: snapshot.campaign?.status ?? null,
     hasSendingDomain: snapshot.domain !== null,
-    inboxes,
+    inboxes: roleInboxes,
     publishedMemberCount: snapshot.publishedMemberCount,
   });
   const launch = evaluateCampaignLaunch({
@@ -244,7 +260,9 @@ export function projectRoleOutreachSetup(
     proposedIdentity: defaultIdentity,
     publishedMemberCount: snapshot.publishedMemberCount,
     roleId: snapshot.roleId,
+    roleInboxes,
     roleTitle: snapshot.roleTitle,
+    sendingCapacity,
     state,
   });
 }

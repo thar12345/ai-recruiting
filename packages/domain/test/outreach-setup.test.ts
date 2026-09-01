@@ -11,7 +11,9 @@ import {
   normalizeSendingIdentity,
   outreachSetupStates,
   proposeLookalikeDomain,
+  resolveRoleSendingCapacity,
   selectCampaignInbox,
+  selectRoleInboxes,
   type InboxWarmupPolicy,
   type SendingInboxSnapshot,
 } from "../src/index.js";
@@ -23,6 +25,7 @@ const policy: InboxWarmupPolicy = Object.freeze({
 
 const now = new Date("2026-09-04T12:00:00.000Z");
 const versionId = "22222222-2222-4222-8222-222222222222";
+const roleId = "66666666-6666-4666-8666-666666666666";
 
 function hoursBefore(hours: number): Date {
   return new Date(now.getTime() - hours * 3_600_000);
@@ -32,6 +35,7 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
+    assignedRoleId: roleId,
     dailyCap: null,
     dailyCapCeiling: 30,
     email: "recruiting@warpcareers.com",
@@ -106,10 +110,60 @@ describe("sending inbox readiness", () => {
       now,
     );
 
-    expect(selectCampaignInbox([cold, warm], cold.inbox.id)).toBe(cold);
-    expect(selectCampaignInbox([cold, warm], null)).toBe(warm);
-    expect(selectCampaignInbox([cold], null)).toBe(cold);
-    expect(selectCampaignInbox([], null)).toBeNull();
+    expect(selectCampaignInbox([cold, warm], cold.inbox.id, roleId)).toBe(cold);
+    expect(selectCampaignInbox([cold, warm], null, roleId)).toBe(warm);
+    expect(selectCampaignInbox([cold], null, roleId)).toBe(cold);
+    expect(selectCampaignInbox([], null, roleId)).toBeNull();
+  });
+
+  // A Role's capacity is how many mailboxes it holds, not a fixed thirty a day.
+  it("sums the caps of the sendable inboxes a Role holds", () => {
+    const first = evaluateSendingInbox(inbox(), policy, now);
+    const second = evaluateSendingInbox(
+      inbox({
+        dailyCapCeiling: 20,
+        id: "44444444-4444-4444-8444-444444444444",
+        localPart: "talent",
+        providerAccountType: "airmail_mailbox",
+      }),
+      policy,
+      now,
+    );
+
+    expect(resolveRoleSendingCapacity([first, second])).toBe(50);
+    expect(resolveRoleSendingCapacity([first])).toBe(30);
+  });
+
+  // A warming inbox has a cap on paper and cannot send today, so counting it
+  // would promise throughput the gate refuses to deliver.
+  it("counts only sendable inboxes towards capacity", () => {
+    const warm = evaluateSendingInbox(inbox(), policy, now);
+    const cold = evaluateSendingInbox(
+      inbox({ healthScore: 40, id: "33333333-3333-4333-8333-333333333333" }),
+      policy,
+      now,
+    );
+
+    expect(resolveRoleSendingCapacity([warm, cold])).toBe(30);
+    expect(resolveRoleSendingCapacity([cold])).toBeNull();
+    expect(resolveRoleSendingCapacity([])).toBeNull();
+  });
+
+  // An inbox another Role holds is not available: its cap is already spoken for.
+  it("never hands a Role an inbox another Role holds", () => {
+    const mine = evaluateSendingInbox(inbox(), policy, now);
+    const theirs = evaluateSendingInbox(
+      inbox({
+        assignedRoleId: "99999999-9999-4999-8999-999999999999",
+        id: "55555555-5555-4555-8555-555555555555",
+      }),
+      policy,
+      now,
+    );
+
+    expect(selectRoleInboxes([mine, theirs], roleId)).toEqual([mine]);
+    expect(selectCampaignInbox([theirs], null, roleId)).toBeNull();
+    expect(selectCampaignInbox([theirs], theirs.inbox.id, roleId)).toBeNull();
   });
 });
 

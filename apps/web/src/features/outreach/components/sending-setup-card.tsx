@@ -498,6 +498,26 @@ export function SendingSetupCard({
                     "shortDate",
                   ),
                 })}
+            {view.inboxes.length > 0 ? (
+              <>
+                {t("inbox.gateSeparator")}
+                {/*
+                  PRD V1-OUT-5: the cap belongs to the mailbox, so a Role's
+                  throughput is the sum of the inboxes it holds. This sits in
+                  the summary rather than the detail because the card collapses
+                  once an inbox is warmed, and capacity is the number a CPL
+                  checks most often.
+                */}
+                {view.sendingCapacity === null
+                  ? t("capacityNone")
+                  : t("capacityValue", {
+                      count: view.inboxes.filter(
+                        (candidate) => candidate.sendable,
+                      ).length,
+                      total: view.sendingCapacity,
+                    })}
+              </>
+            ) : null}
           </CardDescription>
           <CardAction className="col-start-1 row-span-1 row-start-3 mt-2 flex flex-wrap items-center gap-2 justify-self-start sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:justify-self-end">
             <Badge variant={domainStatusVariant(anySendable, anyWarmupStarted)}>

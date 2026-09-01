@@ -33,6 +33,7 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
+    assignedRoleId: "66666666-6666-4666-8666-666666666666",
     dailyCap: null,
     dailyCapCeiling: 30,
     email: "recruiting@warpcareers.com",
@@ -154,6 +155,100 @@ describe("loading the Role outreach setup", () => {
       senderDisplayName: "Sarah Chen at Warp",
       signatureText: "Sarah Chen",
     });
+  });
+
+  // A Role's throughput is how many mailboxes it holds, so the projection adds
+  // them up rather than reporting one inbox's ceiling.
+  it("sums the caps of the inboxes a Role holds", async () => {
+    const result = await loadRoleOutreachSetup(
+      port({
+        loadRoleOutreachSetup: vi.fn(async () =>
+          snapshot({
+            inboxes: [
+              inbox(),
+              inbox({
+                dailyCapCeiling: 20,
+                email: "talent@warpcareers.com",
+                id: "77777777-7777-4777-8777-777777777777",
+                localPart: "talent",
+                providerAccountType: "airmail_mailbox",
+              }),
+            ],
+          }),
+        ),
+      }),
+      actor,
+      "66666666-6666-4666-8666-666666666666",
+      now,
+      identityFor,
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.setup.roleInboxes).toHaveLength(2);
+    expect(result.setup.sendingCapacity).toBe(50);
+  });
+
+  // An inbox another Role is sending from is not this Role's to use: its cap is
+  // already spoken for, and offering it would split it silently.
+  it("excludes an inbox another Role holds", async () => {
+    const result = await loadRoleOutreachSetup(
+      port({
+        loadRoleOutreachSetup: vi.fn(async () =>
+          snapshot({
+            inboxes: [
+              inbox(),
+              inbox({
+                assignedRoleId: "88888888-8888-4888-8888-888888888888",
+                email: "talent@warpcareers.com",
+                id: "77777777-7777-4777-8777-777777777777",
+                localPart: "talent",
+              }),
+            ],
+          }),
+        ),
+      }),
+      actor,
+      "66666666-6666-4666-8666-666666666666",
+      now,
+      identityFor,
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.setup.inboxes).toHaveLength(2);
+    expect(result.setup.roleInboxes).toHaveLength(1);
+    expect(result.setup.sendingCapacity).toBe(30);
+  });
+
+  // A spare is warmed and held by nobody: capacity a Role could claim, not
+  // capacity it has.
+  it("does not count an unheld spare as this Role's capacity", async () => {
+    const result = await loadRoleOutreachSetup(
+      port({
+        loadRoleOutreachSetup: vi.fn(async () =>
+          snapshot({
+            inboxes: [
+              inbox({
+                assignedRoleId: null,
+                email: "talent@warpcareers.com",
+                id: "77777777-7777-4777-8777-777777777777",
+                localPart: "talent",
+              }),
+            ],
+          }),
+        ),
+      }),
+      actor,
+      "66666666-6666-4666-8666-666666666666",
+      now,
+      identityFor,
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.setup.roleInboxes).toHaveLength(0);
+    expect(result.setup.sendingCapacity).toBeNull();
   });
 
   it("reports the warming state and the warm-up gate together", async () => {

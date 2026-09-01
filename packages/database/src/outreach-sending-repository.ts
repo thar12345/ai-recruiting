@@ -85,6 +85,7 @@ const summaryKeys = Object.freeze([
 
 const inboxKeys = Object.freeze([
   "inboxDailyCap",
+  "inboxAssignedRoleId",
   "inboxDailyCapCeiling",
   "inboxEmail",
   "inboxHealthStatus",
@@ -324,6 +325,7 @@ function mapCampaign(
 function mapInbox(row: unknown): SendingInboxSnapshot {
   if (!isRecord(row) || !hasExactKeys(row, inboxKeys)) fail();
   return Object.freeze({
+    assignedRoleId: readNullableUuid(row.inboxAssignedRoleId),
     dailyCap: readNullableSmallInt(row.inboxDailyCap, 1, 32_767),
     dailyCapCeiling: readNullableSmallInt(row.inboxDailyCapCeiling, 1, 32_767),
     email: readText(row.inboxEmail),
@@ -379,7 +381,8 @@ export function createOutreachSendingRepository(
         loaded.inbox_safe_to_send_at as "inboxSafeToSendAt",
         loaded.inbox_health_status as "inboxHealthStatus",
         loaded.inbox_last_health_sync_at as "inboxLastHealthSyncAt",
-        loaded.inbox_retired_at as "inboxRetiredAt"
+        loaded.inbox_retired_at as "inboxRetiredAt",
+        loaded.inbox_assigned_role_id as "inboxAssignedRoleId"
       from private.load_sending_inboxes(
         ${actorMemberId}::pg_catalog.uuid,
         ${actorAuthUserId}::pg_catalog.uuid,
