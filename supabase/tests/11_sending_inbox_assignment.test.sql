@@ -155,6 +155,7 @@ select is(
     select pg_catalog.count(*)::integer
     from app.sending_inboxes as inbox_row
     where inbox_row.assigned_role_id is null
+      and inbox_row.company_id = '00000000-0000-4000-8000-000000000b21'
   ),
   2,
   'a new inbox belongs to no Role and reads as a spare'
