@@ -90,16 +90,15 @@ export function CompanySendingRegister({
                       : t("warming")}
                   </Badge>
                   {/*
-                    The ceiling comes from the ordered account type, so it
-                    differs per mailbox. Showing a literal here is what made the
-                    fixture card disagree with the Outreach tab.
+                    The cap is whatever the provider reported for this mailbox,
+                    so it differs per mailbox and is absent until the provider
+                    reports one. A literal here is what made the fixture card
+                    disagree with the Outreach tab.
                   */}
                   <Badge variant="outline">
-                    {inbox.dailyCapCeiling === null
+                    {inbox.dailyCap === null
                       ? t("capUnknown")
-                      : t("cap", {
-                          count: inbox.dailyCap ?? inbox.dailyCapCeiling,
-                        })}
+                      : t("cap", { count: inbox.dailyCap })}
                   </Badge>
                 </div>
               </div>

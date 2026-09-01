@@ -128,9 +128,7 @@ export function createCompanyOverviewRepository(
         loaded.inbox_warmup_started_at as "inboxWarmupStartedAt",
         loaded.inbox_warmup_health_score as "inboxWarmupHealthScore",
         loaded.inbox_safe_to_send_at as "inboxSafeToSendAt",
-        loaded.inbox_provider_account_type as "inboxProviderAccountType",
         loaded.inbox_daily_cap as "inboxDailyCap",
-        loaded.inbox_daily_cap_ceiling as "inboxDailyCapCeiling",
         loaded.holding_role_id as "holdingRoleId",
         loaded.holding_role_title as "holdingRoleTitle"
       from private.load_company_sending_infrastructure(
@@ -184,13 +182,11 @@ export function createCompanyOverviewRepository(
       domain.inboxes.push(
         Object.freeze({
           dailyCap: readSmallInt(row.inboxDailyCap),
-          dailyCapCeiling: readSmallInt(row.inboxDailyCapCeiling),
           email,
           holdingRoleId: readUuid(row.holdingRoleId),
           holdingRoleTitle: readText(row.holdingRoleTitle),
           inboxId,
           localPart,
-          providerAccountType: readText(row.inboxProviderAccountType),
           safeToSendAt: readDate(row.inboxSafeToSendAt),
           warmupHealthScore: readSmallInt(row.inboxWarmupHealthScore),
           warmupStartedAt: readDate(row.inboxWarmupStartedAt),

@@ -17,13 +17,11 @@ export type CompanyOverviewSnapshot = Readonly<{
 
 export type CompanySendingInboxSnapshot = Readonly<{
   dailyCap: number | null;
-  dailyCapCeiling: number | null;
   email: string;
   holdingRoleId: string | null;
   holdingRoleTitle: string | null;
   inboxId: string;
   localPart: string;
-  providerAccountType: string | null;
   safeToSendAt: Date | null;
   warmupHealthScore: number | null;
   warmupStartedAt: Date | null;

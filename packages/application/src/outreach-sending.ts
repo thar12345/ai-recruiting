@@ -1,7 +1,6 @@
 import {
   deriveOutreachSetupState,
   evaluateCampaignLaunch,
-  evaluateInboxDailyCapChange,
   evaluateSendingInbox,
   normalizeInboxLocalPart,
   normalizeSendingDomainName,
@@ -44,7 +43,6 @@ export type SendingDomainSnapshot = Readonly<{
 export type CampaignSnapshot = Readonly<{
   clientReviewedVersionId: string | null;
   currentVersionId: string | null;
-  dailyCapOverride: number | null;
   id: string;
   launchedVersionId: string | null;
   lockVersion: bigint;
@@ -125,23 +123,6 @@ export type ClaimSendingInboxResult =
       ok: false;
     }>;
 
-export type ConfigureInboxDailyCapCommand = OutreachActor &
-  Readonly<{ dailyCap: number; sendingInboxId: string }>;
-
-export type ConfigureInboxDailyCapPortResult = Readonly<{
-  dailyCap: number | null;
-  dailyCapCeiling: number | null;
-  outcome:
-    | "account_type_unknown"
-    | "actor_forbidden"
-    | "cap_above_ceiling"
-    | "cap_out_of_range"
-    | "cap_raise_forbidden"
-    | "configured"
-    | "inbox_not_found"
-    | "unchanged";
-}>;
-
 export type LaunchCampaignCommand = OutreachActor &
   Readonly<{
     campaignId: string;
@@ -179,9 +160,6 @@ export interface OutreachSendingPort {
   readonly assignSendingInbox: (
     command: AssignSendingInboxCommand,
   ) => Promise<AssignSendingInboxPortResult>;
-  readonly configureInboxDailyCap: (
-    command: ConfigureInboxDailyCapCommand,
-  ) => Promise<ConfigureInboxDailyCapPortResult>;
   readonly launchCampaign: (
     command: LaunchCampaignCommand,
   ) => Promise<LaunchCampaignPortResult>;
@@ -278,7 +256,6 @@ export function projectRoleOutreachSetup(
   const launch = evaluateCampaignLaunch({
     clientReviewedVersionId: snapshot.campaign?.clientReviewedVersionId ?? null,
     currentVersionId: snapshot.campaign?.currentVersionId ?? null,
-    dailyCapOverride: snapshot.campaign?.dailyCapOverride ?? null,
     inbox: campaignInbox,
     publishedMemberCount: snapshot.publishedMemberCount,
   });
@@ -444,33 +421,6 @@ export async function orderSendingDomain(
   }
 }
 
-export type ConfigureInboxDailyCapError = Readonly<{
-  ceiling: number | null;
-  code:
-    | "inbox_account_type_unknown"
-    | "inbox_cap_above_ceiling"
-    | "inbox_cap_out_of_range"
-    | "inbox_cap_raise_forbidden"
-    | "sending_inbox_not_found";
-  current: number | null;
-}>;
-
-export type ConfigureInboxDailyCapResult =
-  | Readonly<{
-      dailyCap: number;
-      ok: true;
-      outcome: "configured" | "unchanged";
-    }>
-  | Readonly<{
-      error: ConfigureInboxDailyCapError | OutreachForbidden;
-      ok: false;
-    }>;
-
-/**
- * PRD V1-OUT-5. The caller passes the configuration it rendered so an obvious
- * raise is refused without a round trip; the database refuses it again from the
- * row it holds, which is the version that counts under concurrency.
- */
 /**
  * Claim a warm spare for a Role (PRD V1-OUT-2, amended).
  *
@@ -506,85 +456,6 @@ export async function claimSendingInbox(
           code: "sending_inbox_not_found" as const,
           heldByRoleId: null,
           kind: "not_found" as const,
-        }),
-        ok: false,
-      });
-  }
-}
-
-export async function configureInboxDailyCap(
-  port: OutreachSendingPort,
-  command: ConfigureInboxDailyCapCommand,
-  observed: Readonly<{ ceiling: number | null; configured: number | null }>,
-): Promise<ConfigureInboxDailyCapResult> {
-  const decision = evaluateInboxDailyCapChange(observed, command.dailyCap);
-  if (!decision.ok) {
-    return Object.freeze({
-      error: Object.freeze({
-        ceiling: observed.ceiling,
-        code: decision.error.code,
-        current:
-          decision.error.code === "inbox_cap_raise_forbidden"
-            ? decision.error.current
-            : null,
-      }),
-      ok: false,
-    });
-  }
-
-  const result = await port.configureInboxDailyCap(command);
-  switch (result.outcome) {
-    case "configured":
-    case "unchanged":
-      return Object.freeze({
-        dailyCap: result.dailyCap ?? command.dailyCap,
-        ok: true,
-        outcome: result.outcome,
-      });
-    case "actor_forbidden":
-      return Object.freeze({ error: outreachForbidden, ok: false });
-    case "inbox_not_found":
-      return Object.freeze({
-        error: Object.freeze({
-          ceiling: null,
-          code: "sending_inbox_not_found",
-          current: null,
-        }),
-        ok: false,
-      });
-    case "account_type_unknown":
-      return Object.freeze({
-        error: Object.freeze({
-          ceiling: null,
-          code: "inbox_account_type_unknown",
-          current: null,
-        }),
-        ok: false,
-      });
-    case "cap_above_ceiling":
-      return Object.freeze({
-        error: Object.freeze({
-          ceiling: result.dailyCapCeiling,
-          code: "inbox_cap_above_ceiling",
-          current: result.dailyCap,
-        }),
-        ok: false,
-      });
-    case "cap_raise_forbidden":
-      return Object.freeze({
-        error: Object.freeze({
-          ceiling: result.dailyCapCeiling,
-          code: "inbox_cap_raise_forbidden",
-          current: result.dailyCap,
-        }),
-        ok: false,
-      });
-    case "cap_out_of_range":
-      return Object.freeze({
-        error: Object.freeze({
-          ceiling: result.dailyCapCeiling,
-          code: "inbox_cap_out_of_range",
-          current: result.dailyCap,
         }),
         ok: false,
       });

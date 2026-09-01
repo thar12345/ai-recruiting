@@ -7,14 +7,12 @@ import { CompanySendingRegister } from "./company-sending-register";
 
 function inbox(overrides: Record<string, unknown> = {}) {
   return Object.freeze({
-    dailyCap: null,
-    dailyCapCeiling: 30,
+    dailyCap: 30,
     email: "recruiting@warpcareers.com",
     holdingRoleId: "66666666-6666-4666-8666-666666666666",
     holdingRoleTitle: "Sr SDR",
     inboxId: "11111111-1111-4111-8111-111111111111",
     localPart: "recruiting",
-    providerAccountType: "dfy_mailbox",
     safeToSendAt: new Date("2026-08-20T00:00:00.000Z"),
     warmupHealthScore: 96,
     warmupStartedAt: new Date("2026-08-10T00:00:00.000Z"),
@@ -43,13 +41,11 @@ describe("the Company sending register", () => {
           domain([
             inbox(),
             inbox({
-              dailyCapCeiling: 20,
               email: "talent@warpcareers.com",
               holdingRoleId: null,
               holdingRoleTitle: null,
               inboxId: "33333333-3333-4333-8333-333333333333",
               localPart: "talent",
-              providerAccountType: "airmail_mailbox",
               warmupStatus: "warming",
             }),
           ]),
@@ -64,18 +60,17 @@ describe("the Company sending register", () => {
   // The ceiling derives from the ordered account type, so two inboxes on one
   // domain can legitimately differ. A literal here is what made the fixture
   // card disagree with the Outreach tab.
-  it("shows each inbox its own derived cap", () => {
+  it("shows each inbox the cap the provider reported for it", () => {
     renderWithIntl(
       <CompanySendingRegister
         domains={[
           domain([
             inbox(),
             inbox({
-              dailyCapCeiling: 20,
+              dailyCap: 20,
               email: "talent@warpcareers.com",
               inboxId: "33333333-3333-4333-8333-333333333333",
               localPart: "talent",
-              providerAccountType: "airmail_mailbox",
             }),
           ]),
         ]}
@@ -86,16 +81,14 @@ describe("the Company sending register", () => {
     expect(screen.getByText(/20\/day/iu)).toBeVisible();
   });
 
-  it("says an inbox with no account type has no cap yet", () => {
+  it("says so when the provider has reported no cap", () => {
     renderWithIntl(
       <CompanySendingRegister
-        domains={[
-          domain([inbox({ dailyCapCeiling: null, providerAccountType: null })]),
-        ]}
+        domains={[domain([inbox({ dailyCap: null })])]}
       />,
     );
 
-    expect(screen.getByText(/no cap until/iu)).toBeVisible();
+    expect(screen.getByText(/cap not reported yet/iu)).toBeVisible();
   });
 
   it("renders an empty state rather than a blank card", () => {

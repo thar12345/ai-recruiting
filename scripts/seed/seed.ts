@@ -523,7 +523,7 @@ async function seedSendingInfrastructure(
          id, sending_domain_id, company_id, local_part, email,
          warmup_status, warmup_enabled, slow_ramp_enabled,
          warmup_started_at, warmup_health_score, safe_to_send_at,
-         provider_account_type, daily_cap_ceiling,
+         daily_cap,
          health_status, last_health_sync_at,
          assigned_role_id, assigned_at
        )
@@ -545,13 +545,12 @@ async function seedSendingInfrastructure(
          $6::timestamptz,
          $7::smallint,
          private.inbox_safe_to_send_at($6::timestamptz, policy.minimum_warmup_hours),
-         $9::text,
-         $10::smallint,
+         $9::smallint,
          case when $7::smallint >= policy.minimum_health_score
            then 'healthy' else 'warming' end,
          $8::timestamptz,
-         $11::uuid,
-         case when $11::uuid is null then null else $8::timestamptz end
+         $10::uuid,
+         case when $10::uuid is null then null else $8::timestamptz end
        from app.sending_warmup_policy as policy
        where policy.id`,
       [
@@ -563,8 +562,7 @@ async function seedSendingInfrastructure(
         daysAgo(now, inbox.warmupStartedDaysAgo),
         inbox.healthScore,
         hoursAgo(now, 2),
-        inbox.accountType,
-        inbox.dailyCapCeiling,
+        inbox.dailyCap,
         // The spare is warmed and held by nobody, which is what keeps the
         // warm-up off the critical path for the next Role.
         inbox.assignedToRole ? roleId : null,

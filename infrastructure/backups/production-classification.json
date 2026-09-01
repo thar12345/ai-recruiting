@@ -270,10 +270,6 @@
       "disposition": "migration-recreated"
     },
     {
-      "name": "app.sending_account_types",
-      "disposition": "migration-recreated"
-    },
-    {
       "name": "app.sending_domains",
       "disposition": "exported"
     },

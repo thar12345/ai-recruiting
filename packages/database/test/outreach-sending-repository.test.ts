@@ -31,7 +31,6 @@ const actor: OutreachActor = Object.freeze({
 });
 
 const summaryRow = Object.freeze({
-  campaignDailyCapOverride: null,
   campaignId,
   campaignLockVersion: 0n,
   campaignSendingInboxId: inboxId,
@@ -59,14 +58,12 @@ const summaryRow = Object.freeze({
 
 const inboxRow = Object.freeze({
   inboxAssignedRoleId: roleId,
-  inboxDailyCap: null,
-  inboxDailyCapCeiling: 30,
+  inboxDailyCap: 30,
   inboxEmail: "recruiting@warpcareers.com",
   inboxHealthStatus: "healthy",
   inboxId,
   inboxLastHealthSyncAt: orderedAt,
   inboxLocalPart: "recruiting",
-  inboxProviderAccountType: "dfy_mailbox",
   inboxRetiredAt: null,
   inboxSafeToSendAt: orderedAt,
   inboxSlowRampEnabled: true,
@@ -138,13 +135,11 @@ describe("loading the Role outreach setup", () => {
     expect(setup?.inboxes).toEqual([
       {
         assignedRoleId: roleId,
-        dailyCap: null,
-        dailyCapCeiling: 30,
+        dailyCap: 30,
         email: "recruiting@warpcareers.com",
         healthScore: 96,
         id: inboxId,
         localPart: "recruiting",
-        providerAccountType: "dfy_mailbox",
         retiredAt: null,
         slowRampEnabled: true,
         warmupEnabled: true,
@@ -300,43 +295,6 @@ describe("ordering a sending domain", () => {
         executorReturning([{ ...orderedRow, outcome: "shipped" }]),
       ).orderSendingDomain(orderCommand()),
     ).rejects.toThrow(safeDatabaseError);
-  });
-});
-
-describe("configuring the daily cap", () => {
-  it("maps a configured cap and its ceiling", async () => {
-    const result = await repository(
-      executorReturning([
-        {
-          configuredDailyCap: 12,
-          configuredDailyCapCeiling: 30,
-          outcome: "configured",
-        },
-      ]),
-    ).configureInboxDailyCap({
-      ...actor,
-      dailyCap: 12,
-      sendingInboxId: inboxId,
-    });
-
-    expect(result).toEqual({
-      dailyCap: 12,
-      dailyCapCeiling: 30,
-      outcome: "configured",
-    });
-  });
-
-  it("refuses to send a cap outside the storable range", async () => {
-    const execute = executorReturning([]);
-
-    await expect(
-      repository(execute).configureInboxDailyCap({
-        ...actor,
-        dailyCap: 0,
-        sendingInboxId: inboxId,
-      }),
-    ).rejects.toThrow(safeDatabaseError);
-    expect(execute).not.toHaveBeenCalled();
   });
 });
 

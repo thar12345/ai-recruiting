@@ -129,14 +129,11 @@ test.describe("outreach sending setup", () => {
             .getByText(sending.inbox.gates.notStarted, { exact: false })
             .first(),
         ).toBeVisible();
-        // No account type has been recorded yet, so there is no cap and the
-        // inbox cannot be launched from.
+        // The provider has reported no cap for a mailbox it has not yet
+        // provisioned, and the card says so rather than showing a number.
         await expect(
-          page.getByText(sending.inbox.statuses.accountUnknown, {
-            exact: true,
-          }),
+          page.getByText(sending.inbox.capUnknown).first(),
         ).toBeVisible();
-        await expect(page.getByText(sending.cap.unknownTitle)).toBeVisible();
       },
     );
   });
@@ -273,10 +270,9 @@ test.describe("outreach sending setup", () => {
     );
   });
 
-  // PRD V1-OUT-5: the cap derives from the recorded account type and only ever
-  // moves down. The raise is attempted with the input's own ceiling removed, so
-  // the refusal that arrives is the server's rather than the browser's.
-  test("lowers a daily cap and refuses to raise it again", async ({
+  // PRD V1-OUT-5, amended: the provider owns the cap. The card reports it and
+  // offers no way to change it, so there is no control to force.
+  test("reports the provider cap without offering a control", async ({
     page,
     syntheticSession,
   }) => {
@@ -287,34 +283,11 @@ test.describe("outreach sending setup", () => {
         await page.goto(`/roles/${fixture.roleId}/outreach`);
         await expandSendingSetup(page);
 
-        const capLabel = `Daily cap for ${fixture.warmedInboxEmail ?? ""}`;
-        await expect(page.getByLabel(capLabel)).toHaveValue("30");
-        await page.getByLabel(capLabel).fill("12");
-        await page
-          .getByRole("button", { name: sending.cap.apply })
-          .first()
-          .click();
+        await expect(page.getByText("30 per day").first()).toBeVisible();
+        await expect(page.getByRole("spinbutton")).toHaveCount(0);
         await expect(
-          page.getByText(sending.cap.feedback.lowered),
-        ).toBeVisible();
-
-        await page.reload();
-        await expandSendingSetup(page);
-        const lowered = page.getByLabel(capLabel);
-        await expect(lowered).toHaveValue("12");
-        await expect(lowered).toHaveAttribute("max", "12");
-
-        await lowered.evaluate((element: HTMLInputElement) => {
-          element.removeAttribute("max");
-        });
-        await lowered.fill("25");
-        await page
-          .getByRole("button", { name: sending.cap.apply })
-          .first()
-          .click();
-        await expect(
-          page.getByText(sending.cap.feedback.raiseForbidden),
-        ).toBeVisible();
+          page.getByRole("button", { name: /lower cap/iu }),
+        ).toHaveCount(0);
       },
     );
   });

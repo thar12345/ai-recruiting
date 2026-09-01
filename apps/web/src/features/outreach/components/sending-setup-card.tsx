@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useId } from "react";
+import { useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import { useFormatter, useTranslations } from "next-intl";
 import {
@@ -8,7 +8,6 @@ import {
   ChevronDownIcon,
   CircleAlertIcon,
   Clock3Icon,
-  LoaderCircleIcon,
   MailIcon,
 } from "lucide-react";
 
@@ -35,8 +34,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import {
   Progress,
   ProgressLabel,
@@ -44,14 +41,8 @@ import {
 } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { OrderDomainDialog } from "@/features/outreach/components/order-domain-dialog";
-import {
-  claimSendingInboxAction,
-  configureInboxDailyCapAction,
-} from "@/features/outreach/sending-actions";
-import {
-  idleSendingMutationState,
-  type SendingMutationState,
-} from "@/features/outreach/sending-action-state";
+import { claimSendingInboxAction } from "@/features/outreach/sending-actions";
+import { idleSendingMutationState } from "@/features/outreach/sending-action-state";
 import type {
   OutreachInboxView,
   OutreachSendingView,
@@ -64,155 +55,14 @@ import type {
  * the health threshold reads as still blocked rather than as contradictory.
  */
 
-function CapButton() {
-  const t = useTranslations("Product.Outreach.sending");
-  const { pending } = useFormStatus();
-
-  return (
-    <Button type="submit" variant="outline" size="sm" disabled={pending}>
-      {pending ? (
-        <LoaderCircleIcon
-          data-icon="inline-start"
-          aria-hidden="true"
-          className="animate-spin motion-reduce:animate-none"
-        />
-      ) : null}
-      {pending ? t("cap.applyPending") : t("cap.apply")}
-    </Button>
-  );
-}
-
-function CapFeedback({
-  id,
-  state,
-}: Readonly<{ id: string; state: SendingMutationState }>) {
-  const t = useTranslations("Product.Outreach.sending");
-  if (state.status === "idle" || state.status === "blocked") return null;
-
-  const success = state.status === "success";
-  let message: string;
-  if (success) {
-    message = t("cap.feedback.lowered");
-  } else {
-    switch (state.code) {
-      case "cap-above-ceiling":
-        message = t("cap.feedback.aboveCeiling");
-        break;
-      case "cap-raise-forbidden":
-        message = t("cap.feedback.raiseForbidden");
-        break;
-      case "no-account-type":
-        message = t("cap.feedback.noAccountType");
-        break;
-      case "unavailable":
-        message = t("feedback.unavailable");
-        break;
-      default:
-        message = t("cap.feedback.invalid");
-        break;
-    }
-  }
-
-  return (
-    <Alert
-      id={id}
-      variant={success ? "success" : "destructive"}
-      role={success ? "status" : "alert"}
-      aria-live={success ? "polite" : "assertive"}
-    >
-      {success ? (
-        <CheckCircle2Icon aria-hidden="true" />
-      ) : (
-        <CircleAlertIcon aria-hidden="true" />
-      )}
-      <AlertDescription>{message}</AlertDescription>
-    </Alert>
-  );
-}
-
-function DailyCapForm({
-  inbox,
-  roleId,
-}: Readonly<{ inbox: OutreachInboxView; roleId: string }>) {
-  const t = useTranslations("Product.Outreach.sending");
-  const [state, action] = useActionState(
-    configureInboxDailyCapAction,
-    idleSendingMutationState,
-  );
-  const fieldId = useId();
-  const feedbackId = useId();
-
-  if (inbox.dailyCapCeiling === null || inbox.effectiveDailyCap === null) {
-    return (
-      <Alert variant="warning" role="status">
-        <CircleAlertIcon aria-hidden="true" />
-        <AlertTitle>{t("cap.unknownTitle")}</AlertTitle>
-        <AlertDescription>{t("cap.unknownDescription")}</AlertDescription>
-      </Alert>
-    );
-  }
-
-  return (
-    <form
-      action={action}
-      className="flex flex-col gap-2"
-      aria-describedby={feedbackId}
-    >
-      <input type="hidden" name="roleId" value={roleId} />
-      <input type="hidden" name="sendingInboxId" value={inbox.id} />
-      <input
-        type="hidden"
-        name="ceiling"
-        value={String(inbox.dailyCapCeiling)}
-      />
-      <input
-        type="hidden"
-        name="configured"
-        value={
-          inbox.configuredDailyCap === null
-            ? ""
-            : String(inbox.configuredDailyCap)
-        }
-      />
-      <FieldGroup className="gap-2">
-        <Field orientation="responsive">
-          <FieldLabel htmlFor={`${fieldId}-cap`}>
-            {t("cap.label", { email: inbox.email })}
-          </FieldLabel>
-          <Input
-            id={`${fieldId}-cap`}
-            name="dailyCap"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={inbox.effectiveDailyCap}
-            defaultValue={inbox.effectiveDailyCap}
-            className="@md/field-group:w-24"
-          />
-          <CapButton />
-        </Field>
-      </FieldGroup>
-      <p className="text-xs text-muted-foreground">
-        {t("cap.hint", {
-          ceiling: inbox.dailyCapCeiling,
-          current: inbox.effectiveDailyCap,
-        })}
-      </p>
-      <CapFeedback id={feedbackId} state={state} />
-    </form>
-  );
-}
-
 function InboxRow({
   inbox,
   minimumHealthScore,
   minimumWarmupHours,
-  roleId,
 }: Readonly<{
   inbox: OutreachInboxView;
   minimumHealthScore: number;
   minimumWarmupHours: number;
-  roleId: string;
 }>) {
   const t = useTranslations("Product.Outreach.sending");
   const format = useFormatter();
@@ -230,8 +80,6 @@ function InboxRow({
         return t("inbox.statuses.paused");
       case "warmup_disabled":
         return t("inbox.statuses.warmupOff");
-      case "account_type_unknown":
-        return t("inbox.statuses.accountUnknown");
       default:
         return inbox.warmupStatus === "not_started"
           ? t("inbox.statuses.notStarted")
@@ -280,14 +128,8 @@ function InboxRow({
           break;
       }
     }
-    if (
-      inbox.unusableReason !== null &&
-      inbox.unusableReason !== "account_type_unknown"
-    ) {
+    if (inbox.unusableReason !== null) {
       parts.push(t("inbox.gates.unusable"));
-    }
-    if (inbox.unusableReason === "account_type_unknown") {
-      parts.push(t("inbox.gates.accountUnknown"));
     }
     return parts.join(t("inbox.gateSeparator"));
   }
@@ -353,8 +195,6 @@ function InboxRow({
           </dd>
         </div>
       </dl>
-
-      <DailyCapForm inbox={inbox} roleId={roleId} />
     </li>
   );
 }
@@ -596,7 +436,6 @@ export function SendingSetupCard({
                     inbox={inbox}
                     minimumHealthScore={view.minimumHealthScore}
                     minimumWarmupHours={view.minimumWarmupHours}
-                    roleId={view.roleId}
                   />
                 ))}
               </ul>

@@ -282,25 +282,25 @@ export const sendingDomain = Object.freeze({
  * Two inboxes. The primary is past the readiness gate on both operands so the
  * outreach work gated on a warmed inbox is testable from the first seed; the
  * second is mid-warmup, which is the state the sending setup card spends most
- * of a real client's first week in. Local parts are function names because the
- * schema will not accept anything else (PRD V1-OUT-2). Caps are left
- * unconfigured so the effective cap comes from the account type's ceiling
- * (PRD V1-OUT-5) rather than from a number written here.
+ * of a real client's first week in.
+ *
+ * The caps stand in for what the provider would report (PRD V1-OUT-5, amended):
+ * Provena never writes one, so until the provider integration lands the seed is
+ * the only writer, and it uses two different numbers so a card showing one cap
+ * for every mailbox is visibly wrong.
  */
 export const sendingInboxes = Object.freeze([
   Object.freeze({
-    accountType: "dfy_mailbox",
     assignedToRole: true,
-    dailyCapCeiling: 30,
+    dailyCap: 30,
     healthScore: 96,
     label: "sending-inbox:recruiting",
     localPart: "recruiting",
     warmupStartedDaysAgo: 21,
   }),
   Object.freeze({
-    accountType: "airmail_mailbox",
     assignedToRole: false,
-    dailyCapCeiling: 20,
+    dailyCap: 20,
     healthScore: 61,
     label: "sending-inbox:talent",
     localPart: "talent",

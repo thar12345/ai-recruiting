@@ -36,13 +36,11 @@ function inbox(
 ): SendingInboxSnapshot {
   return Object.freeze({
     assignedRoleId: roleId,
-    dailyCap: null,
-    dailyCapCeiling: 30,
+    dailyCap: 30,
     email: "recruiting@warpcareers.com",
     healthScore: 96,
     id: "11111111-1111-4111-8111-111111111111",
     localPart: "recruiting",
-    providerAccountType: "dfy_mailbox",
     retiredAt: null,
     slowRampEnabled: true,
     warmupEnabled: true,
@@ -76,18 +74,26 @@ describe("sending inbox readiness", () => {
     expect(readiness.gate.ready).toBe(false);
   });
 
-  // PRD V1-OUT-5: with no account type there is no ceiling, so there is no cap
-  // and nothing may be sent.
-  it("has no cap and is not sendable when the account type is unknown", () => {
+  // PRD V1-OUT-5, amended: the provider owns the cap. A mailbox it has not
+  // reported one for is still sendable, because not knowing the number is not
+  // a reason to withhold sending.
+  it("is sendable with no reported cap", () => {
     const readiness = evaluateSendingInbox(
-      inbox({ dailyCapCeiling: null, providerAccountType: null }),
+      inbox({ dailyCap: null }),
       policy,
       now,
     );
 
     expect(readiness.effectiveDailyCap).toBeNull();
-    expect(readiness.unusableReason).toBe("account_type_unknown");
-    expect(readiness.sendable).toBe(false);
+    expect(readiness.unusableReason).toBeNull();
+    expect(readiness.sendable).toBe(true);
+  });
+
+  it("reports the provider's cap unchanged", () => {
+    expect(
+      evaluateSendingInbox(inbox({ dailyCap: 17 }), policy, now)
+        .effectiveDailyCap,
+    ).toBe(17);
   });
 
   it.each([
@@ -121,10 +127,9 @@ describe("sending inbox readiness", () => {
     const first = evaluateSendingInbox(inbox(), policy, now);
     const second = evaluateSendingInbox(
       inbox({
-        dailyCapCeiling: 20,
+        dailyCap: 20,
         id: "44444444-4444-4444-8444-444444444444",
         localPart: "talent",
-        providerAccountType: "airmail_mailbox",
       }),
       policy,
       now,
@@ -270,39 +275,22 @@ describe("the campaign launch decision", () => {
       evaluateCampaignLaunch({
         clientReviewedVersionId: versionId,
         currentVersionId: versionId,
-        dailyCapOverride: null,
         inbox: warm(),
         publishedMemberCount: 3,
       }),
     ).toEqual({ ok: true });
   });
 
-  // PRD V1-OUT-5: a version asking for more than the inbox allows is refused
-  // rather than quietly clamped down to what the inbox can do.
-  it("refuses a version cap override above the inbox's effective cap", () => {
+  // PRD V1-OUT-5, amended: an unreported cap is not a launch precondition.
+  it("launches a mailbox whose cap the provider has not reported", () => {
     expect(
       evaluateCampaignLaunch({
         clientReviewedVersionId: versionId,
         currentVersionId: versionId,
-        dailyCapOverride: 45,
-        inbox: warm(),
+        inbox: evaluateSendingInbox(inbox({ dailyCap: null }), policy, now),
         publishedMemberCount: 3,
       }),
-    ).toEqual({ ok: false, unmet: ["campaign_cap_override"] });
-  });
-
-  it("accepts a version cap override at or below the inbox's cap", () => {
-    for (const dailyCapOverride of [30, 12]) {
-      expect(
-        evaluateCampaignLaunch({
-          clientReviewedVersionId: versionId,
-          currentVersionId: versionId,
-          dailyCapOverride,
-          inbox: warm(),
-          publishedMemberCount: 3,
-        }),
-      ).toEqual({ ok: true });
-    }
+    ).toEqual({ ok: true });
   });
 
   // PRD V1-OUT-4 is a hard block, and PRD V1-OUT-28/16 are separate blocks. A
@@ -311,7 +299,6 @@ describe("the campaign launch decision", () => {
     const result = evaluateCampaignLaunch({
       clientReviewedVersionId: null,
       currentVersionId: versionId,
-      dailyCapOverride: null,
       inbox: evaluateSendingInbox(
         inbox({
           healthScore: 72,
@@ -336,7 +323,6 @@ describe("the campaign launch decision", () => {
     const result = evaluateCampaignLaunch({
       clientReviewedVersionId: null,
       currentVersionId: null,
-      dailyCapOverride: null,
       inbox: warm(),
       publishedMemberCount: 3,
     });
@@ -351,7 +337,6 @@ describe("the campaign launch decision", () => {
     const result = evaluateCampaignLaunch({
       clientReviewedVersionId: "44444444-4444-4444-8444-444444444444",
       currentVersionId: versionId,
-      dailyCapOverride: null,
       inbox: warm(),
       publishedMemberCount: 3,
     });
@@ -363,7 +348,6 @@ describe("the campaign launch decision", () => {
     const result = evaluateCampaignLaunch({
       clientReviewedVersionId: null,
       currentVersionId: null,
-      dailyCapOverride: null,
       inbox: null,
       publishedMemberCount: 0,
     });
@@ -379,27 +363,10 @@ describe("the campaign launch decision", () => {
     });
   });
 
-  it("blocks a launch when no cap can be derived", () => {
-    const result = evaluateCampaignLaunch({
-      clientReviewedVersionId: versionId,
-      currentVersionId: versionId,
-      dailyCapOverride: null,
-      inbox: evaluateSendingInbox(
-        inbox({ dailyCapCeiling: null, providerAccountType: null }),
-        policy,
-        now,
-      ),
-      publishedMemberCount: 3,
-    });
-
-    expect(result).toEqual({ ok: false, unmet: ["inbox_account_type"] });
-  });
-
   it("blocks a launch from a paused inbox even when the gate operands pass", () => {
     const result = evaluateCampaignLaunch({
       clientReviewedVersionId: versionId,
       currentVersionId: versionId,
-      dailyCapOverride: null,
       inbox: evaluateSendingInbox(
         inbox({ warmupStatus: "paused" }),
         policy,
