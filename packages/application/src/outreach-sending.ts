@@ -6,7 +6,9 @@ import {
   normalizeInboxLocalPart,
   normalizeSendingDomainName,
   normalizeSendingIdentity,
+  resolveRoleSendingCapacity,
   selectCampaignInbox,
+  selectRoleInboxes,
   type CampaignLaunchGate,
   type InboxWarmupPolicy,
   type OutreachSetupState,
@@ -95,6 +97,34 @@ export type OrderSendingDomainPortResult =
         | "role_not_found";
     }>;
 
+export type AssignSendingInboxCommand = OutreachActor &
+  Readonly<{ roleId: string; sendingInboxId: string }>;
+
+export type AssignSendingInboxPortResult = Readonly<{
+  heldByRoleId: string | null;
+  outcome:
+    | "actor_forbidden"
+    | "already_assigned"
+    | "assigned"
+    | "inbox_held"
+    | "inbox_not_found"
+    | "inbox_other_company"
+    | "role_not_found";
+}>;
+
+export type ClaimSendingInboxResult =
+  | Readonly<{ ok: true; outcome: "already_assigned" | "assigned" }>
+  | Readonly<{
+      error:
+        | Readonly<{
+            code: "sending_inbox_held" | "sending_inbox_not_found";
+            heldByRoleId: string | null;
+            kind: "conflict" | "not_found";
+          }>
+        | typeof outreachForbidden;
+      ok: false;
+    }>;
+
 export type ConfigureInboxDailyCapCommand = OutreachActor &
   Readonly<{ dailyCap: number; sendingInboxId: string }>;
 
@@ -146,6 +176,9 @@ export interface OutreachSendingPort {
     actor: OutreachActor,
     domainName: string,
   ) => Promise<SendingDomainAvailability>;
+  readonly assignSendingInbox: (
+    command: AssignSendingInboxCommand,
+  ) => Promise<AssignSendingInboxPortResult>;
   readonly configureInboxDailyCap: (
     command: ConfigureInboxDailyCapCommand,
   ) => Promise<ConfigureInboxDailyCapPortResult>;
@@ -189,13 +222,27 @@ export type RoleOutreachSetup = Readonly<{
   companySlug: string;
   domain: SendingDomainSnapshot | null;
   hiringManagerName: string | null;
+  /** Every inbox on the domain, including those other Roles hold. */
   inboxes: readonly SendingInboxReadiness[];
   launchGates: readonly CampaignLaunchGate[];
   policy: InboxWarmupPolicy;
   proposedIdentity: SendingIdentity | null;
   publishedMemberCount: number;
   roleId: string;
+  /** The inboxes this Role holds. Capacity and the gate read these. */
+  roleInboxes: readonly SendingInboxReadiness[];
+  /**
+   * Warmed inboxes on the domain that no Role holds. A second Role claims one
+   * of these rather than ordering another mailbox and waiting out its warm-up.
+   */
+  spareInboxes: readonly SendingInboxReadiness[];
   roleTitle: string;
+  /**
+   * The sum of the caps of the sendable inboxes this Role holds, or null when
+   * it holds none that can send. A Role's throughput is how many mailboxes it
+   * has, not a fixed thirty a day.
+   */
+  sendingCapacity: number | null;
   state: OutreachSetupState;
 }>;
 
@@ -213,14 +260,19 @@ export function projectRoleOutreachSetup(
       evaluateSendingInbox(inbox, snapshot.policy, now),
     ),
   );
+  // Only the inboxes this Role holds. An inbox another Role is sending from is
+  // not available to this one: its daily cap is already spoken for.
+  const roleInboxes = selectRoleInboxes(inboxes, snapshot.roleId);
   const campaignInbox = selectCampaignInbox(
     inboxes,
     snapshot.campaign?.sendingInboxId ?? null,
+    snapshot.roleId,
   );
+  const sendingCapacity = resolveRoleSendingCapacity(roleInboxes);
   const state = deriveOutreachSetupState({
     campaignStatus: snapshot.campaign?.status ?? null,
     hasSendingDomain: snapshot.domain !== null,
-    inboxes,
+    inboxes: roleInboxes,
     publishedMemberCount: snapshot.publishedMemberCount,
   });
   const launch = evaluateCampaignLaunch({
@@ -244,7 +296,12 @@ export function projectRoleOutreachSetup(
     proposedIdentity: defaultIdentity,
     publishedMemberCount: snapshot.publishedMemberCount,
     roleId: snapshot.roleId,
+    roleInboxes,
     roleTitle: snapshot.roleTitle,
+    spareInboxes: Object.freeze(
+      inboxes.filter((candidate) => candidate.inbox.assignedRoleId === null),
+    ),
+    sendingCapacity,
     state,
   });
 }
@@ -414,6 +471,47 @@ export type ConfigureInboxDailyCapResult =
  * raise is refused without a round trip; the database refuses it again from the
  * row it holds, which is the version that counts under concurrency.
  */
+/**
+ * Claim a warm spare for a Role (PRD V1-OUT-2, amended).
+ *
+ * A spare is a warmed mailbox no Role holds, and claiming one is what lets a
+ * second Role start sending today rather than ordering another mailbox and
+ * waiting out its warm-up. An inbox another Role holds is refused rather than
+ * moved: its daily cap is already committed, and taking it would halve two
+ * Roles at once with nothing saying so.
+ */
+export async function claimSendingInbox(
+  port: Pick<OutreachSendingPort, "assignSendingInbox">,
+  command: AssignSendingInboxCommand,
+): Promise<ClaimSendingInboxResult> {
+  const result = await port.assignSendingInbox(command);
+  switch (result.outcome) {
+    case "assigned":
+    case "already_assigned":
+      return Object.freeze({ ok: true, outcome: result.outcome });
+    case "inbox_held":
+      return Object.freeze({
+        error: Object.freeze({
+          code: "sending_inbox_held" as const,
+          heldByRoleId: result.heldByRoleId,
+          kind: "conflict" as const,
+        }),
+        ok: false,
+      });
+    case "actor_forbidden":
+      return Object.freeze({ error: outreachForbidden, ok: false });
+    default:
+      return Object.freeze({
+        error: Object.freeze({
+          code: "sending_inbox_not_found" as const,
+          heldByRoleId: null,
+          kind: "not_found" as const,
+        }),
+        ok: false,
+      });
+  }
+}
+
 export async function configureInboxDailyCap(
   port: OutreachSendingPort,
   command: ConfigureInboxDailyCapCommand,
