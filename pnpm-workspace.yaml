@@ -20,6 +20,9 @@ overrides:
   "inngest-cli@1.44.0>adm-zip": "0.6.0"
   # Prisma 7.10 pins a version affected by GHSA-ggr8-5vv4-36mx.
   "@prisma/config@7.10.0>deepmerge-ts": "8.0.2"
+  # Prisma 7.10 bundles a MySQL driver affected by GHSA-3f6p-5ww8-9rcr. Provena is
+  # PostgreSQL-only and never loads it, but the audit gate reads the lockfile.
+  "prisma@7.10.0>mysql2": "3.24.2"
 
 minimumReleaseAgeExclude:
   - "@next/env@16.3.3"

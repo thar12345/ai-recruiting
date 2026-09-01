@@ -1746,6 +1746,7 @@ model roles {
   members_roles_created_by_member_idTomembers                                            members                        @relation("roles_created_by_member_idTomembers", fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   job_description_versions_roles_current_job_description_id_idTojob_description_versions job_description_versions?      @relation("roles_current_job_description_id_idTojob_description_versions", fields: [current_job_description_id, id], references: [id, role_id], onUpdate: NoAction, map: "roles_current_job_description_fkey")
   slack_channels                                                                         slack_channels?                @relation(fields: [slack_channel_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "roles_slack_channel_company_fkey")
+  sending_inboxes                                                                        sending_inboxes[]
   sourcing_runs                                                                          sourcing_runs[]
   strategies                                                                             strategies?
   strategy_expansion_proposals                                                           strategy_expansion_proposals[]
@@ -1808,10 +1809,13 @@ model sending_inboxes {
   slow_ramp_enabled            Boolean                      @default(true)
   provider_account_type        String?
   daily_cap_ceiling            Int?                         @db.SmallInt
+  assigned_role_id             String?                      @db.Uuid
+  assigned_at                  DateTime?                    @db.Timestamptz(6)
   campaign_versions            campaign_versions[]
   message_participants         message_participants[]
   messages                     messages[]
   sending_account_types        sending_account_types?       @relation(fields: [provider_account_type, daily_cap_ceiling], references: [account_type, daily_cap_ceiling], onDelete: Restrict, onUpdate: NoAction, map: "sending_inboxes_account_type_fkey")
+  roles                        roles?                       @relation(fields: [assigned_role_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_inboxes_assigned_role_fkey")
   companies                    companies                    @relation(fields: [company_id], references: [id], onUpdate: NoAction)
   sending_domains              sending_domains              @relation(fields: [sending_domain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sending_inboxes_domain_company_fkey")
   sending_inbox_function_names sending_inbox_function_names @relation(fields: [local_part], references: [local_part], onUpdate: NoAction, map: "sending_inboxes_local_part_function_fkey")
@@ -1821,6 +1825,7 @@ model sending_inboxes {
   @@unique([id, company_id, provider_connection_id], map: "sending_inboxes_id_company_connection_key")
   @@unique([id, company_id], map: "sending_inboxes_id_company_key")
   @@index([sending_domain_id, warmup_status], map: "sending_inboxes_domain_warmup_idx")
+  @@index([assigned_role_id], map: "sending_inboxes_assigned_role_idx", where: raw("(assigned_role_id IS NOT NULL)"))
   @@schema("app")
 }
 
