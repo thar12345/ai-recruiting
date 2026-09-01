@@ -19,12 +19,37 @@ PostgreSQL through `private.order_sending_domain`,
 `private.configure_inbox_daily_cap` and `private.launch_campaign`, and the
 warm-up readiness policy is a stored row rather than a constant. That slice
 appends an outbox row and makes no provider call; no dispatcher drains it yet,
-so no external side effect exists. The Company page suppression card and its
-modal are built and tested but hold their list in client state, because the
-protected functions and grants that would persist them are not written. Auth now
-has checked Google-only OAuth initiation, PKCE callback, SSR cookie handling,
-fail-closed admission/binding, continuing active-Member guards, shell identity,
-and logout; local/CI browser tests use only synthetic Supabase identities.
+so no external side effect exists. The Roles home is a read-only exception: its
+lifecycle tabs, event-derived health, and Role route identity load through
+active-Member-pair-checked protected functions. Contacted/In-sequence remains
+explicitly unavailable until Engineer B publishes B-A1-READ; A1 does not inspect
+B-owned tables as a substitute. A live Role overview shows persisted identity
+but keeps setup facts unavailable or empty instead of presenting fixture facts
+as stored truth. Its publish checklist is exactly JD, Slack channel, and warmed
+inbox; all three currently render unavailable while the A1 setup projection and
+B-A1-READ are absent. Brain approval remains a separate unavailable gate until
+the A2 seam lands. The Sourcing, Candidates, and Outreach tab controls are
+disabled with an explanation, but direct sub-route enforcement is not implemented
+by this fallback. Create Role can atomically persist a Draft for an existing
+active Company through `private.create_role_draft`, including its initial target
+event, Role Brain root, optional pasted or public-URL JD version, idempotency
+record, and redacted audit. URL mode performs a hardened server-side HTTPS fetch
+after authorization and idempotency preflight but before the write transaction;
+it blocks private/reserved destinations and bounds redirects, time, MIME, bytes,
+and extracted text. Failure writes nothing and returns the operator to the
+preserved paste fallback. Inline Company creation, Slack selection, and intake
+suppression CSV imports remain inactive until their feature-owned contracts
+land. Create Role shows the CSV as a disabled, non-submitting fallback; a
+handcrafted upload field fails closed before the Role creation database command
+runs. This slice appends no outbox row and makes no credentialed provider or
+mutation call.
+The remaining Role panels are still fixture-backed until their vertical slices
+land. The Company page suppression card and its modal are built and tested but
+hold their list in client state, because the protected functions and grants that
+would persist them are not written. Auth now has checked Google-only
+OAuth initiation, PKCE callback, SSR cookie handling, fail-closed
+admission/binding, continuing active-Member guards, shell identity, and logout;
+local/CI browser tests use only synthetic Supabase identities.
 Settings now lists active Members from PostgreSQL and provides audited
 add/reactivation and final-Member-safe revocation commands; revocation blocks
 the next guarded request without globally deleting Supabase sessions. Hosted
