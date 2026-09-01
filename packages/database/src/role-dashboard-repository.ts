@@ -1,0 +1,538 @@
+import type {
+  LoadRoleDashboardPortResult,
+  LoadRoleIdentityPortResult,
+  RoleCompanyOption,
+  RoleDashboardCounts,
+  RoleDashboardPort,
+  RoleIdentity,
+  SearchRoleCompaniesPortResult,
+  StoredRoleDashboardRow,
+} from "@provena/application";
+import {
+  roleDashboardFilters,
+  roleLifecycleStatuses,
+  roleStatusMatchesDashboardFilter,
+  type RoleDashboardFilter,
+  type RoleLifecycleStatus,
+} from "@provena/domain";
+
+export type RoleDashboardQueryExecutor = (
+  query: TemplateStringsArray,
+  ...values: readonly unknown[]
+) => Promise<unknown>;
+
+type RoleDashboardErrorFactory = () => Error;
+
+const canonicalUuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+const uuidInputPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const maximumCompanySearchLength = 200;
+const maximumCompanySearchLimit = 50;
+const maximumDashboardRows = 100;
+const filters: ReadonlySet<string> = new Set(roleDashboardFilters);
+const statuses: ReadonlySet<string> = new Set(roleLifecycleStatuses);
+
+const dashboardResultKeys = Object.freeze([
+  "activeCount",
+  "approvedThisWeek",
+  "archivedCount",
+  "assigneeDisplayName",
+  "assigneeEmail",
+  "assigneeMemberId",
+  "companyId",
+  "companyName",
+  "companySlug",
+  "draftCount",
+  "oldestPendingBusinessDays",
+  "outcome",
+  "pendingCount",
+  "roleId",
+  "roleStatus",
+  "roleTitle",
+  "totalSubmitted",
+  "weeklyTarget",
+] as const);
+const identityResultKeys = Object.freeze([
+  "companyId",
+  "companyName",
+  "companySlug",
+  "outcome",
+  "roleId",
+  "roleStatus",
+  "roleTitle",
+] as const);
+const companyResultKeys = Object.freeze([
+  "companyId",
+  "companyName",
+  "companySlug",
+  "outcome",
+  "primaryDomain",
+] as const);
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasExactKeys(
+  value: Readonly<Record<string, unknown>>,
+  expected: readonly string[],
+): boolean {
+  const actual = Object.keys(value).sort();
+  const sortedExpected = [...expected].sort();
+  return (
+    actual.length === sortedExpected.length &&
+    actual.every((key, index) => key === sortedExpected[index])
+  );
+}
+
+function exactRows(
+  value: unknown,
+  keys: readonly string[],
+): readonly Readonly<Record<string, unknown>>[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const result: Readonly<Record<string, unknown>>[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry) || !hasExactKeys(entry, keys)) return null;
+    result.push(entry);
+  }
+  return result;
+}
+
+function normalizeUuid(value: unknown): string | null {
+  return typeof value === "string" && uuidInputPattern.test(value)
+    ? value.toLowerCase()
+    : null;
+}
+
+function readCanonicalUuid(value: unknown): string | null {
+  return typeof value === "string" && canonicalUuidPattern.test(value)
+    ? value
+    : null;
+}
+
+function readText(value: unknown): string | null {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+function readCount(value: unknown): number | null {
+  let parsed: number | null = null;
+  if (typeof value === "bigint") {
+    parsed = value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : null;
+  } else if (typeof value === "number" && Number.isSafeInteger(value)) {
+    parsed = value;
+  } else if (typeof value === "string" && /^\d+$/u.test(value)) {
+    const candidate = Number(value);
+    parsed = Number.isSafeInteger(candidate) ? candidate : null;
+  }
+  return parsed !== null && parsed >= 0 ? parsed : null;
+}
+
+function readPositiveSmallInt(value: unknown): number | null {
+  const parsed = readCount(value);
+  return parsed !== null && parsed >= 1 && parsed <= 50 ? parsed : null;
+}
+
+function readNullableBusinessDays(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  const parsed = readCount(value);
+  return parsed === null ? undefined : parsed;
+}
+
+function readStatus(value: unknown): RoleLifecycleStatus | null {
+  return typeof value === "string" && statuses.has(value)
+    ? (value as RoleLifecycleStatus)
+    : null;
+}
+
+function normalizeActor(actor: {
+  actorAuthUserId: string;
+  actorMemberId: string;
+}): Readonly<{ actorAuthUserId: string; actorMemberId: string }> | null {
+  const actorAuthUserId = normalizeUuid(actor.actorAuthUserId);
+  const actorMemberId = normalizeUuid(actor.actorMemberId);
+  return actorAuthUserId === null || actorMemberId === null
+    ? null
+    : Object.freeze({ actorAuthUserId, actorMemberId });
+}
+
+function mapDashboard(
+  value: unknown,
+  filter: RoleDashboardFilter,
+): LoadRoleDashboardPortResult {
+  const rows = exactRows(value, dashboardResultKeys);
+  if (rows === null || rows.length > maximumDashboardRows) {
+    throw new Error("Invalid Role dashboard result.");
+  }
+
+  const first = rows[0];
+  if (first?.outcome === "actor_forbidden") {
+    if (
+      rows.length !== 1 ||
+      Object.entries(first).some(([key, entry]) =>
+        key === "outcome" ? entry !== "actor_forbidden" : entry !== null,
+      )
+    ) {
+      throw new Error("Invalid Role dashboard result.");
+    }
+    return Object.freeze({ outcome: "actor_forbidden" });
+  }
+  if (first?.outcome !== "loaded") {
+    throw new Error("Invalid Role dashboard result.");
+  }
+
+  const counts: RoleDashboardCounts = Object.freeze({
+    active: readCount(first.activeCount) ?? -1,
+    archived: readCount(first.archivedCount) ?? -1,
+    draft: readCount(first.draftCount) ?? -1,
+  });
+  if (counts.active < 0 || counts.archived < 0 || counts.draft < 0) {
+    throw new Error("Invalid Role dashboard result.");
+  }
+
+  const mapped: StoredRoleDashboardRow[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (
+      row.outcome !== "loaded" ||
+      readCount(row.activeCount) !== counts.active ||
+      readCount(row.archivedCount) !== counts.archived ||
+      readCount(row.draftCount) !== counts.draft
+    ) {
+      throw new Error("Invalid Role dashboard result.");
+    }
+
+    if (row.roleId === null) {
+      if (
+        rows.length !== 1 ||
+        Object.entries(row).some(([key, entry]) =>
+          key === "outcome" ||
+          key === "activeCount" ||
+          key === "archivedCount" ||
+          key === "draftCount"
+            ? false
+            : entry !== null,
+        )
+      ) {
+        throw new Error("Invalid Role dashboard result.");
+      }
+      continue;
+    }
+
+    const roleId = readCanonicalUuid(row.roleId);
+    const title = readText(row.roleTitle);
+    const status = readStatus(row.roleStatus);
+    const companyId = readCanonicalUuid(row.companyId);
+    const companyName = readText(row.companyName);
+    const companySlug = readText(row.companySlug);
+    const weeklyTarget = readPositiveSmallInt(row.weeklyTarget);
+    const approvedThisWeek = readCount(row.approvedThisWeek);
+    const totalSubmitted = readCount(row.totalSubmitted);
+    const pendingCount = readCount(row.pendingCount);
+    const oldestPendingBusinessDays = readNullableBusinessDays(
+      row.oldestPendingBusinessDays,
+    );
+    if (
+      roleId === null ||
+      seen.has(roleId) ||
+      title === null ||
+      status === null ||
+      !roleStatusMatchesDashboardFilter(status, filter) ||
+      companyId === null ||
+      companyName === null ||
+      companySlug === null ||
+      weeklyTarget === null ||
+      approvedThisWeek === null ||
+      totalSubmitted === null ||
+      pendingCount === null ||
+      oldestPendingBusinessDays === undefined ||
+      (pendingCount === 0 && oldestPendingBusinessDays !== null) ||
+      (pendingCount > 0 && oldestPendingBusinessDays === null)
+    ) {
+      throw new Error("Invalid Role dashboard result.");
+    }
+
+    const assigneeMemberId = readCanonicalUuid(row.assigneeMemberId);
+    const assigneeEmail = readText(row.assigneeEmail);
+    const assigneeDisplayName =
+      row.assigneeDisplayName === null
+        ? null
+        : readText(row.assigneeDisplayName);
+    if (
+      (row.assigneeMemberId === null &&
+        (row.assigneeEmail !== null || row.assigneeDisplayName !== null)) ||
+      (row.assigneeMemberId !== null &&
+        (assigneeMemberId === null ||
+          assigneeEmail === null ||
+          (row.assigneeDisplayName !== null && assigneeDisplayName === null)))
+    ) {
+      throw new Error("Invalid Role dashboard result.");
+    }
+
+    seen.add(roleId);
+    mapped.push(
+      Object.freeze({
+        assignee:
+          assigneeMemberId === null || assigneeEmail === null
+            ? null
+            : Object.freeze({
+                displayName: assigneeDisplayName,
+                email: assigneeEmail,
+                memberId: assigneeMemberId,
+              }),
+        company: Object.freeze({
+          companyId,
+          name: companyName,
+          slug: companySlug,
+        }),
+        health: Object.freeze({
+          approvedThisWeek,
+          oldestPendingBusinessDays,
+          pendingCount,
+          totalSubmitted,
+          weeklyTarget,
+        }),
+        roleId,
+        status,
+        title,
+      }),
+    );
+  }
+
+  return Object.freeze({
+    counts,
+    outcome: "loaded",
+    rows: Object.freeze(mapped),
+  });
+}
+
+function mapIdentity(
+  value: unknown,
+  requestedRoleId: string,
+): LoadRoleIdentityPortResult {
+  const rows = exactRows(value, identityResultKeys);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid Role identity result.");
+  }
+  const row = rows[0];
+  if (row?.outcome === "actor_forbidden" || row?.outcome === "not_found") {
+    if (
+      Object.entries(row).some(([key, entry]) =>
+        key === "outcome" ? false : entry !== null,
+      )
+    ) {
+      throw new Error("Invalid Role identity result.");
+    }
+    return Object.freeze({ outcome: row.outcome });
+  }
+  if (row?.outcome !== "loaded") {
+    throw new Error("Invalid Role identity result.");
+  }
+
+  const roleId = readCanonicalUuid(row.roleId);
+  const title = readText(row.roleTitle);
+  const status = readStatus(row.roleStatus);
+  const companyId = readCanonicalUuid(row.companyId);
+  const companyName = readText(row.companyName);
+  const companySlug = readText(row.companySlug);
+  if (
+    roleId === null ||
+    roleId !== requestedRoleId ||
+    title === null ||
+    status === null ||
+    companyId === null ||
+    companyName === null ||
+    companySlug === null
+  ) {
+    throw new Error("Invalid Role identity result.");
+  }
+  const identity: RoleIdentity = Object.freeze({
+    company: Object.freeze({ companyId, name: companyName, slug: companySlug }),
+    roleId,
+    status,
+    title,
+  });
+  return Object.freeze({ identity, outcome: "loaded" });
+}
+
+function mapCompanies(
+  value: unknown,
+  requestedLimit: number,
+): SearchRoleCompaniesPortResult {
+  const rows = exactRows(value, companyResultKeys);
+  if (rows === null || rows.length > maximumCompanySearchLimit) {
+    throw new Error("Invalid Role Company search result.");
+  }
+  const first = rows[0];
+  if (first?.outcome === "actor_forbidden") {
+    if (
+      rows.length !== 1 ||
+      first.companyId !== null ||
+      first.companyName !== null ||
+      first.companySlug !== null ||
+      first.primaryDomain !== null
+    ) {
+      throw new Error("Invalid Role Company search result.");
+    }
+    return Object.freeze({ outcome: "actor_forbidden" });
+  }
+  if (first?.outcome !== "loaded") {
+    throw new Error("Invalid Role Company search result.");
+  }
+
+  const companies: RoleCompanyOption[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (row.outcome !== "loaded") {
+      throw new Error("Invalid Role Company search result.");
+    }
+    if (row.companyId === null) {
+      if (
+        rows.length !== 1 ||
+        row.companyName !== null ||
+        row.companySlug !== null ||
+        row.primaryDomain !== null
+      ) {
+        throw new Error("Invalid Role Company search result.");
+      }
+      continue;
+    }
+    const companyId = readCanonicalUuid(row.companyId);
+    const name = readText(row.companyName);
+    const slug = readText(row.companySlug);
+    const primaryDomain =
+      row.primaryDomain === null ? null : readText(row.primaryDomain);
+    if (
+      companyId === null ||
+      seen.has(companyId) ||
+      name === null ||
+      slug === null ||
+      (row.primaryDomain !== null && primaryDomain === null)
+    ) {
+      throw new Error("Invalid Role Company search result.");
+    }
+    seen.add(companyId);
+    companies.push(Object.freeze({ companyId, name, primaryDomain, slug }));
+  }
+  if (companies.length > requestedLimit) {
+    throw new Error("Invalid Role Company search result.");
+  }
+  return Object.freeze({
+    companies: Object.freeze(companies),
+    outcome: "loaded",
+  });
+}
+
+export function createRoleDashboardRepository(
+  execute: RoleDashboardQueryExecutor,
+  createError: RoleDashboardErrorFactory,
+): RoleDashboardPort {
+  return Object.freeze({
+    // Engineer B owns the meaning and projection of outreach activity. Keep the
+    // dashboard fail-closed until the B-A1-READ contract is available.
+    loadRoleActivity: async () =>
+      Promise.resolve(Object.freeze({ outcome: "unavailable" as const })),
+    loadRoleDashboard: async (query) => {
+      try {
+        const actor = normalizeActor(query);
+        if (
+          actor === null ||
+          !(query.asOf instanceof Date) ||
+          Number.isNaN(query.asOf.getTime()) ||
+          !filters.has(query.filter)
+        ) {
+          throw new Error("Invalid Role dashboard query.");
+        }
+        const result = await execute`
+          select
+            loaded.outcome,
+            loaded.active_count as "activeCount",
+            loaded.draft_count as "draftCount",
+            loaded.archived_count as "archivedCount",
+            loaded.role_id as "roleId",
+            loaded.role_title as "roleTitle",
+            loaded.role_status as "roleStatus",
+            loaded.company_id as "companyId",
+            loaded.company_name as "companyName",
+            loaded.company_slug as "companySlug",
+            loaded.assignee_member_id as "assigneeMemberId",
+            loaded.assignee_display_name as "assigneeDisplayName",
+            loaded.assignee_email as "assigneeEmail",
+            loaded.weekly_target as "weeklyTarget",
+            loaded.approved_this_week as "approvedThisWeek",
+            loaded.total_submitted as "totalSubmitted",
+            loaded.pending_count as "pendingCount",
+            loaded.oldest_pending_business_days as "oldestPendingBusinessDays"
+          from private.load_roles_dashboard(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid,
+            ${query.filter}::pg_catalog.text,
+            ${query.asOf}::pg_catalog.timestamptz
+          ) as loaded
+        `;
+        return mapDashboard(result, query.filter);
+      } catch {
+        throw createError();
+      }
+    },
+    loadRoleIdentity: async (query) => {
+      try {
+        const actor = normalizeActor(query);
+        const roleId = normalizeUuid(query.roleId);
+        if (actor === null || roleId === null) {
+          throw new Error("Invalid Role identity query.");
+        }
+        const result = await execute`
+          select
+            loaded.outcome,
+            loaded.role_id as "roleId",
+            loaded.role_title as "roleTitle",
+            loaded.role_status as "roleStatus",
+            loaded.company_id as "companyId",
+            loaded.company_name as "companyName",
+            loaded.company_slug as "companySlug"
+          from private.load_role_identity(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid
+          ) as loaded
+        `;
+        return mapIdentity(result, roleId);
+      } catch {
+        throw createError();
+      }
+    },
+    searchActiveRoleCompanies: async (query) => {
+      try {
+        const actor = normalizeActor(query);
+        const normalizedQuery = query.query.trim();
+        if (
+          actor === null ||
+          !Number.isSafeInteger(query.limit) ||
+          query.limit < 1 ||
+          query.limit > maximumCompanySearchLimit ||
+          normalizedQuery.length > maximumCompanySearchLength
+        ) {
+          throw new Error("Invalid Role Company search query.");
+        }
+        const result = await execute`
+          select
+            loaded.outcome,
+            loaded.company_id as "companyId",
+            loaded.company_name as "companyName",
+            loaded.company_slug as "companySlug",
+            loaded.primary_domain as "primaryDomain"
+          from private.search_active_role_companies(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid,
+            ${normalizedQuery}::pg_catalog.text,
+            ${query.limit}::pg_catalog.int4
+          ) as loaded
+        `;
+        return mapCompanies(result, query.limit);
+      } catch {
+        throw createError();
+      }
+    },
+  } satisfies RoleDashboardPort);
+}

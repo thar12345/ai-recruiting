@@ -1,9 +1,10 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import type { RoleReadinessProjection } from "@provena/domain";
 import {
   ArrowRightIcon,
   CheckIcon,
@@ -27,7 +28,7 @@ import {
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardAction,
@@ -119,6 +120,7 @@ type RoleProperty = {
   label: string;
   value: string;
   inputType: "number" | "text" | "url";
+  editable?: boolean;
   editValue?: number | string;
   href?: string;
 };
@@ -127,9 +129,13 @@ type Submission = (typeof roleOverviewFixture.submissions)[number];
 type PipelineCandidate = (typeof roleOverviewFixture.pipeline)[number];
 
 function RolePropertiesCard({
+  companyName,
+  detailsAvailable,
   model,
   initialEditingPropertyId,
 }: {
+  companyName: string;
+  detailsAvailable: boolean;
   model: RoleOverviewModel;
   initialEditingPropertyId?: RolePropertyId | undefined;
 }) {
@@ -137,56 +143,63 @@ function RolePropertiesCard({
   const fixture = roleOverviewFixture.role;
   const [editingPropertyId, setEditingPropertyId] =
     useState<RolePropertyId | null>(initialEditingPropertyId ?? null);
-  const properties: RoleProperty[] = [
-    {
-      id: "company",
-      label: t("overview.properties.fields.company"),
-      value: fixture.company,
-      inputType: "text",
-    },
-    {
-      id: "hiring-manager",
-      label: t("overview.properties.fields.hiringManager"),
-      value: t("overview.properties.hiringManagerValue", {
-        name: fixture.hiringManager,
-        email: fixture.hiringManagerEmail,
-      }),
-      inputType: "text",
-    },
-    {
-      id: "job-description",
-      label: t("overview.properties.fields.jobDescription"),
-      value: fixture.jobDescriptionDisplay,
-      inputType: "url",
-      editValue: fixture.jobDescriptionUrl,
-      href: fixture.jobDescriptionUrl,
-    },
-    {
-      id: "scheduling-link",
-      label: t("overview.properties.fields.schedulingLink"),
-      value: fixture.schedulingDisplay,
-      inputType: "url",
-      editValue: fixture.schedulingUrl,
-      href: fixture.schedulingUrl,
-    },
-    {
-      id: "slack-channel",
-      label: t("overview.properties.fields.slackChannel"),
-      value: fixture.slackChannel,
-      inputType: "text",
-    },
-    {
-      id: "weekly-target",
-      label: t("overview.properties.fields.weeklyTarget"),
-      value: t("overview.properties.weeklyTargetValue", {
-        count: fixture.weeklyTarget,
-      }),
-      inputType: "number",
-      editValue: fixture.weeklyTarget,
-    },
-  ];
+  const description = detailsAvailable
+    ? t("overview.properties.description")
+    : t("overview.properties.unavailableDescription");
+  const companyProperty: RoleProperty = {
+    id: "company",
+    label: t("overview.properties.fields.company"),
+    value: companyName,
+    inputType: "text",
+    editable: detailsAvailable,
+  };
+  const properties: RoleProperty[] = detailsAvailable
+    ? [
+        companyProperty,
+        {
+          id: "hiring-manager",
+          label: t("overview.properties.fields.hiringManager"),
+          value: t("overview.properties.hiringManagerValue", {
+            name: fixture.hiringManager,
+            email: fixture.hiringManagerEmail,
+          }),
+          inputType: "text",
+        },
+        {
+          id: "job-description",
+          label: t("overview.properties.fields.jobDescription"),
+          value: fixture.jobDescriptionDisplay,
+          inputType: "url",
+          editValue: fixture.jobDescriptionUrl,
+          href: fixture.jobDescriptionUrl,
+        },
+        {
+          id: "scheduling-link",
+          label: t("overview.properties.fields.schedulingLink"),
+          value: fixture.schedulingDisplay,
+          inputType: "url",
+          editValue: fixture.schedulingUrl,
+          href: fixture.schedulingUrl,
+        },
+        {
+          id: "slack-channel",
+          label: t("overview.properties.fields.slackChannel"),
+          value: fixture.slackChannel,
+          inputType: "text",
+        },
+        {
+          id: "weekly-target",
+          label: t("overview.properties.fields.weeklyTarget"),
+          value: t("overview.properties.weeklyTargetValue", {
+            count: fixture.weeklyTarget,
+          }),
+          inputType: "number",
+          editValue: fixture.weeklyTarget,
+        },
+      ]
+    : [companyProperty];
 
-  if (model.lifecycleStatus !== "draft") {
+  if (detailsAvailable && model.lifecycleStatus !== "draft") {
     properties.push({
       id: "client-review",
       label: t("overview.properties.fields.clientReview"),
@@ -199,9 +212,7 @@ function RolePropertiesCard({
     <Card size="sm">
       <CardHeader>
         <CardTitle>{t("overview.properties.title")}</CardTitle>
-        <CardDescription>
-          {t("overview.properties.description")}
-        </CardDescription>
+        <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="flex flex-col">
@@ -211,7 +222,8 @@ function RolePropertiesCard({
               <dl className="grid gap-1 py-2 sm:grid-cols-[minmax(8rem,0.7fr)_minmax(0,1.3fr)] sm:items-center">
                 <dt className="text-muted-foreground">{property.label}</dt>
                 <dd className="min-w-0 sm:text-right">
-                  {editingPropertyId === property.id ? (
+                  {editingPropertyId === property.id &&
+                  property.editable !== false ? (
                     <FieldGroup className="gap-2">
                       <Field>
                         <FieldLabel
@@ -280,20 +292,22 @@ function RolePropertiesCard({
                           />
                         </Button>
                       )}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={t("overview.properties.editProperty", {
-                          label: property.label,
-                        })}
-                        onClick={() => setEditingPropertyId(property.id)}
-                      >
-                        <PencilIcon
-                          data-icon="inline-start"
-                          aria-hidden="true"
-                        />
-                      </Button>
+                      {property.editable === false ? null : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={t("overview.properties.editProperty", {
+                            label: property.label,
+                          })}
+                          onClick={() => setEditingPropertyId(property.id)}
+                        >
+                          <PencilIcon
+                            data-icon="inline-start"
+                            aria-hidden="true"
+                          />
+                        </Button>
+                      )}
                     </div>
                   )}
                 </dd>
@@ -308,13 +322,41 @@ function RolePropertiesCard({
 
 function TranscriptCard({
   brainStatus,
+  detailsAvailable,
   transcriptStatus,
 }: {
   brainStatus: RoleBrainStatus;
+  detailsAvailable: boolean;
   transcriptStatus: RoleTranscriptStatus;
 }) {
   const t = useTranslations("Product.Role");
   const transcript = roleOverviewFixture.transcript;
+
+  if (!detailsAvailable) {
+    return (
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>{t("overview.transcript.title")}</CardTitle>
+          <CardDescription>
+            {t("overview.unavailable.description")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <FileTextIcon aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>{t("overview.unavailable.label")}</EmptyTitle>
+              <EmptyDescription>
+                {t("overview.unavailable.description")}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        </CardContent>
+      </Card>
+    );
+  }
 
   if (transcriptStatus === "missing") {
     return (
@@ -455,14 +497,42 @@ function SourceItem({ item }: { item: string }) {
 
 function RoleBrainCard({
   brainStatus,
+  detailsAvailable,
   initialEditingSectionId,
 }: {
   brainStatus: RoleBrainStatus;
+  detailsAvailable: boolean;
   initialEditingSectionId?: RoleBrainSectionId | undefined;
 }) {
   const t = useTranslations("Product.Role");
   const [editingSectionId, setEditingSectionId] =
     useState<RoleBrainSectionId | null>(initialEditingSectionId ?? null);
+
+  if (!detailsAvailable) {
+    return (
+      <Card id="role-brain" size="sm">
+        <CardHeader>
+          <CardTitle>{t("overview.brain.title")}</CardTitle>
+          <CardDescription>
+            {t("overview.unavailable.description")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <SparklesIcon aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>{t("overview.unavailable.label")}</EmptyTitle>
+              <EmptyDescription>
+                {t("overview.unavailable.description")}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        </CardContent>
+      </Card>
+    );
+  }
 
   if (brainStatus === "empty") {
     return (
@@ -754,129 +824,91 @@ function RoleBrainCard({
   );
 }
 
-function PublishChecklistCard({ model }: { model: RoleOverviewModel }) {
+function PublishChecklistCard({
+  readiness,
+}: {
+  readiness: RoleReadinessProjection;
+}) {
   const t = useTranslations("Product.Role");
-  const isApproved = model.setup.brainStatus === "approved";
-  const isPublished = model.setup.publishStatus === "published";
-  const checklist = [
-    {
-      id: "job-description",
-      label: t("overview.checklist.items.jobDescription"),
-      detail: t("overview.checklist.fromUrl"),
-      complete: true,
-      fixHref: undefined,
-    },
-    {
-      id: "slack-channel",
-      label: t("overview.checklist.items.slackChannel"),
-      detail: roleOverviewFixture.role.slackChannel,
-      complete: true,
-      fixHref: undefined,
-    },
-    {
-      id: "warmed-inbox",
-      label: t("overview.checklist.items.warmedInbox"),
-      detail: isPublished
-        ? t("overview.checklist.warmingRemaining", {
-            days: roleOverviewFixture.sending.remainingDays,
-          })
-        : t("overview.checklist.warmingSafeDate", {
-            date: roleOverviewFixture.sending.safeDate,
-          }),
-      complete: false,
-      fixHref: undefined,
-    },
-    {
-      id: "brain-approved",
-      label: t("overview.checklist.items.brainApproved"),
-      detail: isApproved
-        ? t("overview.checklist.brainVersion", {
-            version: roleOverviewFixture.brainVersion,
-          })
-        : model.setup.brainStatus === "draft"
-          ? t("overview.checklist.approveBelow")
-          : t("overview.checklist.needsTranscript"),
-      complete: isApproved,
-      fixHref: "#role-brain",
-    },
-  ];
+  const titleId = useId();
+  const descriptionId = useId();
+  const itemLabels = {
+    job_description: t("overview.checklist.items.jobDescription"),
+    slack_channel: t("overview.checklist.items.slackChannel"),
+    warmed_inbox: t("overview.checklist.items.warmedInbox"),
+  } as const;
+  const stateLabels = {
+    met: t("overview.checklist.complete"),
+    unavailable: t("overview.checklist.unavailable"),
+    unmet: t("overview.checklist.incomplete"),
+  } as const;
+  const stateVariants = {
+    met: "success",
+    unavailable: "secondary",
+    unmet: "warning",
+  } as const;
+  const stateIcons = {
+    met: CircleCheckBigIcon,
+    unavailable: CircleIcon,
+    unmet: CircleIcon,
+  } as const;
 
   return (
-    <Card size="sm">
+    <Card
+      size="sm"
+      role="region"
+      aria-labelledby={titleId}
+      aria-describedby={descriptionId}
+    >
       <CardHeader>
-        <CardTitle>{t("overview.checklist.title")}</CardTitle>
-        <CardDescription>{t("overview.checklist.description")}</CardDescription>
+        <CardTitle id={titleId}>{t("overview.checklist.title")}</CardTitle>
+        <CardDescription id={descriptionId}>
+          {t("overview.checklist.description")}
+        </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {checklist.map((item) => (
-          <div
-            key={item.id}
-            className="grid grid-cols-[auto_1fr_auto] items-center gap-2"
-          >
-            <span>
-              {item.complete ? (
-                <CircleCheckBigIcon
-                  aria-hidden="true"
-                  className="size-4 text-success"
-                />
-              ) : (
-                <CircleIcon
-                  aria-hidden="true"
-                  className="size-4 text-warning"
-                />
-              )}
-              <span className="sr-only">
-                {item.complete
-                  ? t("overview.checklist.complete")
-                  : t("overview.checklist.incomplete")}
-              </span>
-            </span>
-            <span>{item.label}</span>
-            <div className="flex items-center justify-end gap-1">
-              <span
-                className={cn("text-right text-muted-foreground", {
-                  "font-medium text-warning": !item.complete,
+      <CardContent>
+        <ul
+          aria-label={t("overview.checklist.itemsLabel")}
+          className="flex flex-col gap-3"
+        >
+          {readiness.checklist.map((item) => {
+            const itemLabel = itemLabels[item.id];
+            const stateLabel = stateLabels[item.state];
+            const StatusIcon = stateIcons[item.state];
+
+            return (
+              <li
+                key={item.id}
+                aria-label={t("overview.checklist.itemState", {
+                  item: itemLabel,
+                  state: stateLabel,
                 })}
+                className="grid grid-cols-[auto_1fr_auto] items-center gap-2"
               >
-                {item.detail}
-              </span>
-              {!item.complete ? (
-                item.fixHref === undefined ? (
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="xs"
-                    aria-label={t("overview.checklist.fixItem", {
-                      item: item.label,
-                    })}
-                  >
-                    {t("overview.checklist.fix")}
-                  </Button>
-                ) : (
-                  <Button
-                    variant="link"
-                    size="xs"
-                    aria-label={t("overview.checklist.fixItem", {
-                      item: item.label,
-                    })}
-                    render={<a href={item.fixHref} />}
-                    nativeButton={false}
-                  >
-                    {t("overview.checklist.fix")}
-                  </Button>
-                )
-              ) : null}
-            </div>
-          </div>
-        ))}
+                <StatusIcon
+                  aria-hidden="true"
+                  className={cn("size-4", {
+                    "text-muted-foreground": item.state === "unavailable",
+                    "text-success": item.state === "met",
+                    "text-warning": item.state === "unmet",
+                  })}
+                />
+                <span>{itemLabel}</span>
+                <Badge variant={stateVariants[item.state]}>{stateLabel}</Badge>
+              </li>
+            );
+          })}
+        </ul>
       </CardContent>
     </Card>
   );
 }
 
 function ThisWeekCard({
+  detailsAvailable,
   lifecycleStatus,
 }: {
+  detailsAvailable: boolean;
   lifecycleStatus: RoleLifecycleStatus;
 }) {
   const t = useTranslations("Product.Role");
@@ -891,43 +923,63 @@ function ThisWeekCard({
         <CardTitle>{t("overview.thisWeek.title")}</CardTitle>
         <CardDescription>{t("overview.thisWeek.description")}</CardDescription>
       </CardHeader>
-      <CardContent className="grid grid-cols-3 gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <strong className="font-heading text-lg text-warning">
-            {t("overview.thisWeek.approvedValue", {
-              approved: metrics.approved,
-              target: metrics.target,
-            })}
-          </strong>
-          <span className="text-muted-foreground">
-            {t("overview.thisWeek.approvedVsTarget")}
-          </span>
-        </div>
-        <div className="flex min-w-0 flex-col gap-1">
-          <strong className="font-heading text-lg">{metrics.submitted}</strong>
-          <span className="text-muted-foreground">
-            {t("overview.thisWeek.submitted")}
-          </span>
-        </div>
-        <div className="flex min-w-0 flex-col gap-1">
-          <strong className="font-heading text-lg text-destructive">
-            {metrics.pending}
-          </strong>
-          <span className="text-muted-foreground">
-            {t("overview.thisWeek.pending")}
-          </span>
-        </div>
-      </CardContent>
+      {detailsAvailable ? (
+        <CardContent className="grid grid-cols-3 gap-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            <strong className="font-heading text-lg text-warning">
+              {t("overview.thisWeek.approvedValue", {
+                approved: metrics.approved,
+                target: metrics.target,
+              })}
+            </strong>
+            <span className="text-muted-foreground">
+              {t("overview.thisWeek.approvedVsTarget")}
+            </span>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <strong className="font-heading text-lg">
+              {metrics.submitted}
+            </strong>
+            <span className="text-muted-foreground">
+              {t("overview.thisWeek.submitted")}
+            </span>
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <strong className="font-heading text-lg text-destructive">
+              {metrics.pending}
+            </strong>
+            <span className="text-muted-foreground">
+              {t("overview.thisWeek.pending")}
+            </span>
+          </div>
+        </CardContent>
+      ) : (
+        <CardContent>
+          <p className="text-muted-foreground">
+            {t("overview.unavailable.description")}
+          </p>
+        </CardContent>
+      )}
     </Card>
   );
 }
 
 function CompanyBrainCard({
-  companyId = roleOverviewFixture.role.companyId,
+  companyName,
+  companySlug,
+  detailsAvailable,
 }: {
-  companyId?: string;
+  companyName: string;
+  companySlug: string;
+  detailsAvailable: boolean;
 }) {
   const t = useTranslations("Product.Role");
+  const status = detailsAvailable
+    ? t("overview.companyBrain.ready")
+    : t("overview.companyBrain.unavailable");
+  const summary = detailsAvailable
+    ? t("overview.companyBrain.summary")
+    : t("overview.companyBrain.unavailableSummary");
 
   return (
     <Card size="sm">
@@ -935,27 +987,26 @@ function CompanyBrainCard({
         <CardTitle>{t("overview.companyBrain.title")}</CardTitle>
         <CardDescription>
           {t("overview.companyBrain.description", {
-            company: roleOverviewFixture.companyBrain.company,
+            company: companyName,
           })}
         </CardDescription>
         <CardAction>
-          <Badge variant="success">{t("overview.companyBrain.ready")}</Badge>
+          <Badge variant={detailsAvailable ? "success" : "secondary"}>
+            {status}
+          </Badge>
         </CardAction>
       </CardHeader>
       <CardContent>
-        <p className="text-muted-foreground">
-          {t("overview.companyBrain.summary")}
-        </p>
+        <p className="text-muted-foreground">{summary}</p>
       </CardContent>
       <CardFooter>
-        <Button
-          variant="link"
-          render={<Link href={`/companies/${companyId}` as Route} />}
-          nativeButton={false}
+        <Link
+          href={`/companies/${companySlug}` as Route}
+          className={buttonVariants({ variant: "link" })}
         >
           {t("overview.companyBrain.view")}
           <ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
-        </Button>
+        </Link>
       </CardFooter>
     </Card>
   );
@@ -1239,10 +1290,13 @@ function PipelineCard({
 }
 
 export type RoleOverviewScreenProps = {
+  companyName: string;
+  companySlug: string;
+  readiness: RoleReadinessProjection;
+  detailsAvailability?: "available" | "unavailable";
   model?: RoleOverviewModel;
   /** @deprecated Prefer model for new feature work. */
   state?: RoleWorkspaceState;
-  companyId?: string;
   initialEditingPropertyId?: RolePropertyId;
   initialEditingBrainSectionId?: RoleBrainSectionId;
   showPendingNudge?: boolean;
@@ -1251,9 +1305,12 @@ export type RoleOverviewScreenProps = {
 };
 
 export function RoleOverviewScreen({
+  companyName,
+  companySlug,
+  readiness,
+  detailsAvailability = "available",
   model,
   state = "active",
-  companyId = roleOverviewFixture.role.companyId,
   initialEditingPropertyId,
   initialEditingBrainSectionId,
   showPendingNudge = false,
@@ -1262,6 +1319,7 @@ export function RoleOverviewScreen({
 }: RoleOverviewScreenProps) {
   const t = useTranslations("Product.Role");
   const resolvedModel = model ?? roleOverviewModelsByState[state];
+  const detailsAvailable = detailsAvailability === "available";
 
   return (
     <section
@@ -1272,15 +1330,19 @@ export function RoleOverviewScreen({
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
           <div className="flex min-w-0 flex-col gap-4">
             <RolePropertiesCard
+              companyName={companyName}
+              detailsAvailable={detailsAvailable}
               model={resolvedModel}
               initialEditingPropertyId={initialEditingPropertyId}
             />
             <TranscriptCard
               brainStatus={resolvedModel.setup.brainStatus}
+              detailsAvailable={detailsAvailable}
               transcriptStatus={resolvedModel.setup.transcriptStatus}
             />
             <RoleBrainCard
               brainStatus={resolvedModel.setup.brainStatus}
+              detailsAvailable={detailsAvailable}
               initialEditingSectionId={initialEditingBrainSectionId}
             />
           </div>
@@ -1288,17 +1350,28 @@ export function RoleOverviewScreen({
             aria-label={t("overview.summaryLabel")}
             className="flex min-w-0 flex-col gap-4"
           >
-            <PublishChecklistCard model={resolvedModel} />
-            <ThisWeekCard lifecycleStatus={resolvedModel.lifecycleStatus} />
-            <CompanyBrainCard companyId={companyId} />
-            <SubmissionsCard
-              model={resolvedModel}
-              showPendingNudge={showPendingNudge}
+            <PublishChecklistCard readiness={readiness} />
+            <ThisWeekCard
+              detailsAvailable={detailsAvailable}
+              lifecycleStatus={resolvedModel.lifecycleStatus}
             />
+            <CompanyBrainCard
+              companyName={companyName}
+              companySlug={companySlug}
+              detailsAvailable={detailsAvailable}
+            />
+            {detailsAvailable ? (
+              <SubmissionsCard
+                model={resolvedModel}
+                showPendingNudge={showPendingNudge}
+              />
+            ) : null}
           </aside>
         </div>
 
-        <PipelineCard model={resolvedModel} stageMenuOpen={stageMenuOpen} />
+        {detailsAvailable ? (
+          <PipelineCard model={resolvedModel} stageMenuOpen={stageMenuOpen} />
+        ) : null}
       </div>
     </section>
   );

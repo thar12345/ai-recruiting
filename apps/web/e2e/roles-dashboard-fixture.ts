@@ -1,0 +1,890 @@
+import { randomUUID } from "node:crypto";
+
+import { Client } from "pg";
+
+import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import { localWebDatabaseUrl } from "../../../scripts/local/environment.js";
+
+const fixtureFailureMessage = "Synthetic Roles dashboard fixture setup failed.";
+const dayInMilliseconds = 86_400_000;
+
+type RoleStatus = "active" | "archived" | "draft" | "paused";
+
+export type StoredRoleFixture = Readonly<{
+  companyName: string;
+  companySlug: string;
+  roleId: string;
+  roleTitle: string;
+}>;
+
+export type RolesDashboardFixture = Readonly<{
+  activeRoleId: string;
+  activeRoleTitle: string;
+  archivedRoleId: string;
+  archivedRoleTitle: string;
+  companyId: string;
+  companyName: string;
+  companySlug: string;
+  companyTimeZone: string;
+  counts: Readonly<{ active: number; archived: number; draft: number }>;
+  draftRoleId: string;
+  draftRoleTitle: string;
+  health: Readonly<{
+    approvedThisWeek: number;
+    oldestPendingBusinessDays: number;
+    pendingCount: number;
+    totalSubmitted: number;
+    weeklyTarget: number;
+  }>;
+  pausedRoleId: string;
+  pausedRoleTitle: string;
+}>;
+
+export type CreatedDraftRoleEvidence = Readonly<{
+  audit: Readonly<{
+    action: string;
+    actorKind: string;
+    afterJson: unknown;
+    beforeJson: unknown;
+    correlationId: string;
+    memberId: string;
+    resourceId: string;
+    resourceType: string;
+  }>;
+  brain: Readonly<{
+    currentVersionId: string | null;
+    id: string;
+    latestApprovedVersionId: string | null;
+    roleId: string;
+  }>;
+  company: Readonly<{
+    id: string;
+    timeZone: string;
+  }>;
+  idempotency: Readonly<{
+    completedAt: Date | null;
+    idempotencyKey: string;
+    requestHash: string;
+    resourceId: string | null;
+    resourceType: string | null;
+    responseJson: unknown;
+    scope: string;
+    status: string;
+  }>;
+  jobDescription: Readonly<{
+    contentChecksum: string;
+    createdByMemberId: string;
+    effectiveText: string;
+    extractedText: string | null;
+    fetchStatus: string;
+    fetchedAt: Date;
+    id: string;
+    pastedText: string | null;
+    roleId: string;
+    sourceKind: string;
+    sourceUrl: string | null;
+    versionNumber: number;
+  }> | null;
+  role: Readonly<{
+    assignedMemberId: string;
+    companyId: string;
+    createdByMemberId: string;
+    currentJobDescriptionId: string | null;
+    hiringManagerEmail: string | null;
+    hiringManagerName: string | null;
+    id: string;
+    schedulingUrl: string | null;
+    status: string;
+    timeZone: string;
+    title: string;
+    weeklyApprovalTarget: number;
+  }>;
+  target: Readonly<{
+    actorMemberId: string;
+    newTarget: number;
+    oldTarget: number | null;
+    reason: string | null;
+    roleId: string;
+    sequenceNumber: number;
+  }>;
+}>;
+
+export type RoleIntakeArtifactCounts = Readonly<{
+  auditEvents: number;
+  idempotencyRecords: number;
+  jobDescriptions: number;
+  roleBrains: number;
+  roles: number;
+  targetEvents: number;
+}>;
+
+type DashboardActor = Readonly<{
+  authUserId: string;
+  memberId: string;
+}>;
+
+type DashboardReadRow = Readonly<{
+  active_count: string;
+  approved_this_week: string | null;
+  archived_count: string;
+  draft_count: string;
+  oldest_pending_business_days: number | null;
+  pending_count: string | null;
+  role_id: string | null;
+  total_submitted: string | null;
+  weekly_target: number | null;
+}>;
+
+type CreatedDraftRoleRow = Readonly<{
+  assigned_member_id: string;
+  audit_action: string;
+  audit_actor_kind: string;
+  audit_after_json: unknown;
+  audit_before_json: unknown;
+  audit_correlation_id: string;
+  audit_member_id: string;
+  audit_resource_id: string;
+  audit_resource_type: string;
+  brain_current_version_id: string | null;
+  brain_id: string;
+  brain_latest_approved_version_id: string | null;
+  brain_role_id: string;
+  company_id: string;
+  company_time_zone: string;
+  created_by_member_id: string;
+  current_job_description_id: string | null;
+  hiring_manager_email: string | null;
+  hiring_manager_name: string | null;
+  idempotency_completed_at: Date | null;
+  idempotency_key: string;
+  idempotency_request_hash: string;
+  idempotency_resource_id: string | null;
+  idempotency_resource_type: string | null;
+  idempotency_response_json: unknown;
+  idempotency_scope: string;
+  idempotency_status: string;
+  jd_content_checksum: string | null;
+  jd_created_by_member_id: string | null;
+  jd_effective_text: string | null;
+  jd_extracted_text: string | null;
+  jd_fetch_status: string | null;
+  jd_fetched_at: Date | null;
+  jd_id: string | null;
+  jd_pasted_text: string | null;
+  jd_role_id: string | null;
+  jd_source_kind: string | null;
+  jd_source_url: string | null;
+  jd_version_number: number | null;
+  role_id: string;
+  role_status: string;
+  role_time_zone: string;
+  role_title: string;
+  scheduling_url: string | null;
+  target_actor_member_id: string;
+  target_new_target: number;
+  target_old_target: number | null;
+  target_reason: string | null;
+  target_role_id: string;
+  target_sequence_number: string;
+  weekly_approval_target: number;
+}>;
+
+type RoleIntakeArtifactCountRow = Readonly<{
+  audit_event_count: string;
+  idempotency_record_count: string;
+  job_description_count: string;
+  role_brain_count: string;
+  role_count: string;
+  target_event_count: string;
+}>;
+
+function fail(cause: unknown): never {
+  throw new Error(fixtureFailureMessage, { cause });
+}
+
+function createdJobDescription(
+  row: CreatedDraftRoleRow,
+): CreatedDraftRoleEvidence["jobDescription"] {
+  if (
+    row.jd_id === null &&
+    row.jd_role_id === null &&
+    row.jd_version_number === null &&
+    row.jd_source_kind === null &&
+    row.jd_source_url === null &&
+    row.jd_pasted_text === null &&
+    row.jd_extracted_text === null &&
+    row.jd_effective_text === null &&
+    row.jd_fetch_status === null &&
+    row.jd_fetched_at === null &&
+    row.jd_content_checksum === null &&
+    row.jd_created_by_member_id === null
+  ) {
+    return null;
+  }
+  if (
+    row.jd_id === null ||
+    row.jd_role_id === null ||
+    row.jd_version_number === null ||
+    row.jd_source_kind === null ||
+    row.jd_effective_text === null ||
+    row.jd_fetch_status === null ||
+    row.jd_fetched_at === null ||
+    row.jd_content_checksum === null ||
+    row.jd_created_by_member_id === null
+  ) {
+    fail("incomplete Job Description evidence");
+  }
+  if (
+    (row.jd_source_kind === "pasted_text" &&
+      (row.jd_pasted_text === null ||
+        row.jd_source_url !== null ||
+        row.jd_extracted_text !== null)) ||
+    (row.jd_source_kind === "url" &&
+      (row.jd_pasted_text !== null ||
+        row.jd_source_url === null ||
+        row.jd_extracted_text === null)) ||
+    (row.jd_source_kind !== "pasted_text" && row.jd_source_kind !== "url")
+  ) {
+    fail("invalid Job Description provenance evidence");
+  }
+
+  return Object.freeze({
+    contentChecksum: row.jd_content_checksum,
+    createdByMemberId: row.jd_created_by_member_id,
+    effectiveText: row.jd_effective_text,
+    extractedText: row.jd_extracted_text,
+    fetchStatus: row.jd_fetch_status,
+    fetchedAt: row.jd_fetched_at,
+    id: row.jd_id,
+    pastedText: row.jd_pasted_text,
+    roleId: row.jd_role_id,
+    sourceKind: row.jd_source_kind,
+    sourceUrl: row.jd_source_url,
+    versionNumber: row.jd_version_number,
+  });
+}
+
+function daysAgo(days: number): Date {
+  return new Date(Date.now() - days * dayInMilliseconds);
+}
+
+async function withOwnerClient<T>(
+  applicationName: string,
+  operation: (client: Client) => Promise<T>,
+): Promise<T> {
+  const client = new Client({
+    application_name: applicationName,
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+
+  try {
+    await client.connect();
+    return await operation(client);
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+async function withWebClient<T>(
+  applicationName: string,
+  operation: (client: Client) => Promise<T>,
+): Promise<T> {
+  const client = new Client({
+    application_name: applicationName,
+    connectionString: localWebDatabaseUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+
+  try {
+    await client.connect();
+    return await operation(client);
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+export async function readCreatedDraftRoleEvidence(
+  roleId: string,
+): Promise<CreatedDraftRoleEvidence> {
+  try {
+    return await withOwnerClient(
+      "provena_e2e_role_draft_verify",
+      async (owner) => {
+        await owner.query("begin transaction read only");
+        try {
+          await owner.query("set local role provena_migrator");
+          const result = await owner.query<CreatedDraftRoleRow>(
+            `select
+               role_row.id::text as role_id,
+               role_row.company_id::text as company_id,
+               role_row.title as role_title,
+               role_row.status::text as role_status,
+               role_row.hiring_manager_name,
+               role_row.hiring_manager_email::text as hiring_manager_email,
+               role_row.scheduling_url,
+               role_row.assigned_member_id::text as assigned_member_id,
+               role_row.weekly_approval_target,
+               role_row.time_zone as role_time_zone,
+               role_row.created_by_member_id::text as created_by_member_id,
+               role_row.current_job_description_id::text
+                 as current_job_description_id,
+               company_row.time_zone as company_time_zone,
+               target_row.role_id::text as target_role_id,
+               target_row.sequence_number::text as target_sequence_number,
+               target_row.old_target as target_old_target,
+               target_row.new_target as target_new_target,
+               target_row.actor_member_id::text as target_actor_member_id,
+               target_row.reason as target_reason,
+               brain_row.id::text as brain_id,
+               brain_row.role_id::text as brain_role_id,
+               brain_row.current_version_id::text as brain_current_version_id,
+               brain_row.latest_approved_version_id::text
+                 as brain_latest_approved_version_id,
+               jd_row.id::text as jd_id,
+               jd_row.role_id::text as jd_role_id,
+               jd_row.version_number as jd_version_number,
+               jd_row.source_kind as jd_source_kind,
+               jd_row.source_url as jd_source_url,
+               jd_row.pasted_text as jd_pasted_text,
+               jd_row.extracted_text as jd_extracted_text,
+               jd_row.effective_text as jd_effective_text,
+               jd_row.fetch_status::text as jd_fetch_status,
+               jd_row.fetched_at as jd_fetched_at,
+               jd_row.content_checksum as jd_content_checksum,
+               jd_row.created_by_member_id::text as jd_created_by_member_id,
+               audit_row.action as audit_action,
+               audit_row.resource_type as audit_resource_type,
+               audit_row.resource_id::text as audit_resource_id,
+               audit_row.actor_kind::text as audit_actor_kind,
+               audit_row.member_id::text as audit_member_id,
+               audit_row.correlation_id::text as audit_correlation_id,
+               audit_row.before_json as audit_before_json,
+               audit_row.after_json as audit_after_json,
+               idempotency_row.scope as idempotency_scope,
+               idempotency_row.idempotency_key,
+               idempotency_row.request_hash as idempotency_request_hash,
+               idempotency_row.status as idempotency_status,
+               idempotency_row.resource_type as idempotency_resource_type,
+               idempotency_row.resource_id::text as idempotency_resource_id,
+               idempotency_row.response_json as idempotency_response_json,
+               idempotency_row.completed_at as idempotency_completed_at
+             from app.roles as role_row
+             join app.companies as company_row
+               on company_row.id = role_row.company_id
+             join app.role_target_events as target_row
+               on target_row.role_id = role_row.id
+              and target_row.sequence_number = 1
+             join app.role_brains as brain_row
+               on brain_row.role_id = role_row.id
+             left join app.job_description_versions as jd_row
+               on jd_row.id = role_row.current_job_description_id
+              and jd_row.role_id = role_row.id
+             join app.audit_events as audit_row
+               on audit_row.resource_id = role_row.id
+              and audit_row.resource_type = 'role'
+              and audit_row.action = 'role.draft_created'
+             join app.idempotency_records as idempotency_row
+               on idempotency_row.resource_id = role_row.id
+              and idempotency_row.scope = 'role.create_draft'
+             where role_row.id = $1::uuid`,
+            [roleId],
+          );
+          const row = result.rows[0];
+          if (result.rows.length !== 1 || row === undefined) {
+            fail("created Draft evidence was not unique");
+          }
+          const jobDescription = createdJobDescription(row);
+          await owner.query("commit");
+
+          return Object.freeze({
+            audit: Object.freeze({
+              action: row.audit_action,
+              actorKind: row.audit_actor_kind,
+              afterJson: row.audit_after_json,
+              beforeJson: row.audit_before_json,
+              correlationId: row.audit_correlation_id,
+              memberId: row.audit_member_id,
+              resourceId: row.audit_resource_id,
+              resourceType: row.audit_resource_type,
+            }),
+            brain: Object.freeze({
+              currentVersionId: row.brain_current_version_id,
+              id: row.brain_id,
+              latestApprovedVersionId: row.brain_latest_approved_version_id,
+              roleId: row.brain_role_id,
+            }),
+            company: Object.freeze({
+              id: row.company_id,
+              timeZone: row.company_time_zone,
+            }),
+            idempotency: Object.freeze({
+              completedAt: row.idempotency_completed_at,
+              idempotencyKey: row.idempotency_key,
+              requestHash: row.idempotency_request_hash,
+              resourceId: row.idempotency_resource_id,
+              resourceType: row.idempotency_resource_type,
+              responseJson: row.idempotency_response_json,
+              scope: row.idempotency_scope,
+              status: row.idempotency_status,
+            }),
+            jobDescription,
+            role: Object.freeze({
+              assignedMemberId: row.assigned_member_id,
+              companyId: row.company_id,
+              createdByMemberId: row.created_by_member_id,
+              currentJobDescriptionId: row.current_job_description_id,
+              hiringManagerEmail: row.hiring_manager_email,
+              hiringManagerName: row.hiring_manager_name,
+              id: row.role_id,
+              schedulingUrl: row.scheduling_url,
+              status: row.role_status,
+              timeZone: row.role_time_zone,
+              title: row.role_title,
+              weeklyApprovalTarget: row.weekly_approval_target,
+            }),
+            target: Object.freeze({
+              actorMemberId: row.target_actor_member_id,
+              newTarget: row.target_new_target,
+              oldTarget: row.target_old_target,
+              reason: row.target_reason,
+              roleId: row.target_role_id,
+              sequenceNumber: Number(row.target_sequence_number),
+            }),
+          });
+        } catch (error) {
+          await owner.query("rollback").catch(() => undefined);
+          fail(error);
+        }
+      },
+    );
+  } catch (error) {
+    fail(error);
+  }
+}
+
+export async function readRoleIntakeArtifactCounts(input: {
+  companyId: string;
+  idempotencyKey: string;
+  roleTitle: string;
+}): Promise<RoleIntakeArtifactCounts> {
+  try {
+    return await withOwnerClient(
+      "provena_e2e_role_draft_artifact_counts",
+      async (owner) => {
+        await owner.query("begin transaction read only");
+        try {
+          await owner.query("set local role provena_migrator");
+          const result = await owner.query<RoleIntakeArtifactCountRow>(
+            `select
+               pg_catalog.count(distinct role_row.id)::text as role_count,
+               pg_catalog.count(distinct target_row.id)::text
+                 as target_event_count,
+               pg_catalog.count(distinct brain_row.id)::text
+                 as role_brain_count,
+               pg_catalog.count(distinct jd_row.id)::text
+                 as job_description_count,
+               pg_catalog.count(distinct audit_row.id)::text
+                 as audit_event_count,
+               (
+                 select pg_catalog.count(*)::text
+                 from app.idempotency_records as idempotency_row
+                 where idempotency_row.scope = 'role.create_draft'
+                   and idempotency_row.idempotency_key = $3::text
+               ) as idempotency_record_count
+             from app.roles as role_row
+             left join app.role_target_events as target_row
+               on target_row.role_id = role_row.id
+             left join app.role_brains as brain_row
+               on brain_row.role_id = role_row.id
+             left join app.job_description_versions as jd_row
+               on jd_row.role_id = role_row.id
+             left join app.audit_events as audit_row
+               on audit_row.resource_type = 'role'
+              and audit_row.resource_id = role_row.id
+             where role_row.company_id = $1::uuid
+               and role_row.title = $2::text`,
+            [input.companyId, input.roleTitle, input.idempotencyKey],
+          );
+          const row = result.rows[0];
+          if (result.rows.length !== 1 || row === undefined) {
+            fail("Role intake artifact counts were not returned");
+          }
+          await owner.query("commit");
+          return Object.freeze({
+            auditEvents: Number(row.audit_event_count),
+            idempotencyRecords: Number(row.idempotency_record_count),
+            jobDescriptions: Number(row.job_description_count),
+            roleBrains: Number(row.role_brain_count),
+            roles: Number(row.role_count),
+            targetEvents: Number(row.target_event_count),
+          });
+        } catch (error) {
+          await owner.query("rollback").catch(() => undefined);
+          fail(error);
+        }
+      },
+    );
+  } catch (error) {
+    fail(error);
+  }
+}
+
+function roleLifecycleDates(status: RoleStatus): readonly (Date | null)[] {
+  return [
+    status === "archived" ? daysAgo(1) : null,
+    status === "paused" ? daysAgo(1) : null,
+  ];
+}
+
+async function insertRole(
+  owner: Client,
+  input: Readonly<{
+    companyId: string;
+    memberId: string;
+    roleId: string;
+    status: RoleStatus;
+    title: string;
+  }>,
+): Promise<void> {
+  const [archivedAt, pausedAt] = roleLifecycleDates(input.status);
+  await owner.query(
+    `insert into app.roles (
+       id, company_id, title, status, assigned_member_id,
+       weekly_approval_target, time_zone, created_by_member_id,
+       archived_at, paused_at
+     )
+     values (
+       $1::uuid, $2::uuid, $3::text, $4::app.role_status, $5::uuid,
+       5, $6::text, $5::uuid, $7::timestamptz, $8::timestamptz
+     )`,
+    [
+      input.roleId,
+      input.companyId,
+      input.title,
+      input.status,
+      input.memberId,
+      input.status === "draft" ? null : "America/Toronto",
+      archivedAt,
+      pausedAt,
+    ],
+  );
+}
+
+export async function createStoredRoleFixture(
+  memberId: string,
+): Promise<StoredRoleFixture> {
+  const suffix = randomUUID().slice(0, 8);
+  const companyId = randomUUID();
+  const roleId = randomUUID();
+  const companyName = `Stored Role ${suffix}`;
+  const companySlug = `stored-role-${suffix}`;
+  const roleTitle = `Test Role ${suffix}`;
+
+  try {
+    await withOwnerClient("provena_e2e_role_identity_create", async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        await owner.query(
+          `insert into app.companies (
+             id, name, slug, time_zone, created_by_member_id
+           )
+           values ($1::uuid, $2::text, $3::extensions.citext, $4::text, $5::uuid)`,
+          [companyId, companyName, companySlug, "America/Toronto", memberId],
+        );
+        await insertRole(owner, {
+          companyId,
+          memberId,
+          roleId,
+          status: "active",
+          title: roleTitle,
+        });
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    });
+  } catch (error) {
+    fail(error);
+  }
+
+  return Object.freeze({ companyName, companySlug, roleId, roleTitle });
+}
+
+type CandidateDefinition = Readonly<{
+  finalState: "client_approved" | "client_passed" | "submitted";
+  transitions: readonly Readonly<{
+    fromState: string | null;
+    occurredAt: Date;
+    reason: string | null;
+    toState: string;
+  }>[];
+}>;
+
+async function insertCandidateHistory(
+  owner: Client,
+  input: Readonly<{
+    companyId: string;
+    definition: CandidateDefinition;
+    roleId: string;
+  }>,
+): Promise<void> {
+  const personId = randomUUID();
+  const candidacyId = randomUUID();
+  const events = input.definition.transitions.map((transition) =>
+    Object.freeze({ eventId: randomUUID(), ...transition }),
+  );
+  const first = events[0];
+  const last = events.at(-1);
+  if (first === undefined || last === undefined) fail("missing event history");
+
+  await owner.query(
+    `insert into app.people (id, full_name)
+     values ($1::uuid, 'Synthetic dashboard candidate')`,
+    [personId],
+  );
+  await owner.query(
+    `insert into app.candidacies (
+       id, role_id, person_id, current_pipeline_state,
+       current_state_event_id, surfaced_at
+     )
+     values ($1::uuid, $2::uuid, $3::uuid, $4::app.candidate_pipeline_state,
+       $5::uuid, $6::timestamptz)`,
+    [
+      candidacyId,
+      input.roleId,
+      personId,
+      input.definition.finalState,
+      last.eventId,
+      first.occurredAt,
+    ],
+  );
+
+  for (const [index, event] of events.entries()) {
+    await owner.query(
+      `insert into app.candidate_state_events (
+         id, candidacy_id, sequence_number, role_id, company_id,
+         from_state, to_state, actor_kind, source_type, reason, occurred_at
+       )
+       values (
+         $1::uuid, $2::uuid, $3::bigint, $4::uuid, $5::uuid,
+         $6::app.candidate_pipeline_state, $7::app.candidate_pipeline_state,
+         'system', 'roles-dashboard-e2e', $8::text, $9::timestamptz
+       )`,
+      [
+        event.eventId,
+        candidacyId,
+        index + 1,
+        input.roleId,
+        input.companyId,
+        event.fromState,
+        event.toState,
+        event.reason,
+        event.occurredAt,
+      ],
+    );
+  }
+}
+
+function standardHistory(
+  finalState: CandidateDefinition["finalState"],
+  startDaysAgo: number,
+): CandidateDefinition {
+  const states = [
+    "surfaced",
+    "cpl_approved",
+    "published",
+    "replied",
+    "submitted",
+  ];
+  if (finalState !== "submitted") states.push(finalState);
+  return Object.freeze({
+    finalState,
+    transitions: Object.freeze(
+      states.map((toState, index) =>
+        Object.freeze({
+          fromState: index === 0 ? null : states[index - 1]!,
+          occurredAt:
+            finalState === "client_approved" && index === states.length - 1
+              ? new Date()
+              : daysAgo(startDaysAgo - index),
+          reason: toState === "client_passed" ? "Synthetic pass" : null,
+          toState,
+        }),
+      ),
+    ),
+  });
+}
+
+export async function createRolesDashboardFixture(
+  actor: DashboardActor,
+): Promise<RolesDashboardFixture> {
+  const suffix = randomUUID().slice(0, 8);
+  const companyId = randomUUID();
+  const companyName = `Dashboard ${suffix}`;
+  const companySlug = `dashboard-${suffix}`;
+  const companyTimeZone = "America/Toronto";
+  const activeRoleId = randomUUID();
+  const pausedRoleId = randomUUID();
+  const draftRoleId = randomUUID();
+  const archivedRoleId = randomUUID();
+  const activeRoleTitle = `Active AE ${suffix}`;
+  const pausedRoleTitle = `Paused SDR ${suffix}`;
+  const draftRoleTitle = `Draft Engineer ${suffix}`;
+  const archivedRoleTitle = `Archived Recruiter ${suffix}`;
+
+  try {
+    return await withOwnerClient(
+      "provena_e2e_roles_dashboard_create",
+      async (owner) => {
+        await owner.query("begin");
+        try {
+          await owner.query("set local role provena_migrator");
+          await owner.query("set constraints all deferred");
+          await owner.query(
+            `insert into app.companies (
+               id, name, slug, primary_domain, time_zone, created_by_member_id
+             )
+             values (
+               $1::uuid, $2::text, $3::extensions.citext,
+               $4::extensions.citext, $5::text, $6::uuid
+             )`,
+            [
+              companyId,
+              companyName,
+              companySlug,
+              `${companySlug}.example`,
+              companyTimeZone,
+              actor.memberId,
+            ],
+          );
+
+          for (const role of [
+            {
+              roleId: activeRoleId,
+              status: "active" as const,
+              title: activeRoleTitle,
+            },
+            {
+              roleId: pausedRoleId,
+              status: "paused" as const,
+              title: pausedRoleTitle,
+            },
+            {
+              roleId: draftRoleId,
+              status: "draft" as const,
+              title: draftRoleTitle,
+            },
+            {
+              roleId: archivedRoleId,
+              status: "archived" as const,
+              title: archivedRoleTitle,
+            },
+          ]) {
+            await insertRole(owner, {
+              companyId,
+              memberId: actor.memberId,
+              ...role,
+            });
+          }
+
+          await owner.query(
+            `insert into app.role_target_events (
+               id, role_id, sequence_number, old_target, new_target,
+               effective_at, actor_member_id
+             )
+             values ($1::uuid, $2::uuid, 1, null, 3, $3::timestamptz, $4::uuid)`,
+            [randomUUID(), activeRoleId, daysAgo(60), actor.memberId],
+          );
+
+          await insertCandidateHistory(owner, {
+            companyId,
+            definition: standardHistory("client_approved", 8),
+            roleId: activeRoleId,
+          });
+          await insertCandidateHistory(owner, {
+            companyId,
+            definition: standardHistory("submitted", 10),
+            roleId: activeRoleId,
+          });
+          await insertCandidateHistory(owner, {
+            companyId,
+            definition: standardHistory("client_passed", 12),
+            roleId: activeRoleId,
+          });
+          await owner.query("commit");
+        } catch (error) {
+          await owner.query("rollback").catch(() => undefined);
+          fail(error);
+        }
+
+        const read = await withWebClient(
+          "provena_e2e_roles_dashboard_verify",
+          (web) =>
+            web.query<DashboardReadRow>(
+              `select
+               loaded.active_count,
+               loaded.draft_count,
+               loaded.archived_count,
+               loaded.role_id,
+               loaded.weekly_target,
+               loaded.approved_this_week,
+               loaded.total_submitted,
+               loaded.pending_count,
+               loaded.oldest_pending_business_days
+             from private.load_roles_dashboard(
+               $1::uuid, $2::uuid, 'active', pg_catalog.transaction_timestamp()
+            ) as loaded`,
+              [actor.memberId, actor.authUserId],
+            ),
+        );
+        const active = read.rows.find((row) => row.role_id === activeRoleId);
+        const first = read.rows[0];
+        if (
+          active === undefined ||
+          first === undefined ||
+          active.weekly_target === null ||
+          active.approved_this_week === null ||
+          active.total_submitted === null ||
+          active.pending_count === null ||
+          active.oldest_pending_business_days === null
+        ) {
+          fail("dashboard read did not return the fixture");
+        }
+
+        return Object.freeze({
+          activeRoleId,
+          activeRoleTitle,
+          archivedRoleId,
+          archivedRoleTitle,
+          companyId,
+          companyName,
+          companySlug,
+          companyTimeZone,
+          counts: Object.freeze({
+            active: Number(first.active_count),
+            archived: Number(first.archived_count),
+            draft: Number(first.draft_count),
+          }),
+          draftRoleId,
+          draftRoleTitle,
+          health: Object.freeze({
+            approvedThisWeek: Number(active.approved_this_week),
+            oldestPendingBusinessDays: active.oldest_pending_business_days,
+            pendingCount: Number(active.pending_count),
+            totalSubmitted: Number(active.total_submitted),
+            weeklyTarget: active.weekly_target,
+          }),
+          pausedRoleId,
+          pausedRoleTitle,
+        });
+      },
+    );
+  } catch (error) {
+    fail(error);
+  }
+}

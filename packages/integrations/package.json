@@ -4,13 +4,23 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./jd-extraction": {
+      "types": "./src/jd-extraction/index.ts",
+      "default": "./src/jd-extraction/index.ts"
+    },
     "./outreach/execution": "./src/outreach/execution.ts"
   },
   "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@provena/application": "workspace:*",
+    "parse5": "8.0.1",
     "server-only": "0.0.1"
+  },
+  "devDependencies": {
+    "vitest": "4.1.11"
   }
 }
