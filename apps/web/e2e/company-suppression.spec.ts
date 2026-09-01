@@ -3,6 +3,7 @@ import { type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, test } from "./authenticated-test";
+import { createCompanySuppressionFixture } from "./company-suppression-fixture";
 
 const suppression = englishMessages.Product.Company.suppression;
 
@@ -61,8 +62,12 @@ async function suppress(page: Page) {
 test.describe("company suppression list", () => {
   test("adds a person from the modal and keeps the list searchable", async ({
     page,
+    syntheticSession,
   }, testInfo) => {
-    await page.goto("/companies/warp");
+    const fixture = await createCompanySuppressionFixture(
+      syntheticSession.ids.memberId,
+    );
+    await page.goto(`/companies/${fixture.slug}`);
 
     await expect(cardTitle(page)).toBeVisible();
     await expect(page.getByText("Marcus Lee", { exact: true })).toBeVisible();
@@ -133,8 +138,14 @@ test.describe("company suppression list", () => {
     await expect(page.getByText("Marcus Lee", { exact: true })).toBeVisible();
   });
 
-  test("treats a repeat add as already suppressed", async ({ page }) => {
-    await page.goto("/companies/warp");
+  test("treats a repeat add as already suppressed", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createCompanySuppressionFixture(
+      syntheticSession.ids.memberId,
+    );
+    await page.goto(`/companies/${fixture.slug}`);
 
     await openDialog(page);
     await nameField(page).fill("Marcus Lee");
@@ -147,9 +158,15 @@ test.describe("company suppression list", () => {
     await expect(page.getByText("Marcus Lee", { exact: true })).toHaveCount(1);
   });
 
-  test("stays operable at a narrow viewport", async ({ page }, testInfo) => {
+  test("stays operable at a narrow viewport", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createCompanySuppressionFixture(
+      syntheticSession.ids.memberId,
+    );
     await page.setViewportSize({ width: 320, height: 800 });
-    await page.goto("/companies/warp");
+    await page.goto(`/companies/${fixture.slug}`);
 
     await expect(cardTitle(page)).toBeVisible();
     expect(
@@ -174,8 +191,14 @@ test.describe("company suppression list", () => {
     });
   });
 
-  test("closes the modal on escape without adding anyone", async ({ page }) => {
-    await page.goto("/companies/warp");
+  test("closes the modal on escape without adding anyone", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createCompanySuppressionFixture(
+      syntheticSession.ids.memberId,
+    );
+    await page.goto(`/companies/${fixture.slug}`);
 
     await openDialog(page);
     await nameField(page).fill("Chris Delgado");

@@ -41,6 +41,19 @@ export type CompanySuppressionCardProps = Readonly<{
   companyName: string;
   entries: readonly SuppressionEntry[];
   openDialogByDefault?: boolean;
+  /**
+   * Record the addition durably. When present the card renders the list its
+   * caller supplies, because the Server Action revalidates the page and the
+   * stored list is then the only one that can be right. Without it the card
+   * keeps its own list, which is what the fixture screens and the component
+   * tests exercise.
+   */
+  persist?: (form: {
+    displayName: string;
+    email: string;
+    linkedInUrl: string;
+    reasonNote: string;
+  }) => void;
 }>;
 
 type Feedback = Readonly<{
@@ -73,12 +86,14 @@ export function CompanySuppressionCard({
   companyName,
   entries: initialEntries,
   openDialogByDefault = false,
+  persist,
 }: CompanySuppressionCardProps) {
   const t = useTranslations("Product.Company.suppression");
   const searchId = useId();
-  const [entries, setEntries] = useState<readonly SuppressionEntry[]>(
+  const [localEntries, setLocalEntries] = useState<readonly SuppressionEntry[]>(
     () => initialEntries,
   );
+  const entries = persist === undefined ? localEntries : initialEntries;
   const [query, setQuery] = useState("");
   const [error, setError] = useState<ManualSuppressionError | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -137,7 +152,14 @@ export function CompanySuppressionCard({
                 () => crypto.randomUUID(),
               );
               if (result.ok) {
-                setEntries(result.entries);
+                if (persist === undefined) {
+                  setLocalEntries(result.entries);
+                } else {
+                  // The local reconciliation decided this is a valid, new
+                  // addition; the command re-decides it against the stored list,
+                  // which is the one that counts.
+                  persist(form);
+                }
                 setError(null);
                 setFeedback({
                   code: result.outcome,

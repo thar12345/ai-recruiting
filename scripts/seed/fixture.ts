@@ -966,3 +966,28 @@ export const roleBrainSectionCoverage: Readonly<Record<string, boolean>> =
     target_background: true,
     target_company: true,
   });
+
+/**
+ * PRD V1-OUT-25 and V1-INT-15. A working Company has a suppression list, and
+ * both kinds of entry belong in it: one the provider reported and one the
+ * client asked for. Neither resolves to a seeded Person, which is the ordinary
+ * case - a do-not-contact list is mostly people who were never sourced.
+ */
+export const companySuppressions = Object.freeze([
+  Object.freeze({
+    displayName: "Marcus Lee",
+    identifierKind: "email",
+    identifierValue: "marcus@example.com",
+    label: "suppression-marcus",
+    reason: "unsubscribe",
+    sourceType: "provider_unsubscribe",
+  }),
+  Object.freeze({
+    displayName: "Avery Ross",
+    identifierKind: "linkedin_url",
+    identifierValue: "linkedin.com/in/avery-ross",
+    label: "suppression-avery",
+    reason: "client_dnc",
+    sourceType: "client_list",
+  }),
+] as const);
