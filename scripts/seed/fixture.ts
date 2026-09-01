@@ -290,6 +290,7 @@ export const sendingDomain = Object.freeze({
 export const sendingInboxes = Object.freeze([
   Object.freeze({
     accountType: "dfy_mailbox",
+    assignedToRole: true,
     dailyCapCeiling: 30,
     healthScore: 96,
     label: "sending-inbox:recruiting",
@@ -298,6 +299,7 @@ export const sendingInboxes = Object.freeze([
   }),
   Object.freeze({
     accountType: "airmail_mailbox",
+    assignedToRole: false,
     dailyCapCeiling: 20,
     healthScore: 61,
     label: "sending-inbox:talent",

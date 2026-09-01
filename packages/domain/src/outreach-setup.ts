@@ -24,10 +24,11 @@ import {
  */
 
 export type OutreachSetupState =
-  "live" | "no_domain" | "published" | "ready" | "warming";
+  "live" | "no_domain" | "no_inbox" | "published" | "ready" | "warming";
 
 export const outreachSetupStates = Object.freeze([
   "no_domain",
+  "no_inbox",
   "warming",
   "ready",
   "published",
@@ -35,6 +36,8 @@ export const outreachSetupStates = Object.freeze([
 ] as const satisfies readonly OutreachSetupState[]);
 
 export type SendingInboxSnapshot = Readonly<{
+  /** The Role holding this inbox, or null when it is a warm spare. */
+  assignedRoleId: string | null;
   dailyCap: number | null;
   dailyCapCeiling: number | null;
   email: string;
@@ -155,17 +158,62 @@ export function evaluateSendingInbox(
  * function name leads; readiness breaks the tie so the card reports the state
  * the CPL is waiting on.
  */
+/**
+ * The inboxes a Role holds. An inbox held by nobody is a warm spare and belongs
+ * to no Role's capacity until it is claimed; one held by another Role is not
+ * available at all, because its daily cap is already spoken for.
+ */
+export function selectRoleInboxes(
+  inboxes: readonly SendingInboxReadiness[],
+  roleId: string,
+): readonly SendingInboxReadiness[] {
+  return Object.freeze(
+    inboxes.filter((candidate) => candidate.inbox.assignedRoleId === roleId),
+  );
+}
+
+/**
+ * A Role's sending capacity is the sum of the caps of the inboxes it holds.
+ *
+ * Only sendable inboxes count. An inbox still warming has a cap on paper and
+ * cannot send today, so including it would promise throughput the gate refuses
+ * to deliver. A Role holding nothing sendable has no capacity rather than a
+ * capacity of zero-by-default, which is why this is null rather than 0.
+ */
+export function resolveRoleSendingCapacity(
+  inboxes: readonly SendingInboxReadiness[],
+): number | null {
+  const sendable = inboxes.filter(
+    (candidate) => candidate.sendable && candidate.effectiveDailyCap !== null,
+  );
+  if (sendable.length === 0) return null;
+  return sendable.reduce(
+    (total, candidate) => total + (candidate.effectiveDailyCap ?? 0),
+    0,
+  );
+}
+
+/**
+ * The campaign's own inbox: the one its version names, provided that inbox is
+ * still held by this Role.
+ *
+ * The previous fallback took the first sendable inbox on the domain, which
+ * could hand over one another Role holds. A Role with nothing of its own has no
+ * inbox rather than somebody else's.
+ */
 export function selectCampaignInbox(
   inboxes: readonly SendingInboxReadiness[],
   campaignInboxId: string | null,
+  roleId: string | null,
 ): SendingInboxReadiness | null {
+  const held = roleId === null ? inboxes : selectRoleInboxes(inboxes, roleId);
   if (campaignInboxId !== null) {
-    const chosen = inboxes.find(
+    const chosen = held.find(
       (candidate) => candidate.inbox.id === campaignInboxId,
     );
     if (chosen !== undefined) return chosen;
   }
-  return inboxes.find((candidate) => candidate.sendable) ?? inboxes[0] ?? null;
+  return held.find((candidate) => candidate.sendable) ?? held[0] ?? null;
 }
 
 /**
@@ -182,7 +230,12 @@ export function deriveOutreachSetupState(
   ) {
     return "live";
   }
-  if (!input.hasSendingDomain || input.inboxes.length === 0) return "no_domain";
+  if (!input.hasSendingDomain) return "no_domain";
+  // The Company has a domain and this Role holds nothing on it. That is not
+  // "no domain": the domain is warmed and sending for another Role, and what
+  // this Role needs is an inbox of its own - a spare it can claim, or another
+  // mailbox ordered from the provider. Different message, different action.
+  if (input.inboxes.length === 0) return "no_inbox";
   if (!input.inboxes.some((candidate) => candidate.sendable)) return "warming";
   return input.publishedMemberCount > 0 ? "published" : "ready";
 }

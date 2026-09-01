@@ -1,4 +1,5 @@
 import type { RoleOutreachSetup } from "@provena/application";
+import type { SendingInboxReadiness } from "@provena/domain";
 import {
   projectSafeToSendAt,
   warmupTimeProgress,
@@ -68,6 +69,14 @@ export type OutreachSendingView = Readonly<{
   proposedSignatureText: string;
   publishedMemberCount: number;
   roleId: string;
+  /**
+   * The sum of the caps of the sendable inboxes this Role holds, or null when
+   * it holds none that can send. Throughput is how many mailboxes a Role has,
+   * so the card must show the total rather than one inbox's ceiling.
+   */
+  sendingCapacity: number | null;
+  /** Warmed inboxes on the domain that no Role holds. */
+  spareInboxes: readonly OutreachInboxView[];
   senderDisplayName: string | null;
   signatureText: string | null;
   state: OutreachSetupState;
@@ -125,6 +134,41 @@ function gateCodes(
   );
 }
 
+function toInboxView(
+  setup: RoleOutreachSetup,
+  readiness: SendingInboxReadiness,
+  campaignInboxId: string | null,
+  now: Date,
+): OutreachInboxView {
+  return Object.freeze({
+    configuredDailyCap: readiness.inbox.dailyCap,
+    dailyCapCeiling: readiness.inbox.dailyCapCeiling,
+    effectiveDailyCap: readiness.effectiveDailyCap,
+    elapsedHours: readiness.gate.elapsedHours,
+    email: readiness.inbox.email,
+    healthScore: readiness.gate.healthScore,
+    id: readiness.inbox.id,
+    isCampaignInbox: readiness.inbox.id === campaignInboxId,
+    localPart: readiness.inbox.localPart,
+    safeToSendAt: toIsoString(
+      projectSafeToSendAt(readiness.inbox.warmupStartedAt, setup.policy),
+    ),
+    sendable: readiness.sendable,
+    slowRampEnabled: readiness.inbox.slowRampEnabled,
+    timeProgress: warmupTimeProgress(
+      {
+        healthScore: readiness.inbox.healthScore,
+        warmupStartedAt: readiness.inbox.warmupStartedAt,
+      },
+      setup.policy,
+      now,
+    ),
+    unmet: gateCodes(setup, readiness.inbox.id),
+    unusableReason: readiness.unusableReason,
+    warmupStatus: readiness.inbox.warmupStatus,
+  } satisfies OutreachInboxView);
+}
+
 export function toOutreachSendingView(
   setup: RoleOutreachSetup,
   proposedDomainName: string | null,
@@ -147,34 +191,8 @@ export function toOutreachSendingView(
           }),
     hiringManagerName: setup.hiringManagerName,
     inboxes: Object.freeze(
-      setup.inboxes.map((readiness) =>
-        Object.freeze({
-          configuredDailyCap: readiness.inbox.dailyCap,
-          dailyCapCeiling: readiness.inbox.dailyCapCeiling,
-          effectiveDailyCap: readiness.effectiveDailyCap,
-          elapsedHours: readiness.gate.elapsedHours,
-          email: readiness.inbox.email,
-          healthScore: readiness.gate.healthScore,
-          id: readiness.inbox.id,
-          isCampaignInbox: readiness.inbox.id === campaignInboxId,
-          localPart: readiness.inbox.localPart,
-          safeToSendAt: toIsoString(
-            projectSafeToSendAt(readiness.inbox.warmupStartedAt, setup.policy),
-          ),
-          sendable: readiness.sendable,
-          slowRampEnabled: readiness.inbox.slowRampEnabled,
-          timeProgress: warmupTimeProgress(
-            {
-              healthScore: readiness.inbox.healthScore,
-              warmupStartedAt: readiness.inbox.warmupStartedAt,
-            },
-            setup.policy,
-            now,
-          ),
-          unmet: gateCodes(setup, readiness.inbox.id),
-          unusableReason: readiness.unusableReason,
-          warmupStatus: readiness.inbox.warmupStatus,
-        } satisfies OutreachInboxView),
+      setup.roleInboxes.map((readiness) =>
+        toInboxView(setup, readiness, campaignInboxId, now),
       ),
     ),
     launchGates: setup.launchGates,
@@ -186,6 +204,12 @@ export function toOutreachSendingView(
     proposedSignatureText: setup.proposedIdentity?.signatureText ?? "",
     publishedMemberCount: setup.publishedMemberCount,
     roleId: setup.roleId,
+    sendingCapacity: setup.sendingCapacity,
+    spareInboxes: Object.freeze(
+      setup.spareInboxes.map((readiness) =>
+        toInboxView(setup, readiness, campaignInboxId, now),
+      ),
+    ),
     senderDisplayName: setup.campaign?.senderDisplayName ?? null,
     signatureText: setup.campaign?.signatureText ?? null,
     state: setup.state,

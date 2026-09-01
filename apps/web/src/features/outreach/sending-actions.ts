@@ -5,6 +5,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import {
+  claimSendingInbox,
   configureInboxDailyCap,
   launchCampaign,
   orderSendingDomain,
@@ -296,4 +297,58 @@ export async function launchCampaignAction(
 
   revalidateOutreach(input.data.roleId);
   return state({ code: "launched", status: "success" });
+}
+
+const claimInputSchema = z.object({
+  roleId: z.uuid(),
+  sendingInboxId: z.uuid(),
+});
+
+/**
+ * PRD V1-OUT-2, amended: a Role holds its inboxes exclusively, so a second Role
+ * at a Company claims a warm spare rather than sharing one. Claiming is what
+ * lets it start sending today instead of ordering another mailbox and waiting
+ * out a warm-up.
+ */
+export async function claimSendingInboxAction(
+  _previous: SendingMutationState,
+  formData: FormData,
+): Promise<SendingMutationState> {
+  const input = claimInputSchema.safeParse({
+    roleId: formData.get("roleId"),
+    sendingInboxId: formData.get("sendingInboxId"),
+  });
+  if (!input.success) {
+    return Object.freeze({ code: "invalid-order", status: "error" });
+  }
+
+  const actor = await requireActiveMember();
+  let database: Database | undefined;
+
+  try {
+    database = createDatabase(webServerConfig.databaseUrl, { runtime: "web" });
+    const result = await claimSendingInbox(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId: input.data.roleId,
+      sendingInboxId: input.data.sendingInboxId,
+    });
+    await database.close();
+
+    if (!result.ok) {
+      return Object.freeze({
+        code:
+          "code" in result.error && result.error.code === "sending_inbox_held"
+            ? ("conflict" as const)
+            : ("unavailable" as const),
+        status: "error",
+      });
+    }
+
+    revalidateOutreach(input.data.roleId);
+    return Object.freeze({ code: "inbox-claimed", status: "success" });
+  } catch {
+    await database?.close().catch(() => undefined);
+    return Object.freeze({ code: "unavailable", status: "error" });
+  }
 }
