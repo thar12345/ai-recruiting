@@ -57,6 +57,12 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { idleRoleBrainGenerationActionState } from "@/features/roles/role-brain/generation-action-state";
 import { requestRoleBrainGenerationAction } from "@/features/roles/role-brain/generation-actions";
+import { idleRoleBrainDiffActionState } from "@/features/roles/role-brain/diff-action-state";
+import {
+  applyRoleBrainDiffAction,
+  decideRoleBrainDiffAction,
+  requestRoleBrainDiffAction,
+} from "@/features/roles/role-brain/diff-actions";
 import { idleRoleBrainReviewActionState } from "@/features/roles/role-brain/review-action-state";
 import {
   approveRoleBrainAction,
@@ -76,6 +82,23 @@ export const roleBrainSectionIds = [
 ] as const;
 
 export type RoleBrainSectionId = (typeof roleBrainSectionIds)[number];
+
+type RoleBrainDiffDecision = "accepted" | "pending" | "rejected";
+
+const acceptedDiffDecision = "accepted";
+const diffDecisionOptions = ["rejected", "accepted"] as const;
+
+function diffDecisionBadgeVariant(decision: RoleBrainDiffDecision) {
+  if (decision === acceptedDiffDecision) return "success" as const;
+  if (decision === "rejected") return "secondary" as const;
+  return "outline" as const;
+}
+
+function diffDecisionButtonVariant(decision: RoleBrainDiffDecision) {
+  return decision === acceptedDiffDecision
+    ? ("default" as const)
+    : ("outline" as const);
+}
 
 type RoleBrainEvidenceView = Readonly<{
   lineId: string;
@@ -121,9 +144,44 @@ export type RoleBrainLiveView = Readonly<{
   }> | null;
   latestApprovedVersionId: string | null;
   lockVersion: number;
+  diff: Readonly<{
+    brainLockVersion: number;
+    currentVersionId: string | null;
+    currentVersionTranscriptId: string | null;
+    latestChangeSet: Readonly<{
+      appliedVersionId: string | null;
+      baseVersionId: string;
+      changeSetId: string;
+      createdAt: string;
+      errorCode: string | null;
+      lockVersion: number;
+      proposals: readonly Readonly<{
+        beforeDisplayText: string | null;
+        decision: RoleBrainDiffDecision;
+        evidence: readonly RoleBrainEvidenceView[];
+        operation: "add" | "change" | "remove";
+        ordinal: number;
+        proposalId: string;
+        proposedDisplayText: string | null;
+        section: RoleBrainSectionId;
+        targetStableKey: string | null;
+      }>[];
+      status:
+        | "applied"
+        | "dead_lettered"
+        | "failed"
+        | "pending"
+        | "processing"
+        | "reviewable"
+        | "stale";
+      transcriptId: string;
+    }> | null;
+    roleId: string;
+  }>;
 }>;
 
 type RoleBrainLiveCardProps = Readonly<{
+  diffIdempotencyKey: string;
   generationIdempotencyKey: string;
   latestTranscriptId: string | null;
   reviewIdempotencyKey: string;
@@ -230,6 +288,7 @@ function EvidenceButton({
 }
 
 export function RoleBrainLiveCard({
+  diffIdempotencyKey,
   generationIdempotencyKey,
   latestTranscriptId,
   reviewIdempotencyKey,
@@ -257,9 +316,21 @@ export function RoleBrainLiveCard({
     approveRoleBrainAction,
     idleRoleBrainReviewActionState,
   );
+  const [diffRequestState, diffRequestAction, diffRequestPending] =
+    useActionState(requestRoleBrainDiffAction, idleRoleBrainDiffActionState);
+  const [diffDecisionState, diffDecisionAction, diffDecisionPending] =
+    useActionState(decideRoleBrainDiffAction, idleRoleBrainDiffActionState);
+  const [diffApplyState, diffApplyAction, diffApplyPending] = useActionState(
+    applyRoleBrainDiffAction,
+    idleRoleBrainDiffActionState,
+  );
   const generationActive =
     roleBrain.generation?.status === "pending" ||
     roleBrain.generation?.status === "processing";
+  const changeSet = roleBrain.diff.latestChangeSet;
+  const diffActive =
+    changeSet?.status === "pending" || changeSet?.status === "processing";
+  const backgroundActive = generationActive || diffActive;
 
   useEffect(() => {
     if (generationState.status === "success") router.refresh();
@@ -278,7 +349,17 @@ export function RoleBrainLiveCard({
   }, [approvalState, router]);
 
   useEffect(() => {
-    if (!generationActive) {
+    if (
+      diffRequestState.status === "success" ||
+      diffDecisionState.status === "success" ||
+      diffApplyState.status === "success"
+    ) {
+      router.refresh();
+    }
+  }, [diffApplyState, diffDecisionState, diffRequestState, router]);
+
+  useEffect(() => {
+    if (!backgroundActive) {
       pollCount.current = 0;
       return;
     }
@@ -288,7 +369,7 @@ export function RoleBrainLiveCard({
       else clearInterval(timer);
     }, 2_000);
     return () => clearInterval(timer);
-  }, [generationActive, router]);
+  }, [backgroundActive, router]);
 
   const current = roleBrain.currentVersion;
   const generationFailed =
@@ -296,6 +377,12 @@ export function RoleBrainLiveCard({
     terminalFailureStates.has(roleBrain.generation.status);
   const canRequest =
     latestTranscriptId !== null && !generationActive && current === null;
+  const canRequestDiff =
+    latestTranscriptId !== null &&
+    current !== null &&
+    latestTranscriptId !== roleBrain.diff.currentVersionTranscriptId &&
+    changeSet?.transcriptId !== latestTranscriptId &&
+    !diffActive;
   const isApproved =
     current !== null && roleBrain.latestApprovedVersionId === current.id;
   const approvalBadgeVariant = isApproved
@@ -344,6 +431,22 @@ export function RoleBrainLiveCard({
           : reviewState.code === "not_found"
             ? t("review.errors.notFound")
             : t("review.errors.unavailable");
+  const diffState =
+    diffRequestState.status === "error"
+      ? diffRequestState
+      : diffDecisionState.status === "error"
+        ? diffDecisionState
+        : diffApplyState.status === "error"
+          ? diffApplyState
+          : null;
+  const diffActionError =
+    diffState === null ? null : t(`diff.errors.${diffState.code}`);
+  const diffFailed =
+    changeSet?.status === "failed" || changeSet?.status === "dead_lettered";
+  const diffStale = changeSet?.status === "stale";
+  const allDiffProposalsDecided =
+    changeSet?.status === "reviewable" &&
+    changeSet.proposals.every((proposal) => proposal.decision !== "pending");
   const editSnapshot =
     current === null
       ? "[]"
@@ -441,6 +544,181 @@ export function RoleBrainLiveCard({
             <AlertTitle>{t("review.failedTitle")}</AlertTitle>
             <AlertDescription>{reviewError}</AlertDescription>
           </Alert>
+        ) : null}
+        {diffActive ? (
+          <Alert>
+            <LoaderCircleIcon className="animate-spin" aria-hidden="true" />
+            <AlertTitle>{t("diff.processingTitle")}</AlertTitle>
+            <AlertDescription>
+              {t("diff.processingDescription")}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {diffFailed ? (
+          <Alert variant="destructive">
+            <AlertTitle>{t("diff.failedTitle")}</AlertTitle>
+            <AlertDescription>
+              {changeSet?.errorCode === "configuration_unavailable"
+                ? t("diff.providerErrors.configuration")
+                : changeSet?.errorCode === "provider_rate_limited"
+                  ? t("diff.providerErrors.rateLimited")
+                  : t("diff.providerErrors.provider")}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {diffStale ? (
+          <Alert>
+            <AlertTitle>{t("diff.staleTitle")}</AlertTitle>
+            <AlertDescription>{t("diff.staleDescription")}</AlertDescription>
+          </Alert>
+        ) : null}
+        {diffActionError !== null ? (
+          <Alert variant="destructive">
+            <AlertTitle>{t("diff.actionFailedTitle")}</AlertTitle>
+            <AlertDescription>{diffActionError}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        {changeSet?.status === "reviewable" ? (
+          <section
+            aria-labelledby="role-brain-weekly-diff-title"
+            className="flex flex-col gap-3 rounded-lg border p-3"
+          >
+            <div>
+              <h2
+                id="role-brain-weekly-diff-title"
+                className="font-heading type-card-title font-semibold"
+              >
+                {t("diff.title")}
+              </h2>
+              <p className="text-muted-foreground">{t("diff.description")}</p>
+            </div>
+            {changeSet.proposals.length === 0 ? (
+              <p className="text-muted-foreground">{t("diff.noChanges")}</p>
+            ) : (
+              <ol className="flex flex-col gap-3">
+                {changeSet.proposals.map((proposal) => {
+                  const proposedItem =
+                    proposal.proposedDisplayText ??
+                    proposal.beforeDisplayText ??
+                    t("diff.removedItem");
+                  return (
+                    <li
+                      key={proposal.proposalId}
+                      className="flex flex-col gap-2 rounded-md border p-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="outline">
+                          {proposal.operation === "add" ? (
+                            <PlusIcon aria-hidden="true" />
+                          ) : proposal.operation === "change" ? (
+                            <PencilIcon aria-hidden="true" />
+                          ) : (
+                            <Trash2Icon aria-hidden="true" />
+                          )}
+                          {t(`diff.operations.${proposal.operation}`)}
+                        </Badge>
+                        <Badge variant="secondary">
+                          {t(`sections.${proposal.section}`)}
+                        </Badge>
+                        <Badge
+                          variant={diffDecisionBadgeVariant(proposal.decision)}
+                        >
+                          {t(`diff.decisions.${proposal.decision}`)}
+                        </Badge>
+                      </div>
+                      {proposal.beforeDisplayText !== null ? (
+                        <p className="text-muted-foreground line-through">
+                          <span className="sr-only">{t("diff.before")}</span>
+                          {proposal.beforeDisplayText}
+                        </p>
+                      ) : null}
+                      {proposal.proposedDisplayText !== null ? (
+                        <p>
+                          <span className="sr-only">{t("diff.after")}</span>
+                          {proposal.proposedDisplayText}
+                        </p>
+                      ) : null}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex">
+                          {proposal.evidence.map((evidence) => (
+                            <EvidenceButton
+                              key={evidence.lineId}
+                              evidence={evidence}
+                              item={proposedItem}
+                            />
+                          ))}
+                        </span>
+                        {proposal.decision === "pending" ? (
+                          <div className="flex gap-2">
+                            {diffDecisionOptions.map((decision) => (
+                              <form key={decision} action={diffDecisionAction}>
+                                <input
+                                  type="hidden"
+                                  name="roleId"
+                                  value={roleId}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="changeSetId"
+                                  value={changeSet.changeSetId}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="proposalId"
+                                  value={proposal.proposalId}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="decision"
+                                  value={decision}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="expectedLockVersion"
+                                  value={changeSet.lockVersion}
+                                />
+                                <Button
+                                  type="submit"
+                                  size="sm"
+                                  variant={diffDecisionButtonVariant(decision)}
+                                  disabled={diffDecisionPending}
+                                >
+                                  {decision === acceptedDiffDecision
+                                    ? t("diff.accept")
+                                    : t("diff.reject")}
+                                </Button>
+                              </form>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            <form action={diffApplyAction}>
+              <input type="hidden" name="roleId" value={roleId} />
+              <input
+                type="hidden"
+                name="changeSetId"
+                value={changeSet.changeSetId}
+              />
+              <input
+                type="hidden"
+                name="expectedLockVersion"
+                value={changeSet.lockVersion}
+              />
+              <Button
+                type="submit"
+                disabled={!allDiffProposalsDecided || diffApplyPending}
+              >
+                <CheckCircle2Icon aria-hidden="true" />
+                {diffApplyPending ? t("diff.applying") : t("diff.apply")}
+              </Button>
+            </form>
+          </section>
         ) : null}
 
         {current === null ? (
@@ -562,7 +840,39 @@ export function RoleBrainLiveCard({
         </CardFooter>
       ) : null}
       {current !== null ? (
-        <CardFooter>
+        <CardFooter className="flex-col items-start gap-2">
+          {canRequestDiff ? (
+            <form action={diffRequestAction}>
+              <input type="hidden" name="roleId" value={roleId} />
+              <input
+                type="hidden"
+                name="transcriptId"
+                value={latestTranscriptId ?? ""}
+              />
+              <input
+                type="hidden"
+                name="expectedCurrentVersionId"
+                value={current.id}
+              />
+              <input
+                type="hidden"
+                name="expectedLockVersion"
+                value={roleBrain.diff.brainLockVersion}
+              />
+              <input
+                type="hidden"
+                name="idempotencyKey"
+                value={diffIdempotencyKey}
+              />
+              <Button type="submit" disabled={diffRequestPending}>
+                <RefreshCwIcon aria-hidden="true" />
+                {diffRequestPending ? t("diff.queueing") : t("diff.compare")}
+              </Button>
+            </form>
+          ) : null}
+          {canRequestDiff ? (
+            <p className="text-muted-foreground">{t("diff.help")}</p>
+          ) : null}
           <p className="text-muted-foreground">
             {isApproved ? t("versionNote") : t("approveHelp")}
           </p>

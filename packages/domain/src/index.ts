@@ -1,4 +1,15 @@
 export {
+  applyAcceptedRoleBrainDiff,
+  decideRoleBrainDiffProposal,
+  groundRoleBrainDiff,
+  type GroundedRoleBrainDiffProposal,
+  type GroundRoleBrainDiffResult,
+  type RoleBrainDiffBaseItem,
+  type RoleBrainDiffDecision,
+  type RoleBrainDiffOperation,
+  type RoleBrainDiffProviderOutput,
+} from "./role-brain-diff.ts";
+export {
   isValidRoleBrainEditSnapshot,
   requireApprovedRoleBrain,
   type ApprovedRoleBrainRequirement,

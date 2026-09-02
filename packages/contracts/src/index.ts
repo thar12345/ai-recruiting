@@ -6,6 +6,7 @@ export {
   outboxEventEnvelopeSchema,
   outboxEventNames,
   outboxEventRegistry,
+  roleBrainDiffRequestedEnvelopeSchema,
   roleBrainGenerationRequestedEnvelopeSchema,
   validateOutboxEvent,
   type OutboxEventEnvelope,
@@ -14,6 +15,13 @@ export {
   type OutboxEventValidationError,
   type OutboxEventValidationResult,
 } from "./outbox-events.ts";
+export {
+  roleBrainDiffJsonSchema,
+  roleBrainDiffOperationSchema,
+  roleBrainDiffOutputSchema,
+  type RoleBrainDiffOperation,
+  type RoleBrainDiffOutput,
+} from "./role-brain-diff.ts";
 export {
   roleBrainCoverageSchema,
   roleBrainGenerationJsonSchema,

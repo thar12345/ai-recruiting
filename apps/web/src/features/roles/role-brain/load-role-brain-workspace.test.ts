@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  loadRoleBrainDiffWorkspace: vi.fn(),
   loadRoleBrainWorkspace: vi.fn(),
   redirect: vi.fn(),
   requireActiveMember: vi.fn(),
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
+  loadRoleBrainDiffWorkspace: mocks.loadRoleBrainDiffWorkspace,
   loadRoleBrainWorkspace: mocks.loadRoleBrainWorkspace,
 }));
 vi.mock("@provena/config/web-server", () => ({
@@ -42,6 +44,13 @@ const workspace = Object.freeze({
   transcripts: Object.freeze([]),
 });
 const database = Object.freeze({ close: mocks.close });
+const diffWorkspace = Object.freeze({
+  brainLockVersion: 0,
+  currentVersionId: null,
+  currentVersionTranscriptId: null,
+  latestChangeSet: null,
+  roleId,
+});
 
 describe("loadRoleBrainWorkspaceData", () => {
   beforeEach(() => {
@@ -51,6 +60,10 @@ describe("loadRoleBrainWorkspaceData", () => {
       ok: true,
       workspace,
     });
+    mocks.loadRoleBrainDiffWorkspace.mockReset().mockResolvedValue({
+      ok: true,
+      workspace: diffWorkspace,
+    });
     mocks.redirect.mockReset().mockImplementation((destination: string) => {
       throw new Error(`redirect:${destination}`);
     });
@@ -59,10 +72,16 @@ describe("loadRoleBrainWorkspaceData", () => {
 
   it("loads the overview-owned Role Brain and closes its connection", async () => {
     await expect(loadRoleBrainWorkspaceData(roleId)).resolves.toEqual({
+      diffWorkspace,
       status: "ready",
       workspace,
     });
     expect(mocks.loadRoleBrainWorkspace).toHaveBeenCalledWith(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId,
+    });
+    expect(mocks.loadRoleBrainDiffWorkspace).toHaveBeenCalledWith(database, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       roleId,

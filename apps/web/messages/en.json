@@ -306,6 +306,10 @@
             "paste": "Pasted",
             "upload": "Uploaded"
           },
+          "kinds": {
+            "intake": "Initial intake",
+            "weekly_sync": "Weekly sync"
+          },
           "success": {
             "title": "Transcript saved",
             "description": "Version {version, number} is now available on this role."
@@ -452,6 +456,50 @@
               "not_found": "This role is no longer available.",
               "transcript_not_found": "Add or select the latest transcript before extracting.",
               "unavailable": "Extraction is temporarily unavailable. The transcript was not changed."
+            }
+          },
+          "diff": {
+            "title": "Weekly transcript changes",
+            "description": "Review each suggested change before updating the Role Brain.",
+            "compare": "Compare weekly transcript",
+            "queueing": "Queueing comparison…",
+            "help": "The comparison creates suggestions only. It never changes or approves the Role Brain automatically.",
+            "processingTitle": "Comparing weekly transcript",
+            "processingDescription": "The latest weekly sync is being compared with the current Role Brain. This panel will update automatically.",
+            "failedTitle": "Weekly comparison did not complete",
+            "staleTitle": "Weekly comparison is out of date",
+            "staleDescription": "The Role Brain changed after this comparison started. Compare the latest weekly transcript again from the current version.",
+            "actionFailedTitle": "Weekly changes could not be updated",
+            "noChanges": "No supported Role Brain changes were found in this weekly transcript.",
+            "removedItem": "Removed item",
+            "before": "Before: ",
+            "after": "After: ",
+            "accept": "Accept",
+            "reject": "Reject",
+            "apply": "Apply reviewed changes",
+            "applying": "Applying…",
+            "operations": {
+              "add": "Add",
+              "change": "Change",
+              "remove": "Remove"
+            },
+            "decisions": {
+              "pending": "Needs review",
+              "accepted": "Accepted",
+              "rejected": "Rejected"
+            },
+            "providerErrors": {
+              "configuration": "The OpenAI connection is not configured. No Role Brain changes were saved.",
+              "rateLimited": "The AI provider has no available capacity or credits. Add credits before comparing the next weekly transcript.",
+              "provider": "The AI provider could not complete this comparison. No Role Brain changes were saved."
+            },
+            "errors": {
+              "conflict": "The Role Brain or review state changed. Reload and try again.",
+              "not_found": "This weekly comparison is no longer available.",
+              "pending": "Review every suggestion before applying the change set.",
+              "stale": "The Role Brain changed after this comparison was created. Start a new comparison.",
+              "transcript_not_newer": "Add a newer weekly transcript before comparing again.",
+              "unavailable": "Weekly comparison is temporarily unavailable. Nothing was changed."
             }
           },
           "approvalDialog": {

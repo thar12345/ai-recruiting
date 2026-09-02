@@ -50,6 +50,7 @@ describe("RoleTranscriptCard", () => {
         transcripts={[
           {
             capturedAt: "2026-09-02T12:00:00.000Z",
+            kind: "weekly_sync",
             lineCount: 2,
             lines: [
               {

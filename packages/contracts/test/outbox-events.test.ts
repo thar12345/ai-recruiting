@@ -30,6 +30,7 @@ describe("outbox event registry", () => {
       "provena/outbox.scan.requested.v1",
       "provena/provider-command.execute.requested.v1",
       "provena/provider.reconcile.requested.v1",
+      "provena/role-brain.diff.requested.v1",
       "provena/role-brain.generate.requested.v1",
       "provena/webhook.process.requested.v1",
     ]);
@@ -62,6 +63,21 @@ describe("outbox event registry", () => {
         ).ok,
       ).toBe(false);
     }
+  });
+
+  it("uses the same PII-free A2 identifiers for weekly diff generation", () => {
+    const payload = envelope({
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(
+      validateOutboxEvent("provena/role-brain.diff.requested.v1", 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    expect(
+      validateOutboxEvent("provena/role-brain.diff.requested.v1", 1, {
+        ...payload,
+        transcriptText: "untrusted text",
+      }).ok,
+    ).toBe(false);
   });
 
   it("registers Company Brain generation as PII-free bulk work", () => {

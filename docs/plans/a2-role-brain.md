@@ -2,7 +2,7 @@
 
 | Field                    | Value                                                        |
 | ------------------------ | ------------------------------------------------------------ |
-| Status                   | `In progress — P1–P3 implemented; P4 next`                   |
+| Status                   | `Implementation complete — P4 remote CI pending`             |
 | Owner                    | `Engineer A / A2`                                            |
 | Tracking                 | Directly requested; link the stack tracking issue when filed |
 | Target                   | A2 / V1-INT-18…22 and V1-INT-28                              |
@@ -310,7 +310,7 @@ main ──► P1 ──► P2 ──► P3 ──► P4
 | P1  | Persist and render transcript intake                             | `feat/a2-transcript-intake`     | `main`         | `742407fa6f2ae93404aa9ef52c170d9ddeb40f76` | N/A                    | A2 developer | Implemented | [#174](https://github.com/provena-eng/provena-os/pull/174) |
 | P2  | Generate a grounded draft Role Brain asynchronously              | `feat/a2-role-brain-generation` | P1 PR          | `579408a911be46f90a2337f109f97941a8a4054d` | P1; A2-only dispatcher | A2 developer | Implemented | [#175](https://github.com/provena-eng/provena-os/pull/175) |
 | P3  | Edit and approve exact Brain versions; publish A2 readiness seam | `feat/a2-role-brain-approval`   | P2 PR          | `90991098ab1df46924d4bbe5a7f9f650d8026803` | P2                     | A2 developer | Implemented | [#178](https://github.com/provena-eng/provena-os/pull/178) |
-| P4  | Review and apply weekly-sync Brain diffs                         | `feat/a2-weekly-brain-diffs`    | P3 PR          | Record the final P3 head before branching  | P3                     | A2 developer | Next        | N/A                                                        |
+| P4  | Review and apply weekly-sync Brain diffs                         | `feat/a2-weekly-brain-diffs`    | P3 PR          | `71f5089e13cbf3902c9513a4a2c6e5be427924fc` | P3                     | A2 developer | Implemented | [#179](https://github.com/provena-eng/provena-os/pull/179) |
 
 ### Stack rules
 
@@ -749,7 +749,7 @@ Brain version, and nothing applies automatically.
 
 **Base branch/PR:** P3 PR
 
-**Base SHA:** Record the final P3 head before creating this branch.
+**Base SHA:** `71f5089e13cbf3902c9513a4a2c6e5be427924fc`
 
 **Depends on:** P3
 
@@ -812,24 +812,24 @@ Brain version, and nothing applies automatically.
 
 **Acceptance criteria:**
 
-- [ ] A later transcript is listed with date/kind and produces a reviewable diff
+- [x] A later transcript is listed with date/kind and produces a reviewable diff
       against the exact current Brain; the current Brain is unchanged beforehand.
-- [ ] Every add/change/remove proposal has valid same-Role weekly evidence and a
+- [x] Every add/change/remove proposal has valid same-Role weekly evidence and a
       valid section/target relationship.
-- [ ] Each proposal can be accepted or rejected once with idempotent replay and
+- [x] Each proposal can be accepted or rejected once with idempotent replay and
       optimistic conflict handling.
-- [ ] Finalization with accepted changes creates exactly one immutable version;
+- [x] Finalization with accepted changes creates exactly one immutable version;
       all-rejected/no-op finalization creates none.
-- [ ] Accepted add/change/remove operations produce the expected full version,
+- [x] Accepted add/change/remove operations produce the expected full version,
       lineage, evidence, coverage, stable keys, and checksums.
-- [ ] Applying accepted changes after approval relocks the tabs and preserves the
+- [x] Applying accepted changes after approval relocks the tabs and preserves the
       old approved version until explicit reapproval.
-- [ ] A stale change set cannot apply to a newer Brain and nothing auto-applies
+- [x] A stale change set cannot apply to a newer Brain and nothing auto-applies
       during generation or polling.
-- [ ] Synthetic fixtures cover moving requirements, contradicted requirements,
+- [x] Synthetic fixtures cover moving requirements, contradicted requirements,
       removed requirements, no-op syncs, prompt injection, duplicate delivery,
       and concurrent edit/diff races.
-- [ ] No B-owned path, state, command, event, workflow, provider, or UI changes.
+- [x] No B-owned path, state, command, event, workflow, provider, or UI changes.
 
 **Required tests and validation:**
 
@@ -894,8 +894,9 @@ Mixed-version compatibility rules:
 | P2 repository  | Package tests, both builds, drift, integration, and 49+1 browser tests pass; `pnpm check` has one unrelated local-config failure  | Partial | `5d11832` / 2026-09-02 | A2 developer |
 | P3 narrow      | 1,681 package tests; 586 pgTAP assertions; edit/approve/relock browser journey and 320px axe scan                                 | Passed  | `5624446` / 2026-09-02 | A2 developer |
 | P3 repository  | Package suites, both builds, drift, integration, and 50+1 browser tests pass; `pnpm check` has one unrelated local-config failure | Partial | `5624446` / 2026-09-02 | A2 developer |
-| P4 narrow      | Diff schema/state/apply/workflow/repository/pgTAP/component/browser tests named above                                             | Planned | P4 head / date         | A2 developer |
-| Complete stack | `pnpm check`; `pnpm check:foundation`; `pnpm test:integration`; `pnpm test:e2e`; complete diff review against `main`              | Planned | P4 head / date         | A2 developer |
+| P4 narrow      | 1,430 affected workspace tests; 622 pgTAP assertions; three weekly browser journeys; drift; backup/recovery smoke                 | Passed  | `e1a3e22` / 2026-09-02 | A2 developer |
+| Complete stack | Web/workflow builds, integration, 51-test production browser suite, isolated terminal-state retries, and development browser test | Passed  | `e1a3e22` / 2026-09-02 | A2 developer |
+| Local config   | `pnpm check`; `pnpm check:foundation`                                                                                             | Partial | `e1a3e22` / 2026-09-02 | A2 developer |
 | Remote CI      | Application and database workflows on every PR head                                                                               | Planned | PR links / date        | A2 developer |
 
 Planned commands are not passing evidence. Record exact counts/results only after
@@ -916,25 +917,26 @@ they run.
 
 ## Progress log
 
-| Date       | SHA                                        | Change or evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Next step                                                                                     |
-| ---------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| 2026-09-02 | `785b8a25c75de9ebc6ab0a1088932425ced1d574` | Verified dormant A2 schema, fixture-backed UI, existing gate, absent Role event/consumer, absent checked dispatcher activation, A1/A2 seam, and Engineer B exclusion paths; drafted the sequential stack                                                                                                                                                                                                                                                                                                                                                                                                                                   | Review plan and shared dispatcher ownership, then cut P1 from the recorded base               |
-| 2026-09-02 | `3f76a99019deab45656c405d96964ff03fee4bf7` | Reconciled P1 with current `main`; 521 pgTAP assertions, drift, recovery, integration, workspace suites, builds, and 48+1 browser tests pass. `pnpm check` reaches tests and fails only the pre-existing unstaged local Google OAuth config contract (1,050/1,051 script tests pass). Verified that #173 S1 owns the still-absent dispatcher gate.                                                                                                                                                                                                                                                                                         | Wait for Engineer B's S1 to merge; then rebase P1, verify the dispatcher contract, and cut P2 |
-| 2026-09-02 | `5d11832135e0458b769e44758345cfb431553c9a` | User authorized an A2-only dispatcher while preserving Engineer B's boundary. Added strict Role Brain event/schema, grounded generation transaction, OpenAI adapter with fake-only tests, A2 dispatcher/consumer, failure finalization, and live draft/evidence UI in [#175](https://github.com/provena-eng/provena-os/pull/175). Package tests, builds, 554 pgTAP assertions, drift, integration, and 49+1 browser tests pass. `pnpm check` reaches 1,050/1,051 script tests and fails only because the preserved local `supabase/config.toml` enables Google OAuth. No live OpenAI call ran because the supplied account has no credits. | Record the final P2 head and branch P3 from it                                                |
-| 2026-09-02 | `562444638424ffa09693c2be62a0f98c853a2a2e` | Added immutable full-snapshot edits with item lineage and evidence exemptions, exact-current idempotent approval, the fail-closed public A2 approval guard, persisted readiness composition, and the localized edit/approve/relock UI in [#178](https://github.com/provena-eng/provena-os/pull/178). All 1,681 package tests, 586 pgTAP assertions, both builds, drift, integration, and 50+1 browser tests pass. `pnpm check` and `pnpm check:foundation` stop only at the preserved local Google OAuth config contract after their applicable code/database gates pass. No provider call or B-owned behavior was added.                  | Record the final P3 head and branch P4 from it                                                |
+| Date       | SHA                                        | Change or evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Next step                                                                                     |
+| ---------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| 2026-09-02 | `785b8a25c75de9ebc6ab0a1088932425ced1d574` | Verified dormant A2 schema, fixture-backed UI, existing gate, absent Role event/consumer, absent checked dispatcher activation, A1/A2 seam, and Engineer B exclusion paths; drafted the sequential stack                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Review plan and shared dispatcher ownership, then cut P1 from the recorded base               |
+| 2026-09-02 | `3f76a99019deab45656c405d96964ff03fee4bf7` | Reconciled P1 with current `main`; 521 pgTAP assertions, drift, recovery, integration, workspace suites, builds, and 48+1 browser tests pass. `pnpm check` reaches tests and fails only the pre-existing unstaged local Google OAuth config contract (1,050/1,051 script tests pass). Verified that #173 S1 owns the still-absent dispatcher gate.                                                                                                                                                                                                                                                                                                                                                           | Wait for Engineer B's S1 to merge; then rebase P1, verify the dispatcher contract, and cut P2 |
+| 2026-09-02 | `5d11832135e0458b769e44758345cfb431553c9a` | User authorized an A2-only dispatcher while preserving Engineer B's boundary. Added strict Role Brain event/schema, grounded generation transaction, OpenAI adapter with fake-only tests, A2 dispatcher/consumer, failure finalization, and live draft/evidence UI in [#175](https://github.com/provena-eng/provena-os/pull/175). Package tests, builds, 554 pgTAP assertions, drift, integration, and 49+1 browser tests pass. `pnpm check` reaches 1,050/1,051 script tests and fails only because the preserved local `supabase/config.toml` enables Google OAuth. No live OpenAI call ran because the supplied account has no credits.                                                                   | Record the final P2 head and branch P3 from it                                                |
+| 2026-09-02 | `562444638424ffa09693c2be62a0f98c853a2a2e` | Added immutable full-snapshot edits with item lineage and evidence exemptions, exact-current idempotent approval, the fail-closed public A2 approval guard, persisted readiness composition, and the localized edit/approve/relock UI in [#178](https://github.com/provena-eng/provena-os/pull/178). All 1,681 package tests, 586 pgTAP assertions, both builds, drift, integration, and 50+1 browser tests pass. `pnpm check` and `pnpm check:foundation` stop only at the preserved local Google OAuth config contract after their applicable code/database gates pass. No provider call or B-owned behavior was added.                                                                                    | Record the final P3 head and branch P4 from it                                                |
+| 2026-09-02 | `e1a3e22`                                  | Added exact-base weekly change sets, grounded add/change/remove proposals, optimistic human decisions, atomic apply/no-change/stale behavior, OpenAI Structured Outputs with `store: false`, the A2-only diff event/worker, localized review UI, synthetic browser states, and backup-safe prompt replay in [#179](https://github.com/provena-eng/provena-os/pull/179). The affected 1,430 workspace tests, 622 pgTAP assertions, drift, backup/recovery smoke, both builds, integration, and browser lanes pass. `pnpm check` and `pnpm check:foundation` stop only at the preserved local Google OAuth config contract (1,050/1,051 script tests pass). No live OpenAI call or B-owned behavior was added. | Submit the four-PR Graphite stack and wait for both remote workflows                          |
 
 ## Completion and archive
 
-- [ ] Outcome and every P1-P4 acceptance criterion are evidenced.
+- [x] Outcome and every P1-P4 acceptance criterion are evidenced.
 - [ ] Every stack PR targets its recorded immediate predecessor and both remote
       workflows are green on every head.
-- [ ] Complete diff against `main` contains no B-owned behavior or accidental
+- [x] Complete diff against `main` contains no B-owned behavior or accidental
       user changes.
 - [ ] Shared migrations, fixed ports, local Supabase, and workflow processes are
       released; only processes started by A2 were stopped.
-- [ ] Current-boundary docs distinguish live transcript, generation, approval,
+- [x] Current-boundary docs distinguish live transcript, generation, approval,
       and weekly-diff behavior from unavailable A1/B/A3 features.
-- [ ] Provider privacy/model/cost evidence and the real-transcript pre-pilot gap
+- [x] Provider privacy/model/cost evidence and the real-transcript pre-pilot gap
       are recorded without secrets or personal data.
 - [ ] Lasting contracts are moved into canonical docs and this plan is marked
       `Done` or `Superseded`.

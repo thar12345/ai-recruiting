@@ -222,7 +222,10 @@ select * from private.claim_outbox_events(
   300,
   'pg-tap-a2-worker',
   '00000000-0000-4000-8000-000000001784',
-  array['provena/role-brain.generate.requested.v1']::text[]
+  array[
+    'provena/role-brain.diff.requested.v1',
+    'provena/role-brain.generate.requested.v1'
+  ]::text[]
 );
 
 select is((select pg_catalog.count(*)::integer from a2_claim), 1,

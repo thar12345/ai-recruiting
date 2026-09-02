@@ -58,6 +58,9 @@ function databaseHandle(
     applyCompanySuppression: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    applyRoleBrainDiff: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     bindAuthenticatedMember: vi.fn().mockResolvedValue(null),
     findActiveCompanySuppressions: vi.fn().mockResolvedValue([]),
     loadCompanyOverview: vi.fn().mockResolvedValue(null),
@@ -74,11 +77,16 @@ function databaseHandle(
       outcome: "actor_forbidden",
     }),
     claim: vi.fn().mockResolvedValue([]),
+    claimRoleBrainDiff: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     claimRoleBrainGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
     close: vi.fn().mockResolvedValue(undefined),
     completeRoleBrainGeneration: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    completeRoleBrainDiff: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    deadLetterRoleBrainDiff: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
     deadLetterRoleBrainGeneration: vi
@@ -91,6 +99,10 @@ function databaseHandle(
     failRoleBrainGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
+    decideRoleBrainDiff: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    failRoleBrainDiff: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     launchCampaign: vi.fn().mockResolvedValue({
       effectiveDailyCap: null,
       healthScore: null,
@@ -110,6 +122,9 @@ function databaseHandle(
       outcome: "actor_forbidden",
     }),
     loadRoleBrainApproval: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    loadRoleBrainDiffWorkspace: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     loadRoleDashboard: vi.fn().mockResolvedValue({
@@ -138,6 +153,9 @@ function databaseHandle(
     requestRoleBrainGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    requestRoleBrainDiff: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     revokeAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

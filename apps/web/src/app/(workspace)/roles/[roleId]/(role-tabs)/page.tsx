@@ -52,6 +52,7 @@ export default async function RoleOverviewPage(
       readiness={state.view.readiness}
       roleId={state.view.roleId}
       roleBrainGenerationIdempotencyKey={randomUUID()}
+      roleBrainDiffIdempotencyKey={randomUUID()}
       roleBrainReviewIdempotencyKey={randomUUID()}
       roleBrain={Object.freeze({
         currentVersion:
@@ -73,12 +74,24 @@ export default async function RoleOverviewPage(
         latestApprovedVersionId:
           roleBrainState.workspace.latestApprovedVersionId,
         lockVersion: roleBrainState.workspace.lockVersion,
+        diff: Object.freeze({
+          ...roleBrainState.diffWorkspace,
+          latestChangeSet:
+            roleBrainState.diffWorkspace.latestChangeSet === null
+              ? null
+              : Object.freeze({
+                  ...roleBrainState.diffWorkspace.latestChangeSet,
+                  createdAt:
+                    roleBrainState.diffWorkspace.latestChangeSet.createdAt.toISOString(),
+                }),
+        }),
       })}
       transcriptPasteIdempotencyKey={randomUUID()}
       transcriptUploadIdempotencyKey={randomUUID()}
       transcripts={roleBrainState.workspace.transcripts.map((transcript) =>
         Object.freeze({
           capturedAt: transcript.capturedAt.toISOString(),
+          kind: transcript.versionNumber === 1 ? "intake" : "weekly_sync",
           lineCount: transcript.lineCount,
           lines: transcript.lines,
           mediaType: transcript.mediaType,
