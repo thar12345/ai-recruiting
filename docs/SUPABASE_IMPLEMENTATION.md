@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, dormant V1 relational baseline, Auth admission/binding foundation, guarded Google web Auth flow, editable Settings allowlist, first-Member bootstrap command, private three-operator local development sync, bound-Member recovery reconciliation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, successful foundation and dormant-baseline staging runs through the additive-release workflow, the production backup database boundary, and manual hosted database-recovery automation are available; hosted Auth activation, live production/recovery projects, and the first hosted drill are not available<br>
+**Status:** Accepted design contract; the local database foundation, dormant V1 relational baseline, Auth admission/binding foundation, guarded Google web Auth flow, editable Settings allowlist, first-Member bootstrap command, private three-operator local development sync, bound-Member recovery reconciliation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, successful foundation and dormant-baseline staging runs through the additive-release workflow, the production backup database boundary, and manual hosted database-and-classified-Storage recovery automation are available; hosted Auth activation, live production/recovery projects, and the first hosted drill are not available<br>
 **Last updated:** September 2, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
@@ -237,9 +237,10 @@ checked Before User Created hook while configuring no Google provider or durable
 seeded Auth user. Its email setting is enabled only so Playwright can obtain a
 password grant for an owner-SQL-created synthetic user; a public-key HTTP probe
 proves that random password signup is denied by the mandatory Google-only hook
-and leaves no matching Auth user or identity. Storage still creates no bucket or
-policy. Hosted provider configuration and future Storage buckets/policies remain
-with their owning activation or feature slice.
+and leaves no matching Auth user or identity. The transcript-intake migration
+creates the private `intake-transcripts` bucket and active-Member/Role-scoped
+object policies. Hosted provider configuration and future Storage buckets and
+policies remain with their owning activation or feature slice.
 
 Commit the order explicitly:
 
@@ -400,45 +401,49 @@ also lists the live Storage buckets and requires their names to match the
 checked inventory exactly, even when it is empty. An exported RLS table must
 explicitly grant `SELECT` to `provena_backup` and provide that group a read-all
 `SELECT` policy. The current inventory classifies `app.schema_revisions` as
-migration-recreated and every dormant V1 product table as exported; it contains
-no Storage bucket. Later migrations update this inventory, grants, policies,
-and restore rules whenever they add or change a physical table or bucket.
+migration-recreated, every V1 product table as exported, and the private
+`intake-transcripts` bucket as exported. Later migrations update this inventory,
+grants, policies, and restore rules whenever they add or change a physical table
+or bucket.
 
-### Hosted production database recovery boundary
+### Hosted production backup recovery boundary
 
 The manual-only [`recovery-drills.yml`](../.github/workflows/recovery-drills.yml)
 targets one permanent, dedicated, no-traffic Supabase recovery project in
 `us-east-1`. Its protected vars are `AWS_BACKUP_BUCKET`,
 `AWS_BACKUP_KMS_KEY_ARN`, `AWS_REGION`, `AWS_RESTORE_ROLE_ARN`,
 `PRODUCTION_SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`,
-`SUPABASE_PROJECT_REF`, and `SUPABASE_REGION`; its only secret is the recovery
-owner `DIRECT_URL`. Configuration requires three distinct project refs and a
-project-qualified port-5432 TLS URL. No `SUPABASE_ACCESS_TOKEN`, production
-source credential, runtime login, or product/platform credential enters the
-recovery job.
+`SUPABASE_PROJECT_REF`, `SUPABASE_REGION`, `SUPABASE_STORAGE_S3_ENDPOINT`, and
+`SUPABASE_STORAGE_S3_REGION`; its secrets are the recovery owner `DIRECT_URL`
+and the recovery project's Storage S3 access-key pair. Configuration requires
+three distinct project refs, a project-qualified port-5432 TLS URL, and a
+project-qualified HTTPS Storage endpoint. No `SUPABASE_ACCESS_TOKEN`, production
+source credential, runtime login, or other product/platform credential enters
+the recovery job.
 
 The operator supplies an exact retained backup ID and types the recovery ref.
 Before mutation, the job downloads and verifies the exact S3 versions and
 checks the manifest's production source ref, current checked schema head/floor,
-table dispositions, checksums, and empty Storage inventory. Any Storage bucket
-in the manifest or checked classification fails before a target reset.
+table and Storage dispositions, and checksums.
 
 After preflight, the pinned Supabase CLI resets the target from checked
 migrations with no seeds, the job proves the clean schema/classification and
-empty Storage baseline, zero Auth users/identities, and absence of login-capable
-`provena_*` roles. Pinned PostgreSQL 17.6 then restores only the data-only `app`
-archive. The job verifies migration state, schema, table readability, and the
-same isolation boundary, then resets and verifies the target again. Ordinary
-failures clean up; a hard cancellation requires the runbook's manual reset
-escalation.
+classified empty Storage baseline, zero Auth users/identities, and absence of
+login-capable `provena_*` roles. Pinned PostgreSQL 17.6 then restores only the
+data-only `app` archive, and the recovery project's scoped S3 credentials upload
+each classified object from its verified bundle path. The job compares exact
+bucket, key, byte, and ETag inventories, verifies database metadata counts and
+the same isolation boundary, then deletes objects, resets, and verifies the
+target again. Ordinary failures clean up; a hard cancellation requires the
+runbook's manual reset escalation.
 
-This is current-schema database-recovery evidence only. It restores neither
-Storage service state, Auth, Vault/root keys, runtime logins, project settings,
+This is current-schema database-and-classified-Storage recovery evidence. It
+restores neither Auth, Vault/root keys, runtime logins, project settings,
 external services, nor feature-owned reconciliation; it performs no production
 cutover and makes no full-RTO claim. The code is checked but not activated: no
 production/recovery projects, live AWS stack, `production-recovery`
 environment/values, or successful hosted run exists. See the
-[recovery runbook](./OPERATIONS_RUNBOOKS.md#bring-up-hosted-database-recovery-drills).
+[recovery runbook](./OPERATIONS_RUNBOOKS.md#bring-up-hosted-backup-recovery-drills).
 
 Migration-owned objects have an owner that runtime logins cannot inherit. Default privileges revoke from `PUBLIC`, `anon`, `authenticated`, and `service_role`, then explicitly grant the minimum runtime surface. RLS is enabled on every `app` table even though Prisma's login-role access is authorized primarily by application guards and database commands.
 
@@ -646,17 +651,21 @@ Supabase documents Vault as Public Alpha, so live-token use has a hard productio
 
 ### Storage implementation
 
-Migrations create private buckets:
+The transcript migration creates the first private bucket; the other rows are
+reserved target contracts:
 
-| Bucket                  | Path convention                                         | Initial limits                                                      |
-| ----------------------- | ------------------------------------------------------- | ------------------------------------------------------------------- |
-| `intake-transcripts`    | `<company_id>/<role_id>/<artifact_id>/<sanitized_name>` | 20 MiB; approved text/PDF/document MIME set after parser validation |
-| `imports`               | `<company_id>/<import_id>/<sanitized_name>`             | 10 MiB; CSV/plain text only                                         |
-| `integration-artifacts` | `<provider>/<company_id>/<artifact_id>/<name>`          | 20 MiB; generated CSV/JSON/text artifacts only                      |
+| Bucket                  | Path convention                                         | Initial limits                                                       |
+| ----------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- |
+| `intake-transcripts`    | `<company_id>/<role_id>/<artifact_id>/transcript.<ext>` | 900,000 bytes; `.txt`, `.md`, or `.vtt` with matching text MIME only |
+| `imports`               | `<company_id>/<import_id>/<sanitized_name>`             | 10 MiB; CSV/plain text only                                          |
+| `integration-artifacts` | `<provider>/<company_id>/<artifact_id>/<name>`          | 20 MiB; generated CSV/JSON/text artifacts only                       |
 
-Storage policies call fixed security-definer membership/ownership checks; authenticated browser uploads use path-constrained signed upload URLs or user-scoped Storage calls. Upload to a quarantine path, verify size/MIME/checksum and parse safety, commit `file_artifacts`, then move/mark ready. A scheduled job deletes unreferenced quarantine objects and expired exports.
+The live `intake-transcripts` policies call a fixed security-definer active-Member/Role ownership check and authenticated browser uploads use user-scoped Storage calls. The server validates filename, size, MIME, UTF-8, parse safety, and checksum before upload; the protected database command then commits `file_artifacts`, `intake_transcripts`, and `transcript_lines` atomically. If the metadata command fails, the server attempts to delete the uploaded object. A later reconciliation job remains responsible for objects left by interrupted cleanup. The other bucket rows are target contracts and remain uncreated.
 
-pgTAP and integration tests prove anonymous/revoked users cannot read/write, cross-Company paths fail, path traversal is normalized, oversized/invalid MIME uploads fail, and signed links expire.
+pgTAP and authenticated browser tests prove the transcript path is scoped to an
+active Member and matching Role/Company, invalid paths and metadata fail closed,
+and accepted VTT bytes round-trip through private Storage without becoming
+publicly enumerable.
 
 ## Database tests
 
@@ -673,8 +682,8 @@ The infrastructure suite verifies:
   effective privileges;
 - default-deny behavior for future tables, sequences, functions, and types;
 - preservation of Supabase-managed Auth and Storage foundations, the exact
-  product Auth hook/grant contract, and the absence of product Storage buckets
-  or policies;
+  product Auth hook/grant contract, and the private transcript bucket's exact
+  MIME, size, grant, and ownership-policy contract;
 - either absent local runtime logins after a clean replay or only the optional
   web/worker group edges, with exact PostgreSQL 17 grant options, after setup.
 

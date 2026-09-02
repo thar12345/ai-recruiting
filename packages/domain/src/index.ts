@@ -53,6 +53,20 @@ export {
   type RoleIntakeValidationResult,
 } from "./role-intake.ts";
 export {
+  parseTranscriptPaste,
+  parseTranscriptUpload,
+  transcriptMaximumBytes,
+  transcriptMaximumLineCharacters,
+  transcriptMaximumLines,
+  transcriptUploadExtensions,
+  type ParsedTranscript,
+  type ParsedTranscriptUpload,
+  type TranscriptLine,
+  type TranscriptParseErrorCode,
+  type TranscriptParseResult,
+  type TranscriptSourceKind,
+} from "./role-brain-transcript.ts";
+export {
   projectRoleReadiness,
   rolePublishChecklistIds,
   type RoleBrainApprovalOperand,

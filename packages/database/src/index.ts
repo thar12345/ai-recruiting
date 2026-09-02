@@ -28,6 +28,10 @@ export {
   type CompanyOverviewQueryExecutor,
 } from "./company-overview-repository.ts";
 export {
+  createRoleBrainRepository,
+  type RoleBrainQueryExecutor,
+} from "./role-brain-repository.ts";
+export {
   createRoleDashboardRepository,
   type RoleDashboardQueryExecutor,
 } from "./role-dashboard-repository.ts";

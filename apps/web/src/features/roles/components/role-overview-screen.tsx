@@ -76,6 +76,10 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  RoleTranscriptCard,
+  type RoleTranscriptView,
+} from "@/features/roles/role-brain/role-transcript-card";
+import {
   pipelineStages,
   roleOverviewFixture,
   roleOverviewModelsByState,
@@ -320,7 +324,7 @@ function RolePropertiesCard({
   );
 }
 
-function TranscriptCard({
+function FixtureTranscriptCard({
   brainStatus,
   detailsAvailable,
   transcriptStatus,
@@ -1293,6 +1297,10 @@ export type RoleOverviewScreenProps = {
   companyName: string;
   companySlug: string;
   readiness: RoleReadinessProjection;
+  roleId?: string;
+  transcripts?: readonly RoleTranscriptView[];
+  transcriptPasteIdempotencyKey?: string;
+  transcriptUploadIdempotencyKey?: string;
   detailsAvailability?: "available" | "unavailable";
   model?: RoleOverviewModel;
   /** @deprecated Prefer model for new feature work. */
@@ -1308,6 +1316,10 @@ export function RoleOverviewScreen({
   companyName,
   companySlug,
   readiness,
+  roleId,
+  transcripts,
+  transcriptPasteIdempotencyKey,
+  transcriptUploadIdempotencyKey,
   detailsAvailability = "available",
   model,
   state = "active",
@@ -1335,11 +1347,24 @@ export function RoleOverviewScreen({
               model={resolvedModel}
               initialEditingPropertyId={initialEditingPropertyId}
             />
-            <TranscriptCard
-              brainStatus={resolvedModel.setup.brainStatus}
-              detailsAvailable={detailsAvailable}
-              transcriptStatus={resolvedModel.setup.transcriptStatus}
-            />
+            {roleId !== undefined &&
+            transcripts !== undefined &&
+            transcriptPasteIdempotencyKey !== undefined &&
+            transcriptUploadIdempotencyKey !== undefined ? (
+              <RoleTranscriptCard
+                key={transcripts[0]?.transcriptId}
+                pasteIdempotencyKey={transcriptPasteIdempotencyKey}
+                roleId={roleId}
+                transcripts={transcripts}
+                uploadIdempotencyKey={transcriptUploadIdempotencyKey}
+              />
+            ) : (
+              <FixtureTranscriptCard
+                brainStatus={resolvedModel.setup.brainStatus}
+                detailsAvailable={detailsAvailable}
+                transcriptStatus={resolvedModel.setup.transcriptStatus}
+              />
+            )}
             <RoleBrainCard
               brainStatus={resolvedModel.setup.brainStatus}
               detailsAvailable={detailsAvailable}

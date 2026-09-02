@@ -1,8 +1,13 @@
 import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { projectRoleReadiness } from "@provena/domain";
 
 import { renderWithIntl } from "@/test/render-with-intl";
+
+vi.mock("@/features/roles/role-brain/transcript-actions", () => ({
+  pasteRoleTranscriptAction: vi.fn(),
+  uploadRoleTranscriptAction: vi.fn(),
+}));
 
 import { RoleOverviewScreen } from "./role-overview-screen";
 

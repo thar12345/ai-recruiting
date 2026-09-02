@@ -289,6 +289,54 @@
         },
         "transcript": {
           "title": "Intake transcript",
+          "liveDescription": "Paste or upload the intake transcript. It stays private and is not sent to AI until you request extraction.",
+          "inputMethodLabel": "Transcript input method",
+          "methods": {
+            "paste": "Paste text",
+            "upload": "Upload file"
+          },
+          "pasteHelp": "Plain text is stored as an immutable transcript version.",
+          "uploadLabel": "Transcript file",
+          "uploadHelp": ".txt, .md, or .vtt up to 900 KB",
+          "savePaste": "Save transcript",
+          "saveUpload": "Upload transcript",
+          "saving": "Saving…",
+          "uploading": "Uploading…",
+          "sources": {
+            "paste": "Pasted",
+            "upload": "Uploaded"
+          },
+          "success": {
+            "title": "Transcript saved",
+            "description": "Version {version, number} is now available on this role."
+          },
+          "errors": {
+            "title": "Transcript was not saved",
+            "binary": "The file contains binary or unsupported control characters.",
+            "empty": "Add transcript text before saving.",
+            "invalid_filename": "Use a simple filename without folders or traversal characters.",
+            "invalid_utf8": "The file must contain valid UTF-8 text.",
+            "line_too_long": "A transcript line is too long. Split it and try again.",
+            "malformed_vtt": "The WebVTT file has an invalid cue or timestamp.",
+            "too_large": "The transcript exceeds the 900 KB limit.",
+            "too_many_lines": "The transcript has too many lines.",
+            "unsupported_file": "Choose a matching .txt, .md, or .vtt text file.",
+            "conflict": "This form was already used for different content. Refresh and try again.",
+            "invalid_input": "Check the transcript and try again.",
+            "not_found": "This role is no longer available.",
+            "storage_unavailable": "Private file storage is temporarily unavailable. Nothing was saved.",
+            "unavailable": "Transcript storage is temporarily unavailable. Nothing was saved."
+          },
+          "history": {
+            "title": "Transcript history",
+            "description": "Each submission creates a new immutable version with stable source lines.",
+            "empty": "No transcript has been added yet.",
+            "label": "Saved transcript versions",
+            "summary": "Version {version, number} · {date} · {lines, number} lines",
+            "linesLabel": "Transcript version {version, number} lines",
+            "lineLabel": "Transcript line {line, number}",
+            "speaker": "{speaker}: "
+          },
           "sourceHint": "From your {source} recording",
           "dropTitle": "Drop the transcript file",
           "dropDescription": ".txt · .md · .vtt — or paste below",

@@ -96,6 +96,9 @@ function databaseHandle(
     loadRoleActivity: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    loadRoleBrainWorkspace: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     loadRoleDashboard: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -110,6 +113,9 @@ function databaseHandle(
       outcome: "actor_forbidden",
     }),
     recordTransition: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    recordRoleTranscript: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     revokeAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

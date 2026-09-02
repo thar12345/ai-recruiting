@@ -339,11 +339,11 @@ interface RecoveryCatalogClient {
   readonly query: (statement: string) => Promise<unknown>;
 }
 
-export async function bootstrapManagedAuthCatalogForRecovery(
+export async function bootstrapManagedCatalogsForRecovery(
   client: RecoveryCatalogClient,
 ): Promise<void> {
-  // A template0 database omits managed schemas. Recovery needs the users key
-  // catalog for the Member FK and an empty identities catalog for isolation QA.
+  // A template0 database omits Supabase-managed schemas. Recovery needs only
+  // the key columns and functions referenced by checked application migrations.
   await client.query("create schema auth authorization supabase_admin");
   await client.query("grant usage on schema auth to supabase_auth_admin");
   await client.query(`create table auth.users (
@@ -358,6 +358,33 @@ export async function bootstrapManagedAuthCatalogForRecovery(
   await client.query(
     "alter table auth.identities owner to supabase_auth_admin",
   );
+  await client.query(`create function auth.uid()
+returns uuid
+language sql
+stable
+as $function$
+  select nullif(
+    pg_catalog.current_setting('request.jwt.claim.sub', true),
+    ''
+  )::uuid
+$function$`);
+  await client.query("create schema storage authorization supabase_admin");
+  await client.query(`create table storage.buckets (
+    id text not null,
+    name text not null,
+    public boolean not null default false,
+    file_size_limit bigint,
+    allowed_mime_types text[],
+    constraint buckets_pkey primary key (id),
+    constraint buckets_name_key unique (name)
+  )`);
+  await client.query(`create table storage.objects (
+    id uuid not null default pg_catalog.gen_random_uuid(),
+    bucket_id text,
+    name text,
+    constraint objects_pkey primary key (id)
+  )`);
+  await client.query("alter table storage.objects enable row level security");
 }
 
 export async function createRecoveryAuthUserPlaceholders(
@@ -605,7 +632,7 @@ export async function restoreProductionBackupLocally(
     try {
       await target.connect();
       await target.query("create schema extensions authorization postgres");
-      await bootstrapManagedAuthCatalogForRecovery(target);
+      await bootstrapManagedCatalogsForRecovery(target);
       for (const migration of inventory) {
         for (const statement of migration.statements) {
           await target.query(statement);

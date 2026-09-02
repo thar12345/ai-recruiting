@@ -112,11 +112,15 @@ jobs:
           STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
           SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          SUPABASE_STORAGE_S3_ACCESS_KEY_ID: ${{ secrets.SUPABASE_STORAGE_S3_ACCESS_KEY_ID }}
+          SUPABASE_STORAGE_S3_ENDPOINT: ${{ vars.SUPABASE_STORAGE_S3_ENDPOINT }}
+          SUPABASE_STORAGE_S3_REGION: ${{ vars.SUPABASE_STORAGE_S3_REGION }}
+          SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY: ${{ secrets.SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY }}
         run: >-
           pnpm backup:production:restore:hosted -- preflight
           "${BACKUP_ID}" "${BUNDLE_DIRECTORY}" "${CONFIRM_RECOVERY_PROJECT_REF}"
 
-      - name: Restore and verify the hosted database backup
+      - name: Restore and verify the hosted backup
         id: restore
         env:
           BACKUP_ID: ${{ inputs.backup_id }}
@@ -127,6 +131,10 @@ jobs:
           STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
           SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          SUPABASE_STORAGE_S3_ACCESS_KEY_ID: ${{ secrets.SUPABASE_STORAGE_S3_ACCESS_KEY_ID }}
+          SUPABASE_STORAGE_S3_ENDPOINT: ${{ vars.SUPABASE_STORAGE_S3_ENDPOINT }}
+          SUPABASE_STORAGE_S3_REGION: ${{ vars.SUPABASE_STORAGE_S3_REGION }}
+          SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY: ${{ secrets.SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY }}
         run: >-
           pnpm backup:production:restore:hosted -- restore
           "${BACKUP_ID}" "${BUNDLE_DIRECTORY}" "${CONFIRM_RECOVERY_PROJECT_REF}"
@@ -141,6 +149,10 @@ jobs:
           STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
           SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          SUPABASE_STORAGE_S3_ACCESS_KEY_ID: ${{ secrets.SUPABASE_STORAGE_S3_ACCESS_KEY_ID }}
+          SUPABASE_STORAGE_S3_ENDPOINT: ${{ vars.SUPABASE_STORAGE_S3_ENDPOINT }}
+          SUPABASE_STORAGE_S3_REGION: ${{ vars.SUPABASE_STORAGE_S3_REGION }}
+          SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY: ${{ secrets.SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY }}
         run: >-
           pnpm backup:production:restore:hosted -- cleanup
           "${CONFIRM_RECOVERY_PROJECT_REF}"
@@ -171,8 +183,8 @@ jobs:
             echo "- Source project: \`${PRODUCTION_SUPABASE_PROJECT_REF}\`"
             echo "- Recovery project: \`${RECOVERY_SUPABASE_PROJECT_REF}\`"
             echo "- Exact retained object versions and checksums: verified"
-            echo "- Hosted database restore and readback: verified"
-            echo "- Storage buckets and objects: 0 (required by preflight)"
+            echo "- Hosted database and classified Storage restore: verified"
+            echo "- Classified Storage buckets and exact object inventory: restored and verified"
             echo "- Auth users/identities and login-capable Provena roles: 0"
             echo "- Recovery target cleanup: verified"
           } >> "${GITHUB_STEP_SUMMARY}"

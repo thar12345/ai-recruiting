@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -18,6 +18,16 @@ const common = englishMessages.Product.Common;
 const notFoundCopy = englishMessages.AppState.notFound;
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+
+async function submitServerAction(page: Page, button: Locator): Promise<void> {
+  const responsePromise = page.waitForResponse((response) => {
+    const request = response.request();
+    return request.method() === "POST" && "next-action" in request.headers();
+  });
+  await button.click();
+  const response = await responsePromise;
+  expect(response.ok()).toBe(true);
+}
 
 async function expectDeferredRoleDependencies(
   page: Page,
@@ -205,6 +215,167 @@ test.describe("live Roles register", () => {
         .getByText(`${fixture.companyName} · ${fixture.activeRoleTitle}`),
     ).toBeVisible();
     await expect(page.getByText("Warp · Sr SDR")).toHaveCount(0);
+  });
+
+  test("persists pasted and uploaded transcript versions through the private intake boundary", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    await page.goto(`/roles/${fixture.draftRoleId}`);
+
+    const transcriptCard = page
+      .locator('[data-slot="card"]')
+      .filter({ hasText: role.overview.transcript.liveDescription });
+    await expect(transcriptCard).toBeVisible();
+    await transcriptCard
+      .getByLabel(role.overview.transcript.pasteLabel)
+      .fill(
+        "Manager: This synthetic role is remote in Canada.\nCandidate: I can work Eastern hours.",
+      );
+    await submitServerAction(
+      page,
+      transcriptCard.getByRole("button", {
+        name: role.overview.transcript.savePaste,
+      }),
+    );
+
+    const firstVersion = transcriptCard.getByText(/Version 1/u);
+    await expect(firstVersion).toBeVisible();
+    await firstVersion.click();
+    await expect(
+      transcriptCard.getByText("This synthetic role is remote in Canada."),
+    ).toBeVisible();
+    await expect(
+      transcriptCard.getByText("I can work Eastern hours."),
+    ).toBeVisible();
+
+    await transcriptCard
+      .getByRole("tab", { name: role.overview.transcript.methods.upload })
+      .click();
+    await transcriptCard
+      .getByLabel(role.overview.transcript.uploadLabel)
+      .setInputFiles({
+        buffer: Buffer.from(
+          "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<v Manager>Canada is required\n\n00:00:04.000 --> 00:00:06.000\n<v Candidate>Understood",
+          "utf8",
+        ),
+        mimeType: "text/vtt",
+        name: "synthetic-intake.vtt",
+      });
+    await submitServerAction(
+      page,
+      transcriptCard.getByRole("button", {
+        name: role.overview.transcript.saveUpload,
+      }),
+    );
+
+    await expect(transcriptCard.getByText(/Version 2/u)).toBeVisible();
+    await page.reload();
+    await expect(transcriptCard.getByText(/Version 1/u)).toBeVisible();
+    const secondVersion = transcriptCard.getByText(/Version 2/u);
+    await expect(secondVersion).toBeVisible();
+    await secondVersion.click();
+    await expect(transcriptCard.getByText("Canada is required")).toBeVisible();
+    await expect(transcriptCard.getByText("0:01")).toBeVisible();
+
+    await transcriptCard
+      .getByRole("tab", { name: role.overview.transcript.methods.upload })
+      .click();
+    await transcriptCard
+      .getByLabel(role.overview.transcript.uploadLabel)
+      .setInputFiles({
+        buffer: Buffer.from("not a supported transcript", "utf8"),
+        mimeType: "application/pdf",
+        name: "synthetic-intake.pdf",
+      });
+    await submitServerAction(
+      page,
+      transcriptCard.getByRole("button", {
+        name: role.overview.transcript.saveUpload,
+      }),
+    );
+    await expect(
+      transcriptCard.getByText(
+        role.overview.transcript.errors.unsupported_file,
+      ),
+    ).toBeVisible();
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    const workspaceOverflow = await page
+      .locator('[data-slot="sidebar-inset"]')
+      .evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(workspaceOverflow).toBeLessThanOrEqual(1);
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-transcript-intake-mobile-axe-results",
+      page,
+      testInfo,
+    });
+  });
+
+  test("round-trips text and Markdown transcript uploads after reload", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    await page.goto(`/roles/${fixture.draftRoleId}`);
+    const transcriptCard = page
+      .locator('[data-slot="card"]')
+      .filter({ hasText: role.overview.transcript.liveDescription });
+    const uploads = [
+      {
+        content: "Manager: Plain text round trip",
+        mimeType: "text/plain",
+        name: "synthetic-intake.txt",
+        version: 1,
+      },
+      {
+        content: "Manager: Markdown round trip",
+        mimeType: "text/markdown",
+        name: "synthetic-intake.md",
+        version: 2,
+      },
+    ] as const;
+
+    for (const upload of uploads) {
+      await transcriptCard
+        .getByRole("tab", { name: role.overview.transcript.methods.upload })
+        .click();
+      await transcriptCard
+        .getByLabel(role.overview.transcript.uploadLabel)
+        .setInputFiles({
+          buffer: Buffer.from(upload.content, "utf8"),
+          mimeType: upload.mimeType,
+          name: upload.name,
+        });
+      await submitServerAction(
+        page,
+        transcriptCard.getByRole("button", {
+          name: role.overview.transcript.saveUpload,
+        }),
+      );
+      await expect(
+        transcriptCard.getByText(new RegExp(`Version ${upload.version}`, "u")),
+      ).toBeVisible();
+    }
+
+    await page.reload();
+    for (const upload of uploads) {
+      const version = transcriptCard.getByText(
+        new RegExp(`Version ${upload.version}`, "u"),
+      );
+      await expect(version).toBeVisible();
+      await version.click();
+      await expect(
+        transcriptCard.getByText(upload.content.replace("Manager: ", "")),
+      ).toBeVisible();
+    }
   });
 
   test("falls back from an unsafe JD URL, creates one atomic Draft, and reopens it safely", async ({

@@ -133,6 +133,11 @@ Company Brain root, pending generation job, and registered PII-free outbox
 request; no checked workflow consumes it. Draft intake can persist pasted text
 or text extracted by the hardened, server-only public-HTTPS JD adapter after a
 read-only idempotency preflight and before its write transaction.
+The checked Role transcript slice accepts pasted text or validated `.txt`,
+`.md`, and `.vtt` uploads, stores immutable transcript versions and stable
+source lines through active-Member-pair-checked functions, and keeps uploaded
+bytes in the private `intake-transcripts` Storage bucket. It makes no AI or
+workflow call.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression remains client-only because its protected functions and grants are
@@ -239,8 +244,11 @@ Overview keeps unread setup facts unavailable rather than treating fixture
 values as stored truth. Its publish checklist contains only JD, Slack channel,
 and warmed inbox; each currently renders unavailable while the A1 setup
 projection and B-A1-READ are absent. Brain approval is a separate unavailable
-gate until the A2 seam lands. The Sourcing, Candidates, and Outreach tab controls
-are disabled with an explanation; this fallback does not guard direct sub-route
+gate, but the transcript panel now persists pasted or privately uploaded
+`.txt`, `.md`, and `.vtt` intake transcripts and reloads their immutable
+versions and stable source lines. Extraction, Brain editing, and Brain approval
+remain unavailable. The Sourcing, Candidates, and Outreach tab controls are
+disabled with an explanation; this fallback does not guard direct sub-route
 URLs. Google-only login, session guards, current-Member reauthorization, real
 shell identity, and logout are implemented; the checked local/CI browser suite
 uses synthetic Supabase identities and never calls Google. The Settings Member
@@ -258,7 +266,7 @@ approved activation.
 | `/login`                               | sole public human product entry                          |
 | `/not-authorized`                      | generic Auth denial transition with logout               |
 | `/roles`                               | live lifecycle dashboard + atomic Draft/Company intake   |
-| `/roles/[roleId]`                      | live Role identity + fail-closed unavailable setup facts |
+| `/roles/[roleId]`                      | live identity + transcript intake; setup unavailable     |
 | `/roles/[roleId]/sourcing`             | strategy, sourcing runs, results, and imports            |
 | `/roles/[roleId]/review`               | live Role identity + fixture-backed focused review queue |
 | `/roles/[roleId]/candidates`           | candidate table and detail drawer                        |

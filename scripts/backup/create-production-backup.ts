@@ -48,10 +48,16 @@ export interface CommandResult {
   readonly stdout: string;
 }
 
+export type CommandEnvironment = Readonly<{
+  AWS_ACCESS_KEY_ID: string;
+  AWS_SECRET_ACCESS_KEY: string;
+}>;
+
 export interface CommandRunner {
   readonly run: (
     command: string,
     arguments_: readonly string[],
+    environment?: CommandEnvironment,
   ) => CommandResult;
 }
 
@@ -70,9 +76,18 @@ interface ListedStorageObject {
 
 export function systemCommandRunner(): CommandRunner {
   return {
-    run: (command, arguments_) => {
+    run: (command, arguments_, environment) => {
       const result = spawnSync(command, arguments_, {
         encoding: "utf8",
+        env:
+          environment === undefined
+            ? undefined
+            : {
+                // Recovery passes only the two scoped S3 credentials. Keep a
+                // fixed executable path without inheriting unrelated secrets.
+                PATH: "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+                ...environment,
+              },
         maxBuffer: 100 * 1024 * 1024,
         shell: false,
         stdio: ["ignore", "pipe", "pipe"],

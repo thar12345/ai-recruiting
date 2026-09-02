@@ -178,6 +178,10 @@ describe("hosted production recovery environment", () => {
     STAGING_SUPABASE_PROJECT_REF: stagingProjectRef,
     SUPABASE_PROJECT_REF: projectRef,
     SUPABASE_REGION: "us-east-1",
+    SUPABASE_STORAGE_S3_ACCESS_KEY_ID: "recovery-storage-access-key",
+    SUPABASE_STORAGE_S3_ENDPOINT: `https://${projectRef}.storage.supabase.co/storage/v1/s3`,
+    SUPABASE_STORAGE_S3_REGION: "us-east-1",
+    SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY: "recovery-storage-secret-key",
   } as const;
 
   it("returns one distinct TLS recovery target", () => {
@@ -189,6 +193,12 @@ describe("hosted production recovery environment", () => {
       projectRef,
       region: "us-east-1",
       stagingProjectRef,
+      storage: {
+        accessKeyId: "recovery-storage-access-key",
+        endpoint: recoveryEnvironment.SUPABASE_STORAGE_S3_ENDPOINT,
+        region: "us-east-1",
+        secretAccessKey: "recovery-storage-secret-key",
+      },
     });
     expect(Object.isFrozen(config)).toBe(true);
   });
@@ -204,6 +214,9 @@ describe("hosted production recovery environment", () => {
     },
     {
       DIRECT_URL: `postgresql://postgres.${projectRef}:recovery-secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=disable`,
+    },
+    {
+      SUPABASE_STORAGE_S3_ENDPOINT: `https://${productionProjectRef}.storage.supabase.co/storage/v1/s3`,
     },
   ])("rejects a non-isolated recovery boundary", (overrides) => {
     expect(() =>

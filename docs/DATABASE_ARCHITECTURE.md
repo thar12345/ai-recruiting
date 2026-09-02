@@ -912,7 +912,7 @@ Use private buckets with bucket-level MIME/size limits and RLS on `storage.objec
 
 | Bucket                  | Contents                                                         | Suggested initial limit/retention                                        |
 | ----------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `intake-transcripts`    | Granola transcript uploads                                       | Text/PDF/doc formats only after parser spike; engagement retention       |
+| `intake-transcripts`    | Granola transcript uploads                                       | Private `.txt`, `.md`, or `.vtt`; 900,000 bytes; engagement retention    |
 | `imports`               | Candidate and optional DNC CSVs                                  | CSV/plain text; delete raw object after normalized rows and audit window |
 | `integration-artifacts` | HeyReach exports, raw JD fetches, exceptional provider artifacts | Short retention; generated exports are reproducible                      |
 
@@ -921,7 +921,7 @@ Use private buckets with bucket-level MIME/size limits and RLS on `storage.objec
 - Sanitize filenames, verify detected content type, cap decompressed size, reject active content, and scan uploads before parsing where supported.
 - Store checksums and lifecycle metadata in `file_artifacts`; never place file bytes or large base64 payloads in PostgreSQL.
 - Supabase database backups do not include Storage objects. Define a separate Storage recovery/export policy before live client data.
-- A database transaction cannot atomically commit Storage bytes. Upload to a quarantine path, verify, then commit metadata; lifecycle jobs delete unreferenced objects.
+- A database transaction cannot atomically commit Storage bytes. The live transcript intake validates bytes before upload, writes an opaque object path, commits `file_artifacts` and transcript metadata atomically, and immediately attempts object cleanup when that commit fails. Later lifecycle work must still reconcile orphaned objects after interrupted cleanup.
 
 ## Realtime and cache freshness
 

@@ -1,6 +1,6 @@
 # Provena OS Infrastructure Architecture
 
-**Status:** Target hosted architecture; workspace, configuration, generic database, local Auth admission/Member access and guarded browser Auth, local Supabase/Inngest, both deployable shells, runtime logging/tracing/error instrumentation, application/database CI, hosted Supabase provisioning, protected additive staging/production releases, checked AWS backup foundation/execution/recovery monitoring with bound-Member reconciliation, and manual hosted database-recovery automation are implemented; hosted Auth/provider/hook activation remains pending<br>
+**Status:** Target hosted architecture; workspace, configuration, generic database, local Auth admission/Member access and guarded browser Auth, local Supabase/Inngest, both deployable shells, runtime logging/tracing/error instrumentation, application/database CI, hosted Supabase provisioning, protected additive staging/production releases, checked AWS backup foundation/execution/recovery monitoring with bound-Member reconciliation, and manual hosted database-and-classified-Storage recovery automation are implemented; hosted Auth/provider/hook activation remains pending<br>
 **Last updated:** August 30, 2026
 
 The [MVP PRD](./PRD.md) is the product source of truth. This document defines deployment and operational boundaries for the stack selected in [Technology Stack](./TECH_STACK.md); [Database Architecture](./DATABASE_ARCHITECTURE.md) owns the logical model and [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) owns executable migrations. Exact Vercel resources, secrets, releases, workflows, and runbooks live in [Environments, Secrets, and Deployment](./ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md), [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md), and [Operations Runbooks](./OPERATIONS_RUNBOOKS.md).
@@ -69,18 +69,18 @@ flowchart LR
 
 Inngest Cloud stores orchestration state and invokes Provena-owned HTTP handlers; V1 function code runs on Vercel. Railway is not a default worker or Inngest handler tier. Add it only if the Slack or provider spike proves that production needs a continuous socket, stream, or other integration transport that cannot be expressed as bounded Inngest work. Revisit Inngest Connect only after a measured runtime constraint justifies moving handler execution.
 
-| Boundary                    | Responsibility                                                                                   |
-| --------------------------- | ------------------------------------------------------------------------------------------------ |
-| Vercel web                  | UI, authenticated commands, OAuth callbacks, signed webhook ingress, and shallow liveness        |
-| Vercel workflow handlers    | Bounded AI, sourcing, enrichment, provider actions, polling, reconciliation, and outbox dispatch |
-| Inngest Cloud               | Scheduling, durable execution state, retries, waits, concurrency, and signed handler invocation  |
-| Supabase                    | PostgreSQL source of truth, Google Auth, private Storage, backups, and managed data services     |
-| Optional Railway connector  | A narrowly scoped persistent integration transport; no canonical state                           |
-| GitHub Actions release job  | The single controlled migration execution and post-migration verification                        |
-| GitHub Actions backup job   | Read-only logical export and independent Storage copy to versioned, encrypted AWS S3             |
-| GitHub Actions recovery job | Manual current-schema database restore and cleanup in the dedicated no-traffic Supabase project  |
-| AWS backup monitor          | Hourly exact-version completion health/age metrics and owned encrypted email alarms              |
-| Sentry/OTLP backends        | Runtime errors/logs, release source maps, and OpenTelemetry spans after hosted activation        |
+| Boundary                    | Responsibility                                                                                                         |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Vercel web                  | UI, authenticated commands, OAuth callbacks, signed webhook ingress, and shallow liveness                              |
+| Vercel workflow handlers    | Bounded AI, sourcing, enrichment, provider actions, polling, reconciliation, and outbox dispatch                       |
+| Inngest Cloud               | Scheduling, durable execution state, retries, waits, concurrency, and signed handler invocation                        |
+| Supabase                    | PostgreSQL source of truth, Google Auth, private Storage, backups, and managed data services                           |
+| Optional Railway connector  | A narrowly scoped persistent integration transport; no canonical state                                                 |
+| GitHub Actions release job  | The single controlled migration execution and post-migration verification                                              |
+| GitHub Actions backup job   | Read-only logical export and independent Storage copy to versioned, encrypted AWS S3                                   |
+| GitHub Actions recovery job | Manual current-schema database and classified-Storage restore and cleanup in the dedicated no-traffic Supabase project |
+| AWS backup monitor          | Hourly exact-version completion health/age metrics and owned encrypted email alarms                                    |
+| Sentry/OTLP backends        | Runtime errors/logs, release source maps, and OpenTelemetry spans after hosted activation                              |
 
 The web and workflow handlers share source-export TypeScript packages compiled by Next.js, but are separate `apps/web` and `apps/workflows` Vercel projects in both staging and production before bulk or outbound provider execution credentials are introduced.
 

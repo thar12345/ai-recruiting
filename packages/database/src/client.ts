@@ -6,6 +6,7 @@ import type {
   CompanyOverviewPort,
   CompanySuppressionPort,
   OutreachSendingPort,
+  RoleBrainPort,
   RoleDashboardPort,
   RoleIntakePort,
 } from "@provena/application";
@@ -35,6 +36,7 @@ import {
 } from "./company-suppression-repository.ts";
 import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
 import { createRoleDashboardRepository } from "./role-dashboard-repository.ts";
+import { createRoleBrainRepository } from "./role-brain-repository.ts";
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
@@ -61,6 +63,7 @@ export interface Database
     CompanySuppressionPort,
     MemberAdministrationPort,
     OutreachSendingPort,
+    RoleBrainPort,
     RoleDashboardPort,
     RoleIntakePort {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
@@ -208,6 +211,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const roleDashboard = createRoleDashboardRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const roleBrain = createRoleBrainRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -411,6 +418,14 @@ export function createDatabase(
       }
       return roleDashboard.loadRoleActivity(...arguments_);
     },
+    loadRoleBrainWorkspace: async (
+      ...arguments_: Parameters<RoleBrainPort["loadRoleBrainWorkspace"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleBrain.loadRoleBrainWorkspace(...arguments_);
+    },
     loadRoleDashboard: async (
       ...arguments_: Parameters<RoleDashboardPort["loadRoleDashboard"]>
     ) => {
@@ -434,6 +449,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return outreachSending.orderSendingDomain(...arguments_);
+    },
+    recordRoleTranscript: async (
+      ...arguments_: Parameters<RoleBrainPort["recordRoleTranscript"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return roleBrain.recordRoleTranscript(...arguments_);
     },
     // Operator screens and background provider work both move candidates, so
     // this is the one port the worker runtime shares with the web runtime.

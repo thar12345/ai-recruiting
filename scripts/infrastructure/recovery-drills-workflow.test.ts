@@ -110,10 +110,18 @@ test("downloads one exact retained backup with read-only OIDC credentials", () =
 test("preflights the exact bundle before any recovery-target mutation", () => {
   const preflight = step(
     "Preflight hosted recovery",
-    "Restore and verify the hosted database backup",
+    "Restore and verify the hosted backup",
   );
   assert.match(preflight, /id: preflight/u);
   assert.match(preflight, /DIRECT_URL: \$\{\{ secrets[.]DIRECT_URL \}\}/u);
+  assert.match(
+    preflight,
+    /SUPABASE_STORAGE_S3_ACCESS_KEY_ID: \$\{\{ secrets[.]SUPABASE_STORAGE_S3_ACCESS_KEY_ID \}\}/u,
+  );
+  assert.match(
+    preflight,
+    /SUPABASE_STORAGE_S3_ENDPOINT: \$\{\{ vars[.]SUPABASE_STORAGE_S3_ENDPOINT \}\}/u,
+  );
   assert.match(
     preflight,
     /pnpm backup:production:restore:hosted -- preflight\s+"\$\{BACKUP_ID\}" "\$\{BUNDLE_DIRECTORY\}" "\$\{CONFIRM_RECOVERY_PROJECT_REF\}"/u,
@@ -125,13 +133,13 @@ test("preflights the exact bundle before any recovery-target mutation", () => {
   );
   assert.ok(
     workflow.indexOf("- name: Preflight hosted recovery") <
-      workflow.indexOf("- name: Restore and verify the hosted database backup"),
+      workflow.indexOf("- name: Restore and verify the hosted backup"),
   );
 });
 
 test("restores only into the isolated hosted recovery project", () => {
   const restore = step(
-    "Restore and verify the hosted database backup",
+    "Restore and verify the hosted backup",
     "Reset and verify the recovery target",
   );
   assert.match(restore, /id: restore/u);
@@ -140,6 +148,7 @@ test("restores only into the isolated hosted recovery project", () => {
   assert.match(restore, /STAGING_SUPABASE_PROJECT_REF/u);
   assert.match(restore, /SUPABASE_PROJECT_REF/u);
   assert.match(restore, /SUPABASE_REGION/u);
+  assert.match(restore, /SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY/u);
   assert.match(
     restore,
     /pnpm backup:production:restore:hosted -- restore\s+"\$\{BACKUP_ID\}" "\$\{BUNDLE_DIRECTORY\}" "\$\{CONFIRM_RECOVERY_PROJECT_REF\}"/u,
@@ -157,13 +166,14 @@ test("always resets the dedicated recovery target after an attempted drill", () 
     cleanup,
     /if: \$\{\{ always\(\) && steps[.]preflight[.]outcome == 'success' \}\}/u,
   );
+  assert.match(cleanup, /SUPABASE_STORAGE_S3_ENDPOINT/u);
   assert.match(
     cleanup,
     /pnpm backup:production:restore:hosted -- cleanup\s+"\$\{CONFIRM_RECOVERY_PROJECT_REF\}"/u,
   );
   assert.doesNotMatch(cleanup, /AWS_/u);
   assert.ok(
-    workflow.indexOf("- name: Restore and verify the hosted database backup") <
+    workflow.indexOf("- name: Restore and verify the hosted backup") <
       workflow.indexOf("- name: Reset and verify the recovery target"),
   );
 });
@@ -184,7 +194,8 @@ test("removes downloaded bytes and records only successful non-sensitive evidenc
   assert.match(evidence, /steps[.]remove_bundle[.]outcome == 'success'/u);
   assert.match(evidence, /GITHUB_STEP_SUMMARY/u);
   assert.match(evidence, /Exact retained object versions and checksums/u);
-  assert.match(evidence, /Hosted database restore and readback/u);
+  assert.match(evidence, /Hosted database and classified Storage restore/u);
+  assert.match(evidence, /Classified Storage buckets/u);
   assert.match(evidence, /Auth users\/identities/u);
   assert.match(evidence, /login-capable Provena roles/u);
   assert.match(evidence, /Recovery target cleanup/u);
@@ -193,7 +204,6 @@ test("removes downloaded bytes and records only successful non-sensitive evidenc
 
 test("does not expose production sources, product credentials, or backup artifacts", () => {
   assert.doesNotMatch(workflow, /BACKUP_DATABASE_URL/u);
-  assert.doesNotMatch(workflow, /SUPABASE_STORAGE_S3_/u);
   assert.doesNotMatch(workflow, /SUPABASE_ACCESS_TOKEN/u);
   assert.doesNotMatch(workflow, /INNGEST_|SENTRY_|VERCEL_/u);
   assert.doesNotMatch(workflow, /upload-artifact|download-artifact/u);
