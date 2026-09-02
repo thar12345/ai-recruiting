@@ -1,15 +1,15 @@
 # Sending infrastructure completion implementation plan
 
-| Field                    | Value                                                                            |
-| ------------------------ | -------------------------------------------------------------------------------- |
-| Status                   | `Draft`                                                                          |
-| Owner                    | Tharsihan (Engineer B)                                                           |
-| Tracking                 | Linear project "Sending infrastructure (Instantly)" — created with the S-tickets |
-| Target                   | V1 — PRD §3.4 "Sending infrastructure"                                           |
-| Target branch            | `main`                                                                           |
-| Verified repository base | `eae383ecb20a49720a7e3ee5a6f4f67bab15b038`                                       |
-| Last verified            | `2026-09-02`                                                                     |
-| Review cadence           | After each slice merges, and whenever an Instantly observation changes a row     |
+| Field                    | Value                                                                             |
+| ------------------------ | --------------------------------------------------------------------------------- |
+| Status                   | `Draft`                                                                           |
+| Owner                    | Tharsihan (Engineer B)                                                            |
+| Tracking                 | Linear project "Sending infrastructure (Instantly)", 32 tickets in six milestones |
+| Target                   | V1 — PRD §3.4 "Sending infrastructure"                                            |
+| Target branch            | `main`                                                                            |
+| Verified repository base | `eae383ecb20a49720a7e3ee5a6f4f67bab15b038`                                        |
+| Last verified            | `2026-09-02`                                                                      |
+| Review cadence           | After each slice merges, and whenever an Instantly observation changes a row      |
 
 ## Outcome
 
@@ -816,7 +816,11 @@ stored connection row rather than a fixture label.
 - `supabase/migrations/<ts>_sending_card_commands.sql` —
   `private.retire_role_sending(...)` for the web role: retires the domain and
   its mailboxes (`retired_at`) so `setup_role_sending` accepts a new domain
-  name; refused for a domain whose mailbox has sent. And
+  name; refused for a domain whose mailbox has sent. The same migration
+  replaces `sending_domains_one_per_role_key` (`unique (role_id)`, no retired
+  filter) with a partial unique index on `role_id where retired_at is null`;
+  without it the second setup fails on the constraint rather than in the
+  function. And
   `private.update_sending_inbox_identity(...)`: changes first name, last name
   or signature on a mailbox that has not sent; the existing freeze trigger
   refuses it afterwards. The S3 sync carries the change to Instantly.
@@ -942,6 +946,7 @@ fixture-backed.
 | `2026-09-02` | `eae383e` | Official `@instantlyai/sdk@1.0.0-beta.1` unpacked and smoke-tested live: injected fetch, per-call signal, `ResponseError` 401/404, `FetchError` on timeout, no response validation; adopted as S3's transport                                                                                                                                                                                                                                                                                                | Owner reviews the plan                                                          |
 | `2026-09-02` | `eae383e` | Section-by-section review with the owner. Decisions: dialog-time availability check via an internal workflows route; explicit ambiguous state in the effect store; warm-up sample counts stored; first and last name replace the display name; drop `daily_cap`; analytics health score; Google pilot; keep 70; allow submit when unverified; wake deferred; Settings card shows mailbox counts                                                                                                              | Owner declares the plan final; then the implementation plan and Linear tickets  |
 | `2026-09-02` | `eae383e` | CPL-experience review of the whole journey. Adopted: add a mailbox after setup via an extra-accounts order and a second event; edit name and signature until first send, carried by the sync; simulation as the submit-time check with no price shown; CPL-fixable versus Provena-ops failure split; collapsed line shows the next actionable fact; mailbox terminology and stale copy fixed. Deferred: overview entry point, cross-Role summary, retire, provisioning-duration copy, prefill, notifications | Owner declares the plan final                                                   |
+| `2026-09-02` | `0e64231` | Plan declared final. Five independent re-verifications of the surveys at this head; drift recorded beside the notes. Implementation plan written: 32 tickets in six waves on an eight-migration spine. Two sequencing changes, no decision change: the first/last-name split lands before the S3 sync because the sync compares those columns; S5's retire command needs the one-domain-per-Role key replaced by a partial unique index                                                                      | Create the Linear tickets; start wave 0 in parallel and S1.3 on the spine       |
 
 ## Completion and archive
 
