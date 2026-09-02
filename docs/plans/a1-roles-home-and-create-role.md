@@ -703,8 +703,9 @@ remaining limitations are explicit:
   and exactly-once consumer evidence remain unavailable.
 - **B:** B-A1-READ is unpublished, so activity and warm-up facts remain
   unavailable rather than fabricated from B-owned storage.
-- **A2:** the Role Brain component and approval seam are unpublished, so Brain
-  approval cannot be exercised and downstream tab controls remain locked.
+- **A2:** transcript intake, grounded generation, immutable edit, exact-current
+  approval, and the Brain readiness operand are published by the A2 stack. A1
+  consumes only that operand; a stale or absent approval locks the tab controls.
 - **DNC:** B-A1-SUPPRESSION is unpublished, so the CSV control remains disabled,
   handcrafted uploads fail closed, and no import or suppression effect is
   claimed.

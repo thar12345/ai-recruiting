@@ -2,7 +2,7 @@
 
 | Field                    | Value                                                        |
 | ------------------------ | ------------------------------------------------------------ |
-| Status                   | `In progress — P1/P2 implemented; P3 next`                   |
+| Status                   | `In progress — P1–P3 implemented; P4 next`                   |
 | Owner                    | `Engineer A / A2`                                            |
 | Tracking                 | Directly requested; link the stack tracking issue when filed |
 | Target                   | A2 / V1-INT-18…22 and V1-INT-28                              |
@@ -48,16 +48,15 @@ Triage work.
 
 ## Current evidence
 
-| Claim                                                                                                                                     | Evidence or reproduction                                          | Source/path                                                                                                                          | Verified at                                             |
-| ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| Draft Role creation already creates one empty Role Brain root                                                                             | Inspect the protected inline-Company Role command                 | `supabase/migrations/20260901180000_create_roles_with_inline_companies.sql`                                                          | `785b8a25c75de9ebc6ab0a1088932425ced1d574 / 2026-09-02` |
-| Transcript, Brain version, item, evidence, approval, prompt, and AI Run tables exist but are default-deny                                 | Inspect the V1 baseline and current grants                        | `supabase/migrations/20260830020852_create_v1_product_schema_baseline.sql`                                                           | `785b8a25c75de9ebc6ab0a1088932425ced1d574 / 2026-09-02` |
-| The live Role workspace supplies Brain and checklist facts as unavailable                                                                 | Inspect the live loader                                           | `apps/web/src/features/roles/role-workspace-data.ts`                                                                                 | `785b8a25c75de9ebc6ab0a1088932425ced1d574 / 2026-09-02` |
-| The Overview transcript and Brain cards still read fixtures                                                                               | Inspect the live Overview component                               | `apps/web/src/features/roles/components/role-overview-screen.tsx`, `apps/web/src/features/roles/overview-fixtures.ts`                | `785b8a25c75de9ebc6ab0a1088932425ced1d574 / 2026-09-02` |
-| The pure tab gate already unlocks only when current and latest-approved Brain version IDs match                                           | Run/read the focused domain tests                                 | `packages/domain/src/role-readiness.ts`, `packages/domain/test/role-readiness.test.ts`                                               | `785b8a25c75de9ebc6ab0a1088932425ced1d574 / 2026-09-02` |
-| The generic outbox rules and application dispatcher exist, but the protected claim/finalize SQL and registered dispatcher workflow do not | Search for `private.claim_outbox_events` and `dispatch-outbox-v1` | `packages/domain/src/outbox-dispatch.ts`, `packages/application/src/outbox-dispatch.ts`, `docs/INNGEST_AND_INTEGRATION_CONTRACTS.md` | `785b8a25c75de9ebc6ab0a1088932425ced1d574 / 2026-09-02` |
-| The workflow endpoint currently registers only the infrastructure canary                                                                  | Inspect the `serve` function list                                 | `apps/workflows/src/app/api/inngest/route.ts`                                                                                        | `785b8a25c75de9ebc6ab0a1088932425ced1d574 / 2026-09-02` |
-| `OPENAI_API_KEY` is in the target secret catalogue but not the checked workflows runtime schema or local templates                        | Compare the environment contract and parser                       | `docs/ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md`, `packages/config/src/internal/runtime-env.ts`, `.env.example`                         | `785b8a25c75de9ebc6ab0a1088932425ced1d574 / 2026-09-02` |
+| Claim                                                                                                                                       | Evidence or reproduction                          | Source/path                                                                                                                                                                          | Verified at                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| Draft Role creation already creates one empty Role Brain root                                                                               | Inspect the protected inline-Company Role command | `supabase/migrations/20260901180000_create_roles_with_inline_companies.sql`                                                                                                          | `785b8a25c75de9ebc6ab0a1088932425ced1d574 / 2026-09-02` |
+| Transcript, generation, immutable edit, exact-current approval, and approval-read functions have narrow runtime grants                      | Inspect forward migrations and pgTAP grants       | `supabase/migrations/20260902120000_activate_role_brain_transcript_intake.sql`, `20260902150000_activate_role_brain_generation.sql`, `20260902170007_activate_role_brain_review.sql` | P3 working tree / 2026-09-02                            |
+| The live Role workspace supplies the persisted A2 approval operand while JD, Slack, warmed inbox, and B activity stay unavailable           | Run/read the workspace loader tests               | `apps/web/src/features/roles/role-workspace-data.ts`, `apps/web/src/features/roles/role-workspace-data.test.ts`                                                                      | P3 working tree / 2026-09-02                            |
+| The Overview transcript and Brain cards use persisted A2 data, edits create immutable versions, and exact approval drives the existing gate | Run/read component and database tests             | `apps/web/src/features/roles/role-brain/role-brain-live-card.tsx`, `supabase/tests/18_role_brain_review.test.sql`                                                                    | P3 working tree / 2026-09-02                            |
+| The public guard fails closed unless current and latest-approved Brain version IDs match                                                    | Run the focused domain/application tests          | `packages/domain/src/role-brain-review.ts`, `packages/application/src/role-brain-review.ts`                                                                                          | P3 working tree / 2026-09-02                            |
+| A2 dispatches only its Role Brain generation event; the generic dispatcher and every B event remain inactive                                | Inspect allowlist and workflow registry tests     | `supabase/migrations/20260902150000_activate_role_brain_generation.sql`, `apps/workflows/src/inngest/outbox-dispatcher.ts`                                                           | `5d11832135e0458b769e44758345cfb431553c9a / 2026-09-02` |
+| `OPENAI_API_KEY` is accepted only by the workflows runtime and no value is checked in                                                       | Run config/environment access tests               | `packages/config/src/internal/runtime-env.ts`, `.env.example`                                                                                                                        | `5d11832135e0458b769e44758345cfb431553c9a / 2026-09-02` |
 
 ### Known gaps and assumptions
 
@@ -306,12 +305,12 @@ main ──► P1 ──► P2 ──► P3 ──► P4
        (Role Brain event only)
 ```
 
-| ID  | Outcome                                                          | Branch                          | Base branch/PR | Base SHA                                   | Depends on             | Owner        | Status        | PR                                                         |
-| --- | ---------------------------------------------------------------- | ------------------------------- | -------------- | ------------------------------------------ | ---------------------- | ------------ | ------------- | ---------------------------------------------------------- |
-| P1  | Persist and render transcript intake                             | `feat/a2-transcript-intake`     | `main`         | `742407fa6f2ae93404aa9ef52c170d9ddeb40f76` | N/A                    | A2 developer | Implemented   | [#174](https://github.com/provena-eng/provena-os/pull/174) |
-| P2  | Generate a grounded draft Role Brain asynchronously              | `feat/a2-role-brain-generation` | P1 PR          | `579408a911be46f90a2337f109f97941a8a4054d` | P1; A2-only dispatcher | A2 developer | Implemented   | [#175](https://github.com/provena-eng/provena-os/pull/175) |
-| P3  | Edit and approve exact Brain versions; publish A2 readiness seam | `feat/a2-role-brain-approval`   | P2 PR          | Record the final P2 head before branching  | P2                     | A2 developer | Next          | N/A                                                        |
-| P4  | Review and apply weekly-sync Brain diffs                         | `feat/a2-weekly-brain-diffs`    | P3 PR          | Record the final P3 head before branching  | P3                     | A2 developer | Blocked by P3 | N/A                                                        |
+| ID  | Outcome                                                          | Branch                          | Base branch/PR | Base SHA                                   | Depends on             | Owner        | Status      | PR                                                         |
+| --- | ---------------------------------------------------------------- | ------------------------------- | -------------- | ------------------------------------------ | ---------------------- | ------------ | ----------- | ---------------------------------------------------------- |
+| P1  | Persist and render transcript intake                             | `feat/a2-transcript-intake`     | `main`         | `742407fa6f2ae93404aa9ef52c170d9ddeb40f76` | N/A                    | A2 developer | Implemented | [#174](https://github.com/provena-eng/provena-os/pull/174) |
+| P2  | Generate a grounded draft Role Brain asynchronously              | `feat/a2-role-brain-generation` | P1 PR          | `579408a911be46f90a2337f109f97941a8a4054d` | P1; A2-only dispatcher | A2 developer | Implemented | [#175](https://github.com/provena-eng/provena-os/pull/175) |
+| P3  | Edit and approve exact Brain versions; publish A2 readiness seam | `feat/a2-role-brain-approval`   | P2 PR          | `90991098ab1df46924d4bbe5a7f9f650d8026803` | P2                     | A2 developer | Implemented | Pending                                                    |
+| P4  | Review and apply weekly-sync Brain diffs                         | `feat/a2-weekly-brain-diffs`    | P3 PR          | Record the final P3 head before branching  | P3                     | A2 developer | Next        | N/A                                                        |
 
 ### Stack rules
 
@@ -636,7 +635,7 @@ A-owned sourcing commands.
 
 **Base branch/PR:** P2 PR
 
-**Base SHA:** Record the final P2 head before creating this branch.
+**Base SHA:** `90991098ab1df46924d4bbe5a7f9f650d8026803`
 
 **Depends on:** P2
 
@@ -694,21 +693,21 @@ latestApprovedVersionId}` to the existing readiness projector. Do not change
 
 **Acceptance criteria:**
 
-- [ ] Editing any section creates exactly one new immutable version with correct
+- [x] Editing any section creates exactly one new immutable version with correct
       parent/item lineage; the previous version and approval remain queryable.
-- [ ] A source-free human item requires Member authorship and an explicit
+- [x] A source-free human item requires Member authorship and an explicit
       exemption note; AI items can never bypass evidence.
-- [ ] Approval succeeds only for the exact current complete version and is
+- [x] Approval succeeds only for the exact current complete version and is
       idempotent for a repeated request.
-- [ ] Concurrent edit/edit and edit/approve races produce one winner and one
+- [x] Concurrent edit/edit and edit/approve races produce one winner and one
       localized stale-state response without lost updates.
-- [ ] Empty and draft states lock tabs; approval unlocks; any later edit relocks.
-- [ ] A direct future A-owned sourcing guard refuses an empty, unavailable,
+- [x] Empty and draft states lock tabs; approval unlocks; any later edit relocks.
+- [x] A direct future A-owned sourcing guard refuses an empty, unavailable,
       stale-approved, or unapproved Brain even when the caller bypasses UI.
-- [ ] The Role remains in its existing lifecycle state; approval does not call a
+- [x] The Role remains in its existing lifecycle state; approval does not call a
       Role activation, campaign, publication, provider, Slack, suppression, or B
       command.
-- [ ] No B-owned path or behavior changes. The handoff is a public A2 snapshot,
+- [x] No B-owned path or behavior changes. The handoff is a public A2 snapshot,
       not a query into B storage.
 
 **Required tests and validation:**
@@ -887,17 +886,17 @@ Mixed-version compatibility rules:
 
 ## Validation evidence
 
-| Scope          | Command or evidence                                                                                                              | Result  | SHA/date               | Owner        |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------- | ------------ |
-| P1 narrow      | Workspace suites; 521 pgTAP assertions; drift; backup/recovery; both production builds                                           | Passed  | `3f76a99` / 2026-09-02 | A2 developer |
-| P1 repository  | `pnpm test:integration`; `pnpm test:e2e`; `pnpm check`                                                                           | Partial | `3f76a99` / 2026-09-02 | A2 developer |
-| P2 narrow      | Contract, domain, application, database, adapter, workflow, web, and script suites; 554 pgTAP assertions                         | Passed  | `5d11832` / 2026-09-02 | A2 developer |
-| P2 repository  | Package tests, both builds, drift, integration, and 49+1 browser tests pass; `pnpm check` has one unrelated local-config failure | Partial | `5d11832` / 2026-09-02 | A2 developer |
-| P3 narrow      | Edit/approval/guard/domain/repository/pgTAP/component/browser tests named above                                                  | Planned | P3 head / date         | A2 developer |
-| P3 repository  | `pnpm check`; `pnpm check:foundation`; `pnpm test:integration`; `pnpm test:e2e`                                                  | Planned | P3 head / date         | A2 developer |
-| P4 narrow      | Diff schema/state/apply/workflow/repository/pgTAP/component/browser tests named above                                            | Planned | P4 head / date         | A2 developer |
-| Complete stack | `pnpm check`; `pnpm check:foundation`; `pnpm test:integration`; `pnpm test:e2e`; complete diff review against `main`             | Planned | P4 head / date         | A2 developer |
-| Remote CI      | Application and database workflows on every PR head                                                                              | Planned | PR links / date        | A2 developer |
+| Scope          | Command or evidence                                                                                                               | Result  | SHA/date               | Owner        |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------- | ------------ |
+| P1 narrow      | Workspace suites; 521 pgTAP assertions; drift; backup/recovery; both production builds                                            | Passed  | `3f76a99` / 2026-09-02 | A2 developer |
+| P1 repository  | `pnpm test:integration`; `pnpm test:e2e`; `pnpm check`                                                                            | Partial | `3f76a99` / 2026-09-02 | A2 developer |
+| P2 narrow      | Contract, domain, application, database, adapter, workflow, web, and script suites; 554 pgTAP assertions                          | Passed  | `5d11832` / 2026-09-02 | A2 developer |
+| P2 repository  | Package tests, both builds, drift, integration, and 49+1 browser tests pass; `pnpm check` has one unrelated local-config failure  | Partial | `5d11832` / 2026-09-02 | A2 developer |
+| P3 narrow      | 1,681 package tests; 586 pgTAP assertions; edit/approve/relock browser journey and 320px axe scan                                 | Passed  | P3 head / 2026-09-02   | A2 developer |
+| P3 repository  | Package suites, both builds, drift, integration, and 50+1 browser tests pass; `pnpm check` has one unrelated local-config failure | Partial | P3 head / 2026-09-02   | A2 developer |
+| P4 narrow      | Diff schema/state/apply/workflow/repository/pgTAP/component/browser tests named above                                             | Planned | P4 head / date         | A2 developer |
+| Complete stack | `pnpm check`; `pnpm check:foundation`; `pnpm test:integration`; `pnpm test:e2e`; complete diff review against `main`              | Planned | P4 head / date         | A2 developer |
+| Remote CI      | Application and database workflows on every PR head                                                                               | Planned | PR links / date        | A2 developer |
 
 Planned commands are not passing evidence. Record exact counts/results only after
 they run.
@@ -922,6 +921,7 @@ they run.
 | 2026-09-02 | `785b8a25c75de9ebc6ab0a1088932425ced1d574` | Verified dormant A2 schema, fixture-backed UI, existing gate, absent Role event/consumer, absent checked dispatcher activation, A1/A2 seam, and Engineer B exclusion paths; drafted the sequential stack                                                                                                                                                                                                                                                                                                                                                                                                                                   | Review plan and shared dispatcher ownership, then cut P1 from the recorded base               |
 | 2026-09-02 | `3f76a99019deab45656c405d96964ff03fee4bf7` | Reconciled P1 with current `main`; 521 pgTAP assertions, drift, recovery, integration, workspace suites, builds, and 48+1 browser tests pass. `pnpm check` reaches tests and fails only the pre-existing unstaged local Google OAuth config contract (1,050/1,051 script tests pass). Verified that #173 S1 owns the still-absent dispatcher gate.                                                                                                                                                                                                                                                                                         | Wait for Engineer B's S1 to merge; then rebase P1, verify the dispatcher contract, and cut P2 |
 | 2026-09-02 | `5d11832135e0458b769e44758345cfb431553c9a` | User authorized an A2-only dispatcher while preserving Engineer B's boundary. Added strict Role Brain event/schema, grounded generation transaction, OpenAI adapter with fake-only tests, A2 dispatcher/consumer, failure finalization, and live draft/evidence UI in [#175](https://github.com/provena-eng/provena-os/pull/175). Package tests, builds, 554 pgTAP assertions, drift, integration, and 49+1 browser tests pass. `pnpm check` reaches 1,050/1,051 script tests and fails only because the preserved local `supabase/config.toml` enables Google OAuth. No live OpenAI call ran because the supplied account has no credits. | Record the final P2 head and branch P3 from it                                                |
+| 2026-09-02 | P3 working tree                            | Added immutable full-snapshot edits with item lineage and evidence exemptions, exact-current idempotent approval, the fail-closed public A2 approval guard, persisted readiness composition, and the localized edit/approve/relock UI. All 1,681 package tests, 586 pgTAP assertions, both builds, drift, integration, and 50+1 browser tests pass. `pnpm check` and `pnpm check:foundation` stop only at the preserved local Google OAuth config contract after their applicable code/database gates pass. No provider call or B-owned behavior was added.                                                                                | Commit P3, open its stacked PR, and record its final head before branching P4                 |
 
 ## Completion and archive
 

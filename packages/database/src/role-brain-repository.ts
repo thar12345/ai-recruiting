@@ -533,10 +533,20 @@ function mergeGenerationState(
       if (row.itemId === null) continue;
       const itemId = readUuid(row.itemId);
       const ordinal = readInteger(row.itemOrdinal);
+      const parentItemId = readNullableUuid(row.itemParentId);
+      const createdByMemberId = readNullableUuid(row.itemCreatedByMemberId);
+      const evidenceExemptionReason =
+        row.itemExemptionReason === null ||
+        typeof row.itemExemptionReason === "string"
+          ? row.itemExemptionReason
+          : undefined;
       if (
         itemId === null ||
         ordinal === null ||
         ordinal < 0 ||
+        parentItemId === undefined ||
+        createdByMemberId === undefined ||
+        evidenceExemptionReason === undefined ||
         typeof row.itemStableKey !== "string" ||
         typeof row.itemSection !== "string" ||
         !roleBrainSections.includes(row.itemSection as RoleBrainSection) ||
@@ -549,16 +559,25 @@ function mergeGenerationState(
       let item = items.get(itemId);
       if (item === undefined) {
         item = {
+          createdByMemberId,
           displayText: row.itemDisplayText,
           evidence: [],
+          evidenceExemptionReason,
           id: itemId,
           ordinal,
           originKind: row.itemOriginKind as "ai_extracted" | "human_authored",
+          parentItemId,
           section: row.itemSection as RoleBrainSection,
           stableKey: row.itemStableKey,
         };
         items.set(itemId, item);
         itemOrder.push(itemId);
+      } else if (
+        item.parentItemId !== parentItemId ||
+        item.createdByMemberId !== createdByMemberId ||
+        item.evidenceExemptionReason !== evidenceExemptionReason
+      ) {
+        throw new Error("Invalid Role Brain generation state.");
       }
       if (row.evidenceLineId !== null) {
         const lineId = readUuid(row.evidenceLineId);

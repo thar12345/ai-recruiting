@@ -80,7 +80,9 @@ export type RoleBrainWorkspaceSnapshot = Readonly<{
     createdAt: Date;
     id: string;
     items: readonly Readonly<{
+      createdByMemberId: string | null;
       displayText: string;
+      evidenceExemptionReason: string | null;
       evidence: readonly Readonly<{
         lineId: string;
         lineNumber: number;
@@ -90,6 +92,7 @@ export type RoleBrainWorkspaceSnapshot = Readonly<{
       id: string;
       ordinal: number;
       originKind: "ai_extracted" | "human_authored";
+      parentItemId: string | null;
       section: RoleBrainSection;
       stableKey: string;
     }>[];

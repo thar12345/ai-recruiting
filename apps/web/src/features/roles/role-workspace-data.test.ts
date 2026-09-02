@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  loadRoleBrainApproval: vi.fn(),
   loadRoleIdentity: vi.fn(),
   redirect: vi.fn(),
   requireActiveMember: vi.fn(),
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
+  loadRoleBrainApproval: mocks.loadRoleBrainApproval,
   loadRoleIdentity: mocks.loadRoleIdentity,
 }));
 vi.mock("@provena/config/web-server", () => ({
@@ -52,6 +54,15 @@ describe("loadRoleWorkspaceData", () => {
       },
       ok: true,
     });
+    mocks.loadRoleBrainApproval.mockReset().mockResolvedValue({
+      approval: {
+        currentVersionId: null,
+        latestApprovedVersionId: null,
+        lockVersion: 0,
+        roleId,
+      },
+      ok: true,
+    });
     mocks.redirect.mockReset().mockImplementation((destination: string) => {
       throw new Error(`redirect:${destination}`);
     });
@@ -70,7 +81,7 @@ describe("loadRoleWorkspaceData", () => {
             { id: "slack_channel", state: "unavailable" },
             { id: "warmed_inbox", state: "unavailable" },
           ],
-          tabGate: { reason: "brain_unavailable", state: "locked" },
+          tabGate: { reason: "brain_not_approved", state: "locked" },
         },
         roleId,
         status: "draft",
@@ -83,10 +94,11 @@ describe("loadRoleWorkspaceData", () => {
       roleId,
     });
     expect(mocks.loadRoleIdentity).toHaveBeenCalledOnce();
+    expect(mocks.loadRoleBrainApproval).toHaveBeenCalledOnce();
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
-  it("keeps readiness unavailable and deeply frozen until its read contracts land", async () => {
+  it("publishes the A2 approval operand while other readiness facts stay unavailable", async () => {
     const result = await loadRoleWorkspaceData(roleId);
 
     expect(result.status).toBe("ready");
@@ -98,13 +110,32 @@ describe("loadRoleWorkspaceData", () => {
         { id: "slack_channel", state: "unavailable" },
         { id: "warmed_inbox", state: "unavailable" },
       ],
-      tabGate: { reason: "brain_unavailable", state: "locked" },
+      tabGate: { reason: "brain_not_approved", state: "locked" },
     });
     expect(Object.isFrozen(result.view)).toBe(true);
     expect(Object.isFrozen(result.view.readiness)).toBe(true);
     expect(Object.isFrozen(result.view.readiness.checklist)).toBe(true);
     expect(result.view.readiness.checklist.every(Object.isFrozen)).toBe(true);
     expect(Object.isFrozen(result.view.readiness.tabGate)).toBe(true);
+  });
+
+  it("unlocks the existing tab gate only for the exact approved current version", async () => {
+    const versionId = "00000000-0000-4000-8000-000000000501";
+    mocks.loadRoleBrainApproval.mockResolvedValueOnce({
+      approval: {
+        currentVersionId: versionId,
+        latestApprovedVersionId: versionId,
+        lockVersion: 2,
+        roleId,
+      },
+      ok: true,
+    });
+
+    const result = await loadRoleWorkspaceData(roleId);
+    expect(result).toMatchObject({
+      status: "ready",
+      view: { readiness: { tabGate: { state: "unlocked" } } },
+    });
   });
 
   it("preserves not-found and redirects a forbidden actor only after close", async () => {

@@ -392,6 +392,31 @@
           "sectionValueLabel": "{section} values",
           "cancelEdit": "Cancel",
           "saveSection": "Save",
+          "review": {
+            "failedTitle": "Role Brain could not be updated",
+            "saving": "Saving…",
+            "approving": "Approving…",
+            "exemptionSummary": "Transcript-source exemption: {reason}",
+            "errors": {
+              "conflict": "A newer Role Brain version exists. Reload and review it before trying again.",
+              "invalid": "Review every value and explain any item without a transcript source.",
+              "notFound": "This Role Brain is no longer available.",
+              "unavailable": "Role Brain review is temporarily unavailable. Nothing was changed."
+            },
+            "editDialog": {
+              "title": "Edit {section}",
+              "titleFallback": "Edit Role Brain section",
+              "description": "Saving creates a new immutable draft. Existing transcript sources stay attached.",
+              "close": "Close Role Brain editor",
+              "empty": "This section is not covered. Add a value to mark it covered.",
+              "itemLabel": "Value {number, number}",
+              "removeItem": "Remove value {number, number}",
+              "evidencePreserved": "{count, plural, one {# transcript source stays attached} other {# transcript sources stay attached}}",
+              "exemptionLabel": "Why this has no transcript source",
+              "exemptionPlaceholder": "Explain why this operator-added value is valid without a transcript source…",
+              "addItem": "Add value"
+            }
+          },
           "source": {
             "title": "Transcript source",
             "description": "Lines {start, number}–{end, number} from {source}",

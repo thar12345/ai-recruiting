@@ -1,6 +1,6 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract. The default-deny baseline, checked product slices, and A2 transcript-to-grounded-draft Role Brain generation are live. A2 activates only its protected request/worker/read commands and event-specific dispatcher; the remaining target capabilities stay inactive.<br>
+**Status:** Accepted V1 logical/physical contract. The default-deny baseline, checked product slices, and A2 transcript-to-grounded-draft Role Brain generation, immutable human editing, and exact-current approval are live. A2 activates only its protected transcript/generation/review/read commands and event-specific dispatcher; the remaining target capabilities stay inactive.<br>
 **Last updated:** September 2, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
@@ -13,7 +13,8 @@ invariant, protected lookup and binding, owner bootstrap, guarded browser
 sessions, bound-Member recovery, active-Member listing, audited add/reactivation,
 and serialized final-Member-safe revocation. This does not activate hosted Auth
 or the remaining target behavior. Feature-owned slices activate behavior
-incrementally; A2 owns immutable transcripts, grounded drafts, prompt/AI
+incrementally; A2 owns immutable transcripts and Brain versions, grounded
+drafts, human edit lineage/exemptions, exact-version approvals, prompt/AI
 provenance, and a narrowly allowlisted asynchronous worker path. Other slices
 make forward-only schema changes where implementation reveals a correction.
 

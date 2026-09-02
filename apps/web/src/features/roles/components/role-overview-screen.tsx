@@ -1307,6 +1307,7 @@ export type RoleOverviewScreenProps = {
   transcriptUploadIdempotencyKey?: string;
   roleBrain?: RoleBrainLiveView;
   roleBrainGenerationIdempotencyKey?: string;
+  roleBrainReviewIdempotencyKey?: string;
   detailsAvailability?: "available" | "unavailable";
   model?: RoleOverviewModel;
   /** @deprecated Prefer model for new feature work. */
@@ -1328,6 +1329,7 @@ export function RoleOverviewScreen({
   transcriptUploadIdempotencyKey,
   roleBrain,
   roleBrainGenerationIdempotencyKey,
+  roleBrainReviewIdempotencyKey,
   detailsAvailability = "available",
   model,
   state = "active",
@@ -1375,10 +1377,13 @@ export function RoleOverviewScreen({
             )}
             {roleId !== undefined &&
             roleBrain !== undefined &&
-            roleBrainGenerationIdempotencyKey !== undefined ? (
+            roleBrainGenerationIdempotencyKey !== undefined &&
+            roleBrainReviewIdempotencyKey !== undefined ? (
               <RoleBrainLiveCard
+                key={roleBrain.currentVersion?.id ?? roleId}
                 generationIdempotencyKey={roleBrainGenerationIdempotencyKey}
                 latestTranscriptId={transcripts?.[0]?.transcriptId ?? null}
+                reviewIdempotencyKey={roleBrainReviewIdempotencyKey}
                 roleBrain={roleBrain}
                 roleId={roleId}
               />

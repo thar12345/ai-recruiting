@@ -1,6 +1,6 @@
 import "server-only";
 
-import { loadRoleIdentity } from "@provena/application";
+import { loadRoleBrainApproval, loadRoleIdentity } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import {
@@ -27,13 +27,6 @@ export type RoleWorkspaceDataState =
   | Readonly<{ status: "unavailable" }>;
 
 const unavailable = Object.freeze({ availability: "unavailable" as const });
-const unavailableRoleReadiness = projectRoleReadiness({
-  brainApproval: unavailable,
-  jobDescription: unavailable,
-  slackChannel: unavailable,
-  warmedInbox: unavailable,
-});
-
 /** Resolve a persisted Role identity without leaking the database record. */
 export async function loadRoleWorkspaceData(
   roleId: string,
@@ -41,6 +34,7 @@ export async function loadRoleWorkspaceData(
   const actor = await requireActiveMember();
   let database: Database | undefined;
   let result: Awaited<ReturnType<typeof loadRoleIdentity>>;
+  let brainApproval: Awaited<ReturnType<typeof loadRoleBrainApproval>>;
 
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
@@ -55,6 +49,11 @@ export async function loadRoleWorkspaceData(
       actorMemberId: actor.id,
       roleId,
     });
+    brainApproval = await loadRoleBrainApproval(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId,
+    });
     await database.close();
   } catch {
     await database?.close().catch(() => undefined);
@@ -65,13 +64,28 @@ export async function loadRoleWorkspaceData(
     if (result.error.kind === "forbidden") redirect("/not-authorized");
     return Object.freeze({ status: "not_found" });
   }
+  if (!brainApproval.ok) {
+    if (brainApproval.error.kind === "forbidden") redirect("/not-authorized");
+    return Object.freeze({ status: "not_found" });
+  }
+
+  const readiness = projectRoleReadiness({
+    brainApproval: {
+      availability: "available",
+      currentVersionId: brainApproval.approval.currentVersionId,
+      latestApprovedVersionId: brainApproval.approval.latestApprovedVersionId,
+    },
+    jobDescription: unavailable,
+    slackChannel: unavailable,
+    warmedInbox: unavailable,
+  });
 
   return Object.freeze({
     status: "ready",
     view: Object.freeze({
       companyName: result.identity.company.name,
       companySlug: result.identity.company.slug,
-      readiness: unavailableRoleReadiness,
+      readiness,
       roleId: result.identity.roleId,
       status: result.identity.status,
       title: result.identity.title,

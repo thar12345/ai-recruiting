@@ -4,7 +4,10 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { requestRoleBrainGeneration } from "@provena/application";
+import {
+  requestRoleBrainGeneration,
+  type RequestRoleBrainGenerationResult,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase } from "@provena/database";
 import { revalidatePath } from "next/cache";
@@ -58,8 +61,9 @@ export async function requestRoleBrainGenerationAction(
   const correlationId = randomUUID();
   const config = loadWebServerConfig();
   const database = createDatabase(config.databaseUrl, { runtime: "web" });
+  let result: RequestRoleBrainGenerationResult;
   try {
-    const result = await requestRoleBrainGeneration(database, {
+    result = await requestRoleBrainGeneration(database, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       correlationId,
@@ -67,28 +71,28 @@ export async function requestRoleBrainGenerationAction(
       roleId: input.data.roleId,
       transcriptId: input.data.transcriptId,
     });
-    if (!result.ok) {
-      if (result.error.kind === "forbidden") redirect("/not-authorized");
-      if (result.error.code === "role_brain_transcript_not_found") {
-        return failed("transcript_not_found");
-      }
-      if (result.error.kind === "not_found") return failed("not_found");
-      if (result.error.kind === "unavailable") return failed("unavailable");
-      return failed("conflict");
-    }
-
-    scheduleCommittedA2OutboxWake({
-      correlationId,
-      outboxEventId: result.generation.outboxEventId,
-    });
-    revalidatePath(`/roles/${input.data.roleId}`);
-    return Object.freeze({
-      jobId: result.generation.jobId,
-      status: "success",
-    });
   } catch {
     return failed("unavailable");
   } finally {
     await database.close().catch(() => undefined);
   }
+  if (!result.ok) {
+    if (result.error.kind === "forbidden") redirect("/not-authorized");
+    if (result.error.code === "role_brain_transcript_not_found") {
+      return failed("transcript_not_found");
+    }
+    if (result.error.kind === "not_found") return failed("not_found");
+    if (result.error.kind === "unavailable") return failed("unavailable");
+    return failed("conflict");
+  }
+
+  scheduleCommittedA2OutboxWake({
+    correlationId,
+    outboxEventId: result.generation.outboxEventId,
+  });
+  revalidatePath(`/roles/${input.data.roleId}`);
+  return Object.freeze({
+    jobId: result.generation.jobId,
+    status: "success",
+  });
 }

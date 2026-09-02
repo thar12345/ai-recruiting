@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 
@@ -38,6 +38,13 @@ export type RolesDashboardFixture = Readonly<{
   }>;
   pausedRoleId: string;
   pausedRoleTitle: string;
+}>;
+
+export type RoleBrainReviewFixture = Readonly<{
+  itemId: string;
+  lineId: string;
+  transcriptId: string;
+  versionId: string;
 }>;
 
 export type CreatedDraftRoleEvidence = Readonly<{
@@ -354,6 +361,121 @@ function createdJobDescription(
 
 function daysAgo(days: number): Date {
   return new Date(Date.now() - days * dayInMilliseconds);
+}
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+export async function createRoleBrainReviewFixture(
+  input: Readonly<{ memberId: string; roleId: string }>,
+): Promise<RoleBrainReviewFixture> {
+  const transcriptId = randomUUID();
+  const lineId = randomUUID();
+  const versionId = randomUUID();
+  const itemId = randomUUID();
+  const transcriptText =
+    "Synthetic manager: Distributed systems experience is required.";
+  const coverage = Object.fromEntries(
+    [
+      "must_have",
+      "nice_to_have",
+      "anti_pattern",
+      "target_company",
+      "target_background",
+      "salary_band",
+      "location_rule",
+      "seniority",
+      "selling_point",
+    ].map((section) => [
+      section,
+      section === "must_have" ? "covered" : "not_covered",
+    ]),
+  );
+
+  try {
+    await withOwnerClient("provena_e2e_role_brain_review", async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const brain = await owner.query<{ id: string }>(
+          `select brain_row.id::text as id
+           from app.role_brains as brain_row
+           where brain_row.role_id = $1::uuid`,
+          [input.roleId],
+        );
+        const brainId = brain.rows[0]?.id;
+        if (brainId === undefined) fail("Role Brain root was not found");
+
+        await owner.query(
+          `insert into app.intake_transcripts (
+             id, role_id, version_number, source_kind, raw_text, captured_at,
+             content_checksum, created_by_member_id
+           ) values (
+             $1::uuid, $2::uuid, 1, 'granola_paste', $3::text,
+             pg_catalog.transaction_timestamp(), $4::text, $5::uuid
+           )`,
+          [
+            transcriptId,
+            input.roleId,
+            transcriptText,
+            sha256(transcriptText),
+            input.memberId,
+          ],
+        );
+        await owner.query(
+          `insert into app.transcript_lines (
+             id, transcript_id, line_number, text, content_checksum
+           ) values ($1::uuid, $2::uuid, 1, $3::text, $4::text)`,
+          [lineId, transcriptId, transcriptText, sha256(transcriptText)],
+        );
+        await owner.query(
+          `insert into app.role_brain_versions (
+             id, role_brain_id, version_number, source, schema_version,
+             content_checksum, section_coverage_json, transcript_id
+           ) values (
+             $1::uuid, $2::uuid, 1, 'ai', 1, $3::text, $4::jsonb, $5::uuid
+           )`,
+          [
+            versionId,
+            brainId,
+            sha256(JSON.stringify(coverage)),
+            JSON.stringify(coverage),
+            transcriptId,
+          ],
+        );
+        await owner.query(
+          `insert into app.role_brain_items (
+             id, role_brain_version_id, stable_key, section, display_text,
+             ordinal, origin_kind
+           ) values (
+             $1::uuid, $2::uuid, 'must_have:1', 'must_have',
+             'Distributed systems experience', 0, 'ai_extracted'
+           )`,
+          [itemId, versionId],
+        );
+        await owner.query(
+          `insert into app.role_brain_item_evidence (
+             role_brain_item_id, transcript_line_id, supporting_excerpt
+           ) values ($1::uuid, $2::uuid, $3::text)`,
+          [itemId, lineId, transcriptText],
+        );
+        await owner.query(
+          `update app.role_brains
+           set current_version_id = $2::uuid, lock_version = 1
+           where id = $1::uuid`,
+          [brainId, versionId],
+        );
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    });
+    return Object.freeze({ itemId, lineId, transcriptId, versionId });
+  } catch (error) {
+    fail(error);
+  }
 }
 
 async function withOwnerClient<T>(

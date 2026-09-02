@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
@@ -8,8 +8,11 @@ import {
   CheckCircle2Icon,
   Link2Icon,
   LoaderCircleIcon,
+  PencilIcon,
+  PlusIcon,
   RefreshCwIcon,
   SparklesIcon,
+  Trash2Icon,
 } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -25,12 +28,23 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Empty,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Popover,
   PopoverContent,
@@ -40,8 +54,14 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
-import { requestRoleBrainGenerationAction } from "@/features/roles/role-brain/generation-actions";
+import { Textarea } from "@/components/ui/textarea";
 import { idleRoleBrainGenerationActionState } from "@/features/roles/role-brain/generation-action-state";
+import { requestRoleBrainGenerationAction } from "@/features/roles/role-brain/generation-actions";
+import { idleRoleBrainReviewActionState } from "@/features/roles/role-brain/review-action-state";
+import {
+  approveRoleBrainAction,
+  editRoleBrainAction,
+} from "@/features/roles/role-brain/review-actions";
 
 export const roleBrainSectionIds = [
   "must_have",
@@ -64,20 +84,25 @@ type RoleBrainEvidenceView = Readonly<{
   text: string;
 }>;
 
+type RoleBrainItemView = Readonly<{
+  createdByMemberId: string | null;
+  displayText: string;
+  evidence: readonly RoleBrainEvidenceView[];
+  evidenceExemptionReason: string | null;
+  id: string;
+  ordinal: number;
+  originKind: "ai_extracted" | "human_authored";
+  parentItemId: string | null;
+  section: RoleBrainSectionId;
+  stableKey: string;
+}>;
+
 export type RoleBrainLiveView = Readonly<{
   currentVersion: Readonly<{
     coverage: Readonly<Record<RoleBrainSectionId, "covered" | "not_covered">>;
     createdAt: string;
     id: string;
-    items: readonly Readonly<{
-      displayText: string;
-      evidence: readonly RoleBrainEvidenceView[];
-      id: string;
-      ordinal: number;
-      originKind: "ai_extracted" | "human_authored";
-      section: RoleBrainSectionId;
-      stableKey: string;
-    }>[];
+    items: readonly RoleBrainItemView[];
     source: "ai" | "human_edit" | "import";
     versionNumber: number;
   }> | null;
@@ -95,16 +120,74 @@ export type RoleBrainLiveView = Readonly<{
     transcriptId: string;
   }> | null;
   latestApprovedVersionId: string | null;
+  lockVersion: number;
 }>;
 
 type RoleBrainLiveCardProps = Readonly<{
   generationIdempotencyKey: string;
   latestTranscriptId: string | null;
+  reviewIdempotencyKey: string;
   roleBrain: RoleBrainLiveView;
   roleId: string;
 }>;
 
+type EditableItem = Readonly<{
+  displayText: string;
+  evidenceExemptionReason: string;
+  evidenceLineIds: readonly string[];
+  localKey: string;
+  sourceItemId: string | null;
+}>;
+
 const terminalFailureStates = new Set(["cancelled", "dead_lettered", "failed"]);
+
+function editableItem(item: RoleBrainItemView): EditableItem {
+  return Object.freeze({
+    displayText: item.displayText,
+    evidenceExemptionReason: item.evidenceExemptionReason ?? "",
+    evidenceLineIds: item.evidence.map((evidence) => evidence.lineId),
+    localKey: item.id,
+    sourceItemId: item.id,
+  });
+}
+
+function snapshotJson(
+  currentItems: readonly RoleBrainItemView[],
+  editingSection: RoleBrainSectionId | null,
+  editedItems: readonly EditableItem[],
+): string {
+  return JSON.stringify(
+    roleBrainSectionIds.map((section) => {
+      const items =
+        section === editingSection
+          ? editedItems.map((item) => ({
+              displayText: item.displayText.trim(),
+              evidenceExemptionReason:
+                item.evidenceLineIds.length > 0
+                  ? null
+                  : item.evidenceExemptionReason.trim() || null,
+              evidenceLineIds: item.evidenceLineIds,
+              sourceItemId: item.sourceItemId,
+            }))
+          : currentItems
+              .filter((item) => item.section === section)
+              .sort((left, right) => left.ordinal - right.ordinal)
+              .map((item) => ({
+                displayText: item.displayText,
+                evidenceExemptionReason: item.evidenceExemptionReason,
+                evidenceLineIds: item.evidence.map(
+                  (evidence) => evidence.lineId,
+                ),
+                sourceItemId: item.id,
+              }));
+      return {
+        coverage: items.length > 0 ? "covered" : "not_covered",
+        items,
+        section,
+      };
+    }),
+  );
+}
 
 function EvidenceButton({
   evidence,
@@ -149,6 +232,7 @@ function EvidenceButton({
 export function RoleBrainLiveCard({
   generationIdempotencyKey,
   latestTranscriptId,
+  reviewIdempotencyKey,
   roleBrain,
   roleId,
 }: RoleBrainLiveCardProps) {
@@ -156,17 +240,42 @@ export function RoleBrainLiveCard({
   const format = useFormatter();
   const router = useRouter();
   const pollCount = useRef(0);
-  const [actionState, action, pending] = useActionState(
+  const newItemCount = useRef(0);
+  const [editingSection, setEditingSection] =
+    useState<RoleBrainSectionId | null>(null);
+  const [editedItems, setEditedItems] = useState<readonly EditableItem[]>([]);
+  const [approvalOpen, setApprovalOpen] = useState(false);
+  const [generationState, generationAction, generationPending] = useActionState(
     requestRoleBrainGenerationAction,
     idleRoleBrainGenerationActionState,
+  );
+  const [editState, editAction, editPending] = useActionState(
+    editRoleBrainAction,
+    idleRoleBrainReviewActionState,
+  );
+  const [approvalState, approvalAction, approvalPending] = useActionState(
+    approveRoleBrainAction,
+    idleRoleBrainReviewActionState,
   );
   const generationActive =
     roleBrain.generation?.status === "pending" ||
     roleBrain.generation?.status === "processing";
 
   useEffect(() => {
-    if (actionState.status === "success") router.refresh();
-  }, [actionState, router]);
+    if (generationState.status === "success") router.refresh();
+  }, [generationState, router]);
+
+  useEffect(() => {
+    if (editState.status === "success") {
+      router.refresh();
+    }
+  }, [editState, router]);
+
+  useEffect(() => {
+    if (approvalState.status === "success") {
+      router.refresh();
+    }
+  }, [approvalState, router]);
 
   useEffect(() => {
     if (!generationActive) {
@@ -209,16 +318,62 @@ export function RoleBrainLiveCard({
         return t("generation.errors.provider");
     }
   })();
-  const requestError =
-    actionState.status !== "error"
+  const generationRequestError =
+    generationState.status !== "error"
       ? null
-      : actionState.code === "conflict"
+      : generationState.code === "conflict"
         ? t("generation.requestErrors.conflict")
-        : actionState.code === "not_found"
+        : generationState.code === "not_found"
           ? t("generation.requestErrors.not_found")
-          : actionState.code === "transcript_not_found"
+          : generationState.code === "transcript_not_found"
             ? t("generation.requestErrors.transcript_not_found")
             : t("generation.requestErrors.unavailable");
+  const reviewState =
+    editState.status === "error"
+      ? editState
+      : approvalState.status === "error"
+        ? approvalState
+        : null;
+  const reviewError =
+    reviewState === null
+      ? null
+      : reviewState.code === "conflict"
+        ? t("review.errors.conflict")
+        : reviewState.code === "invalid"
+          ? t("review.errors.invalid")
+          : reviewState.code === "not_found"
+            ? t("review.errors.notFound")
+            : t("review.errors.unavailable");
+  const editSnapshot =
+    current === null
+      ? "[]"
+      : snapshotJson(current.items, editingSection, editedItems);
+
+  function beginEdit(section: RoleBrainSectionId) {
+    if (current === null) return;
+    setEditedItems(
+      current.items
+        .filter((item) => item.section === section)
+        .sort((left, right) => left.ordinal - right.ordinal)
+        .map(editableItem),
+    );
+    setEditingSection(section);
+  }
+
+  function updateEditedItem(
+    localKey: string,
+    patch: Partial<
+      Pick<EditableItem, "displayText" | "evidenceExemptionReason">
+    >,
+  ) {
+    setEditedItems((items) =>
+      items.map((item) =>
+        item.localKey === localKey
+          ? Object.freeze({ ...item, ...patch })
+          : item,
+      ),
+    );
+  }
 
   return (
     <Card id="role-brain" size="sm">
@@ -232,12 +387,22 @@ export function RoleBrainLiveCard({
               : t("draftDescription")}
         </CardDescription>
         {current !== null ? (
-          <CardAction>
+          <CardAction className="flex items-center gap-2">
             <Badge variant={approvalBadgeVariant}>
               {isApproved
                 ? t("approvedBadge", { version: current.versionNumber })
                 : t("draftVersionBadge", { version: current.versionNumber })}
             </Badge>
+            {!isApproved ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setApprovalOpen(true)}
+              >
+                <CheckCircle2Icon aria-hidden="true" />
+                {t("approve")}
+              </Button>
+            ) : null}
           </CardAction>
         ) : null}
       </CardHeader>
@@ -265,10 +430,16 @@ export function RoleBrainLiveCard({
             </AlertDescription>
           </Alert>
         ) : null}
-        {actionState.status === "error" ? (
+        {generationState.status === "error" ? (
           <Alert variant="destructive">
             <AlertTitle>{t("generation.requestFailedTitle")}</AlertTitle>
-            <AlertDescription>{requestError}</AlertDescription>
+            <AlertDescription>{generationRequestError}</AlertDescription>
+          </Alert>
+        ) : null}
+        {reviewError !== null ? (
+          <Alert variant="destructive">
+            <AlertTitle>{t("review.failedTitle")}</AlertTitle>
+            <AlertDescription>{reviewError}</AlertDescription>
           </Alert>
         ) : null}
 
@@ -288,17 +459,31 @@ export function RoleBrainLiveCard({
               const items = current.items
                 .filter((item) => item.section === section)
                 .sort((left, right) => left.ordinal - right.ordinal);
+              const sectionLabel = t(`sections.${section}`);
               return (
                 <div key={section} className="flex flex-col gap-3">
                   {index > 0 ? <Separator /> : null}
                   <section className="flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2">
                       <h2 className="font-heading type-card-title font-semibold">
-                        {t(`sections.${section}`)}
+                        {sectionLabel}
                       </h2>
-                      <Badge variant="outline">
-                        {t(`coverage.${current.coverage[section]}`)}
-                      </Badge>
+                      <div className="flex items-center gap-1">
+                        <Badge variant="outline">
+                          {t(`coverage.${current.coverage[section]}`)}
+                        </Badge>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={t("editSection", {
+                            section: sectionLabel,
+                          })}
+                          onClick={() => beginEdit(section)}
+                        >
+                          <PencilIcon aria-hidden="true" />
+                        </Button>
+                      </div>
                     </div>
                     {items.length === 0 ? (
                       <p className="text-muted-foreground">{t("notCovered")}</p>
@@ -308,6 +493,14 @@ export function RoleBrainLiveCard({
                           <li key={item.id} className="flex items-start gap-1">
                             <span className="min-w-0 flex-1">
                               {item.displayText}
+                              {item.evidence.length === 0 &&
+                              item.evidenceExemptionReason !== null ? (
+                                <span className="mt-1 block text-muted-foreground">
+                                  {t("review.exemptionSummary", {
+                                    reason: item.evidenceExemptionReason,
+                                  })}
+                                </span>
+                              ) : null}
                             </span>
                             <span className="flex shrink-0">
                               {item.evidence.map((evidence) => (
@@ -340,7 +533,7 @@ export function RoleBrainLiveCard({
       </CardContent>
       {latestTranscriptId !== null && current === null ? (
         <CardFooter className="flex-col items-start gap-2">
-          <form action={action}>
+          <form action={generationAction}>
             <input type="hidden" name="roleId" value={roleId} />
             <input
               type="hidden"
@@ -352,13 +545,13 @@ export function RoleBrainLiveCard({
               name="idempotencyKey"
               value={generationIdempotencyKey}
             />
-            <Button type="submit" disabled={!canRequest || pending}>
+            <Button type="submit" disabled={!canRequest || generationPending}>
               {generationFailed ? (
                 <RefreshCwIcon aria-hidden="true" />
               ) : (
                 <SparklesIcon aria-hidden="true" />
               )}
-              {pending
+              {generationPending
                 ? t("generation.queueing")
                 : generationFailed
                   ? t("generation.retry")
@@ -367,6 +560,235 @@ export function RoleBrainLiveCard({
           </form>
           <p className="text-muted-foreground">{t("generation.help")}</p>
         </CardFooter>
+      ) : null}
+      {current !== null ? (
+        <CardFooter>
+          <p className="text-muted-foreground">
+            {isApproved ? t("versionNote") : t("approveHelp")}
+          </p>
+        </CardFooter>
+      ) : null}
+
+      {current !== null ? (
+        <Dialog
+          open={editingSection !== null && editState.status !== "success"}
+          onOpenChange={(open) => {
+            if (!open && !editPending) setEditingSection(null);
+          }}
+        >
+          <DialogContent
+            className="sm:max-w-xl"
+            closeDisabled={editPending}
+            closeLabel={t("review.editDialog.close")}
+          >
+            <form action={editAction} className="contents">
+              <DialogHeader>
+                <DialogTitle>
+                  {editingSection === null
+                    ? t("review.editDialog.titleFallback")
+                    : t("review.editDialog.title", {
+                        section: t(`sections.${editingSection}`),
+                      })}
+                </DialogTitle>
+                <DialogDescription>
+                  {t("review.editDialog.description")}
+                </DialogDescription>
+              </DialogHeader>
+              <input type="hidden" name="roleId" value={roleId} />
+              <input
+                type="hidden"
+                name="expectedCurrentVersionId"
+                value={current.id}
+              />
+              <input
+                type="hidden"
+                name="expectedLockVersion"
+                value={roleBrain.lockVersion}
+              />
+              <input
+                type="hidden"
+                name="idempotencyKey"
+                value={reviewIdempotencyKey}
+              />
+              <input type="hidden" name="snapshot" value={editSnapshot} />
+              {editState.status === "error" ? (
+                <Alert variant="destructive">
+                  <AlertTitle>{t("review.failedTitle")}</AlertTitle>
+                  <AlertDescription>{reviewError}</AlertDescription>
+                </Alert>
+              ) : null}
+              <div className="flex flex-col gap-4">
+                {editedItems.length === 0 ? (
+                  <p className="text-muted-foreground">
+                    {t("review.editDialog.empty")}
+                  </p>
+                ) : null}
+                {editedItems.map((item, index) => {
+                  const inputId = `role-brain-item-${item.localKey}`;
+                  const exemptionId = `role-brain-exemption-${item.localKey}`;
+                  return (
+                    <div
+                      key={item.localKey}
+                      className="flex flex-col gap-2 rounded-lg border p-3"
+                    >
+                      <div className="flex items-end gap-2">
+                        <div className="flex min-w-0 flex-1 flex-col gap-2">
+                          <Label htmlFor={inputId}>
+                            {t("review.editDialog.itemLabel", {
+                              number: index + 1,
+                            })}
+                          </Label>
+                          <Input
+                            id={inputId}
+                            required
+                            maxLength={5_000}
+                            value={item.displayText}
+                            onChange={(event) =>
+                              updateEditedItem(item.localKey, {
+                                displayText: event.target.value,
+                              })
+                            }
+                          />
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={t("review.editDialog.removeItem", {
+                            number: index + 1,
+                          })}
+                          onClick={() =>
+                            setEditedItems((items) =>
+                              items.filter(
+                                (candidate) =>
+                                  candidate.localKey !== item.localKey,
+                              ),
+                            )
+                          }
+                        >
+                          <Trash2Icon aria-hidden="true" />
+                        </Button>
+                      </div>
+                      {item.evidenceLineIds.length > 0 ? (
+                        <p className="text-muted-foreground">
+                          {t("review.editDialog.evidencePreserved", {
+                            count: item.evidenceLineIds.length,
+                          })}
+                        </p>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          <Label htmlFor={exemptionId}>
+                            {t("review.editDialog.exemptionLabel")}
+                          </Label>
+                          <Textarea
+                            id={exemptionId}
+                            required
+                            maxLength={500}
+                            placeholder={t(
+                              "review.editDialog.exemptionPlaceholder",
+                            )}
+                            value={item.evidenceExemptionReason}
+                            onChange={(event) =>
+                              updateEditedItem(item.localKey, {
+                                evidenceExemptionReason: event.target.value,
+                              })
+                            }
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="self-start"
+                  onClick={() => {
+                    newItemCount.current += 1;
+                    setEditedItems((items) => [
+                      ...items,
+                      Object.freeze({
+                        displayText: "",
+                        evidenceExemptionReason: "",
+                        evidenceLineIds: Object.freeze([]),
+                        localKey: `new-${newItemCount.current}`,
+                        sourceItemId: null,
+                      }),
+                    ]);
+                  }}
+                >
+                  <PlusIcon aria-hidden="true" />
+                  {t("review.editDialog.addItem")}
+                </Button>
+              </div>
+              <DialogFooter>
+                <DialogClose
+                  render={<Button type="button" variant="outline" />}
+                >
+                  {t("cancelEdit")}
+                </DialogClose>
+                <Button type="submit" disabled={editPending}>
+                  {editPending ? t("review.saving") : t("saveSection")}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      {current !== null ? (
+        <Dialog
+          open={approvalOpen && approvalState.status !== "success"}
+          onOpenChange={(open) => {
+            if (!approvalPending) setApprovalOpen(open);
+          }}
+        >
+          <DialogContent
+            closeDisabled={approvalPending}
+            closeLabel={t("approvalDialog.close")}
+          >
+            <form action={approvalAction} className="contents">
+              <DialogHeader>
+                <DialogTitle>{t("approvalDialog.title")}</DialogTitle>
+                <DialogDescription>
+                  {t("approvalDialog.description", {
+                    version: current.versionNumber,
+                  })}
+                </DialogDescription>
+              </DialogHeader>
+              <input type="hidden" name="roleId" value={roleId} />
+              <input
+                type="hidden"
+                name="expectedCurrentVersionId"
+                value={current.id}
+              />
+              <input
+                type="hidden"
+                name="expectedLockVersion"
+                value={roleBrain.lockVersion}
+              />
+              {approvalState.status === "error" ? (
+                <Alert variant="destructive">
+                  <AlertTitle>{t("review.failedTitle")}</AlertTitle>
+                  <AlertDescription>{reviewError}</AlertDescription>
+                </Alert>
+              ) : null}
+              <p className="text-muted-foreground">{t("approveHelp")}</p>
+              <DialogFooter>
+                <DialogClose
+                  render={<Button type="button" variant="outline" />}
+                >
+                  {t("approvalDialog.cancel")}
+                </DialogClose>
+                <Button type="submit" disabled={approvalPending}>
+                  {approvalPending
+                    ? t("review.approving")
+                    : t("approvalDialog.confirm")}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       ) : null}
     </Card>
   );

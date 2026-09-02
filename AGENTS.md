@@ -43,11 +43,15 @@ and persists one immutable nine-section draft. Missing configuration, provider
 credits, refusal, timeout, invalid output, and exhausted retries are controlled
 visible states. Local and CI tests use synthetic transcripts and fake provider
 responses. No Company Brain, Outreach, or Engineer B event can be claimed by
-this dispatcher. Brain editing, approval, and the Brain readiness operand remain
-unavailable until their later A2 slices land. The Sourcing, Candidates, and
-Outreach tab controls are
-disabled with an explanation, but direct sub-route enforcement is not implemented
-by this fallback. Create Role can atomically persist a Draft for an existing
+this dispatcher. An active Member can edit any current Brain section; each save
+creates an immutable human-authored version, preserves item/evidence lineage,
+and requires an explicit exemption for a source-free fact. Exact-current
+approval is append-only and supplies the A2 Brain readiness operand. Draft or
+stale approval locks the existing Sourcing, Candidates, and Outreach tab
+controls; exact current approval unlocks them, and a later edit relocks them.
+Approval does not activate the Draft Role or call a provider or Engineer B
+command. Direct sub-route enforcement is not implemented by this fallback.
+Create Role can atomically persist a Draft for an existing
 active Company or create a Company inline on final submission. The new-Company
 path requires a name, accepts an optional normalized domain, and creates the
 Company, Company Brain root, pending generation job, registered PII-free outbox

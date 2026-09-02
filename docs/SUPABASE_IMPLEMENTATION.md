@@ -10,10 +10,13 @@ The reusable platform foundation and the empty, default-deny V1 table/enum
 skeleton are checked independently of feature activation. The Auth and Member
 administration slices own their protected hook and commands, current-Member
 lookup, atomic binding, bootstrap, guarded browser flow, editable Settings
-allowlist, typed repositories, and recovery behavior. The hosted Google provider
-is not active. Other protected recruiting commands, repositories, provider/AI
-behavior, workflows, recruiting UI persistence, and business mutations still
-ship with the full-stack feature that owns them.
+allowlist, typed repositories, and recovery behavior. A2 owns the checked
+transcript, grounded generation, immutable Role Brain edit, exact-current
+approval, and narrow approval-read functions; only its generation event is
+dispatchable. The hosted Google provider is not active. Other protected
+recruiting commands, repositories, provider/AI behavior, workflows, recruiting
+UI persistence, and business mutations still ship with the full-stack feature
+that owns them.
 
 ## Checked-in layout
 
