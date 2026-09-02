@@ -3,8 +3,12 @@ import { withSentryConfig } from "@sentry/nextjs";
 
 const nextConfig: NextConfig = {
   transpilePackages: [
+    "@provena/application",
     "@provena/config",
+    "@provena/contracts",
     "@provena/database",
+    "@provena/domain",
+    "@provena/integrations",
     "@provena/observability",
   ],
   typedRoutes: true,
