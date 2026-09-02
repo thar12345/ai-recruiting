@@ -1344,6 +1344,11 @@ export function RoleOverviewScreen({
   const t = useTranslations("Product.Role");
   const resolvedModel = model ?? roleOverviewModelsByState[state];
   const detailsAvailable = detailsAvailability === "available";
+  const roleBrainCardKey = [
+    roleBrain?.currentVersion?.id ?? roleId,
+    roleBrain?.diff.latestChangeSet?.changeSetId ?? "none",
+    roleBrain?.diff.latestChangeSet?.lockVersion ?? 0,
+  ].join(":");
 
   return (
     <section
@@ -1383,7 +1388,7 @@ export function RoleOverviewScreen({
             roleBrainGenerationIdempotencyKey !== undefined &&
             roleBrainReviewIdempotencyKey !== undefined ? (
               <RoleBrainLiveCard
-                key={`${roleBrain.currentVersion?.id ?? roleId}:${roleBrain.diff.latestChangeSet?.changeSetId ?? "none"}:${roleBrain.diff.latestChangeSet?.lockVersion ?? 0}`}
+                key={roleBrainCardKey}
                 diffIdempotencyKey={roleBrainDiffIdempotencyKey}
                 generationIdempotencyKey={roleBrainGenerationIdempotencyKey}
                 latestTranscriptId={transcripts?.[0]?.transcriptId ?? null}

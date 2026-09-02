@@ -83,6 +83,23 @@ export const roleBrainSectionIds = [
 
 export type RoleBrainSectionId = (typeof roleBrainSectionIds)[number];
 
+type RoleBrainDiffDecision = "accepted" | "pending" | "rejected";
+
+const acceptedDiffDecision = "accepted";
+const diffDecisionOptions = ["rejected", "accepted"] as const;
+
+function diffDecisionBadgeVariant(decision: RoleBrainDiffDecision) {
+  if (decision === acceptedDiffDecision) return "success" as const;
+  if (decision === "rejected") return "secondary" as const;
+  return "outline" as const;
+}
+
+function diffDecisionButtonVariant(decision: RoleBrainDiffDecision) {
+  return decision === acceptedDiffDecision
+    ? ("default" as const)
+    : ("outline" as const);
+}
+
 type RoleBrainEvidenceView = Readonly<{
   lineId: string;
   lineNumber: number;
@@ -140,7 +157,7 @@ export type RoleBrainLiveView = Readonly<{
       lockVersion: number;
       proposals: readonly Readonly<{
         beforeDisplayText: string | null;
-        decision: "accepted" | "pending" | "rejected";
+        decision: RoleBrainDiffDecision;
         evidence: readonly RoleBrainEvidenceView[];
         operation: "add" | "change" | "remove";
         ordinal: number;
@@ -605,26 +622,20 @@ export function RoleBrainLiveCard({
                           {t(`sections.${proposal.section}`)}
                         </Badge>
                         <Badge
-                          variant={
-                            proposal.decision === "accepted"
-                              ? "success"
-                              : proposal.decision === "rejected"
-                                ? "secondary"
-                                : "outline"
-                          }
+                          variant={diffDecisionBadgeVariant(proposal.decision)}
                         >
                           {t(`diff.decisions.${proposal.decision}`)}
                         </Badge>
                       </div>
                       {proposal.beforeDisplayText !== null ? (
                         <p className="text-muted-foreground line-through">
-                          <span className="sr-only">{t("diff.before")}: </span>
+                          <span className="sr-only">{t("diff.before")}</span>
                           {proposal.beforeDisplayText}
                         </p>
                       ) : null}
                       {proposal.proposedDisplayText !== null ? (
                         <p>
-                          <span className="sr-only">{t("diff.after")}: </span>
+                          <span className="sr-only">{t("diff.after")}</span>
                           {proposal.proposedDisplayText}
                         </p>
                       ) : null}
@@ -640,54 +651,45 @@ export function RoleBrainLiveCard({
                         </span>
                         {proposal.decision === "pending" ? (
                           <div className="flex gap-2">
-                            {(["rejected", "accepted"] as const).map(
-                              (decision) => (
-                                <form
-                                  key={decision}
-                                  action={diffDecisionAction}
+                            {diffDecisionOptions.map((decision) => (
+                              <form key={decision} action={diffDecisionAction}>
+                                <input
+                                  type="hidden"
+                                  name="roleId"
+                                  value={roleId}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="changeSetId"
+                                  value={changeSet.changeSetId}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="proposalId"
+                                  value={proposal.proposalId}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="decision"
+                                  value={decision}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="expectedLockVersion"
+                                  value={changeSet.lockVersion}
+                                />
+                                <Button
+                                  type="submit"
+                                  size="sm"
+                                  variant={diffDecisionButtonVariant(decision)}
+                                  disabled={diffDecisionPending}
                                 >
-                                  <input
-                                    type="hidden"
-                                    name="roleId"
-                                    value={roleId}
-                                  />
-                                  <input
-                                    type="hidden"
-                                    name="changeSetId"
-                                    value={changeSet.changeSetId}
-                                  />
-                                  <input
-                                    type="hidden"
-                                    name="proposalId"
-                                    value={proposal.proposalId}
-                                  />
-                                  <input
-                                    type="hidden"
-                                    name="decision"
-                                    value={decision}
-                                  />
-                                  <input
-                                    type="hidden"
-                                    name="expectedLockVersion"
-                                    value={changeSet.lockVersion}
-                                  />
-                                  <Button
-                                    type="submit"
-                                    size="sm"
-                                    variant={
-                                      decision === "accepted"
-                                        ? "default"
-                                        : "outline"
-                                    }
-                                    disabled={diffDecisionPending}
-                                  >
-                                    {decision === "accepted"
-                                      ? t("diff.accept")
-                                      : t("diff.reject")}
-                                  </Button>
-                                </form>
-                              ),
-                            )}
+                                  {decision === acceptedDiffDecision
+                                    ? t("diff.accept")
+                                    : t("diff.reject")}
+                                </Button>
+                              </form>
+                            ))}
                           </div>
                         ) : null}
                       </div>
