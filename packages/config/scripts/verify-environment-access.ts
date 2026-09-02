@@ -122,6 +122,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "cwd", "exitCode", "kill", "platform"]),
   ],
   ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/members/local-members.ts",
+    new Set(["argv", "exitCode", "getuid", "pid", "stdin", "stdout"]),
+  ],
   ["scripts/seed/seed.ts", new Set(["argv", "exitCode"])],
   [
     "packages/config/scripts/verify-environment-access.ts",
@@ -1382,6 +1386,11 @@ function verifyRuleFixtures(): number {
       path: "scripts/local/setup.ts",
       source:
         "const argument = process.argv[1]; process.exitCode = argument?.length ?? 0;",
+    },
+    {
+      path: "scripts/members/local-members.ts",
+      source:
+        "const uid = process.getuid?.(); const temporary = process.pid; const input = process.stdin; const output = process.stdout; const argument = process.argv[1]; process.exitCode = argument?.length ?? uid ?? temporary + input.readableLength + output.writableLength;",
     },
     {
       path: LOCAL_SUPABASE_ENVIRONMENT_PATH,

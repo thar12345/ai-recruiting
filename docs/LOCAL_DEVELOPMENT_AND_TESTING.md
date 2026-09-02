@@ -1,7 +1,7 @@
 # Provena OS Local Development and Testing
 
-**Status:** Current local database/application/workflow runbook; checked Auth/Member procedures are identified below and unimplemented feature-owned sections remain target contracts<br>
-**Last updated:** August 30, 2026
+**Status:** Current local database/application/workflow runbook; checked Auth/Member procedures and the private three-operator development sync are identified below, while unimplemented feature-owned sections remain target contracts<br>
+**Last updated:** September 2, 2026
 
 The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase and local service emulators provide the generic foundation path.
 
@@ -29,6 +29,8 @@ corepack enable
 pnpm install --frozen-lockfile
 pnpm local:setup
 pnpm local:health
+# Optional once per worktree for manual Google OAuth.
+pnpm local:members:configure
 pnpm dev
 ```
 
@@ -64,7 +66,9 @@ schema-revision table directly. Both commands print fixed status text rather
 than credentials or connection errors.
 
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
-regenerating the database client. One interrupt stops all three processes.
+regenerating the database client. Before the web process starts, it synchronizes
+the optional private local Member configuration described below. One interrupt
+stops all three processes.
 
 ## Current local ports
 
@@ -100,6 +104,9 @@ Auth, and business-integration commands only when those capabilities exist.
 | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `pnpm local:setup`                                              | initialize/reset generic local services and deployable environment files                      |
 | `pnpm local:health`                                             | verify topology and actual web/worker database access without mutation                        |
+| `pnpm local:members:configure`                                  | privately record exactly three local Google operator emails once per worktree                 |
+| `pnpm local:members:require-empty`                              | fail closed unless the local database has zero active Members                                 |
+| `pnpm local:members:sync`                                       | ensure the three configured emails are active local Members                                   |
 | `pnpm dev`                                                      | run web, workflows, and local Inngest together                                                |
 | `pnpm dev:web`                                                  | run only `apps/web` on 3000                                                                   |
 | `pnpm dev:workflows`                                            | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                                        |
@@ -172,6 +179,41 @@ hosted targets also require a matching `SUPABASE_PROJECT_REF`, and its productio
 preflight accepts only GitHub metadata and the fixed environment marker expected
 from a future protected manual workflow. No production bootstrap workflow is
 checked or active on this stack layer.
+
+Manual Google OAuth development may instead use the strictly local three-Member
+configuration. `pnpm local:members:configure` prompts interactively for exactly
+three distinct normalized Google emails, so the addresses do not enter shell
+history or process arguments. It stores them in the fixed ignored
+`.provena-local-members.json` file with mode `0600`. The file is local personal
+data and must never be force-added, copied into an environment projection, or
+uploaded as a test artifact. Configuration immediately attempts the same local
+sync. If that attempt fails after the file is saved, the fixed command output
+directs the operator to retry with `pnpm local:members:sync` or `pnpm dev`.
+
+`pnpm dev` and `pnpm dev:web` run `pnpm local:members:sync` before starting the
+web app. The sync accepts no target, URL, or environment argument; it acquires
+the repository's local lifecycle lock, verifies the exact worktree-owned
+Supabase topology, and connects only to the fixed loopback owner database. In
+one transaction it creates or reactivates the configured Members, leaves every
+other Member unchanged, preserves already-active Auth bindings, and writes only
+status transitions to system Audit Events. Repeated development starts are
+no-ops once all three are active.
+
+Migrations and seeds remain empty of real operators. Database and browser test
+commands do not invoke the sync because the Auth foundation and final-Member
+tests require their controlled empty/synthetic starting state. Instead,
+`pnpm db:test`, `pnpm test:auth-foundation`, and `pnpm test:e2e` run a read-only,
+PII-free preflight that refuses to start while any active Member remains. Run
+`pnpm local:setup` immediately before those lanes; this prevents configured
+addresses from reaching Settings assertions, screenshots, traces, or reports.
+The serialized Playwright Auth worker repeats the empty-Member check after it
+acquires the local lifecycle lock and holds that lock until its synthetic
+fixtures are cleaned up. Direct web-package E2E invocations therefore retain the
+same boundary, and a concurrent development sync cannot race between the root
+preflight and browser setup.
+`pnpm local:setup`, `pnpm db:reset`, and `pnpm check:foundation` may temporarily
+clear the local allowlist; the next `pnpm dev` or `pnpm dev:web` restores all
+three. Restart the web command after resetting an already-running database.
 
 The guarded app keeps automated tests independent of Google. Its Playwright-only
 fixture proves the exact loopback Supabase topology, creates a random verified
