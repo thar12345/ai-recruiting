@@ -1,0 +1,42 @@
+{
+  "order_placed": false,
+  "order_is_valid": false,
+  "unavailable_domains": [],
+  "blacklist_domains": [],
+  "invalid_domains": [],
+  "invalid_forwarding_domains": [],
+  "missing_domain_orders": [],
+  "provider_mismatch_domains": [],
+  "unsupported_provider_domains": [],
+  "unavailable_email_providers": [],
+  "domains_without_accounts": [],
+  "invalid_accounts": [
+    {
+      "domain": "provenacareers-probe.com",
+      "first_name": "Sarah",
+      "last_name": "",
+      "email": "sarah@example.invalid",
+      "reason": "Last name is required"
+    }
+  ],
+  "free_domains": [],
+  "number_of_domains_ordered": 0,
+  "number_of_accounts_ordered": 0,
+  "price_per_account_per_month": 5,
+  "price_per_domain_per_year": 15,
+  "total_domains_price_per_year": 0,
+  "total_accounts_price_per_month": 0,
+  "total_price_per_month": 0,
+  "total_price_per_year": 0,
+  "total_price": 0,
+  "total_discount": 0,
+  "payment_method_last_4_digits": "0000",
+  "payment_method_brand": "visa",
+  "payment_method_name_on_card": "Test Card",
+  "simulation": true,
+  "order_items": [],
+  "order_error": "invalid_accounts",
+  "blacklist_keywords": [],
+  "price_per_account_per_month_by_account_type": {},
+  "price_per_domain_per_month": null
+}
