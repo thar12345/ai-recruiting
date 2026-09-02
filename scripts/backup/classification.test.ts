@@ -42,6 +42,10 @@ test("loads the checked production classification", () => {
   assert.deepEqual(recreated, [
     {
       disposition: "migration-recreated",
+      name: "app.ai_prompt_versions",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.schema_revisions",
     },
     {
