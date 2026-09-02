@@ -648,6 +648,80 @@ test.describe("live Roles register", () => {
     });
   });
 
+  test("applies a no-change weekly comparison without creating or relocking a Brain version", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    await createRoleBrainWeeklyDiffFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+      roleId: fixture.draftRoleId,
+      state: "no_changes",
+    });
+    await page.goto(`/roles/${fixture.draftRoleId}`);
+
+    const brainCard = page
+      .locator('[data-slot="card"]')
+      .filter({ hasText: role.overview.brain.title });
+    await expect(brainCard.getByText("Approved (v1)")).toBeVisible();
+    await expect(
+      brainCard.getByText(role.overview.brain.diff.noChanges),
+    ).toBeVisible();
+    await submitServerAction(
+      page,
+      brainCard.getByRole("button", { name: role.overview.brain.diff.apply }),
+    );
+    await expect(brainCard.getByText("Approved (v1)")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: role.header.tabs.sourcing }),
+    ).toHaveAttribute("href", `/roles/${fixture.draftRoleId}/sourcing`);
+  });
+
+  test("renders controlled failed and stale weekly comparison states", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    await createRoleBrainWeeklyDiffFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+      roleId: fixture.draftRoleId,
+      state: "failed",
+    });
+    await page.goto(`/roles/${fixture.draftRoleId}`);
+    await expect(
+      page.getByText(role.overview.brain.diff.failedTitle),
+    ).toBeVisible();
+    await expect(
+      page.getByText(role.overview.brain.diff.providerErrors.rateLimited),
+    ).toBeVisible();
+
+    const staleFixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    await createRoleBrainWeeklyDiffFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+      roleId: staleFixture.draftRoleId,
+      state: "stale",
+    });
+    await page.goto(`/roles/${staleFixture.draftRoleId}`);
+    await expect(
+      page.getByText(role.overview.brain.diff.staleTitle),
+    ).toBeVisible();
+    await expect(
+      page.getByText(role.overview.brain.diff.staleDescription),
+    ).toBeVisible();
+  });
+
   test("falls back from an unsafe JD URL, creates one atomic Draft, and reopens it safely", async ({
     page,
     syntheticSession,

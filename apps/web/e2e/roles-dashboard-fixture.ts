@@ -53,6 +53,9 @@ export type RoleBrainWeeklyDiffFixture = Readonly<{
   transcriptId: string;
 }>;
 
+type RoleBrainWeeklyDiffFixtureState =
+  "failed" | "no_changes" | "reviewable" | "stale";
+
 export type CreatedDraftRoleEvidence = Readonly<{
   audit: Readonly<{
     action: string;
@@ -507,7 +510,12 @@ export async function createRoleBrainReviewFixture(
 }
 
 export async function createRoleBrainWeeklyDiffFixture(
-  input: Readonly<{ authUserId: string; memberId: string; roleId: string }>,
+  input: Readonly<{
+    authUserId: string;
+    memberId: string;
+    roleId: string;
+    state?: RoleBrainWeeklyDiffFixtureState;
+  }>,
 ): Promise<RoleBrainWeeklyDiffFixture> {
   const base = await createRoleBrainReviewFixture(input);
   const approvalId = randomUUID();
@@ -612,45 +620,66 @@ export async function createRoleBrainWeeklyDiffFixture(
           if (claimed.rows[0]?.outcome !== "claimed") {
             fail("weekly diff request was not claimed");
           }
-          const proposals = [
-            {
-              beforeDisplayText: "Distributed systems experience",
-              evidence: [
-                { excerpt: lines[0], lineId: lineIds[0], lineNumber: 1 },
-              ],
-              operation: "change",
-              ordinal: 0,
-              proposedDisplayText:
-                "Distributed systems and data infrastructure experience",
-              resultStableKey: "must_have:1",
-              section: "must_have",
-              targetStableKey: "must_have:1",
-            },
-            {
-              beforeDisplayText: "Go experience",
-              evidence: [
-                { excerpt: lines[1], lineId: lineIds[1], lineNumber: 2 },
-              ],
-              operation: "remove",
-              ordinal: 1,
-              proposedDisplayText: null,
-              resultStableKey: "nice_to_have:1",
-              section: "nice_to_have",
-              targetStableKey: "nice_to_have:1",
-            },
-            {
-              beforeDisplayText: null,
-              evidence: [
-                { excerpt: lines[2], lineId: lineIds[2], lineNumber: 3 },
-              ],
-              operation: "add",
-              ordinal: 2,
-              proposedDisplayText: "Flexible hours",
-              resultStableKey: `selling_point:weekly:${request.change_set_id}:3`,
-              section: "selling_point",
-              targetStableKey: null,
-            },
-          ];
+          if (input.state === "failed") {
+            const failed = await owner.query<{ outcome: string }>(
+              `select outcome from private.fail_role_brain_diff(
+                 $1::uuid, $2::uuid, $3::uuid,
+                 'provider_rate_limited', false
+               )`,
+              [request.job_id, request.ai_run_id, request.change_set_id],
+            );
+            if (failed.rows[0]?.outcome !== "failed") {
+              fail("weekly diff request did not enter the failed state");
+            }
+            await owner.query("commit");
+            return Object.freeze({
+              baseVersionId: base.versionId,
+              changeSetId: request.change_set_id,
+              transcriptId,
+            });
+          }
+          const proposals =
+            input.state === "no_changes"
+              ? []
+              : [
+                  {
+                    beforeDisplayText: "Distributed systems experience",
+                    evidence: [
+                      { excerpt: lines[0], lineId: lineIds[0], lineNumber: 1 },
+                    ],
+                    operation: "change",
+                    ordinal: 0,
+                    proposedDisplayText:
+                      "Distributed systems and data infrastructure experience",
+                    resultStableKey: "must_have:1",
+                    section: "must_have",
+                    targetStableKey: "must_have:1",
+                  },
+                  {
+                    beforeDisplayText: "Go experience",
+                    evidence: [
+                      { excerpt: lines[1], lineId: lineIds[1], lineNumber: 2 },
+                    ],
+                    operation: "remove",
+                    ordinal: 1,
+                    proposedDisplayText: null,
+                    resultStableKey: "nice_to_have:1",
+                    section: "nice_to_have",
+                    targetStableKey: "nice_to_have:1",
+                  },
+                  {
+                    beforeDisplayText: null,
+                    evidence: [
+                      { excerpt: lines[2], lineId: lineIds[2], lineNumber: 3 },
+                    ],
+                    operation: "add",
+                    ordinal: 2,
+                    proposedDisplayText: "Flexible hours",
+                    resultStableKey: `selling_point:weekly:${request.change_set_id}:3`,
+                    section: "selling_point",
+                    targetStableKey: null,
+                  },
+                ];
           const completed = await owner.query<{ outcome: string }>(
             `select outcome from private.complete_role_brain_diff(
                $1::uuid, $2::uuid, $3::uuid, $4::uuid,
@@ -666,6 +695,16 @@ export async function createRoleBrainWeeklyDiffFixture(
           );
           if (completed.rows[0]?.outcome !== "completed") {
             fail("weekly diff request was not completed");
+          }
+          if (input.state === "stale") {
+            await owner.query(
+              `update app.role_brain_change_sets
+               set status = 'stale', completed_at = pg_catalog.transaction_timestamp(),
+                 error_code = 'role_brain_diff_stale',
+                 updated_at = pg_catalog.transaction_timestamp()
+               where id = $1::uuid`,
+              [request.change_set_id],
+            );
           }
           await owner.query("commit");
           return Object.freeze({
