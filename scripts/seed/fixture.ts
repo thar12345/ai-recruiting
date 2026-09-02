@@ -273,37 +273,47 @@ export const slackFixture = Object.freeze({
   teamId: "T0PROVENAFIXTURE",
 });
 
+/** The Warp Role's own domain: a Role owns one, and the seed owns no other. */
 export const sendingDomain = Object.freeze({
   label: "sending-domain:warpcareers",
   name: "warpcareers.example.invalid",
 });
 
 /**
- * Two inboxes. The primary is past the readiness gate on both operands so the
- * outreach work gated on a warmed inbox is testable from the first seed; the
- * second is mid-warmup, which is the state the sending setup card spends most
- * of a real client's first week in.
+ * The Role's three mailboxes on that domain, one human each. Address, the name
+ * the recipient sees, and the signature are facts about the same person, so
+ * they are written together and mail from one person signed by another is not
+ * expressible here either.
  *
- * The caps stand in for what the provider would report (PRD V1-OUT-5, amended):
- * Provena never writes one, so until the provider integration lands the seed is
- * the only writer, and it uses two different numbers so a card showing one cap
- * for every mailbox is visibly wrong.
+ * Two are past the readiness gate on both operands and one is two days into
+ * warm-up, so both sides of the gate are on screen from the first seed rather
+ * than the warming state waiting four days to be reachable. Two sendable
+ * mailboxes also make the Role's capacity a multiple of the per-mailbox cap, so
+ * a screen showing one mailbox's number as the Role's is visibly wrong.
  */
 export const sendingInboxes = Object.freeze([
   Object.freeze({
-    assignedToRole: true,
-    dailyCap: 30,
     healthScore: 96,
-    label: "sending-inbox:recruiting",
-    localPart: "recruiting",
+    label: "sending-inbox:sarah",
+    localPart: "sarah",
+    senderDisplayName: "Sarah Chen at Warp",
+    signatureText: "Sarah",
     warmupStartedDaysAgo: 21,
   }),
   Object.freeze({
-    assignedToRole: false,
-    dailyCap: 20,
+    healthScore: 84,
+    label: "sending-inbox:mike",
+    localPart: "mike",
+    senderDisplayName: "Mike Delgado at Warp",
+    signatureText: "Mike",
+    warmupStartedDaysAgo: 12,
+  }),
+  Object.freeze({
     healthScore: 61,
-    label: "sending-inbox:talent",
-    localPart: "talent",
+    label: "sending-inbox:nadia",
+    localPart: "nadia",
+    senderDisplayName: "Nadia Brooks at Warp",
+    signatureText: "Nadia",
     warmupStartedDaysAgo: 2,
   }),
 ]);

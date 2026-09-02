@@ -30,6 +30,14 @@ export type InboxWarmupPolicy = Readonly<{
   minimumWarmupHours: number;
 }>;
 
+/**
+ * Every number Provena owns about sending, in one shape, because they arrive
+ * together from one stored row. The cap is Provena's rather than the provider's:
+ * a mailbox may send this many a day whatever the provider would allow.
+ */
+export type SendingPolicy = InboxWarmupPolicy &
+  Readonly<{ inboxDailySendCap: number }>;
+
 export type InboxWarmupObservation = Readonly<{
   healthScore: number | null;
   warmupStartedAt: Date | null;

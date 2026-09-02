@@ -1,15 +1,31 @@
 # Role-scoped sending inboxes implementation plan
 
-| Field                    | Value                                                        |
-| ------------------------ | ------------------------------------------------------------ |
-| Status                   | `Active`                                                     |
-| Owner                    | `Engineer B`                                                 |
-| Tracking                 | `N/A`                                                        |
-| Target                   | `V1`                                                         |
-| Target branch            | `main`                                                       |
-| Verified repository base | `cf13f4d94faea42e590ade455798574a50e46c22`                   |
-| Last verified            | `2026-08-31`                                                 |
-| Review cadence           | Before each slice starts, and whenever the send loop changes |
+| Field                    | Value                                                              |
+| ------------------------ | ------------------------------------------------------------------ |
+| Status                   | `Superseded`                                                       |
+| Owner                    | `Engineer B`                                                       |
+| Tracking                 | `N/A`                                                              |
+| Target                   | `V1`                                                               |
+| Target branch            | `main`                                                             |
+| Verified repository base | `cf13f4d94faea42e590ade455798574a50e46c22`                         |
+| Last verified            | `2026-08-31`                                                       |
+| Superseded               | `2026-09-01` by [`role-sending-setup.md`](./role-sending-setup.md) |
+| Review cadence           | Before each slice starts, and whenever the send loop changes       |
+
+> **Superseded on 2026-09-01 by
+> [`role-sending-setup.md`](./role-sending-setup.md).** Kept for the reasoning
+> below, which is still worth reading: the Instantly ordering constraints, the
+> five-accounts-per-domain ceiling, and the finding that the checked binding was
+> per campaign version rather than per Role all carried forward. What did not
+> carry forward is the shape. A Role now owns its **domain** rather than holding
+> mailboxes on a shared one, so there is no assignment, no exclusivity to
+> enforce, and no spare pool — the domain says which Role a mailbox belongs to.
+> Two specific conclusions here are now reversed: sender identity was settled on
+> 2026-08-31 as one per Role because a Role has one hiring manager, and it is
+> now a property of each mailbox because each mailbox is a different person; and
+> reclamation on archive is gone, because archiving a Role keeps its sending
+> assets attached so un-archiving restores them. Do not treat anything below as
+> current behaviour.
 
 ## Outcome
 
@@ -202,3 +218,4 @@ Each slice runs `pnpm check`; S1, S2 and S4 additionally run
 | `2026-08-31` | `cf13f4d` | Corrected after review: the first draft treated an inbox as a row to allocate. An inbox is a mailbox bought from Instantly's done-for-you order - chargeable, irreversible, capped at five per domain on Google and AirMail, and four to five days from usable. Ordering more is out of scope until the dispatcher and adapter exist, and the cost of a spare is an open decision for the account owner rather than a default                                                                                                                    | Confirm the pilot order quantity before S1                                      |
 | `2026-08-31` | `08aa6ac` | Two corrections before S1. The composite key proposed to bind a version to its Role's inbox conflicts with reclamation, because versions are immutable and every historical one still names the inbox it used; the rule moves into the write path instead. Reclamation needs the Role archived **and** its campaign quiet, since an archived Role whose members are mid-sequence would otherwise share a mailbox with whoever took it next. Sender identity is settled: a Role has one hiring manager, so all of its inboxes send as that person | Start S1                                                                        |
 | `2026-09-01` | `f362a90` | S1, S2, S4 and S5 implemented and opened as #151, #152, #154 and #153. Two defects surfaced while building rather than while planning: selectCampaignInbox could hand a Role an inbox another Role held, and order_sending_domain assigned nothing, which would have left every ordering Role with no usable inbox and a tab reading as though no domain existed. S3 folded into S2, because the Outreach tab change was a few lines once capacity existed and splitting it would have divided one thought across two reviews                    | Review the stack, then answer the three ordering questions from the pilot order |
+| `2026-09-01` | `38cc5bb` | Superseded by [`role-sending-setup.md`](./role-sending-setup.md). The product owner and CEO moved domain ownership to the Role, which removes assignment, exclusivity, reclamation and the spare pool together, and moves sender identity onto the mailbox. This plan is closed rather than re-planned                                                                                                                                                                                                                                           | None; follow the successor plan                                                 |

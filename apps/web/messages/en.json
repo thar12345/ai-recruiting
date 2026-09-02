@@ -1003,18 +1003,14 @@
         "leadTimeTitle": "Warmup is the longest lead time in setup",
         "leadTimeDescription": "An inbox needs at least {days, number} days of warmup and a healthy score before it can send. Order the domain the day the client signs.",
         "domainTitle": "Sending domain · {domain}",
-        "orderedDescription": "Ordered {date} · {count, plural, one {# inbox} other {# inboxes}} held by this role",
+        "orderedDescription": "Ordered {date}",
         "orderedUnknown": "Order date not recorded",
         "statusOrdered": "Ordered, not started",
         "statusWarming": "Warming up",
         "statusWarmed": "Warmed",
         "toggle": "Toggle sending setup details",
-        "noInboxTitle": "This role has no inbox yet",
-        "noInboxDescription": "{company} already sends from {domain}, but no inbox there is assigned to this role. The daily cap belongs to the mailbox, so each role holds its own rather than sharing one and halving both.",
-        "senderLabel": "Sends as",
-        "senderAddress": "{sender} <{email}>",
-        "senderUnset": "Not set yet",
-        "signatureLabel": "Signed",
+        "noInboxTitle": "No mailboxes yet",
+        "noInboxDescription": "{domain} has no mailboxes. Set up sending again to add them.",
         "actions": {
           "cancel": "Cancel",
           "closeDialog": "Close dialog"
@@ -1055,27 +1051,29 @@
           }
         },
         "order": {
-          "trigger": "Order sending domain",
-          "title": "Order sending domain",
+          "trigger": "Setup Sending",
+          "title": "Setup Sending",
           "description": "Create dedicated sending infrastructure for {company}.",
           "unclaimed": "Availability checked on order",
-          "addInbox": "Add another inbox",
-          "removeInbox": "Remove the {localPart} inbox",
-          "confirm": "Order domain and inboxes",
-          "confirmPending": "Recording the order…",
+          "addInbox": "Add another mailbox",
+          "removeInbox": "Remove mailbox {position, number}",
+          "confirm": "Set up sending",
+          "confirmPending": "Setting up…",
           "warmupTitle": "Warmup starts after the domain is provisioned",
           "warmupDescription": "No campaign can launch until an inbox has warmed for {days, number} days and reports a health score of at least {score, number}.",
           "fields": {
             "domain": "Domain",
             "domainDescription": "Defaults to the client name followed by careers.com. Edit it if the client wants a different lookalike, such as warprecruiting.com. Provena checks it has not already ordered this domain when you confirm; the registrar is only checked once the order reaches the provider.",
             "domainInvalid": "Enter a domain name such as warprecruiting.com — lowercase letters, numbers and hyphens, with at least one dot and no scheme.",
-            "inboxes": "Inboxes",
-            "inboxesDescription": "Name the mailbox whatever the client wants — a function like recruiting@, or a person like sarah.chen@. One inbox per campaign; add more only when the client runs several roles at once.",
-            "sendsAs": "Sends as",
-            "sendsAsDescription": "Defaults to {manager}, the role's hiring manager. This name and address appear in every outbound email.",
-            "sendsAsFallback": "No hiring manager is recorded for this role, so this defaults to {company}.",
-            "signature": "Signature",
-            "signatureDescription": "Signed at the foot of every email. It belongs to this campaign, not to the inbox."
+            "inboxes": "Mailboxes",
+            "inboxesDescription": "Each mailbox is one person, and mail from it is signed by them. Up to three, at fifteen emails a day each.",
+            "localPartPlaceholder": "sarah",
+            "localPartLabel": "Mailbox {position, number} address",
+            "sendsAsPlaceholder": "Sarah Chen at Warp",
+            "sendsAsLabel": "Mailbox {position, number} sends as",
+            "signaturePlaceholder": "Sarah",
+            "signatureLabel": "Mailbox {position, number} signature",
+            "atDomain": "@{domain}"
           },
           "feedback": {
             "ordered": "Order recorded. Provisioning and warmup start next; nothing has been sent.",
@@ -1083,7 +1081,9 @@
             "localPartInvalid": "Use letters and numbers, separated by dots, hyphens or underscores.",
             "inboxRequired": "Order at least one inbox.",
             "roleMissing": "This role no longer exists.",
-            "invalid": "Check the domain, inbox names, and sender identity."
+            "invalid": "Check the domain, inbox names, and sender identity.",
+            "roleAlreadySetUp": "This role already has sending set up.",
+            "tooManyInboxes": "A role can have at most three mailboxes."
           }
         },
         "launch": {
@@ -1132,20 +1132,8 @@
             "missing": "This campaign no longer exists."
           }
         },
-        "capacityLabel": "Role sending capacity",
-        "capacityValue": "{total, number} per day across {count, plural, one {# inbox} other {# inboxes}}",
-        "capacityNone": "No capacity yet — this role holds no inbox that can send",
-        "claimSpare": "Use {email} for this role",
-        "spareTitle": "Add another inbox",
-        "spareDescription": "{count, plural, one {# mailbox on this domain is} other {# mailboxes on this domain are}} free. Claiming one adds its cap to this role, rather than paying for another mailbox and waiting out its warm-up.",
-        "claimPending": "Claiming…",
-        "noSpareTitle": "No warmed inbox is free",
-        "noSpareDescription": "Every inbox on {domain} is held by another role. Another mailbox has to be ordered from the provider, and it warms for {days, number} days before it can send.",
-        "claimFeedback": {
-          "claimed": "{email} is now this role's inbox.",
-          "held": "That inbox is already held by another role.",
-          "unavailable": "The inbox could not be claimed. Nothing has changed."
-        }
+        "capacityValue": "{total, number} per day",
+        "capacityNone": "No capacity yet — no mailbox can send"
       }
     },
     "Triage": {

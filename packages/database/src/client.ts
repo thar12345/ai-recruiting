@@ -294,14 +294,6 @@ export function createDatabase(
       }
       return memberAccess.bindAuthenticatedMember(...arguments_);
     },
-    assignSendingInbox: async (
-      ...arguments_: Parameters<OutreachSendingPort["assignSendingInbox"]>
-    ) => {
-      if (closed || options.runtime !== "web") {
-        throw new RuntimeDatabaseError();
-      }
-      return outreachSending.assignSendingInbox(...arguments_);
-    },
     checkSendingDomainAvailability: async (
       ...arguments_: Parameters<
         OutreachSendingPort["checkSendingDomainAvailability"]
@@ -419,13 +411,13 @@ export function createDatabase(
       }
       return roleDashboard.loadRoleIdentity(...arguments_);
     },
-    orderSendingDomain: async (
-      ...arguments_: Parameters<OutreachSendingPort["orderSendingDomain"]>
+    setupRoleSending: async (
+      ...arguments_: Parameters<OutreachSendingPort["setupRoleSending"]>
     ) => {
       if (closed || options.runtime !== "web") {
         throw new RuntimeDatabaseError();
       }
-      return outreachSending.orderSendingDomain(...arguments_);
+      return outreachSending.setupRoleSending(...arguments_);
     },
     // Operator screens and background provider work both move candidates, so
     // this is the one port the worker runtime shares with the web runtime.

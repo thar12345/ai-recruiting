@@ -1,10 +1,10 @@
 /**
  * The Company page's read surface.
  *
- * The register answers a question the schema could not: which Role currently
- * sends from which inbox. It is derived from the campaign version that binds an
- * inbox, so an inbox no version names reads as a spare - which is the state
- * that keeps the warm-up off the critical path for the next Role.
+ * The register shows a client's sending assets: each domain, its mailboxes, and
+ * the Role that owns them. Ownership is read from the domain rather than
+ * inferred from a campaign version, because a version keeps naming a mailbox
+ * after the fact and would report the wrong Role.
  */
 
 export type CompanyOverviewSnapshot = Readonly<{

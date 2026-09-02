@@ -278,7 +278,7 @@
       "disposition": "exported"
     },
     {
-      "name": "app.sending_warmup_policy",
+      "name": "app.sending_policy",
       "disposition": "migration-recreated"
     },
     {

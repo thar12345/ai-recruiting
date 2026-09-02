@@ -105,10 +105,12 @@ handling. The checked candidate pipeline slice adds the guarded transition
 function that is the only way a candidacy changes state, its legal graph
 mirrored in `packages/domain`, and the append-only event log every transition
 writes. The checked outreach sending slice is the first product persistence:
-guarded functions order a sending domain, configure an inbox daily cap downward
-from the ceiling its provider account type carries, and refuse a launch whose
-warm-up, client-review or publication gates are unmet, with the readiness policy
-stored as a row so moving it is a settings change. That slice appends one
+guarded functions set up a Role's sending domain and up to three mailboxes, each
+carrying the person it sends as, and refuse a launch whose warm-up,
+client-review or publication gates are unmet. The readiness thresholds and
+Provena's fifteen-a-day per-mailbox cap are stored rows, so moving either is a
+settings change. Archiving a Role stops its campaign and keeps its domain and
+mailboxes attached, so un-archiving restores them. That slice appends one
 `app.outbox_events` row and makes no provider call; nothing drains that outbox
 yet, so no external side effect exists. The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and

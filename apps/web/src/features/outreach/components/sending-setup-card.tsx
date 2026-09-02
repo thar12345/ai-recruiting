@@ -1,7 +1,5 @@
 "use client";
 
-import { useActionState } from "react";
-import { useFormStatus } from "react-dom";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   CheckCircle2Icon,
@@ -40,9 +38,7 @@ import {
   ProgressValue,
 } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { OrderDomainDialog } from "@/features/outreach/components/order-domain-dialog";
-import { claimSendingInboxAction } from "@/features/outreach/sending-actions";
-import { idleSendingMutationState } from "@/features/outreach/sending-action-state";
+import { SetupSendingDialog } from "@/features/outreach/components/setup-sending-dialog";
 import type {
   OutreachInboxView,
   OutreachSendingView,
@@ -137,8 +133,13 @@ function InboxRow({
   return (
     <li className="flex flex-col gap-3 rounded-lg bg-muted/50 p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1 truncate font-medium">
-          {inbox.email}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-medium">
+            {inbox.senderDisplayName}
+          </span>
+          <span className="truncate text-xs text-muted-foreground">
+            {inbox.email}
+          </span>
         </span>
         {inbox.isCampaignInbox ? (
           <Badge variant="outline">{t("inbox.campaignInbox")}</Badge>
@@ -297,7 +298,7 @@ export function SendingSetupCard({
             {t("noDomainDescription", { company: view.companyName })}
           </CardDescription>
           <CardAction>
-            <OrderDomainDialog defaultOpen={openOrderDialog} view={view} />
+            <SetupSendingDialog defaultOpen={openOrderDialog} view={view} />
           </CardAction>
         </CardHeader>
         <CardContent>
@@ -335,7 +336,6 @@ export function SendingSetupCard({
             {view.domain.orderedAt === null
               ? t("orderedUnknown")
               : t("orderedDescription", {
-                  count: view.inboxes.length,
                   date: format.dateTime(
                     new Date(view.domain.orderedAt),
                     "shortDate",
@@ -353,12 +353,7 @@ export function SendingSetupCard({
                 */}
                 {view.sendingCapacity === null
                   ? t("capacityNone")
-                  : t("capacityValue", {
-                      count: view.inboxes.filter(
-                        (candidate) => candidate.sendable,
-                      ).length,
-                      total: view.sendingCapacity,
-                    })}
+                  : t("capacityValue", { total: view.sendingCapacity })}
               </>
             ) : null}
           </CardDescription>
@@ -392,41 +387,13 @@ export function SendingSetupCard({
                   <EmptyMedia variant="icon">
                     <MailIcon />
                   </EmptyMedia>
-                  <EmptyTitle>
-                    {view.spareInboxes.length === 0
-                      ? t("noSpareTitle")
-                      : t("noInboxTitle")}
-                  </EmptyTitle>
+                  <EmptyTitle>{t("noInboxTitle")}</EmptyTitle>
                   <EmptyDescription>
-                    {view.spareInboxes.length === 0
-                      ? t("noSpareDescription", {
-                          days: Math.ceil(view.minimumWarmupHours / 24),
-                          domain: view.domain?.name ?? "",
-                        })
-                      : t("noInboxDescription", {
-                          company: view.companyName,
-                          domain: view.domain?.name ?? "",
-                        })}
+                    {t("noInboxDescription", {
+                      domain: view.domain?.name ?? "",
+                    })}
                   </EmptyDescription>
                 </EmptyHeader>
-                {/*
-                  A spare is a warmed mailbox no Role holds. Claiming one is
-                  what lets this Role send today rather than ordering another
-                  mailbox and waiting out its warm-up, which is the whole
-                  reason a spare is kept.
-                */}
-                {view.spareInboxes.length === 0 ? null : (
-                  <div className="flex flex-col gap-2">
-                    {view.spareInboxes.map((spare) => (
-                      <ClaimSpareForm
-                        key={spare.id}
-                        email={spare.email}
-                        inboxId={spare.id}
-                        roleId={view.roleId}
-                      />
-                    ))}
-                  </div>
-                )}
               </Empty>
             ) : (
               <ul className="flex flex-col gap-3">
@@ -440,104 +407,9 @@ export function SendingSetupCard({
                 ))}
               </ul>
             )}
-
-            {/*
-              A Role's throughput is the sum of the caps of the inboxes it
-              holds, so a Role that already sends can still need more. Claiming
-              a warmed spare adds that capacity immediately; ordering a mailbox
-              costs money and waits out a warm-up, so the spare is offered first.
-            */}
-            {view.inboxes.length === 0 ||
-            view.spareInboxes.length === 0 ? null : (
-              <div className="flex flex-col gap-2 border-t pt-4">
-                <p className="text-sm font-medium">{t("spareTitle")}</p>
-                <p className="text-sm text-muted-foreground">
-                  {t("spareDescription", { count: view.spareInboxes.length })}
-                </p>
-                <div className="flex flex-col gap-2">
-                  {view.spareInboxes.map((spare) => (
-                    <ClaimSpareForm
-                      key={spare.id}
-                      email={spare.email}
-                      inboxId={spare.id}
-                      roleId={view.roleId}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <dl className="grid gap-3 text-sm md:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <dt className="font-medium">{t("senderLabel")}</dt>
-                <dd className="text-muted-foreground">
-                  {view.senderDisplayName === null ||
-                  view.campaignInboxId === null
-                    ? t("senderUnset")
-                    : t("senderAddress", {
-                        email:
-                          view.inboxes.find(
-                            (inbox) => inbox.id === view.campaignInboxId,
-                          )?.email ?? "",
-                        sender: view.senderDisplayName,
-                      })}
-                </dd>
-              </div>
-              <div className="flex flex-col gap-1">
-                <dt className="font-medium">{t("signatureLabel")}</dt>
-                <dd className="text-muted-foreground">
-                  {view.signatureText ?? t("senderUnset")}
-                </dd>
-              </div>
-            </dl>
           </CardContent>
         </CollapsibleContent>
       </Card>
     </Collapsible>
-  );
-}
-
-/**
- * Claim a warm spare for this Role.
- *
- * The daily cap belongs to the mailbox, so an inbox another Role holds is
- * refused rather than moved: taking it would halve two Roles at once with
- * nothing saying so.
- */
-function ClaimSpareForm({
-  email,
-  inboxId,
-  roleId,
-}: Readonly<{ email: string; inboxId: string; roleId: string }>) {
-  const t = useTranslations("Product.Outreach.sending");
-  const [state, action] = useActionState(
-    claimSendingInboxAction,
-    idleSendingMutationState,
-  );
-
-  return (
-    <form action={action} className="flex flex-col gap-1">
-      <input type="hidden" name="roleId" value={roleId} readOnly />
-      <input type="hidden" name="sendingInboxId" value={inboxId} readOnly />
-      <ClaimSpareButton email={email} />
-      {state.status === "error" ? (
-        <span role="alert" className="type-caption text-destructive">
-          {state.code === "conflict"
-            ? t("claimFeedback.held")
-            : t("claimFeedback.unavailable")}
-        </span>
-      ) : null}
-    </form>
-  );
-}
-
-function ClaimSpareButton({ email }: Readonly<{ email: string }>) {
-  const t = useTranslations("Product.Outreach.sending");
-  const { pending } = useFormStatus();
-
-  return (
-    <Button type="submit" size="sm" disabled={pending}>
-      {pending ? t("claimPending") : t("claimSpare", { email })}
-    </Button>
   );
 }

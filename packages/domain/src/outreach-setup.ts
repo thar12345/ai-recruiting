@@ -2,6 +2,7 @@ import {
   evaluateInboxWarmupGate,
   type InboxWarmupGateResult,
   type InboxWarmupPolicy,
+  type SendingPolicy,
   type InboxWarmupStatus,
 } from "./inbox-warmup.ts";
 
@@ -32,11 +33,10 @@ export const outreachSetupStates = Object.freeze([
 ] as const satisfies readonly OutreachSetupState[]);
 
 export type SendingInboxSnapshot = Readonly<{
-  /** The Role holding this inbox, or null when it is a warm spare. */
-  assignedRoleId: string | null;
   /**
-   * Sends per day the provider reports for this mailbox. Provider-owned:
-   * Provena never writes it, and null means the provider has not reported one.
+   * Sends per day the provider reports for this mailbox. Provider-owned and
+   * informational: Provena's own cap is the policy figure, and null here means
+   * the provider has not reported one.
    */
   dailyCap: number | null;
   email: string;
@@ -44,6 +44,9 @@ export type SendingInboxSnapshot = Readonly<{
   id: string;
   localPart: string;
   retiredAt: Date | null;
+  /** The person this mailbox is. */
+  senderDisplayName: string;
+  signatureText: string;
   slowRampEnabled: boolean;
   warmupEnabled: boolean;
   warmupStartedAt: Date | null;
@@ -51,7 +54,11 @@ export type SendingInboxSnapshot = Readonly<{
 }>;
 
 export type SendingInboxReadiness = Readonly<{
-  /** What the provider reported, or null when it has not reported yet. */
+  /**
+   * What this mailbox may send today: Provena's per-mailbox policy figure when
+   * it can send, and nothing when it cannot. The provider's own reported cap is
+   * carried on the snapshot for display and is not this number.
+   */
   effectiveDailyCap: number | null;
   gate: InboxWarmupGateResult;
   inbox: SendingInboxSnapshot;
@@ -143,61 +150,41 @@ export function evaluateSendingInbox(
  * the CPL is waiting on.
  */
 /**
- * The inboxes a Role holds. An inbox held by nobody is a warm spare and belongs
- * to no Role's capacity until it is claimed; one held by another Role is not
- * available at all, because its daily cap is already spoken for.
- */
-export function selectRoleInboxes(
-  inboxes: readonly SendingInboxReadiness[],
-  roleId: string,
-): readonly SendingInboxReadiness[] {
-  return Object.freeze(
-    inboxes.filter((candidate) => candidate.inbox.assignedRoleId === roleId),
-  );
-}
-
-/**
- * A Role's sending capacity is the sum of the caps of the inboxes it holds.
+ * A Role's sending capacity: Provena's per-mailbox figure times the mailboxes
+ * that can actually send today. Three warm mailboxes at fifteen a day is
+ * forty-five.
  *
- * Only sendable inboxes count. An inbox still warming has a cap on paper and
+ * Only sendable mailboxes count. One still warming has a cap on paper and
  * cannot send today, so including it would promise throughput the gate refuses
- * to deliver. A Role holding nothing sendable has no capacity rather than a
+ * to deliver. A Role with nothing sendable has no capacity rather than a
  * capacity of zero-by-default, which is why this is null rather than 0.
+ *
+ * The provider's own reported cap is deliberately not consulted. Provena owns
+ * this number; the provider's figure is carried for display so a disagreement
+ * is visible rather than silently resolved.
  */
 export function resolveRoleSendingCapacity(
   inboxes: readonly SendingInboxReadiness[],
+  policy: SendingPolicy,
 ): number | null {
-  const sendable = inboxes.filter(
-    (candidate) => candidate.sendable && candidate.effectiveDailyCap !== null,
-  );
-  if (sendable.length === 0) return null;
-  return sendable.reduce(
-    (total, candidate) => total + (candidate.effectiveDailyCap ?? 0),
-    0,
-  );
+  const sendable = inboxes.filter((candidate) => candidate.sendable).length;
+  if (sendable === 0) return null;
+  return policy.inboxDailySendCap * sendable;
 }
 
 /**
- * The campaign's own inbox: the one its version names, provided that inbox is
- * still held by this Role.
+ * The mailbox to show as the Role's primary: the first that can send, or the
+ * first there is.
  *
- * The previous fallback took the first sendable inbox on the domain, which
- * could hand over one another Role holds. A Role with nothing of its own has no
- * inbox rather than somebody else's.
+ * The campaign version no longer names one. A Role sends across all its
+ * mailboxes, so a stored pointer could only ever be a stale subset of the
+ * answer, and every mailbox on the Role's domain belongs to the Role by
+ * construction.
  */
 export function selectCampaignInbox(
   inboxes: readonly SendingInboxReadiness[],
-  campaignInboxId: string | null,
-  roleId: string | null,
 ): SendingInboxReadiness | null {
-  const held = roleId === null ? inboxes : selectRoleInboxes(inboxes, roleId);
-  if (campaignInboxId !== null) {
-    const chosen = held.find(
-      (candidate) => candidate.inbox.id === campaignInboxId,
-    );
-    if (chosen !== undefined) return chosen;
-  }
-  return held.find((candidate) => candidate.sendable) ?? held[0] ?? null;
+  return inboxes.find((candidate) => candidate.sendable) ?? inboxes[0] ?? null;
 }
 
 /**
@@ -215,10 +202,10 @@ export function deriveOutreachSetupState(
     return "live";
   }
   if (!input.hasSendingDomain) return "no_domain";
-  // The Company has a domain and this Role holds nothing on it. That is not
-  // "no domain": the domain is warmed and sending for another Role, and what
-  // this Role needs is an inbox of its own - a spare it can claim, or another
-  // mailbox ordered from the provider. Different message, different action.
+  // A domain with no mailbox should not be reachable: setup creates both in one
+  // transaction. It is still a distinct state rather than folded into
+  // "no_domain", because if it ever happens the two need different messages and
+  // silently reporting a domain-less Role would hide the inconsistency.
   if (input.inboxes.length === 0) return "no_inbox";
   if (!input.inboxes.some((candidate) => candidate.sendable)) return "warming";
   return input.publishedMemberCount > 0 ? "published" : "ready";

@@ -201,9 +201,6 @@ model campaign_versions {
   company_id                                                               String                         @db.Uuid
   version_number                                                           Int
   parent_version_id                                                        String?                        @db.Uuid
-  sending_inbox_id                                                         String                         @db.Uuid
-  sender_display_name                                                      String
-  signature_text                                                           String
   schema_version                                                           Int
   ai_run_id                                                                String?                        @db.Uuid
   created_by_member_id                                                     String                         @db.Uuid
@@ -216,7 +213,6 @@ model campaign_versions {
   members                                                                  members                        @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   campaign_versions                                                        campaign_versions?             @relation("campaign_versionsTocampaign_versions", fields: [parent_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_versions_parent_version_fkey")
   other_campaign_versions                                                  campaign_versions[]            @relation("campaign_versionsTocampaign_versions")
-  sending_inboxes                                                          sending_inboxes                @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "campaign_versions_sending_inbox_id_fkey")
   campaigns_campaigns_client_reviewed_version_idTocampaign_versions        campaigns[]                    @relation("campaigns_client_reviewed_version_idTocampaign_versions")
   campaigns_campaigns_current_version_id_id_company_idTocampaign_versions  campaigns[]                    @relation("campaigns_current_version_id_id_company_idTocampaign_versions")
   campaigns_campaigns_launched_version_id_id_company_idTocampaign_versions campaigns[]                    @relation("campaigns_launched_version_id_id_company_idTocampaign_versions")
@@ -1046,7 +1042,7 @@ model members {
   roles_roles_assigned_member_idTomembers                                 roles[]                        @relation("roles_assigned_member_idTomembers")
   roles_roles_created_by_member_idTomembers                               roles[]                        @relation("roles_created_by_member_idTomembers")
   sending_domains                                                         sending_domains[]
-  sending_warmup_policy                                                   sending_warmup_policy[]
+  sending_policy                                                          sending_policy[]
   sourcing_runs                                                           sourcing_runs[]
   strategy_approvals                                                      strategy_approvals[]
   strategy_expansion_proposals                                            strategy_expansion_proposals[]
@@ -1745,7 +1741,7 @@ model roles {
   members_roles_created_by_member_idTomembers                                            members                        @relation("roles_created_by_member_idTomembers", fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   job_description_versions_roles_current_job_description_id_idTojob_description_versions job_description_versions?      @relation("roles_current_job_description_id_idTojob_description_versions", fields: [current_job_description_id, id], references: [id, role_id], onUpdate: NoAction, map: "roles_current_job_description_fkey")
   slack_channels                                                                         slack_channels?                @relation(fields: [slack_channel_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "roles_slack_channel_company_fkey")
-  sending_inboxes                                                                        sending_inboxes[]
+  sending_domains                                                                        sending_domains?
   sourcing_runs                                                                          sourcing_runs[]
   strategies                                                                             strategies?
   strategy_expansion_proposals                                                           strategy_expansion_proposals[]
@@ -1774,10 +1770,12 @@ model sending_domains {
   created_by_member_id     String                    @db.Uuid
   created_at               DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at               DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  role_id                  String                    @unique(map: "sending_domains_one_per_role_key") @db.Uuid
   companies                companies                 @relation(fields: [company_id], references: [id], onUpdate: NoAction)
   members                  members                   @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   provider_connections     provider_connections?     @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   provider_object_mappings provider_object_mappings? @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onDelete: Restrict, onUpdate: NoAction, map: "sending_domains_provider_mapping_id_fkey")
+  roles                    roles                     @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "sending_domains_role_fkey")
   sending_inboxes          sending_inboxes[]
 
   @@unique([id, company_id], map: "sending_domains_id_company_key")
@@ -1806,12 +1804,10 @@ model sending_inboxes {
   warmup_started_at           DateTime?                 @db.Timestamptz(6)
   warmup_health_score         Int?                      @db.SmallInt
   slow_ramp_enabled           Boolean                   @default(true)
-  assigned_role_id            String?                   @db.Uuid
-  assigned_at                 DateTime?                 @db.Timestamptz(6)
-  campaign_versions           campaign_versions[]
+  sender_display_name         String
+  signature_text              String
   message_participants        message_participants[]
   messages                    messages[]
-  roles                       roles?                    @relation(fields: [assigned_role_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_inboxes_assigned_role_fkey")
   companies                   companies                 @relation(fields: [company_id], references: [id], onUpdate: NoAction)
   sending_domains             sending_domains           @relation(fields: [sending_domain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sending_inboxes_domain_company_fkey")
   provider_connections        provider_connections?     @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -1820,7 +1816,6 @@ model sending_inboxes {
   @@unique([id, company_id, provider_connection_id], map: "sending_inboxes_id_company_connection_key")
   @@unique([id, company_id], map: "sending_inboxes_id_company_key")
   @@index([sending_domain_id, warmup_status], map: "sending_inboxes_domain_warmup_idx")
-  @@index([assigned_role_id], map: "sending_inboxes_assigned_role_idx", where: raw("(assigned_role_id IS NOT NULL)"))
   @@schema("app")
 }
 
@@ -2389,13 +2384,14 @@ model person_highlights {
   @@schema("app")
 }
 
-model sending_warmup_policy {
+model sending_policy {
   id                   Boolean  @id @default(true)
   minimum_warmup_hours Int
   minimum_health_score Int      @db.SmallInt
   updated_by_member_id String?  @db.Uuid
   updated_at           DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  members              members? @relation(fields: [updated_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_warmup_policy_member_fkey")
+  inbox_daily_send_cap Int      @db.SmallInt
+  members              members? @relation(fields: [updated_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_policy_member_fkey")
 
   @@schema("app")
 }

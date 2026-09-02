@@ -8,11 +8,11 @@ import { CompanySendingRegister } from "./company-sending-register";
 function inbox(overrides: Record<string, unknown> = {}) {
   return Object.freeze({
     dailyCap: 30,
-    email: "recruiting@warpcareers.com",
+    email: "sarah@warpcareers.com",
     holdingRoleId: "66666666-6666-4666-8666-666666666666",
     holdingRoleTitle: "Sr SDR",
     inboxId: "11111111-1111-4111-8111-111111111111",
-    localPart: "recruiting",
+    localPart: "sarah",
     safeToSendAt: new Date("2026-08-20T00:00:00.000Z"),
     warmupHealthScore: 96,
     warmupStartedAt: new Date("2026-08-10T00:00:00.000Z"),
@@ -32,20 +32,18 @@ function domain(inboxes: readonly ReturnType<typeof inbox>[]) {
 }
 
 describe("the Company sending register", () => {
-  // Naming the holder is the point: the cap belongs to the mailbox, so knowing
-  // an inbox is spoken for is what stops a second Role being pointed at it.
-  it("names the Role holding each inbox and marks the spares", () => {
+  // Naming the holder is the point: a Role owns its domain, so every mailbox on
+  // it is spoken for by that Role and no second Role can be pointed at one.
+  it("names the Role holding each inbox", () => {
     renderWithIntl(
       <CompanySendingRegister
         domains={[
           domain([
             inbox(),
             inbox({
-              email: "talent@warpcareers.com",
-              holdingRoleId: null,
-              holdingRoleTitle: null,
+              email: "priya@warpcareers.com",
               inboxId: "33333333-3333-4333-8333-333333333333",
-              localPart: "talent",
+              localPart: "priya",
               warmupStatus: "warming",
             }),
           ]),
@@ -53,8 +51,8 @@ describe("the Company sending register", () => {
       />,
     );
 
-    expect(screen.getByText("Held by Sr SDR")).toBeVisible();
-    expect(screen.getByText(/unassigned/iu)).toBeVisible();
+    expect(screen.getAllByText("Held by Sr SDR")).toHaveLength(2);
+    expect(screen.queryByText(/unassigned/iu)).toBeNull();
   });
 
   // The ceiling derives from the ordered account type, so two inboxes on one
@@ -68,9 +66,9 @@ describe("the Company sending register", () => {
             inbox(),
             inbox({
               dailyCap: 20,
-              email: "talent@warpcareers.com",
+              email: "priya@warpcareers.com",
               inboxId: "33333333-3333-4333-8333-333333333333",
-              localPart: "talent",
+              localPart: "priya",
             }),
           ]),
         ]}

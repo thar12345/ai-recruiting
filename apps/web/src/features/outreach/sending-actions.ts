@@ -4,11 +4,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import {
-  claimSendingInbox,
-  launchCampaign,
-  orderSendingDomain,
-} from "@provena/application";
+import { launchCampaign, setupRoleSending } from "@provena/application";
 import { webServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { revalidatePath } from "next/cache";
@@ -19,32 +15,42 @@ import { type SendingMutationState } from "@/features/outreach/sending-action-st
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 const maximumPostgresBigint = BigInt("9223372036854775807");
-const maximumInboxes = 10;
+const maximumInboxes = 3;
 const maximumNameLength = 120;
 const maximumSignatureLength = 2_000;
 const maximumDomainLength = 253;
 
-const orderInputSchema = z
+const inboxDraftSchema = z
+  .object({
+    localPart: z.string().min(1).max(64),
+    senderDisplayName: z.string().min(1).max(maximumNameLength),
+    signatureText: z.string().min(1).max(maximumSignatureLength),
+  })
+  .strict();
+
+/**
+ * The mailboxes arrive as one JSON field rather than parallel comma-joined
+ * ones. Each mailbox is a different person, and parallel fields can lose their
+ * alignment — which would put one person's name on another's address.
+ */
+const setupInputSchema = z
   .object({
     domainName: z.string().min(1).max(maximumDomainLength),
     idempotencyKey: z.uuid(),
-    localParts: z
+    inboxes: z
       .string()
       .min(1)
-      .max(maximumInboxes * (64 + 1))
-      .transform((value) =>
-        value
-          .split(",")
-          .map((part) => part.trim())
-          .filter((part) => part !== ""),
-      )
-      .refine(
-        (parts) => parts.length >= 1 && parts.length <= maximumInboxes,
-        "at least one and at most ten inboxes",
-      ),
+      .max(maximumInboxes * 4_096)
+      .transform((value, context) => {
+        try {
+          return JSON.parse(value) as unknown;
+        } catch {
+          context.addIssue({ code: "custom", message: "inboxes must be JSON" });
+          return z.NEVER;
+        }
+      })
+      .pipe(z.array(inboxDraftSchema).min(1).max(maximumInboxes)),
     roleId: z.uuid(),
-    senderDisplayName: z.string().min(1).max(maximumNameLength),
-    signatureText: z.string().min(1).max(maximumSignatureLength),
   })
   .strict();
 
@@ -110,37 +116,28 @@ function revalidateOutreach(roleId: string): void {
  * the idempotency key the form carries means a double submit re-reads the first
  * order rather than ordering a second domain.
  */
-export async function orderSendingDomainAction(
+export async function setupRoleSendingAction(
   _previousState: SendingMutationState,
   formData: FormData,
 ): Promise<SendingMutationState> {
   const actor = await requireActiveMember();
-  const input = orderInputSchema.safeParse(
+  const input = setupInputSchema.safeParse(
     exactFormData(
       formData,
-      new Set([
-        "domainName",
-        "idempotencyKey",
-        "localParts",
-        "roleId",
-        "senderDisplayName",
-        "signatureText",
-      ]),
+      new Set(["domainName", "idempotencyKey", "inboxes", "roleId"]),
     ),
   );
   if (!input.success) return state({ code: "invalid-order", status: "error" });
 
   const result = await executeSendingCommand((database) =>
-    orderSendingDomain(database, {
+    setupRoleSending(database, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       correlationId: randomUUID(),
       domainName: input.data.domainName,
       idempotencyKey: input.data.idempotencyKey,
-      localParts: input.data.localParts,
+      inboxes: input.data.inboxes,
       roleId: input.data.roleId,
-      senderDisplayName: input.data.senderDisplayName,
-      signatureText: input.data.signatureText,
     }),
   );
   if (result === null) return state({ code: "unavailable", status: "error" });
@@ -158,6 +155,10 @@ export async function orderSendingDomainAction(
         return state({ code: "inbox-required", status: "error" });
       case "invalid_order_request":
         return state({ code: "invalid-order", status: "error" });
+      case "role_already_set_up":
+        return state({ code: "role-already-set-up", status: "error" });
+      case "too_many_inboxes":
+        return state({ code: "too-many-inboxes", status: "error" });
     }
   }
 
@@ -211,58 +212,4 @@ export async function launchCampaignAction(
 
   revalidateOutreach(input.data.roleId);
   return state({ code: "launched", status: "success" });
-}
-
-const claimInputSchema = z.object({
-  roleId: z.uuid(),
-  sendingInboxId: z.uuid(),
-});
-
-/**
- * PRD V1-OUT-2, amended: a Role holds its inboxes exclusively, so a second Role
- * at a Company claims a warm spare rather than sharing one. Claiming is what
- * lets it start sending today instead of ordering another mailbox and waiting
- * out a warm-up.
- */
-export async function claimSendingInboxAction(
-  _previous: SendingMutationState,
-  formData: FormData,
-): Promise<SendingMutationState> {
-  const input = claimInputSchema.safeParse({
-    roleId: formData.get("roleId"),
-    sendingInboxId: formData.get("sendingInboxId"),
-  });
-  if (!input.success) {
-    return Object.freeze({ code: "invalid-order", status: "error" });
-  }
-
-  const actor = await requireActiveMember();
-  let database: Database | undefined;
-
-  try {
-    database = createDatabase(webServerConfig.databaseUrl, { runtime: "web" });
-    const result = await claimSendingInbox(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
-      roleId: input.data.roleId,
-      sendingInboxId: input.data.sendingInboxId,
-    });
-    await database.close();
-
-    if (!result.ok) {
-      return Object.freeze({
-        code:
-          "code" in result.error && result.error.code === "sending_inbox_held"
-            ? ("conflict" as const)
-            : ("unavailable" as const),
-        status: "error",
-      });
-    }
-
-    revalidateOutreach(input.data.roleId);
-    return Object.freeze({ code: "inbox-claimed", status: "success" });
-  } catch {
-    await database?.close().catch(() => undefined);
-    return Object.freeze({ code: "unavailable", status: "error" });
-  }
 }
