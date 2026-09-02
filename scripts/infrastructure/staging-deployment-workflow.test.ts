@@ -127,6 +127,49 @@ test("keeps one protected manual staging release boundary", () => {
   );
 });
 
+test("checks web and workflow runtimes against their own schema floors", () => {
+  const schema = step(
+    "Read checked schema contract",
+    "Build staging web candidate",
+  );
+  assert.match(schema, /webRuntimeMinimum: WEB_MIN_SCHEMA_REVISION/u);
+  assert.match(schema, /workerRuntimeMinimum: WORKER_MIN_SCHEMA_REVISION/u);
+  assert.match(schema, /web_runtime_minimum=.*[.]webRuntimeMinimum/u);
+  assert.match(schema, /worker_runtime_minimum=.*[.]workerRuntimeMinimum/u);
+  assert.doesNotMatch(schema, /echo "runtime_minimum=/u);
+
+  for (const [name, nextName] of [
+    [
+      "Check staging workflow candidate",
+      "Record staging workflow candidate identity",
+    ],
+    [
+      "Check canonical staging workflow",
+      "Sync and verify staging workflow registry",
+    ],
+  ] as const) {
+    assert.match(
+      step(name, nextName),
+      /TARGET_RUNTIME_MINIMUM: \$\{\{ steps[.]schema[.]outputs[.]worker_runtime_minimum \}\}/u,
+    );
+  }
+
+  for (const [name, nextName] of [
+    [
+      "Check staging web candidate readiness",
+      "Record staging web candidate identity",
+    ],
+    ["Check canonical staging web readiness", "Record deployment evidence"],
+  ] as const) {
+    assert.match(
+      step(name, nextName),
+      /TARGET_RUNTIME_MINIMUM: \$\{\{ steps[.]schema[.]outputs[.]web_runtime_minimum \}\}/u,
+    );
+  }
+
+  assert.doesNotMatch(workflow, /steps[.]schema[.]outputs[.]runtime_minimum/u);
+});
+
 test("migrates once before cutting over workflows and then web", () => {
   const orderedSteps = [
     "Build staging web candidate",
@@ -368,7 +411,15 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(canary, /functions\/infrastructure-canary\/invoke/u);
   assert.match(canary, /200\|201\|202\|409/u);
   assert.match(canary, /includeOutput=true/u);
+  assert.match(canary, /[.]data[.]id == \$run_id/u);
+  assert.match(canary, /[.]data[.]app[.]id == "provena-workflows"/u);
+  assert.match(canary, /[.]data[.]function[.]id == "infrastructure-canary"/u);
   assert.match(canary, /[.]data[.]output == \{"status":"ok"\}/u);
+  assert.match(canary, /[.]data[.]output == null/u);
+  assert.ok(
+    canary.indexOf('.data.output == {"status":"ok"}') <
+      canary.indexOf(".data.output == null"),
+  );
 });
 
 test("preflights hosted credentials and restores exact deployments on failure", () => {

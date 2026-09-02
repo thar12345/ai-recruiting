@@ -17,6 +17,8 @@ playwright/.auth/
 # Environment files
 .env*
 !.env.example
+/.provena-local-members.json
+/.provena-local-members.json.*.tmp
 
 # Tooling
 *.tsbuildinfo

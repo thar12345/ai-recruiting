@@ -2,7 +2,7 @@ import {
   authorizeActiveMember,
   bindFirstLoginMember,
 } from "@provena/application";
-import { webServerConfig } from "@provena/config/web-server";
+import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase } from "@provena/database";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -47,12 +47,10 @@ function parseCallbackQuery(url: URL): CallbackQuery | null {
 
 function fixedRedirect(
   path: "/not-authorized" | "/roles",
+  appOrigin: string,
   responseHeaders?: Headers,
 ): NextResponse {
-  const response = NextResponse.redirect(
-    new URL(path, webServerConfig.appOrigin),
-    303,
-  );
+  const response = NextResponse.redirect(new URL(path, appOrigin), 303);
   for (const [name, value] of Object.entries(authResponseHeaders)) {
     response.headers.set(name, value);
   }
@@ -64,8 +62,9 @@ function fixedRedirect(
 
 async function bindAndRecheckMember(
   identity: NonNullable<ReturnType<typeof parseVerifiedGoogleUser>>,
+  databaseUrl: string,
 ): Promise<boolean> {
-  const database = createDatabase(webServerConfig.databaseUrl, {
+  const database = createDatabase(databaseUrl, {
     runtime: "web",
   });
   try {
@@ -82,17 +81,18 @@ async function bindAndRecheckMember(
 }
 
 async function localSignOutDenial(
+  appOrigin: string,
   context?: Awaited<
     ReturnType<typeof createWritableSupabaseServerClient>
   > | null,
 ): Promise<NextResponse> {
-  if (context === null) return fixedRedirect("/not-authorized");
+  if (context === null) return fixedRedirect("/not-authorized", appOrigin);
   let authContext = context;
   if (authContext === undefined) {
     try {
       authContext = await createWritableSupabaseServerClient();
     } catch {
-      return fixedRedirect("/not-authorized");
+      return fixedRedirect("/not-authorized", appOrigin);
     }
   }
 
@@ -113,12 +113,17 @@ async function localSignOutDenial(
     // Never publish an intermediate OAuth exchange when local removal failed.
     authContext.discardCookies();
   }
-  return fixedRedirect("/not-authorized", authContext.responseHeaders);
+  return fixedRedirect(
+    "/not-authorized",
+    appOrigin,
+    authContext.responseHeaders,
+  );
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
+  const config = loadWebServerConfig();
   const query = parseCallbackQuery(new URL(request.url));
-  if (query === null) return localSignOutDenial();
+  if (query === null) return localSignOutDenial(config.appOrigin);
 
   let authContext:
     Awaited<ReturnType<typeof createWritableSupabaseServerClient>> | undefined;
@@ -132,13 +137,20 @@ export async function GET(request: Request): Promise<NextResponse> {
       query.sb_flow_id,
     );
     const identity = parseVerifiedGoogleUser(user);
-    if (identity === null || !(await bindAndRecheckMember(identity))) {
+    if (
+      identity === null ||
+      !(await bindAndRecheckMember(identity, config.databaseUrl))
+    ) {
       throw new Error("Member access denied.");
     }
 
     authContext.commitCookies();
-    return fixedRedirect("/roles", authContext.responseHeaders);
+    return fixedRedirect(
+      "/roles",
+      config.appOrigin,
+      authContext.responseHeaders,
+    );
   } catch {
-    return localSignOutDenial(authContext ?? null);
+    return localSignOutDenial(config.appOrigin, authContext ?? null);
   }
 }

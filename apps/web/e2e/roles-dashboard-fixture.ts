@@ -118,6 +118,57 @@ export type RoleIntakeArtifactCounts = Readonly<{
   targetEvents: number;
 }>;
 
+export type InlineCompanyDraftEvidence = Readonly<{
+  company: Readonly<{
+    id: string;
+    name: string;
+    primaryDomain: string | null;
+    slug: string;
+  }>;
+  companyBrain: Readonly<{
+    companyId: string;
+    currentVersionId: string | null;
+    id: string;
+  }>;
+  companyBrainJob: Readonly<{
+    correlationId: string;
+    id: string;
+    inputJson: unknown;
+    jobType: string;
+    status: string;
+    subjectId: string;
+    subjectType: string;
+    workloadLane: string;
+  }>;
+  counts: Readonly<{
+    companies: number;
+    companyBrains: number;
+    companyBrainJobs: number;
+    outboxEvents: number;
+    roleBrains: number;
+    roles: number;
+    targetEvents: number;
+  }>;
+  outbox: Readonly<{
+    aggregateId: string;
+    aggregateType: string;
+    correlationId: string;
+    eventType: string;
+    id: string;
+    payloadJson: unknown;
+    payloadSchemaVersion: number;
+    status: string;
+  }>;
+  role: Readonly<{
+    companyId: string;
+    id: string;
+  }>;
+  roleBrain: Readonly<{
+    id: string;
+    roleId: string;
+  }>;
+}>;
+
 type DashboardActor = Readonly<{
   authUserId: string;
   memberId: string;
@@ -195,6 +246,43 @@ type RoleIntakeArtifactCountRow = Readonly<{
   job_description_count: string;
   role_brain_count: string;
   role_count: string;
+  target_event_count: string;
+}>;
+
+type InlineCompanyDraftEvidenceRow = Readonly<{
+  company_brain_company_id: string;
+  company_brain_count: string;
+  company_brain_current_version_id: string | null;
+  company_brain_id: string;
+  company_brain_job_correlation_id: string;
+  company_brain_job_count: string;
+  company_brain_job_id: string;
+  company_brain_job_input_json: unknown;
+  company_brain_job_status: string;
+  company_brain_job_subject_id: string;
+  company_brain_job_subject_type: string;
+  company_brain_job_type: string;
+  company_brain_job_workload_lane: string;
+  company_count: string;
+  company_id: string;
+  company_name: string;
+  company_primary_domain: string | null;
+  company_slug: string;
+  outbox_aggregate_id: string;
+  outbox_aggregate_type: string;
+  outbox_correlation_id: string;
+  outbox_event_count: string;
+  outbox_event_id: string;
+  outbox_event_type: string;
+  outbox_payload_json: unknown;
+  outbox_payload_schema_version: number;
+  outbox_status: string;
+  role_brain_count: string;
+  role_brain_id: string;
+  role_brain_role_id: string;
+  role_company_id: string;
+  role_count: string;
+  role_id: string;
   target_event_count: string;
 }>;
 
@@ -452,6 +540,182 @@ export async function readCreatedDraftRoleEvidence(
               reason: row.target_reason,
               roleId: row.target_role_id,
               sequenceNumber: Number(row.target_sequence_number),
+            }),
+          });
+        } catch (error) {
+          await owner.query("rollback").catch(() => undefined);
+          fail(error);
+        }
+      },
+    );
+  } catch (error) {
+    fail(error);
+  }
+}
+
+export async function readInlineCompanyDraftEvidence(
+  roleId: string,
+): Promise<InlineCompanyDraftEvidence> {
+  try {
+    return await withOwnerClient(
+      "provena_e2e_inline_company_draft_verify",
+      async (owner) => {
+        await owner.query("begin transaction read only");
+        try {
+          await owner.query("set local role provena_migrator");
+          const result = await owner.query<InlineCompanyDraftEvidenceRow>(
+            `select
+               company_row.id::text as company_id,
+               company_row.name as company_name,
+               company_row.primary_domain::text as company_primary_domain,
+               company_row.slug::text as company_slug,
+               company_brain_row.id::text as company_brain_id,
+               company_brain_row.company_id::text
+                 as company_brain_company_id,
+               company_brain_row.current_version_id::text
+                 as company_brain_current_version_id,
+               company_brain_job.id::text as company_brain_job_id,
+               company_brain_job.job_type as company_brain_job_type,
+               company_brain_job.workload_lane
+                 as company_brain_job_workload_lane,
+               company_brain_job.subject_type
+                 as company_brain_job_subject_type,
+               company_brain_job.subject_id::text
+                 as company_brain_job_subject_id,
+               company_brain_job.status::text as company_brain_job_status,
+               company_brain_job.input_json as company_brain_job_input_json,
+               company_brain_job.correlation_id::text
+                 as company_brain_job_correlation_id,
+               outbox_row.id::text as outbox_event_id,
+               outbox_row.aggregate_type as outbox_aggregate_type,
+               outbox_row.aggregate_id::text as outbox_aggregate_id,
+               outbox_row.event_type as outbox_event_type,
+               outbox_row.payload_json as outbox_payload_json,
+               outbox_row.payload_schema_version
+                 as outbox_payload_schema_version,
+               outbox_row.correlation_id::text as outbox_correlation_id,
+               outbox_row.status::text as outbox_status,
+               role_row.id::text as role_id,
+               role_row.company_id::text as role_company_id,
+               role_brain_row.id::text as role_brain_id,
+               role_brain_row.role_id::text as role_brain_role_id,
+               (
+                 select pg_catalog.count(*)::text
+                 from app.companies as counted_company
+                 where counted_company.id = company_row.id
+               ) as company_count,
+               (
+                 select pg_catalog.count(*)::text
+                 from app.company_brains as counted_company_brain
+                 where counted_company_brain.company_id = company_row.id
+               ) as company_brain_count,
+               (
+                 select pg_catalog.count(*)::text
+                 from app.job_runs as counted_company_brain_job
+                 where counted_company_brain_job.job_type
+                     = 'generate-company-brain-v1'
+                   and counted_company_brain_job.subject_type
+                     = 'company_brain'
+                   and counted_company_brain_job.subject_id
+                     = company_brain_row.id
+               ) as company_brain_job_count,
+               (
+                 select pg_catalog.count(*)::text
+                 from app.outbox_events as counted_outbox
+                 where counted_outbox.aggregate_type = 'company_brain'
+                   and counted_outbox.aggregate_id = company_brain_row.id
+                   and counted_outbox.event_type
+                     = 'provena/company-brain.generate.requested.v1'
+               ) as outbox_event_count,
+               (
+                 select pg_catalog.count(*)::text
+                 from app.roles as counted_role
+                 where counted_role.id = role_row.id
+                   and counted_role.company_id = company_row.id
+               ) as role_count,
+               (
+                 select pg_catalog.count(*)::text
+                 from app.role_target_events as counted_target
+                 where counted_target.role_id = role_row.id
+               ) as target_event_count,
+               (
+                 select pg_catalog.count(*)::text
+                 from app.role_brains as counted_role_brain
+                 where counted_role_brain.role_id = role_row.id
+               ) as role_brain_count
+             from app.roles as role_row
+             join app.companies as company_row
+               on company_row.id = role_row.company_id
+             join app.company_brains as company_brain_row
+               on company_brain_row.company_id = company_row.id
+             join app.job_runs as company_brain_job
+               on company_brain_job.job_type = 'generate-company-brain-v1'
+              and company_brain_job.subject_type = 'company_brain'
+              and company_brain_job.subject_id = company_brain_row.id
+             join app.outbox_events as outbox_row
+               on outbox_row.aggregate_type = 'company_brain'
+              and outbox_row.aggregate_id = company_brain_row.id
+              and outbox_row.event_type
+                = 'provena/company-brain.generate.requested.v1'
+             join app.role_brains as role_brain_row
+               on role_brain_row.role_id = role_row.id
+             where role_row.id = $1::uuid`,
+            [roleId],
+          );
+          const row = result.rows[0];
+          if (result.rows.length !== 1 || row === undefined) {
+            fail("inline Company Draft evidence was not unique");
+          }
+          await owner.query("commit");
+
+          return Object.freeze({
+            company: Object.freeze({
+              id: row.company_id,
+              name: row.company_name,
+              primaryDomain: row.company_primary_domain,
+              slug: row.company_slug,
+            }),
+            companyBrain: Object.freeze({
+              companyId: row.company_brain_company_id,
+              currentVersionId: row.company_brain_current_version_id,
+              id: row.company_brain_id,
+            }),
+            companyBrainJob: Object.freeze({
+              correlationId: row.company_brain_job_correlation_id,
+              id: row.company_brain_job_id,
+              inputJson: row.company_brain_job_input_json,
+              jobType: row.company_brain_job_type,
+              status: row.company_brain_job_status,
+              subjectId: row.company_brain_job_subject_id,
+              subjectType: row.company_brain_job_subject_type,
+              workloadLane: row.company_brain_job_workload_lane,
+            }),
+            counts: Object.freeze({
+              companies: Number(row.company_count),
+              companyBrains: Number(row.company_brain_count),
+              companyBrainJobs: Number(row.company_brain_job_count),
+              outboxEvents: Number(row.outbox_event_count),
+              roleBrains: Number(row.role_brain_count),
+              roles: Number(row.role_count),
+              targetEvents: Number(row.target_event_count),
+            }),
+            outbox: Object.freeze({
+              aggregateId: row.outbox_aggregate_id,
+              aggregateType: row.outbox_aggregate_type,
+              correlationId: row.outbox_correlation_id,
+              eventType: row.outbox_event_type,
+              id: row.outbox_event_id,
+              payloadJson: row.outbox_payload_json,
+              payloadSchemaVersion: row.outbox_payload_schema_version,
+              status: row.outbox_status,
+            }),
+            role: Object.freeze({
+              companyId: row.role_company_id,
+              id: row.role_id,
+            }),
+            roleBrain: Object.freeze({
+              id: row.role_brain_id,
+              roleId: row.role_brain_role_id,
             }),
           });
         } catch (error) {

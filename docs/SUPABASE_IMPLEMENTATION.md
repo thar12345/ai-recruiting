@@ -1,7 +1,7 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, dormant V1 relational baseline, Auth admission/binding foundation, guarded Google web Auth flow, editable Settings allowlist, first-Member bootstrap command, bound-Member recovery reconciliation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, successful foundation and dormant-baseline staging runs through the additive-release workflow, the production backup database boundary, and manual hosted database-recovery automation are available; hosted Auth activation, live production/recovery projects, and the first hosted drill are not available<br>
-**Last updated:** August 30, 2026<br>
+**Status:** Accepted design contract; the local database foundation, dormant V1 relational baseline, Auth admission/binding foundation, guarded Google web Auth flow, editable Settings allowlist, first-Member bootstrap command, private three-operator local development sync, bound-Member recovery reconciliation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, successful foundation and dormant-baseline staging runs through the additive-release workflow, the production backup database boundary, and manual hosted database-recovery automation are available; hosted Auth activation, live production/recovery projects, and the first hosted drill are not available<br>
+**Last updated:** September 2, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
@@ -594,6 +594,21 @@ Audit Event. Production invocation requires the GitHub metadata and
 manual dispatch on canonical `main`; no such workflow or hosted invocation is
 active. Command availability is not permission to mutate a hosted project.
 Settings cannot revoke the final active Member.
+
+Manual local Google OAuth has a separate, non-hosted convenience path. An
+interactive `pnpm local:members:configure` command records exactly three
+normalized operator emails per worktree in an ignored mode-`0600` file. Before
+the documented local web command starts, `pnpm local:members:sync` verifies the
+exact worktree-owned loopback Supabase topology and transactionally creates or
+reactivates those three Members with status-only system audits. It accepts no
+target, URL, or environment argument, leaves unrelated Members unchanged, and is
+not called by migrations, seeds, CI, foundation tests, or Playwright. Read-only
+preflights at the root test commands and inside Playwright's held local lifecycle
+session block database/Auth/browser tests whenever any active Member is present,
+preventing configured addresses from reaching test output or artifacts. A reset
+therefore retains the test suite's empty starting state; the next development
+start restores the private allowlist. This convenience neither creates Auth
+users nor changes the hosted first-Member bootstrap contract.
 
 ### Protected database commands
 

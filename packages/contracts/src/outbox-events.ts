@@ -11,10 +11,10 @@ import { z } from "zod";
  * Everything therefore round-trips through this file, and an entry that is not
  * here is dead-lettered rather than guessed.
  *
- * Only the four events this durable foundation itself produces and consumes are
- * registered. The remaining events named in the integration contracts belong to
- * the feature that introduces their database state; registering them early would
- * claim a behavior that does not exist.
+ * Only events produced or consumed by checked slices are registered. The
+ * remaining events named in the integration contracts belong to the feature
+ * that introduces their database state; registering them early would claim a
+ * behavior that does not exist.
  */
 
 /**
@@ -38,7 +38,24 @@ export const outboxEventEnvelopeSchema = z
 
 export type OutboxEventEnvelope = z.infer<typeof outboxEventEnvelopeSchema>;
 
+/**
+ * Inline Company creation is the producer for this event. `recordId` is the
+ * pending Company Brain `app.job_runs.id`; the remaining nullable aggregate
+ * identifiers must stay empty so consumers cannot infer unrelated work.
+ */
+export const companyBrainGenerationRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
 export type OutboxEventName =
+  | "provena/company-brain.generate.requested.v1"
   | "provena/outbox.scan.requested.v1"
   | "provena/provider-command.execute.requested.v1"
   | "provena/provider.reconcile.requested.v1"
@@ -52,13 +69,18 @@ export type OutboxEventRegistryEntry = Readonly<{
    * apart from a nightly reconciliation sweep.
    */
   lane: OutboxWorkloadLane;
-  schema: typeof outboxEventEnvelopeSchema;
+  schema: z.ZodType<OutboxEventEnvelope>;
   schemaVersion: 1;
 }>;
 
 export const outboxEventRegistry: Readonly<
   Record<OutboxEventName, OutboxEventRegistryEntry>
 > = Object.freeze({
+  "provena/company-brain.generate.requested.v1": Object.freeze({
+    lane: "bulk",
+    schema: companyBrainGenerationRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/outbox.scan.requested.v1": Object.freeze({
     lane: "recovery",
     schema: outboxEventEnvelopeSchema,

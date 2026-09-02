@@ -1,6 +1,7 @@
 // Server-side schemas and data contracts are exported from this boundary.
 export {};
 export {
+  companyBrainGenerationRequestedEnvelopeSchema,
   isOutboxEventName,
   outboxEventEnvelopeSchema,
   outboxEventNames,

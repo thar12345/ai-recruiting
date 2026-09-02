@@ -4,7 +4,7 @@ import {
   listActiveAllowlistMembers,
   type ListActiveAllowlistMembersResult,
 } from "@provena/application";
-import { webServerConfig } from "@provena/config/web-server";
+import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase } from "@provena/database";
 import { redirect } from "next/navigation";
 
@@ -25,7 +25,9 @@ async function listMembers(
 ): Promise<ListActiveAllowlistMembersResult | null> {
   let database: ReturnType<typeof createDatabase> | undefined;
   try {
-    database = createDatabase(webServerConfig.databaseUrl, { runtime: "web" });
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
     const result = await listActiveAllowlistMembers(database, {
       actorAuthUserId,
       actorMemberId,

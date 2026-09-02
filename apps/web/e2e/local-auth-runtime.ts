@@ -6,6 +6,7 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
 import { prepareLocalSupabaseSession } from "../../../scripts/database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../../../scripts/database/local-supabase-topology.js";
 import { parseLocalSupabasePublicStatus } from "../../../scripts/local/health.js";
+import { requireNoActiveLocalMembers } from "../../../scripts/members/local-members.js";
 
 const expectedSupabaseUrl = "http://127.0.0.1:54321";
 
@@ -92,6 +93,33 @@ async function signupRowCounts(
   const counts = result.rows[0];
   if (counts === undefined) throw new Error("Local Auth proof failed.");
   return counts;
+}
+
+async function verifyEmptyMemberAllowlist(): Promise<void> {
+  await withOwnerClient(async (owner) => {
+    await owner.query("begin transaction read only");
+    try {
+      await owner.query("set local role provena_migrator");
+      await owner.query("set local search_path = ''");
+      await owner.query("set local lock_timeout = '2s'");
+      await owner.query("set local statement_timeout = '10s'");
+      await requireNoActiveLocalMembers({
+        query: async (statement, parameters) => {
+          const result =
+            parameters === undefined
+              ? await owner.query<Record<string, unknown>>(statement)
+              : await owner.query<Record<string, unknown>>(statement, [
+                  ...parameters,
+                ]);
+          return Object.freeze({ rows: result.rows });
+        },
+      });
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
+  });
 }
 
 function signupRowsAreAbsent(counts: SignupRowCounts): boolean {
@@ -220,6 +248,7 @@ async function run(): Promise<void> {
       await finish("failure", false);
       return;
     }
+    await verifyEmptyMemberAllowlist();
     const status = prepared.session.runtime.runSupabase("status");
     if (status.status !== 0 || typeof status.stdout !== "string") {
       await finish("failure", false);
