@@ -58,9 +58,10 @@ runs. Existing-Company submissions append no outbox row; inline Company creation
 appends only the queued Company Brain request and makes no credentialed provider
 or mutation call.
 The remaining Role panels are still fixture-backed until their vertical slices
-land. The Company page suppression card and its modal are built and tested but
-hold their list in client state, because the protected functions and grants that
-would persist them are not written. Auth now has checked Google-only
+land. The Company page suppression card and its modal persist: adding and
+revoking a person writes through `private.apply_company_suppression` and
+`private.revoke_company_suppression`, and the matching check reads
+`private.find_active_company_suppressions`. Auth now has checked Google-only
 OAuth initiation, PKCE callback, SSR cookie handling, fail-closed
 admission/binding, continuing active-Member guards, shell identity, and logout;
 local/CI browser tests use only synthetic Supabase identities. Manual local

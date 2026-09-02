@@ -142,8 +142,8 @@ bytes in the private `intake-transcripts` Storage bucket. It makes no AI or
 workflow call.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
-suppression remains client-only because its protected functions and grants are
-not written. The durable dispatch policy and application ports are checked with
+suppression persists through active-Member-pair-checked protected functions for
+apply, revoke, and the matching read. The durable dispatch policy and application ports are checked with
 in-memory fakes, and feature commands can persist outbox intent, but the worker
 claim/finalization functions, grants, and runtime invocation are not live. The
 web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
