@@ -1,14 +1,13 @@
 import "server-only";
 
+import {
+  loadWebServerConfig,
+  type WebServerConfig,
+} from "@provena/config/web-server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
-import { webServerConfig } from "@provena/config/web-server";
 import { cookies } from "next/headers";
 
 import { authCookieOptions } from "@/lib/supabase/auth-cookie-options";
-
-const cookieOptions = authCookieOptions(
-  new URL(webServerConfig.appOrigin).protocol === "https:",
-);
 
 const authOptions = Object.freeze({
   experimental: Object.freeze({
@@ -27,11 +26,14 @@ type CookieWrite = Readonly<{
 }>;
 
 function clientOptions(
+  config: WebServerConfig,
   cookieMethods: Parameters<typeof createServerClient>[2]["cookies"],
 ) {
   return {
     auth: authOptions,
-    cookieOptions,
+    cookieOptions: authCookieOptions(
+      new URL(config.appOrigin).protocol === "https:",
+    ),
     cookies: cookieMethods,
   };
 }
@@ -39,10 +41,11 @@ function clientOptions(
 /** Create a request-scoped, read-only SSR client for Server Components. */
 export async function createSupabaseServerClient() {
   const cookieStore = await cookies();
+  const config = loadWebServerConfig();
   return createServerClient(
-    webServerConfig.supabaseUrl,
-    webServerConfig.supabasePublishableKey,
-    clientOptions({
+    config.supabaseUrl,
+    config.supabasePublishableKey,
+    clientOptions(config, {
       getAll: () => cookieStore.getAll(),
     }),
   );
@@ -53,6 +56,7 @@ export async function createWritableSupabaseServerClient(
   options: WritableClientOptions = {},
 ) {
   const cookieStore = await cookies();
+  const config = loadWebServerConfig();
   const pendingCookies = new Map<string, CookieWrite>();
   const responseHeaders = new Headers();
   const writeCookie = (cookie: CookieWrite) => {
@@ -63,9 +67,9 @@ export async function createWritableSupabaseServerClient(
     cookieStore.set(cookie.name, cookie.value, cookie.options);
   };
   const supabase = createServerClient(
-    webServerConfig.supabaseUrl,
-    webServerConfig.supabasePublishableKey,
-    clientOptions({
+    config.supabaseUrl,
+    config.supabasePublishableKey,
+    clientOptions(config, {
       getAll: () => {
         const current = new Map(
           cookieStore.getAll().map((cookie) => [cookie.name, cookie] as const),

@@ -3,11 +3,14 @@ export type RoleIntakeField =
   | "hiringManagerEmail"
   | "hiringManagerName"
   | "jobDescription"
+  | "newCompanyDomain"
+  | "newCompanyName"
   | "roleTitle"
   | "schedulingUrl"
   | "weeklyApprovalTarget";
 
 export type RoleIntakeActionErrorCode =
+  | "company-already-exists"
   | "company-inactive"
   | "company-not-found"
   | "idempotency-conflict"

@@ -209,6 +209,7 @@ export {
   type PreflightDraftRolePortResult,
   type PreparedRoleJobDescription,
   type RoleIntakeActor,
+  type RoleIntakeCompanyAlreadyExists,
   type RoleIntakeCompanyInactive,
   type RoleIntakeCompanyNotFound,
   type RoleIntakeForbidden,

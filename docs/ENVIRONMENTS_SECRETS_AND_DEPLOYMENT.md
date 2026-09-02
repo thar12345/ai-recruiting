@@ -1,7 +1,7 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked dormant V1 relational baseline, local Auth admission and Member bootstrap foundation, guarded browser Auth, bound-Member backup reconciliation, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-recovery automation, staging Vercel projects and successful credentialed foundation and dormant-baseline staging runs through the additive-release workflow, and protected staging/production release paths are available; hosted Auth/provider activation, hosted telemetry ingestion verification, production and recovery hosted resources, the live AWS backup stack, the first production dispatch and hosted recovery drill, contract migrations, and complete Supabase/Storage disaster recovery remain pending<br>
-**Last updated:** August 30, 2026<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked dormant V1 relational baseline, local Auth admission, first-Member bootstrap and private three-operator development sync, guarded browser Auth, bound-Member backup reconciliation, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-recovery automation, staging Vercel projects and successful credentialed foundation and dormant-baseline staging runs through the additive-release workflow, and protected staging/production release paths are available; hosted Auth/provider activation, hosted telemetry ingestion verification, production and recovery hosted resources, the live AWS backup stack, the first production dispatch and hosted recovery drill, contract migrations, and complete Supabase/Storage disaster recovery remain pending<br>
+**Last updated:** September 2, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
 This document defines environment isolation, every boot-time variable, and the release order. It complements [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) and [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md).
@@ -76,10 +76,11 @@ Never place secrets in GitHub Actions command output, Vercel build logs, Sentry 
 ## Exact environment-variable catalog
 
 `packages/config` validates each deployable's exact projection at its composition
-boundary. Web configuration is loaded during application composition; workflow
-configuration is loaded when `/api/inngest` handles a request so a build needs
-no runtime secrets. The narrow readiness projections validate lazily per request
-so invalid state can return the fixed `initializing` response without exposing an error.
+boundary. Web configuration is loaded at request composition, and workflow
+configuration is loaded when `/api/inngest` handles a request, so candidate
+builds need no runtime secrets. The narrow readiness projections validate lazily
+per request so invalid state can return the fixed `initializing` response without
+exposing an error.
 `APP_ENV` is always explicit and cannot be inferred from `NODE_ENV`.
 
 ### Shared non-secret variables
@@ -169,6 +170,18 @@ The command does not persist owner credentials or any secret-bearing fields
 returned by Supabase status. `.env.example` is a reference contract rather than
 an input that setup copies or splits. Provider configuration remains
 feature-owned and is not emitted by this command.
+
+The optional `.provena-local-members.json` file is a separate ignored,
+mode-`0600` personal-data file for exactly three manual Google OAuth operators.
+It is written interactively by `pnpm local:members:configure`, is never copied
+into a deployable environment projection, and must not be force-added or
+uploaded as an artifact. The corresponding sync accepts no environment or
+database target and runs only during interactive configuration and as a
+preflight to the documented local web development command; hosted releases, CI,
+migrations, seeds, and browser tests do not read it. Read-only empty-Member
+preflights at the root test commands and within Playwright's held local lifecycle
+session block database/Auth/browser tests before configured addresses could
+enter their output or artifacts.
 
 ### GitHub environment automation secrets
 

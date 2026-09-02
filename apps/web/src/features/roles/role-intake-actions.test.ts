@@ -22,7 +22,8 @@ vi.mock("@provena/application", () => ({
   searchActiveRoleCompanies: mocks.searchActiveRoleCompanies,
 }));
 vi.mock("@provena/config/web-server", () => ({
-  webServerConfig: Object.freeze({ databaseUrl: "postgresql://test-only" }),
+  loadWebServerConfig: () =>
+    Object.freeze({ databaseUrl: "postgresql://test-only" }),
 }));
 vi.mock("@provena/database", () => ({
   createDatabase: mocks.createDatabase,
@@ -54,11 +55,14 @@ const database = Object.freeze({ close: mocks.close });
 function form(overrides: Readonly<Record<string, string>> = {}): FormData {
   const values = {
     companyId,
+    companyKind: "existing",
     hiringManagerEmail: "manager@example.com",
     hiringManagerName: "Ari Manager",
     idempotencyKey,
     jobDescriptionMode: "pasted_text",
     jobDescriptionValue: "Build the first sales team.",
+    newCompanyDomain: "",
+    newCompanyName: "",
     roleTitle: "Founding Account Executive",
     schedulingUrl: "https://cal.com/ari/interview",
     weeklyApprovalTarget: "3",
@@ -122,7 +126,10 @@ describe("createRoleDraftAction", () => {
       {
         actorAuthUserId: actor.authUserId,
         actorMemberId: actor.id,
-        companyId,
+        company: {
+          companyId,
+          kind: "existing",
+        },
         correlationId: expect.stringMatching(
           /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
         ),
@@ -188,6 +195,62 @@ describe("createRoleDraftAction", () => {
       field: null,
       status: "error",
     });
+    expect(mocks.createDraftRole).not.toHaveBeenCalled();
+  });
+
+  it("passes a mutually exclusive inline Company intent to the command", async () => {
+    mocks.createDraftRole.mockResolvedValue({
+      ok: true,
+      outcome: "created",
+      role: {
+        companyId,
+        jobDescriptionVersionId: null,
+        roleBrainId: "66666666-6666-4666-8666-666666666666",
+        roleId,
+      },
+    });
+
+    await expect(
+      createRoleDraftAction(
+        idleRoleIntakeActionState,
+        form({
+          companyId: "",
+          companyKind: "new",
+          newCompanyDomain: "example.com",
+          newCompanyName: "Example Company",
+        }),
+      ),
+    ).rejects.toThrow(`redirect:/roles/${roleId}`);
+
+    expect(mocks.createDraftRole).toHaveBeenCalledWith(
+      database,
+      mocks.publicJobDescriptionResolver,
+      expect.objectContaining({
+        company: {
+          kind: "new",
+          name: "Example Company",
+          primaryDomain: "example.com",
+        },
+      }),
+    );
+  });
+
+  it("rejects mixed existing and new Company transport values", async () => {
+    await expect(
+      createRoleDraftAction(
+        idleRoleIntakeActionState,
+        form({ newCompanyName: "Unexpected Company" }),
+      ),
+    ).resolves.toMatchObject({ code: "invalid-input", status: "error" });
+    await expect(
+      createRoleDraftAction(
+        idleRoleIntakeActionState,
+        form({
+          companyKind: "new",
+          newCompanyName: "Missing blank existing id",
+        }),
+      ),
+    ).resolves.toMatchObject({ code: "invalid-input", status: "error" });
     expect(mocks.createDraftRole).not.toHaveBeenCalled();
   });
 
@@ -263,6 +326,11 @@ describe("createRoleDraftAction", () => {
   });
 
   it.each([
+    [
+      "role_intake_company_already_exists",
+      "company-already-exists",
+      "newCompanyName",
+    ],
     ["role_intake_company_not_found", "company-not-found", "companyId"],
     ["role_intake_company_inactive", "company-inactive", "companyId"],
     ["role_intake_idempotency_conflict", "idempotency-conflict", null],
@@ -283,24 +351,53 @@ describe("createRoleDraftAction", () => {
     },
   );
 
-  it("maps field-specific domain validation", async () => {
+  it("targets the visible Company name for an archived inline-Company collision", async () => {
     mocks.createDraftRole.mockResolvedValue({
-      error: {
-        code: "invalid_role_scheduling_url",
-        field: "scheduling_url",
-        kind: "validation",
-      },
+      error: { code: "role_intake_company_inactive", kind: "conflict" },
       ok: false,
     });
 
     await expect(
-      createRoleDraftAction(idleRoleIntakeActionState, form()),
+      createRoleDraftAction(
+        idleRoleIntakeActionState,
+        form({
+          companyId: "",
+          companyKind: "new",
+          newCompanyName: "Archived Company",
+        }),
+      ),
     ).resolves.toEqual({
-      code: "invalid-input",
-      field: "schedulingUrl",
+      code: "company-inactive",
+      field: "newCompanyName",
       status: "error",
     });
   });
+
+  it.each([
+    ["company_name", "newCompanyName"],
+    ["company_primary_domain", "newCompanyDomain"],
+    ["scheduling_url", "schedulingUrl"],
+  ] as const)(
+    "maps field-specific domain validation for %s",
+    async (domainField, actionField) => {
+      mocks.createDraftRole.mockResolvedValue({
+        error: {
+          code: "invalid_role_intake_field",
+          field: domainField,
+          kind: "validation",
+        },
+        ok: false,
+      });
+
+      await expect(
+        createRoleDraftAction(idleRoleIntakeActionState, form()),
+      ).resolves.toEqual({
+        code: "invalid-input",
+        field: actionField,
+        status: "error",
+      });
+    },
+  );
 
   it.each([
     ["invalid_url", "jd-invalid-url"],

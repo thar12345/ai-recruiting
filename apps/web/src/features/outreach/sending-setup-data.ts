@@ -4,7 +4,7 @@ import {
   loadRoleOutreachSetup,
   type RoleOutreachSetupSnapshot,
 } from "@provena/application";
-import { webServerConfig } from "@provena/config/web-server";
+import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import {
   defaultSendingIdentity,
@@ -44,7 +44,9 @@ export async function loadOutreachSendingData(
   let database: Database | undefined;
 
   try {
-    database = createDatabase(webServerConfig.databaseUrl, { runtime: "web" });
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
     const result = await loadRoleOutreachSetup(
       database,
       { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },

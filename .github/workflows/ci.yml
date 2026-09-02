@@ -65,6 +65,41 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build web release candidate without runtime secrets
+        env:
+          APP_VERSION: ${{ github.sha }}
+          FIXTURE_PUBLIC_PREFIX: sb_publishable_
+          FIXTURE_PUBLIC_SUFFIX: 0123456789abcdefghijklmnop
+          NEXT_PUBLIC_APP_ENV: staging
+          NEXT_PUBLIC_SENTRY_DSN: https://public@example.invalid/1
+          NEXT_PUBLIC_SUPABASE_URL: https://synthetic-staging.supabase.co
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="${FIXTURE_PUBLIC_PREFIX}${FIXTURE_PUBLIC_SUFFIX}"
+          test ! -e .env.local
+          test ! -e apps/web/.env.local
+          for name in \
+            APP_ENV \
+            APP_ORIGIN \
+            WORKFLOWS_ORIGIN \
+            LOG_LEVEL \
+            OTEL_SERVICE_NAME \
+            DATABASE_URL \
+            INNGEST_EVENT_KEY \
+            HEALTHCHECK_TOKEN \
+            SENTRY_DSN \
+            OTEL_EXPORTER_OTLP_TRACES_ENDPOINT \
+            OTEL_EXPORTER_OTLP_HEADERS \
+            INNGEST_DEV \
+            INNGEST_BASE_URL
+          do
+            if printenv "${name}" > /dev/null; then
+              echo "${name} must not be available to release candidate builds." >&2
+              exit 1
+            fi
+          done
+          pnpm --workspace-root build
+
       - name: Audit dependencies
         run: pnpm audit
 

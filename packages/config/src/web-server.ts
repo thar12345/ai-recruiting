@@ -9,30 +9,34 @@ import {
 
 export type { WebServerConfig } from "./internal/runtime-env.ts";
 
-const environment = {
-  APP_ENV: process.env.APP_ENV,
-  APP_VERSION: process.env.APP_VERSION,
-  APP_ORIGIN: process.env.APP_ORIGIN,
-  WORKFLOWS_ORIGIN: process.env.WORKFLOWS_ORIGIN,
-  LOG_LEVEL: process.env.LOG_LEVEL,
-  OTEL_SERVICE_NAME: process.env.OTEL_SERVICE_NAME,
-  NEXT_PUBLIC_APP_ENV: process.env.NEXT_PUBLIC_APP_ENV,
-  NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
-  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-  NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN,
-  DATABASE_URL: process.env.DATABASE_URL,
-  INNGEST_EVENT_KEY: process.env.INNGEST_EVENT_KEY,
-  HEALTHCHECK_TOKEN: process.env.HEALTHCHECK_TOKEN,
-  SENTRY_DSN: process.env.SENTRY_DSN,
-  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
-    process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
-  OTEL_EXPORTER_OTLP_HEADERS: process.env.OTEL_EXPORTER_OTLP_HEADERS,
-  INNGEST_DEV: process.env.INNGEST_DEV,
-  INNGEST_BASE_URL: process.env.INNGEST_BASE_URL,
-};
+function readEnvironment() {
+  return {
+    APP_ENV: process.env.APP_ENV,
+    APP_VERSION: process.env.APP_VERSION,
+    APP_ORIGIN: process.env.APP_ORIGIN,
+    WORKFLOWS_ORIGIN: process.env.WORKFLOWS_ORIGIN,
+    LOG_LEVEL: process.env.LOG_LEVEL,
+    OTEL_SERVICE_NAME: process.env.OTEL_SERVICE_NAME,
+    NEXT_PUBLIC_APP_ENV: process.env.NEXT_PUBLIC_APP_ENV,
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN,
+    DATABASE_URL: process.env.DATABASE_URL,
+    INNGEST_EVENT_KEY: process.env.INNGEST_EVENT_KEY,
+    HEALTHCHECK_TOKEN: process.env.HEALTHCHECK_TOKEN,
+    SENTRY_DSN: process.env.SENTRY_DSN,
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+      process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
+    OTEL_EXPORTER_OTLP_HEADERS: process.env.OTEL_EXPORTER_OTLP_HEADERS,
+    INNGEST_DEV: process.env.INNGEST_DEV,
+    INNGEST_BASE_URL: process.env.INNGEST_BASE_URL,
+  };
+}
 
-const config: WebServerConfig = parseWebServerEnv(environment);
-assertWebDeploymentBoundary(config.appEnv, configuredEnvironmentNames());
-
-export const webServerConfig = config;
+/** Validate the complete web runtime at its request composition root. */
+export function loadWebServerConfig(): WebServerConfig {
+  const config = parseWebServerEnv(readEnvironment());
+  assertWebDeploymentBoundary(config.appEnv, configuredEnvironmentNames());
+  return config;
+}

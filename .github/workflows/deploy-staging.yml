@@ -113,26 +113,36 @@ jobs:
           pnpm exec tsx -e '
             import {
               MAX_SCHEMA_REVISION,
-              MIN_SCHEMA_REVISION,
               MINIMUM_RUNTIME_SCHEMA_REVISION,
+              WEB_MIN_SCHEMA_REVISION,
+              WORKER_MIN_SCHEMA_REVISION,
             } from "./packages/database/src/schema-compatibility.ts";
             process.stdout.write(JSON.stringify({
               head: MAX_SCHEMA_REVISION,
               minimumRuntime: MINIMUM_RUNTIME_SCHEMA_REVISION,
               runtimeMaximum: MAX_SCHEMA_REVISION,
-              runtimeMinimum: MIN_SCHEMA_REVISION,
+              webRuntimeMinimum: WEB_MIN_SCHEMA_REVISION,
+              workerRuntimeMinimum: WORKER_MIN_SCHEMA_REVISION,
             }));
           ' > "${contract_file}"
           jq --exit-status '
-            (keys | sort) == ["head", "minimumRuntime", "runtimeMaximum", "runtimeMinimum"] and
+            (keys | sort) == [
+              "head",
+              "minimumRuntime",
+              "runtimeMaximum",
+              "webRuntimeMinimum",
+              "workerRuntimeMinimum"
+            ] and
             ([.[]] | all(type == "string" and test("^[0-9]{14}$"))) and
             .minimumRuntime <= .head and
-            .runtimeMinimum <= .runtimeMaximum
+            .webRuntimeMinimum <= .runtimeMaximum and
+            .workerRuntimeMinimum <= .runtimeMaximum
           ' "${contract_file}" > /dev/null
           echo "head=$(jq --raw-output '.head' "${contract_file}")" >> "${GITHUB_OUTPUT}"
           echo "minimum_runtime=$(jq --raw-output '.minimumRuntime' "${contract_file}")" >> "${GITHUB_OUTPUT}"
           echo "runtime_maximum=$(jq --raw-output '.runtimeMaximum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
-          echo "runtime_minimum=$(jq --raw-output '.runtimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
+          echo "web_runtime_minimum=$(jq --raw-output '.webRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
+          echo "worker_runtime_minimum=$(jq --raw-output '.workerRuntimeMinimum' "${contract_file}")" >> "${GITHUB_OUTPUT}"
 
       - name: Build staging web candidate
         env:
@@ -774,7 +784,7 @@ jobs:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
-          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.worker_runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
           TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -913,7 +923,7 @@ jobs:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
-          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.worker_runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
           TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -1142,15 +1152,20 @@ jobs:
               continue
             fi
             test "${run_http_status}" = "200"
+            jq --exit-status --arg run_id "${run_id}" '
+              .data.id == $run_id and
+              .data.app.id == "provena-workflows" and
+              .data.function.id == "infrastructure-canary"
+            ' "${run_file}" > /dev/null
             run_status="$(jq --exit-status --raw-output '.data.status' "${run_file}")"
             if [[ "${run_status}" == "COMPLETED" ]]; then
-              jq --exit-status '
-                .data.app.id == "provena-workflows" and
-                .data.function.id == "infrastructure-canary" and
+              if jq --exit-status '
                 .data.output == {"status":"ok"}
-              ' "${run_file}" > /dev/null
-              completed=true
-              break
+              ' "${run_file}" > /dev/null; then
+                completed=true
+                break
+              fi
+              jq --exit-status '.data.output == null' "${run_file}" > /dev/null
             fi
             case "${run_status}" in FAILED|CANCELLED) exit 1 ;; esac
             if [[ "${attempt}" != "30" ]]; then sleep 2; fi
@@ -1243,7 +1258,7 @@ jobs:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
-          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
           TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -1386,7 +1401,7 @@ jobs:
         env:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
-          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.runtime_minimum }}
+          TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
           TARGET_SCHEMA_MINIMUM_RUNTIME: ${{ steps.schema.outputs.minimum_runtime }}
           VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
@@ -1449,7 +1464,8 @@ jobs:
             echo "- Web candidate deployment ID: \`${{ steps.candidate.outputs.id }}\`"
             echo "- Canonical web deployment ID: \`${{ steps.web_canonical.outputs.id }}\`"
             echo "- Canonical web origin: ${VERCEL_WEB_ORIGIN}"
-            echo "- Candidate runtime range: \`${{ steps.schema.outputs.runtime_minimum }}..${{ steps.schema.outputs.runtime_maximum }}\`"
+            echo "- Workflow candidate runtime range: \`${{ steps.schema.outputs.worker_runtime_minimum }}..${{ steps.schema.outputs.runtime_maximum }}\`"
+            echo "- Web candidate runtime range: \`${{ steps.schema.outputs.web_runtime_minimum }}..${{ steps.schema.outputs.runtime_maximum }}\`"
             echo "- Web liveness and readiness: passed"
           } >> "${GITHUB_STEP_SUMMARY}"
 

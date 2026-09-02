@@ -24,13 +24,46 @@ function envelope(
 }
 
 describe("outbox event registry", () => {
-  it("registers only the events this foundation produces or consumes", () => {
+  it("registers only the events checked slices produce or consume", () => {
     expect(outboxEventNames).toEqual([
+      "provena/company-brain.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-command.execute.requested.v1",
       "provena/provider.reconcile.requested.v1",
       "provena/webhook.process.requested.v1",
     ]);
+  });
+
+  it("registers Company Brain generation as PII-free bulk work", () => {
+    const result = validateOutboxEvent(
+      "provena/company-brain.generate.requested.v1",
+      1,
+      envelope({ roleId: null }),
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: { lane: "bulk" },
+    });
+  });
+
+  it("requires the Company Brain event's Company and outbox identifiers", () => {
+    for (const payload of [
+      envelope({ companyId: null }),
+      envelope({ outboxEventId: null }),
+      envelope({ roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" }),
+      envelope({ candidacyId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" }),
+      envelope({ causationId: "9c9b77c4-02ed-49a8-8bbf-a8b2ba0e4f59" }),
+    ]) {
+      const result = validateOutboxEvent(
+        "provena/company-brain.generate.requested.v1",
+        1,
+        payload,
+      );
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error.code).toBe("invalid_event_payload");
+      }
+    }
   });
 
   it("declares a lane for every entry so the alarms can classify a backlog", () => {

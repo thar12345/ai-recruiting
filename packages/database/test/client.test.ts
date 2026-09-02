@@ -45,7 +45,10 @@ const memberIdentity = Object.freeze({
 const roleDraftCommand = Object.freeze({
   actorAuthUserId: memberIdentity.authUserId,
   actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-  companyId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  company: Object.freeze({
+    companyId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    kind: "existing" as const,
+  }),
   correlationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
   hiringManagerEmail: null,
   hiringManagerName: null,
@@ -259,7 +262,7 @@ describe("runtime database client", () => {
       ])
       .mockResolvedValueOnce([
         {
-          companyId: roleDraftCommand.companyId,
+          companyId: roleDraftCommand.company.companyId,
           jobDescriptionVersionId: null,
           outcome: "created",
           roleBrainId: "99999999-9999-4999-8999-999999999999",

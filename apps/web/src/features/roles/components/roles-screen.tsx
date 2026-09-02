@@ -279,10 +279,7 @@ export function RolesScreen({ state }: { state: RolesPageState }) {
   if (state.status === "unavailable") {
     return (
       <div className="flex min-h-svh flex-col">
-        <PageHeader
-          title={t("title")}
-          action={<CreateRoleDialog companies={[]} />}
-        />
+        <PageHeader title={t("title")} />
         <div className="p-4 sm:p-6">
           <Alert variant="destructive">
             <CircleAlertIcon />
