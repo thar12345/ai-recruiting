@@ -13,19 +13,18 @@ import {
   proposeLookalikeDomain,
   resolveRoleSendingCapacity,
   selectCampaignInbox,
-  selectRoleInboxes,
-  type InboxWarmupPolicy,
   type SendingInboxSnapshot,
+  type SendingPolicy,
 } from "../src/index.js";
 
-const policy: InboxWarmupPolicy = Object.freeze({
+const policy: SendingPolicy = Object.freeze({
+  inboxDailySendCap: 15,
   minimumHealthScore: 90,
   minimumWarmupHours: 96,
 });
 
 const now = new Date("2026-09-04T12:00:00.000Z");
 const versionId = "22222222-2222-4222-8222-222222222222";
-const roleId = "66666666-6666-4666-8666-666666666666";
 
 function hoursBefore(hours: number): Date {
   return new Date(now.getTime() - hours * 3_600_000);
@@ -35,13 +34,14 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
-    assignedRoleId: roleId,
     dailyCap: 30,
-    email: "recruiting@warpcareers.com",
+    email: "sarah@warpcareers.com",
     healthScore: 96,
     id: "11111111-1111-4111-8111-111111111111",
-    localPart: "recruiting",
+    localPart: "sarah",
     retiredAt: null,
+    senderDisplayName: "Sarah Chen at Warp",
+    signatureText: "Sarah",
     slowRampEnabled: true,
     warmupEnabled: true,
     warmupStartedAt: hoursBefore(500),
@@ -55,7 +55,7 @@ describe("sending inbox readiness", () => {
     const readiness = evaluateSendingInbox(inbox(), policy, now);
 
     expect(readiness.sendable).toBe(true);
-    expect(readiness.effectiveDailyCap).toBe(30);
+    expect(readiness.effectiveDailyCap).toBe(policy.inboxDailySendCap);
     expect(readiness.unusableReason).toBeNull();
   });
 
@@ -74,26 +74,37 @@ describe("sending inbox readiness", () => {
     expect(readiness.gate.ready).toBe(false);
   });
 
-  // PRD V1-OUT-5, amended: the provider owns the cap. A mailbox it has not
-  // reported one for is still sendable, because not knowing the number is not
-  // a reason to withhold sending.
-  it("is sendable with no reported cap", () => {
+  // PRD V1-OUT-5, amended: the provider's cap is informational, so a mailbox it
+  // has not reported one for is still sendable. What Provena will send from it
+  // is the policy figure, and that exists whether or not the provider answered.
+  // Provena's figure is what the mailbox may send, so it stands whether or not
+  // the provider has reported one of its own.
+  it("reports Provena's cap even when the provider has reported none", () => {
     const readiness = evaluateSendingInbox(
       inbox({ dailyCap: null }),
       policy,
       now,
     );
 
-    expect(readiness.effectiveDailyCap).toBeNull();
+    expect(readiness.effectiveDailyCap).toBe(policy.inboxDailySendCap);
     expect(readiness.unusableReason).toBeNull();
     expect(readiness.sendable).toBe(true);
   });
 
-  it("reports the provider's cap unchanged", () => {
-    expect(
-      evaluateSendingInbox(inbox({ dailyCap: 17 }), policy, now)
-        .effectiveDailyCap,
-    ).toBe(17);
+  // The provider's own figure stays on the snapshot rather than becoming what
+  // the mailbox may send, so a disagreement between the two is visible instead
+  // of silently resolved in the provider's favour.
+  // against Provena's, so a disagreement between the two is visible on the card
+  // instead of being silently resolved in one direction.
+  it("does not let the provider's cap override Provena's", () => {
+    const readiness = evaluateSendingInbox(
+      inbox({ dailyCap: 17 }),
+      policy,
+      now,
+    );
+
+    expect(readiness.effectiveDailyCap).toBe(policy.inboxDailySendCap);
+    expect(readiness.inbox.dailyCap).toBe(17);
   });
 
   it.each([
@@ -108,67 +119,69 @@ describe("sending inbox readiness", () => {
     expect(readiness.sendable).toBe(false);
   });
 
-  it("prefers the campaign's own inbox, then the first sendable one", () => {
+  // The campaign version no longer names a mailbox, so the primary is derived
+  // rather than stored: a stored pointer could only ever be a stale subset of a
+  // Role that sends across all of its mailboxes. Falling back to the first
+  // mailbox lets the card report the state the CPL is waiting on instead of
+  // showing nothing.
+  it("prefers a sendable mailbox, then falls back to the first there is", () => {
     const warm = evaluateSendingInbox(inbox(), policy, now);
-    const cold = evaluateSendingInbox(
-      inbox({ healthScore: 40, id: "33333333-3333-4333-8333-333333333333" }),
-      policy,
-      now,
-    );
-
-    expect(selectCampaignInbox([cold, warm], cold.inbox.id, roleId)).toBe(cold);
-    expect(selectCampaignInbox([cold, warm], null, roleId)).toBe(warm);
-    expect(selectCampaignInbox([cold], null, roleId)).toBe(cold);
-    expect(selectCampaignInbox([], null, roleId)).toBeNull();
-  });
-
-  // A Role's capacity is how many mailboxes it holds, not a fixed thirty a day.
-  it("sums the caps of the sendable inboxes a Role holds", () => {
-    const first = evaluateSendingInbox(inbox(), policy, now);
-    const second = evaluateSendingInbox(
+    const warming = evaluateSendingInbox(
       inbox({
-        dailyCap: 20,
-        id: "44444444-4444-4444-8444-444444444444",
-        localPart: "talent",
+        healthScore: 40,
+        id: "33333333-3333-4333-8333-333333333333",
+        localPart: "maya",
       }),
       policy,
       now,
     );
 
-    expect(resolveRoleSendingCapacity([first, second])).toBe(50);
-    expect(resolveRoleSendingCapacity([first])).toBe(30);
+    expect(selectCampaignInbox([warming, warm])).toBe(warm);
+    expect(selectCampaignInbox([warming])).toBe(warming);
+    expect(selectCampaignInbox([])).toBeNull();
+  });
+
+  // A Role's capacity is Provena's per-mailbox figure times the mailboxes that
+  // can send, not the sum of the caps the provider reported. Three warm
+  // mailboxes at fifteen a day is forty-five however the provider counts them,
+  // which is why the differing caps below do not move the answer.
+  it("multiplies the policy cap by the mailboxes that can send", () => {
+    const held = [
+      inbox(),
+      inbox({
+        dailyCap: 20,
+        id: "44444444-4444-4444-8444-444444444444",
+        localPart: "maya",
+      }),
+      inbox({
+        dailyCap: null,
+        id: "55555555-5555-4555-8555-555555555555",
+        localPart: "daniel",
+      }),
+    ].map((snapshot) => evaluateSendingInbox(snapshot, policy, now));
+
+    expect(resolveRoleSendingCapacity(held, policy)).toBe(45);
+    expect(resolveRoleSendingCapacity(held.slice(0, 1), policy)).toBe(15);
   });
 
   // A warming inbox has a cap on paper and cannot send today, so counting it
   // would promise throughput the gate refuses to deliver.
   it("counts only sendable inboxes towards capacity", () => {
     const warm = evaluateSendingInbox(inbox(), policy, now);
-    const cold = evaluateSendingInbox(
+    const warming = [
       inbox({ healthScore: 40, id: "33333333-3333-4333-8333-333333333333" }),
-      policy,
-      now,
-    );
-
-    expect(resolveRoleSendingCapacity([warm, cold])).toBe(30);
-    expect(resolveRoleSendingCapacity([cold])).toBeNull();
-    expect(resolveRoleSendingCapacity([])).toBeNull();
-  });
-
-  // An inbox another Role holds is not available: its cap is already spoken for.
-  it("never hands a Role an inbox another Role holds", () => {
-    const mine = evaluateSendingInbox(inbox(), policy, now);
-    const theirs = evaluateSendingInbox(
       inbox({
-        assignedRoleId: "99999999-9999-4999-8999-999999999999",
-        id: "55555555-5555-4555-8555-555555555555",
+        healthScore: 40,
+        id: "44444444-4444-4444-8444-444444444444",
+        localPart: "maya",
       }),
-      policy,
-      now,
-    );
+    ].map((snapshot) => evaluateSendingInbox(snapshot, policy, now));
 
-    expect(selectRoleInboxes([mine, theirs], roleId)).toEqual([mine]);
-    expect(selectCampaignInbox([theirs], null, roleId)).toBeNull();
-    expect(selectCampaignInbox([theirs], theirs.inbox.id, roleId)).toBeNull();
+    expect(resolveRoleSendingCapacity([warm, ...warming], policy)).toBe(15);
+    // Nothing sendable is no capacity at all, not a capacity of zero: zero
+    // would read as a real allowance that happens to be spent.
+    expect(resolveRoleSendingCapacity(warming, policy)).toBeNull();
+    expect(resolveRoleSendingCapacity([], policy)).toBeNull();
   });
 });
 
@@ -206,8 +219,9 @@ describe("the derived Outreach tab state", () => {
         publishedMemberCount: 0,
       },
     ],
-    // The Company's domain is warmed and sending for another Role. This Role
-    // needs an inbox of its own, not a second domain.
+    // The Role's domain is ordered and no mailbox has been created on it yet.
+    // That is not "no domain": the action the CPL needs is a mailbox, not a
+    // second domain, so the two states must stay distinguishable.
     [
       "no_inbox",
       {

@@ -443,16 +443,17 @@ async function seedSendingInfrastructure(
 
   await query(
     `insert into app.sending_domains (
-       id, company_id, domain_name, status, ordered_at,
+       id, company_id, role_id, domain_name, status, ordered_at,
        provisioning_started_at, safe_to_send_at, created_by_member_id
      )
      values (
-       $1::uuid, $2::uuid, $3::extensions.citext, 'ready', $4::timestamptz,
-       $4::timestamptz, $5::timestamptz, $6::uuid
+       $1::uuid, $2::uuid, $3::uuid, $4::extensions.citext, 'ready',
+       $5::timestamptz, $5::timestamptz, $6::timestamptz, $7::uuid
      )`,
     [
       domainId,
       companyId,
+      roleId,
       sendingDomain.name,
       orderedAt,
       daysAgo(now, 21),
@@ -521,14 +522,14 @@ async function seedSendingInfrastructure(
     await query(
       `insert into app.sending_inboxes (
          id, sending_domain_id, company_id, local_part, email,
+         sender_display_name, signature_text,
          warmup_status, warmup_enabled, slow_ramp_enabled,
          warmup_started_at, warmup_health_score, safe_to_send_at,
-         daily_cap,
-         health_status, last_health_sync_at,
-         assigned_role_id, assigned_at
+         health_status, last_health_sync_at
        )
        select
          $1::uuid, $2::uuid, $3::uuid, $4::text, $5::extensions.citext,
+         $9::text, $10::text,
          case
            when private.inbox_warmup_is_ready(
              $6::timestamptz,
@@ -545,13 +546,10 @@ async function seedSendingInfrastructure(
          $6::timestamptz,
          $7::smallint,
          private.inbox_safe_to_send_at($6::timestamptz, policy.minimum_warmup_hours),
-         $9::smallint,
          case when $7::smallint >= policy.minimum_health_score
            then 'healthy' else 'warming' end,
-         $8::timestamptz,
-         $10::uuid,
-         case when $10::uuid is null then null else $8::timestamptz end
-       from app.sending_warmup_policy as policy
+         $8::timestamptz
+       from app.sending_policy as policy
        where policy.id`,
       [
         fixtureId(inbox.label),
@@ -562,10 +560,8 @@ async function seedSendingInfrastructure(
         daysAgo(now, inbox.warmupStartedDaysAgo),
         inbox.healthScore,
         hoursAgo(now, 2),
-        inbox.dailyCap,
-        // The spare is warmed and held by nobody, which is what keeps the
-        // warm-up off the critical path for the next Role.
-        inbox.assignedToRole ? roleId : null,
+        inbox.senderDisplayName,
+        inbox.signatureText,
       ],
     );
   }
@@ -574,9 +570,9 @@ async function seedSendingInfrastructure(
 }
 
 /**
- * PRD V1-OUT-3/7: one campaign per Role, carrying the per-campaign sending
- * identity. The identity defaults to the Role's hiring manager, which is the
- * whole point of storing it on the version rather than on the warmed inbox.
+ * PRD V1-OUT-3/7: one campaign per Role, and its version carries the sequence
+ * alone. Who the mail comes from is a fact about each of the Role's mailboxes,
+ * so the seed writes it there and the version has nothing to disagree with.
  */
 async function seedCampaign(query: QueryRunner, now: Date): Promise<void> {
   const memberId = fixtureId(cplMember.label);
@@ -584,8 +580,6 @@ async function seedCampaign(query: QueryRunner, now: Date): Promise<void> {
   const roleId = fixtureId(role.label);
   const campaignId = fixtureId("campaign:sr-sdr");
   const versionId = fixtureId("campaign-version:sr-sdr-1");
-  const primaryInbox = sendingInboxes[0];
-  if (primaryInbox === undefined) fail();
 
   await query("set constraints all deferred");
   await query(
@@ -602,24 +596,11 @@ async function seedCampaign(query: QueryRunner, now: Date): Promise<void> {
 
   await query(
     `insert into app.campaign_versions (
-       id, campaign_id, company_id, version_number, sending_inbox_id,
-       sender_display_name, signature_text, schema_version,
+       id, campaign_id, company_id, version_number, schema_version,
        created_by_member_id, created_at
      )
-     values (
-       $1::uuid, $2::uuid, $3::uuid, 1, $4::uuid, $5::text, $6::text, 1,
-       $7::uuid, $8::timestamptz
-     )`,
-    [
-      versionId,
-      campaignId,
-      companyId,
-      fixtureId(primaryInbox.label),
-      `${role.hiringManagerName} at ${company.name}`,
-      role.hiringManagerName,
-      memberId,
-      daysAgo(now, 20),
-    ],
+     values ($1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid, $5::timestamptz)`,
+    [versionId, campaignId, companyId, memberId, daysAgo(now, 20)],
   );
 }
 

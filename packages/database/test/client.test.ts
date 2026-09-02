@@ -330,7 +330,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260901213257",
+        currentRevision: "20260902043251",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -339,7 +339,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260901213257",
+      currentRevision: "20260902043251",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });
@@ -348,8 +348,9 @@ describe("runtime database client", () => {
     await database.close();
   });
 
-  // Role intake requires the draft command, so the web runtime must refuse a
-  // database that predates it even if dashboard reads are present.
+  // The Outreach tab reads each mailbox's person and the stored per-mailbox
+  // send cap, so the web runtime must refuse a database that predates them
+  // even if dashboard reads are present.
   it("refuses a database below the web runtime floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {

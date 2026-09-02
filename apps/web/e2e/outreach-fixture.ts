@@ -20,8 +20,9 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
  * candidate state events carry a before-update-or-delete trigger that refuses
  * both, because they are product history; a test must not be able to remove
  * what production cannot. Every fixture therefore uses a fresh Company and Role
- * so nothing collides, and the local and CI databases are rebuilt by
- * `pnpm local:setup` rather than by deleting rows here.
+ * so nothing collides - a Role owns at most one domain, so a second fixture on
+ * one Role could not be written at all - and the local and CI databases are
+ * rebuilt by `pnpm local:setup` rather than by deleting rows here.
  */
 
 export type OutreachFixtureState =
@@ -32,10 +33,10 @@ export type OutreachFixture = Readonly<{
   companyName: string;
   domainName: string | null;
   /**
-   * The shipped readiness threshold, read from `app.sending_warmup_policy`
-   * rather than restated. The gate's copy names the number in force, so a
-   * specification asserting a literal would fail the next time the policy row
-   * moves - which is a settings change, not a code change.
+   * The shipped readiness threshold, read from `app.sending_policy` rather than
+   * restated. The gate's copy names the number in force, so a specification
+   * asserting a literal would fail the next time the policy row moves - which
+   * is a settings change, not a code change.
    */
   minimumHealthScore: number;
   roleId: string;
@@ -45,7 +46,7 @@ export type OutreachFixture = Readonly<{
 
 const fixtureFailureMessage = "Synthetic outreach fixture setup failed.";
 const missingPolicyMessage =
-  "app.sending_warmup_policy holds no row, so the readiness gate has no threshold.";
+  "app.sending_policy holds no row, so the readiness gate has no threshold.";
 const hourInMilliseconds = 3_600_000;
 
 // A fixture failure is a test-authoring bug, so the database's own message is
@@ -93,8 +94,10 @@ export async function createOutreachFixture(
   const companyName = `Outreach ${suffix}`;
   const companySlug = `outreach-${suffix}`;
   const domainName = `${companySlug.replaceAll("-", "")}careers.example`;
-  const warmedInboxEmail = `recruiting@${domainName}`;
-  const warmingInboxEmail = `talent@${domainName}`;
+  // Each mailbox is a person, so each carries its own address, the name the
+  // recipient sees and the signature that closes the mail.
+  const warmedInboxEmail = `priya@${domainName}`;
+  const warmingInboxEmail = `mike@${domainName}`;
   const hasDomain = state !== "no_domain";
   const hasWarmedInbox = state !== "no_domain" && state !== "warming";
   const isLive = state === "live";
@@ -126,12 +129,17 @@ export async function createOutreachFixture(
       if (hasDomain) {
         await owner.query(
           `insert into app.sending_domains (
-             id, company_id, domain_name, status, ordered_at, created_by_member_id
+             id, company_id, role_id, domain_name, status, ordered_at,
+             created_by_member_id
            )
-           values ($1::uuid, $2::uuid, $3::extensions.citext, $4::app.domain_status, $5::timestamptz, $6::uuid)`,
+           values (
+             $1::uuid, $2::uuid, $3::uuid, $4::extensions.citext,
+             $5::app.domain_status, $6::timestamptz, $7::uuid
+           )`,
           [
             domainId,
             companyId,
+            roleId,
             domainName,
             hasWarmedInbox ? "ready" : "warming",
             hoursAgo(600),
@@ -139,24 +147,25 @@ export async function createOutreachFixture(
           ],
         );
 
-        // The warming inbox is always present: the wireframe's second inbox is
-        // headroom for another role and it keeps the mixed case on screen.
+        // Mike is always present. In the warming state he is the Role's only
+        // mailbox, which is what makes nothing sendable; elsewhere he is the
+        // second person warming while the first already sends, which is the
+        // mixed case the card has to show.
         await owner.query(
           `insert into app.sending_inboxes (
              id, sending_domain_id, company_id, local_part, email,
+             sender_display_name, signature_text,
              warmup_status, warmup_enabled, slow_ramp_enabled,
              warmup_started_at, warmup_health_score, safe_to_send_at,
-             daily_cap,
-             health_status, last_health_sync_at,
-             assigned_role_id, assigned_at
+             health_status, last_health_sync_at
            )
            select
-             $1::uuid, $2::uuid, $3::uuid, 'talent', $4::extensions.citext,
+             $1::uuid, $2::uuid, $3::uuid, 'mike', $4::extensions.citext,
+             'Mike Delgado', 'Mike',
              'warming', true, true, $5::timestamptz, 61,
              private.inbox_safe_to_send_at($5::timestamptz, policy.minimum_warmup_hours),
-             20, 'warming', $6::timestamptz,
-             $7::uuid, $6::timestamptz
-           from app.sending_warmup_policy as policy
+             'warming', $6::timestamptz
+           from app.sending_policy as policy
            where policy.id`,
           [
             warmingInboxId,
@@ -165,7 +174,6 @@ export async function createOutreachFixture(
             warmingInboxEmail,
             hoursAgo(36),
             hoursAgo(2),
-            roleId,
           ],
         );
 
@@ -173,19 +181,18 @@ export async function createOutreachFixture(
           await owner.query(
             `insert into app.sending_inboxes (
                id, sending_domain_id, company_id, local_part, email,
+               sender_display_name, signature_text,
                warmup_status, warmup_enabled, slow_ramp_enabled,
                warmup_started_at, warmup_health_score, safe_to_send_at,
-               daily_cap,
-               health_status, last_health_sync_at,
-               assigned_role_id, assigned_at
+               health_status, last_health_sync_at
              )
              select
-               $1::uuid, $2::uuid, $3::uuid, 'recruiting', $4::extensions.citext,
+               $1::uuid, $2::uuid, $3::uuid, 'priya', $4::extensions.citext,
+               'Priya Nair', 'Priya',
                'ready', true, true, $5::timestamptz, 96,
                private.inbox_safe_to_send_at($5::timestamptz, policy.minimum_warmup_hours),
-               30, 'healthy', $6::timestamptz,
-               $7::uuid, $6::timestamptz
-             from app.sending_warmup_policy as policy
+               'healthy', $6::timestamptz
+             from app.sending_policy as policy
              where policy.id`,
             [
               warmedInboxId,
@@ -194,7 +201,6 @@ export async function createOutreachFixture(
               warmedInboxEmail,
               hoursAgo(500),
               hoursAgo(2),
-              roleId,
             ],
           );
         }
@@ -212,21 +218,11 @@ export async function createOutreachFixture(
         );
         await owner.query(
           `insert into app.campaign_versions (
-             id, campaign_id, company_id, version_number, sending_inbox_id,
-             sender_display_name, signature_text, schema_version,
+             id, campaign_id, company_id, version_number, schema_version,
              created_by_member_id
            )
-           values (
-             $1::uuid, $2::uuid, $3::uuid, 1, $4::uuid,
-             'Sarah Chen at Warp', 'Sarah Chen', 1, $5::uuid
-           )`,
-          [
-            versionId,
-            campaignId,
-            companyId,
-            hasWarmedInbox ? warmedInboxId : warmingInboxId,
-            memberId,
-          ],
+           values ($1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid)`,
+          [versionId, campaignId, companyId, memberId],
         );
 
         if (isLive) {
@@ -335,7 +331,7 @@ export async function createOutreachFixture(
 
       const policy = await owner.query<{ minimumHealthScore: number }>(
         `select policy_row.minimum_health_score as "minimumHealthScore"
-         from app.sending_warmup_policy as policy_row
+         from app.sending_policy as policy_row
          where policy_row.id`,
       );
       minimumHealthScore = policy.rows[0]?.minimumHealthScore ?? null;
@@ -362,18 +358,23 @@ export async function createOutreachFixture(
 
 /**
  * PRD V1-OUT-1 and ADR 0005: the confirmation must append exactly one durable
- * order intent. Counting it here is how the browser test proves the outbox row
- * was written without a provider call.
+ * intent, now covering the Role's domain and its mailboxes together. Counting
+ * it here is how the browser test proves the outbox row was written without a
+ * provider call.
  */
-export async function countOrderIntents(companyId: string): Promise<number> {
+export async function countSetupIntents(companyId: string): Promise<number> {
   return withOwnerClient("provena_e2e_outreach_count", async (owner) => {
+    // `app.outbox_events` is default-deny with row level security on, so no
+    // application role can read it and the count runs as the migrator that owns
+    // the table. Read-only because a helper that only counts must not be able
+    // to change what the specification is about to assert on.
     await owner.query("begin transaction read only");
     try {
       await owner.query("set local role provena_migrator");
       const result = await owner.query<{ readonly total: string }>(
         `select pg_catalog.count(*)::text as total
          from app.outbox_events as event_row
-         where event_row.event_type = 'sending_domain.order_requested'
+         where event_row.event_type = 'role_sending.setup_requested'
            and event_row.payload_json ->> 'companyId' = $1::text`,
         [companyId],
       );

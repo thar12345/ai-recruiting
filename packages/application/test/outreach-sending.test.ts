@@ -3,12 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import {
   launchCampaign,
   loadRoleOutreachSetup,
-  orderSendingDomain,
+  maximumRoleInboxes,
+  setupRoleSending,
   type LaunchCampaignPortResult,
-  type OrderSendingDomainPortResult,
   type OutreachActor,
   type OutreachSendingPort,
   type RoleOutreachSetupSnapshot,
+  type SetupRoleSendingCommand,
+  type SetupRoleSendingPortResult,
 } from "../src/index.js";
 import {
   defaultSendingIdentity,
@@ -31,13 +33,14 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
-    assignedRoleId: "66666666-6666-4666-8666-666666666666",
     dailyCap: 30,
-    email: "recruiting@warpcareers.com",
+    email: "sarah@warpcareers.com",
     healthScore: 96,
     id: "11111111-1111-4111-8111-111111111111",
-    localPart: "recruiting",
+    localPart: "sarah",
     retiredAt: null,
+    senderDisplayName: "Sarah Chen at Warp",
+    signatureText: "Sarah",
     slowRampEnabled: true,
     warmupEnabled: true,
     warmupStartedAt: hoursBefore(500),
@@ -53,13 +56,9 @@ function snapshot(
     campaign: Object.freeze({
       clientReviewedVersionId: null,
       currentVersionId: versionId,
-      dailyCapOverride: null,
       id: "33333333-3333-4333-8333-333333333333",
       launchedVersionId: null,
       lockVersion: BigInt(0),
-      sendingInboxId: "11111111-1111-4111-8111-111111111111",
-      senderDisplayName: "Sarah Chen at Warp",
-      signatureText: "Sarah Chen",
       status: "draft",
     }),
     companyId: "44444444-4444-4444-8444-444444444444",
@@ -74,7 +73,11 @@ function snapshot(
     hiringManagerEmail: "sarah@warp.example",
     hiringManagerName: "Sarah Chen",
     inboxes: Object.freeze([inbox()]),
-    policy: Object.freeze({ minimumHealthScore: 90, minimumWarmupHours: 96 }),
+    policy: Object.freeze({
+      inboxDailySendCap: 15,
+      minimumHealthScore: 90,
+      minimumWarmupHours: 96,
+    }),
     publishedMemberCount: 0,
     roleId: "66666666-6666-4666-8666-666666666666",
     roleTitle: "Senior SDR",
@@ -86,13 +89,9 @@ function port(
   overrides: Partial<OutreachSendingPort> = {},
 ): OutreachSendingPort {
   return Object.freeze({
-    assignSendingInbox: vi.fn(async () => ({
-      heldByRoleId: null,
-      outcome: "assigned" as const,
-    })),
     checkSendingDomainAvailability: vi.fn(async () => "unclaimed" as const),
     launchCampaign: vi.fn(async (): Promise<LaunchCampaignPortResult> => ({
-      effectiveDailyCap: 30,
+      effectiveDailyCap: 15,
       healthScore: 96,
       lockVersion: BigInt(1),
       minimumHealthScore: 90,
@@ -103,14 +102,12 @@ function port(
       warmupStartedAt: hoursBefore(500),
     })),
     loadRoleOutreachSetup: vi.fn(async () => snapshot()),
-    orderSendingDomain: vi.fn(
-      async (): Promise<OrderSendingDomainPortResult> => ({
-        campaignId: "33333333-3333-4333-8333-333333333333",
-        outboxEventId: "77777777-7777-4777-8777-777777777777",
-        outcome: "ordered",
-        sendingDomainId: "55555555-5555-4555-8555-555555555555",
-      }),
-    ),
+    setupRoleSending: vi.fn(async (): Promise<SetupRoleSendingPortResult> => ({
+      campaignId: "33333333-3333-4333-8333-333333333333",
+      outboxEventId: "77777777-7777-4777-8777-777777777777",
+      outcome: "set_up",
+      sendingDomainId: "55555555-5555-4555-8555-555555555555",
+    })),
     ...overrides,
   });
 }
@@ -139,7 +136,7 @@ describe("loading the Role outreach setup", () => {
     if (!result.ok) return;
     expect(result.setup.state).toBe("ready");
     expect(result.setup.inboxes[0]?.sendable).toBe(true);
-    expect(result.setup.inboxes[0]?.effectiveDailyCap).toBe(30);
+    expect(result.setup.inboxes[0]?.effectiveDailyCap).toBe(15);
     expect(result.setup.launchGates).toEqual([
       "client_review",
       "published_members",
@@ -150,9 +147,9 @@ describe("loading the Role outreach setup", () => {
     });
   });
 
-  // A Role's throughput is how many mailboxes it holds, so the projection adds
-  // them up rather than reporting one inbox's ceiling.
-  it("sums the caps of the inboxes a Role holds", async () => {
+  // A Role's throughput is Provena's per-mailbox figure times the mailboxes
+  // that can send, not one inbox's ceiling and not the provider's number.
+  it("multiplies the policy cap by the mailboxes that can send", async () => {
     const result = await loadRoleOutreachSetup(
       port({
         loadRoleOutreachSetup: vi.fn(async () =>
@@ -160,10 +157,18 @@ describe("loading the Role outreach setup", () => {
             inboxes: [
               inbox(),
               inbox({
-                dailyCap: 20,
-                email: "talent@warpcareers.com",
+                email: "priya@warpcareers.com",
                 id: "77777777-7777-4777-8777-777777777777",
-                localPart: "talent",
+                localPart: "priya",
+                senderDisplayName: "Priya Raman at Warp",
+                signatureText: "Priya",
+              }),
+              inbox({
+                email: "tom@warpcareers.com",
+                id: "88888888-8888-4888-8888-888888888888",
+                localPart: "tom",
+                senderDisplayName: "Tom Alvarez at Warp",
+                signatureText: "Tom",
               }),
             ],
           }),
@@ -177,13 +182,13 @@ describe("loading the Role outreach setup", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.setup.roleInboxes).toHaveLength(2);
-    expect(result.setup.sendingCapacity).toBe(50);
+    expect(result.setup.inboxes).toHaveLength(maximumRoleInboxes);
+    expect(result.setup.sendingCapacity).toBe(45);
   });
 
-  // An inbox another Role is sending from is not this Role's to use: its cap is
-  // already spoken for, and offering it would split it silently.
-  it("excludes an inbox another Role holds", async () => {
+  // A mailbox still warming has a cap on paper and cannot send today, so
+  // counting it would promise throughput the launch gate refuses to deliver.
+  it("counts only the mailboxes that can send today", async () => {
     const result = await loadRoleOutreachSetup(
       port({
         loadRoleOutreachSetup: vi.fn(async () =>
@@ -191,10 +196,13 @@ describe("loading the Role outreach setup", () => {
             inboxes: [
               inbox(),
               inbox({
-                assignedRoleId: "88888888-8888-4888-8888-888888888888",
-                email: "talent@warpcareers.com",
+                email: "priya@warpcareers.com",
+                healthScore: 61,
                 id: "77777777-7777-4777-8777-777777777777",
-                localPart: "talent",
+                localPart: "priya",
+                senderDisplayName: "Priya Raman at Warp",
+                signatureText: "Priya",
+                warmupStatus: "warming",
               }),
             ],
           }),
@@ -209,25 +217,17 @@ describe("loading the Role outreach setup", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.setup.inboxes).toHaveLength(2);
-    expect(result.setup.roleInboxes).toHaveLength(1);
-    expect(result.setup.sendingCapacity).toBe(30);
+    expect(result.setup.sendingCapacity).toBe(15);
   });
 
-  // A spare is warmed and held by nobody: capacity a Role could claim, not
-  // capacity it has.
-  it("does not count an unheld spare as this Role's capacity", async () => {
+  // A Role with nothing sendable has no capacity rather than a capacity of
+  // zero, so the screen says "not yet" instead of naming a number.
+  it("reports no capacity at all when no mailbox can send", async () => {
     const result = await loadRoleOutreachSetup(
       port({
         loadRoleOutreachSetup: vi.fn(async () =>
           snapshot({
-            inboxes: [
-              inbox({
-                assignedRoleId: null,
-                email: "talent@warpcareers.com",
-                id: "77777777-7777-4777-8777-777777777777",
-                localPart: "talent",
-              }),
-            ],
+            inboxes: [inbox({ healthScore: 61, warmupStatus: "warming" })],
           }),
         ),
       }),
@@ -239,7 +239,6 @@ describe("loading the Role outreach setup", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.setup.roleInboxes).toHaveLength(0);
     expect(result.setup.sendingCapacity).toBeNull();
   });
 
@@ -290,43 +289,81 @@ describe("loading the Role outreach setup", () => {
   });
 });
 
-describe("ordering the sending domain", () => {
+describe("setting up a Role's sending", () => {
+  type InboxDraft = SetupRoleSendingCommand["inboxes"][number];
+
+  function draft(overrides: Partial<InboxDraft> = {}): InboxDraft {
+    return Object.freeze({
+      localPart: "sarah",
+      senderDisplayName: "Sarah Chen at Warp",
+      signatureText: "Sarah",
+      ...overrides,
+    });
+  }
+
   const command = Object.freeze({
     ...actor,
     correlationId: "88888888-8888-4888-8888-888888888888",
     domainName: "WarpCareers.com",
-    idempotencyKey: "order-1",
-    localParts: Object.freeze(["Recruiting", "recruiting", "talent"]),
+    idempotencyKey: "setup-1",
+    inboxes: Object.freeze([draft()]),
     roleId: "66666666-6666-4666-8666-666666666666",
-    senderDisplayName: " Sarah Chen at Warp ",
-    signatureText: "Sarah Chen",
   });
 
-  it("normalizes and de-duplicates before writing durable intent", async () => {
+  it("normalizes each mailbox before writing durable intent", async () => {
     const sendingPort = port();
-    const result = await orderSendingDomain(sendingPort, command);
+    const result = await setupRoleSending(sendingPort, {
+      ...command,
+      inboxes: Object.freeze([
+        draft({
+          localPart: "Sarah",
+          senderDisplayName: " Sarah Chen at Warp ",
+        }),
+      ]),
+    });
 
-    expect(result).toMatchObject({ ok: true, outcome: "ordered" });
-    expect(sendingPort.orderSendingDomain).toHaveBeenCalledWith(
+    expect(result).toMatchObject({ ok: true, outcome: "set_up" });
+    expect(sendingPort.setupRoleSending).toHaveBeenCalledWith(
       expect.objectContaining({
         domainName: "warpcareers.com",
-        localParts: ["recruiting", "talent"],
-        senderDisplayName: "Sarah Chen at Warp",
+        inboxes: [
+          {
+            localPart: "sarah",
+            senderDisplayName: "Sarah Chen at Warp",
+            signatureText: "Sarah",
+          },
+        ],
       }),
     );
   });
 
-  // PRD V1-OUT-2, overridden: the client picks the mailbox name.
-  it("orders a person-named inbox like any other", async () => {
+  // Two mailboxes at one address is one mailbox, and the person the CPL typed
+  // first is the one that survives.
+  it("de-duplicates an address and keeps the first person typed", async () => {
     const sendingPort = port();
-    const result = await orderSendingDomain(sendingPort, {
+    const result = await setupRoleSending(sendingPort, {
       ...command,
-      localParts: Object.freeze(["sarah.chen"]),
+      inboxes: Object.freeze([
+        draft(),
+        draft({
+          localPart: "Sarah",
+          senderDisplayName: "Someone Else at Warp",
+          signatureText: "Someone",
+        }),
+      ]),
     });
 
     expect(result).toMatchObject({ ok: true });
-    expect(sendingPort.orderSendingDomain).toHaveBeenCalledWith(
-      expect.objectContaining({ localParts: ["sarah.chen"] }),
+    expect(sendingPort.setupRoleSending).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inboxes: [
+          {
+            localPart: "sarah",
+            senderDisplayName: "Sarah Chen at Warp",
+            signatureText: "Sarah",
+          },
+        ],
+      }),
     );
   });
 
@@ -334,41 +371,70 @@ describe("ordering the sending domain", () => {
   // refusal never reaches the database.
   it("refuses a local part that is not an address", async () => {
     const sendingPort = port();
-    const result = await orderSendingDomain(sendingPort, {
+    const result = await setupRoleSending(sendingPort, {
       ...command,
-      localParts: Object.freeze(["sarah chen"]),
+      inboxes: Object.freeze([draft({ localPart: "sarah chen" })]),
     });
 
     expect(result).toMatchObject({
       error: { code: "inbox_local_part_invalid" },
       ok: false,
     });
-    expect(sendingPort.orderSendingDomain).not.toHaveBeenCalled();
+    expect(sendingPort.setupRoleSending).not.toHaveBeenCalled();
+  });
+
+  // Three at fifteen a day is the forty-five the weekly approval target
+  // assumes, so a fourth mailbox is refused before the round trip. The database
+  // refuses it again, and that refusal is the authority.
+  it("refuses a fourth mailbox without asking the database", async () => {
+    const sendingPort = port();
+    const result = await setupRoleSending(sendingPort, {
+      ...command,
+      inboxes: Object.freeze([
+        draft({ localPart: "sarah" }),
+        draft({ localPart: "priya" }),
+        draft({ localPart: "tom" }),
+        draft({ localPart: "nina" }),
+      ]),
+    });
+
+    expect(result).toMatchObject({
+      error: { code: "too_many_inboxes", kind: "validation" },
+      ok: false,
+    });
+    expect(sendingPort.setupRoleSending).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["no inbox", { localParts: Object.freeze([]) }],
+    ["no mailbox", { inboxes: Object.freeze([]) }],
     ["a bare domain", { domainName: "warpcareers" }],
-    ["an empty signature", { signatureText: "  " }],
-  ])("refuses an order with %s", async (_label, overrides) => {
+    [
+      "an empty signature",
+      { inboxes: Object.freeze([draft({ signatureText: "  " })]) },
+    ],
+    [
+      "an empty sender name",
+      { inboxes: Object.freeze([draft({ senderDisplayName: "  " })]) },
+    ],
+  ])("refuses a setup with %s", async (_label, overrides) => {
     const sendingPort = port();
-    const result = await orderSendingDomain(sendingPort, {
+    const result = await setupRoleSending(sendingPort, {
       ...command,
       ...overrides,
     });
 
     expect(result.ok).toBe(false);
-    expect(sendingPort.orderSendingDomain).not.toHaveBeenCalled();
+    expect(sendingPort.setupRoleSending).not.toHaveBeenCalled();
   });
 
-  it("surfaces a replayed confirmation as the same order", async () => {
-    const result = await orderSendingDomain(
+  it("surfaces a replayed confirmation as the same setup", async () => {
+    const result = await setupRoleSending(
       port({
-        orderSendingDomain: vi.fn(
-          async (): Promise<OrderSendingDomainPortResult> => ({
+        setupRoleSending: vi.fn(
+          async (): Promise<SetupRoleSendingPortResult> => ({
             campaignId: "33333333-3333-4333-8333-333333333333",
             outboxEventId: "77777777-7777-4777-8777-777777777777",
-            outcome: "already_ordered",
+            outcome: "already_set_up",
             sendingDomainId: "55555555-5555-4555-8555-555555555555",
           }),
         ),
@@ -376,18 +442,21 @@ describe("ordering the sending domain", () => {
       command,
     );
 
-    expect(result).toMatchObject({ ok: true, outcome: "already_ordered" });
+    expect(result).toMatchObject({ ok: true, outcome: "already_set_up" });
   });
 
   it.each([
     ["actor_forbidden", "outreach_forbidden"],
     ["role_not_found", "outreach_role_not_found"],
     ["domain_already_ordered", "domain_already_ordered"],
+    // A Role owns one domain, so a Role that has one has nothing to set up.
+    ["role_already_set_up", "role_already_set_up"],
+    ["too_many_inboxes", "too_many_inboxes"],
   ] as const)("maps the %s outcome to %s", async (outcome, code) => {
-    const result = await orderSendingDomain(
+    const result = await setupRoleSending(
       port({
-        orderSendingDomain: vi.fn(
-          async (): Promise<OrderSendingDomainPortResult> => ({ outcome }),
+        setupRoleSending: vi.fn(
+          async (): Promise<SetupRoleSendingPortResult> => ({ outcome }),
         ),
       }),
       command,
@@ -420,7 +489,7 @@ describe("launching a campaign", () => {
     const result = await launchCampaign(
       port({
         launchCampaign: vi.fn(async (): Promise<LaunchCampaignPortResult> => ({
-          effectiveDailyCap: 20,
+          effectiveDailyCap: 15,
           healthScore: 72,
           lockVersion: BigInt(0),
           minimumHealthScore: 90,

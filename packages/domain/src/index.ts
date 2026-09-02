@@ -83,6 +83,7 @@ export {
   type InboxWarmupGateResult,
   type InboxWarmupObservation,
   type InboxWarmupPolicy,
+  type SendingPolicy,
   type InboxWarmupStatus,
 } from "./inbox-warmup.ts";
 export {
@@ -94,7 +95,6 @@ export {
   outreachSetupStates,
   resolveRoleSendingCapacity,
   selectCampaignInbox,
-  selectRoleInboxes,
   type CampaignLaunchDecision,
   type CampaignLaunchGate,
   type CampaignLaunchInput,

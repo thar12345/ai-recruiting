@@ -26,7 +26,9 @@ export type OutreachInboxGateCode =
 
 export type OutreachInboxView = Readonly<{
   configuredDailyCap: number | null;
-  effectiveDailyCap: number | null;
+  senderDisplayName: string;
+  signatureText: string;
+  effectiveDailyCap: number;
   elapsedHours: number | null;
   email: string;
   healthScore: number | null;
@@ -75,9 +77,6 @@ export type OutreachSendingView = Readonly<{
    */
   sendingCapacity: number | null;
   /** Warmed inboxes on the domain that no Role holds. */
-  spareInboxes: readonly OutreachInboxView[];
-  senderDisplayName: string | null;
-  signatureText: string | null;
   state: OutreachSetupState;
 }>;
 
@@ -141,6 +140,8 @@ function toInboxView(
 ): OutreachInboxView {
   return Object.freeze({
     configuredDailyCap: readiness.inbox.dailyCap,
+    senderDisplayName: readiness.inbox.senderDisplayName,
+    signatureText: readiness.inbox.signatureText,
     effectiveDailyCap: readiness.effectiveDailyCap,
     elapsedHours: readiness.gate.elapsedHours,
     email: readiness.inbox.email,
@@ -189,7 +190,7 @@ export function toOutreachSendingView(
           }),
     hiringManagerName: setup.hiringManagerName,
     inboxes: Object.freeze(
-      setup.roleInboxes.map((readiness) =>
+      setup.inboxes.map((readiness) =>
         toInboxView(setup, readiness, campaignInboxId, now),
       ),
     ),
@@ -203,13 +204,6 @@ export function toOutreachSendingView(
     publishedMemberCount: setup.publishedMemberCount,
     roleId: setup.roleId,
     sendingCapacity: setup.sendingCapacity,
-    spareInboxes: Object.freeze(
-      setup.spareInboxes.map((readiness) =>
-        toInboxView(setup, readiness, campaignInboxId, now),
-      ),
-    ),
-    senderDisplayName: setup.campaign?.senderDisplayName ?? null,
-    signatureText: setup.campaign?.signatureText ?? null,
     state: setup.state,
   });
 }

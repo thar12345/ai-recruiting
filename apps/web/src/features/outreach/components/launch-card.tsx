@@ -249,7 +249,7 @@ export function LaunchCard({ view }: Readonly<{ view: OutreachSendingView }>) {
               {campaignInbox === undefined
                 ? t("launch.liveUnknownInbox")
                 : t("launch.liveInbox", {
-                    cap: campaignInbox.effectiveDailyCap ?? 0,
+                    cap: campaignInbox.effectiveDailyCap,
                     inbox: campaignInbox.email,
                   })}
             </AlertDescription>

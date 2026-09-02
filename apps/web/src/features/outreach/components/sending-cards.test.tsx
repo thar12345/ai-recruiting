@@ -2,26 +2,24 @@ import { fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  claimSendingInboxAction: vi.fn(),
   launchCampaignAction: vi.fn(),
-  orderSendingDomainAction: vi.fn(),
+  setupRoleSendingAction: vi.fn(),
 }));
 
 vi.mock("@/features/outreach/sending-actions", () => ({
-  claimSendingInboxAction: mocks.claimSendingInboxAction,
   launchCampaignAction: mocks.launchCampaignAction,
-  orderSendingDomainAction: mocks.orderSendingDomainAction,
+  setupRoleSendingAction: mocks.setupRoleSendingAction,
 }));
 
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { LaunchCard } from "./launch-card";
-import { OrderDomainDialog } from "./order-domain-dialog";
 import {
   SendingSetupCard,
   SendingSetupMissingRoleCard,
   SendingSetupUnavailableCard,
 } from "./sending-setup-card";
+import { SetupSendingDialog } from "./setup-sending-dialog";
 import type {
   OutreachInboxView,
   OutreachSendingView,
@@ -36,15 +34,17 @@ function isoHoursBefore(hours: number): string {
 function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
   return Object.freeze({
     configuredDailyCap: null,
-    effectiveDailyCap: 30,
+    effectiveDailyCap: 15,
     elapsedHours: 500,
-    email: "recruiting@warpcareers.com",
+    email: "sarah@warpcareers.com",
     healthScore: 96,
     id: "11111111-1111-4111-8111-111111111111",
     isCampaignInbox: true,
-    localPart: "recruiting",
+    localPart: "sarah",
     safeToSendAt: isoHoursBefore(404),
     sendable: true,
+    senderDisplayName: "Sarah Chen at Warp",
+    signatureText: "Sarah",
     slowRampEnabled: true,
     timeProgress: 1,
     unmet: [],
@@ -73,15 +73,12 @@ function view(
     minimumHealthScore: 90,
     minimumWarmupHours: 96,
     proposedDomainName: "warpcareers.com",
-    proposedInboxLocalParts: Object.freeze(["recruiting"] as const),
+    proposedInboxLocalParts: Object.freeze([] as const),
     proposedSenderDisplayName: "Sarah Chen at Warp",
     proposedSignatureText: "Sarah Chen",
     publishedMemberCount: 0,
-    sendingCapacity: 30,
-    spareInboxes: Object.freeze([]),
     roleId: "66666666-6666-4666-8666-666666666666",
-    senderDisplayName: "Sarah Chen at Warp",
-    signatureText: "Sarah Chen",
+    sendingCapacity: 15,
     state: "ready",
     ...overrides,
   });
@@ -89,10 +86,10 @@ function view(
 
 describe("SendingSetupCard", () => {
   beforeEach(() => {
-    mocks.orderSendingDomainAction.mockReset();
+    mocks.setupRoleSendingAction.mockReset();
   });
 
-  it("offers the order flow when no domain has been ordered", () => {
+  it("offers the setup flow when no domain has been ordered", () => {
     renderWithIntl(
       <SendingSetupCard
         view={view({
@@ -101,114 +98,91 @@ describe("SendingSetupCard", () => {
           campaignLockVersion: null,
           domain: null,
           inboxes: Object.freeze([]),
+          sendingCapacity: null,
           state: "no_domain",
         })}
       />,
     );
 
-    expect(
-      screen.getByRole("button", { name: "Order sending domain" }),
-    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Setup Sending" })).toBeEnabled();
     expect(screen.getByText(/no sending domain yet/iu)).toBeVisible();
   });
 
-  // PRD V1-OUT-26/27: the card shows the status, both operands, and the date.
-  // PRD V1-OUT-5: the cap belongs to the mailbox, so a Role holding two inboxes
-  // has both their caps. Showing one ceiling would understate it and hide that
-  // more volume needs another mailbox rather than a setting.
-  // A second Role at a Company whose domain is already sending. It holds no
-  // inbox, and the Company plainly has a domain - so telling it there is no
-  // domain, and offering to order another, would be false twice over.
-  it("offers a warm spare rather than a second domain", () => {
-    renderWithIntl(
-      <SendingSetupCard
-        view={view({
-          inboxes: Object.freeze([]),
-          sendingCapacity: null,
-          spareInboxes: Object.freeze([
-            inbox({
-              email: "talent@warpcareers.com",
-              id: "77777777-7777-4777-8777-777777777777",
-              localPart: "talent",
-            }),
-          ]),
-        })}
-      />,
-    );
-
-    expect(screen.getByText(/this role has no inbox yet/iu)).toBeVisible();
-    expect(
-      screen.getByRole("button", {
-        name: "Use talent@warpcareers.com for this role",
-      }),
-    ).toBeEnabled();
-    expect(
-      screen.queryByRole("button", { name: "Order sending domain" }),
-    ).toBeNull();
-  });
-
-  // With every inbox held, the honest answer is that another mailbox has to be
-  // bought and warmed - not that a button will fix it.
-  it("says another mailbox must be ordered when no spare is free", () => {
-    renderWithIntl(
-      <SendingSetupCard
-        view={view({
-          inboxes: Object.freeze([]),
-          sendingCapacity: null,
-          spareInboxes: Object.freeze([]),
-        })}
-      />,
-    );
-
-    expect(screen.getByText(/no warmed inbox is free/iu)).toBeVisible();
-    expect(screen.getByText(/warms for 4 days/iu)).toBeVisible();
-  });
-
-  // A Role that already sends can still be short of capacity, and capacity is
-  // the sum of the caps it holds. Hiding the spare once the first inbox lands
-  // would make that sum unreachable past one term.
-  it("offers a free spare to a Role that already holds an inbox", () => {
+  // Every mailbox is a person. One identity for the whole Role would put one
+  // person's name on another's address, so the card names each of them.
+  it("names the person behind every mailbox", () => {
     renderWithIntl(
       <SendingSetupCard
         view={view({
           inboxes: Object.freeze([
             inbox({ sendable: false, warmupStatus: "warming" }),
+            inbox({
+              email: "priya@warpcareers.com",
+              id: "77777777-7777-4777-8777-777777777777",
+              isCampaignInbox: false,
+              localPart: "priya",
+              sendable: false,
+              senderDisplayName: "Priya Raman at Warp",
+              signatureText: "Priya",
+              warmupStatus: "warming",
+            }),
           ]),
           sendingCapacity: null,
           state: "warming",
-          spareInboxes: Object.freeze([
-            inbox({
-              email: "talent@warpcareers.com",
-              id: "77777777-7777-4777-8777-777777777777",
-              localPart: "talent",
-            }),
-          ]),
         })}
       />,
     );
 
-    expect(screen.getByText(/add another inbox/iu)).toBeVisible();
-    expect(
-      screen.getByRole("button", {
-        name: "Use talent@warpcareers.com for this role",
-      }),
-    ).toBeEnabled();
+    expect(screen.getByText("Sarah Chen at Warp")).toBeVisible();
+    expect(screen.getByText("sarah@warpcareers.com")).toBeVisible();
+    expect(screen.getByText("Priya Raman at Warp")).toBeVisible();
+    expect(screen.getByText("priya@warpcareers.com")).toBeVisible();
   });
 
-  it("shows the Role's capacity as the sum of the inboxes it holds", () => {
+  // A domain with no mailbox cannot send, and the honest answer is to set
+  // sending up again rather than to offer a control that does not exist.
+  it("says a domain holding no mailbox has none", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([]),
+          sendingCapacity: null,
+          state: "no_inbox",
+        })}
+      />,
+    );
+
+    expect(screen.getByText("No mailboxes yet")).toBeVisible();
+    expect(screen.getByText(/has no mailboxes/iu)).toBeVisible();
+  });
+
+  // PRD V1-OUT-5: the cap belongs to the mailbox, so a Role's throughput is
+  // Provena's per-mailbox figure times the mailboxes it holds. Showing one
+  // mailbox's ceiling would understate it.
+  it("shows the Role's capacity across every mailbox it holds", () => {
     renderWithIntl(
       <SendingSetupCard
         view={view({
           inboxes: Object.freeze([
             inbox(),
             inbox({
-              effectiveDailyCap: 20,
-              email: "talent@warpcareers.com",
+              email: "priya@warpcareers.com",
               id: "77777777-7777-4777-8777-777777777777",
-              localPart: "talent",
+              isCampaignInbox: false,
+              localPart: "priya",
+              senderDisplayName: "Priya Raman at Warp",
+              signatureText: "Priya",
+            }),
+            inbox({
+              email: "tom@warpcareers.com",
+              id: "88888888-8888-4888-8888-888888888888",
+              isCampaignInbox: false,
+              localPart: "tom",
+              senderDisplayName: "Tom Alvarez at Warp",
+              signatureText: "Tom",
             }),
           ]),
-          sendingCapacity: 50,
+          sendingCapacity: 45,
         })}
       />,
     );
@@ -216,9 +190,7 @@ describe("SendingSetupCard", () => {
     // The summary composes several fragments, so match the element's own text.
     expect(
       screen.getByText(
-        (_, element) =>
-          element?.textContent?.includes("50 per day across 2 inboxes") ===
-          true,
+        (_, element) => element?.textContent?.includes("45 per day") === true,
         { selector: "[data-slot='card-description']" },
       ),
     ).toBeVisible();
@@ -230,7 +202,6 @@ describe("SendingSetupCard", () => {
         view={view({
           inboxes: Object.freeze([
             inbox({
-              effectiveDailyCap: null,
               healthScore: 61,
               sendable: false,
               unmet: Object.freeze(["health_below_threshold" as const]),
@@ -266,6 +237,7 @@ describe("SendingSetupCard", () => {
               warmupStatus: "warming",
             }),
           ]),
+          sendingCapacity: null,
           state: "warming",
         })}
       />,
@@ -293,6 +265,7 @@ describe("SendingSetupCard", () => {
               warmupStatus: "warming",
             }),
           ]),
+          sendingCapacity: null,
           state: "warming",
         })}
       />,
@@ -301,34 +274,32 @@ describe("SendingSetupCard", () => {
     expect(screen.getByText(/24 of 96 hours warmed/iu)).toBeVisible();
   });
 
-  // PRD V1-OUT-5, amended: the provider owns the cap, so the card reports it
-  // and never offers a control. An unreported cap says so rather than showing
-  // a number nobody has confirmed.
-  it("reports an unreported cap and offers no control over it", () => {
+  // PRD V1-OUT-5, amended: the provider owns the cap it reports, so the card
+  // reports it and never offers a control. An unreported cap says so rather
+  // than showing a number nobody has confirmed.
+  it("shows Provena's cap and offers no control over it", () => {
     renderWithIntl(
       <SendingSetupCard
         view={view({
           inboxes: Object.freeze([
             inbox({
-              effectiveDailyCap: null,
               sendable: false,
               warmupStatus: "warming",
             }),
           ]),
+          sendingCapacity: null,
           state: "warming",
         })}
       />,
     );
 
-    expect(screen.getByText("Cap not reported yet")).toBeVisible();
+    expect(screen.getByText("Ramping toward 15 per day")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Lower cap" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
   });
 
-  // The wireframe collapses the setup card once an inbox is warmed, and opens
-  // it while the CPL is still waiting on one.
   // A freshly ordered domain has handed nothing to a provider, so no clock is
   // running. Labelling it "Warming up" invites the CPL to wait for a date that
   // will never arrive, so the badge distinguishes the two.
@@ -346,6 +317,7 @@ describe("SendingSetupCard", () => {
               warmupStatus: "not_started",
             }),
           ]),
+          sendingCapacity: null,
         })}
       />,
     );
@@ -360,6 +332,7 @@ describe("SendingSetupCard", () => {
           inboxes: Object.freeze([
             inbox({ sendable: false, warmupStatus: "warming" }),
           ]),
+          sendingCapacity: null,
         })}
       />,
     );
@@ -368,6 +341,8 @@ describe("SendingSetupCard", () => {
     expect(screen.queryByText("Ordered, not started")).toBeNull();
   });
 
+  // The wireframe collapses the setup card once an inbox is warmed, and opens
+  // it while the CPL is still waiting on one.
   it("collapses once an inbox is warmed and stays open while warming", () => {
     const { unmount } = renderWithIntl(<SendingSetupCard view={view()} />);
 
@@ -382,6 +357,7 @@ describe("SendingSetupCard", () => {
           inboxes: Object.freeze([
             inbox({ sendable: false, warmupStatus: "warming" }),
           ]),
+          sendingCapacity: null,
           state: "warming",
         })}
       />,
@@ -442,6 +418,7 @@ describe("LaunchCard", () => {
             "client_review",
             "published_members",
           ] as const),
+          sendingCapacity: null,
           state: "warming",
         })}
       />,
@@ -502,14 +479,14 @@ describe("LaunchCard", () => {
 // PRD V1-OUT-1: `{client}careers.com` is the proposal the CPL starts from, not
 // a constraint. Nothing below this component restricts the suffix, so a client
 // who wants a different lookalike is an edit rather than a code change.
-describe("OrderDomainDialog", () => {
+describe("SetupSendingDialog", () => {
   beforeEach(() => {
-    mocks.orderSendingDomainAction.mockReset();
+    mocks.setupRoleSendingAction.mockReset();
   });
 
-  function openOrderDialog() {
+  function openSetupDialog() {
     return renderWithIntl(
-      <OrderDomainDialog
+      <SetupSendingDialog
         defaultOpen
         view={view({
           campaignId: null,
@@ -517,42 +494,104 @@ describe("OrderDomainDialog", () => {
           campaignLockVersion: null,
           domain: null,
           inboxes: Object.freeze([]),
+          sendingCapacity: null,
           state: "no_domain",
         })}
       />,
     );
   }
 
-  it("proposes the lookalike domain and lets the CPL replace it", () => {
-    openOrderDialog();
+  function typePerson(
+    position: number,
+    person: Readonly<{
+      localPart: string;
+      senderDisplayName: string;
+      signatureText: string;
+    }>,
+  ) {
+    // The labels repeat per mailbox, so a row is addressed by its position in
+    // the list rather than by a label that would name several fields.
+    const index = position - 1;
+    fireEvent.change(screen.getAllByLabelText("Mailbox address")[index]!, {
+      target: { value: person.localPart },
+    });
+    fireEvent.change(screen.getAllByLabelText("Sends as")[index]!, {
+      target: { value: person.senderDisplayName },
+    });
+    fireEvent.change(screen.getAllByLabelText("Signs off as")[index]!, {
+      target: { value: person.signatureText },
+    });
+  }
+
+  // The mailbox fields travel to the action as one JSON value, so an address
+  // can never be paired with a different mailbox's person.
+  it("lets the CPL name a person and carries that pairing to the action", () => {
+    openSetupDialog();
 
     const domain = screen.getByLabelText("Domain");
     expect(domain).toHaveValue("warpcareers.com");
+    expect(domain).toHaveAttribute("name", "domainName");
 
     fireEvent.change(domain, { target: { value: "warprecruiting.com" } });
+    typePerson(1, {
+      localPart: "sarah",
+      senderDisplayName: "Sarah Chen at Warp",
+      signatureText: "Sarah",
+    });
 
-    expect(domain).toHaveValue("warprecruiting.com");
-    expect(domain).toHaveAttribute("name", "domainName");
-    // The inbox preview follows the edited domain rather than the proposal.
+    // The address preview follows the edited domain rather than the proposal.
+    expect(screen.getByText("@warprecruiting.com")).toBeVisible();
+    // The dialog renders through a portal, so the hidden field is on the
+    // document rather than under the render container.
     expect(
-      screen.getByDisplayValue("recruiting@warprecruiting.com"),
-    ).toBeVisible();
+      document.querySelector<HTMLInputElement>('input[name="inboxes"]')?.value,
+    ).toBe(
+      JSON.stringify([
+        {
+          localPart: "sarah",
+          senderDisplayName: "Sarah Chen at Warp",
+          signatureText: "Sarah",
+        },
+      ]),
+    );
     expect(
-      screen.getByRole("button", { name: "Order domain and inboxes" }),
+      screen.getByRole("button", { name: "Set up sending" }),
     ).toBeEnabled();
   });
 
   it("refuses a malformed domain before the action is called", () => {
-    openOrderDialog();
+    openSetupDialog();
 
-    const domain = screen.getByLabelText("Domain");
-    fireEvent.change(domain, { target: { value: "https://warp" } });
+    typePerson(1, {
+      localPart: "sarah",
+      senderDisplayName: "Sarah Chen at Warp",
+      signatureText: "Sarah",
+    });
+    fireEvent.change(screen.getByLabelText("Domain"), {
+      target: { value: "https://warp" },
+    });
 
-    expect(domain).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Domain")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
     expect(screen.getByText(/enter a domain name/iu)).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Order domain and inboxes" }),
+      screen.getByRole("button", { name: "Set up sending" }),
     ).toBeDisabled();
-    expect(mocks.orderSendingDomainAction).not.toHaveBeenCalled();
+    expect(mocks.setupRoleSendingAction).not.toHaveBeenCalled();
+  });
+
+  // A Role holds at most three mailboxes: three at fifteen a day is the
+  // forty-five the weekly approval target assumes.
+  it("stops the CPL adding a fourth mailbox", () => {
+    openSetupDialog();
+
+    const add = screen.getByRole("button", { name: "Add another mailbox" });
+    fireEvent.click(add);
+    fireEvent.click(add);
+
+    expect(screen.getAllByLabelText("Mailbox address")[2]).toBeVisible();
+    expect(add).toBeDisabled();
   });
 });

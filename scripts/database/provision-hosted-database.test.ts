@@ -178,6 +178,18 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 19"]),
     version: "20260901213257",
   }),
+  Object.freeze({
+    filename: "20260902004107_role_owned_sending.sql",
+    name: "role_owned_sending",
+    statements: Object.freeze(["select 20"]),
+    version: "20260902004107",
+  }),
+  Object.freeze({
+    filename: "20260902043251_freeze_sent_sender_identity.sql",
+    name: "freeze_sent_sender_identity",
+    statements: Object.freeze(["select 21"]),
+    version: "20260902043251",
+  }),
 ]);
 
 test("accepts a pristine hosted project without querying an absent migration ledger", async () => {

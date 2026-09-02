@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import type {
   LaunchCampaignCommand,
-  OrderSendingDomainCommand,
   OutreachActor,
+  SetupRoleSendingCommand,
 } from "@provena/application";
 
 import {
@@ -33,7 +33,6 @@ const actor: OutreachActor = Object.freeze({
 const summaryRow = Object.freeze({
   campaignId,
   campaignLockVersion: 0n,
-  campaignSendingInboxId: inboxId,
   campaignStatus: "draft",
   clientReviewedVersionId: null,
   companyId,
@@ -46,26 +45,26 @@ const summaryRow = Object.freeze({
   hiringManagerEmail: "sarah@warp.example",
   hiringManagerName: "Sarah Chen",
   launchedVersionId: null,
+  policyInboxDailySendCap: 15,
   policyMinimumHealthScore: 90,
   policyMinimumWarmupHours: 96,
   publishedMemberCount: 0n,
   roleId,
   roleTitle: "Senior SDR",
-  senderDisplayName: "Sarah Chen at Warp",
   sendingDomainId: domainId,
-  signatureText: "Sarah Chen",
 });
 
 const inboxRow = Object.freeze({
-  inboxAssignedRoleId: roleId,
   inboxDailyCap: 30,
-  inboxEmail: "recruiting@warpcareers.com",
+  inboxEmail: "sarah@warpcareers.com",
   inboxHealthStatus: "healthy",
   inboxId,
   inboxLastHealthSyncAt: orderedAt,
-  inboxLocalPart: "recruiting",
+  inboxLocalPart: "sarah",
   inboxRetiredAt: null,
   inboxSafeToSendAt: orderedAt,
+  inboxSenderDisplayName: "Sarah Chen at Warp",
+  inboxSignatureText: "Sarah",
   inboxSlowRampEnabled: true,
   inboxWarmupEnabled: true,
   inboxWarmupHealthScore: 96,
@@ -91,18 +90,22 @@ function executorReturning(
   });
 }
 
-function orderCommand(
-  overrides: Partial<OrderSendingDomainCommand> = {},
-): OrderSendingDomainCommand {
+function setupCommand(
+  overrides: Partial<SetupRoleSendingCommand> = {},
+): SetupRoleSendingCommand {
   return Object.freeze({
     ...actor,
     correlationId,
     domainName: "warpcareers.com",
-    idempotencyKey: "order-1",
-    localParts: Object.freeze(["recruiting"]),
+    idempotencyKey: "setup-1",
+    inboxes: Object.freeze([
+      {
+        localPart: "sarah",
+        senderDisplayName: "Sarah Chen at Warp",
+        signatureText: "Sarah",
+      },
+    ]),
     roleId,
-    senderDisplayName: "Sarah Chen at Warp",
-    signatureText: "Sarah Chen",
     ...overrides,
   });
 }
@@ -128,19 +131,26 @@ describe("loading the Role outreach setup", () => {
     expect(setup).toMatchObject({
       companyName: "Warp",
       domain: { domainName: "warpcareers.com", id: domainId, status: "ready" },
-      policy: { minimumHealthScore: 90, minimumWarmupHours: 96 },
+      policy: {
+        inboxDailySendCap: 15,
+        minimumHealthScore: 90,
+        minimumWarmupHours: 96,
+      },
       publishedMemberCount: 0,
       roleTitle: "Senior SDR",
     });
+    // Every mailbox carries its own person, so the adapter must map the
+    // identity per inbox rather than once for the Role.
     expect(setup?.inboxes).toEqual([
       {
-        assignedRoleId: roleId,
         dailyCap: 30,
-        email: "recruiting@warpcareers.com",
+        email: "sarah@warpcareers.com",
         healthScore: 96,
         id: inboxId,
-        localPart: "recruiting",
+        localPart: "sarah",
         retiredAt: null,
+        senderDisplayName: "Sarah Chen at Warp",
+        signatureText: "Sarah",
         slowRampEnabled: true,
         warmupEnabled: true,
         warmupStartedAt,
@@ -227,6 +237,19 @@ describe("loading the Role outreach setup", () => {
     ).rejects.toThrow(safeDatabaseError);
   });
 
+  // A mailbox with no person cannot sign its own mail, so a row missing the
+  // identity is a contract mismatch rather than a mailbox to display blank.
+  it("refuses an inbox row with no person on it", async () => {
+    const withoutPerson: Record<string, unknown> = { ...inboxRow };
+    delete withoutPerson.inboxSenderDisplayName;
+
+    await expect(
+      repository(
+        executorReturning([summaryRow], [withoutPerson]),
+      ).loadRoleOutreachSetup(actor, roleId),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
   it("refuses a health score outside the recordable range", async () => {
     await expect(
       repository(
@@ -239,52 +262,130 @@ describe("loading the Role outreach setup", () => {
   });
 });
 
-describe("ordering a sending domain", () => {
-  const orderedRow = Object.freeze({
+describe("setting up a Role's sending", () => {
+  const setUpRow = Object.freeze({
     orderedCampaignId: campaignId,
     orderedOutboxEventId: outboxEventId,
     orderedSendingDomainId: domainId,
-    outcome: "ordered",
+    outcome: "set_up",
   });
 
-  it("maps a completed order", async () => {
+  it("maps a completed setup", async () => {
     const result = await repository(
-      executorReturning([orderedRow]),
-    ).orderSendingDomain(orderCommand());
+      executorReturning([setUpRow]),
+    ).setupRoleSending(setupCommand());
 
     expect(result).toEqual({
       campaignId,
       outboxEventId,
-      outcome: "ordered",
+      outcome: "set_up",
       sendingDomainId: domainId,
     });
   });
 
-  it("maps a refusal without demanding identifiers", async () => {
+  it("maps a replayed setup as the same domain", async () => {
     const result = await repository(
-      executorReturning([
+      executorReturning([{ ...setUpRow, outcome: "already_set_up" }]),
+    ).setupRoleSending(setupCommand());
+
+    expect(result).toMatchObject({
+      outcome: "already_set_up",
+      sendingDomainId: domainId,
+    });
+  });
+
+  // The mailboxes cross as one JSON value rather than parallel arrays, so an
+  // address can never be paired with a different mailbox's person.
+  it("sends every mailbox as one JSON value", async () => {
+    const execute = executorReturning([setUpRow]);
+    await repository(execute).setupRoleSending(
+      setupCommand({
+        inboxes: Object.freeze([
+          {
+            localPart: "sarah",
+            senderDisplayName: "Sarah Chen at Warp",
+            signatureText: "Sarah",
+          },
+          {
+            localPart: "priya",
+            senderDisplayName: "Priya Raman at Warp",
+            signatureText: "Priya",
+          },
+        ]),
+      }),
+    );
+
+    expect(vi.mocked(execute).mock.calls[0]).toContain(
+      JSON.stringify([
         {
-          orderedCampaignId: null,
-          orderedOutboxEventId: null,
-          orderedSendingDomainId: null,
-          outcome: "inbox_required",
+          localPart: "sarah",
+          senderDisplayName: "Sarah Chen at Warp",
+          signatureText: "Sarah",
+        },
+        {
+          localPart: "priya",
+          senderDisplayName: "Priya Raman at Warp",
+          signatureText: "Priya",
         },
       ]),
-    ).orderSendingDomain(orderCommand());
-
-    expect(result).toEqual({ outcome: "inbox_required" });
+    );
   });
 
   it.each([
-    ["no inbox", { localParts: Object.freeze([]) }],
+    ["role_already_set_up"],
+    ["too_many_inboxes"],
+    ["inbox_required"],
+  ] as const)(
+    "maps the %s refusal without demanding identifiers",
+    async (outcome) => {
+      const result = await repository(
+        executorReturning([
+          {
+            orderedCampaignId: null,
+            orderedOutboxEventId: null,
+            orderedSendingDomainId: null,
+            outcome,
+          },
+        ]),
+      ).setupRoleSending(setupCommand());
+
+      expect(result).toEqual({ outcome });
+    },
+  );
+
+  it.each([
+    ["no mailbox", { inboxes: Object.freeze([]) }],
     ["a blank idempotency key", { idempotencyKey: "   " }],
     ["an unusable correlation identifier", { correlationId: "not-a-uuid" }],
-    ["a blank signature", { signatureText: "" }],
+    [
+      "a blank signature",
+      {
+        inboxes: Object.freeze([
+          {
+            localPart: "sarah",
+            senderDisplayName: "Sarah Chen at Warp",
+            signatureText: "",
+          },
+        ]),
+      },
+    ],
+    [
+      "a mailbox with nobody behind it",
+      {
+        inboxes: Object.freeze([
+          {
+            localPart: "sarah",
+            senderDisplayName: "  ",
+            signatureText: "Sarah",
+          },
+        ]),
+      },
+    ],
   ])("refuses to send a command with %s", async (_label, overrides) => {
-    const execute = executorReturning([orderedRow]);
+    const execute = executorReturning([setUpRow]);
 
     await expect(
-      repository(execute).orderSendingDomain(orderCommand(overrides)),
+      repository(execute).setupRoleSending(setupCommand(overrides)),
     ).rejects.toThrow(safeDatabaseError);
     expect(execute).not.toHaveBeenCalled();
   });
@@ -292,15 +393,15 @@ describe("ordering a sending domain", () => {
   it("refuses an outcome it does not recognize", async () => {
     await expect(
       repository(
-        executorReturning([{ ...orderedRow, outcome: "shipped" }]),
-      ).orderSendingDomain(orderCommand()),
+        executorReturning([{ ...setUpRow, outcome: "shipped" }]),
+      ).setupRoleSending(setupCommand()),
     ).rejects.toThrow(safeDatabaseError);
   });
 });
 
 describe("launching a campaign", () => {
   const blockedRow = Object.freeze({
-    effectiveDailyCap: 20,
+    effectiveDailyCap: 15,
     inboxWarmupHealthScore: 72,
     inboxWarmupStartedAt: warmupStartedAt,
     launchedCampaignStatus: "draft",

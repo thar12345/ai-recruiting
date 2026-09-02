@@ -166,17 +166,54 @@ test("every Brain item has a stable key and any evidence line exists", () => {
   }
 });
 
-test("seeded inboxes carry both readiness operands and a provider cap", () => {
-  assert.ok(sendingInboxes.length >= 1);
+test("every seeded mailbox is one person, and the Role holds at most three", () => {
+  // The domain holds no more than three non-retired mailboxes, and the seed
+  // writes them all at once, so exceeding the limit fails at commit rather than
+  // at the row that broke it.
+  assert.ok(sendingInboxes.length <= 3);
+
+  const labels = sendingInboxes.map((inbox) => inbox.label);
+  const localParts = sendingInboxes.map((inbox) => inbox.localPart);
+  assert.equal(new Set(labels).size, labels.length);
+  assert.equal(new Set(localParts).size, localParts.length);
+
   for (const inbox of sendingInboxes) {
     assert.ok(inbox.warmupStartedDaysAgo > 0);
     assert.ok(inbox.healthScore >= 0 && inbox.healthScore <= 100);
-    assert.ok(inbox.dailyCap >= 1);
-    assert.ok(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/u.test(inbox.localPart));
+    assert.match(inbox.localPart, /^[a-z0-9]+([._-][a-z0-9]+)*$/u);
+    // Mail from mike@ signed "Sarah" is the failure the mailbox-owned identity
+    // exists to prevent, so the three facts must name the same person.
+    assert.ok(
+      inbox.senderDisplayName
+        .toLowerCase()
+        .startsWith(inbox.localPart.replaceAll(/[._-]/gu, " ")),
+      `${inbox.localPart} does not send as the person it is named for`,
+    );
+    assert.ok(inbox.senderDisplayName.startsWith(inbox.signatureText));
   }
+});
 
-  // The fixture must cover both sides of the gate or the warming state on the
-  // Outreach tab is only reachable by hand.
-  assert.ok(sendingInboxes.some((inbox) => inbox.healthScore >= 90));
-  assert.ok(sendingInboxes.some((inbox) => inbox.warmupStartedDaysAgo < 4));
+test("seeded mailboxes cover both sides of the readiness gate", () => {
+  // The thresholds the seeded policy row holds. Restated here because this
+  // fixture is pure data: its job is to straddle them, which a reader cannot
+  // check without knowing where they sit.
+  const minimumHealthScore = 70;
+  const minimumWarmupDays = 4;
+
+  // Without both sides the warming state on the Outreach tab is only reachable
+  // by waiting out the warm-up floor.
+  assert.ok(
+    sendingInboxes.some(
+      (inbox) =>
+        inbox.healthScore >= minimumHealthScore &&
+        inbox.warmupStartedDaysAgo > minimumWarmupDays,
+    ),
+  );
+  assert.ok(
+    sendingInboxes.some(
+      (inbox) =>
+        inbox.healthScore < minimumHealthScore &&
+        inbox.warmupStartedDaysAgo < minimumWarmupDays,
+    ),
+  );
 });

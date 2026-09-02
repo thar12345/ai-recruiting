@@ -5,6 +5,7 @@ import {
   projectSafeToSendAt,
   warmupTimeProgress,
   type InboxWarmupPolicy,
+  type SendingPolicy,
 } from "../src/index.js";
 
 const policy: InboxWarmupPolicy = Object.freeze({
@@ -122,6 +123,25 @@ describe("the warm-up readiness gate", () => {
         now,
       ).ready,
     ).toBe(true);
+  });
+
+  // Provena's daily send cap arrives in the same stored row as the two gate
+  // operands, so callers hand the whole row here rather than splitting it. The
+  // cap is not a third operand: how much a mailbox may send once it is open
+  // says nothing about whether it is open.
+  it("takes the whole sending policy without letting the cap move the gate", () => {
+    const observation = {
+      healthScore: 93,
+      warmupStartedAt: hoursBefore(120),
+    } as const;
+    const sendingPolicy: SendingPolicy = Object.freeze({
+      ...policy,
+      inboxDailySendCap: 15,
+    });
+
+    expect(evaluateInboxWarmupGate(observation, sendingPolicy, now)).toEqual(
+      evaluateInboxWarmupGate(observation, policy, now),
+    );
   });
 
   it("projects the safe-to-send date from the clock and the floor alone", () => {

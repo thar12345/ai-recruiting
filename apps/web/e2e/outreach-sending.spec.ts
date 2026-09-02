@@ -4,7 +4,7 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
-  countOrderIntents,
+  countSetupIntents,
   createOutreachFixture,
   type OutreachFixture,
   type OutreachFixtureState,
@@ -67,27 +67,23 @@ test.describe("outreach sending setup", () => {
         await expect(dialog).toBeVisible();
         const domainField = dialog.getByLabel(sending.order.fields.domain);
         await expect(domainField).toHaveValue(/careers\.com$/u);
-        const proposedDomain = await domainField.inputValue();
 
         // PRD V1-OUT-1: the lookalike is the proposal the CPL starts from, so a
         // client wanting a different suffix is an edit rather than a deploy.
         await expect(domainField).toBeEditable();
-        await domainField.fill("warprecruiting.com");
-        await expect(
-          dialog.getByRole("listitem").first().getByRole("textbox"),
-        ).toHaveValue("recruiting@warprecruiting.com");
-        await domainField.fill(proposedDomain);
-        await expect(
-          dialog.getByLabel(sending.order.fields.sendsAs),
-        ).toHaveValue(`Sarah Chen at ${fixture.companyName}`);
-        // PRD V1-OUT-2: the default proposal is still function-named, even though a
-        // person-named mailbox is now accepted.
-        await expect(
-          dialog.getByRole("listitem").first().getByRole("textbox"),
-        ).toHaveValue(/^recruiting@/u);
+
+        // PRD V1-OUT-2: the mailbox is a person the CPL types, not a function
+        // chosen from a list. Nothing is proposed, because Provena does not know
+        // who the client wants mail to come from.
+        const firstLocalPart = dialog
+          .getByLabel(sending.order.fields.localPartLabel)
+          .first();
+        await expect(firstLocalPart).toHaveValue("");
+        await firstLocalPart.fill("sarah.chen");
+        await expect(firstLocalPart).toHaveValue("sarah.chen");
 
         await expectNoAccessibilityViolations({
-          attachmentName: "outreach-order-dialog-axe-results",
+          attachmentName: "outreach-setup-sending-dialog-axe-results",
           page,
           testInfo,
         });
@@ -114,15 +110,24 @@ test.describe("outreach sending setup", () => {
         });
 
         await page.goto(`/roles/${fixture.roleId}/outreach`);
-        expect(await countOrderIntents(fixture.companyId)).toBe(0);
+        expect(await countSetupIntents(fixture.companyId)).toBe(0);
 
         await page.getByRole("button", { name: sending.order.trigger }).click();
+
+        // Every mailbox is a person, so setup cannot proceed on the domain
+        // alone: an address, a name and a signature are all required.
+        const dialog = page.getByRole("dialog");
+        const at = (key: string) => dialog.getByLabel(key).first();
+        await at(sending.order.fields.localPartLabel).fill("sarah");
+        await at(sending.order.fields.sendsAsLabel).fill("Sarah Chen at Warp");
+        await at(sending.order.fields.signatureLabel).fill("Sarah");
+
         await page.getByRole("button", { name: sending.order.confirm }).click();
 
         // The card re-renders into the ordered state, which closes the dialog.
         await expect(page.getByText(/Sending domain/u)).toBeVisible();
         expect(externalRequests).toEqual([]);
-        expect(await countOrderIntents(fixture.companyId)).toBe(1);
+        expect(await countSetupIntents(fixture.companyId)).toBe(1);
 
         await expandSendingSetup(page);
         await expect(
@@ -130,10 +135,13 @@ test.describe("outreach sending setup", () => {
             .getByText(sending.inbox.gates.notStarted, { exact: false })
             .first(),
         ).toBeVisible();
-        // The provider has reported no cap for a mailbox it has not yet
-        // provisioned, and the card says so rather than showing a number.
+        // The cap is Provena's policy rather than anything the provider has
+        // reported, so a mailbox that has not started warming still shows the
+        // number it will be held to.
         await expect(
-          page.getByText(sending.inbox.capUnknown).first(),
+          page
+            .getByText(sending.inbox.capValue.replace("{count, number}", "15"))
+            .first(),
         ).toBeVisible();
       },
     );
@@ -273,7 +281,9 @@ test.describe("outreach sending setup", () => {
 
   // PRD V1-OUT-5, amended: the provider owns the cap. The card reports it and
   // offers no way to change it, so there is no control to force.
-  test("reports the provider cap without offering a control", async ({
+  // PRD V1-OUT-5, amended: fifteen a day is Provena's number, not the
+  // provider's, and it is displayed rather than configured.
+  test("reports Provena's cap without offering a control", async ({
     page,
     syntheticSession,
   }) => {
@@ -284,7 +294,7 @@ test.describe("outreach sending setup", () => {
         await page.goto(`/roles/${fixture.roleId}/outreach`);
         await expandSendingSetup(page);
 
-        await expect(page.getByText("30 per day").first()).toBeVisible();
+        await expect(page.getByText("15 per day").first()).toBeVisible();
         await expect(page.getByRole("spinbutton")).toHaveCount(0);
         await expect(
           page.getByRole("button", { name: /lower cap/iu }),

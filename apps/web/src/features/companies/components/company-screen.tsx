@@ -107,15 +107,17 @@ const companyFixtures = {
     ],
     inboxes: [
       {
-        address: "recruiting@warpcareers.com",
+        address: "sarah@warpcareers.com",
         assignment: "Sr SDR",
         safeDate: "August 5",
+        sendsAs: "Sarah Chen",
         status: "warmed",
       },
       {
-        address: "talent@warpcareers.com",
-        assignment: null,
+        address: "mike@warpcareers.com",
+        assignment: "Sr SDR",
         safeDate: "September 11",
+        sendsAs: "Mike Alvarez",
         status: "warming",
       },
     ],
@@ -164,15 +166,17 @@ const companyFixtures = {
     ],
     inboxes: [
       {
-        address: "talent@nimbushealthcareers.com",
+        address: "dana@nimbushealthcareers.com",
         assignment: "ML Engineer",
         safeDate: "August 20",
+        sendsAs: "Dana Whitfield",
         status: "warmed",
       },
       {
-        address: "recruiting@nimbushealthcareers.com",
-        assignment: null,
+        address: "ken@nimbushealthcareers.com",
+        assignment: "ML Engineer",
         safeDate: "September 18",
+        sendsAs: "Ken Okafor",
         status: "warming",
       },
     ],
@@ -415,7 +419,9 @@ export function CompanyScreen({
                         <div className="flex flex-col gap-0.5">
                           <span className="font-medium">{inbox.address}</span>
                           <span className="text-xs text-muted-foreground">
-                            {inbox.assignment ?? t("infrastructure.unassigned")}
+                            {t("infrastructure.heldBy", {
+                              role: inbox.assignment,
+                            })}
                           </span>
                           <span className="text-xs text-muted-foreground">
                             {t("infrastructure.safeDate", {
@@ -430,7 +436,9 @@ export function CompanyScreen({
                               : t("infrastructure.warming")}
                           </Badge>
                           <Badge variant="outline">
-                            {t("infrastructure.cap", { count: 30 })}
+                            {t("infrastructure.sendsAs", {
+                              person: inbox.sendsAs,
+                            })}
                           </Badge>
                         </div>
                       </div>

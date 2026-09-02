@@ -128,7 +128,7 @@ export function createCompanyOverviewRepository(
         loaded.inbox_warmup_started_at as "inboxWarmupStartedAt",
         loaded.inbox_warmup_health_score as "inboxWarmupHealthScore",
         loaded.inbox_safe_to_send_at as "inboxSafeToSendAt",
-        loaded.inbox_daily_cap as "inboxDailyCap",
+        loaded.inbox_sender_display_name as "inboxSenderDisplayName",
         loaded.holding_role_id as "holdingRoleId",
         loaded.holding_role_title as "holdingRoleTitle"
       from private.load_company_sending_infrastructure(
@@ -175,19 +175,32 @@ export function createCompanyOverviewRepository(
       const localPart = readText(row.inboxLocalPart);
       const email = readText(row.inboxEmail);
       const warmupStatus = readText(row.inboxWarmupStatus);
-      if (localPart === null || email === null || warmupStatus === null) {
+      const senderDisplayName = readText(row.inboxSenderDisplayName);
+      // A domain belongs to exactly one Role, and the loader joins that Role
+      // rather than leaving it outer, so a mailbox without a holder is a
+      // contradiction rather than a spare.
+      const holdingRoleId = readUuid(row.holdingRoleId);
+      const holdingRoleTitle = readText(row.holdingRoleTitle);
+      if (
+        holdingRoleId === null ||
+        holdingRoleTitle === null ||
+        localPart === null ||
+        email === null ||
+        warmupStatus === null ||
+        senderDisplayName === null
+      ) {
         throw createError();
       }
 
       domain.inboxes.push(
         Object.freeze({
-          dailyCap: readSmallInt(row.inboxDailyCap),
           email,
-          holdingRoleId: readUuid(row.holdingRoleId),
-          holdingRoleTitle: readText(row.holdingRoleTitle),
+          holdingRoleId,
+          holdingRoleTitle,
           inboxId,
           localPart,
           safeToSendAt: readDate(row.inboxSafeToSendAt),
+          senderDisplayName,
           warmupHealthScore: readSmallInt(row.inboxWarmupHealthScore),
           warmupStartedAt: readDate(row.inboxWarmupStartedAt),
           warmupStatus,

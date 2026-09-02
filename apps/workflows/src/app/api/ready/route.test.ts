@@ -53,9 +53,6 @@ function databaseHandle(
     addAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
-    assignSendingInbox: vi
-      .fn()
-      .mockResolvedValue({ heldByRoleId: null, outcome: "assigned" }),
     applyCompanySuppression: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -98,7 +95,7 @@ function databaseHandle(
       outcome: "not_found",
     }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
-    orderSendingDomain: vi.fn().mockResolvedValue({
+    setupRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     preflightDraftRole: vi.fn().mockResolvedValue({
