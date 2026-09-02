@@ -1,4 +1,20 @@
 export {
+  approveRoleBrain,
+  editRoleBrain,
+  loadRoleBrainApproval,
+  requireApprovedRoleBrain,
+  type ApproveRoleBrainCommand,
+  type ApproveRoleBrainPortResult,
+  type ApproveRoleBrainResult,
+  type EditRoleBrainCommand,
+  type EditRoleBrainPortResult,
+  type EditRoleBrainResult,
+  type LoadRoleBrainApprovalPortResult,
+  type LoadRoleBrainApprovalResult,
+  type RoleBrainApprovalSnapshot,
+  type RoleBrainReviewPort,
+} from "./role-brain-review.ts";
+export {
   requestRoleBrainGeneration,
   roleBrainGenerationErrorCodes,
   runRoleBrainGeneration,

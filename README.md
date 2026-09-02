@@ -144,7 +144,13 @@ text inside one sensitive step, uses OpenAI Structured Outputs with `store:
 false`, validates every item against same-transcript lines, and persists an
 immutable draft plus content-free operational summaries. Missing configuration
 or provider credits produces a safe visible failure without changing the
-transcript. Tests use a deterministic fake and never call OpenAI.
+transcript. Tests use a deterministic fake and never call OpenAI. Active Members
+can edit any current Brain section into a new immutable human-authored version,
+with evidence retained or an explicit source-free exemption, and approve only
+the exact current version. Approval supplies the live A2 readiness operand; a
+later edit makes the current version unapproved and relocks the existing tab
+gate. Approval does not activate the Draft Role or invoke any provider or
+Engineer B command.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression persists through active-Member-pair-checked protected functions for
@@ -250,14 +256,16 @@ The activity column is explicitly unavailable pending B-A1-READ. The live
 Overview keeps unread setup facts unavailable rather than treating fixture
 values as stored truth. Its publish checklist contains only JD, Slack channel,
 and warmed inbox; each currently renders unavailable while the A1 setup
-projection and B-A1-READ are absent. Brain approval is a separate unavailable
-gate. The transcript panel persists pasted or privately uploaded `.txt`, `.md`,
+projection and B-A1-READ are absent. Brain approval is a separate live gate. The
+transcript panel persists pasted or privately uploaded `.txt`, `.md`,
 and `.vtt` intake transcripts. The Role Brain panel queues extraction, polls
 bounded job state, renders all nine grounded sections, retries controlled
-failures, and shows exact source-line evidence. Brain editing and approval
-remain unavailable. The Sourcing, Candidates, and Outreach tab controls are
-disabled with an explanation; this fallback does not guard direct sub-route
-URLs. Google-only login, session guards, current-Member reauthorization, real
+failures, shows exact source-line evidence, creates immutable versions for
+human edits, and approves the exact current version. Draft or stale approval
+keeps the Sourcing, Candidates, and Outreach controls disabled; exact current
+approval unlocks them. This UI fallback does not guard direct sub-route URLs,
+and Role lifecycle remains Draft. Google-only login, session guards,
+current-Member reauthorization, real
 shell identity, and logout are implemented; the checked local/CI browser suite
 uses synthetic Supabase identities and never calls Google. The Settings Member
 list and add/reactivate/revoke actions are authoritative PostgreSQL-backed

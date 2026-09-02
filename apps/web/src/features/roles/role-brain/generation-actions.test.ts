@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   requestRoleBrainGeneration: vi.fn(),
+  redirect: vi.fn(),
   revalidatePath: vi.fn(),
   requireActiveMember: vi.fn(),
   scheduleWake: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock("@provena/database", () => ({
   createDatabase: mocks.createDatabase,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
@@ -62,6 +64,9 @@ describe("Role Brain generation Server Action", () => {
         outboxEventId,
       },
       ok: true,
+    });
+    mocks.redirect.mockReset().mockImplementation((destination: string) => {
+      throw new Error(`redirect:${destination}`);
     });
     mocks.revalidatePath.mockReset();
     mocks.scheduleWake.mockReset();
@@ -117,6 +122,21 @@ describe("Role Brain generation Server Action", () => {
         form(),
       ),
     ).resolves.toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.scheduleWake).not.toHaveBeenCalled();
+  });
+
+  it("does not swallow a forbidden redirect", async () => {
+    mocks.requestRoleBrainGeneration.mockResolvedValue({
+      error: { code: "role_brain_generation_forbidden", kind: "forbidden" },
+      ok: false,
+    });
+    await expect(
+      requestRoleBrainGenerationAction(
+        idleRoleBrainGenerationActionState,
+        form(),
+      ),
+    ).rejects.toThrow("redirect:/not-authorized");
+    expect(mocks.close).toHaveBeenCalledOnce();
     expect(mocks.scheduleWake).not.toHaveBeenCalled();
   });
 });

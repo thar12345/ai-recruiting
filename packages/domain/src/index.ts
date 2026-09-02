@@ -1,4 +1,12 @@
 export {
+  isValidRoleBrainEditSnapshot,
+  requireApprovedRoleBrain,
+  type ApprovedRoleBrainRequirement,
+  type RoleBrainEditItem,
+  type RoleBrainEditSection,
+  type RoleBrainEditSnapshot,
+} from "./role-brain-review.ts";
+export {
   groundRoleBrainGeneration,
   roleBrainSections,
   type GroundedRoleBrainDraft,

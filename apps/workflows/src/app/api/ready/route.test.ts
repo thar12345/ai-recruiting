@@ -72,6 +72,9 @@ function databaseHandle(
     applyCompanySuppression: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    approveRoleBrain: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     bindAuthenticatedMember: vi.fn().mockResolvedValue(null),
     findActiveCompanySuppressions: vi.fn().mockResolvedValue([]),
     loadCompanyOverview: vi.fn().mockResolvedValue(null),
@@ -110,6 +113,9 @@ function databaseHandle(
     loadRoleBrainWorkspace: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    loadRoleBrainApproval: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     loadRoleDashboard: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -125,6 +131,9 @@ function databaseHandle(
     }),
     recordTransition: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     recordRoleTranscript: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    editRoleBrain: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     revokeAllowlistMember: vi.fn().mockResolvedValue({

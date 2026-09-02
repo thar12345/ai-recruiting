@@ -10,6 +10,7 @@ import type {
   OutboxDispatchPort,
   RoleBrainPort,
   RoleBrainGenerationPort,
+  RoleBrainReviewPort,
   RoleDashboardPort,
   RoleIntakePort,
 } from "@provena/application";
@@ -41,6 +42,7 @@ import { createOutreachSendingRepository } from "./outreach-sending-repository.t
 import { createRoleDashboardRepository } from "./role-dashboard-repository.ts";
 import { createRoleBrainRepository } from "./role-brain-repository.ts";
 import { createRoleBrainGenerationRepository } from "./role-brain-generation-repository.ts";
+import { createRoleBrainReviewRepository } from "./role-brain-review-repository.ts";
 import {
   createOperatorAlertRepository,
   createOutboxRepository,
@@ -75,6 +77,7 @@ export interface Database
     OutboxDispatchPort,
     RoleBrainGenerationPort,
     RoleBrainPort,
+    RoleBrainReviewPort,
     RoleDashboardPort,
     RoleIntakePort {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
@@ -233,6 +236,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const roleBrainReview = createRoleBrainReviewRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const outbox = createOutboxRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -278,6 +285,12 @@ export function createDatabase(
     return companySuppression;
   }
   const database = Object.freeze({
+    approveRoleBrain: async (
+      ...arguments_: Parameters<RoleBrainReviewPort["approveRoleBrain"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleBrainReview.approveRoleBrain(...arguments_);
+    },
     claim: async (...arguments_: Parameters<OutboxDispatchPort["claim"]>) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
@@ -456,6 +469,12 @@ export function createDatabase(
       }
       return roleBrain.loadRoleBrainWorkspace(...arguments_);
     },
+    loadRoleBrainApproval: async (
+      ...arguments_: Parameters<RoleBrainReviewPort["loadRoleBrainApproval"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleBrainReview.loadRoleBrainApproval(...arguments_);
+    },
     failRoleBrainGeneration: async (
       ...arguments_: Parameters<
         RoleBrainGenerationPort["failRoleBrainGeneration"]
@@ -512,6 +531,12 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return roleBrain.recordRoleTranscript(...arguments_);
+    },
+    editRoleBrain: async (
+      ...arguments_: Parameters<RoleBrainReviewPort["editRoleBrain"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleBrainReview.editRoleBrain(...arguments_);
     },
     recordFailure: async (
       ...arguments_: Parameters<OutboxDispatchPort["recordFailure"]>

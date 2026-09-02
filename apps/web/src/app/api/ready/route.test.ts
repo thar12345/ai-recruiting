@@ -70,6 +70,9 @@ function databaseHandle(
     checkSendingDomainAvailability: vi
       .fn()
       .mockResolvedValue("actor_forbidden"),
+    approveRoleBrain: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     claim: vi.fn().mockResolvedValue([]),
     claimRoleBrainGeneration: vi
       .fn()
@@ -106,6 +109,9 @@ function databaseHandle(
     loadRoleBrainWorkspace: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    loadRoleBrainApproval: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     loadRoleDashboard: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -123,6 +129,9 @@ function databaseHandle(
     }),
     recordTransition: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     recordRoleTranscript: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    editRoleBrain: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     recordFailure: vi.fn().mockResolvedValue("not_found"),

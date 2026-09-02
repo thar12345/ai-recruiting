@@ -52,6 +52,7 @@ export default async function RoleOverviewPage(
       readiness={state.view.readiness}
       roleId={state.view.roleId}
       roleBrainGenerationIdempotencyKey={randomUUID()}
+      roleBrainReviewIdempotencyKey={randomUUID()}
       roleBrain={Object.freeze({
         currentVersion:
           roleBrainState.workspace.currentVersion === null
@@ -71,6 +72,7 @@ export default async function RoleOverviewPage(
               }),
         latestApprovedVersionId:
           roleBrainState.workspace.latestApprovedVersionId,
+        lockVersion: roleBrainState.workspace.lockVersion,
       })}
       transcriptPasteIdempotencyKey={randomUUID()}
       transcriptUploadIdempotencyKey={randomUUID()}

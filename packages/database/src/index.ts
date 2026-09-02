@@ -1,6 +1,10 @@
 import "server-only";
 
 export {
+  createRoleBrainReviewRepository,
+  type RoleBrainReviewQueryExecutor,
+} from "./role-brain-review-repository.ts";
+export {
   createRoleBrainGenerationRepository,
   type RoleBrainGenerationQueryExecutor,
 } from "./role-brain-generation-repository.ts";

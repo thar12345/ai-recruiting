@@ -6,6 +6,7 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
+  createRoleBrainReviewFixture,
   createRolesDashboardFixture,
   readCreatedDraftRoleEvidence,
   readInlineCompanyDraftEvidence,
@@ -78,7 +79,7 @@ async function expectDeferredRoleDependencies(
     const lockedTab = page.getByRole("button", { name: tab });
     await expect(lockedTab).toBeDisabled();
     await expect(lockedTab).toHaveAccessibleDescription(
-      role.header.gate.brainUnavailable,
+      role.header.gate.brainNotApproved,
     );
   }
 }
@@ -423,6 +424,129 @@ test.describe("live Roles register", () => {
     await page.setViewportSize({ width: 320, height: 800 });
     await expectNoAccessibilityViolations({
       attachmentName: "role-brain-generation-pending-mobile-axe-results",
+      page,
+      testInfo,
+    });
+  });
+
+  test("edits, approves, unlocks, and relocks the exact Role Brain version", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    await createRoleBrainReviewFixture({
+      memberId: syntheticSession.ids.memberId,
+      roleId: fixture.draftRoleId,
+    });
+    await page.goto(`/roles/${fixture.draftRoleId}`);
+
+    const brainCard = page
+      .locator('[data-slot="card"]')
+      .filter({ hasText: role.overview.brain.title });
+    await expect(
+      brainCard.getByText(
+        role.overview.brain.draftVersionBadge.replace("{version, number}", "1"),
+      ),
+    ).toBeVisible();
+    for (const tab of [
+      role.header.tabs.sourcing,
+      role.header.tabs.candidates,
+      role.header.tabs.outreach,
+    ]) {
+      await expect(page.getByRole("button", { name: tab })).toBeDisabled();
+    }
+
+    await brainCard
+      .getByRole("button", {
+        name: role.overview.brain.editSection.replace(
+          "{section}",
+          role.overview.brain.sections.must_have,
+        ),
+      })
+      .click();
+    const editDialog = page.getByRole("dialog", {
+      name: role.overview.brain.review.editDialog.title.replace(
+        "{section}",
+        role.overview.brain.sections.must_have,
+      ),
+    });
+    await editDialog
+      .getByLabel(
+        role.overview.brain.review.editDialog.itemLabel.replace(
+          "{number, number}",
+          "1",
+        ),
+        { exact: true },
+      )
+      .fill("Distributed data systems experience");
+    await submitServerAction(
+      page,
+      editDialog.getByRole("button", {
+        name: role.overview.brain.saveSection,
+      }),
+    );
+    await expect(
+      brainCard.getByText("Distributed data systems experience"),
+    ).toBeVisible();
+    await expect(brainCard.getByText("Draft (v2)")).toBeVisible();
+
+    await brainCard
+      .getByRole("button", { name: role.overview.brain.approve })
+      .click();
+    const approvalDialog = page.getByRole("dialog", {
+      name: role.overview.brain.approvalDialog.title,
+    });
+    await submitServerAction(
+      page,
+      approvalDialog.getByRole("button", {
+        name: role.overview.brain.approvalDialog.confirm,
+      }),
+    );
+    await expect(brainCard.getByText("Approved (v2)")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: role.header.tabs.sourcing }),
+    ).toHaveAttribute("href", `/roles/${fixture.draftRoleId}/sourcing`);
+
+    await brainCard
+      .getByRole("button", {
+        name: role.overview.brain.editSection.replace(
+          "{section}",
+          role.overview.brain.sections.must_have,
+        ),
+      })
+      .click();
+    const secondEdit = page.getByRole("dialog", {
+      name: role.overview.brain.review.editDialog.title.replace(
+        "{section}",
+        role.overview.brain.sections.must_have,
+      ),
+    });
+    await secondEdit
+      .getByLabel(
+        role.overview.brain.review.editDialog.itemLabel.replace(
+          "{number, number}",
+          "1",
+        ),
+        { exact: true },
+      )
+      .fill("Distributed systems and data infrastructure experience");
+    await submitServerAction(
+      page,
+      secondEdit.getByRole("button", {
+        name: role.overview.brain.saveSection,
+      }),
+    );
+    await expect(brainCard.getByText("Draft (v3)")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: role.header.tabs.sourcing }),
+    ).toBeDisabled();
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-brain-review-relocked-mobile-axe-results",
       page,
       testInfo,
     });
