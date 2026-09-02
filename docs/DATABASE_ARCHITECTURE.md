@@ -314,6 +314,11 @@ Append-only human gate: `id`, UQ `role_brain_version_id`, `approved_by_member_id
 
 Immutable code-and-schema provenance. Columns: `id`, `capability`, `version_number`, `provider`, `model_default`, `prompt_template`, `output_schema_json`, `schema_hash`, `created_at`, `activated_at`, `retired_at`. UQ `(capability, version_number)`; a partial UQ on `capability WHERE activated_at IS NOT NULL AND retired_at IS NULL` permits at most one active version per capability. Prompt/model/schema content and creation identity never change and deletion is rejected. Lifecycle timestamps move only forward: activation cannot predate creation, retirement requires a prior activation, and neither nonnull timestamp can later change.
 
+Prompt versions are release-shipped by migrations and are therefore
+`migration-recreated`, not exported, in the production backup classification.
+Recovery replays their defining migration and must not restore the same immutable
+row a second time.
+
 #### `ai_runs`
 
 One durable model invocation. Columns: `id`, `capability`, `prompt_version_id`, `provider`, `model`, `status`, `idempotency_key`, `input_manifest_json`, `output_json`, `output_schema_version`, `error_code`, redacted `error_detail`, `input_token_count`, `output_token_count`, `total_token_count`, `cost_minor`, `currency`, `started_at`, `completed_at`, `created_at`. Token counts and `cost_minor` are nonnegative, `total_token_count` equals input plus output tokens, and money remains integer minor units paired with a three-letter ISO currency. UQ `(capability, idempotency_key)`. Index `(capability, created_at DESC)` and `(status, created_at)`. Raw chain-of-thought is never requested or stored.
