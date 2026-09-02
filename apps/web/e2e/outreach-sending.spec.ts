@@ -75,12 +75,9 @@ test.describe("outreach sending setup", () => {
         // PRD V1-OUT-2: the mailbox is a person the CPL types, not a function
         // chosen from a list. Nothing is proposed, because Provena does not know
         // who the client wants mail to come from.
-        const firstLocalPart = dialog.getByLabel(
-          sending.order.fields.localPartLabel.replace(
-            "{position, number}",
-            "1",
-          ),
-        );
+        const firstLocalPart = dialog
+          .getByLabel(sending.order.fields.localPartLabel)
+          .first();
         await expect(firstLocalPart).toHaveValue("");
         await firstLocalPart.fill("sarah.chen");
         await expect(firstLocalPart).toHaveValue("sarah.chen");
