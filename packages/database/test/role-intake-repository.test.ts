@@ -19,7 +19,7 @@ const safeDatabaseError = "The runtime database is unavailable.";
 const baseCommand = Object.freeze({
   actorAuthUserId,
   actorMemberId,
-  companyId,
+  company: Object.freeze({ companyId, kind: "existing" as const }),
   correlationId,
   hiringManagerEmail: "manager@example.com",
   hiringManagerName: "Ari Manager",
@@ -83,13 +83,18 @@ describe("Role intake database repository", () => {
 
     const [query, ...values] = execute.mock.calls[0] ?? [];
     const sql = query?.join("?");
-    expect(sql).toContain("private.create_role_draft_with_job_description(");
+    expect(sql).toContain(
+      "private.create_role_draft_with_company_and_job_description(",
+    );
     expect(sql).toContain("?::pg_catalog.int2");
     expect(sql).not.toContain("insert into");
     expect(values).toEqual([
       actorMemberId,
       actorAuthUserId,
+      "existing",
       companyId,
+      null,
+      null,
       baseCommand.title,
       baseCommand.hiringManagerName,
       baseCommand.hiringManagerEmail,
@@ -121,7 +126,10 @@ describe("Role intake database repository", () => {
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
       actorMemberId,
       actorAuthUserId,
+      "existing",
       companyId,
+      null,
+      null,
       baseCommand.title,
       baseCommand.hiringManagerName,
       baseCommand.hiringManagerEmail,
@@ -154,7 +162,10 @@ describe("Role intake database repository", () => {
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
       actorMemberId,
       actorAuthUserId,
+      "existing",
       companyId,
+      null,
+      null,
       baseCommand.title,
       null,
       null,
@@ -194,13 +205,18 @@ describe("Role intake database repository", () => {
 
     const [query, ...values] = execute.mock.calls[0] ?? [];
     const sql = query?.join("?");
-    expect(sql).toContain("private.preflight_create_role_draft(");
-    expect(sql).not.toContain("create_role_draft_with_job_description");
+    expect(sql).toContain("private.preflight_create_role_draft_with_company(");
+    expect(sql).not.toContain(
+      "create_role_draft_with_company_and_job_description",
+    );
     expect(sql).not.toContain("insert into");
     expect(values).toEqual([
       actorMemberId,
       actorAuthUserId,
+      "existing",
       companyId,
+      null,
+      null,
       baseCommand.title,
       baseCommand.hiringManagerName,
       baseCommand.hiringManagerEmail,
@@ -234,6 +250,7 @@ describe("Role intake database repository", () => {
 
   it.each([
     "actor_forbidden",
+    "company_already_exists",
     "company_inactive",
     "company_not_found",
     "idempotency_conflict",
@@ -249,6 +266,29 @@ describe("Role intake database repository", () => {
     await expect(
       repository().preflightDraftRole(pastedCommand),
     ).resolves.toEqual({ outcome });
+  });
+
+  it("passes canonical new Company intent without inventing an identifier", async () => {
+    const command = Object.freeze({
+      ...pastedCommand,
+      company: Object.freeze({
+        kind: "new" as const,
+        name: "Acme Labs",
+        primaryDomain: "acme.example",
+      }),
+    });
+    execute.mockResolvedValue([createdRow]);
+
+    await repository().createDraftRole(command);
+
+    expect(execute.mock.calls[0]?.slice(1, 7)).toEqual([
+      actorMemberId,
+      actorAuthUserId,
+      "new",
+      null,
+      "Acme Labs",
+      "acme.example",
+    ]);
   });
 
   it.each([
@@ -290,6 +330,10 @@ describe("Role intake database repository", () => {
 
   it.each([
     { ...pastedCommand, actorMemberId: "NOT-A-UUID" },
+    {
+      ...pastedCommand,
+      company: { kind: "new", name: "  Not canonical  ", primaryDomain: null },
+    },
     { ...pastedCommand, title: "  Not canonical  " },
     { ...pastedCommand, hiringManagerEmail: "MANAGER@example.com" },
     { ...pastedCommand, schedulingUrl: "https://cal.com" },

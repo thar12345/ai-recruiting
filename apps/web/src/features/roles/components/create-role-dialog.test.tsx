@@ -36,8 +36,10 @@ const companies = Object.freeze([
   }),
 ]);
 
-function renderDialog() {
-  renderWithIntl(<CreateRoleDialog companies={companies} />);
+function renderDialog(
+  companyOptions: readonly (typeof companies)[number][] = companies,
+) {
+  renderWithIntl(<CreateRoleDialog companies={companyOptions} />);
   fireEvent.click(screen.getByRole("button", { name: "New Role" }));
   return screen.getByRole("dialog", { name: "New Role" });
 }
@@ -110,13 +112,161 @@ describe("CreateRoleDialog", () => {
     expect(new FormData(formElement).has("doNotContactCsv")).toBe(false);
   });
 
+  it("creates an inline Company intent from an empty searchable picker", async () => {
+    mocks.searchRoleCompaniesAction.mockResolvedValue({
+      companies: [],
+      status: "loaded",
+    });
+    const dialog = renderDialog([]);
+    const companyInput = within(dialog).getByLabelText("Company *");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open company options" }),
+    );
+    fireEvent.change(companyInput, { target: { value: "  Nova Systems  " } });
+
+    expect(
+      screen.queryByRole("option", { name: "Add new company" }),
+    ).not.toBeInTheDocument();
+    const addCompany = await screen.findByRole("option", {
+      name: "Add new company",
+    });
+    fireEvent.click(addCompany);
+
+    expect(mocks.createRoleDraftAction).not.toHaveBeenCalled();
+    const companyName = within(dialog).getByLabelText("Company name *");
+    await waitFor(() => expect(companyName).toHaveFocus());
+    expect(companyName).toHaveValue("Nova Systems");
+    expect(
+      within(dialog).getByRole("button", {
+        name: "Choose an existing company",
+      }),
+    ).toBeVisible();
+    const companyDomain = within(dialog).getByLabelText("Company domain");
+    expect(companyDomain).toHaveAttribute("placeholder", "example.com");
+    const roleTitle = within(dialog).getByLabelText("Role title *");
+    const tabbableControls = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+    const companyNameIndex = tabbableControls.indexOf(companyName);
+    expect(companyNameIndex).toBeGreaterThanOrEqual(0);
+    expect(
+      tabbableControls.slice(companyNameIndex, companyNameIndex + 3),
+    ).toEqual([companyName, companyDomain, roleTitle]);
+
+    fireEvent.change(companyDomain, {
+      target: { value: "https://nova.example/careers" },
+    });
+    fireEvent.blur(companyDomain);
+    expect(
+      within(dialog).getByText("Enter a valid hostname such as example.com."),
+    ).toBeVisible();
+    fireEvent.change(companyDomain, { target: { value: "" } });
+    fireEvent.change(within(dialog).getByLabelText("Role title *"), {
+      target: { value: "Founding AE" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create as Draft" }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.createRoleDraftAction).toHaveBeenCalledOnce(),
+    );
+    const request = mocks.createRoleDraftAction.mock.calls[0]?.[1];
+    expect(request).toBeInstanceOf(FormData);
+    expect((request as FormData).get("companyKind")).toBe("new");
+    expect((request as FormData).get("companyId")).toBe("");
+    expect((request as FormData).get("newCompanyName")).toBe("Nova Systems");
+    expect((request as FormData).get("newCompanyDomain")).toBe("");
+  });
+
+  it("removes the create row while Company search is pending or unavailable", async () => {
+    mocks.searchRoleCompaniesAction.mockResolvedValue({
+      status: "unavailable",
+    });
+    const dialog = renderDialog([]);
+    const companyInput = within(dialog).getByLabelText("Company *");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open company options" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("option", { name: "Add new company" }),
+      ).toBeVisible(),
+    );
+
+    fireEvent.change(companyInput, { target: { value: "Missing Company" } });
+    expect(
+      screen.queryByRole("option", { name: "Add new company" }),
+    ).not.toBeInTheDocument();
+    expect(
+      await screen.findByText("Company search is unavailable. Try again."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("option", { name: "Add new company" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("submits only the active Company intent and clears stale inline values", async () => {
+    const dialog = renderDialog();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open company options" }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: "Add new company" }));
+    fireEvent.change(within(dialog).getByLabelText("Company name *"), {
+      target: { value: "Unsaved Company" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Company domain"), {
+      target: { value: "unsaved.example" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: "Choose an existing company",
+      }),
+    );
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText("Company *")).toHaveFocus(),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open company options" }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: /Acme/u }));
+
+    const formElement = within(dialog)
+      .getByLabelText("Company *")
+      .closest("form");
+    if (formElement === null) throw new Error("Create Role form is missing");
+    const request = new FormData(formElement);
+    expect(request.get("companyKind")).toBe("existing");
+    expect(request.get("companyId")).toBe(
+      "11111111-1111-4111-8111-111111111111",
+    );
+    expect(request.get("newCompanyName")).toBe("");
+    expect(request.get("newCompanyDomain")).toBe("");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open company options" }),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Company *"), {
+      target: { value: "Fresh Company" },
+    });
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Add new company" }),
+    );
+    expect(within(dialog).getByLabelText("Company name *")).toHaveValue(
+      "Fresh Company",
+    );
+    expect(within(dialog).getByLabelText("Company domain")).toHaveValue("");
+  });
+
   it("validates required and optional fields inline before dispatch", async () => {
     const dialog = renderDialog();
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Create as Draft" }),
     );
 
-    expect(within(dialog).getByText("Select a company.")).toBeVisible();
+    expect(within(dialog).getByText("Select or add a company.")).toBeVisible();
     expect(within(dialog).getByText("Enter a role title.")).toBeVisible();
     expect(mocks.createRoleDraftAction).not.toHaveBeenCalled();
 
@@ -289,6 +439,105 @@ describe("CreateRoleDialog", () => {
       ),
     ).not.toBeInTheDocument();
     expect(idempotencyInput.value).not.toBe(failedIdempotencyKey);
+  });
+
+  it("targets and clears an inline Company collision with a fresh idempotency key", async () => {
+    mocks.createRoleDraftAction.mockResolvedValue({
+      code: "company-already-exists",
+      field: "newCompanyName",
+      status: "error",
+    });
+    const dialog = renderDialog([]);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open company options" }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: "Add new company" }));
+    const companyName = within(dialog).getByLabelText("Company name *");
+    fireEvent.change(companyName, { target: { value: "Archived Company" } });
+    fireEvent.change(within(dialog).getByLabelText("Role title *"), {
+      target: { value: "Founding AE" },
+    });
+    const idempotencyInput = dialog.querySelector<HTMLInputElement>(
+      'input[name="idempotencyKey"]',
+    );
+    if (idempotencyInput === null) {
+      throw new Error("Create Role idempotency input is missing");
+    }
+    const failedIdempotencyKey = idempotencyInput.value;
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create as Draft" }),
+    );
+
+    expect(
+      await within(dialog).findByText(
+        "A company with that name already exists.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByText(
+        "Choose the existing company or use a more specific name.",
+      ),
+    ).toBeVisible();
+    expect(companyName).toHaveAttribute("aria-invalid", "true");
+
+    fireEvent.change(within(dialog).getByLabelText("Company domain"), {
+      target: { value: "archived.example" },
+    });
+    expect(
+      within(dialog).getByText("A company with that name already exists."),
+    ).toBeVisible();
+    expect(idempotencyInput.value).toBe(failedIdempotencyKey);
+
+    fireEvent.change(companyName, {
+      target: { value: "Different Company" },
+    });
+    expect(
+      within(dialog).queryByText("A company with that name already exists."),
+    ).not.toBeInTheDocument();
+    expect(companyName).toHaveAttribute("aria-invalid", "false");
+    expect(idempotencyInput.value).not.toBe(failedIdempotencyKey);
+  });
+
+  it("rotates idempotency after correcting an archived inline Company collision", async () => {
+    mocks.createRoleDraftAction.mockResolvedValue({
+      code: "company-inactive",
+      field: "newCompanyName",
+      status: "error",
+    });
+    const dialog = renderDialog([]);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Open company options" }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: "Add new company" }));
+    const companyName = within(dialog).getByLabelText("Company name *");
+    fireEvent.change(companyName, { target: { value: "Archived Company" } });
+    fireEvent.change(within(dialog).getByLabelText("Role title *"), {
+      target: { value: "Founding AE" },
+    });
+    const idempotencyInput = dialog.querySelector<HTMLInputElement>(
+      'input[name="idempotencyKey"]',
+    );
+    if (idempotencyInput === null) {
+      throw new Error("Create Role idempotency input is missing");
+    }
+    const failedIdempotencyKey = idempotencyInput.value;
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create as Draft" }),
+    );
+    expect(
+      await within(dialog).findByText(
+        "That company is no longer active. Choose another company.",
+      ),
+    ).toBeVisible();
+    expect(companyName).toHaveAttribute("aria-invalid", "true");
+
+    fireEvent.change(companyName, {
+      target: { value: "Different Company" },
+    });
+    expect(idempotencyInput.value).not.toBe(failedIdempotencyKey);
+    expect(companyName).toHaveAttribute("aria-invalid", "false");
   });
 
   it("preserves the form and focuses paste fallback after URL extraction fails", async () => {

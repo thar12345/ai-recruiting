@@ -15,6 +15,31 @@ export type RoleIntakeInput = Readonly<{
   weeklyApprovalTarget: unknown;
 }>;
 
+export type RoleCompanySelectionInput =
+  | Readonly<{ companyId: unknown; kind: "existing" }>
+  | Readonly<{ kind: "new"; name: unknown; primaryDomain: unknown }>;
+
+export type NormalizedRoleCompanySelection =
+  | Readonly<{ companyId: string; kind: "existing" }>
+  | Readonly<{ kind: "new"; name: string; primaryDomain: string | null }>;
+
+export type RoleCompanySelectionValidationField =
+  "company" | "company_name" | "company_primary_domain";
+
+export type RoleCompanySelectionValidationError = Readonly<{
+  code:
+    | "invalid_role_company_name"
+    | "invalid_role_company_primary_domain"
+    | "invalid_role_company_selection"
+    | "role_company_name_required";
+  field: RoleCompanySelectionValidationField;
+  kind: "validation";
+}>;
+
+export type RoleCompanySelectionValidationResult =
+  | Readonly<{ ok: true; value: NormalizedRoleCompanySelection }>
+  | Readonly<{ error: RoleCompanySelectionValidationError; ok: false }>;
+
 export type NormalizedRoleJobDescription =
   | Readonly<{ kind: "none" }>
   | Readonly<{ kind: "pasted_text"; text: string }>
@@ -63,6 +88,8 @@ export const rolePastedJobDescriptionMaximumCharacters = 250_000 as const;
 export const roleJobDescriptionUrlMaximumCharacters = 2_048 as const;
 
 const maximumTitleLength = 200;
+const maximumCompanyNameLength = 200;
+const maximumCompanyPrimaryDomainLength = 253;
 const maximumHiringManagerNameLength = 200;
 const maximumHiringManagerEmailLength = 320;
 const maximumSchedulingUrlLength = 2_048;
@@ -77,6 +104,8 @@ const disallowedMultilineControlPattern =
 const visibleAsciiPattern = /^[\u0021-\u007e]+$/u;
 const emailLocalPartPattern = /^[a-z0-9!#$%&'*+/=?^_`{|}~.-]+$/u;
 const emailDomainLabelPattern = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
+const canonicalUuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 function validationError(
   code: RoleIntakeValidationError["code"],
@@ -116,9 +145,8 @@ const invalidWeeklyApprovalTarget = validationError(
   "weekly_approval_target",
 );
 
-type NormalizedField<T> =
-  | Readonly<{ ok: true; value: T }>
-  | Readonly<{ error: RoleIntakeValidationError; ok: false }>;
+type NormalizedField<T, E = RoleIntakeValidationError> =
+  Readonly<{ ok: true; value: T }> | Readonly<{ error: E; ok: false }>;
 
 function isBlankOptional(value: unknown): boolean {
   return (
@@ -129,11 +157,161 @@ function isBlankOptional(value: unknown): boolean {
   );
 }
 
-function normalizeSingleLine(
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasExactKeys(
+  value: Readonly<Record<string, unknown>>,
+  expected: readonly string[],
+): boolean {
+  const actual = Object.keys(value).sort();
+  const sortedExpected = [...expected].sort();
+  return (
+    actual.length === sortedExpected.length &&
+    actual.every((key, index) => key === sortedExpected[index])
+  );
+}
+
+const invalidCompanySelection = Object.freeze({
+  code: "invalid_role_company_selection",
+  field: "company",
+  kind: "validation",
+} as const satisfies RoleCompanySelectionValidationError);
+const companyNameRequired = Object.freeze({
+  code: "role_company_name_required",
+  field: "company_name",
+  kind: "validation",
+} as const satisfies RoleCompanySelectionValidationError);
+const invalidCompanyName = Object.freeze({
+  code: "invalid_role_company_name",
+  field: "company_name",
+  kind: "validation",
+} as const satisfies RoleCompanySelectionValidationError);
+const invalidCompanyPrimaryDomain = Object.freeze({
+  code: "invalid_role_company_primary_domain",
+  field: "company_primary_domain",
+  kind: "validation",
+} as const satisfies RoleCompanySelectionValidationError);
+
+function normalizeCompanyName(
+  value: unknown,
+): NormalizedField<string, RoleCompanySelectionValidationError> {
+  if (isBlankOptional(value)) {
+    return Object.freeze({ error: companyNameRequired, ok: false });
+  }
+  return normalizeSingleLine(
+    value,
+    maximumCompanyNameLength,
+    invalidCompanyName,
+  );
+}
+
+function isIpv4Literal(hostname: string): boolean {
+  const labels = hostname.split(".");
+  return (
+    labels.length === 4 && labels.every((label) => /^\d{1,3}$/u.test(label))
+  );
+}
+
+function normalizeCompanyPrimaryDomain(
+  value: unknown,
+): NormalizedField<string | null, RoleCompanySelectionValidationError> {
+  if (isBlankOptional(value)) {
+    return Object.freeze({ ok: true, value: null });
+  }
+  if (typeof value !== "string") {
+    return Object.freeze({ error: invalidCompanyPrimaryDomain, ok: false });
+  }
+
+  const candidate = value
+    .normalize("NFKC")
+    .replaceAll(boundaryWhitespacePattern, "")
+    .toLowerCase();
+  const labels = candidate.split(".");
+  if (
+    candidate === "" ||
+    candidate.length > maximumCompanyPrimaryDomainLength ||
+    whitespacePattern.test(candidate) ||
+    disallowedUrlControlPattern.test(candidate) ||
+    candidate.includes(":") ||
+    candidate.includes("/") ||
+    candidate.includes("\\") ||
+    candidate.includes("@") ||
+    labels.length < 2 ||
+    labels.some(
+      (label) => label.length > 63 || !emailDomainLabelPattern.test(label),
+    ) ||
+    isIpv4Literal(candidate)
+  ) {
+    return Object.freeze({ error: invalidCompanyPrimaryDomain, ok: false });
+  }
+  return Object.freeze({ ok: true, value: candidate });
+}
+
+/** Validate and canonicalize the existing/new Company choice for Role intake. */
+export function normalizeRoleCompanySelection(
+  input: unknown,
+): RoleCompanySelectionValidationResult {
+  if (!isRecord(input) || typeof input.kind !== "string") {
+    return Object.freeze({ error: invalidCompanySelection, ok: false });
+  }
+
+  if (input.kind === "existing") {
+    if (
+      !hasExactKeys(input, ["companyId", "kind"]) ||
+      typeof input.companyId !== "string" ||
+      !canonicalUuidPattern.test(input.companyId)
+    ) {
+      return Object.freeze({ error: invalidCompanySelection, ok: false });
+    }
+    return Object.freeze({
+      ok: true,
+      value: Object.freeze({
+        companyId: input.companyId.toLowerCase(),
+        kind: "existing" as const,
+      }),
+    });
+  }
+
+  if (
+    input.kind !== "new" ||
+    !hasExactKeys(input, ["kind", "name", "primaryDomain"])
+  ) {
+    return Object.freeze({ error: invalidCompanySelection, ok: false });
+  }
+
+  const name = normalizeCompanyName(input.name);
+  if (!name.ok) return name;
+  const primaryDomain = normalizeCompanyPrimaryDomain(input.primaryDomain);
+  if (!primaryDomain.ok) return primaryDomain;
+  return Object.freeze({
+    ok: true,
+    value: Object.freeze({
+      kind: "new" as const,
+      name: name.value,
+      primaryDomain: primaryDomain.value,
+    }),
+  });
+}
+
+/** Share the authoritative required Company-name rule with the web form. */
+export function isValidRoleCompanyName(value: unknown): boolean {
+  return normalizeCompanyName(value).ok;
+}
+
+/** Share the authoritative optional hostname-only rule with the web form. */
+export function isValidOptionalRoleCompanyPrimaryDomain(
+  value: unknown,
+): boolean {
+  return normalizeCompanyPrimaryDomain(value).ok;
+}
+
+function normalizeSingleLine<E>(
   value: unknown,
   maximumLength: number,
-  error: RoleIntakeValidationError,
-): NormalizedField<string> {
+  error: E,
+): NormalizedField<string, E> {
   if (typeof value !== "string") {
     return Object.freeze({ error, ok: false });
   }
