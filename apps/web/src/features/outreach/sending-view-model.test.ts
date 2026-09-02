@@ -99,7 +99,7 @@ describe("the Outreach sending view model", () => {
     const [only] = view.inboxes;
 
     expect(only).toMatchObject({
-      effectiveDailyCap: 30,
+      effectiveDailyCap: 15,
       healthScore: 96,
       isCampaignInbox: true,
       sendable: true,
@@ -249,13 +249,13 @@ describe("the Outreach sending view model", () => {
 
   // PRD V1-OUT-5, amended: a cap the provider has not reported is reported as
   // absent and blocks nothing. Provena's own figure still sets the capacity.
-  it("reports an unreported cap without making it a launch gate", () => {
+  it("shows Provena's cap when the provider has reported none", () => {
     const view = viewFor(
       snapshot({ inboxes: Object.freeze([inbox({ dailyCap: null })]) }),
     );
 
     expect(view.inboxes[0]).toMatchObject({
-      effectiveDailyCap: null,
+      effectiveDailyCap: 15,
       sendable: true,
       unusableReason: null,
     });

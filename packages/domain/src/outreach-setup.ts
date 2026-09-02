@@ -1,7 +1,6 @@
 import {
   evaluateInboxWarmupGate,
   type InboxWarmupGateResult,
-  type InboxWarmupPolicy,
   type SendingPolicy,
   type InboxWarmupStatus,
 } from "./inbox-warmup.ts";
@@ -55,11 +54,11 @@ export type SendingInboxSnapshot = Readonly<{
 
 export type SendingInboxReadiness = Readonly<{
   /**
-   * What this mailbox may send today: Provena's per-mailbox policy figure when
-   * it can send, and nothing when it cannot. The provider's own reported cap is
-   * carried on the snapshot for display and is not this number.
+   * What Provena will send from this mailbox a day. The same for every mailbox,
+   * and true whether or not it can send yet: a warming mailbox is ramping
+   * toward this number rather than lacking one.
    */
-  effectiveDailyCap: number | null;
+  effectiveDailyCap: number;
   gate: InboxWarmupGateResult;
   inbox: SendingInboxSnapshot;
   /** True only when the warm-up gate passes and the inbox is usable. */
@@ -124,7 +123,7 @@ function unusableReason(
 
 export function evaluateSendingInbox(
   inbox: SendingInboxSnapshot,
-  policy: InboxWarmupPolicy,
+  policy: SendingPolicy,
   now: Date,
 ): SendingInboxReadiness {
   const gate = evaluateInboxWarmupGate(
@@ -135,7 +134,11 @@ export function evaluateSendingInbox(
   const reason = unusableReason(inbox);
 
   return Object.freeze({
-    effectiveDailyCap: inbox.dailyCap,
+    // Provena's figure, not the provider's. Every mailbox may send the same
+    // number, so this is the policy value rather than anything read off the
+    // row; the provider's own reported cap stays on the snapshot so a
+    // disagreement is visible rather than silently resolved.
+    effectiveDailyCap: policy.inboxDailySendCap,
     gate,
     inbox,
     sendable: gate.ready && reason === null,

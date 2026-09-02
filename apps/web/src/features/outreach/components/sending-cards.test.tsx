@@ -34,7 +34,7 @@ function isoHoursBefore(hours: number): string {
 function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
   return Object.freeze({
     configuredDailyCap: null,
-    effectiveDailyCap: 30,
+    effectiveDailyCap: 15,
     elapsedHours: 500,
     email: "sarah@warpcareers.com",
     healthScore: 96,
@@ -202,7 +202,6 @@ describe("SendingSetupCard", () => {
         view={view({
           inboxes: Object.freeze([
             inbox({
-              effectiveDailyCap: null,
               healthScore: 61,
               sendable: false,
               unmet: Object.freeze(["health_below_threshold" as const]),
@@ -278,13 +277,12 @@ describe("SendingSetupCard", () => {
   // PRD V1-OUT-5, amended: the provider owns the cap it reports, so the card
   // reports it and never offers a control. An unreported cap says so rather
   // than showing a number nobody has confirmed.
-  it("reports an unreported cap and offers no control over it", () => {
+  it("shows Provena's cap and offers no control over it", () => {
     renderWithIntl(
       <SendingSetupCard
         view={view({
           inboxes: Object.freeze([
             inbox({
-              effectiveDailyCap: null,
               sendable: false,
               warmupStatus: "warming",
             }),
@@ -295,7 +293,7 @@ describe("SendingSetupCard", () => {
       />,
     );
 
-    expect(screen.getByText("Cap not reported yet")).toBeVisible();
+    expect(screen.getByText("Ramping toward 15 per day")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Lower cap" }),
     ).not.toBeInTheDocument();
@@ -511,18 +509,18 @@ describe("SetupSendingDialog", () => {
       signatureText: string;
     }>,
   ) {
-    fireEvent.change(
-      screen.getByLabelText(`Mailbox ${String(position)} address`),
-      { target: { value: person.localPart } },
-    );
-    fireEvent.change(
-      screen.getByLabelText(`Mailbox ${String(position)} sends as`),
-      { target: { value: person.senderDisplayName } },
-    );
-    fireEvent.change(
-      screen.getByLabelText(`Mailbox ${String(position)} signature`),
-      { target: { value: person.signatureText } },
-    );
+    // The labels repeat per mailbox, so a row is addressed by its position in
+    // the list rather than by a label that would name several fields.
+    const index = position - 1;
+    fireEvent.change(screen.getAllByLabelText("Mailbox address")[index]!, {
+      target: { value: person.localPart },
+    });
+    fireEvent.change(screen.getAllByLabelText("Sends as")[index]!, {
+      target: { value: person.senderDisplayName },
+    });
+    fireEvent.change(screen.getAllByLabelText("Signs off as")[index]!, {
+      target: { value: person.signatureText },
+    });
   }
 
   // The mailbox fields travel to the action as one JSON value, so an address
@@ -593,7 +591,7 @@ describe("SetupSendingDialog", () => {
     fireEvent.click(add);
     fireEvent.click(add);
 
-    expect(screen.getByLabelText("Mailbox 3 address")).toBeVisible();
+    expect(screen.getAllByLabelText("Mailbox address")[2]).toBeVisible();
     expect(add).toBeDisabled();
   });
 });

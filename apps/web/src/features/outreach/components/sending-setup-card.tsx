@@ -188,11 +188,9 @@ function InboxRow({
         <div className="flex flex-col gap-1">
           <dt className="font-medium">{t("inbox.rampLabel")}</dt>
           <dd className="text-muted-foreground">
-            {inbox.effectiveDailyCap === null
-              ? t("inbox.capUnknown")
-              : inbox.slowRampEnabled && !inbox.sendable
-                ? t("inbox.capRamping", { to: inbox.effectiveDailyCap })
-                : t("inbox.capValue", { count: inbox.effectiveDailyCap })}
+            {inbox.slowRampEnabled && !inbox.sendable
+              ? t("inbox.capRamping", { to: inbox.effectiveDailyCap })
+              : t("inbox.capValue", { count: inbox.effectiveDailyCap })}
           </dd>
         </div>
       </dl>

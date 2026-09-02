@@ -7,13 +7,13 @@ import { CompanySendingRegister } from "./company-sending-register";
 
 function inbox(overrides: Record<string, unknown> = {}) {
   return Object.freeze({
-    dailyCap: 30,
     email: "sarah@warpcareers.com",
     holdingRoleId: "66666666-6666-4666-8666-666666666666",
     holdingRoleTitle: "Sr SDR",
     inboxId: "11111111-1111-4111-8111-111111111111",
     localPart: "sarah",
     safeToSendAt: new Date("2026-08-20T00:00:00.000Z"),
+    senderDisplayName: "Sarah Chen",
     warmupHealthScore: 96,
     warmupStartedAt: new Date("2026-08-10T00:00:00.000Z"),
     warmupStatus: "ready",
@@ -32,9 +32,9 @@ function domain(inboxes: readonly ReturnType<typeof inbox>[]) {
 }
 
 describe("the Company sending register", () => {
-  // Naming the holder is the point: a Role owns its domain, so every mailbox on
-  // it is spoken for by that Role and no second Role can be pointed at one.
-  it("names the Role holding each inbox", () => {
+  // Naming the Role is the point: a domain belongs to exactly one Role, so
+  // every mailbox on it is that Role's and no second Role can be pointed at it.
+  it("names the Role each domain was set up for", () => {
     renderWithIntl(
       <CompanySendingRegister
         domains={[
@@ -44,6 +44,7 @@ describe("the Company sending register", () => {
               email: "priya@warpcareers.com",
               inboxId: "33333333-3333-4333-8333-333333333333",
               localPart: "priya",
+              senderDisplayName: "Priya Raman",
               warmupStatus: "warming",
             }),
           ]),
@@ -51,42 +52,30 @@ describe("the Company sending register", () => {
       />,
     );
 
-    expect(screen.getAllByText("Held by Sr SDR")).toHaveLength(2);
-    expect(screen.queryByText(/unassigned/iu)).toBeNull();
+    expect(screen.getAllByText("Set up for Sr SDR")).toHaveLength(2);
   });
 
-  // The ceiling derives from the ordered account type, so two inboxes on one
-  // domain can legitimately differ. A literal here is what made the fixture
-  // card disagree with the Outreach tab.
-  it("shows each inbox the cap the provider reported for it", () => {
+  // Every mailbox sends the same number a day, so the person is what separates
+  // one from another and is what this card exists to show.
+  it("names the person each mailbox sends as", () => {
     renderWithIntl(
       <CompanySendingRegister
         domains={[
           domain([
             inbox(),
             inbox({
-              dailyCap: 20,
               email: "priya@warpcareers.com",
               inboxId: "33333333-3333-4333-8333-333333333333",
               localPart: "priya",
+              senderDisplayName: "Priya Raman",
             }),
           ]),
         ]}
       />,
     );
 
-    expect(screen.getByText(/30\/day/iu)).toBeVisible();
-    expect(screen.getByText(/20\/day/iu)).toBeVisible();
-  });
-
-  it("says so when the provider has reported no cap", () => {
-    renderWithIntl(
-      <CompanySendingRegister
-        domains={[domain([inbox({ dailyCap: null })])]}
-      />,
-    );
-
-    expect(screen.getByText(/cap not reported yet/iu)).toBeVisible();
+    expect(screen.getByText("Sends as Sarah Chen")).toBeVisible();
+    expect(screen.getByText("Sends as Priya Raman")).toBeVisible();
   });
 
   it("renders an empty state rather than a blank card", () => {

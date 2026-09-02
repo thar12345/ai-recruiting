@@ -242,30 +242,13 @@ export function SetupSendingDialog({
                 {inboxes.map((inbox, index) => (
                   <li
                     key={index}
-                    className="flex flex-col gap-2 rounded-lg border p-3"
+                    className="flex flex-col gap-3 rounded-lg border p-3"
                   >
-                    <div className="flex items-center gap-2">
-                      <Input
-                        id={`${fieldId}-inbox-${String(index)}-local`}
-                        value={inbox.localPart}
-                        placeholder={t("order.fields.localPartPlaceholder")}
-                        maxLength={64}
-                        aria-label={t("order.fields.localPartLabel", {
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium">
+                        {t("order.fields.mailboxHeading", {
                           position: index + 1,
                         })}
-                        onChange={(event) =>
-                          setInboxes((current) =>
-                            current.map((entry, entryIndex) =>
-                              entryIndex === index
-                                ? { ...entry, localPart: event.target.value }
-                                : entry,
-                            ),
-                          )
-                        }
-                        className="min-w-0 flex-1"
-                      />
-                      <span className="shrink-0 text-sm text-muted-foreground">
-                        {t("order.fields.atDomain", { domain: previewDomain })}
                       </span>
                       <Button
                         type="button"
@@ -286,43 +269,95 @@ export function SetupSendingDialog({
                         <XIcon data-icon="inline-start" aria-hidden="true" />
                       </Button>
                     </div>
-                    <Input
-                      value={inbox.senderDisplayName}
-                      placeholder={t("order.fields.sendsAsPlaceholder")}
-                      maxLength={120}
-                      aria-label={t("order.fields.sendsAsLabel", {
-                        position: index + 1,
-                      })}
-                      onChange={(event) =>
-                        setInboxes((current) =>
-                          current.map((entry, entryIndex) =>
-                            entryIndex === index
-                              ? {
-                                  ...entry,
-                                  senderDisplayName: event.target.value,
-                                }
-                              : entry,
-                          ),
-                        )
-                      }
-                    />
-                    <Input
-                      value={inbox.signatureText}
-                      placeholder={t("order.fields.signaturePlaceholder")}
-                      maxLength={2_000}
-                      aria-label={t("order.fields.signatureLabel", {
-                        position: index + 1,
-                      })}
-                      onChange={(event) =>
-                        setInboxes((current) =>
-                          current.map((entry, entryIndex) =>
-                            entryIndex === index
-                              ? { ...entry, signatureText: event.target.value }
-                              : entry,
-                          ),
-                        )
-                      }
-                    />
+
+                    <Field>
+                      <FieldLabel
+                        htmlFor={`${fieldId}-inbox-${String(index)}-local`}
+                      >
+                        {t("order.fields.localPartLabel")}
+                      </FieldLabel>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          id={`${fieldId}-inbox-${String(index)}-local`}
+                          value={inbox.localPart}
+                          maxLength={64}
+                          onChange={(event) =>
+                            setInboxes((current) =>
+                              current.map((entry, entryIndex) =>
+                                entryIndex === index
+                                  ? { ...entry, localPart: event.target.value }
+                                  : entry,
+                              ),
+                            )
+                          }
+                          className="min-w-0 flex-1"
+                        />
+                        <span className="shrink-0 text-sm text-muted-foreground">
+                          {t("order.fields.atDomain", {
+                            domain: previewDomain,
+                          })}
+                        </span>
+                      </div>
+                      <FieldDescription>
+                        {t("order.fields.localPartHint")}
+                      </FieldDescription>
+                    </Field>
+
+                    <Field>
+                      <FieldLabel
+                        htmlFor={`${fieldId}-inbox-${String(index)}-sender`}
+                      >
+                        {t("order.fields.sendsAsLabel")}
+                      </FieldLabel>
+                      <Input
+                        id={`${fieldId}-inbox-${String(index)}-sender`}
+                        value={inbox.senderDisplayName}
+                        maxLength={120}
+                        onChange={(event) =>
+                          setInboxes((current) =>
+                            current.map((entry, entryIndex) =>
+                              entryIndex === index
+                                ? {
+                                    ...entry,
+                                    senderDisplayName: event.target.value,
+                                  }
+                                : entry,
+                            ),
+                          )
+                        }
+                      />
+                      <FieldDescription>
+                        {t("order.fields.sendsAsHint")}
+                      </FieldDescription>
+                    </Field>
+
+                    <Field>
+                      <FieldLabel
+                        htmlFor={`${fieldId}-inbox-${String(index)}-signature`}
+                      >
+                        {t("order.fields.signatureLabel")}
+                      </FieldLabel>
+                      <Input
+                        id={`${fieldId}-inbox-${String(index)}-signature`}
+                        value={inbox.signatureText}
+                        maxLength={2_000}
+                        onChange={(event) =>
+                          setInboxes((current) =>
+                            current.map((entry, entryIndex) =>
+                              entryIndex === index
+                                ? {
+                                    ...entry,
+                                    signatureText: event.target.value,
+                                  }
+                                : entry,
+                            ),
+                          )
+                        }
+                      />
+                      <FieldDescription>
+                        {t("order.fields.signatureHint")}
+                      </FieldDescription>
+                    </Field>
                   </li>
                 ))}
               </ul>

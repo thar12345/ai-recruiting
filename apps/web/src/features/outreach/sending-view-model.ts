@@ -28,7 +28,7 @@ export type OutreachInboxView = Readonly<{
   configuredDailyCap: number | null;
   senderDisplayName: string;
   signatureText: string;
-  effectiveDailyCap: number | null;
+  effectiveDailyCap: number;
   elapsedHours: number | null;
   email: string;
   healthScore: number | null;

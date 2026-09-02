@@ -735,13 +735,11 @@
         "warmed": "Warmed",
         "warming": "Warming",
         "safeDate": "Safe to send {date}",
-        "cap": "{count, number}/day cap",
-        "unassigned": "Warm spare · unassigned",
-        "registerDescription": "Domains and inboxes for this client, and which role holds each. Ordering happens on a role's Outreach tab.",
+        "sendsAs": "Sends as {person}",
+        "registerDescription": "Domains and mailboxes for this client, and the role each domain belongs to. Setup happens on a role's Outreach tab.",
         "emptyTitle": "No sending infrastructure yet",
-        "emptyDescription": "A role orders the domain and its inboxes from its Outreach tab.",
-        "heldBy": "Held by {role}",
-        "capUnknown": "Cap not reported yet"
+        "emptyDescription": "A role sets up its domain and mailboxes from its Outreach tab.",
+        "heldBy": "Set up for {role}"
       },
       "suppression": {
         "title": "Suppression list",
@@ -1032,7 +1030,6 @@
           "rampLabel": "Daily cap",
           "capValue": "{count, number} per day",
           "capRamping": "Ramping toward {to, number} per day",
-          "capUnknown": "Cap not reported yet",
           "statuses": {
             "ready": "Ready",
             "warming": "Warming",
@@ -1068,12 +1065,16 @@
             "inboxes": "Mailboxes",
             "inboxesDescription": "Each mailbox is one person, and mail from it is signed by them. Up to three, at fifteen emails a day each.",
             "localPartPlaceholder": "sarah",
-            "localPartLabel": "Mailbox {position, number} address",
+            "localPartLabel": "Mailbox address",
             "sendsAsPlaceholder": "Sarah Chen at Warp",
-            "sendsAsLabel": "Mailbox {position, number} sends as",
+            "sendsAsLabel": "Sends as",
             "signaturePlaceholder": "Sarah",
-            "signatureLabel": "Mailbox {position, number} signature",
-            "atDomain": "@{domain}"
+            "signatureLabel": "Signs off as",
+            "atDomain": "@{domain}",
+            "localPartHint": "The part before the @.",
+            "sendsAsHint": "The name a candidate sees in their inbox.",
+            "signatureHint": "How the email ends, under the last line.",
+            "mailboxHeading": "Mailbox {position, number}"
           },
           "feedback": {
             "ordered": "Order recorded. Provisioning and warmup start next; nothing has been sent.",

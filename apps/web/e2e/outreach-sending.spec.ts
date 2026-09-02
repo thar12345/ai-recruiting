@@ -120,8 +120,7 @@ test.describe("outreach sending setup", () => {
         // Every mailbox is a person, so setup cannot proceed on the domain
         // alone: an address, a name and a signature are all required.
         const dialog = page.getByRole("dialog");
-        const at = (key: string) =>
-          dialog.getByLabel(key.replace("{position, number}", "1"));
+        const at = (key: string) => dialog.getByLabel(key).first();
         await at(sending.order.fields.localPartLabel).fill("sarah");
         await at(sending.order.fields.sendsAsLabel).fill("Sarah Chen at Warp");
         await at(sending.order.fields.signatureLabel).fill("Sarah");
@@ -139,10 +138,13 @@ test.describe("outreach sending setup", () => {
             .getByText(sending.inbox.gates.notStarted, { exact: false })
             .first(),
         ).toBeVisible();
-        // The provider has reported no cap for a mailbox it has not yet
-        // provisioned, and the card says so rather than showing a number.
+        // The cap is Provena's policy rather than anything the provider has
+        // reported, so a mailbox that has not started warming still shows the
+        // number it will be held to.
         await expect(
-          page.getByText(sending.inbox.capUnknown).first(),
+          page
+            .getByText(sending.inbox.capValue.replace("{count, number}", "15"))
+            .first(),
         ).toBeVisible();
       },
     );

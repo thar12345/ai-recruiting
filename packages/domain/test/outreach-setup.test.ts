@@ -55,7 +55,7 @@ describe("sending inbox readiness", () => {
     const readiness = evaluateSendingInbox(inbox(), policy, now);
 
     expect(readiness.sendable).toBe(true);
-    expect(readiness.effectiveDailyCap).toBe(30);
+    expect(readiness.effectiveDailyCap).toBe(policy.inboxDailySendCap);
     expect(readiness.unusableReason).toBeNull();
   });
 
@@ -77,26 +77,34 @@ describe("sending inbox readiness", () => {
   // PRD V1-OUT-5, amended: the provider's cap is informational, so a mailbox it
   // has not reported one for is still sendable. What Provena will send from it
   // is the policy figure, and that exists whether or not the provider answered.
-  it("is sendable with no reported cap", () => {
+  // Provena's figure is what the mailbox may send, so it stands whether or not
+  // the provider has reported one of its own.
+  it("reports Provena's cap even when the provider has reported none", () => {
     const readiness = evaluateSendingInbox(
       inbox({ dailyCap: null }),
       policy,
       now,
     );
 
-    expect(readiness.effectiveDailyCap).toBeNull();
+    expect(readiness.effectiveDailyCap).toBe(policy.inboxDailySendCap);
     expect(readiness.unusableReason).toBeNull();
     expect(readiness.sendable).toBe(true);
   });
 
-  // The provider's figure is carried through untouched rather than reconciled
+  // The provider's own figure stays on the snapshot rather than becoming what
+  // the mailbox may send, so a disagreement between the two is visible instead
+  // of silently resolved in the provider's favour.
   // against Provena's, so a disagreement between the two is visible on the card
   // instead of being silently resolved in one direction.
-  it("reports the provider's cap unchanged", () => {
-    expect(
-      evaluateSendingInbox(inbox({ dailyCap: 17 }), policy, now)
-        .effectiveDailyCap,
-    ).toBe(17);
+  it("does not let the provider's cap override Provena's", () => {
+    const readiness = evaluateSendingInbox(
+      inbox({ dailyCap: 17 }),
+      policy,
+      now,
+    );
+
+    expect(readiness.effectiveDailyCap).toBe(policy.inboxDailySendCap);
+    expect(readiness.inbox.dailyCap).toBe(17);
   });
 
   it.each([

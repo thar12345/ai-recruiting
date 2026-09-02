@@ -136,7 +136,7 @@ describe("loading the Role outreach setup", () => {
     if (!result.ok) return;
     expect(result.setup.state).toBe("ready");
     expect(result.setup.inboxes[0]?.sendable).toBe(true);
-    expect(result.setup.inboxes[0]?.effectiveDailyCap).toBe(30);
+    expect(result.setup.inboxes[0]?.effectiveDailyCap).toBe(15);
     expect(result.setup.launchGates).toEqual([
       "client_review",
       "published_members",
