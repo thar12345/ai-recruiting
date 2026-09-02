@@ -54,7 +54,11 @@ hold their list in client state, because the protected functions and grants that
 would persist them are not written. Auth now has checked Google-only
 OAuth initiation, PKCE callback, SSR cookie handling, fail-closed
 admission/binding, continuing active-Member guards, shell identity, and logout;
-local/CI browser tests use only synthetic Supabase identities.
+local/CI browser tests use only synthetic Supabase identities. Manual local
+Google OAuth can privately configure three operator emails once per worktree;
+the documented development command restores those active Members after a
+database reset without putting their addresses in Git, seeds, arguments, logs,
+or audits.
 Settings now lists active Members from PostgreSQL and provides audited
 add/reactivation and final-Member-safe revocation commands; revocation blocks
 the next guarded request without globally deleting Supabase sessions. Hosted

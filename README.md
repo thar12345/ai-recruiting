@@ -21,6 +21,8 @@ corepack enable
 pnpm install --frozen-lockfile
 pnpm local:setup
 pnpm local:health
+# Optional once per worktree for manual Google OAuth: enter three operators.
+pnpm local:members:configure
 pnpm dev
 ```
 
@@ -28,6 +30,19 @@ pnpm dev
 checked migrations and seeds, provisions the web and worker database logins,
 and creates ignored `.env.local` files. It resets only local data and does not
 need Supabase, Vercel, Inngest, Sentry, AWS, or provider credentials.
+
+Manual Google OAuth development uses a private, ignored three-address allowlist.
+Run `pnpm local:members:configure` once per worktree and enter the exact Google
+emails at its prompts. It writes only `.provena-local-members.json` with mode
+`0600`; addresses are never placed in Git, command arguments, logs, seeds, or
+Audit Event payloads. `pnpm dev` and `pnpm dev:web` then ensure those three local
+Members are active before starting the web app. A database reset still
+keeps the automated foundation empty, but the next development start restores
+the configured allowlist without rerunning bootstrap. Restart the web command if
+the database is reset while it is already running.
+This configures Member admission only. Each developer must still supply an
+uncommitted Google development OAuth client/provider configuration; committed
+local defaults intentionally contain no Google client.
 
 ### Local services
 
@@ -170,7 +185,14 @@ database reports that and changes nothing.
 
 The fixture's CPL exists to attribute seeded rows and is deliberately not on the
 active Member allowlist. Sign in with your own allowlisted Google account; the
-seed never widens who may reach the app.
+seed never widens who may reach the app. The private local three-address
+configuration is applied by the development command, not by a migration or seed.
+Before `pnpm db:test`, `pnpm test:auth-foundation`, or `pnpm test:e2e`, a
+read-only preflight refuses to continue while any active Member remains. Run the
+documented `pnpm local:setup` first; this prevents real addresses from entering
+test output or browser artifacts and preserves the synthetic identity boundary.
+The serialized Playwright Auth worker repeats that check while holding the local
+lifecycle lock, including when the web package's E2E command runs directly.
 
 Studio is useful for inspecting local tables and data, but application behavior
 must be verified through the least-privilege web or worker database path.

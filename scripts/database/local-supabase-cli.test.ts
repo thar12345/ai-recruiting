@@ -1069,7 +1069,7 @@ test("wires lifecycle, reset, and database-test scripts only through protected a
       "db:reset":
         "pnpm supabase:start && tsx scripts/database/local-supabase-cli.ts reset",
       "db:test":
-        "pnpm supabase:start && tsx scripts/database/local-supabase-cli.ts test",
+        "pnpm supabase:start && pnpm local:members:require-empty && tsx scripts/database/local-supabase-cli.ts test",
       "supabase:start": "tsx scripts/database/local-supabase-cli.ts start",
       "supabase:status": "tsx scripts/database/local-supabase-cli.ts status",
       "supabase:stop": "tsx scripts/database/local-supabase-cli.ts stop",
