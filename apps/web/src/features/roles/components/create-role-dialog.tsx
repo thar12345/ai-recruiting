@@ -2,9 +2,11 @@
 
 import type { RoleCompanyOption } from "@provena/application";
 import {
+  isValidOptionalRoleCompanyPrimaryDomain,
   isValidOptionalRoleHiringManagerEmail,
   isValidOptionalRoleJobDescriptionUrl,
   isValidOptionalRoleSchedulingUrl,
+  isValidRoleCompanyName,
 } from "@provena/domain";
 import { CircleAlertIcon, LoaderCircleIcon, PlusIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -45,6 +47,7 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  FieldTitle,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -64,11 +67,21 @@ const maximumNameLength = 200;
 const maximumEmailLength = 320;
 const maximumJobDescriptionLength = 250_000;
 const maximumUrlLength = 2_048;
+const maximumCompanyDomainLength = 253;
+
+type CompanyPickerItem =
+  | Readonly<{ company: RoleCompanyOption; kind: "existing" }>
+  | Readonly<{ kind: "new" }>;
+
+const addNewCompanyItem = Object.freeze({ kind: "new" as const });
+const addNewCompanyValue = "add-new-company";
 
 type DraftValues = Readonly<{
   hiringManagerEmail: string;
   hiringManagerName: string;
   jobDescriptionUrl: string;
+  newCompanyDomain: string;
+  newCompanyName: string;
   pastedJobDescription: string;
   roleTitle: string;
   schedulingUrl: string;
@@ -81,6 +94,8 @@ const initialValues: DraftValues = Object.freeze({
   hiringManagerEmail: "",
   hiringManagerName: "",
   jobDescriptionUrl: "",
+  newCompanyDomain: "",
+  newCompanyName: "",
   pastedJobDescription: "",
   roleTitle: "",
   schedulingUrl: "",
@@ -94,6 +109,13 @@ function matchesCompany(company: RoleCompanyOption, query: string): boolean {
     .includes(query.trim().toLocaleLowerCase());
 }
 
+function matchesCompanyPickerItem(
+  item: CompanyPickerItem,
+  query: string,
+): boolean {
+  return item.kind === "new" || matchesCompany(item.company, query);
+}
+
 function ServerFeedback({
   id,
   state,
@@ -103,6 +125,9 @@ function ServerFeedback({
 
   let message: string;
   switch (state.code) {
+    case "company-already-exists":
+      message = t("feedback.companyAlreadyExists");
+      break;
     case "company-inactive":
       message = t("feedback.companyInactive");
       break;
@@ -152,6 +177,9 @@ function CreateRoleForm({
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     crypto.randomUUID(),
   );
+  const [companyKind, setCompanyKind] = useState<"existing" | "new">(
+    "existing",
+  );
   const [selectedCompany, setSelectedCompany] =
     useState<RoleCompanyOption | null>(null);
   const [companyOptions, setCompanyOptions] =
@@ -172,9 +200,40 @@ function CreateRoleForm({
   const handledJobDescriptionFailure = useRef<RoleIntakeActionState | null>(
     null,
   );
+  const companyInputRef = useRef<HTMLInputElement>(null);
+  const newCompanyNameRef = useRef<HTMLInputElement>(null);
   const pastedJobDescriptionRef = useRef<HTMLTextAreaElement>(null);
 
+  const companyPickerItems: readonly CompanyPickerItem[] = [
+    ...companyOptions.map((company) =>
+      Object.freeze({ company, kind: "existing" as const }),
+    ),
+    ...(companySearchStatus === "idle" ? [addNewCompanyItem] : []),
+  ];
+  const selectedCompanyPickerItem: CompanyPickerItem | null =
+    companyKind === "new"
+      ? addNewCompanyItem
+      : selectedCompany === null
+        ? null
+        : Object.freeze({ company: selectedCompany, kind: "existing" });
+
   useEffect(() => onPendingChange(pending), [onPendingChange, pending]);
+
+  useEffect(() => {
+    if (companyKind !== "new") return;
+
+    let focusFrame: number | undefined;
+    // The modal restores its popup one frame after the focused combobox unmounts.
+    const modalRestoreFrame = requestAnimationFrame(() => {
+      focusFrame = requestAnimationFrame(() =>
+        newCompanyNameRef.current?.focus(),
+      );
+    });
+    return () => {
+      cancelAnimationFrame(modalRestoreFrame);
+      if (focusFrame !== undefined) cancelAnimationFrame(focusFrame);
+    };
+  }, [companyKind]);
 
   useEffect(() => {
     if (
@@ -207,10 +266,14 @@ function CreateRoleForm({
             setCompanyOptions(result.companies);
             setCompanySearchStatus("idle");
           } else {
+            setCompanyOptions([]);
             setCompanySearchStatus("unavailable");
           }
         } catch {
-          if (!cancelled) setCompanySearchStatus("unavailable");
+          if (!cancelled) {
+            setCompanyOptions([]);
+            setCompanySearchStatus("unavailable");
+          }
         }
       })();
     }, 200);
@@ -223,8 +286,18 @@ function CreateRoleForm({
 
   function allErrors(omitJobDescription = false): ClientErrors {
     const errors: ClientErrors = {};
-    if (selectedCompany === null) {
+    if (companyKind === "existing" && selectedCompany === null) {
       errors.companyId = t("company.required");
+    }
+    if (companyKind === "new") {
+      if (values.newCompanyName.trim() === "") {
+        errors.newCompanyName = t("company.newName.required");
+      } else if (!isValidRoleCompanyName(values.newCompanyName)) {
+        errors.newCompanyName = t("company.newName.invalid");
+      }
+      if (!isValidOptionalRoleCompanyPrimaryDomain(values.newCompanyDomain)) {
+        errors.newCompanyDomain = t("company.newDomain.invalid");
+      }
     }
     const title = values.roleTitle.trim();
     if (title === "") {
@@ -314,7 +387,8 @@ function CreateRoleForm({
     if (state.status === "error" && state.field === field) {
       if (
         state.code === "company-inactive" ||
-        state.code === "company-not-found"
+        state.code === "company-not-found" ||
+        state.code === "company-already-exists"
       ) {
         setIdempotencyKey(crypto.randomUUID());
       }
@@ -334,6 +408,13 @@ function CreateRoleForm({
 
   function errorFor(field: RoleIntakeField): string | undefined {
     if (serverField === field) {
+      if (
+        field === "newCompanyName" &&
+        effectiveState.status === "error" &&
+        effectiveState.code === "company-already-exists"
+      ) {
+        return t("company.newName.alreadyExists");
+      }
       return errors[field] ?? t("feedback.invalidInput");
     }
     if (touched.has(field)) return errors[field];
@@ -355,6 +436,8 @@ function CreateRoleForm({
         "hiringManagerEmail",
         "hiringManagerName",
         "jobDescription",
+        "newCompanyDomain",
+        "newCompanyName",
         "roleTitle",
         "schedulingUrl",
         "weeklyApprovalTarget",
@@ -363,6 +446,8 @@ function CreateRoleForm({
   }
 
   const companyError = errorFor("companyId");
+  const newCompanyNameError = errorFor("newCompanyName");
+  const newCompanyDomainError = errorFor("newCompanyDomain");
   const titleError = errorFor("roleTitle");
   const managerNameError = errorFor("hiringManagerName");
   const managerEmailError = errorFor("hiringManagerEmail");
@@ -371,6 +456,14 @@ function CreateRoleForm({
   const jdFailureMessage = jobDescriptionFailureMessage();
   const schedulingError = errorFor("schedulingUrl");
   const targetError = errorFor("weeklyApprovalTarget");
+  const companyErrorId = `${fieldPrefix}-company-error`;
+  const newCompanyNameErrorId = `${fieldPrefix}-new-company-name-error`;
+  const newCompanyDomainDescriptionId = `${fieldPrefix}-new-company-domain-description`;
+  const newCompanyDomainErrorId = `${fieldPrefix}-new-company-domain-error`;
+  const newCompanyDomainDescribedBy =
+    newCompanyDomainError === undefined
+      ? newCompanyDomainDescriptionId
+      : [newCompanyDomainDescriptionId, newCompanyDomainErrorId].join(" ");
   const jobDescriptionDescriptionId = `${fieldPrefix}-jd-description`;
   const jobDescriptionErrorId = `${fieldPrefix}-jd-error`;
   const pastedJobDescriptionDescribedBy =
@@ -393,9 +486,18 @@ function CreateRoleForm({
       <input
         type="hidden"
         name="companyId"
-        value={selectedCompany?.companyId ?? ""}
+        value={
+          companyKind === "existing" ? (selectedCompany?.companyId ?? "") : ""
+        }
         readOnly
       />
+      <input type="hidden" name="companyKind" value={companyKind} readOnly />
+      {companyKind === "existing" ? (
+        <>
+          <input type="hidden" name="newCompanyName" value="" readOnly />
+          <input type="hidden" name="newCompanyDomain" value="" readOnly />
+        </>
+      ) : null}
       <input
         type="hidden"
         name="idempotencyKey"
@@ -411,103 +513,235 @@ function CreateRoleForm({
 
       <FieldGroup className="grid gap-4 sm:grid-cols-2">
         <Field data-invalid={companyError !== undefined}>
-          <FieldLabel htmlFor={`${fieldPrefix}-company`}>
-            {t("company.label")}
-          </FieldLabel>
-          <Combobox
-            disabled={pending}
-            filter={matchesCompany}
-            isItemEqualToValue={(company, selected) =>
-              company.companyId === selected.companyId
-            }
-            itemToStringLabel={(company) => company.name}
-            itemToStringValue={(company) => company.companyId}
-            items={companyOptions}
-            value={selectedCompany}
-            onInputValueChange={(inputValue, details) => {
-              if (details.reason === "input-change") {
-                onDirty();
-                dismissServerError("companyId");
-                if (
-                  selectedCompany !== null &&
-                  inputValue !== selectedCompany.name
+          {companyKind === "existing" ? (
+            <FieldLabel htmlFor={`${fieldPrefix}-company`}>
+              {t("company.label")}
+            </FieldLabel>
+          ) : (
+            <FieldTitle>{t("company.label")}</FieldTitle>
+          )}
+          {companyKind === "existing" ? (
+            <Combobox
+              disabled={pending}
+              filter={matchesCompanyPickerItem}
+              isItemEqualToValue={(item, selected) =>
+                item.kind === "new" || selected.kind === "new"
+                  ? item.kind === selected.kind
+                  : item.company.companyId === selected.company.companyId
+              }
+              itemToStringLabel={(item) =>
+                item.kind === "new" ? t("company.add") : item.company.name
+              }
+              itemToStringValue={(item) =>
+                item.kind === "new"
+                  ? addNewCompanyValue
+                  : item.company.companyId
+              }
+              items={companyPickerItems}
+              value={selectedCompanyPickerItem}
+              onInputValueChange={(inputValue, details) => {
+                if (details.reason === "input-change") {
+                  onDirty();
+                  dismissServerError("companyId");
+                  if (
+                    selectedCompany !== null &&
+                    inputValue !== selectedCompany.name
+                  ) {
+                    setSelectedCompany(null);
+                    touch("companyId");
+                  }
+                  setCompanyQuery(inputValue);
+                  if (inputValue.trim() === "") {
+                    setCompanyOptions(companies);
+                    setCompanySearchStatus("idle");
+                  } else {
+                    setCompanyOptions([]);
+                    setCompanySearchStatus("searching");
+                  }
+                } else if (
+                  details.reason === "input-clear" ||
+                  details.reason === "clear-press"
                 ) {
+                  dismissServerError("companyId");
                   setSelectedCompany(null);
-                  touch("companyId");
-                }
-                setCompanyQuery(inputValue);
-                if (inputValue.trim() === "") {
+                  setCompanyQuery("");
                   setCompanyOptions(companies);
                   setCompanySearchStatus("idle");
-                } else {
-                  setCompanySearchStatus("searching");
                 }
-              } else if (
-                details.reason === "input-clear" ||
-                details.reason === "clear-press"
-              ) {
+              }}
+              onValueChange={(item) => {
+                if (item === null) {
+                  setSelectedCompany(null);
+                  return;
+                }
+                onDirty();
                 dismissServerError("companyId");
+                if (item.kind === "new") {
+                  const requestedName = companyQuery.trim();
+                  setCompanyKind("new");
+                  setSelectedCompany(null);
+                  setValues((current) => ({
+                    ...current,
+                    newCompanyDomain: "",
+                    newCompanyName: requestedName,
+                  }));
+                  setTouched((current) => {
+                    const next = new Set(current);
+                    next.delete("newCompanyDomain");
+                    next.delete("newCompanyName");
+                    return next;
+                  });
+                  return;
+                }
+                setSelectedCompany(item.company);
                 setCompanyQuery("");
-                setCompanyOptions(companies);
                 setCompanySearchStatus("idle");
-              }
-            }}
-            onValueChange={(company) => {
-              onDirty();
-              dismissServerError("companyId");
-              setSelectedCompany(company);
-              setCompanyQuery("");
-              setCompanySearchStatus("idle");
-              touch("companyId");
-            }}
-          >
-            <ComboboxInput
-              id={`${fieldPrefix}-company`}
-              aria-describedby={
-                companyError === undefined
-                  ? undefined
-                  : `${fieldPrefix}-company-error`
-              }
-              aria-invalid={companyError !== undefined}
-              aria-required="true"
-              aria-busy={companySearchStatus === "searching"}
-              className="w-full"
-              clearLabel={t("company.clearLabel")}
-              disabled={pending}
-              maxLength={200}
-              placeholder={t("company.placeholder")}
-              showClear
-              triggerLabel={t("company.triggerLabel")}
-              onBlur={() => touch("companyId")}
-            />
-            <ComboboxContent>
-              <ComboboxEmpty>
-                {companySearchStatus === "searching"
-                  ? t("company.searching")
-                  : companySearchStatus === "unavailable"
-                    ? t("company.searchUnavailable")
-                    : t("company.empty")}
-              </ComboboxEmpty>
-              <ComboboxList>
-                {(company: RoleCompanyOption) => (
-                  <ComboboxItem key={company.companyId} value={company}>
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate">{company.name}</span>
-                      {company.primaryDomain === null ? null : (
-                        <span className="truncate text-xs text-muted-foreground">
-                          {company.primaryDomain}
+                touch("companyId");
+              }}
+            >
+              <ComboboxInput
+                ref={companyInputRef}
+                id={`${fieldPrefix}-company`}
+                aria-describedby={
+                  companyError === undefined ? undefined : companyErrorId
+                }
+                aria-invalid={companyError !== undefined}
+                aria-required="true"
+                aria-busy={companySearchStatus === "searching"}
+                className="w-full"
+                clearLabel={t("company.clearLabel")}
+                disabled={pending}
+                maxLength={maximumNameLength}
+                placeholder={t("company.placeholder")}
+                showClear
+                triggerLabel={t("company.triggerLabel")}
+                onBlur={() => touch("companyId")}
+              />
+              <ComboboxContent>
+                <ComboboxEmpty>
+                  {companySearchStatus === "searching"
+                    ? t("company.searching")
+                    : companySearchStatus === "unavailable"
+                      ? t("company.searchUnavailable")
+                      : t("company.empty")}
+                </ComboboxEmpty>
+                <ComboboxList>
+                  {(item: CompanyPickerItem) => (
+                    <ComboboxItem
+                      key={
+                        item.kind === "new"
+                          ? addNewCompanyValue
+                          : item.company.companyId
+                      }
+                      value={item}
+                    >
+                      {item.kind === "new" ? (
+                        <>
+                          <PlusIcon aria-hidden="true" />
+                          <span>{t("company.add")}</span>
+                        </>
+                      ) : (
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate">{item.company.name}</span>
+                          {item.company.primaryDomain === null ? null : (
+                            <span className="truncate text-xs text-muted-foreground">
+                              {item.company.primaryDomain}
+                            </span>
+                          )}
                         </span>
                       )}
-                    </span>
-                  </ComboboxItem>
-                )}
-              </ComboboxList>
-            </ComboboxContent>
-          </Combobox>
-          <FieldError id={`${fieldPrefix}-company-error`}>
-            {companyError}
-          </FieldError>
+                    </ComboboxItem>
+                  )}
+                </ComboboxList>
+              </ComboboxContent>
+            </Combobox>
+          ) : (
+            <>
+              <FieldDescription>{t("company.newDescription")}</FieldDescription>
+              <Button
+                disabled={pending}
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  onDirty();
+                  dismissServerError("newCompanyName");
+                  setCompanyKind("existing");
+                  setCompanyQuery("");
+                  setCompanyOptions(companies);
+                  setCompanySearchStatus("idle");
+                  requestAnimationFrame(() => companyInputRef.current?.focus());
+                }}
+              >
+                {t("company.chooseExisting")}
+              </Button>
+            </>
+          )}
+          <FieldError id={companyErrorId}>{companyError}</FieldError>
         </Field>
+
+        {companyKind === "new" ? (
+          <>
+            <Field data-invalid={newCompanyNameError !== undefined}>
+              <FieldLabel htmlFor={`${fieldPrefix}-new-company-name`}>
+                {t("company.newName.label")}
+              </FieldLabel>
+              <Input
+                ref={newCompanyNameRef}
+                id={`${fieldPrefix}-new-company-name`}
+                aria-describedby={
+                  newCompanyNameError === undefined
+                    ? undefined
+                    : newCompanyNameErrorId
+                }
+                aria-invalid={newCompanyNameError !== undefined}
+                aria-required="true"
+                autoComplete="organization"
+                disabled={pending}
+                maxLength={maximumNameLength + 1}
+                name="newCompanyName"
+                value={values.newCompanyName}
+                onBlur={() => touch("newCompanyName")}
+                onChange={(event) =>
+                  updateValue("newCompanyName", event.target.value)
+                }
+              />
+              <FieldError id={newCompanyNameErrorId}>
+                {newCompanyNameError}
+              </FieldError>
+            </Field>
+
+            <Field data-invalid={newCompanyDomainError !== undefined}>
+              <FieldLabel htmlFor={`${fieldPrefix}-new-company-domain`}>
+                {t("company.newDomain.label")}
+              </FieldLabel>
+              <Input
+                id={`${fieldPrefix}-new-company-domain`}
+                aria-describedby={newCompanyDomainDescribedBy}
+                aria-invalid={newCompanyDomainError !== undefined}
+                autoCapitalize="none"
+                autoComplete="off"
+                autoCorrect="off"
+                disabled={pending}
+                inputMode="url"
+                maxLength={maximumCompanyDomainLength + 1}
+                name="newCompanyDomain"
+                placeholder={t("company.newDomain.placeholder")}
+                spellCheck={false}
+                value={values.newCompanyDomain}
+                onBlur={() => touch("newCompanyDomain")}
+                onChange={(event) =>
+                  updateValue("newCompanyDomain", event.target.value)
+                }
+              />
+              <FieldDescription id={newCompanyDomainDescriptionId}>
+                {t("company.newDomain.description")}
+              </FieldDescription>
+              <FieldError id={newCompanyDomainErrorId}>
+                {newCompanyDomainError}
+              </FieldError>
+            </Field>
+          </>
+        ) : null}
 
         <Field data-invalid={titleError !== undefined}>
           <FieldLabel htmlFor={`${fieldPrefix}-title`}>

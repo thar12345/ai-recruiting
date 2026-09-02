@@ -112,19 +112,23 @@ stored as a row so moving it is a settings change. That slice appends one
 `app.outbox_events` row and makes no provider call; nothing drains that outbox
 yet, so no external side effect exists. The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
-Role route identity, plus atomic Draft intake for an existing active Company.
-Draft intake can persist pasted text or text extracted by the hardened,
-server-only public-HTTPS JD adapter after a read-only idempotency preflight and
-before its write transaction. Contacted/In-sequence stays explicitly unavailable
-until Engineer B publishes B-A1-READ; A1 does not inspect B-owned tables as a
-substitute. Company suppression
-and the durable dispatch foundation are checked as domain, application and UI
-code with in-memory ports, and neither persists: the protected functions and
-grants they need are not written. The web app adds Google OAuth initiation, a
-PKCE callback, SSR cookie refresh, continuing Member authorization, logout, and
-an authoritative Settings allowlist around the remaining fixture-backed
-surfaces. The hosted Google provider, hook selection, and Member bootstrap
-remain inactive pending separate approval.
+Role route identity, plus atomic Draft intake for an existing active Company or
+a Company created inline on final submission. Inline creation also stores the
+Company Brain root, pending generation job, and registered PII-free outbox
+request; no checked workflow consumes it. Draft intake can persist pasted text
+or text extracted by the hardened, server-only public-HTTPS JD adapter after a
+read-only idempotency preflight and before its write transaction.
+Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
+B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
+suppression remains client-only because its protected functions and grants are
+not written. The durable dispatch policy and application ports are checked with
+in-memory fakes, and feature commands can persist outbox intent, but the worker
+claim/finalization functions, grants, and runtime invocation are not live. The
+web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
+continuing Member authorization, logout, and an authoritative Settings
+allowlist around the remaining fixture-backed surfaces. The hosted Google
+provider, hook selection, and Member bootstrap remain inactive pending separate
+approval.
 Protected database functions belong in `private`.
 Any feature that evolves the baseline still includes a forward migration,
 revision record, grants and RLS changes, pgTAP coverage, matching Prisma
@@ -193,16 +197,21 @@ define the semantic palette and compact Instrument Sans hierarchy.
 Most recruiting screens currently render deterministic fixture data and
 presentation states. `/roles` is PostgreSQL-backed for lifecycle counts, rows,
 event-derived health, persisted Role identity, and atomic Draft creation for an
-existing active Company. Draft creation records the initial target, Role Brain
-root, optional pasted or public-URL job description, idempotency claim, and
-redacted audit. URL mode resolves public HTTPS Google Docs and generic text/HTML
-pages through a server-only adapter before the database write; private or
-reserved destinations, unsafe redirects, unsupported content, and bounded
-resource failures leave no Role or idempotency claim and preserve paste as the
-fallback. Inline Company creation, Slack selection, and intake suppression CSVs
-remain inactive. Create Role renders the CSV control disabled and
-non-submitting; a handcrafted upload fails closed before the Role creation
-database command runs, while creating a Draft without a CSV remains available.
+existing active Company or a Company added inline in the New Role dialog. The
+inline path requires a Company name, accepts an optional normalized domain, and
+creates the Company, Company Brain root, pending generation job, registered
+PII-free outbox request, initial Role target, Role Brain root, optional pasted or
+public-URL job description, idempotency claim, and redacted audits in one
+transaction. No checked workflow consumes that Company Brain request yet, so
+research remains queued and no AI or provider call occurs. URL mode resolves
+public HTTPS Google Docs and generic text/HTML pages through a server-only
+adapter before the database write; private or reserved destinations, unsafe
+redirects, unsupported content, and bounded resource failures leave no Company,
+Role, or idempotency claim and preserve paste as the fallback. Slack selection
+and intake suppression CSVs remain inactive. Create Role renders the CSV control
+disabled and non-submitting; a handcrafted upload fails closed before the Role
+creation database command runs, while creating a Draft without a CSV remains
+available.
 The activity column is explicitly unavailable pending B-A1-READ. The live
 Overview keeps unread setup facts unavailable rather than treating fixture
 values as stored truth. Its publish checklist contains only JD, Slack channel,
@@ -216,26 +225,26 @@ uses synthetic Supabase identities and never calls Google. The Settings Member
 list and add/reactivate/revoke actions are authoritative PostgreSQL-backed
 behavior, while its provider connection cards remain fixtures. Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
-sessions. Recruiting mutations beyond the checked Outreach slice, provider
-calls, and other business mutations still belong to their vertical feature
-slices. Hosted Google Auth remains inactive until a separately approved
-activation.
+sessions. Recruiting mutations beyond the checked Draft-intake and Outreach
+slices, provider calls, and other business mutations still belong to their
+vertical feature slices. Hosted Google Auth remains inactive until a separately
+approved activation.
 
-| Route                                  | Current surface                                            |
-| -------------------------------------- | ---------------------------------------------------------- |
-| `/`                                    | redirects to the Roles workspace                           |
-| `/login`                               | sole public human product entry                            |
-| `/not-authorized`                      | generic Auth denial transition with logout                 |
-| `/roles`                               | live lifecycle dashboard + existing-Company Draft creation |
-| `/roles/[roleId]`                      | live Role identity + fail-closed unavailable setup facts   |
-| `/roles/[roleId]/sourcing`             | strategy, sourcing runs, results, and imports              |
-| `/roles/[roleId]/review`               | live Role identity + fixture-backed focused review queue   |
-| `/roles/[roleId]/candidates`           | candidate table and detail drawer                          |
-| `/roles/[roleId]/outreach`             | sending, sequence, members, launch, and suppression        |
-| `/triage`                              | grouped reply list and thread workspace                    |
-| `/companies`, `/companies/[companyId]` | company list and Company Brain/infrastructure detail       |
-| `/settings`                            | live member allowlist + fixture connection status          |
-| `/dev/design-system` (development)     | colour, typography, and component reference                |
+| Route                                  | Current surface                                          |
+| -------------------------------------- | -------------------------------------------------------- |
+| `/`                                    | redirects to the Roles workspace                         |
+| `/login`                               | sole public human product entry                          |
+| `/not-authorized`                      | generic Auth denial transition with logout               |
+| `/roles`                               | live lifecycle dashboard + atomic Draft/Company intake   |
+| `/roles/[roleId]`                      | live Role identity + fail-closed unavailable setup facts |
+| `/roles/[roleId]/sourcing`             | strategy, sourcing runs, results, and imports            |
+| `/roles/[roleId]/review`               | live Role identity + fixture-backed focused review queue |
+| `/roles/[roleId]/candidates`           | candidate table and detail drawer                        |
+| `/roles/[roleId]/outreach`             | sending, sequence, members, launch, and suppression      |
+| `/triage`                              | grouped reply list and thread workspace                  |
+| `/companies`, `/companies/[companyId]` | company list and Company Brain/infrastructure detail     |
+| `/settings`                            | live member allowlist + fixture connection status        |
+| `/dev/design-system` (development)     | colour, typography, and component reference              |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

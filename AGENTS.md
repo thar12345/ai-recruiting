@@ -31,18 +31,23 @@ B-A1-READ are absent. Brain approval remains a separate unavailable gate until
 the A2 seam lands. The Sourcing, Candidates, and Outreach tab controls are
 disabled with an explanation, but direct sub-route enforcement is not implemented
 by this fallback. Create Role can atomically persist a Draft for an existing
-active Company through `private.create_role_draft`, including its initial target
-event, Role Brain root, optional pasted or public-URL JD version, idempotency
-record, and redacted audit. URL mode performs a hardened server-side HTTPS fetch
-after authorization and idempotency preflight but before the write transaction;
-it blocks private/reserved destinations and bounds redirects, time, MIME, bytes,
-and extracted text. Failure writes nothing and returns the operator to the
-preserved paste fallback. Inline Company creation, Slack selection, and intake
+active Company or create a Company inline on final submission. The new-Company
+path requires a name, accepts an optional normalized domain, and creates the
+Company, Company Brain root, pending generation job, registered PII-free outbox
+request, initial Role target event, Role Brain root, optional pasted or
+public-URL JD version, idempotency record, and redacted audits in one protected
+transaction. No checked workflow consumes the Company Brain request yet, so it
+remains queued and makes no AI or provider call. URL mode performs a hardened
+server-side HTTPS fetch after authorization and idempotency preflight but before
+the write transaction; it blocks private/reserved destinations and bounds
+redirects, time, MIME, bytes, and extracted text. Failure writes nothing and
+returns the operator to the preserved paste fallback. Slack selection and intake
 suppression CSV imports remain inactive until their feature-owned contracts
 land. Create Role shows the CSV as a disabled, non-submitting fallback; a
 handcrafted upload field fails closed before the Role creation database command
-runs. This slice appends no outbox row and makes no credentialed provider or
-mutation call.
+runs. Existing-Company submissions append no outbox row; inline Company creation
+appends only the queued Company Brain request and makes no credentialed provider
+or mutation call.
 The remaining Role panels are still fixture-backed until their vertical slices
 land. The Company page suppression card and its modal are built and tested but
 hold their list in client state, because the protected functions and grants that
