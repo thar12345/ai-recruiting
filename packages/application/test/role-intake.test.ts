@@ -29,7 +29,7 @@ function command(
   return Object.freeze({
     actorAuthUserId,
     actorMemberId,
-    companyId,
+    company: { companyId, kind: "existing" },
     correlationId,
     hiringManagerEmail: " Sarah.Chen@Example.COM ",
     hiringManagerName: " Sarah  Chen ",
@@ -95,7 +95,10 @@ describe("Create Draft Role application command", () => {
     const normalizedIntent = {
       actorAuthUserId: actorAuthUserId.toLowerCase(),
       actorMemberId: actorMemberId.toLowerCase(),
-      companyId: companyId.toLowerCase(),
+      company: {
+        companyId: companyId.toLowerCase(),
+        kind: "existing",
+      },
       correlationId: correlationId.toLowerCase(),
       hiringManagerEmail: "sarah.chen@example.com",
       hiringManagerName: "Sarah Chen",
@@ -221,7 +224,6 @@ describe("Create Draft Role application command", () => {
   );
 
   it.each([
-    ["Company", { companyId: "not-a-uuid" }],
     ["correlation", { correlationId: "not-a-uuid" }],
     ["idempotency", { idempotencyKey: "not-a-uuid" }],
   ])(
@@ -231,6 +233,66 @@ describe("Create Draft Role application command", () => {
 
       expect(result).toEqual({
         error: { code: "role_intake_invalid_request", kind: "validation" },
+        ok: false,
+      });
+      expect(preflightDraftRolePort).not.toHaveBeenCalled();
+      expect(createDraftRolePort).not.toHaveBeenCalled();
+      expect(resolveJobDescription).not.toHaveBeenCalled();
+    },
+  );
+
+  it("normalizes new Company intent before preflight and persistence", async () => {
+    await run({
+      company: {
+        kind: "new",
+        name: "  Ａcme\n Labs ",
+        primaryDomain: " ACME.Example ",
+      },
+    });
+
+    const expected = {
+      kind: "new",
+      name: "Acme Labs",
+      primaryDomain: "acme.example",
+    } as const;
+    expect(preflightDraftRolePort).toHaveBeenCalledWith(
+      expect.objectContaining({ company: expected }),
+    );
+    expect(createDraftRolePort).toHaveBeenCalledWith(
+      expect.objectContaining({ company: expected }),
+    );
+  });
+
+  it.each([
+    [
+      "Company selection",
+      { company: { companyId: "not-a-uuid", kind: "existing" } },
+      { code: "invalid_role_company_selection", field: "company" },
+    ],
+    [
+      "new Company name",
+      { company: { kind: "new", name: " ", primaryDomain: null } },
+      { code: "role_company_name_required", field: "company_name" },
+    ],
+    [
+      "new Company domain",
+      {
+        company: {
+          kind: "new",
+          name: "Acme",
+          primaryDomain: "https://acme.example",
+        },
+      },
+      {
+        code: "invalid_role_company_primary_domain",
+        field: "company_primary_domain",
+      },
+    ],
+  ] as const)(
+    "returns a typed %s validation error before preflight",
+    async (_label, override, error) => {
+      await expect(run(override)).resolves.toEqual({
+        error: { ...error, kind: "validation" },
         ok: false,
       });
       expect(preflightDraftRolePort).not.toHaveBeenCalled();
@@ -315,6 +377,10 @@ describe("Create Draft Role application command", () => {
   it.each([
     ["actor_forbidden", { code: "role_intake_forbidden", kind: "forbidden" }],
     [
+      "company_already_exists",
+      { code: "role_intake_company_already_exists", kind: "conflict" },
+    ],
+    [
       "company_not_found",
       { code: "role_intake_company_not_found", kind: "not_found" },
     ],
@@ -348,6 +414,10 @@ describe("Create Draft Role application command", () => {
 
   it.each([
     ["actor_forbidden", { code: "role_intake_forbidden", kind: "forbidden" }],
+    [
+      "company_already_exists",
+      { code: "role_intake_company_already_exists", kind: "conflict" },
+    ],
     [
       "company_not_found",
       { code: "role_intake_company_not_found", kind: "not_found" },

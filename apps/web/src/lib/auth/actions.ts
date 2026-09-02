@@ -2,7 +2,10 @@
 
 import "server-only";
 
-import { webServerConfig } from "@provena/config/web-server";
+import {
+  loadWebServerConfig,
+  type WebServerConfig,
+} from "@provena/config/web-server";
 import { redirect } from "next/navigation";
 
 import { createWritableSupabaseServerClient } from "@/lib/supabase/server";
@@ -31,6 +34,7 @@ function hasOneValue(
 function isExpectedGoogleAuthorizationUrl(
   value: unknown,
   flowId: unknown,
+  config: Pick<WebServerConfig, "appOrigin" | "supabaseUrl">,
 ): value is AbsoluteHttpUrl {
   if (
     typeof value !== "string" ||
@@ -42,7 +46,7 @@ function isExpectedGoogleAuthorizationUrl(
 
   try {
     const authorizationUrl = new URL(value);
-    const supabaseUrl = new URL(webServerConfig.supabaseUrl);
+    const supabaseUrl = new URL(config.supabaseUrl);
     if (
       authorizationUrl.origin !== supabaseUrl.origin ||
       authorizationUrl.pathname !== "/auth/v1/authorize" ||
@@ -87,7 +91,7 @@ function isExpectedGoogleAuthorizationUrl(
     if (redirectValues.length !== 1) return false;
     const callbackUrl = new URL(redirectValues[0] ?? "");
     if (
-      callbackUrl.origin !== webServerConfig.appOrigin ||
+      callbackUrl.origin !== config.appOrigin ||
       callbackUrl.pathname !== "/auth/callback" ||
       callbackUrl.hash !== "" ||
       !hasOneValue(callbackUrl.searchParams, "sb_flow_id", flowId)
@@ -105,18 +109,19 @@ function isExpectedGoogleAuthorizationUrl(
 export async function signInWithGoogle(): Promise<never> {
   let authorizationUrl: AbsoluteHttpUrl | undefined;
   try {
+    const config = loadWebServerConfig();
     const { supabase } = await createWritableSupabaseServerClient();
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${webServerConfig.appOrigin}/auth/callback`,
+        redirectTo: `${config.appOrigin}/auth/callback`,
         scopes: "openid email profile",
         skipBrowserRedirect: true,
       },
     });
     if (
       error === null &&
-      isExpectedGoogleAuthorizationUrl(data.url, data.flowId)
+      isExpectedGoogleAuthorizationUrl(data.url, data.flowId, config)
     ) {
       authorizationUrl = data.url;
     }

@@ -9,7 +9,7 @@ import {
   createDraftRole,
   searchActiveRoleCompanies,
 } from "@provena/application";
-import { webServerConfig } from "@provena/config/web-server";
+import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -24,24 +24,28 @@ import { publicJobDescriptionResolver } from "@/server/job-description-resolver"
 
 const maximumShortFieldLength = 2_048;
 const maximumJobDescriptionLength = 250_000;
+const maximumCompanyNameTransportLength = 201;
+const maximumCompanyDomainTransportLength = 254;
 const suppressionCsvField = "doNotContactCsv";
 const companySearchSchema = z.string().trim().max(200);
 const requiredKeys = new Set([
   "companyId",
+  "companyKind",
   "hiringManagerEmail",
   "hiringManagerName",
   "idempotencyKey",
   "jobDescriptionMode",
   "jobDescriptionValue",
+  "newCompanyDomain",
+  "newCompanyName",
   "roleTitle",
   "schedulingUrl",
   "weeklyApprovalTarget",
 ]);
 const optionalKeys = new Set(["jobDescriptionFallback"]);
 
-const inputSchema = z
+const commonInputSchema = z
   .object({
-    companyId: z.uuid(),
     hiringManagerEmail: z.string().max(maximumShortFieldLength),
     hiringManagerName: z.string().max(maximumShortFieldLength),
     idempotencyKey: z.uuid(),
@@ -56,6 +60,21 @@ const inputSchema = z
       .transform((value) => Number.parseInt(value, 10)),
   })
   .strict();
+
+const inputSchema = z.discriminatedUnion("companyKind", [
+  commonInputSchema.extend({
+    companyId: z.uuid(),
+    companyKind: z.literal("existing"),
+    newCompanyDomain: z.literal(""),
+    newCompanyName: z.literal(""),
+  }),
+  commonInputSchema.extend({
+    companyId: z.literal(""),
+    companyKind: z.literal("new"),
+    newCompanyDomain: z.string().max(maximumCompanyDomainTransportLength),
+    newCompanyName: z.string().max(maximumCompanyNameTransportLength),
+  }),
+]);
 
 function exactFormData(
   formData: FormData,
@@ -91,6 +110,8 @@ function actionField(field: string): RoleIntakeField | null {
       {
         hiring_manager_email: "hiringManagerEmail",
         hiring_manager_name: "hiringManagerName",
+        company_name: "newCompanyName",
+        company_primary_domain: "newCompanyDomain",
         job_description: "jobDescription",
         job_description_mode: "jobDescription",
         scheduling_url: "schedulingUrl",
@@ -106,7 +127,9 @@ async function executeDatabase<T>(
 ): Promise<T | null> {
   let database: Database | undefined;
   try {
-    database = createDatabase(webServerConfig.databaseUrl, { runtime: "web" });
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
     return await operation(database);
   } catch {
     return null;
@@ -162,7 +185,17 @@ export async function createRoleDraftAction(
     createDraftRole(database, publicJobDescriptionResolver, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
-      companyId: parsed.data.companyId,
+      company:
+        parsed.data.companyKind === "existing"
+          ? Object.freeze({
+              companyId: parsed.data.companyId,
+              kind: "existing" as const,
+            })
+          : Object.freeze({
+              kind: "new" as const,
+              name: parsed.data.newCompanyName,
+              primaryDomain: parsed.data.newCompanyDomain,
+            }),
       correlationId: randomUUID(),
       hiringManagerEmail: parsed.data.hiringManagerEmail,
       hiringManagerName: parsed.data.hiringManagerName,
@@ -189,7 +222,12 @@ export async function createRoleDraftAction(
       case "role_intake_company_not_found":
         return failed("company-not-found", "companyId");
       case "role_intake_company_inactive":
-        return failed("company-inactive", "companyId");
+        return failed(
+          "company-inactive",
+          parsed.data.companyKind === "new" ? "newCompanyName" : "companyId",
+        );
+      case "role_intake_company_already_exists":
+        return failed("company-already-exists", "newCompanyName");
       case "role_intake_idempotency_conflict":
         return failed("idempotency-conflict");
       case "role_intake_invalid_request":

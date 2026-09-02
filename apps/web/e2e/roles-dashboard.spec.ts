@@ -8,6 +8,7 @@ import { test } from "./authenticated-test";
 import {
   createRolesDashboardFixture,
   readCreatedDraftRoleEvidence,
+  readInlineCompanyDraftEvidence,
   readRoleIntakeArtifactCounts,
 } from "./roles-dashboard-fixture";
 
@@ -199,7 +200,9 @@ test.describe("live Roles register", () => {
 
     await page.goto(`/roles/${fixture.activeRoleId}/review`);
     await expect(
-      page.getByText(`${fixture.companyName} · ${fixture.activeRoleTitle}`),
+      page
+        .getByRole("main")
+        .getByText(`${fixture.companyName} · ${fixture.activeRoleTitle}`),
     ).toBeVisible();
     await expect(page.getByText("Warp · Sr SDR")).toHaveCount(0);
   });
@@ -271,9 +274,14 @@ test.describe("live Roles register", () => {
         exact: true,
       }),
     ).toBeVisible();
+    await dialog
+      .getByRole("button", { name: roles.create.company.triggerLabel })
+      .click();
     await expect(
-      dialog.getByText("+ Create new company inline", { exact: true }),
-    ).toHaveCount(0);
+      page.getByRole("option", { name: roles.create.company.add }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
     await expect(
       dialog.getByPlaceholder("Paste the job description or a public URL"),
     ).toHaveCount(0);
@@ -511,6 +519,148 @@ test.describe("live Roles register", () => {
       roles: 1,
       targetEvents: 1,
     });
+  });
+
+  test("creates a Draft with an inline Company and lists that Company afterward", async ({
+    page,
+  }, testInfo) => {
+    const suffix = randomUUID().slice(0, 8);
+    const companyName = `Synthetic Inline Company ${suffix}`;
+    const roleTitle = `Synthetic Inline Role ${suffix}`;
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto("/roles");
+    await page.getByRole("button", { name: roles.create.trigger }).click();
+    const dialog = page.getByRole("dialog", { name: roles.create.title });
+    const companyInput = dialog.getByLabel(roles.create.company.label);
+    await dialog
+      .getByRole("button", { name: roles.create.company.triggerLabel })
+      .click();
+    await companyInput.fill(companyName);
+    const addCompanyOption = page.getByRole("option", {
+      name: roles.create.company.add,
+    });
+    await expect(addCompanyOption).toBeVisible();
+    await testInfo.attach("create-role-inline-company-picker-mobile", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+    await addCompanyOption.click();
+
+    const companyNameInput = dialog.getByLabel(
+      roles.create.company.newName.label,
+    );
+    await expect(companyNameInput).toBeFocused();
+    await expect(companyNameInput).toHaveValue(companyName);
+    await expect(
+      dialog.getByLabel(roles.create.company.newDomain.label),
+    ).toHaveValue("");
+    await testInfo.attach("create-role-inline-company-fields-mobile", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+    const dialogOverflow = await dialog.evaluate(
+      (element) => element.scrollWidth - element.clientWidth,
+    );
+    expect(dialogOverflow).toBeLessThanOrEqual(1);
+    await expectNoAccessibilityViolations({
+      attachmentName: "create-role-inline-company-mobile-axe-results",
+      page,
+      testInfo,
+    });
+    await dialog.getByLabel(roles.create.roleTitle.label).fill(roleTitle);
+
+    await Promise.all([
+      page.waitForURL(/\/roles\/[0-9a-f-]+$/u),
+      dialog.getByRole("button", { name: roles.create.submit }).click(),
+    ]);
+    const roleId = new URL(page.url()).pathname.split("/").at(-1);
+    if (roleId === undefined || !uuidPattern.test(roleId)) {
+      throw new Error("Inline Company intake did not create a canonical Role.");
+    }
+    const evidence = await readInlineCompanyDraftEvidence(roleId);
+    expect(evidence.counts).toEqual({
+      companies: 1,
+      companyBrains: 1,
+      companyBrainJobs: 1,
+      outboxEvents: 1,
+      roleBrains: 1,
+      roles: 1,
+      targetEvents: 1,
+    });
+    expect(evidence.company).toEqual({
+      id: expect.stringMatching(uuidPattern),
+      name: companyName,
+      primaryDomain: null,
+      slug: expect.stringMatching(/^[a-z0-9-]+$/u),
+    });
+    expect(evidence.companyBrain).toEqual({
+      companyId: evidence.company.id,
+      currentVersionId: null,
+      id: expect.stringMatching(uuidPattern),
+    });
+    expect(evidence.companyBrainJob).toEqual({
+      correlationId: expect.stringMatching(uuidPattern),
+      id: expect.stringMatching(uuidPattern),
+      inputJson: {
+        companyBrainId: evidence.companyBrain.id,
+        companyId: evidence.company.id,
+      },
+      jobType: "generate-company-brain-v1",
+      status: "pending",
+      subjectId: evidence.companyBrain.id,
+      subjectType: "company_brain",
+      workloadLane: "bulk",
+    });
+    expect(evidence.outbox).toEqual({
+      aggregateId: evidence.companyBrain.id,
+      aggregateType: "company_brain",
+      correlationId: evidence.companyBrainJob.correlationId,
+      eventType: "provena/company-brain.generate.requested.v1",
+      id: expect.stringMatching(uuidPattern),
+      payloadJson: {
+        candidacyId: null,
+        causationId: null,
+        companyId: evidence.company.id,
+        correlationId: evidence.companyBrainJob.correlationId,
+        outboxEventId: evidence.outbox.id,
+        recordId: evidence.companyBrainJob.id,
+        roleId: null,
+        schemaVersion: 1,
+      },
+      payloadSchemaVersion: 1,
+      status: "pending",
+    });
+    expect(evidence.role).toEqual({
+      companyId: evidence.company.id,
+      id: roleId,
+    });
+    expect(evidence.roleBrain).toEqual({
+      id: expect.stringMatching(uuidPattern),
+      roleId,
+    });
+    await expect(page.getByRole("heading", { name: roleTitle })).toBeVisible();
+    await expect(page.getByRole("link", { name: companyName })).toHaveAttribute(
+      "href",
+      /^\/companies\/[a-z0-9-]+$/u,
+    );
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: roleTitle })).toBeVisible();
+    await page.goto("/roles");
+    await page.getByRole("button", { name: roles.create.trigger }).click();
+    const reopenedDialog = page.getByRole("dialog", {
+      name: roles.create.title,
+    });
+    const reopenedCompanyInput = reopenedDialog.getByLabel(
+      roles.create.company.label,
+    );
+    await reopenedDialog
+      .getByRole("button", { name: roles.create.company.triggerLabel })
+      .click();
+    await reopenedCompanyInput.fill(companyName);
+    await page.getByRole("option").filter({ hasText: companyName }).click();
+    await expect(reopenedCompanyInput).toHaveValue(companyName);
   });
 
   for (const [surface, suffix] of [

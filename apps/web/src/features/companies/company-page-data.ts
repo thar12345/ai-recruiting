@@ -5,7 +5,7 @@ import {
   type CompanySendingDomainSnapshot,
   type CompanySuppressionListEntry,
 } from "@provena/application";
-import { webServerConfig } from "@provena/config/web-server";
+import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
@@ -39,7 +39,7 @@ export async function loadCompanyPageData(
   let database: Database | undefined;
 
   try {
-    database = createDatabase(webServerConfig.databaseUrl, {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
       suppressionActor: { authUserId: actor.authUserId, memberId: actor.id },
     });

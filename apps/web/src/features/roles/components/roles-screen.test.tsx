@@ -172,6 +172,14 @@ describe("RolesScreen", () => {
     },
   );
 
+  it("keeps Role creation available after a successful empty Company load", () => {
+    renderWithIntl(
+      <RolesScreen state={readyState({ companyOptions: [], rows: [] })} />,
+    );
+
+    expect(screen.getByRole("button", { name: "New Role" })).toBeVisible();
+  });
+
   it("navigates from row background while preserving native nested links", () => {
     renderWithIntl(<RolesScreen state={readyState()} />);
     const roleLink = screen.getByRole("link", { name: "Account Executive" });
@@ -204,5 +212,8 @@ describe("RolesScreen", () => {
     );
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.queryByText("Active 0")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "New Role" }),
+    ).not.toBeInTheDocument();
   });
 });

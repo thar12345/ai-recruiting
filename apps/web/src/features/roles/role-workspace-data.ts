@@ -1,7 +1,7 @@
 import "server-only";
 
 import { loadRoleIdentity } from "@provena/application";
-import { webServerConfig } from "@provena/config/web-server";
+import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import {
   projectRoleReadiness,
@@ -43,7 +43,7 @@ export async function loadRoleWorkspaceData(
   let result: Awaited<ReturnType<typeof loadRoleIdentity>>;
 
   try {
-    database = createDatabase(webServerConfig.databaseUrl, {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
       suppressionActor: {
         authUserId: actor.authUserId,

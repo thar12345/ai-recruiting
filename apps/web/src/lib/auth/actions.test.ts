@@ -12,10 +12,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 
 vi.mock("@provena/config/web-server", () => ({
-  webServerConfig: Object.freeze({
-    appOrigin: "https://staging.provena.example",
-    supabaseUrl: "https://project.supabase.co",
-  }),
+  loadWebServerConfig: () =>
+    Object.freeze({
+      appOrigin: "https://staging.provena.example",
+      supabaseUrl: "https://project.supabase.co",
+    }),
 }));
 
 vi.mock("next/navigation", () => ({

@@ -6,7 +6,9 @@ import type {
   RoleIntakePort,
 } from "@provena/application";
 import {
+  normalizeRoleCompanySelection,
   normalizeRoleIntake,
+  type NormalizedRoleCompanySelection,
   type NormalizedRoleJobDescription,
 } from "@provena/domain";
 
@@ -99,7 +101,7 @@ function jobDescriptionMatches(
 function isCanonicalIntentCommand(command: RoleIntakeIntentCommand): boolean {
   const actorAuthUserId = normalizeUuid(command.actorAuthUserId);
   const actorMemberId = normalizeUuid(command.actorMemberId);
-  const companyId = normalizeUuid(command.companyId);
+  const company = normalizeRoleCompanySelection(command.company);
   const correlationId = normalizeUuid(command.correlationId);
   const idempotencyKey = normalizeUuid(command.idempotencyKey);
   const jobDescription = intentJobDescription(command.jobDescription);
@@ -124,8 +126,8 @@ function isCanonicalIntentCommand(command: RoleIntakeIntentCommand): boolean {
     actorAuthUserId === command.actorAuthUserId &&
     actorMemberId !== null &&
     actorMemberId === command.actorMemberId &&
-    companyId !== null &&
-    companyId === command.companyId &&
+    company.ok &&
+    companySelectionMatches(company.value, command.company) &&
     correlationId !== null &&
     correlationId === command.correlationId &&
     idempotencyKey !== null &&
@@ -138,6 +140,19 @@ function isCanonicalIntentCommand(command: RoleIntakeIntentCommand): boolean {
     intake.value.schedulingUrl === command.schedulingUrl &&
     intake.value.weeklyApprovalTarget === command.weeklyApprovalTarget
   );
+}
+
+function companySelectionMatches(
+  normalized: NormalizedRoleCompanySelection,
+  provided: NormalizedRoleCompanySelection,
+): boolean {
+  if (normalized.kind !== provided.kind) return false;
+  return normalized.kind === "existing"
+    ? provided.kind === "existing" &&
+        normalized.companyId === provided.companyId
+    : provided.kind === "new" &&
+        normalized.name === provided.name &&
+        normalized.primaryDomain === provided.primaryDomain;
 }
 
 function isCanonicalCreateCommand(
@@ -183,7 +198,9 @@ function readRole(
       : readUuid(row.jobDescriptionVersionId);
   if (
     roleId === null ||
-    companyId !== command.companyId ||
+    companyId === null ||
+    (command.company.kind === "existing" &&
+      companyId !== command.company.companyId) ||
     roleBrainId === null ||
     (row.jobDescriptionVersionId !== null &&
       jobDescriptionVersionId === null) ||
@@ -237,6 +254,7 @@ function mapCreateResult(
       return Object.freeze({ outcome: row.outcome, role });
     }
     case "actor_forbidden":
+    case "company_already_exists":
     case "company_inactive":
     case "company_not_found":
     case "idempotency_conflict":
@@ -269,6 +287,7 @@ function mapPreflightResult(
       return Object.freeze({ outcome: "replayed", role });
     }
     case "actor_forbidden":
+    case "company_already_exists":
     case "company_inactive":
     case "company_not_found":
     case "idempotency_conflict":
@@ -309,6 +328,14 @@ function preparedValues(
     : [kind, value, null, null];
 }
 
+function companyValues(
+  company: NormalizedRoleCompanySelection,
+): readonly [string, string | null, string | null, string | null] {
+  return company.kind === "existing"
+    ? ["existing", company.companyId, null, null]
+    : ["new", null, company.name, company.primaryDomain];
+}
+
 export function createRoleIntakeRepository(
   execute: RoleIntakeQueryExecutor,
   createError: RoleIntakeErrorFactory,
@@ -321,6 +348,8 @@ export function createRoleIntakeRepository(
         }
         const [kind, value, extractedText, contentChecksum] =
           preparedValues(command);
+        const [companyKind, companyId, companyName, companyPrimaryDomain] =
+          companyValues(command.company);
         const rows = await execute`
           select
             created.outcome,
@@ -329,10 +358,13 @@ export function createRoleIntakeRepository(
             created.role_brain_id as "roleBrainId",
             created.job_description_version_id as "jobDescriptionVersionId",
             created.was_replayed as "wasReplayed"
-          from private.create_role_draft_with_job_description(
+          from private.create_role_draft_with_company_and_job_description(
             ${command.actorMemberId}::pg_catalog.uuid,
             ${command.actorAuthUserId}::pg_catalog.uuid,
-            ${command.companyId}::pg_catalog.uuid,
+            ${companyKind}::pg_catalog.text,
+            ${companyId}::pg_catalog.uuid,
+            ${companyName}::pg_catalog.text,
+            ${companyPrimaryDomain}::pg_catalog.text,
             ${command.title}::pg_catalog.text,
             ${command.hiringManagerName}::pg_catalog.text,
             ${command.hiringManagerEmail}::pg_catalog.text,
@@ -357,6 +389,8 @@ export function createRoleIntakeRepository(
           throw new Error("Invalid Role intake preflight command.");
         }
         const [kind, value] = intentValues(command);
+        const [companyKind, companyId, companyName, companyPrimaryDomain] =
+          companyValues(command.company);
         const rows = await execute`
           select
             preflight.outcome,
@@ -365,10 +399,13 @@ export function createRoleIntakeRepository(
             preflight.role_brain_id as "roleBrainId",
             preflight.job_description_version_id as "jobDescriptionVersionId",
             preflight.was_replayed as "wasReplayed"
-          from private.preflight_create_role_draft(
+          from private.preflight_create_role_draft_with_company(
             ${command.actorMemberId}::pg_catalog.uuid,
             ${command.actorAuthUserId}::pg_catalog.uuid,
-            ${command.companyId}::pg_catalog.uuid,
+            ${companyKind}::pg_catalog.text,
+            ${companyId}::pg_catalog.uuid,
+            ${companyName}::pg_catalog.text,
+            ${companyPrimaryDomain}::pg_catalog.text,
             ${command.title}::pg_catalog.text,
             ${command.hiringManagerName}::pg_catalog.text,
             ${command.hiringManagerEmail}::pg_catalog.text,

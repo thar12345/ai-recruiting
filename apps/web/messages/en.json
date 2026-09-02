@@ -145,13 +145,28 @@
         "description": "Start with a company and role title. Everything else can be completed later.",
         "company": {
           "label": "Company *",
-          "required": "Select a company.",
+          "required": "Select or add a company.",
           "placeholder": "Search companies",
           "empty": "No company found.",
           "searching": "Searching companies…",
           "searchUnavailable": "Company search is unavailable. Try again.",
           "triggerLabel": "Open company options",
-          "clearLabel": "Clear company"
+          "clearLabel": "Clear company",
+          "add": "Add new company",
+          "chooseExisting": "Choose an existing company",
+          "newDescription": "The company and role will be created together when you submit this Draft.",
+          "newName": {
+            "label": "Company name *",
+            "required": "Enter a company name.",
+            "invalid": "Keep the company name to 200 characters or fewer.",
+            "alreadyExists": "Choose the existing company or use a more specific name."
+          },
+          "newDomain": {
+            "label": "Company domain",
+            "placeholder": "example.com",
+            "description": "Optional. Enter a hostname without https:// or a path.",
+            "invalid": "Enter a valid hostname such as example.com."
+          }
         },
         "roleTitle": {
           "label": "Role title *",
@@ -211,6 +226,7 @@
           "confirm": "Discard changes"
         },
         "feedback": {
+          "companyAlreadyExists": "A company with that name already exists.",
           "companyInactive": "That company is no longer active. Choose another company.",
           "companyNotFound": "That company is no longer available. Choose another company.",
           "idempotencyConflict": "This draft changed while it was being saved. Close the modal and try again.",

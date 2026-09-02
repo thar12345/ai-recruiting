@@ -23,11 +23,12 @@ vi.mock("@provena/application", () => ({
 }));
 
 vi.mock("@provena/config/web-server", () => ({
-  webServerConfig: Object.freeze({
-    appOrigin: "https://staging.provena.example",
-    databaseUrl: "postgresql://test-only",
-    supabaseUrl: "https://project.supabase.co",
-  }),
+  loadWebServerConfig: () =>
+    Object.freeze({
+      appOrigin: "https://staging.provena.example",
+      databaseUrl: "postgresql://test-only",
+      supabaseUrl: "https://project.supabase.co",
+    }),
 }));
 
 vi.mock("@provena/database", () => ({

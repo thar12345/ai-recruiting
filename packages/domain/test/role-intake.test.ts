@@ -1,13 +1,139 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  isValidOptionalRoleCompanyPrimaryDomain,
   isValidOptionalRoleHiringManagerEmail,
   isValidOptionalRoleJobDescriptionUrl,
   isValidOptionalRoleSchedulingUrl,
+  isValidRoleCompanyName,
+  normalizeRoleCompanySelection,
   normalizeRoleIntake,
   roleJobDescriptionUrlMaximumCharacters,
   rolePastedJobDescriptionMaximumCharacters,
 } from "../src/index.js";
+
+describe("Role Company selection normalization", () => {
+  it("canonicalizes an existing Company UUID and rejects ambiguous shapes", () => {
+    expect(
+      normalizeRoleCompanySelection({
+        companyId: "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+        kind: "existing",
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        companyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        kind: "existing",
+      },
+    });
+
+    for (const selection of [
+      { companyId: "not-a-uuid", kind: "existing" },
+      { companyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind: "new" },
+      {
+        companyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        kind: "existing",
+        name: "Acme",
+      },
+      { kind: "unknown" },
+      null,
+    ]) {
+      expect(normalizeRoleCompanySelection(selection)).toEqual({
+        error: {
+          code: "invalid_role_company_selection",
+          field: "company",
+          kind: "validation",
+        },
+        ok: false,
+      });
+    }
+  });
+
+  it("normalizes a new Company name and optional hostname", () => {
+    expect(
+      normalizeRoleCompanySelection({
+        kind: "new",
+        name: "  Ａcme\n  Labs  ",
+        primaryDomain: " ACME.Example ",
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        kind: "new",
+        name: "Acme Labs",
+        primaryDomain: "acme.example",
+      },
+    });
+    expect(
+      normalizeRoleCompanySelection({
+        kind: "new",
+        name: "Acme",
+        primaryDomain: " ",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { primaryDomain: null },
+    });
+    expect(isValidRoleCompanyName("Acme")).toBe(true);
+    expect(isValidOptionalRoleCompanyPrimaryDomain("")).toBe(true);
+    expect(isValidOptionalRoleCompanyPrimaryDomain("acme.example")).toBe(true);
+  });
+
+  it("distinguishes a missing Company name from malformed input", () => {
+    expect(
+      normalizeRoleCompanySelection({
+        kind: "new",
+        name: " \n ",
+        primaryDomain: null,
+      }),
+    ).toEqual({
+      error: {
+        code: "role_company_name_required",
+        field: "company_name",
+        kind: "validation",
+      },
+      ok: false,
+    });
+    expect(
+      normalizeRoleCompanySelection({
+        kind: "new",
+        name: "x".repeat(201),
+        primaryDomain: null,
+      }),
+    ).toMatchObject({
+      error: { code: "invalid_role_company_name", field: "company_name" },
+      ok: false,
+    });
+  });
+
+  it.each([
+    "https://acme.example",
+    "acme.example/path",
+    "acme.example:443",
+    "user@acme.example",
+    "127.0.0.1",
+    "[::1]",
+    "localhost",
+    "-acme.example",
+    "acme-.example",
+    `acme.${"x".repeat(64)}`,
+    `${"a".repeat(250)}.com`,
+  ])("rejects the non-hostname Company domain %s", (primaryDomain) => {
+    const result = normalizeRoleCompanySelection({
+      kind: "new",
+      name: "Acme",
+      primaryDomain,
+    });
+    expect(result).toMatchObject({
+      error: {
+        code: "invalid_role_company_primary_domain",
+        field: "company_primary_domain",
+      },
+      ok: false,
+    });
+    expect(JSON.stringify(result)).not.toContain(primaryDomain);
+  });
+});
 
 function intake(overrides: Record<string, unknown> = {}) {
   return {

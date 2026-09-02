@@ -15,7 +15,8 @@ vi.mock("@provena/application", () => ({
   loadRoleIdentity: mocks.loadRoleIdentity,
 }));
 vi.mock("@provena/config/web-server", () => ({
-  webServerConfig: Object.freeze({ databaseUrl: "postgresql://test-only" }),
+  loadWebServerConfig: () =>
+    Object.freeze({ databaseUrl: "postgresql://test-only" }),
 }));
 vi.mock("@provena/database", () => ({
   createDatabase: mocks.createDatabase,

@@ -1,7 +1,10 @@
 import {
+  normalizeRoleCompanySelection,
   normalizeRoleIntake,
+  type NormalizedRoleCompanySelection,
   type NormalizedRoleIntake,
   type NormalizedRoleJobDescription,
+  type RoleCompanySelectionValidationError,
   type RoleIntakeInput,
   type RoleIntakeValidationError,
 } from "@provena/domain";
@@ -28,7 +31,7 @@ export type CreateDraftRoleCommand = RoleIntakeInput &
   Readonly<{
     actorAuthUserId: unknown;
     actorMemberId: unknown;
-    companyId: unknown;
+    company: unknown;
     correlationId: unknown;
     idempotencyKey: unknown;
   }>;
@@ -36,7 +39,7 @@ export type CreateDraftRoleCommand = RoleIntakeInput &
 type RoleIntakePortCommandBase = Omit<NormalizedRoleIntake, "jobDescription"> &
   RoleIntakeActor &
   Readonly<{
-    companyId: string;
+    company: NormalizedRoleCompanySelection;
     correlationId: string;
     idempotencyKey: string;
   }>;
@@ -74,6 +77,7 @@ export type CreateDraftRolePortResult =
   | Readonly<{
       outcome:
         | "actor_forbidden"
+        | "company_already_exists"
         | "company_inactive"
         | "company_not_found"
         | "idempotency_conflict"
@@ -86,6 +90,7 @@ export type PreflightDraftRolePortResult =
   | Readonly<{
       outcome:
         | "actor_forbidden"
+        | "company_already_exists"
         | "company_inactive"
         | "company_not_found"
         | "idempotency_conflict"
@@ -121,12 +126,19 @@ export type RoleIntakeCompanyInactive = Readonly<{
   kind: "conflict";
 }>;
 
+export type RoleIntakeCompanyAlreadyExists = Readonly<{
+  code: "role_intake_company_already_exists";
+  kind: "conflict";
+}>;
+
 export type RoleIntakeIdempotencyConflict = Readonly<{
   code: "role_intake_idempotency_conflict";
   kind: "conflict";
 }>;
 
 export type CreateDraftRoleError =
+  | RoleCompanySelectionValidationError
+  | RoleIntakeCompanyAlreadyExists
   | RoleIntakeCompanyInactive
   | RoleIntakeCompanyNotFound
   | RoleIntakeForbidden
@@ -166,6 +178,11 @@ const roleIntakeCompanyInactive = Object.freeze({
   kind: "conflict",
 } as const satisfies RoleIntakeCompanyInactive);
 
+const roleIntakeCompanyAlreadyExists = Object.freeze({
+  code: "role_intake_company_already_exists",
+  kind: "conflict",
+} as const satisfies RoleIntakeCompanyAlreadyExists);
+
 const roleIntakeIdempotencyConflict = Object.freeze({
   code: "role_intake_idempotency_conflict",
   kind: "conflict",
@@ -178,6 +195,7 @@ function isUuid(value: unknown): value is string {
 function portFailure(
   outcome:
     | "actor_forbidden"
+    | "company_already_exists"
     | "company_inactive"
     | "company_not_found"
     | "idempotency_conflict"
@@ -188,6 +206,8 @@ function portFailure(
       return roleIntakeForbidden;
     case "company_not_found":
       return roleIntakeCompanyNotFound;
+    case "company_already_exists":
+      return roleIntakeCompanyAlreadyExists;
     case "company_inactive":
       return roleIntakeCompanyInactive;
     case "idempotency_conflict":
@@ -211,9 +231,9 @@ function isContentChecksum(value: unknown): value is string {
 }
 
 /**
- * Create one Draft for an existing active Company. The protected port owns the
- * transaction, authorization recheck, idempotency claim, and persisted roots;
- * this use case guarantees that it sees only normalized, bounded values.
+ * Create one Draft for an existing or inline-created Company. The protected port
+ * owns the transaction, authorization recheck, idempotency claim, and persisted
+ * roots; this use case guarantees that it sees only normalized, bounded values.
  */
 export async function createDraftRole(
   roles: RoleIntakePort,
@@ -229,11 +249,7 @@ export async function createDraftRole(
     return Object.freeze({ error: roleIntakeForbidden, ok: false });
   }
 
-  if (
-    !isUuid(command.companyId) ||
-    !isUuid(command.correlationId) ||
-    !isUuid(command.idempotencyKey)
-  ) {
+  if (!isUuid(command.correlationId) || !isUuid(command.idempotencyKey)) {
     return Object.freeze({ error: roleIntakeInvalidRequest, ok: false });
   }
 
@@ -242,10 +258,15 @@ export async function createDraftRole(
     return Object.freeze({ error: intake.error, ok: false });
   }
 
+  const company = normalizeRoleCompanySelection(command.company);
+  if (!company.ok) {
+    return Object.freeze({ error: company.error, ok: false });
+  }
+
   const preflightCommand = Object.freeze({
     actorAuthUserId: command.actorAuthUserId.toLowerCase(),
     actorMemberId: command.actorMemberId.toLowerCase(),
-    companyId: command.companyId.toLowerCase(),
+    company: company.value,
     correlationId: command.correlationId.toLowerCase(),
     hiringManagerEmail: intake.value.hiringManagerEmail,
     hiringManagerName: intake.value.hiringManagerName,
@@ -332,6 +353,7 @@ export async function createDraftRole(
         role: result.role,
       });
     case "actor_forbidden":
+    case "company_already_exists":
     case "company_not_found":
     case "company_inactive":
     case "idempotency_conflict":
