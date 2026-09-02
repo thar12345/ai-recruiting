@@ -12,7 +12,7 @@ export type SendingErrorCode =
   | "cap-raise-forbidden"
   | "conflict"
   | "domain-already-ordered"
-  | "inbox-not-function-named"
+  | "inbox-local-part-invalid"
   | "inbox-required"
   | "invalid-order"
   | "no-account-type"

@@ -316,15 +316,31 @@ describe("ordering the sending domain", () => {
     );
   });
 
-  it("refuses a person-named inbox before reaching the database", async () => {
+  // PRD V1-OUT-2, overridden: the client picks the mailbox name.
+  it("orders a person-named inbox like any other", async () => {
     const sendingPort = port();
     const result = await orderSendingDomain(sendingPort, {
       ...command,
       localParts: Object.freeze(["sarah.chen"]),
     });
 
+    expect(result).toMatchObject({ ok: true });
+    expect(sendingPort.orderSendingDomain).toHaveBeenCalledWith(
+      expect.objectContaining({ localParts: ["sarah.chen"] }),
+    );
+  });
+
+  // A local part that is not a deliverable address is still refused, and the
+  // refusal never reaches the database.
+  it("refuses a local part that is not an address", async () => {
+    const sendingPort = port();
+    const result = await orderSendingDomain(sendingPort, {
+      ...command,
+      localParts: Object.freeze(["sarah chen"]),
+    });
+
     expect(result).toMatchObject({
-      error: { code: "inbox_not_function_named" },
+      error: { code: "inbox_local_part_invalid" },
       ok: false,
     });
     expect(sendingPort.orderSendingDomain).not.toHaveBeenCalled();

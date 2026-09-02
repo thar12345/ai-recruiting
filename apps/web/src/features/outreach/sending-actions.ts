@@ -154,8 +154,8 @@ export async function orderSendingDomainAction(
         return state({ code: "not-found", status: "error" });
       case "domain_already_ordered":
         return state({ code: "domain-already-ordered", status: "error" });
-      case "inbox_not_function_named":
-        return state({ code: "inbox-not-function-named", status: "error" });
+      case "inbox_local_part_invalid":
+        return state({ code: "inbox-local-part-invalid", status: "error" });
       case "inbox_required":
         return state({ code: "inbox-required", status: "error" });
       case "invalid_order_request":

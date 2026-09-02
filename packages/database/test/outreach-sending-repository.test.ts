@@ -267,12 +267,12 @@ describe("ordering a sending domain", () => {
           orderedCampaignId: null,
           orderedOutboxEventId: null,
           orderedSendingDomainId: null,
-          outcome: "inbox_not_function_named",
+          outcome: "inbox_required",
         },
       ]),
     ).orderSendingDomain(orderCommand());
 
-    expect(result).toEqual({ outcome: "inbox_not_function_named" });
+    expect(result).toEqual({ outcome: "inbox_required" });
   });
 
   it.each([

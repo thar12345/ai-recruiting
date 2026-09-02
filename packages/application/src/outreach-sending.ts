@@ -89,7 +89,6 @@ export type OrderSendingDomainPortResult =
       outcome:
         | "actor_forbidden"
         | "domain_already_ordered"
-        | "inbox_not_function_named"
         | "inbox_required"
         | "invalid_request"
         | "role_not_found";
@@ -305,7 +304,7 @@ export async function loadRoleOutreachSetup(
 export type OrderSendingDomainError = Readonly<{
   code:
     | "domain_already_ordered"
-    | "inbox_not_function_named"
+    | "inbox_local_part_invalid"
     | "inbox_required"
     | "invalid_order_request"
     | "outreach_role_not_found";
@@ -363,7 +362,7 @@ export async function orderSendingDomain(
     const localPart = normalizeInboxLocalPart(requested);
     if (!localPart.ok) {
       return Object.freeze({
-        error: orderError("inbox_not_function_named", "validation"),
+        error: orderError("inbox_local_part_invalid", "validation"),
         ok: false,
       });
     }
@@ -401,11 +400,6 @@ export async function orderSendingDomain(
     case "domain_already_ordered":
       return Object.freeze({
         error: orderError("domain_already_ordered", "conflict"),
-        ok: false,
-      });
-    case "inbox_not_function_named":
-      return Object.freeze({
-        error: orderError("inbox_not_function_named", "validation"),
         ok: false,
       });
     case "inbox_required":

@@ -1,6 +1,6 @@
 begin;
 
-select plan(29);
+select plan(31);
 
 select ok(
   exists (
@@ -92,19 +92,11 @@ select is(
   'the web runtime reaches exactly the six operator sending doors'
 );
 
--- PRD V1-OUT-2: the rule is enforced by reference, not by a writer's care.
+-- PRD V1-OUT-2, overridden: any deliverable local part is accepted, so the
+-- naming reference table and its foreign key are gone and only shape remains.
 select ok(
-  exists (
-    select 1
-    from pg_catalog.pg_constraint as constraint_row
-    where constraint_row.conrelid = pg_catalog.to_regclass('app.sending_inboxes')
-      and constraint_row.conname = 'sending_inboxes_local_part_function_fkey'
-      and constraint_row.contype = 'f'
-      and constraint_row.convalidated
-      and constraint_row.confrelid
-        = pg_catalog.to_regclass('app.sending_inbox_function_names')
-  ),
-  'an inbox local part must be an approved function name'
+  pg_catalog.to_regclass('app.sending_inbox_function_names') is null,
+  'no approved-function-name table remains'
 );
 
 -- PRD V1-OUT-5, amended: the provider owns the cap, so Provena keeps no
@@ -307,15 +299,15 @@ select is(
       '00000000-0000-4000-8000-000000000801',
       '00000000-0000-4000-8000-000000000822',
       'personfixturecareers.example'::extensions.citext,
-      array['sarah'],
+      array['sarah.chen'],
       'Sarah at Sending Fixture',
       'Sarah',
       'sending-fixture-order-2',
       '00000000-0000-4000-8000-000000000832'
     ) as ordered
   ),
-  'inbox_not_function_named',
-  'a person-named inbox is refused before anything is written'
+  'ordered',
+  'a person-named inbox is ordered like any other'
 );
 
 select is(
@@ -337,8 +329,8 @@ select is(
   'a revoked Member cannot order sending infrastructure'
 );
 
--- PRD V1-OUT-2 at the schema level: the reference table is the authority even
--- for a caller that bypasses the command.
+-- PRD V1-OUT-2, overridden: shape is the schema-level authority, and it still
+-- binds a caller that bypasses the command.
 select throws_ok(
   $$insert into app.sending_inboxes (
       sending_domain_id, company_id, local_part, email
@@ -346,14 +338,14 @@ select throws_ok(
     select
       domain_row.id,
       domain_row.company_id,
-      'sarah',
-      'sarah@sendingfixturecareers.example'::extensions.citext
+      'sarah chen',
+      'sarah chen@sendingfixturecareers.example'::extensions.citext
     from app.sending_domains as domain_row
     where domain_row.domain_name
       = 'sendingfixturecareers.example'::extensions.citext$$,
-  '23503',
+  '23514',
   null,
-  'the database itself refuses a person-named inbox'
+  'the database itself refuses a local part that is not an address'
 );
 
 create temporary table sending_fixture_ids (
@@ -411,6 +403,38 @@ select ok(
     'private.configure_inbox_daily_cap(uuid,uuid,uuid,smallint)'
   ) is null,
   'no protected function configures a daily cap'
+);
+
+select lives_ok(
+  $$insert into app.sending_inboxes (
+      sending_domain_id, company_id, local_part, email
+    )
+    select
+      inbox_row.sending_domain_id,
+      inbox_row.company_id,
+      'sarah.chen',
+      'sarah.chen@' || pg_catalog.split_part(inbox_row.email::text, '@', 2)
+    from app.sending_inboxes as inbox_row
+    where inbox_row.local_part = 'recruiting'
+    limit 1$$,
+  'a person-named mailbox is accepted'
+);
+
+select throws_ok(
+  $$insert into app.sending_inboxes (
+      sending_domain_id, company_id, local_part, email
+    )
+    select
+      inbox_row.sending_domain_id,
+      inbox_row.company_id,
+      'sarah+chen',
+      'sarah+chen@' || pg_catalog.split_part(inbox_row.email::text, '@', 2)
+    from app.sending_inboxes as inbox_row
+    where inbox_row.local_part = 'recruiting'
+    limit 1$$,
+  '23514',
+  null,
+  'a plus-addressed local part is refused, because suppression strips the tag'
 );
 
 select throws_ok(
