@@ -39,18 +39,46 @@ acts on it. This plan closes exactly that gap and stops there.
 
 ## Current evidence
 
-| Claim                                                                                     | Evidence or reproduction                                                         | Source/path                                                                                     | Verified at          |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------- |
-| Setup persists a Role's domain, mailboxes and sender identity, and appends one outbox row | `pnpm db:test` suite 08; `pnpm test:e2e` `outreach-sending.spec.ts`              | `supabase/migrations/20260902004107_role_owned_sending.sql`                                     | `742407f`/2026-09-02 |
-| Nothing reads `app.outbox_events`                                                         | No SQL, TypeScript, or Inngest reader; only writer is `setup_role_sending`       | `apps/workflows/src/app/api/inngest/route.ts` registers a canary                                | `742407f`/2026-09-02 |
-| `private.claim_outbox_events` does not exist                                              | Zero matches in `supabase/migrations`; ADR 0005 specifies it                     | `docs/adr/0005-transactional-outbox-dispatch.md`                                                | `742407f`/2026-09-02 |
-| `app.outbox_events` is revoked from `provena_worker`                                      | Baseline default-deny loop revokes, then grants `select` to `provena_backup`     | `supabase/migrations/20260830020852_create_v1_product_schema_baseline.sql`                      | `742407f`/2026-09-02 |
-| The written event type is not in the registry                                             | Setup writes `role_sending.setup_requested`; registry holds four `provena/*.v1`  | `packages/contracts/src/outbox-events.ts`                                                       | `742407f`/2026-09-02 |
-| Nothing writes warm-up telemetry                                                          | No `update` assigns those columns in any migration or seed; only the e2e fixture | `apps/web/e2e/outreach-fixture.ts`                                                              | `742407f`/2026-09-02 |
-| `OutboxDispatchPort` and `ProviderIdempotencyPort` have no database adapter               | Only implementations are in-memory fakes used by testkit tests                   | `packages/testkit/src/outbox-fakes.ts`, `provider-fakes.ts`                                     | `742407f`/2026-09-02 |
-| Provider ports, HTTP deadline/retry classification and the PII-safe log projection exist  | Written, exported, unimplemented                                                 | `packages/application/src/outreach-ports.ts`, `packages/integrations/src/outreach/execution.ts` | `742407f`/2026-09-02 |
-| No Instantly credential is defined anywhere in config                                     | `INSTANTLY_API_KEY` / `INSTANTLY_WEBHOOK_SECRET` named in deployment doc only    | `packages/config/src`, `.env.example`                                                           | `742407f`/2026-09-02 |
-| No Instantly account exists and no spike has run                                          | Spike rows P1 and P3 are `Planned`                                               | `docs/plans/engineer-b-provider-spike-decisions.md`                                             | `742407f`/2026-09-02 |
+### What already exists and must not be rebuilt
+
+Landed on `main` in #169, #170 and #171 (merged 2026-09-02). Everything below
+persists and is covered by pgTAP and browser tests; a slice in this plan adds a
+provider behind it rather than reimplementing it.
+
+| Capability                         | Where it lives                                                                  | What it guarantees                                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| One command sets a Role up         | `private.setup_role_sending`                                                    | Domain, up to three mailboxes, draft campaign, first version, idempotency record and one outbox row, atomically |
+| One domain per Role                | `sending_domains.role_id` NOT NULL UNIQUE, `sending_domains_role_company_check` | A domain belongs to exactly one Role, and that Role belongs to the domain's Company                             |
+| At most three live mailboxes       | `sending_inboxes_domain_limit_check` (deferred constraint trigger)              | A fourth non-retired mailbox cannot be written by any path, including hand-written SQL                          |
+| Identity belongs to the mailbox    | `sender_display_name`, `signature_text` NOT NULL on `app.sending_inboxes`       | Address, display name and signature are three facts about one person and cannot disagree                        |
+| A sent identity is frozen          | `sending_inboxes_freeze_sent_identity`                                          | A mailbox that has sent cannot be renamed; retire and replace instead                                           |
+| Thresholds are data, not constants | `app.sending_policy` — 96h, health 70, cap 15                                   | Changing any of the three is a settings edit, not a deploy                                                      |
+| Capacity is derived                | `resolveRoleSendingCapacity` in `packages/domain/src/outreach-setup.ts`         | 15 × sendable mailboxes; the provider's own reported cap is stored beside ours, never over it                   |
+| Warm-up gate                       | `evaluateInboxWarmupGate`, `private.inbox_warmup_is_ready`                      | Elapsed floor AND health floor, both read from the policy row                                                   |
+| Launch is hard-blocked             | `private.launch_campaign`                                                       | Five gates, none overridable, evaluated in the database rather than the browser                                 |
+| Archiving keeps the infrastructure | `roles_archive_stops_campaign`                                                  | Archiving stops the campaign and keeps domain and mailboxes attached, so un-archiving restores them             |
+| Setup UI                           | `setup-sending-dialog.tsx`, `sending-setup-card.tsx`, `launch-card.tsx`         | One button does everything; the card is status-only; every mailbox field is labelled for a CPL                  |
+| Company register                   | `private.load_company_sending_infrastructure`                                   | Every domain for a client, the Role it belongs to, and the person each mailbox sends as                         |
+
+The Outreach tab's sequence editor, candidate preview, publish dialog and member
+tables are **not** in that list. They are module constants in
+`apps/web/src/features/roles/components/outreach-screen.tsx`, owned by a later
+slice, and nothing in this plan makes them real.
+
+### What is missing
+
+| Claim                                                                                     | Evidence or reproduction                                                                                                                                                                                                                                                                                                    | Source/path                                                                                     | Verified at          |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------- |
+| Setup persists a Role's domain, mailboxes and sender identity, and appends one outbox row | `pnpm db:test` suite 08; `pnpm test:e2e` `outreach-sending.spec.ts`                                                                                                                                                                                                                                                         | `supabase/migrations/20260902004107_role_owned_sending.sql`                                     | `742407f`/2026-09-02 |
+| Nothing reads `app.outbox_events`                                                         | No SQL, TypeScript, or Inngest reader; only writer is `setup_role_sending`                                                                                                                                                                                                                                                  | `apps/workflows/src/app/api/inngest/route.ts` registers a canary                                | `742407f`/2026-09-02 |
+| `private.claim_outbox_events` does not exist                                              | Zero matches in `supabase/migrations`; ADR 0005 specifies it                                                                                                                                                                                                                                                                | `docs/adr/0005-transactional-outbox-dispatch.md`                                                | `742407f`/2026-09-02 |
+| `app.outbox_events` is revoked from `provena_worker`                                      | Baseline default-deny loop revokes, then grants `select` to `provena_backup`                                                                                                                                                                                                                                                | `supabase/migrations/20260830020852_create_v1_product_schema_baseline.sql`                      | `742407f`/2026-09-02 |
+| The written event neither names nor shapes itself like a registered one                   | Registry holds five `provena/<name>.v1` entries; setup writes the bare `role_sending.setup_requested`. Its payload is `{sendingDomainId, companyId, roleId, sendingInboxIds}` against a `.strict()` envelope wanting `{candidacyId, causationId, companyId, correlationId, outboxEventId, recordId, roleId, schemaVersion}` | `packages/contracts/src/outbox-events.ts`                                                       | `742407f`/2026-09-02 |
+| Nothing writes warm-up telemetry                                                          | No `update` assigns those columns in any migration or seed; only the e2e fixture                                                                                                                                                                                                                                            | `apps/web/e2e/outreach-fixture.ts`                                                              | `742407f`/2026-09-02 |
+| `OutboxDispatchPort` and `ProviderIdempotencyPort` have no database adapter               | Only implementations are in-memory fakes used by testkit tests                                                                                                                                                                                                                                                              | `packages/testkit/src/outbox-fakes.ts`, `provider-fakes.ts`                                     | `742407f`/2026-09-02 |
+| Provider ports, HTTP deadline/retry classification and the PII-safe log projection exist  | Written, exported, unimplemented                                                                                                                                                                                                                                                                                            | `packages/application/src/outreach-ports.ts`, `packages/integrations/src/outreach/execution.ts` | `742407f`/2026-09-02 |
+| No Instantly credential is defined anywhere in config                                     | `INSTANTLY_API_KEY` / `INSTANTLY_WEBHOOK_SECRET` named in deployment doc only                                                                                                                                                                                                                                               | `packages/config/src`, `.env.example`                                                           | `742407f`/2026-09-02 |
+| No Instantly account exists and no spike has run                                          | Spike rows P1 and P3 are `Planned`                                                                                                                                                                                                                                                                                          | `docs/plans/engineer-b-provider-spike-decisions.md`                                             | `742407f`/2026-09-02 |
 
 ### Known gaps and assumptions
 
@@ -110,6 +138,11 @@ V1-OUT-4, V1-OUT-5, V1-OUT-26, V1-OUT-27.
   an event payload or a log line.
 - No paid order, real send, or hosted mutation without explicit task-specific
   approval and the relevant runbook.
+- Any new `app.*` table needs an explicit disposition in
+  `scripts/backup/classification.ts`, or the backup classification check fails.
+- A provider call is logged through a projection that carries no address, no
+  message text and no credential — `describeOutreachSendRequest` is the shape to
+  copy. `ProviderCallError` is safe to persist by design; a raw response is not.
 
 ## Sources and decisions
 
@@ -228,10 +261,37 @@ unread forever.
 
 **Behavior and boundaries:**
 
-- `role_sending.setup_requested` is registered with an identifier-only payload
-  schema. Rows already written must validate under it.
+- Registering this event is not a one-line addition. Three things disagree and
+  all three must be settled in this slice:
+  - **The name.** Every registered event is `provena/<name>.v1`; setup writes the
+    bare `role_sending.setup_requested`.
+  - **The payload shape.** The envelope is `.strict()` and wants
+    `candidacyId`, `causationId`, `companyId`, `correlationId`, `outboxEventId`,
+    `recordId`, `roleId`, `schemaVersion`. Setup writes `sendingDomainId`,
+    `companyId`, `roleId` and `sendingInboxIds` — six fields missing, two that
+    would be rejected outright.
+  - **The rows already written.** They cannot validate as written, so this slice
+    either migrates them to the new name and shape or discards them on purpose.
+    No production row exists; local and CI rows do.
+- So the work is a migration that changes what `setup_role_sending` writes,
+  plus a per-event schema extending the envelope the way
+  `companyBrainGenerationRequestedEnvelopeSchema` does — pinning the fields this
+  event always carries and nulling the ones it never does.
+- The payload stays identifiers only. `findUnsafeEventValues` runs over it before
+  the schema does, so a mailbox local part or a person's name in the payload is
+  rejected as personal data rather than merely failing validation.
+- The function is already specified and must match:
+  `docs/INNGEST_AND_INTEGRATION_CONTRACTS.md` fixes `dispatch-outbox-v1` as an
+  event trigger plus a `*/1 * * * *` cron, recovery lane, 8 retries, concurrency
+  1 per environment. Do not invent a different shape.
 - `provena_worker` gains exactly the privileges the claim path needs, and no
-  more; the table stays default-deny to every other role.
+  more; the table stays default-deny to every other role. It currently holds no
+  table privilege anywhere in the schema — access is `execute` on a protected
+  function, so the claim path is a function, not a grant on `app.outbox_events`.
+- The migration must bump `MAX_SCHEMA_REVISION` in
+  `packages/database/src/schema-compatibility.ts` to its own timestamp in the
+  same change; `pnpm lint:schema-compatibility` asserts exact equality with the
+  newest migration filename and fails otherwise.
 - Claiming honours the lease, attempt count, retry schedule and dead-letter
   boundary ADR 0005 specifies.
 - With no provider configured, the handler records a terminal
@@ -245,7 +305,8 @@ unread forever.
 - [ ] A second worker cannot claim a leased row.
 - [ ] A lease that expires becomes claimable again without duplicating work.
 - [ ] `provena_web` still cannot read or write the outbox directly.
-- [ ] Rows written before this slice validate and drain.
+- [ ] Rows written before this slice are migrated to the registered name and
+      envelope shape, or discarded deliberately — they cannot validate as written.
 
 **Validation:** `pnpm db:test` (claim, lease, grants), `pnpm check`,
 `pnpm check:foundation`.
@@ -307,7 +368,18 @@ can reach `ready` and the launch gate's warmed-inbox condition can open.
 
 - `packages/integrations/src/outreach/instantly/` — the adapter, following the
   `jd-extraction` structure and exported as its own package subpath.
-- `packages/config` and `.env.example` — the credential name.
+- `packages/config` and `.env.example` — the credential name. It is a
+  **workflows** secret, not a web one: `apps/workflows` may import only
+  `@provena/config/workflows`, and `packages/integrations` may not import
+  `@provena/config` at all under the dependency-cruiser boundary. The key is
+  therefore a constructor parameter handed to the adapter by the Inngest
+  composition root, never read by the adapter itself.
+- Adding the variable is a lockstep change across five places or
+  `pnpm lint:environment` fails: the `WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES`
+  constant, the zod schema, the `WorkflowsConfig` interface, `parseWorkflowsEnv`,
+  and exactly one `process.env.INSTANTLY_API_KEY` read in `workflows.ts`. A
+  manifest check asserts precisely one read per declared name. Config test
+  fixtures need the value too, or every full-environment test fails.
 - `apps/workflows` — the sync schedule.
 
 **Behavior and boundaries:**
