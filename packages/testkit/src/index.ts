@@ -25,6 +25,11 @@ export {
   type SendBehavior,
 } from "./provider-fakes.ts";
 export {
+  FakeSendingInfrastructureProvider,
+  type SendingInfrastructureCallResults,
+  type SendingInfrastructureLedgerEntry,
+} from "./sending-infrastructure-fakes.ts";
+export {
   FakeWebhookRouter,
   InMemoryWebhookInbox,
   type RoutedObservation,
