@@ -9,10 +9,15 @@ import {
   createOpenAIRoleBrainExtractor,
   unavailableRoleBrainExtractor,
 } from "@provena/integrations/role-brain/openai";
+import {
+  createOpenAIRoleBrainDiffExtractor,
+  unavailableRoleBrainDiffExtractor,
+} from "@provena/integrations/role-brain/openai-diff";
 
 import { createInngestClient } from "../../../inngest/client";
 import { createInfrastructureCanary } from "../../../inngest/infrastructure-canary";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
+import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
 import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 
 export const runtime = "nodejs";
@@ -36,6 +41,10 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableRoleBrainExtractor
       : createOpenAIRoleBrainExtractor(config.openAiApiKey);
+  const diffExtractor =
+    config.openAiApiKey === undefined
+      ? unavailableRoleBrainDiffExtractor
+      : createOpenAIRoleBrainDiffExtractor(config.openAiApiKey);
   return {
     database,
     handlers: serve({
@@ -44,6 +53,7 @@ function createHandlers(config: WorkflowsConfig) {
         createInfrastructureCanary(client),
         createOutboxDispatcher(client, database),
         createGenerateRoleBrain(client, database, extractor),
+        createGenerateRoleBrainDiff(client, database, diffExtractor),
       ],
     }),
   };

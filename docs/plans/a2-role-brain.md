@@ -2,7 +2,7 @@
 
 | Field                    | Value                                                        |
 | ------------------------ | ------------------------------------------------------------ |
-| Status                   | `In progress — P1–P3 implemented; P4 next`                   |
+| Status                   | `In progress — P1–P4 implemented; final validation underway` |
 | Owner                    | `Engineer A / A2`                                            |
 | Tracking                 | Directly requested; link the stack tracking issue when filed |
 | Target                   | A2 / V1-INT-18…22 and V1-INT-28                              |
@@ -310,7 +310,7 @@ main ──► P1 ──► P2 ──► P3 ──► P4
 | P1  | Persist and render transcript intake                             | `feat/a2-transcript-intake`     | `main`         | `742407fa6f2ae93404aa9ef52c170d9ddeb40f76` | N/A                    | A2 developer | Implemented | [#174](https://github.com/provena-eng/provena-os/pull/174) |
 | P2  | Generate a grounded draft Role Brain asynchronously              | `feat/a2-role-brain-generation` | P1 PR          | `579408a911be46f90a2337f109f97941a8a4054d` | P1; A2-only dispatcher | A2 developer | Implemented | [#175](https://github.com/provena-eng/provena-os/pull/175) |
 | P3  | Edit and approve exact Brain versions; publish A2 readiness seam | `feat/a2-role-brain-approval`   | P2 PR          | `90991098ab1df46924d4bbe5a7f9f650d8026803` | P2                     | A2 developer | Implemented | [#178](https://github.com/provena-eng/provena-os/pull/178) |
-| P4  | Review and apply weekly-sync Brain diffs                         | `feat/a2-weekly-brain-diffs`    | P3 PR          | Record the final P3 head before branching  | P3                     | A2 developer | Next        | N/A                                                        |
+| P4  | Review and apply weekly-sync Brain diffs                         | `feat/a2-weekly-brain-diffs`    | P3 PR          | `71f5089e13cbf3902c9513a4a2c6e5be427924fc` | P3                     | A2 developer | Implemented | Pending                                                    |
 
 ### Stack rules
 
@@ -749,7 +749,7 @@ Brain version, and nothing applies automatically.
 
 **Base branch/PR:** P3 PR
 
-**Base SHA:** Record the final P3 head before creating this branch.
+**Base SHA:** `71f5089e13cbf3902c9513a4a2c6e5be427924fc`
 
 **Depends on:** P3
 

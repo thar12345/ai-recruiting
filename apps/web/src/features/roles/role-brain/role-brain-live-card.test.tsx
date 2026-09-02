@@ -6,6 +6,11 @@ import { renderWithIntl } from "@/test/render-with-intl";
 vi.mock("@/features/roles/role-brain/generation-actions", () => ({
   requestRoleBrainGenerationAction: vi.fn(),
 }));
+vi.mock("@/features/roles/role-brain/diff-actions", () => ({
+  applyRoleBrainDiffAction: vi.fn(),
+  decideRoleBrainDiffAction: vi.fn(),
+  requestRoleBrainDiffAction: vi.fn(),
+}));
 vi.mock("@/features/roles/role-brain/review-actions", () => ({
   approveRoleBrainAction: vi.fn(),
   editRoleBrainAction: vi.fn(),
@@ -25,15 +30,25 @@ const coverage = Object.freeze(
   ),
 ) as Record<(typeof roleBrainSectionIds)[number], "covered" | "not_covered">;
 
+const emptyDiff = Object.freeze({
+  brainLockVersion: 1,
+  currentVersionId: "44444444-4444-4444-8444-444444444444",
+  currentVersionTranscriptId: "22222222-2222-4222-8222-222222222222",
+  latestChangeSet: null,
+  roleId: "33333333-3333-4333-8333-333333333333",
+});
+
 describe("RoleBrainLiveCard", () => {
   it("renders all nine persisted sections and grounded evidence controls", () => {
     renderWithIntl(
       <RoleBrainLiveCard
+        diffIdempotencyKey="88888888-8888-4888-8888-888888888888"
         generationIdempotencyKey="11111111-1111-4111-8111-111111111111"
         latestTranscriptId="22222222-2222-4222-8222-222222222222"
         reviewIdempotencyKey="77777777-7777-4777-8777-777777777777"
         roleId="33333333-3333-4333-8333-333333333333"
         roleBrain={{
+          diff: emptyDiff,
           currentVersion: {
             coverage,
             createdAt: "2026-09-02T12:00:00.000Z",
@@ -82,11 +97,18 @@ describe("RoleBrainLiveCard", () => {
   it("offers extraction only when a transcript exists", () => {
     renderWithIntl(
       <RoleBrainLiveCard
+        diffIdempotencyKey="88888888-8888-4888-8888-888888888888"
         generationIdempotencyKey="11111111-1111-4111-8111-111111111111"
         latestTranscriptId="22222222-2222-4222-8222-222222222222"
         reviewIdempotencyKey="77777777-7777-4777-8777-777777777777"
         roleId="33333333-3333-4333-8333-333333333333"
         roleBrain={{
+          diff: {
+            ...emptyDiff,
+            brainLockVersion: 0,
+            currentVersionId: null,
+            currentVersionTranscriptId: null,
+          },
           currentVersion: null,
           generation: null,
           latestApprovedVersionId: null,
@@ -106,11 +128,18 @@ describe("RoleBrainLiveCard", () => {
   it("distinguishes an exhausted dead letter from a retryable provider failure", () => {
     renderWithIntl(
       <RoleBrainLiveCard
+        diffIdempotencyKey="88888888-8888-4888-8888-888888888888"
         generationIdempotencyKey="11111111-1111-4111-8111-111111111111"
         latestTranscriptId="22222222-2222-4222-8222-222222222222"
         reviewIdempotencyKey="77777777-7777-4777-8777-777777777777"
         roleId="33333333-3333-4333-8333-333333333333"
         roleBrain={{
+          diff: {
+            ...emptyDiff,
+            brainLockVersion: 0,
+            currentVersionId: null,
+            currentVersionTranscriptId: null,
+          },
           currentVersion: null,
           generation: {
             createdAt: "2026-09-02T12:00:00.000Z",
@@ -137,11 +166,13 @@ describe("RoleBrainLiveCard", () => {
     const versionId = "44444444-4444-4444-8444-444444444444";
     renderWithIntl(
       <RoleBrainLiveCard
+        diffIdempotencyKey="88888888-8888-4888-8888-888888888888"
         generationIdempotencyKey="11111111-1111-4111-8111-111111111111"
         latestTranscriptId="22222222-2222-4222-8222-222222222222"
         reviewIdempotencyKey="77777777-7777-4777-8777-777777777777"
         roleId="33333333-3333-4333-8333-333333333333"
         roleBrain={{
+          diff: { ...emptyDiff, brainLockVersion: 4 },
           currentVersion: {
             coverage,
             createdAt: "2026-09-02T12:00:00.000Z",
@@ -228,5 +259,88 @@ describe("RoleBrainLiveCard", () => {
         'input[name="expectedLockVersion"]',
       ),
     ).toHaveValue("4");
+  });
+
+  it("shows a newer weekly transcript as reviewable proposals without auto-applying", () => {
+    const versionId = "44444444-4444-4444-8444-444444444444";
+    const weeklyTranscriptId = "99999999-9999-4999-8999-999999999999";
+    renderWithIntl(
+      <RoleBrainLiveCard
+        diffIdempotencyKey="88888888-8888-4888-8888-888888888888"
+        generationIdempotencyKey="11111111-1111-4111-8111-111111111111"
+        latestTranscriptId={weeklyTranscriptId}
+        reviewIdempotencyKey="77777777-7777-4777-8777-777777777777"
+        roleId="33333333-3333-4333-8333-333333333333"
+        roleBrain={{
+          currentVersion: {
+            coverage,
+            createdAt: "2026-09-02T12:00:00.000Z",
+            id: versionId,
+            items: [],
+            source: "ai",
+            versionNumber: 1,
+          },
+          diff: {
+            brainLockVersion: 1,
+            currentVersionId: versionId,
+            currentVersionTranscriptId: "22222222-2222-4222-8222-222222222222",
+            latestChangeSet: {
+              appliedVersionId: null,
+              baseVersionId: versionId,
+              changeSetId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              createdAt: "2026-09-03T12:00:00.000Z",
+              errorCode: null,
+              lockVersion: 3,
+              proposals: [
+                {
+                  beforeDisplayText: "TypeScript",
+                  decision: "pending",
+                  evidence: [
+                    {
+                      lineId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                      lineNumber: 4,
+                      speakerLabel: "Hiring manager",
+                      text: "Distributed systems are now required.",
+                    },
+                  ],
+                  operation: "change",
+                  ordinal: 0,
+                  proposalId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                  proposedDisplayText: "TypeScript and distributed systems",
+                  section: "must_have",
+                  targetStableKey: "must_have:1",
+                },
+              ],
+              status: "reviewable",
+              transcriptId: weeklyTranscriptId,
+            },
+            roleId: "33333333-3333-4333-8333-333333333333",
+          },
+          generation: null,
+          latestApprovedVersionId: versionId,
+          lockVersion: 1,
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Weekly transcript changes" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("TypeScript")).toHaveClass("line-through");
+    expect(
+      screen.getByText("TypeScript and distributed systems"),
+    ).toBeInTheDocument();
+    const acceptForm = screen
+      .getByRole("button", { name: "Accept" })
+      .closest("form");
+    expect(acceptForm).not.toBeNull();
+    expect(
+      acceptForm!.querySelector<HTMLInputElement>(
+        'input[name="expectedLockVersion"]',
+      ),
+    ).toHaveValue("3");
+    expect(
+      screen.getByRole("button", { name: "Apply reviewed changes" }),
+    ).toBeDisabled();
   });
 });

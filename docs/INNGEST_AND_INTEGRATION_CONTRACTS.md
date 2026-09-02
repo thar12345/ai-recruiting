@@ -1,12 +1,12 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime and the A2 Role Brain generation slice are implemented. A2 registers and dispatches only `provena/role-brain.generate.requested.v1`, then runs `generate-role-brain-v1` with five retries, four-total/one-per-Role concurrency, a terminal failure handler, and content-free durable summaries. Its SQL dispatcher functions hard-reject any non-A2 allowlist; Company Brain and Engineer B events remain queued and unconsumed. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime and the A2 Role Brain generation and weekly-diff slices are implemented. A2 registers and dispatches exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`, then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. Its SQL dispatcher functions hard-reject any non-A2 allowlist; Company Brain and Engineer B events remain queued and unconsumed. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
 **Last updated:** September 2, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
 This document constrains future feature implementations. The separate workflow
 deployable, signed registry, local Inngest tooling, PII-free canary, and A2 Role
-Brain generation path are checked. Inline Company creation owns its request
+Brain generation and weekly-diff paths are checked. Inline Company creation owns its request
 envelope and pending intent, but the A2 dispatcher intentionally cannot claim or
 consume it. Every other named business event/function remains owned by the
 feature that introduces its database state and user behavior.
@@ -22,6 +22,7 @@ apps/workflows/src/
 ├── app/api/inngest/route.ts
 └── inngest/
     ├── client.ts
+    ├── generate-role-brain-diff.ts
     ├── generate-role-brain.ts
     ├── infrastructure-canary.ts
     ├── outbox-dispatcher.ts
@@ -32,8 +33,9 @@ apps/workflows/src/
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
 The function list contains the triggerless PII-free canary, the A2-only outbox
-dispatcher, the grounded Role Brain generator, and its SDK-registered terminal
-failure handler. The process-level smoke test verifies that exact
+dispatcher, the grounded Role Brain generator and weekly-diff generator, and
+their SDK-registered terminal failure handlers. The process-level smoke test
+verifies that exact
 registry and invokes it through the local Inngest server. The Company Brain
 request is therefore durable but undispatched. This deliberately small function
 list needs no separate registry abstraction. A full-stack feature adds its
@@ -68,6 +70,7 @@ Initial registry:
 | `provena/webhook.process.requested.v1`              | Webhook Inbox row                         | inbox processor           |
 | `provena/company-brain.generate.requested.v1`       | pending Company Brain `app.job_runs.id`   | brain generator           |
 | `provena/role-brain.generate.requested.v1`          | Role Brain generation request/AI run      | brain generator           |
+| `provena/role-brain.diff.requested.v1`              | Role Brain weekly-diff job                | brain diff generator      |
 | `provena/strategy.generate.requested.v1`            | Strategy generation request               | strategy generator        |
 | `provena/sourcing-run.execute.requested.v1`         | Sourcing Run                              | sourcing executor         |
 | `provena/candidate-evaluation.execute.requested.v1` | evaluation batch/job                      | evaluator                 |
@@ -90,6 +93,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `process-webhook-inbox-v1`    | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
 | `generate-company-brain-v1`   | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
 | `generate-role-brain-v1`      | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
+| `generate-role-brain-diff-v1` | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
 | `generate-strategy-v1`        | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                            |
 | `execute-sourcing-run-v1`     | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
 | `evaluate-candidates-v1`      | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |

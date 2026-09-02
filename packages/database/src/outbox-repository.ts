@@ -12,6 +12,7 @@ export type OutboxQueryExecutor = (
 type ErrorFactory = () => Error;
 
 export const a2DispatchableOutboxEventTypes = Object.freeze([
+  "provena/role-brain.diff.requested.v1",
   "provena/role-brain.generate.requested.v1",
 ] as const);
 
@@ -118,7 +119,9 @@ export function createOutboxRepository(
               id === null ||
               ids.has(id) ||
               returnedToken !== claimToken ||
-              row.eventType !== a2DispatchableOutboxEventTypes[0] ||
+              !a2DispatchableOutboxEventTypes.includes(
+                row.eventType as (typeof a2DispatchableOutboxEventTypes)[number],
+              ) ||
               row.payload === undefined ||
               !Number.isInteger(row.payloadSchemaVersion) ||
               (row.payloadSchemaVersion as number) < 1 ||
@@ -134,7 +137,8 @@ export function createOutboxRepository(
             return Object.freeze({
               attemptCount: row.attemptCount as number,
               claimToken: returnedToken,
-              eventType: row.eventType,
+              eventType:
+                row.eventType as (typeof a2DispatchableOutboxEventTypes)[number],
               firstEligibleAt: new Date(row.firstEligibleAt.getTime()),
               id,
               leaseExpiresAt: new Date(row.leaseExpiresAt.getTime()),

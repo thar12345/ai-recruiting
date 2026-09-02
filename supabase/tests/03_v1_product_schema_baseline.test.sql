@@ -67,6 +67,9 @@ values
   ('review_actions'),
   ('review_bulk_operations'),
   ('role_brain_approvals'),
+  ('role_brain_change_proposal_evidence'),
+  ('role_brain_change_proposals'),
+  ('role_brain_change_sets'),
   ('role_brain_item_evidence'),
   ('role_brain_items'),
   ('role_brain_versions'),
@@ -118,7 +121,7 @@ select is(
     )
     from expected_v1_product_tables as expected
   ),
-  'the application schema contains exactly the 89 accepted V1 product tables'
+  'the application schema contains exactly the 92 accepted product tables'
 );
 
 select is(
@@ -1488,6 +1491,7 @@ values
   ('private.protect_ai_prompt_version()'),
   ('private.protect_job_description_version()'),
   ('private.protect_outbox_event_intent()'),
+  ('private.protect_role_brain_change_proposal()'),
   ('private.reject_immutable_product_row()');
 
 select is(
@@ -1537,7 +1541,7 @@ select is(
     )
   ),
   0,
-  'all five product-row guards are owner-controlled and unavailable to runtime roles'
+  'all six product-row guards are owner-controlled and unavailable to runtime roles'
 );
 
 create temporary table expected_v1_immutable_tables (
@@ -1566,6 +1570,7 @@ values
   ('reply_label_events'),
   ('review_actions'),
   ('role_brain_approvals'),
+  ('role_brain_change_proposal_evidence'),
   ('role_brain_item_evidence'),
   ('role_brain_items'),
   ('role_brain_versions'),
@@ -1615,6 +1620,12 @@ values
     'outbox_events_intent_immutable',
     'private.protect_outbox_event_intent()',
     19
+  ),
+  (
+    'role_brain_change_proposals',
+    'role_brain_change_proposals_protected',
+    'private.protect_role_brain_change_proposal()',
+    27
   );
 
 select is(
@@ -1674,7 +1685,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 31 generic immutable guards and the four accepted custom guards are installed'
+  'exactly 32 generic immutable guards and the five accepted custom guards are installed'
 );
 
 set role provena_migrator;

@@ -11,6 +11,11 @@ vi.mock("@/features/roles/role-brain/transcript-actions", () => ({
 vi.mock("@/features/roles/role-brain/generation-actions", () => ({
   requestRoleBrainGenerationAction: vi.fn(),
 }));
+vi.mock("@/features/roles/role-brain/diff-actions", () => ({
+  applyRoleBrainDiffAction: vi.fn(),
+  decideRoleBrainDiffAction: vi.fn(),
+  requestRoleBrainDiffAction: vi.fn(),
+}));
 vi.mock("@/features/roles/role-brain/review-actions", () => ({
   approveRoleBrainAction: vi.fn(),
   editRoleBrainAction: vi.fn(),

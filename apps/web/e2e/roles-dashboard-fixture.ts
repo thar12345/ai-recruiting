@@ -47,6 +47,12 @@ export type RoleBrainReviewFixture = Readonly<{
   versionId: string;
 }>;
 
+export type RoleBrainWeeklyDiffFixture = Readonly<{
+  baseVersionId: string;
+  changeSetId: string;
+  transcriptId: string;
+}>;
+
 export type CreatedDraftRoleEvidence = Readonly<{
   audit: Readonly<{
     action: string;
@@ -371,11 +377,14 @@ export async function createRoleBrainReviewFixture(
   input: Readonly<{ memberId: string; roleId: string }>,
 ): Promise<RoleBrainReviewFixture> {
   const transcriptId = randomUUID();
-  const lineId = randomUUID();
+  const lineIds = [randomUUID(), randomUUID()] as const;
   const versionId = randomUUID();
-  const itemId = randomUUID();
-  const transcriptText =
-    "Synthetic manager: Distributed systems experience is required.";
+  const itemIds = [randomUUID(), randomUUID()] as const;
+  const transcriptLines = [
+    "Synthetic manager: Distributed systems experience is required.",
+    "Synthetic manager: Go experience is preferred.",
+  ] as const;
+  const transcriptText = transcriptLines.join("\n");
   const coverage = Object.fromEntries(
     [
       "must_have",
@@ -389,7 +398,9 @@ export async function createRoleBrainReviewFixture(
       "selling_point",
     ].map((section) => [
       section,
-      section === "must_have" ? "covered" : "not_covered",
+      section === "must_have" || section === "nice_to_have"
+        ? "covered"
+        : "not_covered",
     ]),
   );
 
@@ -423,12 +434,14 @@ export async function createRoleBrainReviewFixture(
             input.memberId,
           ],
         );
-        await owner.query(
-          `insert into app.transcript_lines (
-             id, transcript_id, line_number, text, content_checksum
-           ) values ($1::uuid, $2::uuid, 1, $3::text, $4::text)`,
-          [lineId, transcriptId, transcriptText, sha256(transcriptText)],
-        );
+        for (const [index, line] of transcriptLines.entries()) {
+          await owner.query(
+            `insert into app.transcript_lines (
+               id, transcript_id, line_number, text, content_checksum
+             ) values ($1::uuid, $2::uuid, $3::integer, $4::text, $5::text)`,
+            [lineIds[index], transcriptId, index + 1, line, sha256(line)],
+          );
+        }
         await owner.query(
           `insert into app.role_brain_versions (
              id, role_brain_id, version_number, source, schema_version,
@@ -448,17 +461,27 @@ export async function createRoleBrainReviewFixture(
           `insert into app.role_brain_items (
              id, role_brain_version_id, stable_key, section, display_text,
              ordinal, origin_kind
-           ) values (
-             $1::uuid, $2::uuid, 'must_have:1', 'must_have',
-             'Distributed systems experience', 0, 'ai_extracted'
-           )`,
-          [itemId, versionId],
+           ) values
+             ($1::uuid, $3::uuid, 'must_have:1', 'must_have',
+              'Distributed systems experience', 0, 'ai_extracted'),
+             ($2::uuid, $3::uuid, 'nice_to_have:1', 'nice_to_have',
+              'Go experience', 0, 'ai_extracted')`,
+          [itemIds[0], itemIds[1], versionId],
         );
         await owner.query(
           `insert into app.role_brain_item_evidence (
              role_brain_item_id, transcript_line_id, supporting_excerpt
-           ) values ($1::uuid, $2::uuid, $3::text)`,
-          [itemId, lineId, transcriptText],
+           ) values
+             ($1::uuid, $3::uuid, $5::text),
+             ($2::uuid, $4::uuid, $6::text)`,
+          [
+            itemIds[0],
+            itemIds[1],
+            lineIds[0],
+            lineIds[1],
+            transcriptLines[0],
+            transcriptLines[1],
+          ],
         );
         await owner.query(
           `update app.role_brains
@@ -472,7 +495,190 @@ export async function createRoleBrainReviewFixture(
         fail(error);
       }
     });
-    return Object.freeze({ itemId, lineId, transcriptId, versionId });
+    return Object.freeze({
+      itemId: itemIds[0],
+      lineId: lineIds[0],
+      transcriptId,
+      versionId,
+    });
+  } catch (error) {
+    fail(error);
+  }
+}
+
+export async function createRoleBrainWeeklyDiffFixture(
+  input: Readonly<{ authUserId: string; memberId: string; roleId: string }>,
+): Promise<RoleBrainWeeklyDiffFixture> {
+  const base = await createRoleBrainReviewFixture(input);
+  const approvalId = randomUUID();
+  const transcriptId = randomUUID();
+  const lineIds = [randomUUID(), randomUUID(), randomUUID()] as const;
+  const lines = [
+    "Distributed systems experience now includes data infrastructure.",
+    "The Go preference is no longer needed.",
+    "Flexible hours are a candidate selling point.",
+  ] as const;
+  const idempotencyKey = randomUUID();
+  const correlationId = randomUUID();
+
+  try {
+    return await withOwnerClient(
+      "provena_e2e_role_brain_weekly_diff",
+      async (owner) => {
+        await owner.query("begin");
+        try {
+          await owner.query("set local role provena_migrator");
+          const brain = await owner.query<{ id: string }>(
+            `select id::text from app.role_brains where role_id = $1::uuid`,
+            [input.roleId],
+          );
+          const brainId = brain.rows[0]?.id;
+          if (brainId === undefined) fail("Role Brain root was not found");
+
+          await owner.query(
+            `insert into app.role_brain_approvals (
+               id, role_brain_version_id, approved_by_member_id, approved_at
+             ) values (
+               $1::uuid, $2::uuid, $3::uuid,
+               pg_catalog.transaction_timestamp()
+             )`,
+            [approvalId, base.versionId, input.memberId],
+          );
+          await owner.query(
+            `update app.role_brains
+             set latest_approved_version_id = $2::uuid
+             where id = $1::uuid`,
+            [brainId, base.versionId],
+          );
+          const transcriptText = lines.join("\n");
+          await owner.query(
+            `insert into app.intake_transcripts (
+               id, role_id, version_number, source_kind, raw_text, captured_at,
+               content_checksum, created_by_member_id
+             ) values (
+               $1::uuid, $2::uuid, 2, 'granola_paste', $3::text,
+               pg_catalog.transaction_timestamp(), $4::text, $5::uuid
+             )`,
+            [
+              transcriptId,
+              input.roleId,
+              transcriptText,
+              sha256(transcriptText),
+              input.memberId,
+            ],
+          );
+          for (const [index, line] of lines.entries()) {
+            await owner.query(
+              `insert into app.transcript_lines (
+                 id, transcript_id, line_number, speaker_label, text,
+                 content_checksum
+               ) values (
+                 $1::uuid, $2::uuid, $3::integer, 'Hiring manager',
+                 $4::text, $5::text
+               )`,
+              [lineIds[index], transcriptId, index + 1, line, sha256(line)],
+            );
+          }
+
+          const requested = await owner.query<{
+            ai_run_id: string;
+            change_set_id: string;
+            job_id: string;
+            outcome: string;
+          }>(
+            `select outcome, change_set_id::text, job_id::text, ai_run_id::text
+             from private.request_role_brain_diff(
+               $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
+               1, $6::uuid, $7::uuid
+             )`,
+            [
+              input.memberId,
+              input.authUserId,
+              input.roleId,
+              transcriptId,
+              base.versionId,
+              idempotencyKey,
+              correlationId,
+            ],
+          );
+          const request = requested.rows[0];
+          if (request?.outcome !== "created") {
+            fail("weekly diff request was not created");
+          }
+          const claimed = await owner.query<{ outcome: string }>(
+            `select outcome from private.claim_role_brain_diff($1::uuid)`,
+            [request.job_id],
+          );
+          if (claimed.rows[0]?.outcome !== "claimed") {
+            fail("weekly diff request was not claimed");
+          }
+          const proposals = [
+            {
+              beforeDisplayText: "Distributed systems experience",
+              evidence: [
+                { excerpt: lines[0], lineId: lineIds[0], lineNumber: 1 },
+              ],
+              operation: "change",
+              ordinal: 0,
+              proposedDisplayText:
+                "Distributed systems and data infrastructure experience",
+              resultStableKey: "must_have:1",
+              section: "must_have",
+              targetStableKey: "must_have:1",
+            },
+            {
+              beforeDisplayText: "Go experience",
+              evidence: [
+                { excerpt: lines[1], lineId: lineIds[1], lineNumber: 2 },
+              ],
+              operation: "remove",
+              ordinal: 1,
+              proposedDisplayText: null,
+              resultStableKey: "nice_to_have:1",
+              section: "nice_to_have",
+              targetStableKey: "nice_to_have:1",
+            },
+            {
+              beforeDisplayText: null,
+              evidence: [
+                { excerpt: lines[2], lineId: lineIds[2], lineNumber: 3 },
+              ],
+              operation: "add",
+              ordinal: 2,
+              proposedDisplayText: "Flexible hours",
+              resultStableKey: `selling_point:weekly:${request.change_set_id}:3`,
+              section: "selling_point",
+              targetStableKey: null,
+            },
+          ];
+          const completed = await owner.query<{ outcome: string }>(
+            `select outcome from private.complete_role_brain_diff(
+               $1::uuid, $2::uuid, $3::uuid, $4::uuid,
+               '{"proposals":[]}'::jsonb, $5::jsonb, 10, 5, 0
+             )`,
+            [
+              request.job_id,
+              request.ai_run_id,
+              request.change_set_id,
+              transcriptId,
+              JSON.stringify(proposals),
+            ],
+          );
+          if (completed.rows[0]?.outcome !== "completed") {
+            fail("weekly diff request was not completed");
+          }
+          await owner.query("commit");
+          return Object.freeze({
+            baseVersionId: base.versionId,
+            changeSetId: request.change_set_id,
+            transcriptId,
+          });
+        } catch (error) {
+          await owner.query("rollback").catch(() => undefined);
+          fail(error);
+        }
+      },
+    );
   } catch (error) {
     fail(error);
   }

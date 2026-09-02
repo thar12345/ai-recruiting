@@ -28,20 +28,33 @@ vi.mock("@provena/database", () => ({
   createDatabase: vi.fn(() => ({
     claim: vi.fn(),
     claimRoleBrainGeneration: vi.fn(),
+    claimRoleBrainDiff: vi.fn(),
     close: vi.fn().mockResolvedValue(undefined),
     completeRoleBrainGeneration: vi.fn(),
+    completeRoleBrainDiff: vi.fn(),
+    deadLetterRoleBrainDiff: vi.fn(),
     deadLetterRoleBrainGeneration: vi.fn(),
     failRoleBrainGeneration: vi.fn(),
+    failRoleBrainDiff: vi.fn(),
     markPublished: vi.fn(),
     raise: vi.fn(),
     recordFailure: vi.fn(),
     requestRoleBrainGeneration: vi.fn(),
+    requestRoleBrainDiff: vi.fn(),
+    applyRoleBrainDiff: vi.fn(),
+    decideRoleBrainDiff: vi.fn(),
+    loadRoleBrainDiffWorkspace: vi.fn(),
   })),
 }));
 
 vi.mock("@provena/integrations/role-brain/openai", () => ({
   createOpenAIRoleBrainExtractor: vi.fn(),
   unavailableRoleBrainExtractor: { extract: vi.fn() },
+}));
+
+vi.mock("@provena/integrations/role-brain/openai-diff", () => ({
+  createOpenAIRoleBrainDiffExtractor: vi.fn(),
+  unavailableRoleBrainDiffExtractor: { extractDiff: vi.fn() },
 }));
 
 vi.mock("../../../observability", () => {
@@ -74,7 +87,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 4,
+      function_count: 6,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",

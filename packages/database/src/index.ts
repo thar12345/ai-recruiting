@@ -1,6 +1,10 @@
 import "server-only";
 
 export {
+  createRoleBrainDiffRepository,
+  type RoleBrainDiffQueryExecutor,
+} from "./role-brain-diff-repository.ts";
+export {
   createRoleBrainReviewRepository,
   type RoleBrainReviewQueryExecutor,
 } from "./role-brain-review-repository.ts";

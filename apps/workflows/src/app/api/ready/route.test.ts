@@ -50,13 +50,18 @@ function databaseHandle(
   compatibility: Awaited<ReturnType<Database["checkSchemaCompatibility"]>>,
 ) {
   return {
+    applyRoleBrainDiff: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     claim: vi.fn().mockResolvedValue([]),
+    claimRoleBrainDiff: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     claimRoleBrainGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
     completeRoleBrainGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
+    completeRoleBrainDiff: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     failRoleBrainGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
@@ -64,6 +69,9 @@ function databaseHandle(
     raise: vi.fn().mockResolvedValue(undefined),
     recordFailure: vi.fn().mockResolvedValue("claim_lost"),
     requestRoleBrainGeneration: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    requestRoleBrainDiff: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     addAllowlistMember: vi.fn().mockResolvedValue({
@@ -94,6 +102,13 @@ function databaseHandle(
     deadLetterRoleBrainGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
+    deadLetterRoleBrainDiff: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    decideRoleBrainDiff: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    failRoleBrainDiff: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     findActiveMember: vi.fn().mockResolvedValue(null),
     launchCampaign: vi.fn().mockResolvedValue({
       effectiveDailyCap: null,
@@ -114,6 +129,9 @@ function databaseHandle(
       outcome: "actor_forbidden",
     }),
     loadRoleBrainApproval: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    loadRoleBrainDiffWorkspace: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     loadRoleDashboard: vi.fn().mockResolvedValue({

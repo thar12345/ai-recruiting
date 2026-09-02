@@ -9,7 +9,8 @@
       "default": "./src/jd-extraction/index.ts"
     },
     "./outreach/execution": "./src/outreach/execution.ts",
-    "./role-brain/openai": "./src/role-brain/openai-role-brain.ts"
+    "./role-brain/openai": "./src/role-brain/openai-role-brain.ts",
+    "./role-brain/openai-diff": "./src/role-brain/openai-role-brain-diff.ts"
   },
   "scripts": {
     "test": "vitest run",

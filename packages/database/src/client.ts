@@ -8,6 +8,7 @@ import type {
   OutreachSendingPort,
   OperatorAlertPort,
   OutboxDispatchPort,
+  RoleBrainDiffPort,
   RoleBrainPort,
   RoleBrainGenerationPort,
   RoleBrainReviewPort,
@@ -41,6 +42,7 @@ import {
 import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
 import { createRoleDashboardRepository } from "./role-dashboard-repository.ts";
 import { createRoleBrainRepository } from "./role-brain-repository.ts";
+import { createRoleBrainDiffRepository } from "./role-brain-diff-repository.ts";
 import { createRoleBrainGenerationRepository } from "./role-brain-generation-repository.ts";
 import { createRoleBrainReviewRepository } from "./role-brain-review-repository.ts";
 import {
@@ -75,6 +77,7 @@ export interface Database
     OutreachSendingPort,
     OperatorAlertPort,
     OutboxDispatchPort,
+    RoleBrainDiffPort,
     RoleBrainGenerationPort,
     RoleBrainPort,
     RoleBrainReviewPort,
@@ -232,6 +235,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const roleBrainDiff = createRoleBrainDiffRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const roleBrainGeneration = createRoleBrainGenerationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -285,6 +292,12 @@ export function createDatabase(
     return companySuppression;
   }
   const database = Object.freeze({
+    applyRoleBrainDiff: async (
+      ...arguments_: Parameters<RoleBrainDiffPort["applyRoleBrainDiff"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleBrainDiff.applyRoleBrainDiff(...arguments_);
+    },
     approveRoleBrain: async (
       ...arguments_: Parameters<RoleBrainReviewPort["approveRoleBrain"]>
     ) => {
@@ -304,6 +317,20 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return roleBrainGeneration.claimRoleBrainGeneration(...arguments_);
+    },
+    claimRoleBrainDiff: async (
+      ...arguments_: Parameters<RoleBrainDiffPort["claimRoleBrainDiff"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleBrainDiff.claimRoleBrainDiff(...arguments_);
+    },
+    completeRoleBrainDiff: async (
+      ...arguments_: Parameters<RoleBrainDiffPort["completeRoleBrainDiff"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleBrainDiff.completeRoleBrainDiff(...arguments_);
     },
     completeRoleBrainGeneration: async (
       ...arguments_: Parameters<
@@ -469,6 +496,12 @@ export function createDatabase(
       }
       return roleBrain.loadRoleBrainWorkspace(...arguments_);
     },
+    loadRoleBrainDiffWorkspace: async (
+      ...arguments_: Parameters<RoleBrainDiffPort["loadRoleBrainDiffWorkspace"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleBrainDiff.loadRoleBrainDiffWorkspace(...arguments_);
+    },
     loadRoleBrainApproval: async (
       ...arguments_: Parameters<RoleBrainReviewPort["loadRoleBrainApproval"]>
     ) => {
@@ -492,6 +525,26 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return roleBrainGeneration.deadLetterRoleBrainGeneration(...arguments_);
+    },
+    deadLetterRoleBrainDiff: async (
+      ...arguments_: Parameters<RoleBrainDiffPort["deadLetterRoleBrainDiff"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleBrainDiff.deadLetterRoleBrainDiff(...arguments_);
+    },
+    decideRoleBrainDiff: async (
+      ...arguments_: Parameters<RoleBrainDiffPort["decideRoleBrainDiff"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleBrainDiff.decideRoleBrainDiff(...arguments_);
+    },
+    failRoleBrainDiff: async (
+      ...arguments_: Parameters<RoleBrainDiffPort["failRoleBrainDiff"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleBrainDiff.failRoleBrainDiff(...arguments_);
     },
     markPublished: async (
       ...arguments_: Parameters<OutboxDispatchPort["markPublished"]>
@@ -552,6 +605,12 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return roleBrainGeneration.requestRoleBrainGeneration(...arguments_);
+    },
+    requestRoleBrainDiff: async (
+      ...arguments_: Parameters<RoleBrainDiffPort["requestRoleBrainDiff"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleBrainDiff.requestRoleBrainDiff(...arguments_);
     },
     raise: async (...arguments_: Parameters<OperatorAlertPort["raise"]>) => {
       if (closed || options.runtime !== "worker")

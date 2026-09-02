@@ -138,13 +138,19 @@ read-only idempotency preflight and before its write transaction.
 The checked Role Brain slice accepts pasted text or validated `.txt`, `.md`, and
 `.vtt` uploads, stores immutable transcript versions and stable source lines,
 and asynchronously extracts a nine-section grounded draft. Its A2-only
-dispatcher claims only `provena/role-brain.generate.requested.v1`; Company Brain,
-Outreach, and Engineer B events remain untouched. The worker reloads transcript
-text inside one sensitive step, uses OpenAI Structured Outputs with `store:
-false`, validates every item against same-transcript lines, and persists an
-immutable draft plus content-free operational summaries. Missing configuration
-or provider credits produces a safe visible failure without changing the
-transcript. Tests use a deterministic fake and never call OpenAI. Active Members
+dispatcher claims exactly `provena/role-brain.generate.requested.v1` and
+`provena/role-brain.diff.requested.v1`; Company Brain, Outreach, and Engineer B
+events remain untouched. The workers reload transcript text inside sensitive
+steps, use OpenAI Structured Outputs with `store: false`, validate every item or
+proposal against same-Role transcript lines, and persist content-free
+operational summaries. A later transcript can be compared with the exact current
+Brain to create reviewable grounded add/change/remove proposals. Active Members
+accept or reject each proposal explicitly; applying accepted proposals creates
+at most one new unapproved human-edit version, while all rejected creates none.
+Generation never changes Brain pointers, and apply preserves the prior approval
+pointer so the tabs relock until explicit reapproval. Missing configuration or
+provider credits produces a safe visible failure without changing the transcript
+or Brain. Tests use deterministic fakes and never call OpenAI. Active Members
 can edit any current Brain section into a new immutable human-authored version,
 with evidence retained or an explicit source-free exemption, and approve only
 the exact current version. Approval supplies the live A2 readiness operand; a
@@ -260,10 +266,14 @@ transcript panel persists pasted or privately uploaded `.txt`, `.md`,
 and `.vtt` intake transcripts. The Role Brain panel queues extraction, polls
 bounded job state, renders all nine grounded sections, retries controlled
 failures, shows exact source-line evidence, creates immutable versions for
-human edits, and approves the exact current version. Draft or stale approval
-keeps the Sourcing, Candidates, and Outreach controls disabled; exact current
-approval unlocks them. This UI fallback does not guard direct sub-route URLs,
-and Role lifecycle remains Draft. Google-only login, session guards,
+human edits, and approves the exact current version. A later transcript is
+labelled as a weekly sync and can be compared with that exact current version;
+the panel shows grounded before/after/removal proposals, records one accept or
+reject decision per proposal, and applies the reviewed set atomically. Draft or
+stale approval keeps the Sourcing, Candidates, and Outreach controls disabled;
+exact current approval unlocks them, and an applied weekly change relocks them.
+This UI fallback does not guard direct sub-route URLs, and Role lifecycle remains
+Draft. Google-only login, session guards,
 current-Member reauthorization, real
 shell identity, and logout are implemented; the checked local/CI browser suite
 uses synthetic Supabase identities and never calls Google. The Settings Member
@@ -281,7 +291,7 @@ approved activation.
 | `/login`                               | sole public human product entry                          |
 | `/not-authorized`                      | generic Auth denial transition with logout               |
 | `/roles`                               | live lifecycle dashboard + atomic Draft/Company intake   |
-| `/roles/[roleId]`                      | live transcript intake + grounded Role Brain draft       |
+| `/roles/[roleId]`                      | live transcript intake + versioned Role Brain review     |
 | `/roles/[roleId]/sourcing`             | strategy, sourcing runs, results, and imports            |
 | `/roles/[roleId]/review`               | live Role identity + fixture-backed focused review queue |
 | `/roles/[roleId]/candidates`           | candidate table and detail drawer                        |

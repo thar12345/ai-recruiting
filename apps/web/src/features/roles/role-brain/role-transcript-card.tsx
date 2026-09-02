@@ -30,6 +30,7 @@ import {
 
 export type RoleTranscriptView = Readonly<{
   capturedAt: string;
+  kind: "intake" | "weekly_sync";
   lineCount: number;
   lines: readonly Readonly<{
     id: string;
@@ -212,6 +213,9 @@ export function RoleTranscriptCard({
                         lines: transcript.lineCount,
                         version: transcript.versionNumber,
                       })}
+                      <Badge variant="outline" className="ml-2">
+                        {t(`kinds.${transcript.kind}`)}
+                      </Badge>
                       <Badge variant="secondary" className="ml-2">
                         {transcript.sourceKind === "granola_paste"
                           ? t("sources.paste")

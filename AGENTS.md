@@ -36,14 +36,21 @@ exception: an active Member can paste text or privately upload a validated
 source lines load from PostgreSQL after reload. Uploaded bytes use the private
 `intake-transcripts` Storage bucket. An active Member can request asynchronous
 Role Brain extraction from the latest transcript. The A2-only dispatcher claims
-only `provena/role-brain.generate.requested.v1`; the worker reloads transcript
-text inside one sensitive step, calls OpenAI Structured Outputs with `store:
-false`, validates every generated item against same-transcript source lines,
-and persists one immutable nine-section draft. Missing configuration, provider
-credits, refusal, timeout, invalid output, and exhausted retries are controlled
-visible states. Local and CI tests use synthetic transcripts and fake provider
-responses. No Company Brain, Outreach, or Engineer B event can be claimed by
-this dispatcher. An active Member can edit any current Brain section; each save
+exactly `provena/role-brain.generate.requested.v1` and
+`provena/role-brain.diff.requested.v1`; the workers reload transcript text inside
+sensitive steps, call OpenAI Structured Outputs with `store: false`, and validate
+all output against same-Role source lines. Initial extraction persists one
+immutable nine-section draft. A later transcript can produce a persisted,
+reviewable change set against the exact current Brain; an active Member accepts
+or rejects each grounded add/change/remove proposal before applying it. Applying
+accepted proposals creates at most one new unapproved human-edit version, while
+an all-rejected set creates none. Diff generation never changes Brain pointers,
+and application preserves the prior approved pointer and relocks the tabs.
+Missing configuration, provider credits, refusal, timeout, invalid output, and
+exhausted retries are controlled visible states. Local and CI tests use synthetic
+transcripts and fake provider responses. No Company Brain, Outreach, or Engineer
+B event can be claimed by this dispatcher. An active Member can edit any current
+Brain section; each save
 creates an immutable human-authored version, preserves item/evidence lineage,
 and requires an explicit exemption for a source-free fact. Exact-current
 approval is append-only and supplies the A2 Brain readiness operand. Draft or

@@ -66,11 +66,16 @@ export const roleBrainGenerationRequestedEnvelopeSchema =
     })
     .strict();
 
+/** Weekly Role Brain diff generation carries only durable A2 aggregate IDs. */
+export const roleBrainDiffRequestedEnvelopeSchema =
+  roleBrainGenerationRequestedEnvelopeSchema;
+
 export type OutboxEventName =
   | "provena/company-brain.generate.requested.v1"
   | "provena/outbox.scan.requested.v1"
   | "provena/provider-command.execute.requested.v1"
   | "provena/provider.reconcile.requested.v1"
+  | "provena/role-brain.diff.requested.v1"
   | "provena/role-brain.generate.requested.v1"
   | "provena/webhook.process.requested.v1";
 
@@ -107,6 +112,11 @@ export const outboxEventRegistry: Readonly<
   "provena/provider.reconcile.requested.v1": Object.freeze({
     lane: "integration",
     schema: outboxEventEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/role-brain.diff.requested.v1": Object.freeze({
+    lane: "bulk",
+    schema: roleBrainDiffRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/role-brain.generate.requested.v1": Object.freeze({

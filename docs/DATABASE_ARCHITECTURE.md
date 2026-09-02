@@ -1,6 +1,6 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract. The default-deny baseline, checked product slices, and A2 transcript-to-grounded-draft Role Brain generation, immutable human editing, and exact-current approval are live. A2 activates only its protected transcript/generation/review/read commands and event-specific dispatcher; the remaining target capabilities stay inactive.<br>
+**Status:** Accepted V1 logical/physical contract. The default-deny baseline, checked product slices, and A2 transcript-to-grounded-draft Role Brain generation, immutable human editing, exact-current approval, and human-reviewed weekly diffs are live. A2 activates only its protected transcript/generation/diff/review/read commands and event-specific dispatcher; the remaining target capabilities stay inactive.<br>
 **Last updated:** September 2, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
@@ -309,6 +309,30 @@ Many-to-many grounding from a Role Brain item to exact transcript lines. Columns
 #### `role_brain_approvals`
 
 Append-only human gate: `id`, UQ `role_brain_version_id`, `approved_by_member_id`, `approved_at`. Approval updates `role_brains.latest_approved_version_id` in the same transaction. If the current version is edited after approval, the new version is unapproved and new sourcing runs are blocked until it is approved.
+
+#### `role_brain_change_sets`, `role_brain_change_proposals`, and proposal evidence
+
+`role_brain_change_sets` stores one durable weekly comparison for an exact
+`role_brain_id`, `transcript_id`, and `base_version_id` tuple, plus its AI Run,
+status, optimistic `lock_version`, creator/correlation IDs, completion/error
+state, and optional applied version. Generation can make the set reviewable or
+terminal but never changes either Brain version pointer. A base that is no longer
+current marks the set stale rather than rebasing it.
+
+Ordered `role_brain_change_proposals` rows contain a fixed Brain section, an
+`add`, `change`, or `remove` operation, the existing stable key/checksum where
+applicable, the proposed text where applicable, and an append-only human decision
+with its author and timestamp. `role_brain_change_proposal_evidence` links every
+proposal to an exact line in the selected same-Role weekly transcript. Protected
+decision commands use the change-set lock and make identical retries idempotent;
+a final decision cannot be reversed.
+
+Applying a fully decided, exact-base set copies the immutable base once. Accepted
+changes preserve stable keys and parent lineage, accepted additions receive
+deterministic stable keys, and accepted add/change items cite weekly evidence;
+accepted removals are omitted. All-rejected application creates no version.
+Application never updates `latest_approved_version_id`, so a created current
+version is unapproved and the A2 readiness gate relocks until explicit approval.
 
 #### `ai_prompt_versions`
 
