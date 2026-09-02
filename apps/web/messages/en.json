@@ -757,7 +757,7 @@
         "emptyTitle": "No sending infrastructure yet",
         "emptyDescription": "A role orders the domain and its inboxes from its Outreach tab.",
         "heldBy": "Held by {role}",
-        "capUnknown": "No cap until the account type is recorded"
+        "capUnknown": "Cap not reported yet"
       },
       "suppression": {
         "title": "Suppression list",
@@ -1052,7 +1052,7 @@
           "rampLabel": "Daily cap",
           "capValue": "{count, number} per day",
           "capRamping": "Ramping toward {to, number} per day",
-          "capUnknown": "No cap until the provider account type is recorded",
+          "capUnknown": "Cap not reported yet",
           "statuses": {
             "ready": "Ready",
             "warming": "Warming",
@@ -1060,31 +1060,14 @@
             "paused": "Paused",
             "failed": "Failed",
             "retired": "Retired",
-            "warmupOff": "Warmup off",
-            "accountUnknown": "Account type unknown"
+            "warmupOff": "Warmup off"
           },
           "gates": {
             "notStarted": "warmup has not started",
             "timeFloor": "{elapsed, number} of {required, number} hours warmed · safe {date}",
             "health": "health {score, number}, needs {needs, number}",
             "healthUnknown": "health not reported, needs {needs, number}",
-            "unusable": "this inbox is not available for sending",
-            "accountUnknown": "no provider account type recorded"
-          }
-        },
-        "cap": {
-          "label": "Daily cap for {email}",
-          "apply": "Lower cap",
-          "applyPending": "Lowering…",
-          "hint": "Currently {current, number} per day. This provider account allows at most {ceiling, number}, and V1 only lowers the cap.",
-          "unknownTitle": "No daily cap yet",
-          "unknownDescription": "The cap comes from the provider account type, which has not been recorded for this inbox. Nothing can send from it until it is.",
-          "feedback": {
-            "lowered": "Daily cap lowered.",
-            "aboveCeiling": "That is above what this provider account allows.",
-            "raiseForbidden": "The daily cap can only be lowered.",
-            "noAccountType": "This inbox has no recorded provider account type, so it has no cap to change.",
-            "invalid": "Enter a whole number of emails per day."
+            "unusable": "this inbox is not available for sending"
           }
         },
         "order": {
@@ -1144,8 +1127,7 @@
             "reviewed": "Reviewed",
             "notReviewed": "Not reviewed yet",
             "published": "{count, number} published",
-            "nonePublished": "None published",
-            "capOverride": "Sequence asks for more than the cap"
+            "nonePublished": "None published"
           },
           "reasons": {
             "notStarted": "Warmup has not started on the campaign's inbox.",
@@ -1154,12 +1136,10 @@
             "healthUnknown": "The inbox has not reported a health score, and {needs, number} is required.",
             "unknownDate": "a date that has not been set",
             "inboxUnusable": "The campaign's inbox is paused, failed, retired, or has warmup switched off.",
-            "accountUnknown": "The inbox has no recorded provider account type, so it has no daily cap.",
             "noInbox": "The campaign has no sending inbox.",
             "noSequence": "The campaign has no sequence version.",
             "clientReview": "The sequence has not been marked client-reviewed for this version.",
-            "noMembers": "No candidates have been published into the campaign.",
-            "capOverride": "The sequence asks to send more each day than this inbox allows."
+            "noMembers": "No candidates have been published into the campaign."
           },
           "feedback": {
             "launched": "The campaign is launched.",

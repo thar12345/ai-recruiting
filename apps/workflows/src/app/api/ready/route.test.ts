@@ -72,11 +72,6 @@ function databaseHandle(
       .fn()
       .mockResolvedValue("actor_forbidden"),
     close: vi.fn().mockResolvedValue(undefined),
-    configureInboxDailyCap: vi.fn().mockResolvedValue({
-      dailyCap: null,
-      dailyCapCeiling: null,
-      outcome: "actor_forbidden",
-    }),
     createDraftRole: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

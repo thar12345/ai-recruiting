@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  evaluateInboxDailyCapChange,
   evaluateInboxWarmupGate,
   projectSafeToSendAt,
-  resolveInboxDailyCap,
   warmupTimeProgress,
   type InboxWarmupPolicy,
 } from "../src/index.js";
@@ -155,90 +153,5 @@ describe("the warm-up readiness gate", () => {
         now,
       ),
     ).toBe(1);
-  });
-});
-
-describe("the derived daily cap", () => {
-  it("uses the ceiling the account type carries when nothing is configured", () => {
-    expect(resolveInboxDailyCap({ ceiling: 30, configured: null })).toEqual({
-      ok: true,
-      value: 30,
-    });
-  });
-
-  it("has no cap at all when no provider account type has been recorded", () => {
-    const result = resolveInboxDailyCap({ ceiling: null, configured: 10 });
-
-    expect(result.ok).toBe(false);
-    expect(result).toMatchObject({
-      error: { code: "inbox_account_type_unknown" },
-    });
-  });
-
-  it("uses the configured downward override when one exists", () => {
-    expect(resolveInboxDailyCap({ ceiling: 30, configured: 12 })).toEqual({
-      ok: true,
-      value: 12,
-    });
-  });
-
-  // PRD V1-OUT-5: the cap is configurable downward only.
-  it("refuses a cap above the ceiling the account type allows", () => {
-    const result = evaluateInboxDailyCapChange(
-      { ceiling: 20, configured: null },
-      25,
-    );
-
-    expect(result).toMatchObject({
-      error: { ceiling: 20, code: "inbox_cap_above_ceiling" },
-      ok: false,
-    });
-  });
-
-  it("refuses raising a cap that is already lower", () => {
-    const result = evaluateInboxDailyCapChange(
-      { ceiling: 30, configured: 12 },
-      18,
-    );
-
-    expect(result).toMatchObject({
-      error: { code: "inbox_cap_raise_forbidden", current: 12 },
-      ok: false,
-    });
-  });
-
-  it("accepts a lowering and treats a resubmission as a no-op", () => {
-    expect(
-      evaluateInboxDailyCapChange({ ceiling: 30, configured: null }, 12),
-    ).toEqual({
-      ok: true,
-      value: 12,
-    });
-    expect(
-      evaluateInboxDailyCapChange({ ceiling: 30, configured: 12 }, 12),
-    ).toEqual({
-      ok: true,
-      value: 12,
-    });
-  });
-
-  it("refuses a cap that is not a positive whole number", () => {
-    for (const requested of [0, -5, 1.5, Number.NaN]) {
-      expect(
-        evaluateInboxDailyCapChange(
-          { ceiling: 30, configured: null },
-          requested,
-        ),
-      ).toMatchObject({ error: { code: "inbox_cap_out_of_range" }, ok: false });
-    }
-  });
-
-  it("refuses any change while the account type is unknown", () => {
-    expect(
-      evaluateInboxDailyCapChange({ ceiling: null, configured: null }, 10),
-    ).toMatchObject({
-      error: { code: "inbox_account_type_unknown" },
-      ok: false,
-    });
   });
 });

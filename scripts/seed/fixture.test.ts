@@ -166,12 +166,12 @@ test("every Brain item has a stable key and any evidence line exists", () => {
   }
 });
 
-test("seeded inboxes carry both readiness operands and a derived cap ceiling", () => {
+test("seeded inboxes carry both readiness operands and a provider cap", () => {
   assert.ok(sendingInboxes.length >= 1);
   for (const inbox of sendingInboxes) {
     assert.ok(inbox.warmupStartedDaysAgo > 0);
     assert.ok(inbox.healthScore >= 0 && inbox.healthScore <= 100);
-    assert.ok(inbox.dailyCapCeiling >= 1);
+    assert.ok(inbox.dailyCap >= 1);
     assert.ok(/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/u.test(inbox.localPart));
   }
 

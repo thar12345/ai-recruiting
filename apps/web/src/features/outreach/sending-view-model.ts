@@ -26,7 +26,6 @@ export type OutreachInboxGateCode =
 
 export type OutreachInboxView = Readonly<{
   configuredDailyCap: number | null;
-  dailyCapCeiling: number | null;
   effectiveDailyCap: number | null;
   elapsedHours: number | null;
   email: string;
@@ -142,7 +141,6 @@ function toInboxView(
 ): OutreachInboxView {
   return Object.freeze({
     configuredDailyCap: readiness.inbox.dailyCap,
-    dailyCapCeiling: readiness.inbox.dailyCapCeiling,
     effectiveDailyCap: readiness.effectiveDailyCap,
     elapsedHours: readiness.gate.elapsedHours,
     email: readiness.inbox.email,

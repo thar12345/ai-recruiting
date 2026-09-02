@@ -6,7 +6,6 @@ import { randomUUID } from "node:crypto";
 
 import {
   claimSendingInbox,
-  configureInboxDailyCap,
   launchCampaign,
   orderSendingDomain,
 } from "@provena/application";
@@ -46,26 +45,6 @@ const orderInputSchema = z
     roleId: z.uuid(),
     senderDisplayName: z.string().min(1).max(maximumNameLength),
     signatureText: z.string().min(1).max(maximumSignatureLength),
-  })
-  .strict();
-
-const capInputSchema = z
-  .object({
-    dailyCap: z
-      .string()
-      .regex(/^[1-9][0-9]{0,4}$/u)
-      .transform((value) => Number.parseInt(value, 10))
-      .refine((value) => value <= 32_767),
-    ceiling: z
-      .string()
-      .regex(/^[1-9][0-9]{0,4}$/u)
-      .transform((value) => Number.parseInt(value, 10)),
-    configured: z
-      .string()
-      .regex(/^(?:|[1-9][0-9]{0,4})$/u)
-      .transform((value) => (value === "" ? null : Number.parseInt(value, 10))),
-    roleId: z.uuid(),
-    sendingInboxId: z.uuid(),
   })
   .strict();
 
@@ -188,71 +167,6 @@ export async function orderSendingDomainAction(
   return state({ code: "domain-ordered", status: "success" });
 }
 
-/**
- * PRD V1-OUT-5. The form carries the ceiling and the configured cap the screen
- * rendered so an obvious raise is refused without a round trip; the database
- * refuses it again from the row it holds, which is what settles a race.
- */
-export async function configureInboxDailyCapAction(
-  _previousState: SendingMutationState,
-  formData: FormData,
-): Promise<SendingMutationState> {
-  const actor = await requireActiveMember();
-  const input = capInputSchema.safeParse(
-    exactFormData(
-      formData,
-      new Set([
-        "ceiling",
-        "configured",
-        "dailyCap",
-        "roleId",
-        "sendingInboxId",
-      ]),
-    ),
-  );
-  if (!input.success) return state({ code: "invalid-order", status: "error" });
-
-  const result = await executeSendingCommand((database) =>
-    configureInboxDailyCap(
-      database,
-      {
-        actorAuthUserId: actor.authUserId,
-        actorMemberId: actor.id,
-        dailyCap: input.data.dailyCap,
-        sendingInboxId: input.data.sendingInboxId,
-      },
-      { ceiling: input.data.ceiling, configured: input.data.configured },
-    ),
-  );
-  if (result === null) return state({ code: "unavailable", status: "error" });
-
-  if (!result.ok) {
-    if ("kind" in result.error) redirect("/not-authorized");
-    switch (result.error.code) {
-      case "inbox_cap_above_ceiling":
-        return state({ code: "cap-above-ceiling", status: "error" });
-      case "inbox_cap_raise_forbidden":
-        return state({ code: "cap-raise-forbidden", status: "error" });
-      case "inbox_account_type_unknown":
-        return state({ code: "no-account-type", status: "error" });
-      case "inbox_cap_out_of_range":
-        return state({ code: "invalid-order", status: "error" });
-      case "sending_inbox_not_found":
-        return state({ code: "not-found", status: "error" });
-    }
-  }
-
-  revalidateOutreach(input.data.roleId);
-  return state({ code: "cap-lowered", status: "success" });
-}
-
-/**
- * PRD V1-OUT-4: the hard block. This action refuses a launch on an inbox that
- * has not finished warming even when the button that reached it was never
- * rendered enabled, because a Server Function is reachable by direct POST. The
- * warm-up gate is one of several preconditions and the refusal names all of
- * them; there is no argument here that can skip any.
- */
 export async function launchCampaignAction(
   _previousState: SendingMutationState,
   formData: FormData,

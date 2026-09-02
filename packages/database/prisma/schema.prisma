@@ -204,7 +204,6 @@ model campaign_versions {
   sending_inbox_id                                                         String                         @db.Uuid
   sender_display_name                                                      String
   signature_text                                                           String
-  daily_cap_override                                                       Int?                           @db.SmallInt
   schema_version                                                           Int
   ai_run_id                                                                String?                        @db.Uuid
   created_by_member_id                                                     String                         @db.Uuid
@@ -1807,14 +1806,11 @@ model sending_inboxes {
   warmup_started_at            DateTime?                    @db.Timestamptz(6)
   warmup_health_score          Int?                         @db.SmallInt
   slow_ramp_enabled            Boolean                      @default(true)
-  provider_account_type        String?
-  daily_cap_ceiling            Int?                         @db.SmallInt
   assigned_role_id             String?                      @db.Uuid
   assigned_at                  DateTime?                    @db.Timestamptz(6)
   campaign_versions            campaign_versions[]
   message_participants         message_participants[]
   messages                     messages[]
-  sending_account_types        sending_account_types?       @relation(fields: [provider_account_type, daily_cap_ceiling], references: [account_type, daily_cap_ceiling], onDelete: Restrict, onUpdate: NoAction, map: "sending_inboxes_account_type_fkey")
   roles                        roles?                       @relation(fields: [assigned_role_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_inboxes_assigned_role_fkey")
   companies                    companies                    @relation(fields: [company_id], references: [id], onUpdate: NoAction)
   sending_domains              sending_domains              @relation(fields: [sending_domain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sending_inboxes_domain_company_fkey")
@@ -2391,17 +2387,6 @@ model person_highlights {
 
   @@unique([person_profile_snapshot_id, display_order], map: "person_highlights_snapshot_order_key")
   @@index([person_id], map: "person_highlights_person_idx")
-  @@schema("app")
-}
-
-model sending_account_types {
-  account_type      String            @id
-  daily_cap_ceiling Int               @db.SmallInt
-  purpose           String
-  added_at          DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  sending_inboxes   sending_inboxes[]
-
-  @@unique([account_type, daily_cap_ceiling], map: "sending_account_types_ceiling_key")
   @@schema("app")
 }
 

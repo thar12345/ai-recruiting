@@ -75,15 +75,6 @@ export {
   type VerifiedGoogleMemberReference,
 } from "./member.ts";
 export {
-  evaluateInboxDailyCapChange,
-  resolveInboxDailyCap,
-  type InboxCapChangeError,
-  type InboxCapChangeResult,
-  type InboxCapConfiguration,
-  type InboxCapUnknown,
-  type ResolvedInboxCap,
-} from "./inbox-daily-cap.ts";
-export {
   evaluateInboxWarmupGate,
   inboxWarmupStatuses,
   projectSafeToSendAt,

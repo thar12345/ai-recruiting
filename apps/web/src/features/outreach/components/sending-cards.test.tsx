@@ -3,14 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   claimSendingInboxAction: vi.fn(),
-  configureInboxDailyCapAction: vi.fn(),
   launchCampaignAction: vi.fn(),
   orderSendingDomainAction: vi.fn(),
 }));
 
 vi.mock("@/features/outreach/sending-actions", () => ({
   claimSendingInboxAction: mocks.claimSendingInboxAction,
-  configureInboxDailyCapAction: mocks.configureInboxDailyCapAction,
   launchCampaignAction: mocks.launchCampaignAction,
   orderSendingDomainAction: mocks.orderSendingDomainAction,
 }));
@@ -38,7 +36,6 @@ function isoHoursBefore(hours: number): string {
 function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
   return Object.freeze({
     configuredDailyCap: null,
-    dailyCapCeiling: 30,
     effectiveDailyCap: 30,
     elapsedHours: 500,
     email: "recruiting@warpcareers.com",
@@ -92,7 +89,6 @@ function view(
 
 describe("SendingSetupCard", () => {
   beforeEach(() => {
-    mocks.configureInboxDailyCapAction.mockReset();
     mocks.orderSendingDomainAction.mockReset();
   });
 
@@ -206,7 +202,6 @@ describe("SendingSetupCard", () => {
           inboxes: Object.freeze([
             inbox(),
             inbox({
-              dailyCapCeiling: 20,
               effectiveDailyCap: 20,
               email: "talent@warpcareers.com",
               id: "77777777-7777-4777-8777-777777777777",
@@ -306,40 +301,17 @@ describe("SendingSetupCard", () => {
     expect(screen.getByText(/24 of 96 hours warmed/iu)).toBeVisible();
   });
 
-  // PRD V1-OUT-5: no account type means no cap, and the card says so rather
-  // than offering a control that cannot work.
-  it("refuses to offer a cap control without a provider account type", () => {
+  // PRD V1-OUT-5, amended: the provider owns the cap, so the card reports it
+  // and never offers a control. An unreported cap says so rather than showing
+  // a number nobody has confirmed.
+  it("reports an unreported cap and offers no control over it", () => {
     renderWithIntl(
       <SendingSetupCard
         view={view({
           inboxes: Object.freeze([
             inbox({
-              dailyCapCeiling: null,
               effectiveDailyCap: null,
               sendable: false,
-              unusableReason: "account_type_unknown",
-            }),
-          ]),
-        })}
-      />,
-    );
-
-    expect(screen.getByText("No daily cap yet")).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "Lower cap" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("caps the cap input at the effective cap so it can only go down", () => {
-    renderWithIntl(
-      <SendingSetupCard
-        view={view({
-          inboxes: Object.freeze([
-            inbox({
-              configuredDailyCap: 12,
-              effectiveDailyCap: 12,
-              sendable: false,
-              unmet: Object.freeze(["health_below_threshold"] as const),
               warmupStatus: "warming",
             }),
           ]),
@@ -348,13 +320,11 @@ describe("SendingSetupCard", () => {
       />,
     );
 
-    const input = screen.getByLabelText(
-      "Daily cap for recruiting@warpcareers.com",
-    );
-
-    expect(input).toHaveAttribute("max", "12");
-    expect(input).toHaveAttribute("min", "1");
-    expect(screen.getByText(/only lowers the cap/iu)).toBeVisible();
+    expect(screen.getByText("Cap not reported yet")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Lower cap" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
   });
 
   // The wireframe collapses the setup card once an inbox is warmed, and opens
@@ -373,7 +343,6 @@ describe("SendingSetupCard", () => {
               safeToSendAt: null,
               sendable: false,
               timeProgress: null,
-              unusableReason: "account_type_unknown",
               warmupStatus: "not_started",
             }),
           ]),
@@ -402,9 +371,9 @@ describe("SendingSetupCard", () => {
   it("collapses once an inbox is warmed and stays open while warming", () => {
     const { unmount } = renderWithIntl(<SendingSetupCard view={view()} />);
 
-    expect(
-      screen.queryByLabelText("Daily cap for recruiting@warpcareers.com"),
-    ).not.toBeInTheDocument();
+    // The per-inbox detail is what the collapse hides, so its absence is what
+    // proves the card closed rather than merely rendered.
+    expect(screen.queryByText("Safe to send from")).not.toBeInTheDocument();
     unmount();
 
     renderWithIntl(
@@ -418,9 +387,7 @@ describe("SendingSetupCard", () => {
       />,
     );
 
-    expect(
-      screen.getByLabelText("Daily cap for recruiting@warpcareers.com"),
-    ).toBeVisible();
+    expect(screen.getByText("Safe to send from")).toBeVisible();
   });
 
   it("renders an error state rather than an empty card", () => {

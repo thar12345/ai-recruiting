@@ -1,11 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  configureInboxDailyCap,
   launchCampaign,
   loadRoleOutreachSetup,
   orderSendingDomain,
-  type ConfigureInboxDailyCapPortResult,
   type LaunchCampaignPortResult,
   type OrderSendingDomainPortResult,
   type OutreachActor,
@@ -34,13 +32,11 @@ function inbox(
 ): SendingInboxSnapshot {
   return Object.freeze({
     assignedRoleId: "66666666-6666-4666-8666-666666666666",
-    dailyCap: null,
-    dailyCapCeiling: 30,
+    dailyCap: 30,
     email: "recruiting@warpcareers.com",
     healthScore: 96,
     id: "11111111-1111-4111-8111-111111111111",
     localPart: "recruiting",
-    providerAccountType: "dfy_mailbox",
     retiredAt: null,
     slowRampEnabled: true,
     warmupEnabled: true,
@@ -95,13 +91,6 @@ function port(
       outcome: "assigned" as const,
     })),
     checkSendingDomainAvailability: vi.fn(async () => "unclaimed" as const),
-    configureInboxDailyCap: vi.fn(
-      async (): Promise<ConfigureInboxDailyCapPortResult> => ({
-        dailyCap: 12,
-        dailyCapCeiling: 30,
-        outcome: "configured",
-      }),
-    ),
     launchCampaign: vi.fn(async (): Promise<LaunchCampaignPortResult> => ({
       effectiveDailyCap: 30,
       healthScore: 96,
@@ -171,11 +160,10 @@ describe("loading the Role outreach setup", () => {
             inboxes: [
               inbox(),
               inbox({
-                dailyCapCeiling: 20,
+                dailyCap: 20,
                 email: "talent@warpcareers.com",
                 id: "77777777-7777-4777-8777-777777777777",
                 localPart: "talent",
-                providerAccountType: "airmail_mailbox",
               }),
             ],
           }),
@@ -390,86 +378,6 @@ describe("ordering the sending domain", () => {
     );
 
     expect(result).toMatchObject({ error: { code }, ok: false });
-  });
-});
-
-describe("configuring the daily cap", () => {
-  const command = Object.freeze({
-    ...actor,
-    dailyCap: 12,
-    sendingInboxId: "11111111-1111-4111-8111-111111111111",
-  });
-
-  it("lowers the cap below the derived ceiling", async () => {
-    const result = await configureInboxDailyCap(port(), command, {
-      ceiling: 30,
-      configured: null,
-    });
-
-    expect(result).toEqual({ dailyCap: 12, ok: true, outcome: "configured" });
-  });
-
-  it("refuses a raise above the derived ceiling without a round trip", async () => {
-    const sendingPort = port();
-    const result = await configureInboxDailyCap(
-      sendingPort,
-      { ...command, dailyCap: 40 },
-      { ceiling: 30, configured: null },
-    );
-
-    expect(result).toMatchObject({
-      error: { ceiling: 30, code: "inbox_cap_above_ceiling" },
-      ok: false,
-    });
-    expect(sendingPort.configureInboxDailyCap).not.toHaveBeenCalled();
-  });
-
-  it("refuses a raise above the cap already in force", async () => {
-    const result = await configureInboxDailyCap(
-      port(),
-      { ...command, dailyCap: 20 },
-      { ceiling: 30, configured: 12 },
-    );
-
-    expect(result).toMatchObject({
-      error: { code: "inbox_cap_raise_forbidden", current: 12 },
-      ok: false,
-    });
-  });
-
-  it("still refuses when the database wins the race", async () => {
-    const result = await configureInboxDailyCap(
-      port({
-        configureInboxDailyCap: vi.fn(
-          async (): Promise<ConfigureInboxDailyCapPortResult> => ({
-            dailyCap: 8,
-            dailyCapCeiling: 30,
-            outcome: "cap_raise_forbidden",
-          }),
-        ),
-      }),
-      command,
-      { ceiling: 30, configured: null },
-    );
-
-    expect(result).toMatchObject({
-      error: { code: "inbox_cap_raise_forbidden", current: 8 },
-      ok: false,
-    });
-  });
-
-  it("refuses any change while the account type is unknown", async () => {
-    const sendingPort = port();
-    const result = await configureInboxDailyCap(sendingPort, command, {
-      ceiling: null,
-      configured: null,
-    });
-
-    expect(result).toMatchObject({
-      error: { code: "inbox_account_type_unknown" },
-      ok: false,
-    });
-    expect(sendingPort.configureInboxDailyCap).not.toHaveBeenCalled();
   });
 });
 

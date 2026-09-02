@@ -127,7 +127,7 @@ values (
 
 insert into app.sending_inboxes (
   id, sending_domain_id, company_id, local_part, email,
-  provider_account_type, daily_cap_ceiling
+  daily_cap
 )
 values
   (
@@ -136,7 +136,6 @@ values
     '00000000-0000-4000-8000-000000000b21',
     'recruiting',
     'recruiting@assignmentcareers.example',
-    'dfy_mailbox',
     30
   ),
   (
@@ -145,7 +144,6 @@ values
     '00000000-0000-4000-8000-000000000b21',
     'talent',
     'talent@assignmentcareers.example',
-    'airmail_mailbox',
     20
   );
 

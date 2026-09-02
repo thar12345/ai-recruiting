@@ -36,7 +36,6 @@ export {
 export {
   checkSendingDomainAvailability,
   claimSendingInbox,
-  configureInboxDailyCap,
   launchCampaign,
   loadRoleOutreachSetup,
   orderSendingDomain,
@@ -46,10 +45,6 @@ export {
   type AssignSendingInboxCommand,
   type AssignSendingInboxPortResult,
   type ClaimSendingInboxResult,
-  type ConfigureInboxDailyCapCommand,
-  type ConfigureInboxDailyCapError,
-  type ConfigureInboxDailyCapPortResult,
-  type ConfigureInboxDailyCapResult,
   type LaunchCampaignCommand,
   type LaunchCampaignError,
   type LaunchCampaignPortResult,

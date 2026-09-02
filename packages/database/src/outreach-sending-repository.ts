@@ -2,7 +2,6 @@ import type {
   AssignSendingInboxCommand,
   AssignSendingInboxPortResult,
   CampaignSnapshot,
-  ConfigureInboxDailyCapPortResult,
   LaunchCampaignPortResult,
   OrderSendingDomainPortResult,
   OutreachActor,
@@ -68,7 +67,6 @@ const campaignStatuses: ReadonlySet<string> = new Set([
 const warmupStatuses: ReadonlySet<string> = new Set(inboxWarmupStatuses);
 
 const summaryKeys = Object.freeze([
-  "campaignDailyCapOverride",
   "campaignId",
   "campaignLockVersion",
   "campaignSendingInboxId",
@@ -97,13 +95,11 @@ const summaryKeys = Object.freeze([
 const inboxKeys = Object.freeze([
   "inboxDailyCap",
   "inboxAssignedRoleId",
-  "inboxDailyCapCeiling",
   "inboxEmail",
   "inboxHealthStatus",
   "inboxId",
   "inboxLastHealthSyncAt",
   "inboxLocalPart",
-  "inboxProviderAccountType",
   "inboxRetiredAt",
   "inboxSafeToSendAt",
   "inboxSlowRampEnabled",
@@ -117,12 +113,6 @@ const orderKeys = Object.freeze([
   "orderedCampaignId",
   "orderedOutboxEventId",
   "orderedSendingDomainId",
-  "outcome",
-] as const);
-
-const capKeys = Object.freeze([
-  "configuredDailyCap",
-  "configuredDailyCapCeiling",
   "outcome",
 ] as const);
 
@@ -148,16 +138,6 @@ const orderOutcomes: ReadonlySet<string> = new Set([
   "inbox_not_function_named",
   "inbox_required",
   "invalid_request",
-]);
-const capOutcomes: ReadonlySet<string> = new Set([
-  "configured",
-  "unchanged",
-  "actor_forbidden",
-  "inbox_not_found",
-  "account_type_unknown",
-  "cap_above_ceiling",
-  "cap_raise_forbidden",
-  "cap_out_of_range",
 ]);
 const launchOutcomes: ReadonlySet<string> = new Set([
   "launched",
@@ -315,11 +295,6 @@ function mapCampaign(
   return Object.freeze({
     clientReviewedVersionId: readNullableUuid(row.clientReviewedVersionId),
     currentVersionId: readNullableUuid(row.currentVersionId),
-    dailyCapOverride: readNullableSmallInt(
-      row.campaignDailyCapOverride,
-      1,
-      32_767,
-    ),
     id,
     launchedVersionId: readNullableUuid(row.launchedVersionId),
     lockVersion: readBigInt(row.campaignLockVersion),
@@ -338,12 +313,10 @@ function mapInbox(row: unknown): SendingInboxSnapshot {
   return Object.freeze({
     assignedRoleId: readNullableUuid(row.inboxAssignedRoleId),
     dailyCap: readNullableSmallInt(row.inboxDailyCap, 1, 32_767),
-    dailyCapCeiling: readNullableSmallInt(row.inboxDailyCapCeiling, 1, 32_767),
     email: readText(row.inboxEmail),
     healthScore: readNullableSmallInt(row.inboxWarmupHealthScore, 0, 100),
     id: readUuid(row.inboxId),
     localPart: readText(row.inboxLocalPart),
-    providerAccountType: readNullableText(row.inboxProviderAccountType),
     retiredAt: readNullableDate(row.inboxRetiredAt),
     slowRampEnabled: readBoolean(row.inboxSlowRampEnabled),
     warmupEnabled: readBoolean(row.inboxWarmupEnabled),
@@ -386,9 +359,7 @@ export function createOutreachSendingRepository(
         loaded.inbox_warmup_started_at as "inboxWarmupStartedAt",
         loaded.inbox_warmup_health_score as "inboxWarmupHealthScore",
         loaded.inbox_slow_ramp_enabled as "inboxSlowRampEnabled",
-        loaded.inbox_provider_account_type as "inboxProviderAccountType",
         loaded.inbox_daily_cap as "inboxDailyCap",
-        loaded.inbox_daily_cap_ceiling as "inboxDailyCapCeiling",
         loaded.inbox_safe_to_send_at as "inboxSafeToSendAt",
         loaded.inbox_health_status as "inboxHealthStatus",
         loaded.inbox_last_health_sync_at as "inboxLastHealthSyncAt",
@@ -459,55 +430,6 @@ export function createOutreachSendingRepository(
           row.outcome,
           availabilityOutcomes,
         );
-      } catch {
-        throw createError();
-      }
-    },
-
-    configureInboxDailyCap: async (
-      command,
-    ): Promise<ConfigureInboxDailyCapPortResult> => {
-      try {
-        const actorMemberId = normalizeUuidInput(command.actorMemberId);
-        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
-        const sendingInboxId = normalizeUuidInput(command.sendingInboxId);
-        if (
-          actorMemberId === null ||
-          actorAuthUserId === null ||
-          sendingInboxId === null ||
-          !Number.isSafeInteger(command.dailyCap) ||
-          command.dailyCap < 1 ||
-          command.dailyCap > 32_767
-        ) {
-          fail();
-        }
-
-        const rows = await execute`
-          select
-            configured.outcome,
-            configured.configured_daily_cap as "configuredDailyCap",
-            configured.configured_daily_cap_ceiling
-              as "configuredDailyCapCeiling"
-          from private.configure_inbox_daily_cap(
-            ${actorMemberId}::pg_catalog.uuid,
-            ${actorAuthUserId}::pg_catalog.uuid,
-            ${sendingInboxId}::pg_catalog.uuid,
-            ${command.dailyCap}::pg_catalog.int2
-          ) as configured
-        `;
-        const row = readSingleRow(rows, capKeys);
-        return Object.freeze({
-          dailyCap: readNullableSmallInt(row.configuredDailyCap, 1, 32_767),
-          dailyCapCeiling: readNullableSmallInt(
-            row.configuredDailyCapCeiling,
-            1,
-            32_767,
-          ),
-          outcome: readMember<ConfigureInboxDailyCapPortResult["outcome"]>(
-            row.outcome,
-            capOutcomes,
-          ),
-        });
       } catch {
         throw createError();
       }
@@ -618,7 +540,6 @@ export function createOutreachSendingRepository(
             loaded.sender_display_name as "senderDisplayName",
             loaded.signature_text as "signatureText",
             loaded.campaign_sending_inbox_id as "campaignSendingInboxId",
-            loaded.campaign_daily_cap_override as "campaignDailyCapOverride",
             loaded.published_member_count as "publishedMemberCount",
             loaded.policy_minimum_warmup_hours as "policyMinimumWarmupHours",
             loaded.policy_minimum_health_score as "policyMinimumHealthScore"

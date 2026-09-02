@@ -24,13 +24,11 @@ function inbox(
 ): SendingInboxSnapshot {
   return Object.freeze({
     assignedRoleId: roleId,
-    dailyCap: null,
-    dailyCapCeiling: 30,
+    dailyCap: 30,
     email: "recruiting@warpcareers.com",
     healthScore: 96,
     id: "11111111-1111-4111-8111-111111111111",
     localPart: "recruiting",
-    providerAccountType: "dfy_mailbox",
     retiredAt: null,
     slowRampEnabled: true,
     warmupEnabled: true,
@@ -47,7 +45,6 @@ function snapshot(
     campaign: Object.freeze({
       clientReviewedVersionId: null,
       currentVersionId: versionId,
-      dailyCapOverride: null,
       id: "33333333-3333-4333-8333-333333333333",
       launchedVersionId: null,
       lockVersion: BigInt(7),
@@ -160,22 +157,20 @@ describe("the Outreach sending view model", () => {
     ]);
   });
 
-  it("reports the missing cap when no provider account type is recorded", () => {
+  // PRD V1-OUT-5, amended: a cap the provider has not reported is reported as
+  // absent and blocks nothing.
+  it("reports an unreported cap without making it a launch gate", () => {
     const view = viewFor(
-      snapshot({
-        inboxes: Object.freeze([
-          inbox({ dailyCapCeiling: null, providerAccountType: null }),
-        ]),
-      }),
+      snapshot({ inboxes: Object.freeze([inbox({ dailyCap: null })]) }),
     );
 
     expect(view.inboxes[0]).toMatchObject({
-      dailyCapCeiling: null,
       effectiveDailyCap: null,
-      sendable: false,
-      unusableReason: "account_type_unknown",
+      sendable: true,
+      unusableReason: null,
     });
-    expect(view.launchGates).toContain("inbox_account_type");
+    expect(view.launchGates).not.toContain("inbox_account_type");
+    expect(view.launchGates).not.toContain("campaign_cap_override");
   });
 
   it("reports the live state from the campaign, not from the inbox", () => {
@@ -184,7 +179,6 @@ describe("the Outreach sending view model", () => {
         campaign: Object.freeze({
           clientReviewedVersionId: versionId,
           currentVersionId: versionId,
-          dailyCapOverride: null,
           id: "33333333-3333-4333-8333-333333333333",
           launchedVersionId: versionId,
           lockVersion: BigInt(9),

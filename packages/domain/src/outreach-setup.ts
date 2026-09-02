@@ -4,10 +4,6 @@ import {
   type InboxWarmupPolicy,
   type InboxWarmupStatus,
 } from "./inbox-warmup.ts";
-import {
-  resolveInboxDailyCap,
-  type InboxCapConfiguration,
-} from "./inbox-daily-cap.ts";
 
 /**
  * The Outreach tab is one route showing one of five states. The state is
@@ -38,13 +34,15 @@ export const outreachSetupStates = Object.freeze([
 export type SendingInboxSnapshot = Readonly<{
   /** The Role holding this inbox, or null when it is a warm spare. */
   assignedRoleId: string | null;
+  /**
+   * Sends per day the provider reports for this mailbox. Provider-owned:
+   * Provena never writes it, and null means the provider has not reported one.
+   */
   dailyCap: number | null;
-  dailyCapCeiling: number | null;
   email: string;
   healthScore: number | null;
   id: string;
   localPart: string;
-  providerAccountType: string | null;
   retiredAt: Date | null;
   slowRampEnabled: boolean;
   warmupEnabled: boolean;
@@ -53,7 +51,7 @@ export type SendingInboxSnapshot = Readonly<{
 }>;
 
 export type SendingInboxReadiness = Readonly<{
-  /** The effective cap, or null when no account type has been recorded. */
+  /** What the provider reported, or null when it has not reported yet. */
   effectiveDailyCap: number | null;
   gate: InboxWarmupGateResult;
   inbox: SendingInboxSnapshot;
@@ -63,16 +61,10 @@ export type SendingInboxReadiness = Readonly<{
 }>;
 
 export type InboxUnusableReason =
-  | "account_type_unknown"
-  | "retired"
-  | "warmup_disabled"
-  | "warmup_failed"
-  | "warmup_paused";
+  "retired" | "warmup_disabled" | "warmup_failed" | "warmup_paused";
 
 export type CampaignLaunchGate =
-  | "campaign_cap_override"
   | "client_review"
-  | "inbox_account_type"
   | "inbox_unusable"
   | "published_members"
   | "sending_inbox"
@@ -90,8 +82,6 @@ export const campaignLaunchGates = Object.freeze([
   "warmup_health_unknown",
   "warmup_health",
   "inbox_unusable",
-  "inbox_account_type",
-  "campaign_cap_override",
   "client_review",
   "published_members",
 ] as const satisfies readonly CampaignLaunchGate[]);
@@ -122,7 +112,6 @@ function unusableReason(
   // PRD V1-OUT-5: warm-up stays on permanently, so an inbox with it switched
   // off is not one V1 sends from.
   if (!inbox.warmupEnabled) return "warmup_disabled";
-  if (inbox.dailyCapCeiling === null) return "account_type_unknown";
   return null;
 }
 
@@ -136,15 +125,10 @@ export function evaluateSendingInbox(
     policy,
     now,
   );
-  const configuration: InboxCapConfiguration = {
-    ceiling: inbox.dailyCapCeiling,
-    configured: inbox.dailyCap,
-  };
-  const cap = resolveInboxDailyCap(configuration);
   const reason = unusableReason(inbox);
 
   return Object.freeze({
-    effectiveDailyCap: cap.ok ? cap.value : null,
+    effectiveDailyCap: inbox.dailyCap,
     gate,
     inbox,
     sendable: gate.ready && reason === null,
@@ -247,8 +231,6 @@ export type CampaignLaunchDecision =
 export type CampaignLaunchInput = Readonly<{
   clientReviewedVersionId: string | null;
   currentVersionId: string | null;
-  /** The version's requested cap, which may not exceed the inbox's. */
-  dailyCapOverride: number | null;
   inbox: SendingInboxReadiness | null;
   publishedMemberCount: number;
 }>;
@@ -284,22 +266,8 @@ export function evaluateCampaignLaunch(
           break;
       }
     }
-    if (
-      input.inbox.unusableReason !== null &&
-      input.inbox.unusableReason !== "account_type_unknown"
-    ) {
+    if (input.inbox.unusableReason !== null) {
       unmet.push("inbox_unusable");
-    }
-    if (input.inbox.effectiveDailyCap === null) {
-      unmet.push("inbox_account_type");
-    } else if (
-      input.dailyCapOverride !== null &&
-      input.dailyCapOverride > input.inbox.effectiveDailyCap
-    ) {
-      // PRD V1-OUT-5: a version asking for more than the inbox allows is
-      // refused rather than quietly clamped, so the disagreement about how much
-      // this inbox may send is visible instead of silently resolved.
-      unmet.push("campaign_cap_override");
     }
   }
 

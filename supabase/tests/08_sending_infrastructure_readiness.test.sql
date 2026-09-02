@@ -1,6 +1,6 @@
 begin;
 
-select plan(34);
+select plan(29);
 
 select ok(
   exists (
@@ -31,7 +31,6 @@ values
     || 'text,text,text,uuid)',
     true
   ),
-  ('private.configure_inbox_daily_cap(uuid,uuid,uuid,smallint)', true),
   ('private.launch_campaign(uuid,uuid,uuid,bigint,uuid)', true),
   (
     'private.inbox_warmup_is_ready(timestamptz,smallint,integer,smallint,'
@@ -50,7 +49,7 @@ select is(
     where function_row.proowner = 'provena_migrator'::pg_catalog.regrole
       and function_row.proconfig = array['search_path=""']::text[]
   ),
-  9,
+  8,
   'every sending function is an empty-path routine owned by the migrator'
 );
 
@@ -108,20 +107,11 @@ select ok(
   'an inbox local part must be an approved function name'
 );
 
--- PRD V1-OUT-5: the ceiling on the row is provably the one the account type
--- carries, so a writer cannot invent a higher one.
+-- PRD V1-OUT-5, amended: the provider owns the cap, so Provena keeps no
+-- account-type table and copies no ceiling beside it.
 select ok(
-  exists (
-    select 1
-    from pg_catalog.pg_constraint as constraint_row
-    where constraint_row.conrelid = pg_catalog.to_regclass('app.sending_inboxes')
-      and constraint_row.conname = 'sending_inboxes_account_type_fkey'
-      and constraint_row.contype = 'f'
-      and constraint_row.convalidated
-      and constraint_row.confrelid
-        = pg_catalog.to_regclass('app.sending_account_types')
-  ),
-  'the copied cap ceiling is bound to the account type it came from'
+  pg_catalog.to_regclass('app.sending_account_types') is null,
+  'no account-type reference table remains'
 );
 
 select ok(
@@ -166,14 +156,12 @@ select is(
       and attribute.attname in (
         'warmup_started_at',
         'warmup_health_score',
-        'slow_ramp_enabled',
-        'provider_account_type',
-        'daily_cap_ceiling'
+        'slow_ramp_enabled'
       )
       and not attribute.attisdropped
   ),
-  5,
-  'the inbox stores both gate operands, the ramp flag, and the account type'
+  3,
+  'the inbox stores both gate operands and the ramp flag'
 );
 
 select is(
@@ -404,83 +392,34 @@ select is(
   'the ordered campaign carries a per-campaign sending identity'
 );
 
--- PRD V1-OUT-5: with no account type there is no ceiling and therefore no cap.
-select is(
-  (
-    select capped.outcome
-    from private.configure_inbox_daily_cap(
-      '00000000-0000-4000-8000-000000000811',
-      '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'inbox'),
-      10::smallint
-    ) as capped
-  ),
-  'account_type_unknown',
-  'an inbox with no recorded account type has no configurable cap'
-);
-
 -- The clock is satisfied and the health score is not, so the cases below prove
 -- that elapsed time alone does not open the gate. The score must stay under
 -- app.sending_warmup_policy.minimum_health_score for that to hold.
 update app.sending_inboxes
 set
-  provider_account_type = 'airmail_mailbox',
-  daily_cap_ceiling = 20,
+  daily_cap = 20,
   warmup_status = 'warming',
   warmup_started_at = pg_catalog.transaction_timestamp()
     - pg_catalog.make_interval(hours => 120),
   warmup_health_score = 61
 where id = (select value from sending_fixture_ids where label = 'inbox');
 
-select is(
-  (
-    select capped.outcome
-    from private.configure_inbox_daily_cap(
-      '00000000-0000-4000-8000-000000000811',
-      '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'inbox'),
-      25::smallint
-    ) as capped
-  ),
-  'cap_above_ceiling',
-  'a cap above the ceiling the account type carries is refused'
-);
-
-select is(
-  (
-    select capped.outcome
-    from private.configure_inbox_daily_cap(
-      '00000000-0000-4000-8000-000000000811',
-      '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'inbox'),
-      12::smallint
-    ) as capped
-  ),
-  'configured',
-  'the cap may be lowered below the derived ceiling'
-);
-
-select is(
-  (
-    select capped.outcome
-    from private.configure_inbox_daily_cap(
-      '00000000-0000-4000-8000-000000000811',
-      '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'inbox'),
-      18::smallint
-    ) as capped
-  ),
-  'cap_raise_forbidden',
-  'raising a configured cap back toward the ceiling is refused'
+-- PRD V1-OUT-5, amended: the provider owns the cap, so no protected function
+-- writes it and the web role has no door to reach it through.
+select ok(
+  pg_catalog.to_regprocedure(
+    'private.configure_inbox_daily_cap(uuid,uuid,uuid,smallint)'
+  ) is null,
+  'no protected function configures a daily cap'
 );
 
 select throws_ok(
   $$update app.sending_inboxes
-    set daily_cap = 25
+    set daily_cap = 0
     where local_part = 'recruiting'$$,
   '23514',
   null,
-  'the check constraint refuses a cap above the stored ceiling'
+  'the check constraint still refuses a cap of zero'
 );
 
 -- PRD V1-OUT-27: day five elapsed with health below threshold keeps the gate
@@ -591,89 +530,6 @@ select is(
   ),
   'draft',
   'no blocked launch attempt moved the campaign out of draft'
-);
-
--- PRD V1-OUT-5: the version override's upper bound is the inbox's effective
--- cap. It is refused rather than clamped, so the disagreement is visible.
--- Versions are immutable, so a changed cap is a new version, which is exactly
--- how the sequence editor will have to do it too.
-create function pg_temp.add_capped_version(
-  p_version_number integer,
-  p_daily_cap_override smallint
-)
-returns void
-language plpgsql
-as $add_capped_version$
-declare
-  new_version_id uuid := pg_catalog.gen_random_uuid();
-  target_campaign_id uuid :=
-    (select value from sending_fixture_ids where label = 'campaign');
-begin
-  insert into app.campaign_versions (
-    id,
-    campaign_id,
-    company_id,
-    version_number,
-    sending_inbox_id,
-    sender_display_name,
-    signature_text,
-    daily_cap_override,
-    schema_version,
-    created_by_member_id
-  )
-  select
-    new_version_id,
-    target_campaign_id,
-    version_row.company_id,
-    p_version_number,
-    version_row.sending_inbox_id,
-    version_row.sender_display_name,
-    version_row.signature_text,
-    p_daily_cap_override,
-    1,
-    version_row.created_by_member_id
-  from app.campaign_versions as version_row
-  where version_row.campaign_id = target_campaign_id
-    and version_row.version_number = 1;
-
-  update app.campaigns
-  set current_version_id = new_version_id
-  where id = target_campaign_id;
-end
-$add_capped_version$;
-
-select pg_temp.add_capped_version(2, 45::smallint);
-
-select ok(
-  (
-    select launched.unmet_gates
-    from private.launch_campaign(
-      '00000000-0000-4000-8000-000000000811',
-      '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'campaign'),
-      null::bigint,
-      '00000000-0000-4000-8000-000000000841'
-    ) as launched
-  ) @> array['campaign_cap_override'],
-  'a version asking for more than the inbox allows is refused, not clamped'
-);
-
-select pg_temp.add_capped_version(3, 8::smallint);
-
-select ok(
-  not (
-    (
-      select launched.unmet_gates
-      from private.launch_campaign(
-        '00000000-0000-4000-8000-000000000811',
-        '00000000-0000-4000-8000-000000000801',
-        (select value from sending_fixture_ids where label = 'campaign'),
-        null::bigint,
-        '00000000-0000-4000-8000-000000000841'
-      ) as launched
-    ) @> array['campaign_cap_override']
-  ),
-  'an override at or below the inbox cap raises no gate'
 );
 
 select is(

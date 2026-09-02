@@ -347,14 +347,6 @@ export function createDatabase(
       });
       return closing;
     },
-    configureInboxDailyCap: async (
-      ...arguments_: Parameters<OutreachSendingPort["configureInboxDailyCap"]>
-    ) => {
-      if (closed || options.runtime !== "web") {
-        throw new RuntimeDatabaseError();
-      }
-      return outreachSending.configureInboxDailyCap(...arguments_);
-    },
     createDraftRole: async (
       ...arguments_: Parameters<RoleIntakePort["createDraftRole"]>
     ) => {
