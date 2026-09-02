@@ -147,9 +147,10 @@ or provider credits produces a safe visible failure without changing the
 transcript. Tests use a deterministic fake and never call OpenAI.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
-suppression remains client-only because its protected functions and grants are
-not written. The generic durable dispatcher remains inactive; the live A2
-dispatcher hard-rejects any non-Role-Brain event allowlist. The
+suppression persists through active-Member-pair-checked protected functions for
+apply, revoke, and the matching read. The generic durable dispatcher remains
+inactive; the live A2 dispatcher hard-rejects any non-Role-Brain event
+allowlist. The
 web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
 continuing Member authorization, logout, and an authoritative Settings
 allowlist around the remaining fixture-backed surfaces. The hosted Google
