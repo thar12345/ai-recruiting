@@ -21,6 +21,7 @@ export {
   FakeOutreachSendProvider,
   FakeReplySyncProvider,
   InMemoryProviderIdempotency,
+  type IdempotencyAmbiguity,
   type ReconcileBehavior,
   type SendBehavior,
 } from "./provider-fakes.ts";
