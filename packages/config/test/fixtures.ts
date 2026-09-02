@@ -43,6 +43,7 @@ export const hostedWorkflowsEnv = {
   INNGEST_SIGNING_KEY: "test-only-inngest-signing-key",
   INNGEST_SIGNING_KEY_FALLBACK: "test-only-inngest-fallback-key",
   OTEL_SERVICE_NAME: "provena-workflows",
+  OPENAI_API_KEY: "test-only-openai-key",
   WORKER_DATABASE_URL:
     "postgresql://provena_worker_login_green.abcdefghijklmnopqrst:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require",
 } satisfies EnvironmentFixture;
@@ -74,6 +75,7 @@ export const localWorkflowsEnv = {
   ...sharedLocalEnv,
   INNGEST_SIGNING_KEY: "test-only-inngest-signing-key",
   OTEL_SERVICE_NAME: "provena-workflows",
+  OPENAI_API_KEY: "test-only-openai-key",
   WORKER_DATABASE_URL:
     "postgresql://provena_worker_login:test-only@127.0.0.1:54322/postgres",
 } satisfies EnvironmentFixture;

@@ -50,6 +50,22 @@ function databaseHandle(
   compatibility: Awaited<ReturnType<Database["checkSchemaCompatibility"]>>,
 ) {
   return {
+    claim: vi.fn().mockResolvedValue([]),
+    claimRoleBrainGeneration: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    completeRoleBrainGeneration: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    failRoleBrainGeneration: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    markPublished: vi.fn().mockResolvedValue("claim_lost"),
+    raise: vi.fn().mockResolvedValue(undefined),
+    recordFailure: vi.fn().mockResolvedValue("claim_lost"),
+    requestRoleBrainGeneration: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     addAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -72,6 +88,9 @@ function databaseHandle(
     createDraftRole: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    deadLetterRoleBrainGeneration: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
     findActiveMember: vi.fn().mockResolvedValue(null),
     launchCampaign: vi.fn().mockResolvedValue({
       effectiveDailyCap: null,

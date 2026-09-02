@@ -378,6 +378,56 @@ test.describe("live Roles register", () => {
     }
   });
 
+  test("queues grounded Role Brain extraction without requiring a live OpenAI call", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createRolesDashboardFixture({
+      authUserId: syntheticSession.ids.authUserId,
+      memberId: syntheticSession.ids.memberId,
+    });
+    await page.goto(`/roles/${fixture.draftRoleId}`);
+
+    const transcriptCard = page
+      .locator('[data-slot="card"]')
+      .filter({ hasText: role.overview.transcript.liveDescription });
+    await transcriptCard
+      .getByLabel(role.overview.transcript.pasteLabel)
+      .fill(
+        "Manager: Distributed systems experience is required.\nManager: Salary was not discussed.",
+      );
+    await submitServerAction(
+      page,
+      transcriptCard.getByRole("button", {
+        name: role.overview.transcript.savePaste,
+      }),
+    );
+
+    const brainCard = page
+      .locator('[data-slot="card"]')
+      .filter({ hasText: role.overview.brain.title });
+    await submitServerAction(
+      page,
+      brainCard.getByRole("button", {
+        name: role.overview.brain.generation.extract,
+      }),
+    );
+    await expect(
+      brainCard.getByText(role.overview.brain.generation.processingTitle),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      brainCard.getByText(role.overview.brain.generation.processingTitle),
+    ).toBeVisible();
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-brain-generation-pending-mobile-axe-results",
+      page,
+      testInfo,
+    });
+  });
+
   test("falls back from an unsafe JD URL, creates one atomic Draft, and reopens it safely", async ({
     page,
     syntheticSession,

@@ -1,4 +1,6 @@
 import {
+  type RoleBrainCoverage,
+  type RoleBrainSection,
   transcriptMaximumBytes,
   transcriptMaximumLines,
   type TranscriptLine,
@@ -73,8 +75,43 @@ export type RoleTranscriptSnapshot = Readonly<{
 
 export type RoleBrainWorkspaceSnapshot = Readonly<{
   companyId: string;
+  currentVersion: Readonly<{
+    coverage: Readonly<Record<RoleBrainSection, RoleBrainCoverage>>;
+    createdAt: Date;
+    id: string;
+    items: readonly Readonly<{
+      displayText: string;
+      evidence: readonly Readonly<{
+        lineId: string;
+        lineNumber: number;
+        speakerLabel: string | null;
+        text: string;
+      }>[];
+      id: string;
+      ordinal: number;
+      originKind: "ai_extracted" | "human_authored";
+      section: RoleBrainSection;
+      stableKey: string;
+    }>[];
+    source: "ai" | "human_edit" | "import";
+    versionNumber: number;
+  }> | null;
   currentVersionId: string | null;
+  generation: Readonly<{
+    createdAt: Date;
+    errorCode: string | null;
+    jobId: string;
+    status:
+      | "cancelled"
+      | "dead_lettered"
+      | "failed"
+      | "pending"
+      | "processing"
+      | "succeeded";
+    transcriptId: string;
+  }> | null;
   latestApprovedVersionId: string | null;
+  lockVersion: number;
   roleBrainId: string;
   roleId: string;
   transcripts: readonly RoleTranscriptSnapshot[];

@@ -8,7 +8,8 @@
       "types": "./src/jd-extraction/index.ts",
       "default": "./src/jd-extraction/index.ts"
     },
-    "./outreach/execution": "./src/outreach/execution.ts"
+    "./outreach/execution": "./src/outreach/execution.ts",
+    "./role-brain/openai": "./src/role-brain/openai-role-brain.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -17,6 +18,7 @@
   },
   "dependencies": {
     "@provena/application": "workspace:*",
+    "openai": "7.9.0",
     "parse5": "8.0.1",
     "server-only": "0.0.1"
   },

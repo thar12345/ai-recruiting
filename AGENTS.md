@@ -21,8 +21,8 @@ it sends as; archiving a Role stops its campaign and keeps the domain and
 mailboxes attached, so un-archiving restores them. The warm-up readiness policy
 and Provena's fifteen-a-day per-mailbox cap are stored rows rather than
 constants, and nothing enforces that cap yet because nothing sends yet. That slice
-appends an outbox row and makes no provider call; no dispatcher drains it yet,
-so no external side effect exists. The Roles home is a read-only exception: its
+appends an outbox row and makes no provider call; the A2-only dispatcher does
+not claim it, so no external side effect exists. The Roles home is a read-only exception: its
 lifecycle tabs, event-derived health, and Role route identity load through
 active-Member-pair-checked protected functions. Contacted/In-sequence remains
 explicitly unavailable until Engineer B publishes B-A1-READ; A1 does not inspect
@@ -34,8 +34,16 @@ B-A1-READ are absent. The Role Overview transcript panel is now a live A2
 exception: an active Member can paste text or privately upload a validated
 `.txt`, `.md`, or `.vtt` file, and immutable transcript versions and stable
 source lines load from PostgreSQL after reload. Uploaded bytes use the private
-`intake-transcripts` Storage bucket; no checked path sends transcript content to
-AI. Brain extraction, editing, approval, and the Brain readiness operand remain
+`intake-transcripts` Storage bucket. An active Member can request asynchronous
+Role Brain extraction from the latest transcript. The A2-only dispatcher claims
+only `provena/role-brain.generate.requested.v1`; the worker reloads transcript
+text inside one sensitive step, calls OpenAI Structured Outputs with `store:
+false`, validates every generated item against same-transcript source lines,
+and persists one immutable nine-section draft. Missing configuration, provider
+credits, refusal, timeout, invalid output, and exhausted retries are controlled
+visible states. Local and CI tests use synthetic transcripts and fake provider
+responses. No Company Brain, Outreach, or Engineer B event can be claimed by
+this dispatcher. Brain editing, approval, and the Brain readiness operand remain
 unavailable until their later A2 slices land. The Sourcing, Candidates, and
 Outreach tab controls are
 disabled with an explanation, but direct sub-route enforcement is not implemented
@@ -72,9 +80,9 @@ or audits.
 Settings now lists active Members from PostgreSQL and provides audited
 add/reactivation and final-Member-safe revocation commands; revocation blocks
 the next guarded request without globally deleting Supabase sessions. Hosted
-Auth/provider activation, recruiting repositories and commands, provider/AI
-execution, and other product mutations remain inactive until their feature-owned
-vertical slices land. Verify this boundary in the code and `README.md`; update
+Auth/provider activation and other provider/AI execution remain inactive except
+for the A2 Role Brain adapter above. Other product mutations remain inactive
+until their feature-owned vertical slices land. Verify this boundary in the code and `README.md`; update
 this section and the README when it changes. Never invent an API, table,
 provider capability, or deployment merely because a target document describes
 it.

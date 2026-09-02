@@ -3,9 +3,15 @@ import type {
   RecordRoleTranscriptCommand,
   RecordRoleTranscriptPortResult,
   RoleBrainPort,
+  RoleBrainWorkspaceSnapshot,
   RoleTranscriptSnapshot,
 } from "@provena/application";
 import type { TranscriptSourceKind } from "@provena/domain";
+import {
+  roleBrainSections,
+  type RoleBrainCoverage,
+  type RoleBrainSection,
+} from "@provena/domain";
 
 export type RoleBrainQueryExecutor = (
   query: TemplateStringsArray,
@@ -52,6 +58,37 @@ const workspaceKeys = Object.freeze([
   "transcriptMediaType",
   "transcriptSourceKind",
   "transcriptVersionNumber",
+] as const);
+const generationStateKeys = Object.freeze([
+  "companyId",
+  "currentVersionCreatedAt",
+  "currentVersionId",
+  "currentVersionNumber",
+  "currentVersionSource",
+  "evidenceLineId",
+  "evidenceLineNumber",
+  "evidenceSpeakerLabel",
+  "evidenceText",
+  "generationCreatedAt",
+  "generationErrorCode",
+  "generationJobId",
+  "generationStatus",
+  "generationTranscriptId",
+  "itemCreatedByMemberId",
+  "itemDisplayText",
+  "itemExemptionReason",
+  "itemId",
+  "itemOrdinal",
+  "itemOriginKind",
+  "itemParentId",
+  "itemSection",
+  "itemStableKey",
+  "latestApprovedVersionId",
+  "lockVersion",
+  "outcome",
+  "roleBrainId",
+  "roleId",
+  "sectionCoverage",
 ] as const);
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -365,11 +402,218 @@ function mapWorkspaceResult(value: unknown): LoadRoleBrainWorkspacePortResult {
     outcome: "loaded",
     workspace: Object.freeze({
       companyId,
+      currentVersion: null,
       currentVersionId,
+      generation: null,
       latestApprovedVersionId,
+      lockVersion: 0,
       roleBrainId,
       roleId,
       transcripts: Object.freeze(snapshots),
+    }),
+  });
+}
+
+const generationStatuses = new Set([
+  "cancelled",
+  "dead_lettered",
+  "failed",
+  "pending",
+  "processing",
+  "succeeded",
+] as const);
+const versionSources = new Set(["ai", "human_edit", "import"] as const);
+const itemOrigins = new Set(["ai_extracted", "human_authored"] as const);
+
+function readCoverage(value: unknown) {
+  if (!isRecord(value) || !hasExactKeys(value, roleBrainSections)) return null;
+  const coverage = {} as Record<RoleBrainSection, RoleBrainCoverage>;
+  for (const section of roleBrainSections) {
+    const entry = value[section];
+    if (entry !== "covered" && entry !== "not_covered") return null;
+    coverage[section] = entry;
+  }
+  return Object.freeze(coverage);
+}
+
+function mergeGenerationState(
+  base: Extract<LoadRoleBrainWorkspacePortResult, { outcome: "loaded" }>,
+  value: unknown,
+): LoadRoleBrainWorkspacePortResult {
+  const rows = exactRows(value, generationStateKeys);
+  if (rows === null) throw new Error("Invalid Role Brain generation state.");
+  const first = rows[0]!;
+  if (first.outcome !== "loaded") {
+    throw new Error("Invalid Role Brain generation state.");
+  }
+  const roleId = readUuid(first.roleId);
+  const companyId = readUuid(first.companyId);
+  const roleBrainId = readUuid(first.roleBrainId);
+  const currentVersionId = readNullableUuid(first.currentVersionId);
+  const latestApprovedVersionId = readNullableUuid(
+    first.latestApprovedVersionId,
+  );
+  const lockVersion = readInteger(first.lockVersion);
+  if (
+    roleId !== base.workspace.roleId ||
+    companyId !== base.workspace.companyId ||
+    roleBrainId !== base.workspace.roleBrainId ||
+    currentVersionId === undefined ||
+    latestApprovedVersionId === undefined ||
+    currentVersionId !== base.workspace.currentVersionId ||
+    latestApprovedVersionId !== base.workspace.latestApprovedVersionId ||
+    lockVersion === null ||
+    lockVersion < 0
+  ) {
+    throw new Error("Invalid Role Brain generation state.");
+  }
+
+  let generation: typeof base.workspace.generation = null;
+  if (first.generationJobId !== null) {
+    const jobId = readUuid(first.generationJobId);
+    const transcriptId = readUuid(first.generationTranscriptId);
+    const createdAt = readDate(first.generationCreatedAt);
+    if (
+      jobId === null ||
+      transcriptId === null ||
+      createdAt === null ||
+      typeof first.generationStatus !== "string" ||
+      !generationStatuses.has(first.generationStatus as never) ||
+      (first.generationErrorCode !== null &&
+        typeof first.generationErrorCode !== "string")
+    ) {
+      throw new Error("Invalid Role Brain generation state.");
+    }
+    generation = Object.freeze({
+      createdAt,
+      errorCode: first.generationErrorCode,
+      jobId,
+      status: first.generationStatus as NonNullable<
+        typeof base.workspace.generation
+      >["status"],
+      transcriptId,
+    });
+  }
+
+  let currentVersion: typeof base.workspace.currentVersion = null;
+  if (currentVersionId !== null) {
+    const versionNumber = readInteger(first.currentVersionNumber);
+    const createdAt = readDate(first.currentVersionCreatedAt);
+    const coverage = readCoverage(first.sectionCoverage);
+    if (
+      versionNumber === null ||
+      versionNumber < 1 ||
+      createdAt === null ||
+      typeof first.currentVersionSource !== "string" ||
+      !versionSources.has(first.currentVersionSource as never) ||
+      coverage === null
+    ) {
+      throw new Error("Invalid Role Brain generation state.");
+    }
+    const itemOrder: string[] = [];
+    type BrainItem = NonNullable<
+      RoleBrainWorkspaceSnapshot["currentVersion"]
+    >["items"][number];
+    const items = new Map<
+      string,
+      Omit<BrainItem, "evidence"> & {
+        evidence: Array<BrainItem["evidence"][number]>;
+      }
+    >();
+    for (const row of rows) {
+      if (
+        row.roleId !== roleId ||
+        row.companyId !== companyId ||
+        row.roleBrainId !== roleBrainId ||
+        row.currentVersionId !== currentVersionId ||
+        row.latestApprovedVersionId !== latestApprovedVersionId
+      ) {
+        throw new Error("Invalid Role Brain generation state.");
+      }
+      if (row.itemId === null) continue;
+      const itemId = readUuid(row.itemId);
+      const ordinal = readInteger(row.itemOrdinal);
+      if (
+        itemId === null ||
+        ordinal === null ||
+        ordinal < 0 ||
+        typeof row.itemStableKey !== "string" ||
+        typeof row.itemSection !== "string" ||
+        !roleBrainSections.includes(row.itemSection as RoleBrainSection) ||
+        typeof row.itemDisplayText !== "string" ||
+        typeof row.itemOriginKind !== "string" ||
+        !itemOrigins.has(row.itemOriginKind as never)
+      ) {
+        throw new Error("Invalid Role Brain generation state.");
+      }
+      let item = items.get(itemId);
+      if (item === undefined) {
+        item = {
+          displayText: row.itemDisplayText,
+          evidence: [],
+          id: itemId,
+          ordinal,
+          originKind: row.itemOriginKind as "ai_extracted" | "human_authored",
+          section: row.itemSection as RoleBrainSection,
+          stableKey: row.itemStableKey,
+        };
+        items.set(itemId, item);
+        itemOrder.push(itemId);
+      }
+      if (row.evidenceLineId !== null) {
+        const lineId = readUuid(row.evidenceLineId);
+        const lineNumber = readInteger(row.evidenceLineNumber);
+        if (
+          lineId === null ||
+          lineNumber === null ||
+          lineNumber < 1 ||
+          typeof row.evidenceText !== "string" ||
+          (row.evidenceSpeakerLabel !== null &&
+            typeof row.evidenceSpeakerLabel !== "string")
+        ) {
+          throw new Error("Invalid Role Brain generation state.");
+        }
+        item.evidence.push(
+          Object.freeze({
+            lineId,
+            lineNumber,
+            speakerLabel: row.evidenceSpeakerLabel,
+            text: row.evidenceText,
+          }),
+        );
+      }
+    }
+    currentVersion = Object.freeze({
+      coverage,
+      createdAt,
+      id: currentVersionId,
+      items: Object.freeze(
+        itemOrder.map((itemId) => {
+          const item = items.get(itemId)!;
+          return Object.freeze({
+            ...item,
+            evidence: Object.freeze(item.evidence),
+          });
+        }),
+      ),
+      source: first.currentVersionSource as "ai" | "human_edit" | "import",
+      versionNumber,
+    });
+  } else if (
+    rows.length !== 1 ||
+    first.currentVersionNumber !== null ||
+    first.itemId !== null
+  ) {
+    throw new Error("Invalid Role Brain generation state.");
+  }
+
+  return Object.freeze({
+    outcome: "loaded",
+    workspace: Object.freeze({
+      ...base.workspace,
+      currentVersion,
+      generation,
+      lockVersion,
     }),
   });
 }
@@ -421,7 +665,37 @@ export function createRoleBrainRepository(
             ${roleId}::uuid
           )
         `;
-        return mapWorkspaceResult(rows);
+        const base = mapWorkspaceResult(rows);
+        if (base.outcome !== "loaded") return base;
+        const generationRows = await execute`
+          select outcome, role_id as "roleId", company_id as "companyId",
+            role_brain_id as "roleBrainId", lock_version as "lockVersion",
+            current_version_id as "currentVersionId",
+            latest_approved_version_id as "latestApprovedVersionId",
+            current_version_number as "currentVersionNumber",
+            current_version_source as "currentVersionSource",
+            current_version_created_at as "currentVersionCreatedAt",
+            section_coverage_json as "sectionCoverage",
+            generation_job_id as "generationJobId",
+            generation_status as "generationStatus",
+            generation_error_code as "generationErrorCode",
+            generation_transcript_id as "generationTranscriptId",
+            generation_created_at as "generationCreatedAt",
+            item_id as "itemId", item_stable_key as "itemStableKey",
+            item_section as "itemSection", item_display_text as "itemDisplayText",
+            item_ordinal as "itemOrdinal", item_origin_kind as "itemOriginKind",
+            item_parent_id as "itemParentId",
+            item_created_by_member_id as "itemCreatedByMemberId",
+            item_exemption_reason as "itemExemptionReason",
+            evidence_line_id as "evidenceLineId",
+            evidence_line_number as "evidenceLineNumber",
+            evidence_speaker_label as "evidenceSpeakerLabel",
+            evidence_text as "evidenceText"
+          from private.load_role_brain_generation_state(
+            ${actorMemberId}::uuid, ${actorAuthUserId}::uuid, ${roleId}::uuid
+          )
+        `;
+        return mergeGenerationState(base, generationRows);
       } catch {
         throw errorFactory();
       }

@@ -70,11 +70,24 @@ function databaseHandle(
     checkSendingDomainAvailability: vi
       .fn()
       .mockResolvedValue("actor_forbidden"),
+    claim: vi.fn().mockResolvedValue([]),
+    claimRoleBrainGeneration: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
     close: vi.fn().mockResolvedValue(undefined),
+    completeRoleBrainGeneration: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    deadLetterRoleBrainGeneration: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
     createDraftRole: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     findActiveMember: vi.fn().mockResolvedValue(null),
+    failRoleBrainGeneration: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
     launchCampaign: vi.fn().mockResolvedValue({
       effectiveDailyCap: null,
       healthScore: null,
@@ -100,6 +113,8 @@ function databaseHandle(
       outcome: "not_found",
     }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
+    markPublished: vi.fn().mockResolvedValue("not_found"),
+    raise: vi.fn().mockResolvedValue(undefined),
     setupRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -110,6 +125,10 @@ function databaseHandle(
     recordRoleTranscript: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    recordFailure: vi.fn().mockResolvedValue("not_found"),
+    requestRoleBrainGeneration: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     revokeAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

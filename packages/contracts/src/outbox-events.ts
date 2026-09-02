@@ -54,11 +54,24 @@ export const companyBrainGenerationRequestedEnvelopeSchema =
     })
     .strict();
 
+/** Role Brain extraction carries only the durable generation and aggregate IDs. */
+export const roleBrainGenerationRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
 export type OutboxEventName =
   | "provena/company-brain.generate.requested.v1"
   | "provena/outbox.scan.requested.v1"
   | "provena/provider-command.execute.requested.v1"
   | "provena/provider.reconcile.requested.v1"
+  | "provena/role-brain.generate.requested.v1"
   | "provena/webhook.process.requested.v1";
 
 export type OutboxEventRegistryEntry = Readonly<{
@@ -94,6 +107,11 @@ export const outboxEventRegistry: Readonly<
   "provena/provider.reconcile.requested.v1": Object.freeze({
     lane: "integration",
     schema: outboxEventEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/role-brain.generate.requested.v1": Object.freeze({
+    lane: "bulk",
+    schema: roleBrainGenerationRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/webhook.process.requested.v1": Object.freeze({

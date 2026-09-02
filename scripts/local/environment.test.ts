@@ -28,6 +28,8 @@ test("builds validated web and worker environment projections", () => {
   assert.equal(bundle.web.DATABASE_URL, localWebDatabaseUrl);
   assert.equal("WORKER_DATABASE_URL" in bundle.web, false);
   assert.equal(bundle.workflows.WORKER_DATABASE_URL, localWorkerDatabaseUrl);
+  assert.equal(bundle.workflows.OPENAI_API_KEY, "");
+  assert.equal("OPENAI_API_KEY" in bundle.web, false);
   assert.equal("DATABASE_URL" in bundle.workflows, false);
   assert.equal(bundle.root.DATABASE_URL, localWebDatabaseUrl);
   assert.equal(bundle.root.WORKER_DATABASE_URL, localWorkerDatabaseUrl);

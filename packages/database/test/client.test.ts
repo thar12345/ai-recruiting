@@ -330,7 +330,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260902120000",
+        currentRevision: "20260902150000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -339,7 +339,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260902120000",
+      currentRevision: "20260902150000",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });
@@ -369,7 +369,7 @@ describe("runtime database client", () => {
     await database.close();
   });
 
-  it("keeps the worker compatible with the pre-Auth runtime floor", async () => {
+  it("requires the A2 worker functions for the workflow runtime", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
         currentRevision: "20260828115502",
@@ -381,9 +381,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260828115502",
-      minimumRuntimeRevision: "20260827114317",
-      status: "compatible",
+      status: "incompatible",
     });
 
     await database.close();

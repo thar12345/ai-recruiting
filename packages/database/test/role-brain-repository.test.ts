@@ -23,7 +23,7 @@ describe("Role Brain database repository", () => {
   });
 
   it("maps the exact protected transcript command result", async () => {
-    execute.mockResolvedValue([
+    execute.mockResolvedValueOnce([
       {
         companyId,
         outcome: "created",
@@ -99,7 +99,7 @@ describe("Role Brain database repository", () => {
   it("groups ordered transcript lines into the public workspace DTO", async () => {
     const capturedAt = new Date("2026-09-02T12:00:00.000Z");
     const createdAt = new Date("2026-09-02T12:00:01.000Z");
-    execute.mockResolvedValue([
+    execute.mockResolvedValueOnce([
       {
         companyId,
         currentVersionId: null,
@@ -122,6 +122,39 @@ describe("Role Brain database repository", () => {
         transcriptVersionNumber: 2,
       },
     ]);
+    execute.mockResolvedValueOnce([
+      {
+        companyId,
+        currentVersionCreatedAt: null,
+        currentVersionId: null,
+        currentVersionNumber: null,
+        currentVersionSource: null,
+        evidenceLineId: null,
+        evidenceLineNumber: null,
+        evidenceSpeakerLabel: null,
+        evidenceText: null,
+        generationCreatedAt: null,
+        generationErrorCode: null,
+        generationJobId: null,
+        generationStatus: null,
+        generationTranscriptId: null,
+        itemCreatedByMemberId: null,
+        itemDisplayText: null,
+        itemExemptionReason: null,
+        itemId: null,
+        itemOrdinal: null,
+        itemOriginKind: null,
+        itemParentId: null,
+        itemSection: null,
+        itemStableKey: null,
+        latestApprovedVersionId: null,
+        lockVersion: 0n,
+        outcome: "loaded",
+        roleBrainId,
+        roleId,
+        sectionCoverage: null,
+      },
+    ]);
 
     await expect(
       createRoleBrainRepository(execute).loadRoleBrainWorkspace({
@@ -132,8 +165,11 @@ describe("Role Brain database repository", () => {
       outcome: "loaded",
       workspace: {
         companyId,
+        currentVersion: null,
         currentVersionId: null,
+        generation: null,
         latestApprovedVersionId: null,
+        lockVersion: 0,
         roleBrainId,
         roleId,
         transcripts: [

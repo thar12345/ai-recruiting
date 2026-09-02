@@ -77,7 +77,7 @@ model ai_runs {
   person_highlights            person_highlights[]
   replies                      replies[]
   reply_label_events           reply_label_events[]
-  role_brain_versions          role_brain_versions[]
+  role_brain_versions          role_brain_versions?
   strategy_expansion_proposals strategy_expansion_proposals[]
   strategy_feedback_reviews    strategy_feedback_reviews[]
   strategy_versions            strategy_versions[]
@@ -1614,7 +1614,7 @@ model role_brain_versions {
   content_checksum                                                           String
   section_coverage_json                                                      Json
   transcript_id                                                              String?               @db.Uuid
-  ai_run_id                                                                  String?               @db.Uuid
+  ai_run_id                                                                  String?               @unique(map: "role_brain_versions_ai_run_key", where: raw("(ai_run_id IS NOT NULL)")) @db.Uuid
   created_by_member_id                                                       String?               @db.Uuid
   created_at                                                                 DateTime              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   role_brain_approvals                                                       role_brain_approvals?

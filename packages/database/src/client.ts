@@ -6,7 +6,10 @@ import type {
   CompanyOverviewPort,
   CompanySuppressionPort,
   OutreachSendingPort,
+  OperatorAlertPort,
+  OutboxDispatchPort,
   RoleBrainPort,
+  RoleBrainGenerationPort,
   RoleDashboardPort,
   RoleIntakePort,
 } from "@provena/application";
@@ -37,6 +40,11 @@ import {
 import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
 import { createRoleDashboardRepository } from "./role-dashboard-repository.ts";
 import { createRoleBrainRepository } from "./role-brain-repository.ts";
+import { createRoleBrainGenerationRepository } from "./role-brain-generation-repository.ts";
+import {
+  createOperatorAlertRepository,
+  createOutboxRepository,
+} from "./outbox-repository.ts";
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
@@ -63,6 +71,9 @@ export interface Database
     CompanySuppressionPort,
     MemberAdministrationPort,
     OutreachSendingPort,
+    OperatorAlertPort,
+    OutboxDispatchPort,
+    RoleBrainGenerationPort,
     RoleBrainPort,
     RoleDashboardPort,
     RoleIntakePort {
@@ -218,6 +229,18 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const roleBrainGeneration = createRoleBrainGenerationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const outbox = createOutboxRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const operatorAlerts = createOperatorAlertRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const roleIntake = createRoleIntakeRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -255,6 +278,29 @@ export function createDatabase(
     return companySuppression;
   }
   const database = Object.freeze({
+    claim: async (...arguments_: Parameters<OutboxDispatchPort["claim"]>) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outbox.claim(...arguments_);
+    },
+    claimRoleBrainGeneration: async (
+      ...arguments_: Parameters<
+        RoleBrainGenerationPort["claimRoleBrainGeneration"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleBrainGeneration.claimRoleBrainGeneration(...arguments_);
+    },
+    completeRoleBrainGeneration: async (
+      ...arguments_: Parameters<
+        RoleBrainGenerationPort["completeRoleBrainGeneration"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleBrainGeneration.completeRoleBrainGeneration(...arguments_);
+    },
     loadCompanyOverview: async (
       ...arguments_: Parameters<CompanyOverviewPort["loadCompanyOverview"]>
     ) => requireCompanyOverview().loadCompanyOverview(...arguments_),
@@ -410,6 +456,31 @@ export function createDatabase(
       }
       return roleBrain.loadRoleBrainWorkspace(...arguments_);
     },
+    failRoleBrainGeneration: async (
+      ...arguments_: Parameters<
+        RoleBrainGenerationPort["failRoleBrainGeneration"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleBrainGeneration.failRoleBrainGeneration(...arguments_);
+    },
+    deadLetterRoleBrainGeneration: async (
+      ...arguments_: Parameters<
+        RoleBrainGenerationPort["deadLetterRoleBrainGeneration"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return roleBrainGeneration.deadLetterRoleBrainGeneration(...arguments_);
+    },
+    markPublished: async (
+      ...arguments_: Parameters<OutboxDispatchPort["markPublished"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outbox.markPublished(...arguments_);
+    },
     loadRoleDashboard: async (
       ...arguments_: Parameters<RoleDashboardPort["loadRoleDashboard"]>
     ) => {
@@ -441,6 +512,26 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return roleBrain.recordRoleTranscript(...arguments_);
+    },
+    recordFailure: async (
+      ...arguments_: Parameters<OutboxDispatchPort["recordFailure"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return outbox.recordFailure(...arguments_);
+    },
+    requestRoleBrainGeneration: async (
+      ...arguments_: Parameters<
+        RoleBrainGenerationPort["requestRoleBrainGeneration"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleBrainGeneration.requestRoleBrainGeneration(...arguments_);
+    },
+    raise: async (...arguments_: Parameters<OperatorAlertPort["raise"]>) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return operatorAlerts.raise(...arguments_);
     },
     // Operator screens and background provider work both move candidates, so
     // this is the one port the worker runtime shares with the web runtime.

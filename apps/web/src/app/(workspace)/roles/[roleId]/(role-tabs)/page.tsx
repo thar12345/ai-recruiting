@@ -31,7 +31,13 @@ export default async function RoleOverviewPage(
   const model = Object.freeze({
     lifecycleStatus: state.view.status,
     setup: Object.freeze({
-      brainStatus: "empty",
+      brainStatus:
+        roleBrainState.workspace.currentVersion === null
+          ? "empty"
+          : roleBrainState.workspace.latestApprovedVersionId ===
+              roleBrainState.workspace.currentVersion.id
+            ? "approved"
+            : "draft",
       publishStatus: "blocked",
       transcriptStatus: "missing",
     }),
@@ -45,6 +51,27 @@ export default async function RoleOverviewPage(
       model={model}
       readiness={state.view.readiness}
       roleId={state.view.roleId}
+      roleBrainGenerationIdempotencyKey={randomUUID()}
+      roleBrain={Object.freeze({
+        currentVersion:
+          roleBrainState.workspace.currentVersion === null
+            ? null
+            : Object.freeze({
+                ...roleBrainState.workspace.currentVersion,
+                createdAt:
+                  roleBrainState.workspace.currentVersion.createdAt.toISOString(),
+              }),
+        generation:
+          roleBrainState.workspace.generation === null
+            ? null
+            : Object.freeze({
+                ...roleBrainState.workspace.generation,
+                createdAt:
+                  roleBrainState.workspace.generation.createdAt.toISOString(),
+              }),
+        latestApprovedVersionId:
+          roleBrainState.workspace.latestApprovedVersionId,
+      })}
       transcriptPasteIdempotencyKey={randomUUID()}
       transcriptUploadIdempotencyKey={randomUUID()}
       transcripts={roleBrainState.workspace.transcripts.map((transcript) =>

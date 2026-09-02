@@ -241,6 +241,7 @@ jobs:
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           LOG_LEVEL: info
           NEXT_PUBLIC_APP_ENV: staging
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
@@ -741,6 +742,7 @@ jobs:
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           SENTRY_DSN: ${{ secrets.SENTRY_WORKFLOWS_DSN }}
           OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT }}
           OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.SENTRY_WORKFLOWS_OTLP_HEADERS }}
@@ -766,6 +768,7 @@ jobs:
             --env="INNGEST_EVENT_KEY=${INNGEST_EVENT_KEY}" \
             --env="INNGEST_SIGNING_KEY=${INNGEST_SIGNING_KEY}" \
             --env="INNGEST_SIGNING_KEY_FALLBACK=${INNGEST_SIGNING_KEY_FALLBACK}" \
+            --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
             --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
             --meta="githubCommitSha=${APP_VERSION}" \
             --token="${VERCEL_TOKEN}")"

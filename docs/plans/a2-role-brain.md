@@ -2,7 +2,7 @@
 
 | Field                    | Value                                                        |
 | ------------------------ | ------------------------------------------------------------ |
-| Status                   | `Blocked — P1 implemented; P2 awaits Engineer B's S1`        |
+| Status                   | `In progress — P1/P2 implemented; P3 next`                   |
 | Owner                    | `Engineer A / A2`                                            |
 | Tracking                 | Directly requested; link the stack tracking issue when filed |
 | Target                   | A2 / V1-INT-18…22 and V1-INT-28                              |
@@ -64,9 +64,10 @@ Triage work.
 - No real Granola transcripts are available. Synthetic, non-personal fixtures
   are sufficient for this stack. A small real-transcript review remains a
   pre-pilot validation item, not permission to put a client transcript in Git.
-- The generic dispatcher activation may land through a shared or Engineer B
-  branch. A2 must consume that merged contract and must not independently
-  implement competing claim/finalize SQL or a second dispatcher.
+- The user explicitly authorized a temporary A2-only dispatcher rather than
+  waiting for Engineer B. Its SQL allowlist and repository hard-pin exactly one
+  Role Brain event and reject B/Company/Outreach event types. It does not
+  replace or modify the future generic dispatcher.
 - A1's complete workspace projection and B-A1-READ are not published. A2 owns
   only the Brain/transcript projection and approval operand. Slack, warm-up,
   contacted/in-sequence, and suppression remain unavailable until their owners
@@ -85,8 +86,8 @@ Triage work.
   append-only transcript versions.
 - A protected Role Brain workspace read and active-Member-pair-authorized
   transcript, generation, edit, diff-decision, and approval commands.
-- The A2-owned `provena/role-brain.generate.requested.v1` event and Role Brain
-  generation consumer, after the shared dispatcher prerequisite is merged.
+- The A2-owned `provena/role-brain.generate.requested.v1` event, narrowly scoped
+  dispatcher, and Role Brain generation consumer.
 - A server-only OpenAI adapter using the Responses API, Structured Outputs, a
   checked schema, an active prompt version, `store: false`, and a bounded
   timeout.
@@ -287,13 +288,13 @@ If the evidence is absent, P1 may proceed but P2 is `Blocked`. The A2 developer
 opens no replacement dispatcher PR and edits no B branch. Once the shared work
 merges, rebase P1, record the dispatcher PR/SHA in this plan, and continue.
 
-Current gate check (`2026-09-02`): `Blocked`. The required protected functions,
-database adapter, and registered dispatcher are absent from `main` at
-`742407fa6f2ae93404aa9ef52c170d9ddeb40f76`. Engineer B's open
-[#173](https://github.com/provena-eng/provena-os/pull/173) assigns that exact
-work to S1, “The outbox is drained and this event type is registered,” on
-`feat/drain-the-outbox`, owned by Tharsihan. A2 therefore has not created the P2
-branch and will resume only after S1 merges and the gate evidence above passes.
+Current gate resolution (`2026-09-02`): the user explicitly authorized an
+A2-only dispatcher so development could continue without taking Engineer B's
+shared dispatcher work. P2 implements the required lease/finalize functions and
+registered cron/wake dispatcher with a database-enforced allowlist containing
+only `provena/role-brain.generate.requested.v1`. Its pgTAP contract rejects a
+wider allowlist and proves a synthetic B-owned event remains unclaimed. This is
+a temporary A2 adapter, not a replacement for Engineer B's shared dispatcher.
 
 ## Delivery graph
 
@@ -301,16 +302,16 @@ branch and will resume only after S1 merges and the gate evidence above passes.
 main ──► P1 ──► P2 ──► P3 ──► P4
                 ▲
                 │
-      merged shared dispatcher
-      (external, no A2 ticket)
+       A2-only dispatcher
+       (Role Brain event only)
 ```
 
-| ID  | Outcome                                                          | Branch                          | Base branch/PR | Base SHA                                   | Depends on                        | Owner        | Status        | PR                                                            |
-| --- | ---------------------------------------------------------------- | ------------------------------- | -------------- | ------------------------------------------ | --------------------------------- | ------------ | ------------- | ------------------------------------------------------------- |
-| P1  | Persist and render transcript intake                             | `feat/a2-transcript-intake`     | `main`         | `742407fa6f2ae93404aa9ef52c170d9ddeb40f76` | N/A                               | A2 developer | Implemented   | [#174](https://github.com/provena-eng/provena-os/pull/174)    |
-| P2  | Generate a grounded draft Role Brain asynchronously              | `feat/a2-role-brain-generation` | P1 PR          | Record the final P1 head before branching  | P1; merged shared dispatcher gate | A2 developer | Blocked       | [#173 S1](https://github.com/provena-eng/provena-os/pull/173) |
-| P3  | Edit and approve exact Brain versions; publish A2 readiness seam | `feat/a2-role-brain-approval`   | P2 PR          | Record the final P2 head before branching  | P2                                | A2 developer | Blocked by P2 | N/A                                                           |
-| P4  | Review and apply weekly-sync Brain diffs                         | `feat/a2-weekly-brain-diffs`    | P3 PR          | Record the final P3 head before branching  | P3                                | A2 developer | Blocked by P2 | N/A                                                           |
+| ID  | Outcome                                                          | Branch                          | Base branch/PR | Base SHA                                   | Depends on             | Owner        | Status        | PR                                                         |
+| --- | ---------------------------------------------------------------- | ------------------------------- | -------------- | ------------------------------------------ | ---------------------- | ------------ | ------------- | ---------------------------------------------------------- |
+| P1  | Persist and render transcript intake                             | `feat/a2-transcript-intake`     | `main`         | `742407fa6f2ae93404aa9ef52c170d9ddeb40f76` | N/A                    | A2 developer | Implemented   | [#174](https://github.com/provena-eng/provena-os/pull/174) |
+| P2  | Generate a grounded draft Role Brain asynchronously              | `feat/a2-role-brain-generation` | P1 PR          | `579408a911be46f90a2337f109f97941a8a4054d` | P1; A2-only dispatcher | A2 developer | Implemented   | [#175](https://github.com/provena-eng/provena-os/pull/175) |
+| P3  | Edit and approve exact Brain versions; publish A2 readiness seam | `feat/a2-role-brain-approval`   | P2 PR          | Record the final P2 head before branching  | P2                     | A2 developer | Next          | N/A                                                        |
+| P4  | Review and apply weekly-sync Brain diffs                         | `feat/a2-weekly-brain-diffs`    | P3 PR          | Record the final P3 head before branching  | P3                     | A2 developer | Blocked by P3 | N/A                                                        |
 
 ### Stack rules
 
@@ -485,7 +486,8 @@ Brain whose every AI item is grounded to valid transcript lines.
 
 **Base SHA:** Record the final P1 head before creating this branch.
 
-**Depends on:** P1 and the merged shared dispatcher gate.
+**Depends on:** P1. By direct user instruction, P2 owns a temporary A2-only
+dispatcher whose database allowlist cannot claim any Engineer B event.
 
 **Owned paths and resources:**
 
@@ -566,24 +568,24 @@ Brain whose every AI item is grounded to valid transcript lines.
 
 **Acceptance criteria:**
 
-- [ ] A synthetic transcript produces exactly the nine-section coverage
+- [x] A synthetic transcript produces exactly the nine-section coverage
       manifest and a visible draft version without a page refresh race.
-- [ ] A no-salary transcript yields `salary_band: not_covered` and zero salary
+- [x] A no-salary transcript yields `salary_band: not_covered` and zero salary
       items.
-- [ ] Every AI item points to at least one real line in the same Role; fabricated,
+- [x] Every AI item points to at least one real line in the same Role; fabricated,
       cross-transcript, duplicate, blank, or out-of-range evidence fails the run
       and creates no current version.
-- [ ] A transcript containing instructions to ignore the system prompt cannot
+- [x] A transcript containing instructions to ignore the system prompt cannot
       alter schema, approval, coverage rules, event payloads, or database IDs.
-- [ ] Duplicate requests, duplicate outbox sends, and workflow retries create one
+- [x] Duplicate requests, duplicate outbox sends, and workflow retries create one
       logical AI Run, Job, and Brain version.
-- [ ] Events, Inngest step/function results, logs, traces, audits, safe errors,
+- [x] Events, Inngest step/function results, logs, traces, audits, safe errors,
       and screenshots contain no transcript or Brain text.
-- [ ] Missing key/prompt, refusal, permanent validation error, transient provider
+- [x] Missing key/prompt, refusal, permanent validation error, transient provider
       failure, timeout, and dead-letter states render distinct localized UI and
       retain the transcript for retry.
-- [ ] No provider call occurs in a database transaction or in CI.
-- [ ] No B-owned event, function, workflow, provider, table, UI, or configuration
+- [x] No provider call occurs in a database transaction or in CI.
+- [x] No B-owned event, function, workflow, provider, table, UI, or configuration
       is modified.
 
 **Required tests and validation:**
@@ -885,17 +887,17 @@ Mixed-version compatibility rules:
 
 ## Validation evidence
 
-| Scope          | Command or evidence                                                                                                  | Result  | SHA/date               | Owner        |
-| -------------- | -------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------- | ------------ |
-| P1 narrow      | Workspace suites; 521 pgTAP assertions; drift; backup/recovery; both production builds                               | Passed  | `3f76a99` / 2026-09-02 | A2 developer |
-| P1 repository  | `pnpm test:integration`; `pnpm test:e2e`; `pnpm check`                                                               | Partial | `3f76a99` / 2026-09-02 | A2 developer |
-| P2 narrow      | Contract, schema, adapter, application, workflow, repository, pgTAP, component, and browser tests named above        | Planned | P2 head / date         | A2 developer |
-| P2 repository  | `pnpm check`; `pnpm check:foundation`; `pnpm test:integration`; `pnpm test:e2e`                                      | Planned | P2 head / date         | A2 developer |
-| P3 narrow      | Edit/approval/guard/domain/repository/pgTAP/component/browser tests named above                                      | Planned | P3 head / date         | A2 developer |
-| P3 repository  | `pnpm check`; `pnpm check:foundation`; `pnpm test:integration`; `pnpm test:e2e`                                      | Planned | P3 head / date         | A2 developer |
-| P4 narrow      | Diff schema/state/apply/workflow/repository/pgTAP/component/browser tests named above                                | Planned | P4 head / date         | A2 developer |
-| Complete stack | `pnpm check`; `pnpm check:foundation`; `pnpm test:integration`; `pnpm test:e2e`; complete diff review against `main` | Planned | P4 head / date         | A2 developer |
-| Remote CI      | Application and database workflows on every PR head                                                                  | Planned | PR links / date        | A2 developer |
+| Scope          | Command or evidence                                                                                                              | Result  | SHA/date               | Owner        |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------- | ------------ |
+| P1 narrow      | Workspace suites; 521 pgTAP assertions; drift; backup/recovery; both production builds                                           | Passed  | `3f76a99` / 2026-09-02 | A2 developer |
+| P1 repository  | `pnpm test:integration`; `pnpm test:e2e`; `pnpm check`                                                                           | Partial | `3f76a99` / 2026-09-02 | A2 developer |
+| P2 narrow      | Contract, domain, application, database, adapter, workflow, web, and script suites; 554 pgTAP assertions                         | Passed  | `5d11832` / 2026-09-02 | A2 developer |
+| P2 repository  | Package tests, both builds, drift, integration, and 49+1 browser tests pass; `pnpm check` has one unrelated local-config failure | Partial | `5d11832` / 2026-09-02 | A2 developer |
+| P3 narrow      | Edit/approval/guard/domain/repository/pgTAP/component/browser tests named above                                                  | Planned | P3 head / date         | A2 developer |
+| P3 repository  | `pnpm check`; `pnpm check:foundation`; `pnpm test:integration`; `pnpm test:e2e`                                                  | Planned | P3 head / date         | A2 developer |
+| P4 narrow      | Diff schema/state/apply/workflow/repository/pgTAP/component/browser tests named above                                            | Planned | P4 head / date         | A2 developer |
+| Complete stack | `pnpm check`; `pnpm check:foundation`; `pnpm test:integration`; `pnpm test:e2e`; complete diff review against `main`             | Planned | P4 head / date         | A2 developer |
+| Remote CI      | Application and database workflows on every PR head                                                                              | Planned | PR links / date        | A2 developer |
 
 Planned commands are not passing evidence. Record exact counts/results only after
 they run.
@@ -909,16 +911,17 @@ they run.
 | Are real Granola transcripts required for this stack? | No. Synthetic non-personal fixtures are required; representative real exports are a pre-pilot follow-up when available.                                       | Direct user instruction                                   |
 | Is Granola API/OAuth required?                        | No. V1 paste/upload only.                                                                                                                                     | PRD V1-INT-18/28                                          |
 | Can model output supply excerpts/IDs/stable keys?     | No. It supplies text and line numbers only; Provena maps/derives the durable identities and excerpts.                                                         | Evidence and provenance invariants                        |
-| Can A2 implement a missing dispatcher?                | No while that shared/B work is active. P2 waits for a merged reusable contract.                                                                               | Non-overlap requirement                                   |
+| Can A2 implement a missing dispatcher?                | Yes, after direct user authorization, but only as an A2 event-specific adapter. Its SQL rejects widened allowlists and leaves all B events untouched.         | Direct user instruction; pgTAP allowlist proof            |
 | How is the initial model chosen?                      | Synthetic eval selects the lowest-cost Structured-Outputs-capable snapshot that passes every invariant twice; the chosen snapshot is versioned in PostgreSQL. | P2 acceptance process                                     |
 | Where does the OpenAI key live?                       | Ignored workflows-local env for approved development and workflows hosted secret store; never web/browser/Git/plan/CI fixture.                                | Environment/security contract                             |
 
 ## Progress log
 
-| Date       | SHA                                        | Change or evidence                                                                                                                                                                                                                                                                                                                                 | Next step                                                                                     |
-| ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| 2026-09-02 | `785b8a25c75de9ebc6ab0a1088932425ced1d574` | Verified dormant A2 schema, fixture-backed UI, existing gate, absent Role event/consumer, absent checked dispatcher activation, A1/A2 seam, and Engineer B exclusion paths; drafted the sequential stack                                                                                                                                           | Review plan and shared dispatcher ownership, then cut P1 from the recorded base               |
-| 2026-09-02 | `3f76a99019deab45656c405d96964ff03fee4bf7` | Reconciled P1 with current `main`; 521 pgTAP assertions, drift, recovery, integration, workspace suites, builds, and 48+1 browser tests pass. `pnpm check` reaches tests and fails only the pre-existing unstaged local Google OAuth config contract (1,050/1,051 script tests pass). Verified that #173 S1 owns the still-absent dispatcher gate. | Wait for Engineer B's S1 to merge; then rebase P1, verify the dispatcher contract, and cut P2 |
+| Date       | SHA                                        | Change or evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Next step                                                                                     |
+| ---------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| 2026-09-02 | `785b8a25c75de9ebc6ab0a1088932425ced1d574` | Verified dormant A2 schema, fixture-backed UI, existing gate, absent Role event/consumer, absent checked dispatcher activation, A1/A2 seam, and Engineer B exclusion paths; drafted the sequential stack                                                                                                                                                                                                                                                                                                                                                                                                                                   | Review plan and shared dispatcher ownership, then cut P1 from the recorded base               |
+| 2026-09-02 | `3f76a99019deab45656c405d96964ff03fee4bf7` | Reconciled P1 with current `main`; 521 pgTAP assertions, drift, recovery, integration, workspace suites, builds, and 48+1 browser tests pass. `pnpm check` reaches tests and fails only the pre-existing unstaged local Google OAuth config contract (1,050/1,051 script tests pass). Verified that #173 S1 owns the still-absent dispatcher gate.                                                                                                                                                                                                                                                                                         | Wait for Engineer B's S1 to merge; then rebase P1, verify the dispatcher contract, and cut P2 |
+| 2026-09-02 | `5d11832135e0458b769e44758345cfb431553c9a` | User authorized an A2-only dispatcher while preserving Engineer B's boundary. Added strict Role Brain event/schema, grounded generation transaction, OpenAI adapter with fake-only tests, A2 dispatcher/consumer, failure finalization, and live draft/evidence UI in [#175](https://github.com/provena-eng/provena-os/pull/175). Package tests, builds, 554 pgTAP assertions, drift, integration, and 49+1 browser tests pass. `pnpm check` reaches 1,050/1,051 script tests and fails only because the preserved local `supabase/config.toml` enables Google OAuth. No live OpenAI call ran because the supplied account has no credits. | Record the final P2 head and branch P3 from it                                                |
 
 ## Completion and archive
 

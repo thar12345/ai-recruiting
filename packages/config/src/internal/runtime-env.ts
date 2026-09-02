@@ -55,6 +55,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "INNGEST_EVENT_KEY",
   "INNGEST_SIGNING_KEY",
   "INNGEST_SIGNING_KEY_FALLBACK",
+  "OPENAI_API_KEY",
   "HEALTHCHECK_TOKEN",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
@@ -90,6 +91,7 @@ const workflowsSchema = z.object({
   INNGEST_EVENT_KEY: nonEmptyStringSchema,
   INNGEST_SIGNING_KEY: nonEmptyStringSchema,
   INNGEST_SIGNING_KEY_FALLBACK: optionalStringSchema,
+  OPENAI_API_KEY: optionalStringSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
@@ -133,6 +135,7 @@ export interface WorkflowsConfig {
   readonly inngestEventKey: string;
   readonly inngestSigningKey: string;
   readonly inngestSigningKeyFallback?: string;
+  readonly openAiApiKey?: string;
   readonly healthcheckToken: string;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
@@ -357,6 +360,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     INNGEST_EVENT_KEY: environment.INNGEST_EVENT_KEY,
     INNGEST_SIGNING_KEY: environment.INNGEST_SIGNING_KEY,
     INNGEST_SIGNING_KEY_FALLBACK: environment.INNGEST_SIGNING_KEY_FALLBACK,
+    OPENAI_API_KEY: environment.OPENAI_API_KEY,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
@@ -428,6 +432,9 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.INNGEST_SIGNING_KEY_FALLBACK === undefined
       ? {}
       : { inngestSigningKeyFallback: parsed.INNGEST_SIGNING_KEY_FALLBACK }),
+    ...(parsed.OPENAI_API_KEY === undefined
+      ? {}
+      : { openAiApiKey: parsed.OPENAI_API_KEY }),
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     ...(parsed.SENTRY_DSN === undefined
       ? {}

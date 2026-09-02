@@ -212,8 +212,9 @@ block, SSE-KMS configuration, and KMS key; it then writes to a fresh
 `runs/<YYYY-MM-DD>/<run-id>-<attempt>/` prefix, downloads the complete bundle,
 rechecks its manifest and checksums, and writes
 `completions/<YYYY-MM-DD>/<run-id>-<attempt>.json` last. The current generic
-classification marks `app.schema_revisions` as migration-recreated, exports
-the V1 product tables, and exports the private `intake-transcripts` bucket.
+classification marks `app.schema_revisions`, `app.ai_prompt_versions`, and
+other migration-populated policy tables as migration-recreated, exports the V1
+operational product tables, and exports the private `intake-transcripts` bucket.
 Every future `app` table and Storage bucket must be added to
 [`production-classification.json`](../infrastructure/backups/production-classification.json)
 by its owning full-stack feature. Local health and CI fail if any `app` table is
@@ -223,8 +224,9 @@ and an explicit read-all backup policy.
 Recovery verification downloads the exact versioned completion record and each
 recorded bundle object, then rechecks object sizes, version IDs, SSE-KMS key
 evidence, the manifest digest, and every file digest. It recreates the checked
-schema in a separate database inside the local PostgreSQL 17 stack, creates only
-the cataloged UUID-only Auth placeholders needed by the Member foreign key,
+schema in a separate database inside the local PostgreSQL 17 stack, bootstraps
+the migration-required `pgcrypto` extension, creates only the cataloged UUID-only
+Auth placeholders needed by the Member foreign key,
 restores the logical archive, clears every Member/Auth binding, deletes the
 placeholders, proves zero Auth users and identities remain, verifies restored
 tables are readable, and removes both the temporary database and downloaded

@@ -3,7 +3,7 @@
   "databaseTables": [
     {
       "name": "app.ai_prompt_versions",
-      "disposition": "exported"
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.ai_run_sources",

@@ -6,6 +6,7 @@ export {
   outboxEventEnvelopeSchema,
   outboxEventNames,
   outboxEventRegistry,
+  roleBrainGenerationRequestedEnvelopeSchema,
   validateOutboxEvent,
   type OutboxEventEnvelope,
   type OutboxEventName,
@@ -13,3 +14,12 @@ export {
   type OutboxEventValidationError,
   type OutboxEventValidationResult,
 } from "./outbox-events.ts";
+export {
+  roleBrainCoverageSchema,
+  roleBrainGenerationJsonSchema,
+  roleBrainGenerationOutputSchema,
+  roleBrainSectionNames,
+  type RoleBrainCoverage,
+  type RoleBrainGenerationOutput,
+  type RoleBrainSectionName,
+} from "./role-brain-generation.ts";
