@@ -42,6 +42,10 @@ test("loads the checked production classification", () => {
   assert.deepEqual(recreated, [
     {
       disposition: "migration-recreated",
+      name: "app.ai_prompt_versions",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.schema_revisions",
     },
     {
@@ -49,7 +53,7 @@ test("loads the checked production classification", () => {
       name: "app.sending_policy",
     },
   ]);
-  assert.equal(exported.length, 91);
+  assert.equal(exported.length, 90);
   assert.equal(
     exported.every(({ name }) => name.startsWith("app.")),
     true,

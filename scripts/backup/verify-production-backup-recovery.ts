@@ -343,7 +343,10 @@ export async function bootstrapManagedCatalogsForRecovery(
   client: RecoveryCatalogClient,
 ): Promise<void> {
   // A template0 database omits Supabase-managed schemas. Recovery needs only
-  // the key columns and functions referenced by checked application migrations.
+  // the extension, key columns, and functions referenced by checked migrations.
+  await client.query(
+    "create extension if not exists pgcrypto with schema extensions",
+  );
   await client.query("create schema auth authorization supabase_admin");
   await client.query("grant usage on schema auth to supabase_auth_admin");
   await client.query(`create table auth.users (

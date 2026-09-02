@@ -339,6 +339,7 @@ test("bootstraps only the empty managed catalogs required for template0 recovery
   });
 
   assert.deepEqual(statements, [
+    "create extension if not exists pgcrypto with schema extensions",
     "create schema auth authorization supabase_admin",
     "grant usage on schema auth to supabase_auth_admin",
     `create table auth.users (
