@@ -39,6 +39,34 @@ acts on it. This plan closes exactly that gap and stops there.
 
 ## Current evidence
 
+### What already exists and must not be rebuilt
+
+Landed on `main` in #169, #170 and #171 (merged 2026-09-02). Everything below
+persists and is covered by pgTAP and browser tests; a slice in this plan adds a
+provider behind it rather than reimplementing it.
+
+| Capability                         | Where it lives                                                                  | What it guarantees                                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| One command sets a Role up         | `private.setup_role_sending`                                                    | Domain, up to three mailboxes, draft campaign, first version, idempotency record and one outbox row, atomically |
+| One domain per Role                | `sending_domains.role_id` NOT NULL UNIQUE, `sending_domains_role_company_check` | A domain belongs to exactly one Role, and that Role belongs to the domain's Company                             |
+| At most three live mailboxes       | `sending_inboxes_domain_limit_check` (deferred constraint trigger)              | A fourth non-retired mailbox cannot be written by any path, including hand-written SQL                          |
+| Identity belongs to the mailbox    | `sender_display_name`, `signature_text` NOT NULL on `app.sending_inboxes`       | Address, display name and signature are three facts about one person and cannot disagree                        |
+| A sent identity is frozen          | `sending_inboxes_freeze_sent_identity`                                          | A mailbox that has sent cannot be renamed; retire and replace instead                                           |
+| Thresholds are data, not constants | `app.sending_policy` — 96h, health 70, cap 15                                   | Changing any of the three is a settings edit, not a deploy                                                      |
+| Capacity is derived                | `resolveRoleSendingCapacity` in `packages/domain/src/outreach-setup.ts`         | 15 × sendable mailboxes; the provider's own reported cap is stored beside ours, never over it                   |
+| Warm-up gate                       | `evaluateInboxWarmupGate`, `private.inbox_warmup_is_ready`                      | Elapsed floor AND health floor, both read from the policy row                                                   |
+| Launch is hard-blocked             | `private.launch_campaign`                                                       | Five gates, none overridable, evaluated in the database rather than the browser                                 |
+| Archiving keeps the infrastructure | `roles_archive_stops_campaign`                                                  | Archiving stops the campaign and keeps domain and mailboxes attached, so un-archiving restores them             |
+| Setup UI                           | `setup-sending-dialog.tsx`, `sending-setup-card.tsx`, `launch-card.tsx`         | One button does everything; the card is status-only; every mailbox field is labelled for a CPL                  |
+| Company register                   | `private.load_company_sending_infrastructure`                                   | Every domain for a client, the Role it belongs to, and the person each mailbox sends as                         |
+
+The Outreach tab's sequence editor, candidate preview, publish dialog and member
+tables are **not** in that list. They are module constants in
+`apps/web/src/features/roles/components/outreach-screen.tsx`, owned by a later
+slice, and nothing in this plan makes them real.
+
+### What is missing
+
 | Claim                                                                                     | Evidence or reproduction                                                         | Source/path                                                                                     | Verified at          |
 | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------- |
 | Setup persists a Role's domain, mailboxes and sender identity, and appends one outbox row | `pnpm db:test` suite 08; `pnpm test:e2e` `outreach-sending.spec.ts`              | `supabase/migrations/20260902004107_role_owned_sending.sql`                                     | `742407f`/2026-09-02 |
