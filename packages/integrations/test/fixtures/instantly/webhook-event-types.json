@@ -1,0 +1,9 @@
+{
+  "event_types": [
+    {
+      "id": "email_sent",
+      "label": "Email Sent",
+      "type": "standard"
+    }
+  ]
+}
