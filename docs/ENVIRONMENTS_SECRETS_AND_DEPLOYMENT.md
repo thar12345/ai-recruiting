@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked dormant V1 relational baseline, local Auth admission, first-Member bootstrap and private three-operator development sync, guarded browser Auth, bound-Member backup reconciliation, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-recovery automation, staging Vercel projects and successful credentialed foundation and dormant-baseline staging runs through the additive-release workflow, and protected staging/production release paths are available; hosted Auth/provider activation, hosted telemetry ingestion verification, production and recovery hosted resources, the live AWS backup stack, the first production dispatch and hosted recovery drill, contract migrations, and complete Supabase/Storage disaster recovery remain pending<br>
+**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked dormant V1 relational baseline, local Auth admission, first-Member bootstrap and private three-operator development sync, guarded browser Auth, bound-Member backup reconciliation, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-and-classified-Storage recovery automation, staging Vercel projects and successful credentialed foundation and dormant-baseline staging runs through the additive-release workflow, and protected staging/production release paths are available; hosted Auth/provider activation, hosted telemetry ingestion verification, production and recovery hosted resources, the live AWS backup stack, the first production dispatch and hosted recovery drill, contract migrations, and complete Supabase disaster recovery remain pending<br>
 **Last updated:** September 2, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -275,21 +275,22 @@ temporary destination credentials through OIDC, so no long-lived AWS access key
 is stored in GitHub.
 
 All four Supabase Storage settings—the endpoint, region, access-key ID, and
-secret access key—are mandatory even while `storageBuckets` is empty. Capture
-always lists the live project's buckets and requires that exact inventory to
-match the checked classification.
+secret access key—are mandatory now that `intake-transcripts` is classified for
+export. Capture always lists the live project's buckets and requires that exact
+inventory to match the checked classification.
 
 For the checked manual `recovery-drills.yml` workflow, configure the separate
 `production-recovery` environment with exactly:
 
-| Class                      | Names                                                                                                                                                                                             |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GitHub environment vars    | `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_REGION`, `AWS_RESTORE_ROLE_ARN`, `PRODUCTION_SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `SUPABASE_PROJECT_REF`, `SUPABASE_REGION` |
-| GitHub environment secrets | `DIRECT_URL`                                                                                                                                                                                      |
+| Class                      | Names                                                                                                                                                                                                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub environment vars    | `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_REGION`, `AWS_RESTORE_ROLE_ARN`, `PRODUCTION_SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `SUPABASE_PROJECT_REF`, `SUPABASE_REGION`, `SUPABASE_STORAGE_S3_ENDPOINT`, `SUPABASE_STORAGE_S3_REGION` |
+| GitHub environment secrets | `DIRECT_URL`, `SUPABASE_STORAGE_S3_ACCESS_KEY_ID`, `SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY`                                                                                                                                                                      |
 
-`SUPABASE_PROJECT_REF` and `DIRECT_URL` identify only the permanent no-traffic
-recovery project. The TLS owner URL may use the direct endpoint or port-5432
-session pooler. All three Supabase refs must be distinct and both region values
+`SUPABASE_PROJECT_REF`, `DIRECT_URL`, and every `SUPABASE_STORAGE_S3_*`
+setting identify only the permanent no-traffic recovery project. The TLS owner
+URL may use the direct endpoint or port-5432 session pooler. All three Supabase
+refs must be distinct and all region values
 must be `us-east-1`. `AWS_RESTORE_ROLE_ARN`, the bucket, and the KMS key map to
 the same AWS account; the role has only the checked read/decrypt surface. This
 environment receives no `SUPABASE_ACCESS_TOKEN`, production source database or
@@ -380,14 +381,14 @@ Validation rules include:
 
 Maintain these workflows:
 
-| Workflow                | Trigger                                        | Responsibility                                                              |
-| ----------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
-| `ci.yml`                | PR and `main`                                  | full-history secret scan plus formatting/lint/types/unit/build/e2e checks   |
-| `database.yml`          | every PR and push to `main`                    | local replay, health, pgTAP/drift, workflow/recovery smokes, cleanliness    |
-| `deploy-staging.yml`    | manual dispatch of `main`                      | migrate once; verify/cut over workflows then web; sync/run neutral canary   |
-| `deploy-production.yml` | manual dispatch of current `main` with its SHA | approve; verify same SHA passed staging; migrate/deploy; run neutral canary |
-| `backup-production.yml` | daily cron plus manual dispatch                | verified logical/Storage backup plus immediate workflow-outcome metric      |
-| `recovery-drills.yml`   | manual dispatch of `main` with exact inputs    | current-schema database restore in the dedicated recovery project           |
+| Workflow                | Trigger                                        | Responsibility                                                                 |
+| ----------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------ |
+| `ci.yml`                | PR and `main`                                  | full-history secret scan plus formatting/lint/types/unit/build/e2e checks      |
+| `database.yml`          | every PR and push to `main`                    | local replay, health, pgTAP/drift, workflow/recovery smokes, cleanliness       |
+| `deploy-staging.yml`    | manual dispatch of `main`                      | migrate once; verify/cut over workflows then web; sync/run neutral canary      |
+| `deploy-production.yml` | manual dispatch of current `main` with its SHA | approve; verify same SHA passed staging; migrate/deploy; run neutral canary    |
+| `backup-production.yml` | daily cron plus manual dispatch                | verified logical/Storage backup plus immediate workflow-outcome metric         |
+| `recovery-drills.yml`   | manual dispatch of `main` with exact inputs    | current-schema database and classified-Storage restore in the recovery project |
 
 Pin every Action to a full commit SHA. Use least-privilege permissions, `persist-credentials: false`, frozen pnpm installs, dependency audit, secret scanning, and a concurrency group per target environment.
 
@@ -448,25 +449,27 @@ credential projection before recovery-target steps and:
    target mutation;
 2. resets the permanent no-traffic recovery project from checked migrations and
    proves its clean migration, table-classification, row-count, and empty
-   Storage baseline, zero Auth users/identities, and absence of login-capable
+   classified-Storage baseline, zero Auth users/identities, and absence of login-capable
    `provena_*` roles;
 3. creates UUID-only, no-login Auth placeholders, restores only the data-only
    `app` archive with pinned PostgreSQL 17.6, clears every restored Member/Auth
-   binding, removes the placeholders, and verifies migration state, schema,
-   table readability, zero Auth users/identities, and the same isolation boundary;
-4. resets and verifies the recovery project again, even after an ordinary
+   binding, removes the placeholders, uploads every classified object with the
+   recovery project's S3 credentials, and verifies migration state, schema,
+   table readability, exact bucket/key/byte/ETag inventory, zero Auth
+   users/identities, and the same isolation boundary;
+4. deletes restored objects, resets, and verifies the recovery project again, even after an ordinary
    restore failure, and removes the downloaded bundle without uploading an
    artifact.
 
-The preflight rejects every manifest or checked classification containing a
-Storage bucket before mutation. This is deliberately current-schema database
-recovery, not hosted Storage restoration, Auth/Vault recovery, runtime-login
-reprovisioning, application smoke, production cutover, or a complete RTO test.
+This is deliberately current-schema database-and-classified-Storage recovery,
+not Auth/Vault recovery, restoration of unclassified Storage or bucket settings
+outside migrations, runtime-login reprovisioning, application smoke, production
+cutover, or a complete RTO test.
 A hard cancellation can interrupt the `always()` cleanup; the recovery project
 then remains quarantined until an operator runs and verifies the documented
 manual cleanup command. No live recovery project, environment, protected
 values, AWS foundation, production source, or successful hosted run exists yet.
-See [Operations Runbooks](./OPERATIONS_RUNBOOKS.md#bring-up-hosted-database-recovery-drills).
+See [Operations Runbooks](./OPERATIONS_RUNBOOKS.md#bring-up-hosted-backup-recovery-drills).
 
 `pnpm db:hosted:provision -- <staging|production>` provides the manual hosted
 database capability and the first mutating step in each combined release. It

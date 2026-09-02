@@ -362,5 +362,10 @@
       "disposition": "exported"
     }
   ],
-  "storageBuckets": []
+  "storageBuckets": [
+    {
+      "name": "intake-transcripts",
+      "disposition": "exported"
+    }
+  ]
 }

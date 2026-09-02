@@ -30,8 +30,14 @@ B-owned tables as a substitute. A live Role overview shows persisted identity
 but keeps setup facts unavailable or empty instead of presenting fixture facts
 as stored truth. Its publish checklist is exactly JD, Slack channel, and warmed
 inbox; all three currently render unavailable while the A1 setup projection and
-B-A1-READ are absent. Brain approval remains a separate unavailable gate until
-the A2 seam lands. The Sourcing, Candidates, and Outreach tab controls are
+B-A1-READ are absent. The Role Overview transcript panel is now a live A2
+exception: an active Member can paste text or privately upload a validated
+`.txt`, `.md`, or `.vtt` file, and immutable transcript versions and stable
+source lines load from PostgreSQL after reload. Uploaded bytes use the private
+`intake-transcripts` Storage bucket; no checked path sends transcript content to
+AI. Brain extraction, editing, approval, and the Brain readiness operand remain
+unavailable until their later A2 slices land. The Sourcing, Candidates, and
+Outreach tab controls are
 disabled with an explanation, but direct sub-route enforcement is not implemented
 by this fallback. Create Role can atomically persist a Draft for an existing
 active Company or create a Company inline on final submission. The new-Company

@@ -175,6 +175,21 @@ export {
   type CompanySuppressionListEntry,
 } from "./company-overview.ts";
 export {
+  loadRoleBrainWorkspace,
+  recordRoleTranscript,
+  type LoadRoleBrainWorkspacePortResult,
+  type LoadRoleBrainWorkspaceResult,
+  type RecordedRoleTranscript,
+  type RecordRoleTranscriptCommand,
+  type RecordRoleTranscriptPortResult,
+  type RecordRoleTranscriptResult,
+  type RoleBrainActor,
+  type RoleBrainPort,
+  type RoleBrainWorkspaceSnapshot,
+  type RoleTranscriptSnapshot,
+  type TranscriptArtifact,
+} from "./role-brain.ts";
+export {
   loadRoleIdentity,
   loadRolesDashboard,
   searchActiveRoleCompanies,

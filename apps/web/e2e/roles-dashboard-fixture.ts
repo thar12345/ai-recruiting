@@ -835,6 +835,11 @@ async function insertRole(
       pausedAt,
     ],
   );
+  await owner.query(
+    `insert into app.role_brains (id, role_id)
+     values ($1::uuid, $2::uuid)`,
+    [randomUUID(), input.roleId],
+  );
 }
 
 export async function createStoredRoleFixture(

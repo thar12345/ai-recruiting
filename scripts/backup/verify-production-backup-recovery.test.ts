@@ -26,7 +26,7 @@ import type {
   CommandRunner,
 } from "./create-production-backup.js";
 import {
-  bootstrapManagedAuthCatalogForRecovery,
+  bootstrapManagedCatalogsForRecovery,
   clearRecoveryAuthUserPlaceholders,
   createRecoveryAuthUserPlaceholders,
   downloadProductionBackup,
@@ -329,10 +329,10 @@ test("builds a pinned read-only isolated PostgreSQL restore command", () => {
   }
 });
 
-test("bootstraps only the empty managed Auth key catalog for template0 recovery", async () => {
+test("bootstraps only the empty managed catalogs required for template0 recovery", async () => {
   const statements: string[] = [];
 
-  await bootstrapManagedAuthCatalogForRecovery({
+  await bootstrapManagedCatalogsForRecovery({
     query: async (statement) => {
       statements.push(statement);
     },
@@ -351,6 +351,33 @@ test("bootstraps only the empty managed Auth key catalog for template0 recovery"
     constraint identities_pkey primary key (id)
   )`,
     "alter table auth.identities owner to supabase_auth_admin",
+    `create function auth.uid()
+returns uuid
+language sql
+stable
+as $function$
+  select nullif(
+    pg_catalog.current_setting('request.jwt.claim.sub', true),
+    ''
+  )::uuid
+$function$`,
+    "create schema storage authorization supabase_admin",
+    `create table storage.buckets (
+    id text not null,
+    name text not null,
+    public boolean not null default false,
+    file_size_limit bigint,
+    allowed_mime_types text[],
+    constraint buckets_pkey primary key (id),
+    constraint buckets_name_key unique (name)
+  )`,
+    `create table storage.objects (
+    id uuid not null default pg_catalog.gen_random_uuid(),
+    bucket_id text,
+    name text,
+    constraint objects_pkey primary key (id)
+  )`,
+    "alter table storage.objects enable row level security",
   ]);
   assert.equal(
     statements.some((statement) => /\binsert\b/iu.test(statement)),

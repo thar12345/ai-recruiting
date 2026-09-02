@@ -33,6 +33,7 @@ import {
 import {
   postgresDumpImage,
   systemCommandRunner,
+  type CommandEnvironment,
   type CommandRunner,
 } from "./create-production-backup.js";
 import {
@@ -48,7 +49,7 @@ import {
   verifyProductionBackupSchema,
 } from "./verify-production-backup-recovery.js";
 
-const failureMessage = "Hosted production database recovery drill failed.";
+const failureMessage = "Hosted production backup recovery drill failed.";
 const projectRefPattern = /^[a-z0-9]{20}$/u;
 const postgresRootCertificateContainerPath =
   "/tmp/provena-supabase-root-2021.crt";
@@ -123,8 +124,65 @@ function checked(
   runner: CommandRunner,
   command: string,
   arguments_: readonly string[],
+  environment?: CommandEnvironment,
 ): void {
-  if (runner.run(command, arguments_).status !== 0) fail();
+  if (runner.run(command, arguments_, environment).status !== 0) fail();
+}
+
+function storageEnvironment(
+  config: HostedProductionRecoveryConfig,
+): CommandEnvironment {
+  return {
+    AWS_ACCESS_KEY_ID: config.storage.accessKeyId,
+    AWS_SECRET_ACCESS_KEY: config.storage.secretAccessKey,
+  };
+}
+
+function storageArguments(
+  config: HostedProductionRecoveryConfig,
+  arguments_: readonly string[],
+): readonly string[] {
+  return [
+    "--no-cli-pager",
+    "--output",
+    "json",
+    "--endpoint-url",
+    config.storage.endpoint,
+    "--region",
+    config.storage.region,
+    ...arguments_,
+  ];
+}
+
+function storageJson(
+  runner: CommandRunner,
+  config: HostedProductionRecoveryConfig,
+  arguments_: readonly string[],
+): unknown {
+  const result = runner.run(
+    "aws",
+    storageArguments(config, arguments_),
+    storageEnvironment(config),
+  );
+  if (result.status !== 0) fail();
+  try {
+    return JSON.parse(result.stdout) as unknown;
+  } catch {
+    fail();
+  }
+}
+
+function exactStorageBuckets(manifest: ProductionBackupManifest): boolean {
+  const classification = readProductionBackupClassification();
+  return (
+    manifest.storageBuckets.length === classification.storageBuckets.length &&
+    manifest.storageBuckets.every(
+      (bucket, index) =>
+        bucket.name === classification.storageBuckets[index]?.name &&
+        bucket.disposition ===
+          classification.storageBuckets[index]?.disposition,
+    )
+  );
 }
 
 function sameStrings(
@@ -161,8 +219,7 @@ export function verifyHostedRecoveryPreflight(
     manifest.schema.minimumRuntimeRevision !==
       MINIMUM_RUNTIME_SCHEMA_REVISION ||
     inventory.at(-1)?.version !== MAX_SCHEMA_REVISION ||
-    classification.storageBuckets.length !== 0 ||
-    manifest.storageBuckets.length !== 0 ||
+    !exactStorageBuckets(manifest) ||
     !sameStrings(manifest.database.exportedTables, expectedExportedTables) ||
     !sameStrings(manifest.database.excludedTables, expectedExcludedTables)
   ) {
@@ -273,10 +330,184 @@ function writeHostedRestoreEnvironment(
   return environmentPath;
 }
 
+type ListedRecoveryStorageObject = Readonly<{
+  etag: string;
+  key: string;
+  size: number;
+}>;
+
+function storageBucketNames(
+  runner: CommandRunner,
+  config: HostedProductionRecoveryConfig,
+): readonly string[] {
+  const value = storageJson(runner, config, ["s3api", "list-buckets"]);
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("Buckets" in value) ||
+    !Array.isArray(value.Buckets)
+  ) {
+    fail();
+  }
+  const names = value.Buckets.map((bucket) => {
+    if (
+      typeof bucket !== "object" ||
+      bucket === null ||
+      !("Name" in bucket) ||
+      typeof bucket.Name !== "string"
+    ) {
+      fail();
+    }
+    return bucket.Name;
+  }).sort();
+  if (new Set(names).size !== names.length) fail();
+  return names;
+}
+
+function storageObjects(
+  runner: CommandRunner,
+  config: HostedProductionRecoveryConfig,
+  bucket: string,
+): readonly ListedRecoveryStorageObject[] {
+  const value = storageJson(runner, config, [
+    "s3api",
+    "list-objects-v2",
+    "--bucket",
+    bucket,
+  ]);
+  if (typeof value !== "object" || value === null) fail();
+  const contents =
+    "Contents" in value && value.Contents !== undefined ? value.Contents : [];
+  if (!Array.isArray(contents)) fail();
+  const objects = contents.map((entry) => {
+    if (
+      typeof entry !== "object" ||
+      entry === null ||
+      !("Key" in entry) ||
+      typeof entry.Key !== "string" ||
+      !("ETag" in entry) ||
+      typeof entry.ETag !== "string" ||
+      !("Size" in entry) ||
+      !Number.isSafeInteger(entry.Size) ||
+      (entry.Size as number) < 0
+    ) {
+      fail();
+    }
+    return {
+      etag: entry.ETag,
+      key: entry.Key,
+      size: entry.Size as number,
+    };
+  });
+  objects.sort((left, right) => left.key.localeCompare(right.key, "en"));
+  if (new Set(objects.map(({ key }) => key)).size !== objects.length) fail();
+  return objects;
+}
+
+function expectedStorageBucketNames(): readonly string[] {
+  return readProductionBackupClassification().storageBuckets.map(
+    ({ name }) => name,
+  );
+}
+
+function sameStorageObjects(
+  actual: readonly ListedRecoveryStorageObject[],
+  expected: ProductionBackupManifest["storageBuckets"][number]["objects"],
+): boolean {
+  const sortedExpected = [...expected]
+    .map((object) => ({
+      etag: object.etag,
+      key: object.key,
+      size: object.bytes,
+    }))
+    .sort((left, right) => left.key.localeCompare(right.key, "en"));
+  return JSON.stringify(actual) === JSON.stringify(sortedExpected);
+}
+
+export function clearHostedRecoveryStorage(
+  config: HostedProductionRecoveryConfig,
+  runner: CommandRunner,
+): void {
+  const expectedBuckets = expectedStorageBucketNames();
+  const actualBuckets = storageBucketNames(runner, config);
+  if (
+    actualBuckets.length !== 0 &&
+    JSON.stringify(actualBuckets) !== JSON.stringify(expectedBuckets)
+  ) {
+    fail();
+  }
+  for (const bucket of actualBuckets) {
+    for (const object of storageObjects(runner, config, bucket)) {
+      checked(
+        runner,
+        "aws",
+        storageArguments(config, [
+          "s3api",
+          "delete-object",
+          "--bucket",
+          bucket,
+          "--key",
+          object.key,
+        ]),
+        storageEnvironment(config),
+      );
+    }
+    if (storageObjects(runner, config, bucket).length !== 0) fail();
+  }
+}
+
+export function restoreHostedRecoveryStorage(
+  config: HostedProductionRecoveryConfig,
+  bundleRoot: string,
+  manifest: ProductionBackupManifest,
+  runner: CommandRunner,
+): void {
+  if (
+    !path.isAbsolute(bundleRoot) ||
+    JSON.stringify(storageBucketNames(runner, config)) !==
+      JSON.stringify(expectedStorageBucketNames()) ||
+    !exactStorageBuckets(manifest)
+  ) {
+    fail();
+  }
+  for (const bucket of manifest.storageBuckets) {
+    if (storageObjects(runner, config, bucket.name).length !== 0) fail();
+    for (const object of bucket.objects) {
+      const body = path.join(bundleRoot, object.archivePath);
+      const file = statSync(body);
+      if (!file.isFile() || file.size !== object.bytes) fail();
+      checked(
+        runner,
+        "aws",
+        storageArguments(config, [
+          "s3api",
+          "put-object",
+          "--bucket",
+          bucket.name,
+          "--key",
+          object.key,
+          "--body",
+          body,
+        ]),
+        storageEnvironment(config),
+      );
+    }
+    if (
+      !sameStorageObjects(
+        storageObjects(runner, config, bucket.name),
+        bucket.objects,
+      )
+    ) {
+      fail();
+    }
+  }
+}
+
 async function resetHostedRecoveryTarget(
   config: HostedProductionRecoveryConfig,
   runner: CommandRunner,
 ): Promise<void> {
+  clearHostedRecoveryStorage(config, runner);
   withSupabaseRootCertificateFile((rootCertificatePath) => {
     checked(
       runner,
@@ -303,22 +534,29 @@ export function hostedSupabaseResetArguments(
   ];
 }
 
-async function verifyStorageIsEmpty(client: Client): Promise<void> {
+async function verifyStorageState(
+  client: Client,
+  expectedObjectCount: number,
+): Promise<void> {
   const result = await client.query<{
-    readonly bucket_count: string;
+    readonly bucket_names: readonly string[];
     readonly object_count: string;
   }>(
     `select
-       (select pg_catalog.count(*)::text from storage.buckets)
-         as bucket_count,
+       coalesce(
+         (select pg_catalog.array_agg(bucket.id order by bucket.id collate pg_catalog."C")
+          from storage.buckets as bucket),
+         array[]::text[]
+       ) as bucket_names,
        (select pg_catalog.count(*)::text from storage.objects)
          as object_count`,
   );
   const row = result.rows[0];
   if (
     result.rows.length !== 1 ||
-    row?.bucket_count !== "0" ||
-    row.object_count !== "0"
+    JSON.stringify(row?.bucket_names) !==
+      JSON.stringify(expectedStorageBucketNames()) ||
+    row?.object_count !== String(expectedObjectCount)
   ) {
     fail();
   }
@@ -408,7 +646,7 @@ async function verifyCleanHostedRecoveryTarget(
       );
       if (Object.values(counts).some((count) => count !== "0")) fail();
       await verifyRecoveryIdentityIsEmpty(client);
-      await verifyStorageIsEmpty(client);
+      await verifyStorageState(client, 0);
     },
   );
 }
@@ -450,6 +688,7 @@ async function restoreHostedRecoveryData(
       await clearRecoveryAuthUserPlaceholders(client, boundAuthUserIds);
     },
   );
+  restoreHostedRecoveryStorage(config, bundleRoot, manifest, runner);
 }
 
 async function verifyRestoredHostedRecoveryTarget(
@@ -468,7 +707,13 @@ async function verifyRestoredHostedRecoveryTarget(
         manifest.database.exportedTables,
       );
       await verifyRecoveryIdentityIsEmpty(client);
-      await verifyStorageIsEmpty(client);
+      await verifyStorageState(
+        client,
+        manifest.storageBuckets.reduce(
+          (count, bucket) => count + bucket.objects.length,
+          0,
+        ),
+      );
       return Object.keys(counts).length;
     },
   );
@@ -589,7 +834,7 @@ export async function runHostedProductionBackupRecoveryCli(
     if (mode === "preflight") {
       await dependencies.preflight(backupId, bundleRoot, confirmation, config);
       dependencies.stdout(
-        "Hosted production database recovery preflight passed.",
+        "Hosted production backup recovery preflight passed.",
       );
       return 0;
     }
@@ -601,7 +846,7 @@ export async function runHostedProductionBackupRecoveryCli(
       dependencies.runner,
     );
     dependencies.stdout(
-      `Hosted production database recovery drill passed (${summary.exportedTables} exported tables).`,
+      `Hosted production backup recovery drill passed (${summary.exportedTables} exported tables).`,
     );
     return 0;
   } catch {

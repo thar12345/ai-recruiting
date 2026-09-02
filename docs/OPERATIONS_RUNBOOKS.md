@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local Auth admission and Member bootstrap checks, guarded browser Auth, bound-Member backup reconciliation, local workflow checks and a successful credentialed staging canary, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, manual hosted database-recovery automation, and external backup-health alerting are available, while hosted Auth/provider activation, production hosted resources, live application telemetry ingestion and alerting, live backup resources, and the first hosted recovery execution remain pending<br>
+**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local Auth admission and Member bootstrap checks, guarded browser Auth, bound-Member backup reconciliation, local workflow checks and a successful credentialed staging canary, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, manual hosted database-and-classified-Storage recovery automation, and external backup-health alerting are available, while hosted Auth/provider activation, production hosted resources, live application telemetry ingestion and alerting, live backup resources, and the first hosted recovery execution remain pending<br>
 **Last updated:** September 1, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -212,9 +212,9 @@ block, SSE-KMS configuration, and KMS key; it then writes to a fresh
 `runs/<YYYY-MM-DD>/<run-id>-<attempt>/` prefix, downloads the complete bundle,
 rechecks its manifest and checksums, and writes
 `completions/<YYYY-MM-DD>/<run-id>-<attempt>.json` last. The current generic
-classification marks only `app.schema_revisions` as migration-recreated and
-lists no Storage buckets, because infrastructure has created no product data
-or buckets. Every future `app` table and Storage bucket must be added to
+classification marks `app.schema_revisions` as migration-recreated, exports
+the V1 product tables, and exports the private `intake-transcripts` bucket.
+Every future `app` table and Storage bucket must be added to
 [`production-classification.json`](../infrastructure/backups/production-classification.json)
 by its owning full-stack feature. Local health and CI fail if any `app` table is
 unclassified; an exported RLS table must also grant the backup group `SELECT`
@@ -319,16 +319,18 @@ Complete these steps in order:
    `YYYY-MM-DD/<positive-run-id>-<positive-attempt>`. Use the protected workflow
    for production so source and destination credentials remain separated.
 
-### Bring up hosted database recovery drills
+### Bring up hosted backup recovery drills
 
 The checked [`recovery-drills.yml`](../.github/workflows/recovery-drills.yml)
-workflow is manual-only and database-only. Bring it up only after production
+workflow is manual-only and restores the classified database and Storage
+inventory. Bring it up only after production
 backup execution has produced a retained bundle:
 
 1. Create a permanent, dedicated Supabase recovery project in `us-east-1` on a
    plan suitable for the drill. It must be distinct from staging and production,
    receive no application traffic, and contain no runtime, Auth-provider,
-   Storage-bucket, Vault, Inngest, Vercel, Slack, or provider credentials.
+   Vault, Inngest, Vercel, Slack, or provider credentials. Checked migrations
+   create only the classified private Storage buckets required by the drill.
 2. Create the protected `production-recovery` GitHub environment through a
    reviewed repository administration change, with custom deployment branches
    and exactly one `main` branch policy. Verify that policy before deploying or
@@ -339,18 +341,22 @@ backup execution has produced a retained bundle:
    action rather than evidence of two-person approval.
 3. Populate `production-recovery` with exactly these values:
 
-   | Class   | Names                                                                                                                                                                                             |
-   | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | Vars    | `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_REGION`, `AWS_RESTORE_ROLE_ARN`, `PRODUCTION_SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `SUPABASE_PROJECT_REF`, `SUPABASE_REGION` |
-   | Secrets | `DIRECT_URL`                                                                                                                                                                                      |
+   | Class   | Names                                                                                                                                                                                                                                                           |
+   | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Vars    | `AWS_BACKUP_BUCKET`, `AWS_BACKUP_KMS_KEY_ARN`, `AWS_REGION`, `AWS_RESTORE_ROLE_ARN`, `PRODUCTION_SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `SUPABASE_PROJECT_REF`, `SUPABASE_REGION`, `SUPABASE_STORAGE_S3_ENDPOINT`, `SUPABASE_STORAGE_S3_REGION` |
+   | Secrets | `DIRECT_URL`, `SUPABASE_STORAGE_S3_ACCESS_KEY_ID`, `SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY`                                                                                                                                                                      |
 
    Use `AWS_REGION=us-east-1` and `SUPABASE_REGION=us-east-1`.
-   `SUPABASE_PROJECT_REF` and the project-qualified, TLS-required owner
-   `DIRECT_URL` must identify the recovery project; the production and staging
-   ref variables identify only the two forbidden targets. Use the
+   `SUPABASE_PROJECT_REF`, the project-qualified TLS-required owner
+   `DIRECT_URL`, and all four `SUPABASE_STORAGE_S3_*` settings must identify the
+   recovery project; the production and staging ref variables identify only the
+   two forbidden targets. The endpoint is exactly
+   `https://<SUPABASE_PROJECT_REF>.storage.supabase.co/storage/v1/s3`. Generate a
+   recovery-project-only S3 access-key pair; it bypasses Storage RLS and belongs
+   only in the protected recovery environment. Use the
    CloudFormation `RestoreRoleArn` output for `AWS_RESTORE_ROLE_ARN`. Do not add
-   `SUPABASE_ACCESS_TOKEN`, source database/Storage credentials, application
-   runtime credentials, or long-lived AWS keys.
+   `SUPABASE_ACCESS_TOKEN`, production source database/Storage credentials,
+   application runtime credentials, or long-lived AWS keys.
 
 4. Select one exact retained backup ID in
    `YYYY-MM-DD/<positive-run-id>-<positive-attempt>` form. It must have been
@@ -369,13 +375,15 @@ backup execution has produced a retained bundle:
    versions with the read-only restore role; preflight the completion,
    manifest, hashes, source project, current schema, classification, and typed
    recovery ref; reset the recovery project from checked migrations; prove the
-   clean migration/classification/Storage baseline, zero Auth users/identities,
+   clean migration/classification and empty classified-Storage baseline, zero Auth users/identities,
    and absence of login-capable `provena_*` roles; create only the cataloged
    UUID-only Auth placeholders; restore the data-only `app` archive with pinned
    PostgreSQL 17.6; clear every Member/Auth binding and remove the placeholders;
-   verify migration state, schema, table readability, zero Auth users/identities,
-   and the same isolation boundary; then reset and verify the recovery project
-   again. The downloaded bundle is removed and no artifact is uploaded.
+   upload each classified Storage object from its verified bundle path; verify
+   migration state, schema, table readability, exact Storage bucket/key/byte/ETag
+   inventory, zero Auth users/identities, and the same isolation boundary; then
+   delete the restored objects, reset, and verify the recovery project again.
+   The downloaded bundle is removed and no artifact is uploaded.
 6. A hard cancellation can interrupt GitHub's `always()` cleanup. Until an
    operator has rerun and verified the cleanup command below from a reviewed
    protected shell, treat the recovery project as contaminated and do not use
@@ -387,6 +395,10 @@ backup execution has produced a retained bundle:
    export STAGING_SUPABASE_PROJECT_REF='<staging-project-ref>'
    export SUPABASE_PROJECT_REF='<recovery-project-ref>'
    export SUPABASE_REGION='us-east-1'
+   export SUPABASE_STORAGE_S3_ENDPOINT='https://<recovery-project-ref>.storage.supabase.co/storage/v1/s3'
+   export SUPABASE_STORAGE_S3_REGION='us-east-1'
+   export SUPABASE_STORAGE_S3_ACCESS_KEY_ID='<recovery-storage-access-key-id>'
+   export SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY='<recovery-storage-secret-access-key>'
    pnpm backup:production:restore:hosted -- cleanup \
      '<recovery-project-ref>'
    ```
@@ -396,15 +408,14 @@ backup execution has produced a retained bundle:
    recovery project, or remove the contamination through a separately reviewed
    Supabase administration change, before retrying cleanup verification.
 
-The preflight deliberately fails before any recovery-target mutation when the
-manifest or current checked classification contains a Storage bucket. The
-bundle format does not preserve enough bucket/service metadata to claim a
-hosted Storage restore. This drill proves only current-schema `app` database
-recovery and the checked Member/Auth reconciliation in the dedicated project.
-It does not restore Auth, Storage service state, Vault/root keys, runtime logins,
-provider/platform configuration, or any other feature-owned reconciliation; it
-does not test production cutover and makes no full-RTO claim. Older-schema
-restore, Storage-service restore, complete Supabase disaster recovery, retention
+This drill proves current-schema `app` database recovery, restoration of the
+exact classified private Storage object inventory into migration-created
+buckets, and the checked Member/Auth reconciliation in the dedicated project.
+It does not restore Auth, unclassified Storage or bucket settings outside the
+checked migration contract, Vault/root keys, runtime logins, provider/platform
+configuration, or any other feature-owned reconciliation; it does not test
+production cutover and makes no full-RTO claim. Older-schema restore, complete
+Supabase disaster recovery, retention
 deletion, and Object Lock automation remain
 deferred. The 35-daily/12-monthly retention goal is therefore not yet enforced.
 Hosted runtime telemetry activation and general application alerting also

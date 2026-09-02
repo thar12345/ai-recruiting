@@ -46,6 +46,10 @@ export const HOSTED_PRODUCTION_RECOVERY_ENVIRONMENT_NAMES = [
   "STAGING_SUPABASE_PROJECT_REF",
   "SUPABASE_PROJECT_REF",
   "SUPABASE_REGION",
+  "SUPABASE_STORAGE_S3_ENDPOINT",
+  "SUPABASE_STORAGE_S3_REGION",
+  "SUPABASE_STORAGE_S3_ACCESS_KEY_ID",
+  "SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY",
 ] as const;
 
 export interface BackupDatabaseProvisioningConfig {
@@ -86,6 +90,7 @@ export interface HostedProductionRecoveryConfig {
   readonly projectRef: string;
   readonly region: "us-east-1";
   readonly stagingProjectRef: string;
+  readonly storage: SupabaseStorageBackupConfig;
 }
 
 const projectIdentifier = /^[a-z0-9]{20}$/u;
@@ -136,6 +141,10 @@ const hostedRecoverySchema = z.object({
   STAGING_SUPABASE_PROJECT_REF: nonEmptyStringSchema.regex(projectIdentifier),
   SUPABASE_PROJECT_REF: nonEmptyStringSchema.regex(projectIdentifier),
   SUPABASE_REGION: z.literal("us-east-1"),
+  SUPABASE_STORAGE_S3_ACCESS_KEY_ID: nonEmptyStringSchema,
+  SUPABASE_STORAGE_S3_ENDPOINT: nonEmptyStringSchema,
+  SUPABASE_STORAGE_S3_REGION: nonEmptyStringSchema,
+  SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY: nonEmptyStringSchema,
 });
 
 function decoded(value: string): string | undefined {
@@ -234,7 +243,14 @@ function validateDirectUrl(
 }
 
 function storageConfig(
-  data: z.infer<typeof sourceSchema>,
+  data: Pick<
+    z.infer<typeof sourceSchema>,
+    | "SUPABASE_PROJECT_REF"
+    | "SUPABASE_STORAGE_S3_ACCESS_KEY_ID"
+    | "SUPABASE_STORAGE_S3_ENDPOINT"
+    | "SUPABASE_STORAGE_S3_REGION"
+    | "SUPABASE_STORAGE_S3_SECRET_ACCESS_KEY"
+  >,
   issues: ConfigIssue[],
 ): SupabaseStorageBackupConfig {
   const endpoint = parseAbsoluteUrl(data.SUPABASE_STORAGE_S3_ENDPOINT ?? "");
@@ -428,6 +444,7 @@ export function parseHostedProductionRecoveryEnv(
     parsed.data.SUPABASE_PROJECT_REF,
   );
   if (directIssue !== undefined) issues.push(directIssue);
+  const storage = storageConfig(parsed.data, issues);
   throwForIssues("hosted production recovery", issues);
 
   return Object.freeze({
@@ -436,6 +453,7 @@ export function parseHostedProductionRecoveryEnv(
     projectRef: parsed.data.SUPABASE_PROJECT_REF,
     region: parsed.data.SUPABASE_REGION,
     stagingProjectRef: parsed.data.STAGING_SUPABASE_PROJECT_REF,
+    storage,
   });
 }
 

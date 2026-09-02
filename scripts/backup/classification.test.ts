@@ -29,7 +29,12 @@ test("loads the checked production classification", () => {
   );
 
   assert.equal(classification.formatVersion, 1);
-  assert.deepEqual(classification.storageBuckets, []);
+  assert.deepEqual(classification.storageBuckets, [
+    {
+      disposition: "exported",
+      name: "intake-transcripts",
+    },
+  ]);
   // A table a migration populates cannot also be restored from a backup: the
   // recovery drill replays migrations and then restores data, so the second
   // pass would collide with the first. Release-shipped reference and policy

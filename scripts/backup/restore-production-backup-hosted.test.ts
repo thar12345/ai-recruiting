@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -20,10 +20,12 @@ import {
 } from "./manifest.js";
 import {
   cleanupHostedProductionBackupRecovery,
+  clearHostedRecoveryStorage,
   hostedRecoveryClientConfig,
   hostedPostgresRestoreArguments,
   hostedSupabaseResetArguments,
   restoreHostedProductionBackup,
+  restoreHostedRecoveryStorage,
   runHostedProductionBackupRecoveryCli,
   verifyHostedRecoveryPreflight,
   verifyRecoveryIdentityIsEmpty,
@@ -48,6 +50,12 @@ const config: HostedProductionRecoveryConfig = {
   projectRef: recoveryProjectRef,
   region: "us-east-1",
   stagingProjectRef,
+  storage: {
+    accessKeyId: "recovery-storage-access-key",
+    endpoint: `https://${recoveryProjectRef}.storage.supabase.co/storage/v1/s3`,
+    region: "us-east-1",
+    secretAccessKey: "recovery-storage-secret-key",
+  },
 };
 const inventory: readonly MigrationFile[] = [
   {
@@ -85,7 +93,10 @@ const manifest: ProductionBackupManifest = {
     currentRevision: MAX_SCHEMA_REVISION,
     minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
   },
-  storageBuckets: [],
+  storageBuckets: classification.storageBuckets.map((bucket) => ({
+    ...bucket,
+    objects: [],
+  })),
 };
 const runner: CommandRunner = {
   run: () => ({ status: 0, stdout: "" }),
@@ -104,6 +115,88 @@ test("uses the reviewed transport projection for hosted recovery clients", () =>
     typeof clientConfig.ssl === "object" && clientConfig.ssl.rejectUnauthorized,
     true,
   );
+});
+
+test("restores and clears exact classified Storage objects with in-memory credentials", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "provena-hosted-storage-"));
+  const archivePath = "storage/intake-transcripts/00000000.bin";
+  mkdirSync(path.join(root, "storage", "intake-transcripts"), {
+    recursive: true,
+  });
+  writeFileSync(path.join(root, archivePath), "abc", { mode: 0o600 });
+  const storageManifest: ProductionBackupManifest = {
+    ...manifest,
+    files: [
+      ...manifest.files,
+      { bytes: 3, path: archivePath, sha256: "d".repeat(64) },
+    ],
+    storageBuckets: [
+      {
+        disposition: "exported",
+        name: "intake-transcripts",
+        objects: [
+          {
+            archivePath,
+            bytes: 3,
+            etag: '"900150983cd24fb0d6963f7d28e17f72"',
+            key: "00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002/transcript.txt",
+            sha256: "d".repeat(64),
+          },
+        ],
+      },
+    ],
+  };
+  const objects: Array<{ ETag: string; Key: string; Size: number }> = [];
+  const calls: string[][] = [];
+  const storageRunner: CommandRunner = {
+    run: (_command, arguments_, environment) => {
+      calls.push([...arguments_]);
+      assert.deepEqual(environment, {
+        AWS_ACCESS_KEY_ID: config.storage.accessKeyId,
+        AWS_SECRET_ACCESS_KEY: config.storage.secretAccessKey,
+      });
+      const operation = arguments_.join(" ");
+      if (operation.includes("s3api list-buckets")) {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            Buckets: [{ Name: "intake-transcripts" }],
+          }),
+        };
+      }
+      if (operation.includes("s3api list-objects-v2")) {
+        return { status: 0, stdout: JSON.stringify({ Contents: objects }) };
+      }
+      if (operation.includes("s3api put-object")) {
+        objects.push({
+          ETag: storageManifest.storageBuckets[0]!.objects[0]!.etag,
+          Key: storageManifest.storageBuckets[0]!.objects[0]!.key,
+          Size: 3,
+        });
+        return { status: 0, stdout: "{}" };
+      }
+      if (operation.includes("s3api delete-object")) {
+        objects.splice(0);
+        return { status: 0, stdout: "{}" };
+      }
+      return { status: 1, stdout: "" };
+    },
+  };
+
+  try {
+    restoreHostedRecoveryStorage(config, root, storageManifest, storageRunner);
+    assert.equal(objects.length, 1);
+    clearHostedRecoveryStorage(config, storageRunner);
+    assert.equal(objects.length, 0);
+    assert.equal(
+      calls
+        .flat()
+        .some((argument) => argument.includes(config.storage.secretAccessKey)),
+      false,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 function fakeDependencies(
@@ -129,7 +222,7 @@ function fakeDependencies(
   };
 }
 
-test("accepts only a current database-only production backup for the isolated target", () => {
+test("accepts only a current classified production backup for the isolated target", () => {
   assert.doesNotThrow(() =>
     verifyHostedRecoveryPreflight(
       backupId,
@@ -328,7 +421,7 @@ test("cleanup requires a typed target ref before resetting", async () => {
   assert.deepEqual(calls, ["reset", "clean"]);
 });
 
-test("uses pinned standard reset and database-only restore commands", () => {
+test("uses pinned standard reset and data-only database restore commands", () => {
   const rootCertificatePath = "/tmp/provena-supabase-root.crt";
   const reset = hostedSupabaseResetArguments(config, rootCertificatePath);
   assert.deepEqual(reset.slice(1, 3), ["db", "reset"]);
