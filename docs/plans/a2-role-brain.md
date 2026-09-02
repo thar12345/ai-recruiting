@@ -297,12 +297,12 @@ main ──► P1 ──► P2 ──► P3 ──► P4
       (external, no A2 ticket)
 ```
 
-| ID  | Outcome                                                          | Branch                          | Base branch/PR | Base SHA                                   | Depends on                        | Owner        | Status      | PR      |
-| --- | ---------------------------------------------------------------- | ------------------------------- | -------------- | ------------------------------------------ | --------------------------------- | ------------ | ----------- | ------- |
-| P1  | Persist and render transcript intake                             | `feat/a2-transcript-intake`     | `main`         | `785b8a25c75de9ebc6ab0a1088932425ced1d574` | N/A                               | A2 developer | Implemented | Pending |
-| P2  | Generate a grounded draft Role Brain asynchronously              | `feat/a2-role-brain-generation` | P1 PR          | Record the final P1 head before branching  | P1; merged shared dispatcher gate | A2 developer | Planned     | N/A     |
-| P3  | Edit and approve exact Brain versions; publish A2 readiness seam | `feat/a2-role-brain-approval`   | P2 PR          | Record the final P2 head before branching  | P2                                | A2 developer | Planned     | N/A     |
-| P4  | Review and apply weekly-sync Brain diffs                         | `feat/a2-weekly-brain-diffs`    | P3 PR          | Record the final P3 head before branching  | P3                                | A2 developer | Planned     | N/A     |
+| ID  | Outcome                                                          | Branch                          | Base branch/PR | Base SHA                                   | Depends on                        | Owner        | Status      | PR                                                         |
+| --- | ---------------------------------------------------------------- | ------------------------------- | -------------- | ------------------------------------------ | --------------------------------- | ------------ | ----------- | ---------------------------------------------------------- |
+| P1  | Persist and render transcript intake                             | `feat/a2-transcript-intake`     | `main`         | `785b8a25c75de9ebc6ab0a1088932425ced1d574` | N/A                               | A2 developer | Implemented | [#174](https://github.com/provena-eng/provena-os/pull/174) |
+| P2  | Generate a grounded draft Role Brain asynchronously              | `feat/a2-role-brain-generation` | P1 PR          | Record the final P1 head before branching  | P1; merged shared dispatcher gate | A2 developer | Planned     | N/A                                                        |
+| P3  | Edit and approve exact Brain versions; publish A2 readiness seam | `feat/a2-role-brain-approval`   | P2 PR          | Record the final P2 head before branching  | P2                                | A2 developer | Planned     | N/A                                                        |
+| P4  | Review and apply weekly-sync Brain diffs                         | `feat/a2-weekly-brain-diffs`    | P3 PR          | Record the final P3 head before branching  | P3                                | A2 developer | Planned     | N/A                                                        |
 
 ### Stack rules
 
