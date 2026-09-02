@@ -12,6 +12,7 @@ const webServerConfigKeys = [
   "healthcheckToken",
   "inngestDev",
   "inngestEventKey",
+  "internalServiceToken",
   "logLevel",
   "otelExporterOtlpTracesEndpoint",
   "otelExporterOtlpHeaders",
@@ -19,6 +20,7 @@ const webServerConfigKeys = [
   "sentryDsn",
   "supabasePublishableKey",
   "supabaseUrl",
+  "workflowsInternalBaseUrl",
   "workflowsOrigin",
 ].sort();
 
@@ -38,6 +40,7 @@ describe("web server environment", () => {
       otelServiceName: "provena-web",
       supabasePublishableKey: "sb_publishable_0123456789abcdefghijklmnop",
       supabaseUrl: "https://staging-project.supabase.co",
+      workflowsInternalBaseUrl: "https://workflows-staging.provena.example",
       workflowsOrigin: "https://workflows-staging.provena.example",
     });
     expect(Object.isFrozen(config)).toBe(true);
@@ -76,12 +79,14 @@ describe("web server environment", () => {
     "DATABASE_URL",
     "HEALTHCHECK_TOKEN",
     "INNGEST_EVENT_KEY",
+    "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
     "NEXT_PUBLIC_SENTRY_DSN",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_SERVICE_NAME",
     "SENTRY_DSN",
+    "WORKFLOWS_INTERNAL_BASE_URL",
     "WORKFLOWS_ORIGIN",
     "NEXT_PUBLIC_APP_ENV",
     "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
@@ -202,6 +207,77 @@ describe("web server environment", () => {
         HEALTHCHECK_TOKEN: "short-hosted-token",
       }),
     ).toThrow(/HEALTHCHECK_TOKEN/);
+  });
+
+  it("names a missing internal service token", () => {
+    expect(() =>
+      parseWebServerEnv(
+        omitEnvironmentKey(hostedWebEnv, "INTERNAL_SERVICE_TOKEN"),
+      ),
+    ).toThrow(/INTERNAL_SERVICE_TOKEN/);
+  });
+
+  it.each(["fake-local-only", "fake-local-only-internal-token"])(
+    "rejects the internal service token placeholder %s when hosted",
+    (token) => {
+      expect(() =>
+        parseWebServerEnv({ ...hostedWebEnv, INTERNAL_SERVICE_TOKEN: token }),
+      ).toThrow(/INTERNAL_SERVICE_TOKEN/);
+    },
+  );
+
+  it("requires a long internal service token when hosted", () => {
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        INTERNAL_SERVICE_TOKEN: "short-hosted-internal-token",
+      }),
+    ).toThrow(/INTERNAL_SERVICE_TOKEN/);
+  });
+
+  it("allows the local internal service token placeholder", () => {
+    expect(
+      parseWebServerEnv({
+        ...localWebEnv,
+        INTERNAL_SERVICE_TOKEN: "fake-local-only-internal-token",
+      }).internalServiceToken,
+    ).toBe("fake-local-only-internal-token");
+  });
+
+  it.each([
+    "http://workflows-staging.provena.example",
+    "https://workflows-staging.provena.example/",
+    "https://workflows-staging.provena.example/api",
+    "https://127.0.0.1:3001",
+    "https://user:secret@workflows-staging.provena.example",
+    "not-a-url",
+  ])("rejects hosted WORKFLOWS_INTERNAL_BASE_URL %s", (baseUrl) => {
+    expect(() =>
+      parseWebServerEnv({
+        ...hostedWebEnv,
+        WORKFLOWS_INTERNAL_BASE_URL: baseUrl,
+      }),
+    ).toThrow(/WORKFLOWS_INTERNAL_BASE_URL/);
+  });
+
+  it.each([
+    "https://127.0.0.1:3001",
+    "http://127.0.0.1:3000",
+    "http://workflows.example.invalid:3001",
+    "http://127.0.0.1:3001/",
+  ])("rejects local WORKFLOWS_INTERNAL_BASE_URL %s", (baseUrl) => {
+    expect(() =>
+      parseWebServerEnv({
+        ...localWebEnv,
+        WORKFLOWS_INTERNAL_BASE_URL: baseUrl,
+      }),
+    ).toThrow(/WORKFLOWS_INTERNAL_BASE_URL/);
+  });
+
+  it("accepts the loopback workflows base URL locally", () => {
+    expect(parseWebServerEnv(localWebEnv).workflowsInternalBaseUrl).toBe(
+      "http://127.0.0.1:3001",
+    );
   });
 
   it("compares web and workflow origins after URL normalization", () => {

@@ -98,13 +98,17 @@ The GitHub `staging` environment contains these required secrets:
 - `SUPABASE_ACCESS_TOKEN`;
 - `DIRECT_URL`, `WEB_DATABASE_URL`, and `WORKER_DATABASE_URL`;
 - one generated `HEALTHCHECK_TOKEN` of at least 64 characters;
+- one generated `INTERNAL_SERVICE_TOKEN` of at least 32 characters, forwarded
+  to both deployables (not yet installed; the release preflight requires it
+  before the next staging release);
 - staging `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, and
   environment-scoped `INNGEST_API_KEY`;
 - `SENTRY_AUTH_TOKEN`, `SENTRY_WEB_DSN`, `SENTRY_WORKFLOWS_DSN`,
   `SENTRY_WEB_OTLP_HEADERS`, and `SENTRY_WORKFLOWS_OTLP_HEADERS`.
 
 `INNGEST_SIGNING_KEY_FALLBACK` is intentionally absent and is added only while
-rotating a signing key. The environment also contains these exact Sentry
+rotating a signing key. `INSTANTLY_API_KEY` is optional and is added once the
+Instantly workspace issues it. The environment also contains these exact Sentry
 variables:
 
 - `SENTRY_ORG`;

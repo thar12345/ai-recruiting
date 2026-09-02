@@ -19,7 +19,11 @@ vi.mock("@provena/application", () => ({
 
 vi.mock("@provena/config/web-server", () => ({
   loadWebServerConfig: () =>
-    Object.freeze({ databaseUrl: "postgresql://test-only" }),
+    Object.freeze({
+      databaseUrl: "postgresql://test-only",
+      internalServiceToken: "test-only-internal-service-token-long-enough",
+      workflowsInternalBaseUrl: "https://workflows-staging.provena.example",
+    }),
 }));
 
 vi.mock("@provena/database", () => ({

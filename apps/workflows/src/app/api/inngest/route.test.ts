@@ -16,6 +16,7 @@ vi.mock("@provena/config/workflows", () => ({
       inngestDev: true,
       inngestEventKey: "fake-local-only",
       inngestSigningKey: "fake-local-only",
+      internalServiceToken: "fake-local-only-internal-token",
       logLevel: "debug",
       otelServiceName: "provena-workflows",
       workerDatabaseUrl:
