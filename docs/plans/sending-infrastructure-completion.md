@@ -138,6 +138,11 @@ V1-OUT-4, V1-OUT-5, V1-OUT-26, V1-OUT-27.
   an event payload or a log line.
 - No paid order, real send, or hosted mutation without explicit task-specific
   approval and the relevant runbook.
+- Any new `app.*` table needs an explicit disposition in
+  `scripts/backup/classification.ts`, or the backup classification check fails.
+- A provider call is logged through a projection that carries no address, no
+  message text and no credential — `describeOutreachSendRequest` is the shape to
+  copy. `ProviderCallError` is safe to persist by design; a raw response is not.
 
 ## Sources and decisions
 
@@ -275,8 +280,18 @@ unread forever.
 - The payload stays identifiers only. `findUnsafeEventValues` runs over it before
   the schema does, so a mailbox local part or a person's name in the payload is
   rejected as personal data rather than merely failing validation.
+- The function is already specified and must match:
+  `docs/INNGEST_AND_INTEGRATION_CONTRACTS.md` fixes `dispatch-outbox-v1` as an
+  event trigger plus a `*/1 * * * *` cron, recovery lane, 8 retries, concurrency
+  1 per environment. Do not invent a different shape.
 - `provena_worker` gains exactly the privileges the claim path needs, and no
-  more; the table stays default-deny to every other role.
+  more; the table stays default-deny to every other role. It currently holds no
+  table privilege anywhere in the schema — access is `execute` on a protected
+  function, so the claim path is a function, not a grant on `app.outbox_events`.
+- The migration must bump `MAX_SCHEMA_REVISION` in
+  `packages/database/src/schema-compatibility.ts` to its own timestamp in the
+  same change; `pnpm lint:schema-compatibility` asserts exact equality with the
+  newest migration filename and fails otherwise.
 - Claiming honours the lease, attempt count, retry schedule and dead-letter
   boundary ADR 0005 specifies.
 - With no provider configured, the handler records a terminal
@@ -353,7 +368,18 @@ can reach `ready` and the launch gate's warmed-inbox condition can open.
 
 - `packages/integrations/src/outreach/instantly/` — the adapter, following the
   `jd-extraction` structure and exported as its own package subpath.
-- `packages/config` and `.env.example` — the credential name.
+- `packages/config` and `.env.example` — the credential name. It is a
+  **workflows** secret, not a web one: `apps/workflows` may import only
+  `@provena/config/workflows`, and `packages/integrations` may not import
+  `@provena/config` at all under the dependency-cruiser boundary. The key is
+  therefore a constructor parameter handed to the adapter by the Inngest
+  composition root, never read by the adapter itself.
+- Adding the variable is a lockstep change across five places or
+  `pnpm lint:environment` fails: the `WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES`
+  constant, the zod schema, the `WorkflowsConfig` interface, `parseWorkflowsEnv`,
+  and exactly one `process.env.INSTANTLY_API_KEY` read in `workflows.ts`. A
+  manifest check asserts precisely one read per declared name. Config test
+  fixtures need the value too, or every full-environment test fails.
 - `apps/workflows` — the sync schedule.
 
 **Behavior and boundaries:**
