@@ -166,7 +166,7 @@ const INTERESTED: InboxFixture = {
   messages: [
     {
       body: "quick one, Dana — saw you run outbound at Plaid. Sarah (Warp’s founder) is hiring one senior SDR to own outbound end-to-end. Worth a look?",
-      meta: "recruiting@warpcareers.com · step 1 · Sep 5",
+      meta: "sarah@warpcareers.com · step 1 · Sep 5",
       sender: "Sarah at Warp",
       tone: "outbound",
     },
@@ -233,7 +233,7 @@ const AUTO_REPLY: InboxFixture = {
   messages: [
     {
       body: "quick one, Alex — saw you built the outbound motion at Mercury from scratch…",
-      meta: "recruiting@warpcareers.com · step 1 · Sep 4",
+      meta: "sarah@warpcareers.com · step 1 · Sep 4",
       sender: "Sarah at Warp",
       tone: "outbound",
     },
@@ -289,7 +289,7 @@ const OTHER: InboxFixture = {
   messages: [
     {
       body: "Lena — Sarah (Warp’s founder) is hiring a founding AE to build the sales motion from zero…",
-      meta: "recruiting@warpcareers.com · step 1 · Sep 3",
+      meta: "sarah@warpcareers.com · step 1 · Sep 3",
       sender: "Sarah at Warp",
       tone: "outbound",
     },
@@ -342,13 +342,13 @@ const NOT_INTERESTED: InboxFixture = {
   messages: [
     {
       body: "quick one, Marcus — saw you carry the top of funnel at Attio…",
-      meta: "recruiting@warpcareers.com · step 1 · Sep 4",
+      meta: "sarah@warpcareers.com · step 1 · Sep 4",
       sender: "Sarah at Warp",
       tone: "outbound",
     },
     {
       body: "Floating this back up, Marcus — happy to share comp band…",
-      meta: "recruiting@warpcareers.com · step 2 · Sep 7",
+      meta: "sarah@warpcareers.com · step 2 · Sep 7",
       sender: "Sarah at Warp",
       tone: "outbound",
     },
@@ -736,7 +736,7 @@ function ReplyComposer({ channel }: { channel: Channel }) {
           {isLinkedIn
             ? t("composer.linkedinDescription")
             : t("composer.emailDescription", {
-                inbox: "recruiting@warpcareers.com",
+                inbox: "sarah@warpcareers.com",
               })}
         </CardDescription>
         <CardAction>
@@ -867,7 +867,7 @@ function ApprovedIntroDraft({
           <CardTitle>{t("intro.draft.title")}</CardTitle>
           <CardDescription>
             {t("intro.draft.description", {
-              inbox: "recruiting@warpcareers.com",
+              inbox: "sarah@warpcareers.com",
             })}
           </CardDescription>
           <CardAction>

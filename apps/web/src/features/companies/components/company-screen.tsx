@@ -107,13 +107,13 @@ const companyFixtures = {
     ],
     inboxes: [
       {
-        address: "recruiting@warpcareers.com",
+        address: "sarah@warpcareers.com",
         assignment: "Sr SDR",
         safeDate: "August 5",
         status: "warmed",
       },
       {
-        address: "talent@warpcareers.com",
+        address: "mike@warpcareers.com",
         assignment: null,
         safeDate: "September 11",
         status: "warming",
@@ -164,13 +164,13 @@ const companyFixtures = {
     ],
     inboxes: [
       {
-        address: "talent@nimbushealthcareers.com",
+        address: "dana@nimbushealthcareers.com",
         assignment: "ML Engineer",
         safeDate: "August 20",
         status: "warmed",
       },
       {
-        address: "recruiting@nimbushealthcareers.com",
+        address: "ken@nimbushealthcareers.com",
         assignment: null,
         safeDate: "September 18",
         status: "warming",

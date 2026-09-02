@@ -4,7 +4,7 @@
 -- lend, or reclaim.
 begin;
 
-select plan(17);
+select plan(21);
 
 select ok(
   exists (
@@ -16,27 +16,28 @@ select ok(
   'role-owned sending records an additive schema revision'
 );
 
-create temporary table expected_ownership_functions (signature text primary key)
+create temporary table expected_sending_functions (signature text primary key)
   on commit drop;
 
-insert into expected_ownership_functions (signature)
+insert into expected_sending_functions (signature)
 values
   ('private.assert_domain_role_company()'),
   ('private.assert_domain_inbox_limit()'),
-  ('private.stop_campaign_on_role_archive()');
+  ('private.stop_campaign_on_role_archive()'),
+  ('private.freeze_sent_sender_identity()');
 
 select is(
   (
     select pg_catalog.count(*)::integer
-    from expected_ownership_functions as expected
+    from expected_sending_functions as expected
     inner join pg_catalog.pg_proc as function_row
       on function_row.oid = pg_catalog.to_regprocedure(expected.signature)
     where function_row.proowner = 'provena_migrator'::pg_catalog.regrole
       and function_row.proconfig = array['search_path=""']::text[]
       and function_row.prosecdef
   ),
-  3,
-  'every ownership rule is a security-definer empty-path migrator function'
+  4,
+  'every sending rule is a security-definer empty-path migrator function'
 );
 
 -- These run as triggers, so no caller has any business invoking them; the web
@@ -50,12 +51,12 @@ select ok(
         'supabase_auth_admin', 'provena_backup', 'provena_worker', 'provena_web'
       ]
     ) as role_names(role_name)
-    cross join expected_ownership_functions as expected
+    cross join expected_sending_functions as expected
     where pg_catalog.has_function_privilege(
       role_names.role_name, expected.signature, 'EXECUTE'
     )
   ),
-  'no runtime identity can call an ownership rule directly'
+  'no runtime identity can call a sending rule directly'
 );
 
 -- The mailbox belongs to whoever owns the domain it sits on, so a second way to
@@ -428,6 +429,162 @@ select is(
   ),
   '00000000-0000-4000-8000-000000000b32:1',
   'pausing a Role leaves its domain and mailbox exactly as they were'
+);
+
+-- A mailbox that has sent is the one under test below, and app.messages reaches
+-- it through (id, company_id, provider_connection_id), so the mailbox has to
+-- name the connection its mail would go out over.
+insert into app.provider_connections (
+  id, provider, scope_type, scope_key, company_id, display_name,
+  config_json, capabilities_json, created_by_member_id
+)
+values (
+  '00000000-0000-4000-8000-000000000b81',
+  'instantly',
+  'company',
+  '00000000-0000-4000-8000-000000000b21',
+  '00000000-0000-4000-8000-000000000b21',
+  'Ownership Fixture sending',
+  '{}'::jsonb,
+  '{}'::jsonb,
+  '00000000-0000-4000-8000-000000000b11'
+);
+
+insert into app.sending_inboxes (
+  id, sending_domain_id, company_id, local_part, email,
+  sender_display_name, signature_text, provider_connection_id
+)
+values (
+  '00000000-0000-4000-8000-000000000b55',
+  '00000000-0000-4000-8000-000000000b42',
+  '00000000-0000-4000-8000-000000000b21',
+  'nina.patel',
+  'nina.patel@aecareers.example',
+  'Nina Patel',
+  'Nina Patel, Ownership Fixture',
+  '00000000-0000-4000-8000-000000000b81'
+);
+
+-- Before the first send the identity is still a draft: nothing has been claimed
+-- to anybody, so a typo costs a correction rather than a warmed mailbox.
+select lives_ok(
+  $$update app.sending_inboxes as inbox_row
+    set sender_display_name = 'Nina Patel-Okafor',
+        signature_text = 'Nina Patel-Okafor, Ownership Fixture'
+    where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
+  'a mailbox that has not sent can still change who it sends as'
+);
+
+insert into app.people (id, full_name)
+values (
+  '00000000-0000-4000-8000-000000000b82',
+  'Ownership Fixture candidate'
+);
+
+-- candidacies_current_state_event_fkey is deferred, so the candidacy may name
+-- the event that records how it reached its first state.
+insert into app.candidacies (
+  id, role_id, person_id, current_state_event_id, surfaced_at
+)
+values (
+  '00000000-0000-4000-8000-000000000b83',
+  '00000000-0000-4000-8000-000000000b32',
+  '00000000-0000-4000-8000-000000000b82',
+  '00000000-0000-4000-8000-000000000b84',
+  pg_catalog.transaction_timestamp()
+);
+
+insert into app.candidate_state_events (
+  id, candidacy_id, sequence_number, role_id, company_id,
+  to_state, actor_kind, source_type, occurred_at
+)
+values (
+  '00000000-0000-4000-8000-000000000b84',
+  '00000000-0000-4000-8000-000000000b83',
+  1,
+  '00000000-0000-4000-8000-000000000b32',
+  '00000000-0000-4000-8000-000000000b21',
+  'surfaced',
+  'system',
+  'pgtap-sending-ownership',
+  pg_catalog.transaction_timestamp()
+);
+
+-- conversations_ownership_check and conversations_candidacy_scope_check: an
+-- open conversation is mail about a named candidate at a named Role, because
+-- that is the scope every read of it is filtered by.
+insert into app.conversations (
+  id, company_id, role_id, candidacy_id, channel, provider_connection_id
+)
+values (
+  '00000000-0000-4000-8000-000000000b85',
+  '00000000-0000-4000-8000-000000000b21',
+  '00000000-0000-4000-8000-000000000b32',
+  '00000000-0000-4000-8000-000000000b83',
+  'email',
+  '00000000-0000-4000-8000-000000000b81'
+);
+
+-- messages_sender_actor_check reserves sender_sending_inbox_id for provider
+-- sends, which is the only way a mailbox is ever recorded as having sent.
+insert into app.messages (
+  id, conversation_id, company_id, role_id, candidacy_id, person_id,
+  channel, direction, sender_actor_kind, sender_sending_inbox_id,
+  sender_provider_connection_id, body_text, provider_connection_id,
+  delivery_status, occurred_at
+)
+values (
+  '00000000-0000-4000-8000-000000000b86',
+  '00000000-0000-4000-8000-000000000b85',
+  '00000000-0000-4000-8000-000000000b21',
+  '00000000-0000-4000-8000-000000000b32',
+  '00000000-0000-4000-8000-000000000b83',
+  '00000000-0000-4000-8000-000000000b82',
+  'email',
+  'outbound',
+  'provider',
+  '00000000-0000-4000-8000-000000000b55',
+  '00000000-0000-4000-8000-000000000b81',
+  'Opening outreach from the Ownership Fixture mailbox',
+  '00000000-0000-4000-8000-000000000b81',
+  'sent',
+  pg_catalog.transaction_timestamp()
+);
+
+-- Nothing records the name a sent message went out under, so renaming the
+-- mailbox would quietly rewrite who that message claims to be from.
+select throws_ok(
+  $$update app.sending_inboxes as inbox_row
+    set sender_display_name = 'Someone Else Entirely'
+    where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
+  '23514',
+  null,
+  'a mailbox that has sent cannot change who it sends as'
+);
+
+-- The warm-up sync writes health onto every live mailbox on a schedule, sent or
+-- not, so a rule about the identity must leave the rest of the row alone.
+select lives_ok(
+  $$update app.sending_inboxes as inbox_row
+    set warmup_health_score = 91,
+        health_status = 'healthy',
+        last_health_sync_at = pg_catalog.transaction_timestamp()
+    where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
+  'a mailbox that has sent still accepts a warm-up health sync'
+);
+
+-- Distinct from the sync above, which never enters the trigger at all: a
+-- trigger declared `of <columns>` fires on what the SET list names rather than
+-- on what changed, and Prisma writes whole rows, so an edit to anything else on
+-- a mailbox arrives carrying the identity it already has. This is the case the
+-- early return exists for, and the one that would make every such write fail.
+select lives_ok(
+  $$update app.sending_inboxes as inbox_row
+    set sender_display_name = inbox_row.sender_display_name,
+        signature_text = inbox_row.signature_text,
+        daily_cap = 25
+    where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
+  'a full-row write carrying the identity it already has is not a change'
 );
 
 select * from finish();
