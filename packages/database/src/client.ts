@@ -301,14 +301,6 @@ export function createDatabase(
       }
       return memberAccess.bindAuthenticatedMember(...arguments_);
     },
-    assignSendingInbox: async (
-      ...arguments_: Parameters<OutreachSendingPort["assignSendingInbox"]>
-    ) => {
-      if (closed || options.runtime !== "web") {
-        throw new RuntimeDatabaseError();
-      }
-      return outreachSending.assignSendingInbox(...arguments_);
-    },
     checkSendingDomainAvailability: async (
       ...arguments_: Parameters<
         OutreachSendingPort["checkSendingDomainAvailability"]
@@ -353,14 +345,6 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       });
       return closing;
-    },
-    configureInboxDailyCap: async (
-      ...arguments_: Parameters<OutreachSendingPort["configureInboxDailyCap"]>
-    ) => {
-      if (closed || options.runtime !== "web") {
-        throw new RuntimeDatabaseError();
-      }
-      return outreachSending.configureInboxDailyCap(...arguments_);
     },
     createDraftRole: async (
       ...arguments_: Parameters<RoleIntakePort["createDraftRole"]>
@@ -442,13 +426,13 @@ export function createDatabase(
       }
       return roleDashboard.loadRoleIdentity(...arguments_);
     },
-    orderSendingDomain: async (
-      ...arguments_: Parameters<OutreachSendingPort["orderSendingDomain"]>
+    setupRoleSending: async (
+      ...arguments_: Parameters<OutreachSendingPort["setupRoleSending"]>
     ) => {
       if (closed || options.runtime !== "web") {
         throw new RuntimeDatabaseError();
       }
-      return outreachSending.orderSendingDomain(...arguments_);
+      return outreachSending.setupRoleSending(...arguments_);
     },
     recordRoleTranscript: async (
       ...arguments_: Parameters<RoleBrainPort["recordRoleTranscript"]>

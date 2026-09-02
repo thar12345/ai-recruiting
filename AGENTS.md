@@ -13,11 +13,14 @@ Keep current behavior distinct from target architecture. Most checked web routes
 still render deterministic fixture-backed product states. The database layer
 contains the generic foundation plus a precreated, default-deny V1 relational
 baseline; table existence does not make product persistence or a business
-workflow live. The Role Outreach tab is the first exception: ordering a sending
-domain, configuring an inbox daily cap, and the launch gate read and write
-PostgreSQL through `private.order_sending_domain`,
-`private.configure_inbox_daily_cap` and `private.launch_campaign`, and the
-warm-up readiness policy is a stored row rather than a constant. That slice
+workflow live. The Role Outreach tab is the first exception: setting up a Role's
+sending and the launch gate read and write PostgreSQL through
+`private.setup_role_sending` and `private.launch_campaign`. A Role owns one
+sending domain and up to three mailboxes on it, each mailbox carrying the person
+it sends as; archiving a Role stops its campaign and keeps the domain and
+mailboxes attached, so un-archiving restores them. The warm-up readiness policy
+and Provena's fifteen-a-day per-mailbox cap are stored rows rather than
+constants, and nothing enforces that cap yet because nothing sends yet. That slice
 appends an outbox row and makes no provider call; no dispatcher drains it yet,
 so no external side effect exists. The Roles home is a read-only exception: its
 lifecycle tabs, event-derived health, and Role route identity load through

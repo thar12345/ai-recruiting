@@ -144,8 +144,7 @@ type MemberStatus =
 const CAMPAIGN = {
   company: "Warp",
   domain: "warpcareers.com",
-  inbox: "recruiting@warpcareers.com",
-  spareInbox: "talent@warpcareers.com",
+  inbox: "sarah@warpcareers.com",
   sender: "Sarah at Warp",
   orderedDate: "Aug 12",
   safeDate: "Sep 4",

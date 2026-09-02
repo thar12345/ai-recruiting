@@ -1,14 +1,11 @@
 "use client";
 
-import { useActionState, useId } from "react";
-import { useFormStatus } from "react-dom";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   CheckCircle2Icon,
   ChevronDownIcon,
   CircleAlertIcon,
   Clock3Icon,
-  LoaderCircleIcon,
   MailIcon,
 } from "lucide-react";
 
@@ -35,23 +32,13 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import {
   Progress,
   ProgressLabel,
   ProgressValue,
 } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { OrderDomainDialog } from "@/features/outreach/components/order-domain-dialog";
-import {
-  claimSendingInboxAction,
-  configureInboxDailyCapAction,
-} from "@/features/outreach/sending-actions";
-import {
-  idleSendingMutationState,
-  type SendingMutationState,
-} from "@/features/outreach/sending-action-state";
+import { SetupSendingDialog } from "@/features/outreach/components/setup-sending-dialog";
 import type {
   OutreachInboxView,
   OutreachSendingView,
@@ -64,155 +51,14 @@ import type {
  * the health threshold reads as still blocked rather than as contradictory.
  */
 
-function CapButton() {
-  const t = useTranslations("Product.Outreach.sending");
-  const { pending } = useFormStatus();
-
-  return (
-    <Button type="submit" variant="outline" size="sm" disabled={pending}>
-      {pending ? (
-        <LoaderCircleIcon
-          data-icon="inline-start"
-          aria-hidden="true"
-          className="animate-spin motion-reduce:animate-none"
-        />
-      ) : null}
-      {pending ? t("cap.applyPending") : t("cap.apply")}
-    </Button>
-  );
-}
-
-function CapFeedback({
-  id,
-  state,
-}: Readonly<{ id: string; state: SendingMutationState }>) {
-  const t = useTranslations("Product.Outreach.sending");
-  if (state.status === "idle" || state.status === "blocked") return null;
-
-  const success = state.status === "success";
-  let message: string;
-  if (success) {
-    message = t("cap.feedback.lowered");
-  } else {
-    switch (state.code) {
-      case "cap-above-ceiling":
-        message = t("cap.feedback.aboveCeiling");
-        break;
-      case "cap-raise-forbidden":
-        message = t("cap.feedback.raiseForbidden");
-        break;
-      case "no-account-type":
-        message = t("cap.feedback.noAccountType");
-        break;
-      case "unavailable":
-        message = t("feedback.unavailable");
-        break;
-      default:
-        message = t("cap.feedback.invalid");
-        break;
-    }
-  }
-
-  return (
-    <Alert
-      id={id}
-      variant={success ? "success" : "destructive"}
-      role={success ? "status" : "alert"}
-      aria-live={success ? "polite" : "assertive"}
-    >
-      {success ? (
-        <CheckCircle2Icon aria-hidden="true" />
-      ) : (
-        <CircleAlertIcon aria-hidden="true" />
-      )}
-      <AlertDescription>{message}</AlertDescription>
-    </Alert>
-  );
-}
-
-function DailyCapForm({
-  inbox,
-  roleId,
-}: Readonly<{ inbox: OutreachInboxView; roleId: string }>) {
-  const t = useTranslations("Product.Outreach.sending");
-  const [state, action] = useActionState(
-    configureInboxDailyCapAction,
-    idleSendingMutationState,
-  );
-  const fieldId = useId();
-  const feedbackId = useId();
-
-  if (inbox.dailyCapCeiling === null || inbox.effectiveDailyCap === null) {
-    return (
-      <Alert variant="warning" role="status">
-        <CircleAlertIcon aria-hidden="true" />
-        <AlertTitle>{t("cap.unknownTitle")}</AlertTitle>
-        <AlertDescription>{t("cap.unknownDescription")}</AlertDescription>
-      </Alert>
-    );
-  }
-
-  return (
-    <form
-      action={action}
-      className="flex flex-col gap-2"
-      aria-describedby={feedbackId}
-    >
-      <input type="hidden" name="roleId" value={roleId} />
-      <input type="hidden" name="sendingInboxId" value={inbox.id} />
-      <input
-        type="hidden"
-        name="ceiling"
-        value={String(inbox.dailyCapCeiling)}
-      />
-      <input
-        type="hidden"
-        name="configured"
-        value={
-          inbox.configuredDailyCap === null
-            ? ""
-            : String(inbox.configuredDailyCap)
-        }
-      />
-      <FieldGroup className="gap-2">
-        <Field orientation="responsive">
-          <FieldLabel htmlFor={`${fieldId}-cap`}>
-            {t("cap.label", { email: inbox.email })}
-          </FieldLabel>
-          <Input
-            id={`${fieldId}-cap`}
-            name="dailyCap"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={inbox.effectiveDailyCap}
-            defaultValue={inbox.effectiveDailyCap}
-            className="@md/field-group:w-24"
-          />
-          <CapButton />
-        </Field>
-      </FieldGroup>
-      <p className="text-xs text-muted-foreground">
-        {t("cap.hint", {
-          ceiling: inbox.dailyCapCeiling,
-          current: inbox.effectiveDailyCap,
-        })}
-      </p>
-      <CapFeedback id={feedbackId} state={state} />
-    </form>
-  );
-}
-
 function InboxRow({
   inbox,
   minimumHealthScore,
   minimumWarmupHours,
-  roleId,
 }: Readonly<{
   inbox: OutreachInboxView;
   minimumHealthScore: number;
   minimumWarmupHours: number;
-  roleId: string;
 }>) {
   const t = useTranslations("Product.Outreach.sending");
   const format = useFormatter();
@@ -230,8 +76,6 @@ function InboxRow({
         return t("inbox.statuses.paused");
       case "warmup_disabled":
         return t("inbox.statuses.warmupOff");
-      case "account_type_unknown":
-        return t("inbox.statuses.accountUnknown");
       default:
         return inbox.warmupStatus === "not_started"
           ? t("inbox.statuses.notStarted")
@@ -280,14 +124,8 @@ function InboxRow({
           break;
       }
     }
-    if (
-      inbox.unusableReason !== null &&
-      inbox.unusableReason !== "account_type_unknown"
-    ) {
+    if (inbox.unusableReason !== null) {
       parts.push(t("inbox.gates.unusable"));
-    }
-    if (inbox.unusableReason === "account_type_unknown") {
-      parts.push(t("inbox.gates.accountUnknown"));
     }
     return parts.join(t("inbox.gateSeparator"));
   }
@@ -295,8 +133,13 @@ function InboxRow({
   return (
     <li className="flex flex-col gap-3 rounded-lg bg-muted/50 p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1 truncate font-medium">
-          {inbox.email}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-medium">
+            {inbox.senderDisplayName}
+          </span>
+          <span className="truncate text-xs text-muted-foreground">
+            {inbox.email}
+          </span>
         </span>
         {inbox.isCampaignInbox ? (
           <Badge variant="outline">{t("inbox.campaignInbox")}</Badge>
@@ -345,16 +188,12 @@ function InboxRow({
         <div className="flex flex-col gap-1">
           <dt className="font-medium">{t("inbox.rampLabel")}</dt>
           <dd className="text-muted-foreground">
-            {inbox.effectiveDailyCap === null
-              ? t("inbox.capUnknown")
-              : inbox.slowRampEnabled && !inbox.sendable
-                ? t("inbox.capRamping", { to: inbox.effectiveDailyCap })
-                : t("inbox.capValue", { count: inbox.effectiveDailyCap })}
+            {inbox.slowRampEnabled && !inbox.sendable
+              ? t("inbox.capRamping", { to: inbox.effectiveDailyCap })
+              : t("inbox.capValue", { count: inbox.effectiveDailyCap })}
           </dd>
         </div>
       </dl>
-
-      <DailyCapForm inbox={inbox} roleId={roleId} />
     </li>
   );
 }
@@ -457,7 +296,7 @@ export function SendingSetupCard({
             {t("noDomainDescription", { company: view.companyName })}
           </CardDescription>
           <CardAction>
-            <OrderDomainDialog defaultOpen={openOrderDialog} view={view} />
+            <SetupSendingDialog defaultOpen={openOrderDialog} view={view} />
           </CardAction>
         </CardHeader>
         <CardContent>
@@ -495,7 +334,6 @@ export function SendingSetupCard({
             {view.domain.orderedAt === null
               ? t("orderedUnknown")
               : t("orderedDescription", {
-                  count: view.inboxes.length,
                   date: format.dateTime(
                     new Date(view.domain.orderedAt),
                     "shortDate",
@@ -513,12 +351,7 @@ export function SendingSetupCard({
                 */}
                 {view.sendingCapacity === null
                   ? t("capacityNone")
-                  : t("capacityValue", {
-                      count: view.inboxes.filter(
-                        (candidate) => candidate.sendable,
-                      ).length,
-                      total: view.sendingCapacity,
-                    })}
+                  : t("capacityValue", { total: view.sendingCapacity })}
               </>
             ) : null}
           </CardDescription>
@@ -552,41 +385,13 @@ export function SendingSetupCard({
                   <EmptyMedia variant="icon">
                     <MailIcon />
                   </EmptyMedia>
-                  <EmptyTitle>
-                    {view.spareInboxes.length === 0
-                      ? t("noSpareTitle")
-                      : t("noInboxTitle")}
-                  </EmptyTitle>
+                  <EmptyTitle>{t("noInboxTitle")}</EmptyTitle>
                   <EmptyDescription>
-                    {view.spareInboxes.length === 0
-                      ? t("noSpareDescription", {
-                          days: Math.ceil(view.minimumWarmupHours / 24),
-                          domain: view.domain?.name ?? "",
-                        })
-                      : t("noInboxDescription", {
-                          company: view.companyName,
-                          domain: view.domain?.name ?? "",
-                        })}
+                    {t("noInboxDescription", {
+                      domain: view.domain?.name ?? "",
+                    })}
                   </EmptyDescription>
                 </EmptyHeader>
-                {/*
-                  A spare is a warmed mailbox no Role holds. Claiming one is
-                  what lets this Role send today rather than ordering another
-                  mailbox and waiting out its warm-up, which is the whole
-                  reason a spare is kept.
-                */}
-                {view.spareInboxes.length === 0 ? null : (
-                  <div className="flex flex-col gap-2">
-                    {view.spareInboxes.map((spare) => (
-                      <ClaimSpareForm
-                        key={spare.id}
-                        email={spare.email}
-                        inboxId={spare.id}
-                        roleId={view.roleId}
-                      />
-                    ))}
-                  </div>
-                )}
               </Empty>
             ) : (
               <ul className="flex flex-col gap-3">
@@ -596,109 +401,13 @@ export function SendingSetupCard({
                     inbox={inbox}
                     minimumHealthScore={view.minimumHealthScore}
                     minimumWarmupHours={view.minimumWarmupHours}
-                    roleId={view.roleId}
                   />
                 ))}
               </ul>
             )}
-
-            {/*
-              A Role's throughput is the sum of the caps of the inboxes it
-              holds, so a Role that already sends can still need more. Claiming
-              a warmed spare adds that capacity immediately; ordering a mailbox
-              costs money and waits out a warm-up, so the spare is offered first.
-            */}
-            {view.inboxes.length === 0 ||
-            view.spareInboxes.length === 0 ? null : (
-              <div className="flex flex-col gap-2 border-t pt-4">
-                <p className="text-sm font-medium">{t("spareTitle")}</p>
-                <p className="text-sm text-muted-foreground">
-                  {t("spareDescription", { count: view.spareInboxes.length })}
-                </p>
-                <div className="flex flex-col gap-2">
-                  {view.spareInboxes.map((spare) => (
-                    <ClaimSpareForm
-                      key={spare.id}
-                      email={spare.email}
-                      inboxId={spare.id}
-                      roleId={view.roleId}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <dl className="grid gap-3 text-sm md:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <dt className="font-medium">{t("senderLabel")}</dt>
-                <dd className="text-muted-foreground">
-                  {view.senderDisplayName === null ||
-                  view.campaignInboxId === null
-                    ? t("senderUnset")
-                    : t("senderAddress", {
-                        email:
-                          view.inboxes.find(
-                            (inbox) => inbox.id === view.campaignInboxId,
-                          )?.email ?? "",
-                        sender: view.senderDisplayName,
-                      })}
-                </dd>
-              </div>
-              <div className="flex flex-col gap-1">
-                <dt className="font-medium">{t("signatureLabel")}</dt>
-                <dd className="text-muted-foreground">
-                  {view.signatureText ?? t("senderUnset")}
-                </dd>
-              </div>
-            </dl>
           </CardContent>
         </CollapsibleContent>
       </Card>
     </Collapsible>
-  );
-}
-
-/**
- * Claim a warm spare for this Role.
- *
- * The daily cap belongs to the mailbox, so an inbox another Role holds is
- * refused rather than moved: taking it would halve two Roles at once with
- * nothing saying so.
- */
-function ClaimSpareForm({
-  email,
-  inboxId,
-  roleId,
-}: Readonly<{ email: string; inboxId: string; roleId: string }>) {
-  const t = useTranslations("Product.Outreach.sending");
-  const [state, action] = useActionState(
-    claimSendingInboxAction,
-    idleSendingMutationState,
-  );
-
-  return (
-    <form action={action} className="flex flex-col gap-1">
-      <input type="hidden" name="roleId" value={roleId} readOnly />
-      <input type="hidden" name="sendingInboxId" value={inboxId} readOnly />
-      <ClaimSpareButton email={email} />
-      {state.status === "error" ? (
-        <span role="alert" className="type-caption text-destructive">
-          {state.code === "conflict"
-            ? t("claimFeedback.held")
-            : t("claimFeedback.unavailable")}
-        </span>
-      ) : null}
-    </form>
-  );
-}
-
-function ClaimSpareButton({ email }: Readonly<{ email: string }>) {
-  const t = useTranslations("Product.Outreach.sending");
-  const { pending } = useFormStatus();
-
-  return (
-    <Button type="submit" size="sm" disabled={pending}>
-      {pending ? t("claimPending") : t("claimSpare", { email })}
-    </Button>
   );
 }

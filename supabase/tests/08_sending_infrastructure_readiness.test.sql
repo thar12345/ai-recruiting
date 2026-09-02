@@ -1,6 +1,6 @@
 begin;
 
-select plan(34);
+select plan(37);
 
 select ok(
   exists (
@@ -27,11 +27,10 @@ values
     true
   ),
   (
-    'private.order_sending_domain(uuid,uuid,uuid,extensions.citext,text[],'
-    || 'text,text,text,uuid)',
+    'private.setup_role_sending(uuid,uuid,uuid,extensions.citext,jsonb,text,'
+    || 'uuid)',
     true
   ),
-  ('private.configure_inbox_daily_cap(uuid,uuid,uuid,smallint)', true),
   ('private.launch_campaign(uuid,uuid,uuid,bigint,uuid)', true),
   (
     'private.inbox_warmup_is_ready(timestamptz,smallint,integer,smallint,'
@@ -39,7 +38,7 @@ values
     false
   ),
   ('private.inbox_safe_to_send_at(timestamptz,integer)', false),
-  ('private.current_sending_warmup_policy()', false);
+  ('private.current_sending_policy()', false);
 
 select is(
   (
@@ -50,7 +49,7 @@ select is(
     where function_row.proowner = 'provena_migrator'::pg_catalog.regrole
       and function_row.proconfig = array['search_path=""']::text[]
   ),
-  9,
+  8,
   'every sending function is an empty-path routine owned by the migrator'
 );
 
@@ -90,38 +89,14 @@ select is(
     ) <> expected.web_executable
   ),
   0,
-  'the web runtime reaches exactly the six operator sending doors'
+  'the web runtime reaches exactly the five operator sending doors'
 );
 
--- PRD V1-OUT-2: the rule is enforced by reference, not by a writer's care.
+-- PRD V1-OUT-2, overridden: any deliverable local part is accepted, so the
+-- naming reference table and its foreign key are gone and only shape remains.
 select ok(
-  exists (
-    select 1
-    from pg_catalog.pg_constraint as constraint_row
-    where constraint_row.conrelid = pg_catalog.to_regclass('app.sending_inboxes')
-      and constraint_row.conname = 'sending_inboxes_local_part_function_fkey'
-      and constraint_row.contype = 'f'
-      and constraint_row.convalidated
-      and constraint_row.confrelid
-        = pg_catalog.to_regclass('app.sending_inbox_function_names')
-  ),
-  'an inbox local part must be an approved function name'
-);
-
--- PRD V1-OUT-5: the ceiling on the row is provably the one the account type
--- carries, so a writer cannot invent a higher one.
-select ok(
-  exists (
-    select 1
-    from pg_catalog.pg_constraint as constraint_row
-    where constraint_row.conrelid = pg_catalog.to_regclass('app.sending_inboxes')
-      and constraint_row.conname = 'sending_inboxes_account_type_fkey'
-      and constraint_row.contype = 'f'
-      and constraint_row.convalidated
-      and constraint_row.confrelid
-        = pg_catalog.to_regclass('app.sending_account_types')
-  ),
-  'the copied cap ceiling is bound to the account type it came from'
+  pg_catalog.to_regclass('app.sending_inbox_function_names') is null,
+  'no approved-function-name table remains'
 );
 
 select ok(
@@ -166,35 +141,65 @@ select is(
       and attribute.attname in (
         'warmup_started_at',
         'warmup_health_score',
-        'slow_ramp_enabled',
-        'provider_account_type',
-        'daily_cap_ceiling'
+        'slow_ramp_enabled'
       )
       and not attribute.attisdropped
   ),
-  5,
-  'the inbox stores both gate operands, the ramp flag, and the account type'
+  3,
+  'the inbox stores both gate operands and the ramp flag'
 );
 
+-- PRD V1-OUT-5, amended: the per-mailbox daily number is Provena's rather than
+-- the provider's, so it is settings data beside the warm-up floor instead of a
+-- ceiling copied from an account-type reference table.
 select is(
   (
-    select policy_row.minimum_warmup_hours || ':' || policy_row.minimum_health_score
-    from app.sending_warmup_policy as policy_row
+    select policy_row.minimum_warmup_hours
+      || ':' || policy_row.minimum_health_score
+      || ':' || policy_row.inbox_daily_send_cap
+    from app.sending_policy as policy_row
   ),
-  '96:70',
-  'the readiness policy ships as data at the four-day floor'
+  '96:70:15',
+  'the sending policy ships as data at the four-day floor and fifteen a day'
 );
 
 select ok(
   exists (
     select 1
     from pg_catalog.pg_constraint as constraint_row
-    where constraint_row.conrelid
-        = pg_catalog.to_regclass('app.sending_warmup_policy')
-      and constraint_row.conname = 'sending_warmup_policy_singleton_check'
+    where constraint_row.conrelid = pg_catalog.to_regclass('app.sending_policy')
+      and constraint_row.conname = 'sending_policy_singleton_check'
       and constraint_row.contype = 'c'
   ),
-  'the readiness policy is a single unambiguous row'
+  'the sending policy is a single unambiguous row'
+);
+
+-- A Role sends from several mailboxes belonging to several people, so a name
+-- stored once per campaign could only sign one person's mail as another's.
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from pg_catalog.pg_attribute as attribute
+    where attribute.attrelid
+        = pg_catalog.to_regclass('app.campaign_versions')
+      and attribute.attname in (
+        'sending_inbox_id',
+        'sender_display_name',
+        'signature_text'
+      )
+      and not attribute.attisdropped
+  ),
+  0,
+  'the campaign version carries the sequence and nothing about who sends it'
+);
+
+-- PRD V1-OUT-5, amended: the provider owns the ramped cap, so no protected
+-- function writes one and the web role has no door to reach it through.
+select ok(
+  pg_catalog.to_regprocedure(
+    'private.configure_inbox_daily_cap(uuid,uuid,uuid,smallint)'
+  ) is null,
+  'no protected function configures a daily cap'
 );
 
 insert into auth.users (id)
@@ -246,242 +251,303 @@ insert into app.roles (
   hiring_manager_email,
   created_by_member_id
 )
-values (
+values
+  (
+    '00000000-0000-4000-8000-000000000822',
+    '00000000-0000-4000-8000-000000000821',
+    'Senior SDR',
+    'active',
+    'America/New_York',
+    'Sarah Fixture',
+    'sarah@sending-fixture.example',
+    '00000000-0000-4000-8000-000000000811'
+  ),
+  -- A Role with nothing set up yet, so the refusals below are refused for the
+  -- reason under test rather than for already having a domain.
+  (
+    '00000000-0000-4000-8000-000000000823',
+    '00000000-0000-4000-8000-000000000821',
+    'Founding AE',
+    'active',
+    'America/New_York',
+    'Sarah Fixture',
+    'sarah@sending-fixture.example',
+    '00000000-0000-4000-8000-000000000811'
+  );
+
+-- Setting a Role up happens once, so the result is captured once and every
+-- later call in this suite is a genuine second attempt.
+create temporary table role_sending_setup (
+  outcome text,
+  sending_domain_id uuid,
+  campaign_id uuid,
+  outbox_event_id uuid
+) on commit drop;
+
+insert into role_sending_setup
+select *
+from private.setup_role_sending(
+  '00000000-0000-4000-8000-000000000811',
+  '00000000-0000-4000-8000-000000000801',
   '00000000-0000-4000-8000-000000000822',
-  '00000000-0000-4000-8000-000000000821',
-  'Senior SDR',
-  'active',
-  'America/New_York',
-  'Sarah Fixture',
-  'sarah@sending-fixture.example',
-  '00000000-0000-4000-8000-000000000811'
+  'sendingfixturecareers.example'::extensions.citext,
+  '[
+    {
+      "localPart": "sarah.chen",
+      "senderDisplayName": "Sarah Chen",
+      "signatureText": "Sarah Chen, Sending Fixture"
+    },
+    {
+      "localPart": "mike.ross",
+      "senderDisplayName": "Mike Ross",
+      "signatureText": "Mike Ross, Sending Fixture"
+    },
+    {
+      "localPart": "rachel.zane",
+      "senderDisplayName": "Rachel Zane",
+      "signatureText": "Rachel Zane, Sending Fixture"
+    }
+  ]'::jsonb,
+  'sending-fixture-setup-1',
+  '00000000-0000-4000-8000-000000000831'
 );
 
 -- PRD V1-OUT-1: the confirmation writes durable intent and an outbox row, and
 -- calls no provider.
 select is(
-  (
-    select ordered.outcome
-    from private.order_sending_domain(
-      '00000000-0000-4000-8000-000000000811',
-      '00000000-0000-4000-8000-000000000801',
-      '00000000-0000-4000-8000-000000000822',
-      'sendingfixturecareers.example'::extensions.citext,
-      array['recruiting', 'talent'],
-      'Sarah at Sending Fixture',
-      'Sarah',
-      'sending-fixture-order-1',
-      '00000000-0000-4000-8000-000000000831'
-    ) as ordered
-  ),
-  'ordered',
-  'an active operator can order a lookalike domain'
+  (select setup_row.outcome from role_sending_setup as setup_row),
+  'set_up',
+  'an active operator can set a Role up with a domain and its mailboxes'
 );
 
 select is(
   (
     select pg_catalog.count(*)::integer
     from app.outbox_events as event_row
-    where event_row.idempotency_key = 'sending-fixture-order-1'
-      and event_row.event_type = 'sending_domain.order_requested'
+    where event_row.idempotency_key = 'sending-fixture-setup-1'
+      and event_row.event_type = 'role_sending.setup_requested'
       and event_row.status = 'pending'
       and event_row.payload_schema_version = 1
       and not (event_row.payload_json ? 'domainName')
+      and not (event_row.payload_json ? 'senderDisplayName')
   ),
   1,
-  'the order appends one pending outbox row carrying identifiers only'
+  'setup appends one pending outbox row carrying identifiers only'
 );
 
 select is(
   (
-    select ordered.outcome
-    from private.order_sending_domain(
+    select pg_catalog.count(*)::integer
+    from app.audit_events as audit_row
+    where audit_row.action = 'role_sending.set_up'
+      and audit_row.resource_type = 'sending_domain'
+      and audit_row.resource_id
+        = (select setup_row.sending_domain_id from role_sending_setup as setup_row)
+      and audit_row.member_id = '00000000-0000-4000-8000-000000000811'
+      and audit_row.correlation_id = '00000000-0000-4000-8000-000000000831'
+  ),
+  1,
+  'setup leaves one audit row naming the operator who confirmed it'
+);
+
+-- The mailbox is a person, so each one carries its own name rather than
+-- borrowing one the campaign holds on everybody's behalf.
+select is(
+  (
+    select pg_catalog.array_agg(
+      inbox_row.sender_display_name
+      order by inbox_row.local_part collate pg_catalog."C"
+    )
+    from app.sending_inboxes as inbox_row
+    where inbox_row.sending_domain_id
+      = (select setup_row.sending_domain_id from role_sending_setup as setup_row)
+  ),
+  array['Mike Ross', 'Rachel Zane', 'Sarah Chen'],
+  'every ordered mailbox carries the human it sends as'
+);
+
+select is(
+  (
+    select campaign_row.status::text
+      || ':' || (campaign_row.current_version_id is not null)::text
+    from app.campaigns as campaign_row
+    where campaign_row.id
+      = (select setup_row.campaign_id from role_sending_setup as setup_row)
+  ),
+  'draft:true',
+  'setup opens the Role a draft campaign on its first sequence version'
+);
+
+select is(
+  (
+    select repeated.outcome
+    from private.setup_role_sending(
       '00000000-0000-4000-8000-000000000811',
       '00000000-0000-4000-8000-000000000801',
       '00000000-0000-4000-8000-000000000822',
       'sendingfixturecareers.example'::extensions.citext,
-      array['recruiting', 'talent'],
-      'Sarah at Sending Fixture',
-      'Sarah',
-      'sending-fixture-order-1',
+      '[{"localPart": "sarah.chen", "senderDisplayName": "Sarah Chen",
+         "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
+      'sending-fixture-setup-1',
       '00000000-0000-4000-8000-000000000831'
-    ) as ordered
+    ) as repeated
   ),
-  'already_ordered',
-  'replaying one confirmation does not order a second domain'
+  'already_set_up',
+  'replaying one confirmation returns the first result'
 );
 
 select is(
   (
-    select ordered.outcome
-    from private.order_sending_domain(
+    select pg_catalog.count(*)::integer
+    from app.sending_domains as domain_row
+    where domain_row.role_id = '00000000-0000-4000-8000-000000000822'
+  ),
+  1,
+  'the replay ordered no second domain'
+);
+
+-- A Role owns one domain, so a Role that has one has nothing left to set up
+-- and a fresh confirmation is a mistake rather than a second order.
+select is(
+  (
+    select second_setup.outcome
+    from private.setup_role_sending(
       '00000000-0000-4000-8000-000000000811',
       '00000000-0000-4000-8000-000000000801',
       '00000000-0000-4000-8000-000000000822',
-      'personfixturecareers.example'::extensions.citext,
-      array['sarah'],
-      'Sarah at Sending Fixture',
-      'Sarah',
-      'sending-fixture-order-2',
+      'secondfixturecareers.example'::extensions.citext,
+      '[{"localPart": "sarah.chen", "senderDisplayName": "Sarah Chen",
+         "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
+      'sending-fixture-setup-2',
       '00000000-0000-4000-8000-000000000832'
-    ) as ordered
+    ) as second_setup
   ),
-  'inbox_not_function_named',
-  'a person-named inbox is refused before anything is written'
+  'role_already_set_up',
+  'a Role that already owns a domain cannot be set up again'
 );
 
 select is(
   (
-    select ordered.outcome
-    from private.order_sending_domain(
-      '00000000-0000-4000-8000-000000000812',
-      '00000000-0000-4000-8000-000000000802',
-      '00000000-0000-4000-8000-000000000822',
-      'revokedcareers.example'::extensions.citext,
-      array['recruiting'],
-      'Sarah at Sending Fixture',
-      'Sarah',
-      'sending-fixture-order-3',
+    select crowded.outcome
+    from private.setup_role_sending(
+      '00000000-0000-4000-8000-000000000811',
+      '00000000-0000-4000-8000-000000000801',
+      '00000000-0000-4000-8000-000000000823',
+      'crowdedfixturecareers.example'::extensions.citext,
+      '[{"localPart": "one", "senderDisplayName": "One", "signatureText": "One"},
+        {"localPart": "two", "senderDisplayName": "Two", "signatureText": "Two"},
+        {"localPart": "three", "senderDisplayName": "Three",
+         "signatureText": "Three"},
+        {"localPart": "four", "senderDisplayName": "Four",
+         "signatureText": "Four"}]'::jsonb,
+      'sending-fixture-setup-3',
       '00000000-0000-4000-8000-000000000833'
-    ) as ordered
+    ) as crowded
   ),
-  'actor_forbidden',
-  'a revoked Member cannot order sending infrastructure'
+  'too_many_inboxes',
+  'a Role cannot be set up with more mailboxes than a domain may hold'
 );
 
--- PRD V1-OUT-2 at the schema level: the reference table is the authority even
--- for a caller that bypasses the command.
+-- The column check would refuse this anyway; the command names the problem so
+-- the caller is told what to fix instead of decoding a constraint violation.
+select is(
+  (
+    select nameless.outcome
+    from private.setup_role_sending(
+      '00000000-0000-4000-8000-000000000811',
+      '00000000-0000-4000-8000-000000000801',
+      '00000000-0000-4000-8000-000000000823',
+      'namelessfixturecareers.example'::extensions.citext,
+      '[{"localPart": "sarah.chen", "senderDisplayName": "   ",
+         "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
+      'sending-fixture-setup-4',
+      '00000000-0000-4000-8000-000000000834'
+    ) as nameless
+  ),
+  'invalid_request',
+  'a mailbox with no human behind it is refused before anything is ordered'
+);
+
+select is(
+  (
+    select revoked.outcome
+    from private.setup_role_sending(
+      '00000000-0000-4000-8000-000000000812',
+      '00000000-0000-4000-8000-000000000802',
+      '00000000-0000-4000-8000-000000000823',
+      'revokedcareers.example'::extensions.citext,
+      '[{"localPart": "sarah.chen", "senderDisplayName": "Sarah Chen",
+         "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
+      'sending-fixture-setup-5',
+      '00000000-0000-4000-8000-000000000835'
+    ) as revoked
+  ),
+  'actor_forbidden',
+  'a revoked Member cannot set up sending infrastructure'
+);
+
+-- PRD V1-OUT-2, overridden: shape is the schema-level authority, and it still
+-- binds a caller that bypasses the command.
 select throws_ok(
   $$insert into app.sending_inboxes (
-      sending_domain_id, company_id, local_part, email
+      sending_domain_id, company_id, local_part, email,
+      sender_display_name, signature_text
     )
     select
       domain_row.id,
       domain_row.company_id,
-      'sarah',
-      'sarah@sendingfixturecareers.example'::extensions.citext
+      'sarah chen',
+      'sarah chen@sendingfixturecareers.example'::extensions.citext,
+      'Sarah Chen',
+      'Sarah Chen, Sending Fixture'
     from app.sending_domains as domain_row
     where domain_row.domain_name
       = 'sendingfixturecareers.example'::extensions.citext$$,
-  '23503',
+  '23514',
   null,
-  'the database itself refuses a person-named inbox'
+  'the database itself refuses a local part that is not an address'
 );
 
-create temporary table sending_fixture_ids (
-  label text primary key,
-  value uuid not null
-) on commit drop;
-
-insert into sending_fixture_ids (label, value)
-select 'domain', domain_row.id
-from app.sending_domains as domain_row
-where domain_row.domain_name
-  = 'sendingfixturecareers.example'::extensions.citext;
-
-insert into sending_fixture_ids (label, value)
-select 'inbox', inbox_row.id
-from app.sending_inboxes as inbox_row
-where inbox_row.local_part = 'recruiting'
-  and inbox_row.sending_domain_id
-    = (select value from sending_fixture_ids where label = 'domain');
-
-insert into sending_fixture_ids (label, value)
-select 'campaign', campaign_row.id
-from app.campaigns as campaign_row
-where campaign_row.role_id = '00000000-0000-4000-8000-000000000822';
-
--- PRD V1-OUT-3: the sending identity is per campaign and defaults to the
--- hiring manager the caller passed in.
-select is(
-  (
-    select version_row.sender_display_name || ' / ' || version_row.signature_text
-    from app.campaign_versions as version_row
-    where version_row.campaign_id
-      = (select value from sending_fixture_ids where label = 'campaign')
-  ),
-  'Sarah at Sending Fixture / Sarah',
-  'the ordered campaign carries a per-campaign sending identity'
-);
-
--- PRD V1-OUT-5: with no account type there is no ceiling and therefore no cap.
-select is(
-  (
-    select capped.outcome
-    from private.configure_inbox_daily_cap(
-      '00000000-0000-4000-8000-000000000811',
-      '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'inbox'),
-      10::smallint
-    ) as capped
-  ),
-  'account_type_unknown',
-  'an inbox with no recorded account type has no configurable cap'
-);
-
--- The clock is satisfied and the health score is not, so the cases below prove
--- that elapsed time alone does not open the gate. The score must stay under
--- app.sending_warmup_policy.minimum_health_score for that to hold.
-update app.sending_inboxes
-set
-  provider_account_type = 'airmail_mailbox',
-  daily_cap_ceiling = 20,
-  warmup_status = 'warming',
-  warmup_started_at = pg_catalog.transaction_timestamp()
-    - pg_catalog.make_interval(hours => 120),
-  warmup_health_score = 61
-where id = (select value from sending_fixture_ids where label = 'inbox');
-
-select is(
-  (
-    select capped.outcome
-    from private.configure_inbox_daily_cap(
-      '00000000-0000-4000-8000-000000000811',
-      '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'inbox'),
-      25::smallint
-    ) as capped
-  ),
-  'cap_above_ceiling',
-  'a cap above the ceiling the account type carries is refused'
-);
-
-select is(
-  (
-    select capped.outcome
-    from private.configure_inbox_daily_cap(
-      '00000000-0000-4000-8000-000000000811',
-      '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'inbox'),
-      12::smallint
-    ) as capped
-  ),
-  'configured',
-  'the cap may be lowered below the derived ceiling'
-);
-
-select is(
-  (
-    select capped.outcome
-    from private.configure_inbox_daily_cap(
-      '00000000-0000-4000-8000-000000000811',
-      '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'inbox'),
-      18::smallint
-    ) as capped
-  ),
-  'cap_raise_forbidden',
-  'raising a configured cap back toward the ceiling is refused'
+select throws_ok(
+  $$insert into app.sending_inboxes (
+      sending_domain_id, company_id, local_part, email,
+      sender_display_name, signature_text
+    )
+    select
+      domain_row.id,
+      domain_row.company_id,
+      'sarah+chen',
+      'sarah+chen@sendingfixturecareers.example'::extensions.citext,
+      'Sarah Chen',
+      'Sarah Chen, Sending Fixture'
+    from app.sending_domains as domain_row
+    where domain_row.domain_name
+      = 'sendingfixturecareers.example'::extensions.citext$$,
+  '23514',
+  null,
+  'a plus-addressed local part is refused, because suppression strips the tag'
 );
 
 select throws_ok(
   $$update app.sending_inboxes
-    set daily_cap = 25
-    where local_part = 'recruiting'$$,
+    set daily_cap = 0
+    where local_part = 'sarah.chen'$$,
   '23514',
   null,
-  'the check constraint refuses a cap above the stored ceiling'
+  'the check constraint still refuses a cap of zero'
 );
+
+-- The clock is satisfied and the health score is not, so the cases below prove
+-- that elapsed time alone does not open the gate.
+update app.sending_inboxes
+set
+  warmup_status = 'warming',
+  warmup_started_at = pg_catalog.transaction_timestamp()
+    - pg_catalog.make_interval(hours => 120),
+  warmup_health_score = 61
+where local_part = 'sarah.chen'
+  and sending_domain_id
+    = (select setup_row.sending_domain_id from role_sending_setup as setup_row);
 
 -- PRD V1-OUT-27: day five elapsed with health below threshold keeps the gate
 -- shut. Both operands are read; neither alone decides.
@@ -529,20 +595,22 @@ select ok(
   'elapsed time and health together open the gate'
 );
 
--- PRD V1-OUT-4: the hard block lives at the database door too.
+-- PRD V1-OUT-4: the hard block lives at the database door too. The gate reads
+-- every mailbox the Role owns, so the two mailboxes still at not_started leave
+-- it shut for the same reason the warming one does.
 select is(
   (
     select launched.unmet_gates
     from private.launch_campaign(
       '00000000-0000-4000-8000-000000000811',
       '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'campaign'),
+      (select setup_row.campaign_id from role_sending_setup as setup_row),
       null::bigint,
       '00000000-0000-4000-8000-000000000841'
     ) as launched
   ),
   array['warmup_health', 'client_review', 'published_members'],
-  'a warming inbox blocks launch and every unmet gate is named'
+  'no sendable mailbox blocks launch and every unmet gate is named'
 );
 
 select is(
@@ -551,7 +619,7 @@ select is(
     from private.launch_campaign(
       '00000000-0000-4000-8000-000000000811',
       '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'campaign'),
+      (select setup_row.campaign_id from role_sending_setup as setup_row),
       null::bigint,
       '00000000-0000-4000-8000-000000000841'
     ) as launched
@@ -565,7 +633,9 @@ set
   warmup_started_at = pg_catalog.transaction_timestamp()
     - pg_catalog.make_interval(hours => 24),
   warmup_health_score = 98
-where id = (select value from sending_fixture_ids where label = 'inbox');
+where local_part = 'sarah.chen'
+  and sending_domain_id
+    = (select setup_row.sending_domain_id from role_sending_setup as setup_row);
 
 select is(
   (
@@ -573,7 +643,7 @@ select is(
     from private.launch_campaign(
       '00000000-0000-4000-8000-000000000811',
       '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'campaign'),
+      (select setup_row.campaign_id from role_sending_setup as setup_row),
       null::bigint,
       '00000000-0000-4000-8000-000000000841'
     ) as launched
@@ -587,93 +657,62 @@ select is(
     select campaign_row.status::text
     from app.campaigns as campaign_row
     where campaign_row.id
-      = (select value from sending_fixture_ids where label = 'campaign')
+      = (select setup_row.campaign_id from role_sending_setup as setup_row)
   ),
   'draft',
   'no blocked launch attempt moved the campaign out of draft'
 );
 
--- PRD V1-OUT-5: the version override's upper bound is the inbox's effective
--- cap. It is refused rather than clamped, so the disagreement is visible.
--- Versions are immutable, so a changed cap is a new version, which is exactly
--- how the sequence editor will have to do it too.
-create function pg_temp.add_capped_version(
-  p_version_number integer,
-  p_daily_cap_override smallint
-)
-returns void
-language plpgsql
-as $add_capped_version$
-declare
-  new_version_id uuid := pg_catalog.gen_random_uuid();
-  target_campaign_id uuid :=
-    (select value from sending_fixture_ids where label = 'campaign');
-begin
-  insert into app.campaign_versions (
-    id,
-    campaign_id,
-    company_id,
-    version_number,
-    sending_inbox_id,
-    sender_display_name,
-    signature_text,
-    daily_cap_override,
-    schema_version,
-    created_by_member_id
-  )
-  select
-    new_version_id,
-    target_campaign_id,
-    version_row.company_id,
-    p_version_number,
-    version_row.sending_inbox_id,
-    version_row.sender_display_name,
-    version_row.signature_text,
-    p_daily_cap_override,
-    1,
-    version_row.created_by_member_id
-  from app.campaign_versions as version_row
-  where version_row.campaign_id = target_campaign_id
-    and version_row.version_number = 1;
+-- One warm mailbox is enough to send, so the Role is not made to wait for the
+-- other two. Capacity is Provena's fifteen a day times what can send today.
+update app.sending_inboxes
+set
+  warmup_status = 'ready',
+  warmup_started_at = pg_catalog.transaction_timestamp()
+    - pg_catalog.make_interval(hours => 120),
+  warmup_health_score = 95
+where local_part = 'sarah.chen'
+  and sending_domain_id
+    = (select setup_row.sending_domain_id from role_sending_setup as setup_row);
 
-  update app.campaigns
-  set current_version_id = new_version_id
-  where id = target_campaign_id;
-end
-$add_capped_version$;
-
-select pg_temp.add_capped_version(2, 45::smallint);
-
-select ok(
+select is(
   (
-    select launched.unmet_gates
+    select launched.effective_daily_cap
     from private.launch_campaign(
       '00000000-0000-4000-8000-000000000811',
       '00000000-0000-4000-8000-000000000801',
-      (select value from sending_fixture_ids where label = 'campaign'),
+      (select setup_row.campaign_id from role_sending_setup as setup_row),
       null::bigint,
       '00000000-0000-4000-8000-000000000841'
     ) as launched
-  ) @> array['campaign_cap_override'],
-  'a version asking for more than the inbox allows is refused, not clamped'
+  ),
+  15::smallint,
+  'one warm mailbox reports a day of fifteen rather than nothing'
 );
 
-select pg_temp.add_capped_version(3, 8::smallint);
+update app.sending_inboxes
+set
+  warmup_status = 'ready',
+  warmup_started_at = pg_catalog.transaction_timestamp()
+    - pg_catalog.make_interval(hours => 120),
+  warmup_health_score = 95
+where local_part = 'mike.ross'
+  and sending_domain_id
+    = (select setup_row.sending_domain_id from role_sending_setup as setup_row);
 
-select ok(
-  not (
-    (
-      select launched.unmet_gates
-      from private.launch_campaign(
-        '00000000-0000-4000-8000-000000000811',
-        '00000000-0000-4000-8000-000000000801',
-        (select value from sending_fixture_ids where label = 'campaign'),
-        null::bigint,
-        '00000000-0000-4000-8000-000000000841'
-      ) as launched
-    ) @> array['campaign_cap_override']
+select is(
+  (
+    select launched.effective_daily_cap
+    from private.launch_campaign(
+      '00000000-0000-4000-8000-000000000811',
+      '00000000-0000-4000-8000-000000000801',
+      (select setup_row.campaign_id from role_sending_setup as setup_row),
+      null::bigint,
+      '00000000-0000-4000-8000-000000000841'
+    ) as launched
   ),
-  'an override at or below the inbox cap raises no gate'
+  30::smallint,
+  'a second warm mailbox doubles the day without a second campaign'
 );
 
 select is(
@@ -682,7 +721,7 @@ select is(
     from private.launch_campaign(
       '00000000-0000-4000-8000-000000000812',
       '00000000-0000-4000-8000-000000000802',
-      (select value from sending_fixture_ids where label = 'campaign'),
+      (select setup_row.campaign_id from role_sending_setup as setup_row),
       null::bigint,
       '00000000-0000-4000-8000-000000000841'
     ) as launched

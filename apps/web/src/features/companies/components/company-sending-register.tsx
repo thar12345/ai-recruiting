@@ -16,13 +16,13 @@ import { Separator } from "@/components/ui/separator";
 /**
  * The Company's sending register (screen `2k`).
  *
- * Read-only by design. Ordering creates the Role's campaign version, and a
- * Company page has no Role in context, so a Role orders from its Outreach tab
- * and this card records what exists.
+ * Read-only by design. Setup belongs to a Role, and a Company page has no Role
+ * in context, so a Role sets up from its Outreach tab and this card records
+ * what exists.
  *
- * Naming the holder is the point: the daily cap belongs to the mailbox, so
- * knowing an inbox is spoken for is what stops a second Role being pointed at
- * capacity that is already committed.
+ * Naming the Role and the person is the point: a domain belongs to exactly one
+ * Role and every mailbox on it sends as a different person, so this is the one
+ * place a CPL sees the whole client's sending footprint at once.
  */
 function warmupVariant(status: string) {
   return status === "ready" ? ("success" as const) : ("warning" as const);
@@ -71,9 +71,7 @@ export function CompanySendingRegister({
                 <div className="flex flex-col gap-0.5">
                   <span className="font-medium">{inbox.email}</span>
                   <span className="text-xs text-muted-foreground">
-                    {inbox.holdingRoleTitle === null
-                      ? t("unassigned")
-                      : t("heldBy", { role: inbox.holdingRoleTitle })}
+                    {t("heldBy", { role: inbox.holdingRoleTitle })}
                   </span>
                   {inbox.safeToSendAt === null ? null : (
                     <span className="text-xs text-muted-foreground">
@@ -90,16 +88,13 @@ export function CompanySendingRegister({
                       : t("warming")}
                   </Badge>
                   {/*
-                    The ceiling comes from the ordered account type, so it
-                    differs per mailbox. Showing a literal here is what made the
-                    fixture card disagree with the Outreach tab.
+                    The person, not a cap. Every mailbox sends the same number a
+                    day under Provena's policy, so a per-mailbox cap badge here
+                    carried no information and could disagree with the Outreach
+                    tab; who a mailbox sends as is what differs between them.
                   */}
                   <Badge variant="outline">
-                    {inbox.dailyCapCeiling === null
-                      ? t("capUnknown")
-                      : t("cap", {
-                          count: inbox.dailyCap ?? inbox.dailyCapCeiling,
-                        })}
+                    {t("sendsAs", { person: inbox.senderDisplayName })}
                   </Badge>
                 </div>
               </div>

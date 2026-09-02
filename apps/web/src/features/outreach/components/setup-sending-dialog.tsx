@@ -1,8 +1,17 @@
 "use client";
 
+/** One mailbox as the CPL is typing it: an address and the person behind it. */
+type InboxDraft = {
+  localPart: string;
+  senderDisplayName: string;
+  signatureText: string;
+};
+
 import { useActionState, useId, useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
+
+import { maximumRoleInboxes } from "@provena/application";
 import {
   CheckCircle2Icon,
   CircleAlertIcon,
@@ -34,16 +43,12 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { orderSendingDomainAction } from "@/features/outreach/sending-actions";
+import { setupRoleSendingAction } from "@/features/outreach/sending-actions";
 import {
   idleSendingMutationState,
   type SendingMutationState,
 } from "@/features/outreach/sending-action-state";
-import {
-  additionalProposedInboxLocalParts,
-  type OutreachSendingView,
-} from "@/features/outreach/sending-view-model";
+import { type OutreachSendingView } from "@/features/outreach/sending-view-model";
 
 /**
  * PRD V1-OUT-1: the CPL orders the lookalike domain from inside the OS. The
@@ -92,8 +97,8 @@ function OrderFeedback({
       case "domain-already-ordered":
         message = t("order.feedback.domainTaken");
         break;
-      case "inbox-not-function-named":
-        message = t("order.feedback.personNamed");
+      case "inbox-local-part-invalid":
+        message = t("order.feedback.localPartInvalid");
         break;
       case "inbox-required":
         message = t("order.feedback.inboxRequired");
@@ -127,32 +132,29 @@ function OrderFeedback({
   );
 }
 
-export function OrderDomainDialog({
+export function SetupSendingDialog({
   defaultOpen = false,
   view,
 }: Readonly<{ defaultOpen?: boolean; view: OutreachSendingView }>) {
   const t = useTranslations("Product.Outreach.sending");
   const [state, action, pending] = useActionState(
-    orderSendingDomainAction,
+    setupRoleSendingAction,
     idleSendingMutationState,
   );
   const fieldId = useId();
   const feedbackId = useId();
-  const [localParts, setLocalParts] = useState<readonly string[]>(
-    view.proposedInboxLocalParts,
-  );
+  // Each mailbox is a different person, so a row carries all three fields
+  // together. They travel to the action as one JSON value for the same reason:
+  // parallel fields can lose their alignment and put one person's name on
+  // another's address.
+  const [inboxes, setInboxes] = useState<readonly InboxDraft[]>(() => [
+    { localPart: "", senderDisplayName: "", signatureText: "" },
+  ]);
   // One key for the life of this dialog. Re-submitting after a failure reaches
   // the same outbox row rather than ordering a second domain, and a successful
   // order replaces the whole card, so the key never needs to rotate.
   const [idempotencyKey] = useState<string>(() => crypto.randomUUID());
 
-  const nextSuggestion = useMemo(
-    () =>
-      additionalProposedInboxLocalParts.find(
-        (candidate) => !localParts.includes(candidate),
-      ) ?? null,
-    [localParts],
-  );
   const [domainName, setDomainName] = useState<string>(
     view.proposedDomainName ?? "",
   );
@@ -164,10 +166,13 @@ export function OrderDomainDialog({
   );
   const domainInvalid = domainName.trim() !== "" && !normalizedDomain.ok;
   const previewDomain = normalizedDomain.ok ? normalizedDomain.value : "";
-  const canSubmit =
-    normalizedDomain.ok &&
-    localParts.length > 0 &&
-    view.proposedSenderDisplayName !== "";
+  const complete = inboxes.filter(
+    (inbox) =>
+      inbox.localPart.trim() !== "" &&
+      inbox.senderDisplayName.trim() !== "" &&
+      inbox.signatureText.trim() !== "",
+  );
+  const canSubmit = normalizedDomain.ok && complete.length === inboxes.length;
 
   return (
     <Dialog defaultOpen={defaultOpen}>
@@ -195,8 +200,8 @@ export function OrderDomainDialog({
           />
           <input
             type="hidden"
-            name="localParts"
-            value={localParts.join(",")}
+            name="inboxes"
+            value={JSON.stringify(complete)}
             readOnly
           />
           <FieldGroup>
@@ -230,32 +235,129 @@ export function OrderDomainDialog({
             </Field>
 
             <Field>
-              <FieldLabel htmlFor={`${fieldId}-inbox-0`}>
+              <FieldLabel htmlFor={`${fieldId}-inbox-0-local`}>
                 {t("order.fields.inboxes")}
               </FieldLabel>
-              <ul className="flex flex-col gap-2">
-                {localParts.map((localPart, index) => (
-                  <li key={localPart} className="flex items-center gap-2">
-                    <Input
-                      id={`${fieldId}-inbox-${String(index)}`}
-                      value={`${localPart}@${previewDomain}`}
-                      readOnly
-                      className="min-w-0 flex-1"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={localParts.length === 1 || pending}
-                      aria-label={t("order.removeInbox", { localPart })}
-                      onClick={() =>
-                        setLocalParts((current) =>
-                          current.filter((entry) => entry !== localPart),
-                        )
-                      }
-                    >
-                      <XIcon data-icon="inline-start" aria-hidden="true" />
-                    </Button>
+              <ul className="flex flex-col gap-3">
+                {inboxes.map((inbox, index) => (
+                  <li
+                    key={index}
+                    className="flex flex-col gap-3 rounded-lg border p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium">
+                        {t("order.fields.mailboxHeading", {
+                          position: index + 1,
+                        })}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={inboxes.length === 1 || pending}
+                        aria-label={t("order.removeInbox", {
+                          position: index + 1,
+                        })}
+                        onClick={() =>
+                          setInboxes((current) =>
+                            current.filter(
+                              (_, entryIndex) => entryIndex !== index,
+                            ),
+                          )
+                        }
+                      >
+                        <XIcon data-icon="inline-start" aria-hidden="true" />
+                      </Button>
+                    </div>
+
+                    <Field>
+                      <FieldLabel
+                        htmlFor={`${fieldId}-inbox-${String(index)}-local`}
+                      >
+                        {t("order.fields.localPartLabel")}
+                      </FieldLabel>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          id={`${fieldId}-inbox-${String(index)}-local`}
+                          value={inbox.localPart}
+                          maxLength={64}
+                          onChange={(event) =>
+                            setInboxes((current) =>
+                              current.map((entry, entryIndex) =>
+                                entryIndex === index
+                                  ? { ...entry, localPart: event.target.value }
+                                  : entry,
+                              ),
+                            )
+                          }
+                          className="min-w-0 flex-1"
+                        />
+                        <span className="shrink-0 text-sm text-muted-foreground">
+                          {t("order.fields.atDomain", {
+                            domain: previewDomain,
+                          })}
+                        </span>
+                      </div>
+                      <FieldDescription>
+                        {t("order.fields.localPartHint")}
+                      </FieldDescription>
+                    </Field>
+
+                    <Field>
+                      <FieldLabel
+                        htmlFor={`${fieldId}-inbox-${String(index)}-sender`}
+                      >
+                        {t("order.fields.sendsAsLabel")}
+                      </FieldLabel>
+                      <Input
+                        id={`${fieldId}-inbox-${String(index)}-sender`}
+                        value={inbox.senderDisplayName}
+                        maxLength={120}
+                        onChange={(event) =>
+                          setInboxes((current) =>
+                            current.map((entry, entryIndex) =>
+                              entryIndex === index
+                                ? {
+                                    ...entry,
+                                    senderDisplayName: event.target.value,
+                                  }
+                                : entry,
+                            ),
+                          )
+                        }
+                      />
+                      <FieldDescription>
+                        {t("order.fields.sendsAsHint")}
+                      </FieldDescription>
+                    </Field>
+
+                    <Field>
+                      <FieldLabel
+                        htmlFor={`${fieldId}-inbox-${String(index)}-signature`}
+                      >
+                        {t("order.fields.signatureLabel")}
+                      </FieldLabel>
+                      <Input
+                        id={`${fieldId}-inbox-${String(index)}-signature`}
+                        value={inbox.signatureText}
+                        maxLength={2_000}
+                        onChange={(event) =>
+                          setInboxes((current) =>
+                            current.map((entry, entryIndex) =>
+                              entryIndex === index
+                                ? {
+                                    ...entry,
+                                    signatureText: event.target.value,
+                                  }
+                                : entry,
+                            ),
+                          )
+                        }
+                      />
+                      <FieldDescription>
+                        {t("order.fields.signatureHint")}
+                      </FieldDescription>
+                    </Field>
                   </li>
                 ))}
               </ul>
@@ -263,13 +365,12 @@ export function OrderDomainDialog({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={nextSuggestion === null || pending}
+                disabled={inboxes.length >= maximumRoleInboxes || pending}
                 onClick={() =>
-                  setLocalParts((current) =>
-                    nextSuggestion === null
-                      ? current
-                      : [...current, nextSuggestion],
-                  )
+                  setInboxes((current) => [
+                    ...current,
+                    { localPart: "", senderDisplayName: "", signatureText: "" },
+                  ])
                 }
               >
                 <PlusIcon data-icon="inline-start" aria-hidden="true" />
@@ -277,44 +378,6 @@ export function OrderDomainDialog({
               </Button>
               <FieldDescription>
                 {t("order.fields.inboxesDescription")}
-              </FieldDescription>
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor={`${fieldId}-sender`}>
-                {t("order.fields.sendsAs")}
-              </FieldLabel>
-              <Input
-                id={`${fieldId}-sender`}
-                name="senderDisplayName"
-                defaultValue={view.proposedSenderDisplayName}
-                maxLength={120}
-                required
-              />
-              <FieldDescription>
-                {view.hiringManagerName === null
-                  ? t("order.fields.sendsAsFallback", {
-                      company: view.companyName,
-                    })
-                  : t("order.fields.sendsAsDescription", {
-                      manager: view.hiringManagerName,
-                    })}
-              </FieldDescription>
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor={`${fieldId}-signature`}>
-                {t("order.fields.signature")}
-              </FieldLabel>
-              <Textarea
-                id={`${fieldId}-signature`}
-                name="signatureText"
-                defaultValue={view.proposedSignatureText}
-                maxLength={2000}
-                required
-              />
-              <FieldDescription>
-                {t("order.fields.signatureDescription")}
               </FieldDescription>
             </Field>
           </FieldGroup>

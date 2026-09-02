@@ -89,15 +89,6 @@ export {
   type VerifiedGoogleMemberReference,
 } from "./member.ts";
 export {
-  evaluateInboxDailyCapChange,
-  resolveInboxDailyCap,
-  type InboxCapChangeError,
-  type InboxCapChangeResult,
-  type InboxCapConfiguration,
-  type InboxCapUnknown,
-  type ResolvedInboxCap,
-} from "./inbox-daily-cap.ts";
-export {
   evaluateInboxWarmupGate,
   inboxWarmupStatuses,
   projectSafeToSendAt,
@@ -106,6 +97,7 @@ export {
   type InboxWarmupGateResult,
   type InboxWarmupObservation,
   type InboxWarmupPolicy,
+  type SendingPolicy,
   type InboxWarmupStatus,
 } from "./inbox-warmup.ts";
 export {
@@ -117,7 +109,6 @@ export {
   outreachSetupStates,
   resolveRoleSendingCapacity,
   selectCampaignInbox,
-  selectRoleInboxes,
   type CampaignLaunchDecision,
   type CampaignLaunchGate,
   type CampaignLaunchInput,

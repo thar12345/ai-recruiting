@@ -1,13 +1,9 @@
 import {
   evaluateInboxWarmupGate,
   type InboxWarmupGateResult,
-  type InboxWarmupPolicy,
+  type SendingPolicy,
   type InboxWarmupStatus,
 } from "./inbox-warmup.ts";
-import {
-  resolveInboxDailyCap,
-  type InboxCapConfiguration,
-} from "./inbox-daily-cap.ts";
 
 /**
  * The Outreach tab is one route showing one of five states. The state is
@@ -36,16 +32,20 @@ export const outreachSetupStates = Object.freeze([
 ] as const satisfies readonly OutreachSetupState[]);
 
 export type SendingInboxSnapshot = Readonly<{
-  /** The Role holding this inbox, or null when it is a warm spare. */
-  assignedRoleId: string | null;
+  /**
+   * Sends per day the provider reports for this mailbox. Provider-owned and
+   * informational: Provena's own cap is the policy figure, and null here means
+   * the provider has not reported one.
+   */
   dailyCap: number | null;
-  dailyCapCeiling: number | null;
   email: string;
   healthScore: number | null;
   id: string;
   localPart: string;
-  providerAccountType: string | null;
   retiredAt: Date | null;
+  /** The person this mailbox is. */
+  senderDisplayName: string;
+  signatureText: string;
   slowRampEnabled: boolean;
   warmupEnabled: boolean;
   warmupStartedAt: Date | null;
@@ -53,8 +53,12 @@ export type SendingInboxSnapshot = Readonly<{
 }>;
 
 export type SendingInboxReadiness = Readonly<{
-  /** The effective cap, or null when no account type has been recorded. */
-  effectiveDailyCap: number | null;
+  /**
+   * What Provena will send from this mailbox a day. The same for every mailbox,
+   * and true whether or not it can send yet: a warming mailbox is ramping
+   * toward this number rather than lacking one.
+   */
+  effectiveDailyCap: number;
   gate: InboxWarmupGateResult;
   inbox: SendingInboxSnapshot;
   /** True only when the warm-up gate passes and the inbox is usable. */
@@ -63,16 +67,10 @@ export type SendingInboxReadiness = Readonly<{
 }>;
 
 export type InboxUnusableReason =
-  | "account_type_unknown"
-  | "retired"
-  | "warmup_disabled"
-  | "warmup_failed"
-  | "warmup_paused";
+  "retired" | "warmup_disabled" | "warmup_failed" | "warmup_paused";
 
 export type CampaignLaunchGate =
-  | "campaign_cap_override"
   | "client_review"
-  | "inbox_account_type"
   | "inbox_unusable"
   | "published_members"
   | "sending_inbox"
@@ -90,8 +88,6 @@ export const campaignLaunchGates = Object.freeze([
   "warmup_health_unknown",
   "warmup_health",
   "inbox_unusable",
-  "inbox_account_type",
-  "campaign_cap_override",
   "client_review",
   "published_members",
 ] as const satisfies readonly CampaignLaunchGate[]);
@@ -122,13 +118,12 @@ function unusableReason(
   // PRD V1-OUT-5: warm-up stays on permanently, so an inbox with it switched
   // off is not one V1 sends from.
   if (!inbox.warmupEnabled) return "warmup_disabled";
-  if (inbox.dailyCapCeiling === null) return "account_type_unknown";
   return null;
 }
 
 export function evaluateSendingInbox(
   inbox: SendingInboxSnapshot,
-  policy: InboxWarmupPolicy,
+  policy: SendingPolicy,
   now: Date,
 ): SendingInboxReadiness {
   const gate = evaluateInboxWarmupGate(
@@ -136,15 +131,14 @@ export function evaluateSendingInbox(
     policy,
     now,
   );
-  const configuration: InboxCapConfiguration = {
-    ceiling: inbox.dailyCapCeiling,
-    configured: inbox.dailyCap,
-  };
-  const cap = resolveInboxDailyCap(configuration);
   const reason = unusableReason(inbox);
 
   return Object.freeze({
-    effectiveDailyCap: cap.ok ? cap.value : null,
+    // Provena's figure, not the provider's. Every mailbox may send the same
+    // number, so this is the policy value rather than anything read off the
+    // row; the provider's own reported cap stays on the snapshot so a
+    // disagreement is visible rather than silently resolved.
+    effectiveDailyCap: policy.inboxDailySendCap,
     gate,
     inbox,
     sendable: gate.ready && reason === null,
@@ -159,61 +153,41 @@ export function evaluateSendingInbox(
  * the CPL is waiting on.
  */
 /**
- * The inboxes a Role holds. An inbox held by nobody is a warm spare and belongs
- * to no Role's capacity until it is claimed; one held by another Role is not
- * available at all, because its daily cap is already spoken for.
- */
-export function selectRoleInboxes(
-  inboxes: readonly SendingInboxReadiness[],
-  roleId: string,
-): readonly SendingInboxReadiness[] {
-  return Object.freeze(
-    inboxes.filter((candidate) => candidate.inbox.assignedRoleId === roleId),
-  );
-}
-
-/**
- * A Role's sending capacity is the sum of the caps of the inboxes it holds.
+ * A Role's sending capacity: Provena's per-mailbox figure times the mailboxes
+ * that can actually send today. Three warm mailboxes at fifteen a day is
+ * forty-five.
  *
- * Only sendable inboxes count. An inbox still warming has a cap on paper and
+ * Only sendable mailboxes count. One still warming has a cap on paper and
  * cannot send today, so including it would promise throughput the gate refuses
- * to deliver. A Role holding nothing sendable has no capacity rather than a
+ * to deliver. A Role with nothing sendable has no capacity rather than a
  * capacity of zero-by-default, which is why this is null rather than 0.
+ *
+ * The provider's own reported cap is deliberately not consulted. Provena owns
+ * this number; the provider's figure is carried for display so a disagreement
+ * is visible rather than silently resolved.
  */
 export function resolveRoleSendingCapacity(
   inboxes: readonly SendingInboxReadiness[],
+  policy: SendingPolicy,
 ): number | null {
-  const sendable = inboxes.filter(
-    (candidate) => candidate.sendable && candidate.effectiveDailyCap !== null,
-  );
-  if (sendable.length === 0) return null;
-  return sendable.reduce(
-    (total, candidate) => total + (candidate.effectiveDailyCap ?? 0),
-    0,
-  );
+  const sendable = inboxes.filter((candidate) => candidate.sendable).length;
+  if (sendable === 0) return null;
+  return policy.inboxDailySendCap * sendable;
 }
 
 /**
- * The campaign's own inbox: the one its version names, provided that inbox is
- * still held by this Role.
+ * The mailbox to show as the Role's primary: the first that can send, or the
+ * first there is.
  *
- * The previous fallback took the first sendable inbox on the domain, which
- * could hand over one another Role holds. A Role with nothing of its own has no
- * inbox rather than somebody else's.
+ * The campaign version no longer names one. A Role sends across all its
+ * mailboxes, so a stored pointer could only ever be a stale subset of the
+ * answer, and every mailbox on the Role's domain belongs to the Role by
+ * construction.
  */
 export function selectCampaignInbox(
   inboxes: readonly SendingInboxReadiness[],
-  campaignInboxId: string | null,
-  roleId: string | null,
 ): SendingInboxReadiness | null {
-  const held = roleId === null ? inboxes : selectRoleInboxes(inboxes, roleId);
-  if (campaignInboxId !== null) {
-    const chosen = held.find(
-      (candidate) => candidate.inbox.id === campaignInboxId,
-    );
-    if (chosen !== undefined) return chosen;
-  }
-  return held.find((candidate) => candidate.sendable) ?? held[0] ?? null;
+  return inboxes.find((candidate) => candidate.sendable) ?? inboxes[0] ?? null;
 }
 
 /**
@@ -231,10 +205,10 @@ export function deriveOutreachSetupState(
     return "live";
   }
   if (!input.hasSendingDomain) return "no_domain";
-  // The Company has a domain and this Role holds nothing on it. That is not
-  // "no domain": the domain is warmed and sending for another Role, and what
-  // this Role needs is an inbox of its own - a spare it can claim, or another
-  // mailbox ordered from the provider. Different message, different action.
+  // A domain with no mailbox should not be reachable: setup creates both in one
+  // transaction. It is still a distinct state rather than folded into
+  // "no_domain", because if it ever happens the two need different messages and
+  // silently reporting a domain-less Role would hide the inconsistency.
   if (input.inboxes.length === 0) return "no_inbox";
   if (!input.inboxes.some((candidate) => candidate.sendable)) return "warming";
   return input.publishedMemberCount > 0 ? "published" : "ready";
@@ -247,8 +221,6 @@ export type CampaignLaunchDecision =
 export type CampaignLaunchInput = Readonly<{
   clientReviewedVersionId: string | null;
   currentVersionId: string | null;
-  /** The version's requested cap, which may not exceed the inbox's. */
-  dailyCapOverride: number | null;
   inbox: SendingInboxReadiness | null;
   publishedMemberCount: number;
 }>;
@@ -284,22 +256,8 @@ export function evaluateCampaignLaunch(
           break;
       }
     }
-    if (
-      input.inbox.unusableReason !== null &&
-      input.inbox.unusableReason !== "account_type_unknown"
-    ) {
+    if (input.inbox.unusableReason !== null) {
       unmet.push("inbox_unusable");
-    }
-    if (input.inbox.effectiveDailyCap === null) {
-      unmet.push("inbox_account_type");
-    } else if (
-      input.dailyCapOverride !== null &&
-      input.dailyCapOverride > input.inbox.effectiveDailyCap
-    ) {
-      // PRD V1-OUT-5: a version asking for more than the inbox allows is
-      // refused rather than quietly clamped, so the disagreement about how much
-      // this inbox may send is visible instead of silently resolved.
-      unmet.push("campaign_cap_override");
     }
   }
 

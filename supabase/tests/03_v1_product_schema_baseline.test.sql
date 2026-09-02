@@ -74,11 +74,9 @@ values
   ('role_requests'),
   ('role_target_events'),
   ('roles'),
-  ('sending_account_types'),
   ('sending_domains'),
-  ('sending_inbox_function_names'),
   ('sending_inboxes'),
-  ('sending_warmup_policy'),
+  ('sending_policy'),
   ('sequence_enrollments'),
   ('sequence_step_executions'),
   ('slack_channels'),
@@ -120,7 +118,7 @@ select is(
     )
     from expected_v1_product_tables as expected
   ),
-  'the application schema contains exactly the 91 accepted V1 product tables'
+  'the application schema contains exactly the 89 accepted V1 product tables'
 );
 
 select is(
@@ -461,7 +459,6 @@ values
   ('ai_prompt_versions', 'ai_prompt_versions_lifecycle_check'),
   ('candidacies', 'candidacies_tier_check'),
   ('campaign_memberships', 'campaign_memberships_status_fields_check'),
-  ('campaign_versions', 'campaign_versions_sender_check'),
   ('campaigns', 'campaigns_launch_check'),
   ('contact_safety_checks', 'contact_safety_checks_override_check'),
   ('contact_safety_checks', 'contact_safety_checks_recent_contact_outcome_check'),
@@ -486,6 +483,7 @@ values
   ('roles', 'roles_weekly_target_check'),
   ('sending_domains', 'sending_domains_mapping_connection_check'),
   ('sending_inboxes', 'sending_inboxes_mapping_connection_check'),
+  ('sending_inboxes', 'sending_inboxes_sender_display_name_check'),
   ('sequence_enrollments', 'sequence_enrollments_contact_method_check'),
   ('sequence_step_executions', 'sequence_step_executions_message_required_check'),
   ('sequence_step_executions', 'sequence_step_executions_status_timestamps_check'),
@@ -787,12 +785,12 @@ values
     array['id', 'company_id']
   ),
   (
-    'campaign_versions',
-    'campaign_versions_sending_inbox_id_fkey',
-    array['sending_inbox_id', 'company_id'],
+    'sending_domains',
+    'sending_domains_role_fkey',
+    array['role_id'],
     'app',
-    'sending_inboxes',
-    array['id', 'company_id']
+    'roles',
+    array['id']
   ),
   (
     'campaign_publication_batches',

@@ -46,15 +46,7 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
-      name: "app.sending_account_types",
-    },
-    {
-      disposition: "migration-recreated",
-      name: "app.sending_inbox_function_names",
-    },
-    {
-      disposition: "migration-recreated",
-      name: "app.sending_warmup_policy",
+      name: "app.sending_policy",
     },
   ]);
   assert.equal(exported.length, 88);

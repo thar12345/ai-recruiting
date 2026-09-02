@@ -348,8 +348,9 @@ describe("runtime database client", () => {
     await database.close();
   });
 
-  // Role intake requires the draft command, so the web runtime must refuse a
-  // database that predates it even if dashboard reads are present.
+  // The Outreach tab reads each mailbox's person and the stored per-mailbox
+  // send cap, so the web runtime must refuse a database that predates them
+  // even if dashboard reads are present.
   it("refuses a database below the web runtime floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {

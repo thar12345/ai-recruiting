@@ -1,16 +1,14 @@
 import {
   deriveOutreachSetupState,
   evaluateCampaignLaunch,
-  evaluateInboxDailyCapChange,
   evaluateSendingInbox,
   normalizeInboxLocalPart,
   normalizeSendingDomainName,
   normalizeSendingIdentity,
   resolveRoleSendingCapacity,
   selectCampaignInbox,
-  selectRoleInboxes,
   type CampaignLaunchGate,
-  type InboxWarmupPolicy,
+  type SendingPolicy,
   type OutreachSetupState,
   type SendingIdentity,
   type SendingInboxReadiness,
@@ -44,13 +42,9 @@ export type SendingDomainSnapshot = Readonly<{
 export type CampaignSnapshot = Readonly<{
   clientReviewedVersionId: string | null;
   currentVersionId: string | null;
-  dailyCapOverride: number | null;
   id: string;
   launchedVersionId: string | null;
   lockVersion: bigint;
-  sendingInboxId: string | null;
-  senderDisplayName: string | null;
-  signatureText: string | null;
   status: "archived" | "draft" | "launched" | "paused" | "ready";
 }>;
 
@@ -63,84 +57,52 @@ export type RoleOutreachSetupSnapshot = Readonly<{
   hiringManagerEmail: string | null;
   hiringManagerName: string | null;
   inboxes: readonly SendingInboxSnapshot[];
-  policy: InboxWarmupPolicy;
+  policy: SendingPolicy;
   publishedMemberCount: number;
   roleId: string;
   roleTitle: string;
 }>;
 
-export type OrderSendingDomainCommand = OutreachActor &
+/**
+ * The most mailboxes one Role may hold. Three at fifteen a day is the
+ * forty-five the weekly approval target assumes; the database enforces the same
+ * ceiling, and that enforcement is the authority.
+ */
+export const maximumRoleInboxes = 3;
+
+/** One mailbox as the CPL described it: an address and the person behind it. */
+export type SendingInboxDraft = Readonly<{
+  localPart: string;
+  senderDisplayName: string;
+  signatureText: string;
+}>;
+
+export type SetupRoleSendingCommand = OutreachActor &
   Readonly<{
     correlationId: string;
     domainName: string;
     idempotencyKey: string;
-    localParts: readonly string[];
+    inboxes: readonly SendingInboxDraft[];
     roleId: string;
-    senderDisplayName: string;
-    signatureText: string;
   }>;
 
-export type OrderSendingDomainPortResult =
+export type SetupRoleSendingPortResult =
   | Readonly<{
       campaignId: string | null;
       outboxEventId: string;
-      outcome: "already_ordered" | "ordered";
+      outcome: "already_set_up" | "set_up";
       sendingDomainId: string;
     }>
   | Readonly<{
       outcome:
         | "actor_forbidden"
         | "domain_already_ordered"
-        | "inbox_not_function_named"
         | "inbox_required"
         | "invalid_request"
-        | "role_not_found";
+        | "role_already_set_up"
+        | "role_not_found"
+        | "too_many_inboxes";
     }>;
-
-export type AssignSendingInboxCommand = OutreachActor &
-  Readonly<{ roleId: string; sendingInboxId: string }>;
-
-export type AssignSendingInboxPortResult = Readonly<{
-  heldByRoleId: string | null;
-  outcome:
-    | "actor_forbidden"
-    | "already_assigned"
-    | "assigned"
-    | "inbox_held"
-    | "inbox_not_found"
-    | "inbox_other_company"
-    | "role_not_found";
-}>;
-
-export type ClaimSendingInboxResult =
-  | Readonly<{ ok: true; outcome: "already_assigned" | "assigned" }>
-  | Readonly<{
-      error:
-        | Readonly<{
-            code: "sending_inbox_held" | "sending_inbox_not_found";
-            heldByRoleId: string | null;
-            kind: "conflict" | "not_found";
-          }>
-        | typeof outreachForbidden;
-      ok: false;
-    }>;
-
-export type ConfigureInboxDailyCapCommand = OutreachActor &
-  Readonly<{ dailyCap: number; sendingInboxId: string }>;
-
-export type ConfigureInboxDailyCapPortResult = Readonly<{
-  dailyCap: number | null;
-  dailyCapCeiling: number | null;
-  outcome:
-    | "account_type_unknown"
-    | "actor_forbidden"
-    | "cap_above_ceiling"
-    | "cap_out_of_range"
-    | "cap_raise_forbidden"
-    | "configured"
-    | "inbox_not_found"
-    | "unchanged";
-}>;
 
 export type LaunchCampaignCommand = OutreachActor &
   Readonly<{
@@ -176,12 +138,6 @@ export interface OutreachSendingPort {
     actor: OutreachActor,
     domainName: string,
   ) => Promise<SendingDomainAvailability>;
-  readonly assignSendingInbox: (
-    command: AssignSendingInboxCommand,
-  ) => Promise<AssignSendingInboxPortResult>;
-  readonly configureInboxDailyCap: (
-    command: ConfigureInboxDailyCapCommand,
-  ) => Promise<ConfigureInboxDailyCapPortResult>;
   readonly launchCampaign: (
     command: LaunchCampaignCommand,
   ) => Promise<LaunchCampaignPortResult>;
@@ -189,9 +145,9 @@ export interface OutreachSendingPort {
     actor: OutreachActor,
     roleId: string,
   ) => Promise<RoleOutreachSetupSnapshot | null>;
-  readonly orderSendingDomain: (
-    command: OrderSendingDomainCommand,
-  ) => Promise<OrderSendingDomainPortResult>;
+  readonly setupRoleSending: (
+    command: SetupRoleSendingCommand,
+  ) => Promise<SetupRoleSendingPortResult>;
 }
 
 export type OutreachForbidden = Readonly<{
@@ -225,17 +181,15 @@ export type RoleOutreachSetup = Readonly<{
   /** Every inbox on the domain, including those other Roles hold. */
   inboxes: readonly SendingInboxReadiness[];
   launchGates: readonly CampaignLaunchGate[];
-  policy: InboxWarmupPolicy;
+  policy: SendingPolicy;
   proposedIdentity: SendingIdentity | null;
   publishedMemberCount: number;
   roleId: string;
   /** The inboxes this Role holds. Capacity and the gate read these. */
-  roleInboxes: readonly SendingInboxReadiness[];
   /**
    * Warmed inboxes on the domain that no Role holds. A second Role claims one
    * of these rather than ordering another mailbox and waiting out its warm-up.
    */
-  spareInboxes: readonly SendingInboxReadiness[];
   roleTitle: string;
   /**
    * The sum of the caps of the sendable inboxes this Role holds, or null when
@@ -262,23 +216,19 @@ export function projectRoleOutreachSetup(
   );
   // Only the inboxes this Role holds. An inbox another Role is sending from is
   // not available to this one: its daily cap is already spoken for.
-  const roleInboxes = selectRoleInboxes(inboxes, snapshot.roleId);
-  const campaignInbox = selectCampaignInbox(
-    inboxes,
-    snapshot.campaign?.sendingInboxId ?? null,
-    snapshot.roleId,
-  );
-  const sendingCapacity = resolveRoleSendingCapacity(roleInboxes);
+  // Every mailbox loaded belongs to this Role: they sit on the Role's own
+  // domain, so there is nothing to filter and no spare to exclude.
+  const campaignInbox = selectCampaignInbox(inboxes);
+  const sendingCapacity = resolveRoleSendingCapacity(inboxes, snapshot.policy);
   const state = deriveOutreachSetupState({
     campaignStatus: snapshot.campaign?.status ?? null,
     hasSendingDomain: snapshot.domain !== null,
-    inboxes: roleInboxes,
+    inboxes,
     publishedMemberCount: snapshot.publishedMemberCount,
   });
   const launch = evaluateCampaignLaunch({
     clientReviewedVersionId: snapshot.campaign?.clientReviewedVersionId ?? null,
     currentVersionId: snapshot.campaign?.currentVersionId ?? null,
-    dailyCapOverride: snapshot.campaign?.dailyCapOverride ?? null,
     inbox: campaignInbox,
     publishedMemberCount: snapshot.publishedMemberCount,
   });
@@ -296,11 +246,7 @@ export function projectRoleOutreachSetup(
     proposedIdentity: defaultIdentity,
     publishedMemberCount: snapshot.publishedMemberCount,
     roleId: snapshot.roleId,
-    roleInboxes,
     roleTitle: snapshot.roleTitle,
-    spareInboxes: Object.freeze(
-      inboxes.filter((candidate) => candidate.inbox.assignedRoleId === null),
-    ),
     sendingCapacity,
     state,
   });
@@ -325,43 +271,49 @@ export async function loadRoleOutreachSetup(
   });
 }
 
-export type OrderSendingDomainError = Readonly<{
+export type SetupRoleSendingError = Readonly<{
   code:
     | "domain_already_ordered"
-    | "inbox_not_function_named"
+    | "inbox_local_part_invalid"
     | "inbox_required"
     | "invalid_order_request"
-    | "outreach_role_not_found";
+    | "outreach_role_not_found"
+    | "role_already_set_up"
+    | "too_many_inboxes";
   kind: "conflict" | "not_found" | "validation";
 }>;
 
-export type OrderSendingDomainResult =
+export type SetupRoleSendingResult =
   | Readonly<{
       campaignId: string | null;
       ok: true;
       outboxEventId: string;
-      outcome: "already_ordered" | "ordered";
+      outcome: "already_set_up" | "set_up";
       sendingDomainId: string;
     }>
-  | Readonly<{ error: OrderSendingDomainError | OutreachForbidden; ok: false }>;
+  | Readonly<{ error: SetupRoleSendingError | OutreachForbidden; ok: false }>;
 
 function orderError(
-  code: OrderSendingDomainError["code"],
-  kind: OrderSendingDomainError["kind"],
-): OrderSendingDomainError {
+  code: SetupRoleSendingError["code"],
+  kind: SetupRoleSendingError["kind"],
+): SetupRoleSendingError {
   return Object.freeze({ code, kind });
 }
 
 /**
- * PRD V1-OUT-1. Normalizing here means the command that reaches the database is
- * already in the one shape the schema accepts, and the CPL sees a validation
- * refusal rather than a foreign-key error. The database still refuses an
- * unapproved function name; that refusal, not this check, is the authority.
+ * PRD V1-OUT-1/2/3. A Role's sending setup happens once: its domain and its
+ * mailboxes are ordered together, because a domain with no mailbox cannot send.
+ *
+ * Each mailbox carries its own person, so the identity is normalized per
+ * mailbox rather than once for the whole order. Normalizing here means the
+ * command reaching the database is already in the shape the schema accepts and
+ * the CPL sees a validation refusal rather than a constraint violation; the
+ * database refuses the same things again, and that refusal is the authority.
  */
-export async function orderSendingDomain(
+export async function setupRoleSending(
   port: OutreachSendingPort,
-  command: OrderSendingDomainCommand,
-): Promise<OrderSendingDomainResult> {
+  command: SetupRoleSendingCommand,
+): Promise<SetupRoleSendingResult> {
   const domainName = normalizeSendingDomainName(command.domainName);
   if (!domainName.ok) {
     return Object.freeze({
@@ -370,46 +322,62 @@ export async function orderSendingDomain(
     });
   }
 
-  const identity = normalizeSendingIdentity(
-    command.senderDisplayName,
-    command.signatureText,
-  );
-  if (!identity.ok) {
-    return Object.freeze({
-      error: orderError("invalid_order_request", "validation"),
-      ok: false,
-    });
-  }
-
-  const localParts: string[] = [];
-  for (const requested of command.localParts) {
-    const localPart = normalizeInboxLocalPart(requested);
+  const inboxes: SendingInboxDraft[] = [];
+  for (const requested of command.inboxes) {
+    const localPart = normalizeInboxLocalPart(requested.localPart);
     if (!localPart.ok) {
       return Object.freeze({
-        error: orderError("inbox_not_function_named", "validation"),
+        error: orderError("inbox_local_part_invalid", "validation"),
         ok: false,
       });
     }
-    if (!localParts.includes(localPart.value)) localParts.push(localPart.value);
+    const identity = normalizeSendingIdentity(
+      requested.senderDisplayName,
+      requested.signatureText,
+    );
+    if (!identity.ok) {
+      return Object.freeze({
+        error: orderError("invalid_order_request", "validation"),
+        ok: false,
+      });
+    }
+    // Two mailboxes at one address is one mailbox. The first entry wins, which
+    // keeps the person the CPL typed first rather than silently preferring the
+    // last.
+    if (inboxes.some((existing) => existing.localPart === localPart.value)) {
+      continue;
+    }
+    inboxes.push(
+      Object.freeze({
+        localPart: localPart.value,
+        senderDisplayName: identity.value.senderDisplayName,
+        signatureText: identity.value.signatureText,
+      }),
+    );
   }
-  if (localParts.length === 0) {
+
+  if (inboxes.length === 0) {
     return Object.freeze({
       error: orderError("inbox_required", "validation"),
       ok: false,
     });
   }
+  if (inboxes.length > maximumRoleInboxes) {
+    return Object.freeze({
+      error: orderError("too_many_inboxes", "validation"),
+      ok: false,
+    });
+  }
 
-  const result = await port.orderSendingDomain({
+  const result = await port.setupRoleSending({
     ...command,
     domainName: domainName.value,
-    localParts: Object.freeze(localParts),
-    senderDisplayName: identity.value.senderDisplayName,
-    signatureText: identity.value.signatureText,
+    inboxes: Object.freeze(inboxes),
   });
 
   switch (result.outcome) {
-    case "ordered":
-    case "already_ordered":
+    case "set_up":
+    case "already_set_up":
       return Object.freeze({
         campaignId: result.campaignId,
         ok: true,
@@ -426,11 +394,6 @@ export async function orderSendingDomain(
         error: orderError("domain_already_ordered", "conflict"),
         ok: false,
       });
-    case "inbox_not_function_named":
-      return Object.freeze({
-        error: orderError("inbox_not_function_named", "validation"),
-        ok: false,
-      });
     case "inbox_required":
       return Object.freeze({
         error: orderError("inbox_required", "validation"),
@@ -441,151 +404,17 @@ export async function orderSendingDomain(
         error: orderError("invalid_order_request", "validation"),
         ok: false,
       });
-  }
-}
-
-export type ConfigureInboxDailyCapError = Readonly<{
-  ceiling: number | null;
-  code:
-    | "inbox_account_type_unknown"
-    | "inbox_cap_above_ceiling"
-    | "inbox_cap_out_of_range"
-    | "inbox_cap_raise_forbidden"
-    | "sending_inbox_not_found";
-  current: number | null;
-}>;
-
-export type ConfigureInboxDailyCapResult =
-  | Readonly<{
-      dailyCap: number;
-      ok: true;
-      outcome: "configured" | "unchanged";
-    }>
-  | Readonly<{
-      error: ConfigureInboxDailyCapError | OutreachForbidden;
-      ok: false;
-    }>;
-
-/**
- * PRD V1-OUT-5. The caller passes the configuration it rendered so an obvious
- * raise is refused without a round trip; the database refuses it again from the
- * row it holds, which is the version that counts under concurrency.
- */
-/**
- * Claim a warm spare for a Role (PRD V1-OUT-2, amended).
- *
- * A spare is a warmed mailbox no Role holds, and claiming one is what lets a
- * second Role start sending today rather than ordering another mailbox and
- * waiting out its warm-up. An inbox another Role holds is refused rather than
- * moved: its daily cap is already committed, and taking it would halve two
- * Roles at once with nothing saying so.
- */
-export async function claimSendingInbox(
-  port: Pick<OutreachSendingPort, "assignSendingInbox">,
-  command: AssignSendingInboxCommand,
-): Promise<ClaimSendingInboxResult> {
-  const result = await port.assignSendingInbox(command);
-  switch (result.outcome) {
-    case "assigned":
-    case "already_assigned":
-      return Object.freeze({ ok: true, outcome: result.outcome });
-    case "inbox_held":
+    // A Role owns one domain, so a Role that has one has nothing to set up. A
+    // conflict rather than a validation error: the request was well-formed and
+    // the world had moved.
+    case "role_already_set_up":
       return Object.freeze({
-        error: Object.freeze({
-          code: "sending_inbox_held" as const,
-          heldByRoleId: result.heldByRoleId,
-          kind: "conflict" as const,
-        }),
+        error: orderError("role_already_set_up", "conflict"),
         ok: false,
       });
-    case "actor_forbidden":
-      return Object.freeze({ error: outreachForbidden, ok: false });
-    default:
+    case "too_many_inboxes":
       return Object.freeze({
-        error: Object.freeze({
-          code: "sending_inbox_not_found" as const,
-          heldByRoleId: null,
-          kind: "not_found" as const,
-        }),
-        ok: false,
-      });
-  }
-}
-
-export async function configureInboxDailyCap(
-  port: OutreachSendingPort,
-  command: ConfigureInboxDailyCapCommand,
-  observed: Readonly<{ ceiling: number | null; configured: number | null }>,
-): Promise<ConfigureInboxDailyCapResult> {
-  const decision = evaluateInboxDailyCapChange(observed, command.dailyCap);
-  if (!decision.ok) {
-    return Object.freeze({
-      error: Object.freeze({
-        ceiling: observed.ceiling,
-        code: decision.error.code,
-        current:
-          decision.error.code === "inbox_cap_raise_forbidden"
-            ? decision.error.current
-            : null,
-      }),
-      ok: false,
-    });
-  }
-
-  const result = await port.configureInboxDailyCap(command);
-  switch (result.outcome) {
-    case "configured":
-    case "unchanged":
-      return Object.freeze({
-        dailyCap: result.dailyCap ?? command.dailyCap,
-        ok: true,
-        outcome: result.outcome,
-      });
-    case "actor_forbidden":
-      return Object.freeze({ error: outreachForbidden, ok: false });
-    case "inbox_not_found":
-      return Object.freeze({
-        error: Object.freeze({
-          ceiling: null,
-          code: "sending_inbox_not_found",
-          current: null,
-        }),
-        ok: false,
-      });
-    case "account_type_unknown":
-      return Object.freeze({
-        error: Object.freeze({
-          ceiling: null,
-          code: "inbox_account_type_unknown",
-          current: null,
-        }),
-        ok: false,
-      });
-    case "cap_above_ceiling":
-      return Object.freeze({
-        error: Object.freeze({
-          ceiling: result.dailyCapCeiling,
-          code: "inbox_cap_above_ceiling",
-          current: result.dailyCap,
-        }),
-        ok: false,
-      });
-    case "cap_raise_forbidden":
-      return Object.freeze({
-        error: Object.freeze({
-          ceiling: result.dailyCapCeiling,
-          code: "inbox_cap_raise_forbidden",
-          current: result.dailyCap,
-        }),
-        ok: false,
-      });
-    case "cap_out_of_range":
-      return Object.freeze({
-        error: Object.freeze({
-          ceiling: result.dailyCapCeiling,
-          code: "inbox_cap_out_of_range",
-          current: result.dailyCap,
-        }),
+        error: orderError("too_many_inboxes", "validation"),
         ok: false,
       });
   }

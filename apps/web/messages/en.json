@@ -799,13 +799,11 @@
         "warmed": "Warmed",
         "warming": "Warming",
         "safeDate": "Safe to send {date}",
-        "cap": "{count, number}/day cap",
-        "unassigned": "Warm spare · unassigned",
-        "registerDescription": "Domains and inboxes for this client, and which role holds each. Ordering happens on a role's Outreach tab.",
+        "sendsAs": "Sends as {person}",
+        "registerDescription": "Domains and mailboxes for this client, and the role each domain belongs to. Setup happens on a role's Outreach tab.",
         "emptyTitle": "No sending infrastructure yet",
-        "emptyDescription": "A role orders the domain and its inboxes from its Outreach tab.",
-        "heldBy": "Held by {role}",
-        "capUnknown": "No cap until the account type is recorded"
+        "emptyDescription": "A role sets up its domain and mailboxes from its Outreach tab.",
+        "heldBy": "Set up for {role}"
       },
       "suppression": {
         "title": "Suppression list",
@@ -1067,18 +1065,14 @@
         "leadTimeTitle": "Warmup is the longest lead time in setup",
         "leadTimeDescription": "An inbox needs at least {days, number} days of warmup and a healthy score before it can send. Order the domain the day the client signs.",
         "domainTitle": "Sending domain · {domain}",
-        "orderedDescription": "Ordered {date} · {count, plural, one {# inbox} other {# inboxes}} held by this role",
+        "orderedDescription": "Ordered {date}",
         "orderedUnknown": "Order date not recorded",
         "statusOrdered": "Ordered, not started",
         "statusWarming": "Warming up",
         "statusWarmed": "Warmed",
         "toggle": "Toggle sending setup details",
-        "noInboxTitle": "This role has no inbox yet",
-        "noInboxDescription": "{company} already sends from {domain}, but no inbox there is assigned to this role. The daily cap belongs to the mailbox, so each role holds its own rather than sharing one and halving both.",
-        "senderLabel": "Sends as",
-        "senderAddress": "{sender} <{email}>",
-        "senderUnset": "Not set yet",
-        "signatureLabel": "Signed",
+        "noInboxTitle": "No mailboxes yet",
+        "noInboxDescription": "{domain} has no mailboxes. Set up sending again to add them.",
         "actions": {
           "cancel": "Cancel",
           "closeDialog": "Close dialog"
@@ -1100,7 +1094,6 @@
           "rampLabel": "Daily cap",
           "capValue": "{count, number} per day",
           "capRamping": "Ramping toward {to, number} per day",
-          "capUnknown": "No cap until the provider account type is recorded",
           "statuses": {
             "ready": "Ready",
             "warming": "Warming",
@@ -1108,63 +1101,54 @@
             "paused": "Paused",
             "failed": "Failed",
             "retired": "Retired",
-            "warmupOff": "Warmup off",
-            "accountUnknown": "Account type unknown"
+            "warmupOff": "Warmup off"
           },
           "gates": {
             "notStarted": "warmup has not started",
             "timeFloor": "{elapsed, number} of {required, number} hours warmed · safe {date}",
             "health": "health {score, number}, needs {needs, number}",
             "healthUnknown": "health not reported, needs {needs, number}",
-            "unusable": "this inbox is not available for sending",
-            "accountUnknown": "no provider account type recorded"
-          }
-        },
-        "cap": {
-          "label": "Daily cap for {email}",
-          "apply": "Lower cap",
-          "applyPending": "Lowering…",
-          "hint": "Currently {current, number} per day. This provider account allows at most {ceiling, number}, and V1 only lowers the cap.",
-          "unknownTitle": "No daily cap yet",
-          "unknownDescription": "The cap comes from the provider account type, which has not been recorded for this inbox. Nothing can send from it until it is.",
-          "feedback": {
-            "lowered": "Daily cap lowered.",
-            "aboveCeiling": "That is above what this provider account allows.",
-            "raiseForbidden": "The daily cap can only be lowered.",
-            "noAccountType": "This inbox has no recorded provider account type, so it has no cap to change.",
-            "invalid": "Enter a whole number of emails per day."
+            "unusable": "this inbox is not available for sending"
           }
         },
         "order": {
-          "trigger": "Order sending domain",
-          "title": "Order sending domain",
+          "trigger": "Setup Sending",
+          "title": "Setup Sending",
           "description": "Create dedicated sending infrastructure for {company}.",
           "unclaimed": "Availability checked on order",
-          "addInbox": "Add another inbox",
-          "removeInbox": "Remove the {localPart} inbox",
-          "confirm": "Order domain and inboxes",
-          "confirmPending": "Recording the order…",
+          "addInbox": "Add another mailbox",
+          "removeInbox": "Remove mailbox {position, number}",
+          "confirm": "Set up sending",
+          "confirmPending": "Setting up…",
           "warmupTitle": "Warmup starts after the domain is provisioned",
           "warmupDescription": "No campaign can launch until an inbox has warmed for {days, number} days and reports a health score of at least {score, number}.",
           "fields": {
             "domain": "Domain",
             "domainDescription": "Defaults to the client name followed by careers.com. Edit it if the client wants a different lookalike, such as warprecruiting.com. Provena checks it has not already ordered this domain when you confirm; the registrar is only checked once the order reaches the provider.",
             "domainInvalid": "Enter a domain name such as warprecruiting.com — lowercase letters, numbers and hyphens, with at least one dot and no scheme.",
-            "inboxes": "Inboxes",
-            "inboxesDescription": "Inboxes are function-named, never person-named, so the warmed asset survives a hiring-manager change. One inbox per campaign; add more only when the client runs several roles at once.",
-            "sendsAs": "Sends as",
-            "sendsAsDescription": "Defaults to {manager}, the role's hiring manager. This name and address appear in every outbound email.",
-            "sendsAsFallback": "No hiring manager is recorded for this role, so this defaults to {company}.",
-            "signature": "Signature",
-            "signatureDescription": "Signed at the foot of every email. It belongs to this campaign, not to the inbox."
+            "inboxes": "Mailboxes",
+            "inboxesDescription": "Each mailbox is one person, and mail from it is signed by them. Up to three, at fifteen emails a day each.",
+            "localPartPlaceholder": "sarah",
+            "localPartLabel": "Mailbox address",
+            "sendsAsPlaceholder": "Sarah Chen at Warp",
+            "sendsAsLabel": "Sends as",
+            "signaturePlaceholder": "Sarah",
+            "signatureLabel": "Signs off as",
+            "atDomain": "@{domain}",
+            "localPartHint": "The part before the @.",
+            "sendsAsHint": "The name a candidate sees in their inbox.",
+            "signatureHint": "How the email ends, under the last line.",
+            "mailboxHeading": "Mailbox {position, number}"
           },
           "feedback": {
             "ordered": "Order recorded. Provisioning and warmup start next; nothing has been sent.",
             "domainTaken": "That domain has already been ordered.",
-            "personNamed": "Inboxes must be function-named, never person-named.",
+            "localPartInvalid": "Use letters and numbers, separated by dots, hyphens or underscores.",
             "inboxRequired": "Order at least one inbox.",
             "roleMissing": "This role no longer exists.",
-            "invalid": "Check the domain, inbox names, and sender identity."
+            "invalid": "Check the domain, inbox names, and sender identity.",
+            "roleAlreadySetUp": "This role already has sending set up.",
+            "tooManyInboxes": "A role can have at most three mailboxes."
           }
         },
         "launch": {
@@ -1192,8 +1176,7 @@
             "reviewed": "Reviewed",
             "notReviewed": "Not reviewed yet",
             "published": "{count, number} published",
-            "nonePublished": "None published",
-            "capOverride": "Sequence asks for more than the cap"
+            "nonePublished": "None published"
           },
           "reasons": {
             "notStarted": "Warmup has not started on the campaign's inbox.",
@@ -1202,12 +1185,10 @@
             "healthUnknown": "The inbox has not reported a health score, and {needs, number} is required.",
             "unknownDate": "a date that has not been set",
             "inboxUnusable": "The campaign's inbox is paused, failed, retired, or has warmup switched off.",
-            "accountUnknown": "The inbox has no recorded provider account type, so it has no daily cap.",
             "noInbox": "The campaign has no sending inbox.",
             "noSequence": "The campaign has no sequence version.",
             "clientReview": "The sequence has not been marked client-reviewed for this version.",
-            "noMembers": "No candidates have been published into the campaign.",
-            "capOverride": "The sequence asks to send more each day than this inbox allows."
+            "noMembers": "No candidates have been published into the campaign."
           },
           "feedback": {
             "launched": "The campaign is launched.",
@@ -1216,20 +1197,8 @@
             "missing": "This campaign no longer exists."
           }
         },
-        "capacityLabel": "Role sending capacity",
-        "capacityValue": "{total, number} per day across {count, plural, one {# inbox} other {# inboxes}}",
-        "capacityNone": "No capacity yet — this role holds no inbox that can send",
-        "claimSpare": "Use {email} for this role",
-        "spareTitle": "Add another inbox",
-        "spareDescription": "{count, plural, one {# mailbox on this domain is} other {# mailboxes on this domain are}} free. Claiming one adds its cap to this role, rather than paying for another mailbox and waiting out its warm-up.",
-        "claimPending": "Claiming…",
-        "noSpareTitle": "No warmed inbox is free",
-        "noSpareDescription": "Every inbox on {domain} is held by another role. Another mailbox has to be ordered from the provider, and it warms for {days, number} days before it can send.",
-        "claimFeedback": {
-          "claimed": "{email} is now this role's inbox.",
-          "held": "That inbox is already held by another role.",
-          "unavailable": "The inbox could not be claimed. Nothing has changed."
-        }
+        "capacityValue": "{total, number} per day",
+        "capacityNone": "No capacity yet — no mailbox can send"
       }
     },
     "Triage": {

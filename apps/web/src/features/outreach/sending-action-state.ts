@@ -8,14 +8,13 @@ import type { CampaignLaunchGate } from "@provena/domain";
  */
 
 export type SendingErrorCode =
-  | "cap-above-ceiling"
-  | "cap-raise-forbidden"
   | "conflict"
   | "domain-already-ordered"
-  | "inbox-not-function-named"
+  | "inbox-local-part-invalid"
+  | "role-already-set-up"
+  | "too-many-inboxes"
   | "inbox-required"
   | "invalid-order"
-  | "no-account-type"
   | "not-found"
   | "unavailable";
 
