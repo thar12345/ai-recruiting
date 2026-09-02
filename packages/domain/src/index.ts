@@ -1,4 +1,14 @@
 export {
+  groundRoleBrainGeneration,
+  roleBrainSections,
+  type GroundedRoleBrainDraft,
+  type GroundedRoleBrainItem,
+  type GroundRoleBrainResult,
+  type RoleBrainCoverage,
+  type RoleBrainGeneratedOutput,
+  type RoleBrainSection,
+} from "./role-brain-generation.ts";
+export {
   candidatePipelineStates,
   candidateTransitionRequiresReason,
   candidateTransitionsFrom,

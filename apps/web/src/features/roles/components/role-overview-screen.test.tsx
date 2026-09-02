@@ -8,6 +8,9 @@ vi.mock("@/features/roles/role-brain/transcript-actions", () => ({
   pasteRoleTranscriptAction: vi.fn(),
   uploadRoleTranscriptAction: vi.fn(),
 }));
+vi.mock("@/features/roles/role-brain/generation-actions", () => ({
+  requestRoleBrainGenerationAction: vi.fn(),
+}));
 
 import { RoleOverviewScreen } from "./role-overview-screen";
 

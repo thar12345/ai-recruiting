@@ -126,8 +126,11 @@ describe("Role Brain application commands", () => {
   it("loads only the A2 workspace projection", async () => {
     const workspace = Object.freeze({
       companyId,
+      currentVersion: null,
       currentVersionId: null,
+      generation: null,
       latestApprovedVersionId: null,
+      lockVersion: 0,
       roleBrainId,
       roleId,
       transcripts: Object.freeze([]),

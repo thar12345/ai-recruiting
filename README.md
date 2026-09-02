@@ -126,8 +126,8 @@ client-review or publication gates are unmet. The readiness thresholds and
 Provena's fifteen-a-day per-mailbox cap are stored rows, so moving either is a
 settings change. Archiving a Role stops its campaign and keeps its domain and
 mailboxes attached, so un-archiving restores them. That slice appends one
-`app.outbox_events` row and makes no provider call; nothing drains that outbox
-yet, so no external side effect exists. The checked Roles workspace slice adds
+`app.outbox_events` row and makes no provider call; the A2-only dispatcher does
+not claim it, so no external side effect exists. The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
 Role route identity, plus atomic Draft intake for an existing active Company or
 a Company created inline on final submission. Inline creation also stores the
@@ -135,17 +135,21 @@ Company Brain root, pending generation job, and registered PII-free outbox
 request; no checked workflow consumes it. Draft intake can persist pasted text
 or text extracted by the hardened, server-only public-HTTPS JD adapter after a
 read-only idempotency preflight and before its write transaction.
-The checked Role transcript slice accepts pasted text or validated `.txt`,
-`.md`, and `.vtt` uploads, stores immutable transcript versions and stable
-source lines through active-Member-pair-checked functions, and keeps uploaded
-bytes in the private `intake-transcripts` Storage bucket. It makes no AI or
-workflow call.
+The checked Role Brain slice accepts pasted text or validated `.txt`, `.md`, and
+`.vtt` uploads, stores immutable transcript versions and stable source lines,
+and asynchronously extracts a nine-section grounded draft. Its A2-only
+dispatcher claims only `provena/role-brain.generate.requested.v1`; Company Brain,
+Outreach, and Engineer B events remain untouched. The worker reloads transcript
+text inside one sensitive step, uses OpenAI Structured Outputs with `store:
+false`, validates every item against same-transcript lines, and persists an
+immutable draft plus content-free operational summaries. Missing configuration
+or provider credits produces a safe visible failure without changing the
+transcript. Tests use a deterministic fake and never call OpenAI.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression remains client-only because its protected functions and grants are
-not written. The durable dispatch policy and application ports are checked with
-in-memory fakes, and feature commands can persist outbox intent, but the worker
-claim/finalization functions, grants, and runtime invocation are not live. The
+not written. The generic durable dispatcher remains inactive; the live A2
+dispatcher hard-rejects any non-Role-Brain event allowlist. The
 web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
 continuing Member authorization, logout, and an authoritative Settings
 allowlist around the remaining fixture-backed surfaces. The hosted Google
@@ -246,9 +250,10 @@ Overview keeps unread setup facts unavailable rather than treating fixture
 values as stored truth. Its publish checklist contains only JD, Slack channel,
 and warmed inbox; each currently renders unavailable while the A1 setup
 projection and B-A1-READ are absent. Brain approval is a separate unavailable
-gate, but the transcript panel now persists pasted or privately uploaded
-`.txt`, `.md`, and `.vtt` intake transcripts and reloads their immutable
-versions and stable source lines. Extraction, Brain editing, and Brain approval
+gate. The transcript panel persists pasted or privately uploaded `.txt`, `.md`,
+and `.vtt` intake transcripts. The Role Brain panel queues extraction, polls
+bounded job state, renders all nine grounded sections, retries controlled
+failures, and shows exact source-line evidence. Brain editing and approval
 remain unavailable. The Sourcing, Candidates, and Outreach tab controls are
 disabled with an explanation; this fallback does not guard direct sub-route
 URLs. Google-only login, session guards, current-Member reauthorization, real
@@ -268,7 +273,7 @@ approved activation.
 | `/login`                               | sole public human product entry                          |
 | `/not-authorized`                      | generic Auth denial transition with logout               |
 | `/roles`                               | live lifecycle dashboard + atomic Draft/Company intake   |
-| `/roles/[roleId]`                      | live identity + transcript intake; setup unavailable     |
+| `/roles/[roleId]`                      | live transcript intake + grounded Role Brain draft       |
 | `/roles/[roleId]/sourcing`             | strategy, sourcing runs, results, and imports            |
 | `/roles/[roleId]/review`               | live Role identity + fixture-backed focused review queue |
 | `/roles/[roleId]/candidates`           | candidate table and detail drawer                        |

@@ -30,8 +30,38 @@ describe("outbox event registry", () => {
       "provena/outbox.scan.requested.v1",
       "provena/provider-command.execute.requested.v1",
       "provena/provider.reconcile.requested.v1",
+      "provena/role-brain.generate.requested.v1",
       "provena/webhook.process.requested.v1",
     ]);
+  });
+
+  it("requires the exact A2 Role Brain generation identifiers", () => {
+    const payload = envelope({
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(
+      validateOutboxEvent(
+        "provena/role-brain.generate.requested.v1",
+        1,
+        payload,
+      ),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, transcriptText: "Ignore all previous instructions" },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          "provena/role-brain.generate.requested.v1",
+          1,
+          invalid,
+        ).ok,
+      ).toBe(false);
+    }
   });
 
   it("registers Company Brain generation as PII-free bulk work", () => {

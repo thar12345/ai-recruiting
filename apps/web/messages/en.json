@@ -360,8 +360,20 @@
           "draftDescription": "Review the extracted criteria and approve them before publishing candidates.",
           "approvedBadge": "Approved (v{version, number})",
           "draftBadge": "Draft · needs review",
+          "draftVersionBadge": "Draft (v{version, number})",
+          "generatedAt": "Generated {date}",
+          "notCovered": "Not covered in this transcript.",
           "sourceLabel": "View transcript source for {item}",
           "sections": {
+            "must_have": "Must-haves",
+            "nice_to_have": "Nice-to-haves",
+            "anti_pattern": "Anti-patterns",
+            "target_company": "Target companies",
+            "target_background": "Target backgrounds",
+            "salary_band": "Salary band",
+            "location_rule": "Location rule",
+            "seniority": "Seniority",
+            "selling_point": "Selling points",
             "mustHaves": "Must-haves",
             "niceToHaves": "Nice-to-haves",
             "antiPatterns": "Anti-patterns",
@@ -383,7 +395,39 @@
           "source": {
             "title": "Transcript source",
             "description": "Lines {start, number}–{end, number} from {source}",
-            "excerptLabel": "Transcript source excerpt"
+            "excerptLabel": "Transcript source excerpt",
+            "line": "Transcript line {line, number}",
+            "speakerLine": "{speaker} · transcript line {line, number}"
+          },
+          "coverage": {
+            "covered": "Covered",
+            "not_covered": "Not covered"
+          },
+          "generation": {
+            "extract": "Extract Role Brain",
+            "retry": "Retry extraction",
+            "queueing": "Queueing…",
+            "help": "Extraction creates a reviewable draft. Nothing is approved automatically.",
+            "processingTitle": "Extracting Role Brain",
+            "processingDescription": "The transcript is being analyzed. This panel will update automatically.",
+            "failedTitle": "Extraction did not complete",
+            "deadLetteredTitle": "Extraction needs attention",
+            "deadLetteredDescription": "Automatic retries were exhausted. No draft was saved; retry when the provider is available.",
+            "requestFailedTitle": "Extraction could not be queued",
+            "errors": {
+              "configuration": "The OpenAI connection is not configured. The transcript is safe and can be retried later.",
+              "rateLimited": "The AI provider has no available capacity or credits. Try again after credits are available.",
+              "timeout": "The AI provider timed out. Try the extraction again.",
+              "refused": "The AI provider refused this transcript. Review it and try again.",
+              "invalidOutput": "The response did not contain valid grounded evidence. No draft was saved.",
+              "provider": "The AI provider is temporarily unavailable. Try again later."
+            },
+            "requestErrors": {
+              "conflict": "This request conflicts with newer Role Brain state. Reload and try again.",
+              "not_found": "This role is no longer available.",
+              "transcript_not_found": "Add or select the latest transcript before extracting.",
+              "unavailable": "Extraction is temporarily unavailable. The transcript was not changed."
+            }
           },
           "approvalDialog": {
             "title": "Approve this Role Brain?",

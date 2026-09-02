@@ -1,6 +1,16 @@
 import "server-only";
 
 export {
+  createRoleBrainGenerationRepository,
+  type RoleBrainGenerationQueryExecutor,
+} from "./role-brain-generation-repository.ts";
+export {
+  a2DispatchableOutboxEventTypes,
+  createOperatorAlertRepository,
+  createOutboxRepository,
+  type OutboxQueryExecutor,
+} from "./outbox-repository.ts";
+export {
   createDatabase,
   RuntimeDatabaseError,
   type CreateDatabaseOptions,

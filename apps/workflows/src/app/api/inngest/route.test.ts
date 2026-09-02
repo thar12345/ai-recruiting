@@ -24,6 +24,26 @@ vi.mock("@provena/config/workflows", () => ({
   ),
 }));
 
+vi.mock("@provena/database", () => ({
+  createDatabase: vi.fn(() => ({
+    claim: vi.fn(),
+    claimRoleBrainGeneration: vi.fn(),
+    close: vi.fn().mockResolvedValue(undefined),
+    completeRoleBrainGeneration: vi.fn(),
+    deadLetterRoleBrainGeneration: vi.fn(),
+    failRoleBrainGeneration: vi.fn(),
+    markPublished: vi.fn(),
+    raise: vi.fn(),
+    recordFailure: vi.fn(),
+    requestRoleBrainGeneration: vi.fn(),
+  })),
+}));
+
+vi.mock("@provena/integrations/role-brain/openai", () => ({
+  createOpenAIRoleBrainExtractor: vi.fn(),
+  unavailableRoleBrainExtractor: { extract: vi.fn() },
+}));
+
 vi.mock("../../../observability", () => {
   const logger = {
     debug: vi.fn(),
@@ -43,7 +63,7 @@ vi.mock("../../../observability", () => {
 import { GET } from "./route";
 
 describe("Inngest serve route", () => {
-  it("exposes exactly the infrastructure canary in local mode", async () => {
+  it("exposes the canary, A2 jobs, and terminal failure handler in local mode", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
         headers: { Accept: "application/json" },
@@ -54,7 +74,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 1,
+      function_count: 4,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",

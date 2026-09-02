@@ -274,6 +274,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "INNGEST_SIGNING_KEY",
     "INNGEST_SIGNING_KEY_FALLBACK",
     "LOG_LEVEL",
+    "OPENAI_API_KEY",
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
@@ -293,6 +294,10 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     /OTEL_EXPORTER_OTLP_HEADERS: \$\{\{ secrets[.]SENTRY_WORKFLOWS_OTLP_HEADERS \}\}/u,
   );
   assert.doesNotMatch(deployment, /SENTRY_WEB_(?:DSN|OTLP)/u);
+  assert.match(
+    deployment,
+    /OPENAI_API_KEY: \$\{\{ secrets[.]OPENAI_API_KEY \}\}/u,
+  );
   assert.doesNotMatch(
     deployment,
     /--env="(?:DIRECT_URL|INNGEST_API_KEY|SENTRY_AUTH_TOKEN|SENTRY_ORG|SENTRY_PROJECT|VERCEL_TOKEN|WEB_DATABASE_URL)=/u,

@@ -20,6 +20,7 @@ const workflowsConfigKeys = [
   "otelExporterOtlpTracesEndpoint",
   "otelExporterOtlpHeaders",
   "otelServiceName",
+  "openAiApiKey",
   "sentryDsn",
   "workerDatabaseUrl",
 ].sort();
@@ -40,6 +41,7 @@ describe("workflows environment", () => {
       inngestSigningKeyFallback: "test-only-inngest-fallback-key",
       logLevel: "info",
       otelServiceName: "provena-workflows",
+      openAiApiKey: "test-only-openai-key",
       workerDatabaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
     });
     expect(Object.isFrozen(config)).toBe(true);
@@ -51,6 +53,13 @@ describe("workflows environment", () => {
     );
 
     expect(config.inngestSigningKeyFallback).toBeUndefined();
+  });
+
+  it("allows Role Brain extraction to be disabled without a key", () => {
+    const config = parseWorkflowsEnv(
+      omitEnvironmentKey(hostedWorkflowsEnv, "OPENAI_API_KEY"),
+    );
+    expect(config.openAiApiKey).toBeUndefined();
   });
 
   it("allows telemetry to be absent locally", () => {

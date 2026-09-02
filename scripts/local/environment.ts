@@ -55,6 +55,7 @@ export function createLocalEnvironmentBundle(
     WORKER_DATABASE_URL: localWorkerDatabaseUrl,
     INNGEST_SIGNING_KEY: "fake-local-only",
     INNGEST_SIGNING_KEY_FALLBACK: "",
+    OPENAI_API_KEY: "",
   } as const;
 
   parseWebServerEnv(web);
@@ -66,6 +67,7 @@ export function createLocalEnvironmentBundle(
       WORKER_DATABASE_URL: localWorkerDatabaseUrl,
       INNGEST_SIGNING_KEY: "fake-local-only",
       INNGEST_SIGNING_KEY_FALLBACK: "",
+      OPENAI_API_KEY: "",
     },
     web,
     workflows,

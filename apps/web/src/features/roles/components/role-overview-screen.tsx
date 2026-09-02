@@ -76,6 +76,10 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  RoleBrainLiveCard,
+  type RoleBrainLiveView,
+} from "@/features/roles/role-brain/role-brain-live-card";
+import {
   RoleTranscriptCard,
   type RoleTranscriptView,
 } from "@/features/roles/role-brain/role-transcript-card";
@@ -1301,6 +1305,8 @@ export type RoleOverviewScreenProps = {
   transcripts?: readonly RoleTranscriptView[];
   transcriptPasteIdempotencyKey?: string;
   transcriptUploadIdempotencyKey?: string;
+  roleBrain?: RoleBrainLiveView;
+  roleBrainGenerationIdempotencyKey?: string;
   detailsAvailability?: "available" | "unavailable";
   model?: RoleOverviewModel;
   /** @deprecated Prefer model for new feature work. */
@@ -1320,6 +1326,8 @@ export function RoleOverviewScreen({
   transcripts,
   transcriptPasteIdempotencyKey,
   transcriptUploadIdempotencyKey,
+  roleBrain,
+  roleBrainGenerationIdempotencyKey,
   detailsAvailability = "available",
   model,
   state = "active",
@@ -1365,11 +1373,22 @@ export function RoleOverviewScreen({
                 transcriptStatus={resolvedModel.setup.transcriptStatus}
               />
             )}
-            <RoleBrainCard
-              brainStatus={resolvedModel.setup.brainStatus}
-              detailsAvailable={detailsAvailable}
-              initialEditingSectionId={initialEditingBrainSectionId}
-            />
+            {roleId !== undefined &&
+            roleBrain !== undefined &&
+            roleBrainGenerationIdempotencyKey !== undefined ? (
+              <RoleBrainLiveCard
+                generationIdempotencyKey={roleBrainGenerationIdempotencyKey}
+                latestTranscriptId={transcripts?.[0]?.transcriptId ?? null}
+                roleBrain={roleBrain}
+                roleId={roleId}
+              />
+            ) : (
+              <RoleBrainCard
+                brainStatus={resolvedModel.setup.brainStatus}
+                detailsAvailable={detailsAvailable}
+                initialEditingSectionId={initialEditingBrainSectionId}
+              />
+            )}
           </div>
           <aside
             aria-label={t("overview.summaryLabel")}

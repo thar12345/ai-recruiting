@@ -4,9 +4,16 @@ import {
 } from "@provena/config/workflows";
 import type { NextRequest } from "next/server";
 import { serve } from "inngest/next";
+import { createDatabase } from "@provena/database";
+import {
+  createOpenAIRoleBrainExtractor,
+  unavailableRoleBrainExtractor,
+} from "@provena/integrations/role-brain/openai";
 
 import { createInngestClient } from "../../../inngest/client";
 import { createInfrastructureCanary } from "../../../inngest/infrastructure-canary";
+import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
+import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -22,10 +29,24 @@ function unavailableResponse(): Response {
 
 function createHandlers(config: WorkflowsConfig) {
   const client = createInngestClient(config);
-  return serve({
-    client,
-    functions: [createInfrastructureCanary(client)],
+  const database = createDatabase(config.workerDatabaseUrl, {
+    runtime: "worker",
   });
+  const extractor =
+    config.openAiApiKey === undefined
+      ? unavailableRoleBrainExtractor
+      : createOpenAIRoleBrainExtractor(config.openAiApiKey);
+  return {
+    database,
+    handlers: serve({
+      client,
+      functions: [
+        createInfrastructureCanary(client),
+        createOutboxDispatcher(client, database),
+        createGenerateRoleBrain(client, database, extractor),
+      ],
+    }),
+  };
 }
 
 async function handle(
@@ -40,7 +61,12 @@ async function handle(
     return unavailableResponse();
   }
 
-  return createHandlers(config)[method](request, context);
+  const { database, handlers } = createHandlers(config);
+  try {
+    return await handlers[method](request, context);
+  } finally {
+    await database.close().catch(() => undefined);
+  }
 }
 
 export function GET(request: NextRequest, context: unknown): Promise<Response> {

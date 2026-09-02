@@ -1,7 +1,7 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract; its empty, default-deny relational baseline is checked under ADR 0006, and local Auth admission, Member binding, guarded browser access, bootstrap, recovery, and audited Settings membership administration are also checked, while hosted Auth activation and other product behavior remain pending<br>
-**Last updated:** September 1, 2026<br>
+**Status:** Accepted V1 logical/physical contract. The default-deny baseline, checked product slices, and A2 transcript-to-grounded-draft Role Brain generation are live. A2 activates only its protected request/worker/read commands and event-specific dispatcher; the remaining target capabilities stay inactive.<br>
+**Last updated:** September 2, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
 This document defines the canonical Supabase/PostgreSQL model for Provena OS. It covers the full V1 product even when an individual feature is temporarily descoped, so a shortcut in the first pilot does not force a destructive remodel later.
@@ -11,10 +11,11 @@ empty, default-deny baseline. On this stack layer, Auth and Member administratio
 are exercised locally and add the admission hook, normalized Member-email
 invariant, protected lookup and binding, owner bootstrap, guarded browser
 sessions, bound-Member recovery, active-Member listing, audited add/reactivation,
-and serialized final-Member-safe revocation. This does not activate hosted Auth,
-recruiting persistence, provider/AI execution, workflows, or recruiting UI
-mutations. Feature-owned vertical slices activate those behaviors and make
-forward-only schema changes where implementation reveals a small correction.
+and serialized final-Member-safe revocation. This does not activate hosted Auth
+or the remaining target behavior. Feature-owned slices activate behavior
+incrementally; A2 owns immutable transcripts, grounded drafts, prompt/AI
+provenance, and a narrowly allowlisted asynchronous worker path. Other slices
+make forward-only schema changes where implementation reveals a correction.
 
 ## Decisions at a glance
 

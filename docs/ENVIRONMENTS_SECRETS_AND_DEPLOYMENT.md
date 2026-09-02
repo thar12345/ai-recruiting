@@ -212,6 +212,7 @@ enter their output or artifacts.
 | `INNGEST_SIGNING_KEY`                      | workflow invocation signature verification                                        |
 | `INNGEST_SIGNING_KEY_FALLBACK`             | optional workflow signing-key rotation overlap                                    |
 | `INNGEST_API_KEY`                          | environment-scoped release-only sync/invoke/read API credential                   |
+| `OPENAI_API_KEY`                           | optional workflows-only Role Brain credential; absence fails extraction safely    |
 | `SMOKE_TEST_MEMBER_EMAIL`                  | synthetic allowlisted staging user; production uses controlled service check      |
 | `HEALTHCHECK_TOKEN`                        | readiness/smoke bearer token                                                      |
 | `SENTRY_AUTH_TOKEN`                        | build-only release/source-map credential; never runtime                           |

@@ -1,18 +1,15 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime implemented. The hardened, synchronous JD extraction adapter is checked and used by Draft Role intake; it has no credentials and no pull-request test calls a live site. Inline Company creation registers `provena/company-brain.generate.requested.v1` and atomically stores its PII-free envelope with a pending Company Brain job, but no checked workflow consumes or publishes that request. The durable dispatch foundation — the outbox state machine, the provider-effect lifecycle and its reconciliation contract, the webhook inbox path, and the outreach ports — is checked in `packages/domain`, `packages/application` and `packages/integrations` with in-memory fakes. The `private.claim_outbox_events`, `private.mark_outbox_published`, `private.fail_outbox_event` and `private.accept_webhook_event` functions this document names **do not exist yet**: no migration defines them, and the outbox/inbox relations grant nothing to a dispatcher runtime. The remaining business functions, events, ingress, Slack, and provider contracts below are feature-owned targets<br>
-**Last updated:** September 1, 2026<br>
+**Status:** Neutral workflow runtime and the A2 Role Brain generation slice are implemented. A2 registers and dispatches only `provena/role-brain.generate.requested.v1`, then runs `generate-role-brain-v1` with five retries, four-total/one-per-Role concurrency, a terminal failure handler, and content-free durable summaries. Its SQL dispatcher functions hard-reject any non-A2 allowlist; Company Brain and Engineer B events remain queued and unconsumed. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
+**Last updated:** September 2, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
-This document constrains future feature implementations. The infrastructure
-sequence may scaffold the separate workflow deployable, its signed registry,
-local Inngest tooling, and one PII-free platform canary. The inline Company slice
-owns the checked Company Brain request envelope and durable pending intent, but
-not its dispatcher or consumer. Every other named business event/function
-below—including sourcing, messages, webhook processing, inbox/outbox dispatch,
-provider work, and Slack routes/manifests—is owned by the full-stack feature
-that introduces its database state and user behavior. None is a prerequisite
-for neutral infrastructure readiness.
+This document constrains future feature implementations. The separate workflow
+deployable, signed registry, local Inngest tooling, PII-free canary, and A2 Role
+Brain generation path are checked. Inline Company creation owns its request
+envelope and pending intent, but the A2 dispatcher intentionally cannot claim or
+consume it. Every other named business event/function remains owned by the
+feature that introduces its database state and user behavior.
 
 This document defines the durable-work and external-provider boundary. Inngest coordinates retries and waits; Supabase PostgreSQL remains the canonical source of truth.
 
@@ -25,14 +22,18 @@ apps/workflows/src/
 ├── app/api/inngest/route.ts
 └── inngest/
     ├── client.ts
-    └── infrastructure-canary.ts
+    ├── generate-role-brain.ts
+    ├── infrastructure-canary.ts
+    ├── outbox-dispatcher.ts
+    └── outbox-publisher.ts
 ```
 
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The function list contains only the triggerless, PII-free
-`infrastructure-canary`; the process-level smoke test verifies that exact
+The function list contains the triggerless PII-free canary, the A2-only outbox
+dispatcher, the grounded Role Brain generator, and its SDK-registered terminal
+failure handler. The process-level smoke test verifies that exact
 registry and invokes it through the local Inngest server. The Company Brain
 request is therefore durable but undispatched. This deliberately small function
 list needs no separate registry abstraction. A full-stack feature adds its

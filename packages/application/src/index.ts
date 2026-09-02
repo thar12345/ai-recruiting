@@ -1,4 +1,22 @@
 export {
+  requestRoleBrainGeneration,
+  roleBrainGenerationErrorCodes,
+  runRoleBrainGeneration,
+  type ClaimRoleBrainGenerationPortResult,
+  type CompleteRoleBrainGenerationCommand,
+  type CompleteRoleBrainGenerationPortResult,
+  type RequestRoleBrainGenerationCommand,
+  type RequestRoleBrainGenerationPortResult,
+  type RequestRoleBrainGenerationResult,
+  type RequestedRoleBrainGeneration,
+  type RoleBrainExtractorOutcome,
+  type RoleBrainExtractorPort,
+  type RoleBrainGenerationClaim,
+  type RoleBrainGenerationErrorCode,
+  type RoleBrainGenerationPort,
+  type RunRoleBrainGenerationResult,
+} from "./role-brain-generation.ts";
+export {
   transitionCandidate,
   type CandidateNotFound,
   type CandidatePipelinePort,
