@@ -233,10 +233,16 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260903031043",
   }),
   Object.freeze({
-    filename: "20260903040000_activate_company_brain_generation.sql",
-    name: "activate_company_brain_generation",
+    filename: "20260903045345_instantly_warmup_sync.sql",
+    name: "instantly_warmup_sync",
     statements: Object.freeze(["select 29"]),
-    version: "20260903040000",
+    version: "20260903045345",
+  }),
+  Object.freeze({
+    filename: "20260903230000_activate_company_brain_generation.sql",
+    name: "activate_company_brain_generation",
+    statements: Object.freeze(["select 30"]),
+    version: "20260903230000",
   }),
 ]);
 

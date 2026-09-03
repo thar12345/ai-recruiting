@@ -21,7 +21,6 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
-    dailyCap: 30,
     email: "sarah@warpcareers.com",
     healthScore: 96,
     id: "11111111-1111-4111-8111-111111111111",
@@ -32,6 +31,8 @@ function inbox(
     signatureText: "Sarah Chen\nWarp",
     slowRampEnabled: true,
     warmupEnabled: true,
+    warmupInboxCount: 118,
+    warmupSentCount: 123,
     warmupStartedAt: hoursBefore(500),
     warmupStatus: "ready",
     ...overrides,
@@ -250,11 +251,16 @@ describe("the Outreach sending view model", () => {
     ]);
   });
 
-  // PRD V1-OUT-5, amended: a cap the provider has not reported is reported as
-  // absent and blocks nothing. Provena's own figure still sets the capacity.
-  it("shows Provena's cap when the provider has reported none", () => {
+  // PRD V1-OUT-5, amended: the cap shown is Provena's policy figure, and it
+  // stands whether or not the provider has reported the sample behind the
+  // health score.
+  it("shows Provena's cap when the provider has reported no sample", () => {
     const view = viewFor(
-      snapshot({ inboxes: Object.freeze([inbox({ dailyCap: null })]) }),
+      snapshot({
+        inboxes: Object.freeze([
+          inbox({ warmupInboxCount: null, warmupSentCount: null }),
+        ]),
+      }),
     );
 
     expect(view.inboxes[0]).toMatchObject({
