@@ -78,11 +78,8 @@ select ok(
 select ok(
   pg_catalog.pg_get_functiondef(
     'private.claim_outbox_events(integer,integer,text,uuid,text[])'::pg_catalog.regprocedure
-  ) like '%provena/role-brain.generate.requested.v1%'
-  and pg_catalog.pg_get_functiondef(
-    'private.claim_outbox_events(integer,integer,text,uuid,text[])'::pg_catalog.regprocedure
-  ) not like '%provena/company-brain.generate.requested.v1%',
-  'the local dispatcher claim is hard-pinned to the A2 event and contains no B event'
+  ) not like '%.requested.v1%',
+  'the shared dispatcher claim contains no literal event name'
 );
 
 insert into auth.users (id)
@@ -238,10 +235,10 @@ select is((select status::text from app.outbox_events where id = '00000000-0000-
   'the synthetic B-owned event remains untouched');
 
 select throws_ok(
-  $$select * from private.claim_outbox_events(50, 300, 'worker', '00000000-0000-4000-8000-000000001785', array['provena/provider-command.execute.requested.v1']::text[])$$,
+  $$select * from private.claim_outbox_events(50, 300, 'worker', '00000000-0000-4000-8000-000000001785', array[]::text[])$$,
   '22023',
-  'A2 outbox claim input is invalid.',
-  'the database rejects any attempt to widen the dispatcher to a B event'
+  'Outbox claim input is invalid.',
+  'the database rejects a claim against an empty event list'
 );
 
 create temporary table generation_claim on commit drop as

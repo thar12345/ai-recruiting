@@ -1907,8 +1907,9 @@ model sending_inboxes {
   warmup_started_at           DateTime?                 @db.Timestamptz(6)
   warmup_health_score         Int?                      @db.SmallInt
   slow_ramp_enabled           Boolean                   @default(true)
-  sender_display_name         String
   signature_text              String
+  first_name                  String
+  last_name                   String
   message_participants        message_participants[]
   messages                    messages[]
   companies                   companies                 @relation(fields: [company_id], references: [id], onUpdate: NoAction)

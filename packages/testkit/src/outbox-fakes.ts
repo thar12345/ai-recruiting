@@ -91,6 +91,7 @@ export class InMemoryOutbox implements OutboxDispatchPort {
   claim = async (request: {
     batchSize: number;
     claimToken: string;
+    eventTypes: readonly string[];
     leaseSeconds: number;
     now: Date;
     workerId: string;
@@ -105,6 +106,7 @@ export class InMemoryOutbox implements OutboxDispatchPort {
         break;
       }
       const eligible =
+        request.eventTypes.includes(row.eventType) &&
         (row.status === "pending" || row.status === "processing") &&
         row.availableAt.getTime() <= request.now.getTime() &&
         (row.leaseExpiresAt === null ||

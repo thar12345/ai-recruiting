@@ -182,14 +182,16 @@ test("every seeded mailbox is one person, and the Role holds at most three", () 
     assert.ok(inbox.healthScore >= 0 && inbox.healthScore <= 100);
     assert.match(inbox.localPart, /^[a-z0-9]+([._-][a-z0-9]+)*$/u);
     // Mail from mike@ signed "Sarah" is the failure the mailbox-owned identity
-    // exists to prevent, so the three facts must name the same person.
-    assert.ok(
-      inbox.senderDisplayName
-        .toLowerCase()
-        .startsWith(inbox.localPart.replaceAll(/[._-]/gu, " ")),
+    // exists to prevent, so the four facts must name the same person.
+    assert.equal(
+      inbox.firstName.toLowerCase(),
+      inbox.localPart.replaceAll(/[._-]/gu, " "),
       `${inbox.localPart} does not send as the person it is named for`,
     );
-    assert.ok(inbox.senderDisplayName.startsWith(inbox.signatureText));
+    assert.ok(inbox.lastName.trim() !== "");
+    assert.ok(
+      inbox.signatureText.startsWith(`${inbox.firstName} ${inbox.lastName}`),
+    );
   }
 });
 

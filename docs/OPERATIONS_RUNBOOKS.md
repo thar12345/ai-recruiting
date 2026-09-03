@@ -495,10 +495,10 @@ For every incident:
 
 ## Runbook: outbox/inbox backlog
 
-1. Identify lane, oldest row, counts, lease state, schema version, recent deployment, and Inngest/provider health.
-2. Pause bulk functions first; preserve interactive and recovery capacity.
-3. If wakes are failing, invoke the registered dispatcher/recovery function—do not mark rows published.
-4. Reclaim only expired leases through protected functions. Never clear another live claim token.
+1. Identify lane, oldest row, counts, lease state, schema version, recent deployment, and Inngest/provider health. The outbox is drained by `dispatch-outbox-v1` (one-minute cron plus `provena/outbox.scan.requested.v1`, `concurrency: 1`, batches of 50 under a 300-second lease, 200-second run budget); its `outbox_event_dispatched` log lines carry `outbox_event_id`, `event_name`, `outcome`, and `error_code`.
+2. Pause bulk functions first; preserve interactive and recovery capacity. To stop dispatch itself, pause `dispatch-outbox-v1` in the Inngest dashboard for the affected environment (Functions → `dispatch-outbox-v1` → Pause); rows stay `pending` and existing leases expire on their own. Resume from the same place.
+3. If wakes are failing, invoke `dispatch-outbox-v1` once (`inngest api invoke-function provena-workflows dispatch-outbox-v1 --data '{}'` against the environment's API)—do not mark rows published. The run's output counts what it claimed, published, retried, and dead-lettered.
+4. Reclaim only expired leases through protected functions. Never clear another live claim token. Locally, `pnpm test:worker-foundation` proves the claim/publish/fail path against the real roles and `pnpm test:integration` proves a row goes `pending → succeeded` through the real function; run them before trusting a code fix.
 5. Correct unknown schema/event mapping by deploying compatible code; do not mutate payloads in place. A reviewed repair command may emit a replacement event while preserving the original dead letter.
 6. For provider outage/rate limits, lower concurrency and honor reset time. Preserve ordering/idempotency.
 7. Confirm backlog age/count declines, compare provider receipts/mappings, and run consistency checks before closing.
@@ -506,10 +506,10 @@ For every incident:
 ## Runbook: Inngest outage
 
 1. Confirm Inngest status and workflow endpoint readiness/signing-key validity.
-2. Leave outbox rows unpublished/leased only until expiry; PostgreSQL retains intent.
-3. Disable unnecessary immediate wake attempts if they amplify errors; keep one-minute schedule configuration ready for recovery.
+2. Leave outbox rows unpublished/leased only until expiry; PostgreSQL retains intent. `dispatch-outbox-v1` classifies an unreachable Inngest as `inngest_unavailable` and schedules a retry rather than dead-lettering, so the backlog survives the outage.
+3. Disable unnecessary immediate wake attempts if they amplify errors; keep the one-minute `dispatch-outbox-v1` cron ready for recovery, or pause the function in the Inngest dashboard if partial availability makes its runs fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the function registry, invoke dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters.
+5. When service returns, sync the function registry (seven functions: the mutually exclusive `dispatch-outbox-v1` and `dispatch-a2-outbox-v1` lanes, `infrastructure-canary`, the two Role Brain generators, and their `-failure` handlers), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry and dispatch checks locally.
 
 ## Runbook: provider outage or revoked credential
 
@@ -545,7 +545,7 @@ Treat any send after a newer suppression, send from a non-warmed inbox, or send 
 1. Revoke/rotate immediately; do not wait for proof of use. Identify whether it is static platform, runtime DB, Inngest, Slack/Vault, or provider credential.
 2. Pause the affected integration/deployable and preserve evidence from audit/platform logs without copying the secret.
 3. Update the source secret store, redeploy/reprovision consumers, validate the replacement, then invalidate overlap/fallback values.
-4. For a database credential, provision the inactive blue/green login slot, deploy and verify consumers on it, then terminate/disable the compromised slot; for Inngest signing keys use fallback rotation; for Vault provider credentials atomically swap then revoke old.
+4. For a database credential, provision the inactive blue/green login slot, deploy and verify consumers on it, then terminate/disable the compromised slot; for Inngest signing keys use fallback rotation; for Vault provider credentials atomically swap then revoke old. For `INTERNAL_SERVICE_TOKEN`, generate a new 32-byte value, replace it in the GitHub environment, and release both deployables from that one run so web and workflows never hold different tokens. For `INSTANTLY_API_KEY`, issue a new key in the Instantly workspace, replace the GitHub environment secret, release workflows, then delete the old key.
 5. Search Git history/build artifacts/logs/issues for exposure. If committed, treat history as permanently compromised even after removal.
 6. Review access/audit/provider actions during the exposure window and follow security notification policy.
 

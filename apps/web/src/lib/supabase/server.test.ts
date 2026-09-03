@@ -16,8 +16,10 @@ vi.mock("@provena/config/web-server", () => ({
   loadWebServerConfig: () =>
     Object.freeze({
       appOrigin: "https://staging.provena.example",
+      internalServiceToken: "test-only-internal-service-token-long-enough",
       supabasePublishableKey: "sb_publishable_test_only",
       supabaseUrl: "https://project.supabase.co",
+      workflowsInternalBaseUrl: "https://workflows-staging.provena.example",
     }),
 }));
 

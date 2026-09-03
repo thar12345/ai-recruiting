@@ -36,6 +36,7 @@ const uuidInputPattern =
 const maximumInboxesPerDomain = 50;
 const maximumIdempotencyKeyLength = 200;
 const maximumTextLength = 2_000;
+const maximumPersonNameLength = 60;
 const maximumSignatureLength = 2_000;
 const failureMessage = "Invalid outreach sending result.";
 
@@ -83,11 +84,12 @@ const summaryKeys = Object.freeze([
 const inboxKeys = Object.freeze([
   "inboxDailyCap",
   "inboxEmail",
+  "inboxFirstName",
   "inboxHealthStatus",
   "inboxId",
   "inboxLastHealthSyncAt",
+  "inboxLastName",
   "inboxLocalPart",
-  "inboxSenderDisplayName",
   "inboxSignatureText",
   "inboxRetiredAt",
   "inboxSafeToSendAt",
@@ -300,11 +302,12 @@ function mapInbox(row: unknown): SendingInboxSnapshot {
   return Object.freeze({
     dailyCap: readNullableSmallInt(row.inboxDailyCap, 1, 32_767),
     email: readText(row.inboxEmail),
+    firstName: readText(row.inboxFirstName),
     healthScore: readNullableSmallInt(row.inboxWarmupHealthScore, 0, 100),
     id: readUuid(row.inboxId),
+    lastName: readText(row.inboxLastName),
     localPart: readText(row.inboxLocalPart),
     retiredAt: readNullableDate(row.inboxRetiredAt),
-    senderDisplayName: readText(row.inboxSenderDisplayName),
     signatureText: readText(row.inboxSignatureText),
     slowRampEnabled: readBoolean(row.inboxSlowRampEnabled),
     warmupEnabled: readBoolean(row.inboxWarmupEnabled),
@@ -341,7 +344,8 @@ export function createOutreachSendingRepository(
       select
         loaded.inbox_id as "inboxId",
         loaded.inbox_local_part as "inboxLocalPart",
-        loaded.inbox_sender_display_name as "inboxSenderDisplayName",
+        loaded.inbox_first_name as "inboxFirstName",
+        loaded.inbox_last_name as "inboxLastName",
         loaded.inbox_signature_text as "inboxSignatureText",
         loaded.inbox_email as "inboxEmail",
         loaded.inbox_warmup_status as "inboxWarmupStatus",
@@ -584,8 +588,10 @@ export function createOutreachSendingRepository(
             (inbox) =>
               inbox.localPart.trim() === "" ||
               inbox.localPart.length > maximumTextLength ||
-              inbox.senderDisplayName.trim() === "" ||
-              inbox.senderDisplayName.length > maximumTextLength ||
+              inbox.firstName.trim() === "" ||
+              inbox.firstName.length > maximumPersonNameLength ||
+              inbox.lastName.trim() === "" ||
+              inbox.lastName.length > maximumPersonNameLength ||
               inbox.signatureText.trim() === "" ||
               inbox.signatureText.length > maximumSignatureLength,
           )

@@ -44,7 +44,8 @@ export type SendingInboxSnapshot = Readonly<{
   localPart: string;
   retiredAt: Date | null;
   /** The person this mailbox is. */
-  senderDisplayName: string;
+  firstName: string;
+  lastName: string;
   signatureText: string;
   slowRampEnabled: boolean;
   warmupEnabled: boolean;

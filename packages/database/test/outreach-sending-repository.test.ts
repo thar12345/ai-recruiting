@@ -57,13 +57,14 @@ const summaryRow = Object.freeze({
 const inboxRow = Object.freeze({
   inboxDailyCap: 30,
   inboxEmail: "sarah@warpcareers.com",
+  inboxFirstName: "Sarah",
   inboxHealthStatus: "healthy",
   inboxId,
   inboxLastHealthSyncAt: orderedAt,
+  inboxLastName: "Chen",
   inboxLocalPart: "sarah",
   inboxRetiredAt: null,
   inboxSafeToSendAt: orderedAt,
-  inboxSenderDisplayName: "Sarah Chen at Warp",
   inboxSignatureText: "Sarah",
   inboxSlowRampEnabled: true,
   inboxWarmupEnabled: true,
@@ -100,8 +101,9 @@ function setupCommand(
     idempotencyKey: "setup-1",
     inboxes: Object.freeze([
       {
+        firstName: "Sarah",
+        lastName: "Chen",
         localPart: "sarah",
-        senderDisplayName: "Sarah Chen at Warp",
         signatureText: "Sarah",
       },
     ]),
@@ -145,11 +147,12 @@ describe("loading the Role outreach setup", () => {
       {
         dailyCap: 30,
         email: "sarah@warpcareers.com",
+        firstName: "Sarah",
         healthScore: 96,
         id: inboxId,
+        lastName: "Chen",
         localPart: "sarah",
         retiredAt: null,
-        senderDisplayName: "Sarah Chen at Warp",
         signatureText: "Sarah",
         slowRampEnabled: true,
         warmupEnabled: true,
@@ -241,7 +244,7 @@ describe("loading the Role outreach setup", () => {
   // identity is a contract mismatch rather than a mailbox to display blank.
   it("refuses an inbox row with no person on it", async () => {
     const withoutPerson: Record<string, unknown> = { ...inboxRow };
-    delete withoutPerson.inboxSenderDisplayName;
+    delete withoutPerson.inboxLastName;
 
     await expect(
       repository(
@@ -302,29 +305,35 @@ describe("setting up a Role's sending", () => {
       setupCommand({
         inboxes: Object.freeze([
           {
+            firstName: "Sarah",
+            lastName: "Chen",
             localPart: "sarah",
-            senderDisplayName: "Sarah Chen at Warp",
             signatureText: "Sarah",
           },
           {
+            firstName: "Priya",
+            lastName: "Raman",
             localPart: "priya",
-            senderDisplayName: "Priya Raman at Warp",
             signatureText: "Priya",
           },
         ]),
       }),
     );
 
+    // The keys are the ones `private.setup_role_sending` reads, so a rename on
+    // either side would surface here rather than as a blank person in SQL.
     expect(vi.mocked(execute).mock.calls[0]).toContain(
       JSON.stringify([
         {
+          firstName: "Sarah",
+          lastName: "Chen",
           localPart: "sarah",
-          senderDisplayName: "Sarah Chen at Warp",
           signatureText: "Sarah",
         },
         {
+          firstName: "Priya",
+          lastName: "Raman",
           localPart: "priya",
-          senderDisplayName: "Priya Raman at Warp",
           signatureText: "Priya",
         },
       ]),
@@ -362,20 +371,48 @@ describe("setting up a Role's sending", () => {
       {
         inboxes: Object.freeze([
           {
+            firstName: "Sarah",
+            lastName: "Chen",
             localPart: "sarah",
-            senderDisplayName: "Sarah Chen at Warp",
             signatureText: "",
           },
         ]),
       },
     ],
     [
-      "a mailbox with nobody behind it",
+      "a mailbox with no first name",
       {
         inboxes: Object.freeze([
           {
+            firstName: "  ",
+            lastName: "Chen",
             localPart: "sarah",
-            senderDisplayName: "  ",
+            signatureText: "Sarah",
+          },
+        ]),
+      },
+    ],
+    [
+      "a mailbox with no last name",
+      {
+        inboxes: Object.freeze([
+          {
+            firstName: "Sarah",
+            lastName: "",
+            localPart: "sarah",
+            signatureText: "Sarah",
+          },
+        ]),
+      },
+    ],
+    [
+      "a last name the column would refuse",
+      {
+        inboxes: Object.freeze([
+          {
+            firstName: "Sarah",
+            lastName: "C".repeat(61),
+            localPart: "sarah",
             signatureText: "Sarah",
           },
         ]),

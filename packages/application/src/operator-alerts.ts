@@ -9,8 +9,28 @@
  * place for a provider payload or a candidate's details.
  */
 
+/**
+ * `webhook_inbox` names the webhook use case, which has no live producer yet;
+ * the database adapter accepts the other four, which are the subjects
+ * `private.raise_operator_task` knows, and fails closed on the rest.
+ */
 export type OperatorAlertSubjectType =
-  "outbox_event" | "provider_connection" | "webhook_inbox";
+  | "outbox_event"
+  | "provider_effect"
+  | "sending_domain"
+  | "sending_inbox"
+  | "webhook_inbox";
+
+/**
+ * The `app.operator_tasks.type` values the general task function accepts.
+ * `role_request_alert` is excluded because it requires a Role request the
+ * alert port does not carry.
+ */
+export type OperatorAlertType =
+  | "manual_triage"
+  | "pending_client_chase"
+  | "post_approval_intro"
+  | "provider_failure";
 
 export type OperatorAlert = Readonly<{
   /**
@@ -23,8 +43,7 @@ export type OperatorAlert = Readonly<{
   /** Null for a fleet-wide signal such as a backlog alarm, which names no row. */
   subjectId: string | null;
   subjectType: OperatorAlertSubjectType;
-  /** `app.operator_tasks.type`. */
-  type: "provider_failure";
+  type: OperatorAlertType;
 }>;
 
 export interface OperatorAlertPort {

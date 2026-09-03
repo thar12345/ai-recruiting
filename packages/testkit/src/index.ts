@@ -21,13 +21,26 @@ export {
   type PersonalDataLeak,
 } from "./personal-data-canary.ts";
 export {
+  providerEffectConformanceScope,
+  runProviderEffectConformance,
+  type ProviderEffectConformanceBackend,
+  type ProviderEffectConformanceOptions,
+  type ProviderEffectConformanceResult,
+} from "./provider-effect-conformance.ts";
+export {
   FakeContactEnrichmentProvider,
   FakeOutreachSendProvider,
   FakeReplySyncProvider,
   InMemoryProviderIdempotency,
+  type IdempotencyAmbiguity,
   type ReconcileBehavior,
   type SendBehavior,
 } from "./provider-fakes.ts";
+export {
+  FakeSendingInfrastructureProvider,
+  type SendingInfrastructureCallResults,
+  type SendingInfrastructureLedgerEntry,
+} from "./sending-infrastructure-fakes.ts";
 export {
   FakeWebhookRouter,
   InMemoryWebhookInbox,
