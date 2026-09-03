@@ -409,7 +409,8 @@ fake local keys and the documented fake bearer token; new findings fail CI.
 The current `database.yml` workflow uses no repository secret. It pins Docker
 29.7.2 on the Ubuntu 24.04 runner, installs the locked workspace, and separately
 runs `pnpm local:setup`, `pnpm local:health`,
-`pnpm test:auth-foundation`, `pnpm db:test`, and `pnpm db:drift`, then exercises
+`pnpm test:auth-foundation`, `pnpm test:worker-foundation`, `pnpm db:test`, and
+`pnpm db:drift`, then exercises
 the production workflow route, worker readiness, and local Inngest canary, and
 smoke-tests classified backup recovery. It proves checked inputs stayed clean.
 The

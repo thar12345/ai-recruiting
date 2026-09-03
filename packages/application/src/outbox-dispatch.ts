@@ -41,11 +41,16 @@ export interface OutboxDispatchPort {
    * Claim eligible rows under a lease. The adapter uses
    * `FOR UPDATE SKIP LOCKED` so two dispatchers never claim one row, which is
    * what makes concurrent dispatch of the same intent impossible.
+   *
+   * `eventTypes` is the non-empty list of registered names the caller will
+   * validate and publish; rows outside it are never claimed. The database
+   * adapter cannot read the contracts registry itself, so the caller passes it.
    */
   readonly claim: (
     request: Readonly<{
       batchSize: number;
       claimToken: string;
+      eventTypes: readonly string[];
       leaseSeconds: number;
       now: Date;
       workerId: string;
@@ -100,6 +105,8 @@ export type OutboxDispatchOutcome = Readonly<{
 export type DispatchOutboxBatchCommand = Readonly<{
   batchSize: number;
   claimToken: string;
+  /** Registered event names this dispatcher may claim; see the claim port. */
+  eventTypes: readonly string[];
   leaseSeconds: number;
   now: Date;
   workerId: string;
@@ -229,6 +236,7 @@ export async function dispatchOutboxBatch(
   const claimed = await ports.dispatch.claim({
     batchSize: command.batchSize,
     claimToken: command.claimToken,
+    eventTypes: command.eventTypes,
     leaseSeconds: command.leaseSeconds,
     now: command.now,
     workerId: command.workerId,

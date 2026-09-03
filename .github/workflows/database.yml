@@ -64,6 +64,9 @@ jobs:
       - name: Verify Auth member binding and revocation
         run: pnpm test:auth-foundation
 
+      - name: Verify worker outbox dispatch and operator task access
+        run: pnpm test:worker-foundation
+
       - name: Run database contract tests
         run: pnpm db:test
 

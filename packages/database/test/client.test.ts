@@ -59,6 +59,42 @@ const roleDraftCommand = Object.freeze({
   weeklyApprovalTarget: 3,
 });
 
+const outboxEventId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const outboxClaimToken = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const outboxNow = new Date("2026-09-02T12:00:00.000Z");
+const outboxClaimInput = Object.freeze({
+  batchSize: 50,
+  claimToken: outboxClaimToken,
+  eventTypes: Object.freeze(["provena/role-sending.setup.requested.v1"]),
+  leaseSeconds: 300,
+  now: outboxNow,
+  workerId: "inngest:synthetic-run",
+});
+const outboxPublicationInput = Object.freeze({
+  claimToken: outboxClaimToken,
+  externalEventId: outboxEventId,
+  id: outboxEventId,
+  now: outboxNow,
+});
+const outboxFailureInput = Object.freeze({
+  claimToken: outboxClaimToken,
+  errorCode: "publisher_unavailable",
+  id: outboxEventId,
+  now: outboxNow,
+  plan: Object.freeze({
+    attemptCount: 1,
+    decision: "dead_letter" as const,
+    reason: "outbox_permanent_failure" as const,
+  }),
+});
+const operatorAlert = Object.freeze({
+  dedupeKey: `outbox_event:${outboxEventId}`,
+  reasonCode: "outbox_permanent_failure",
+  subjectId: outboxEventId,
+  subjectType: "outbox_event" as const,
+  type: "provider_failure" as const,
+});
+
 describe("runtime database client", () => {
   beforeEach(() => {
     prismaClient.disconnect.mockReset().mockResolvedValue(undefined);
@@ -325,6 +361,67 @@ describe("runtime database client", () => {
     expect(prismaClient.queryRaw).not.toHaveBeenCalled();
 
     await database.close();
+  });
+
+  it("refuses outbox dispatch and operator tasks on a web handle before querying", async () => {
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    await expect(database.claim(outboxClaimInput)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    await expect(
+      database.markPublished(outboxPublicationInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordFailure(outboxFailureInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(database.raise(operatorAlert)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+    await database.close();
+  });
+
+  it("runs outbox dispatch and operator tasks on an open worker handle", async () => {
+    prismaClient.queryRaw
+      .mockResolvedValueOnce([
+        {
+          attemptCount: 0,
+          claimToken: outboxClaimInput.claimToken,
+          eventType: outboxClaimInput.eventTypes[0],
+          firstEligibleAt: outboxClaimInput.now,
+          id: outboxEventId,
+          leaseExpiresAt: new Date(outboxClaimInput.now.getTime() + 300_000),
+          payload: { schemaVersion: 1 },
+          payloadSchemaVersion: 1,
+        },
+      ])
+      .mockResolvedValueOnce([{ outcome: "finalized" }])
+      .mockResolvedValueOnce([{ outcome: "claim_lost" }])
+      .mockResolvedValueOnce([
+        { taskId: "99999999-9999-4999-8999-999999999999" },
+      ]);
+    const database = createDatabase(connectionString, { runtime: "worker" });
+
+    await expect(database.claim(outboxClaimInput)).resolves.toHaveLength(1);
+    await expect(database.markPublished(outboxPublicationInput)).resolves.toBe(
+      "finalized",
+    );
+    await expect(database.recordFailure(outboxFailureInput)).resolves.toBe(
+      "claim_lost",
+    );
+    await expect(database.raise(operatorAlert)).resolves.toBeUndefined();
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(4);
+
+    await database.close();
+    await expect(database.claim(outboxClaimInput)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    await expect(database.raise(operatorAlert)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(4);
   });
 
   it("returns the database compatibility head and floor", async () => {

@@ -124,6 +124,7 @@ export {
   type OperatorAlert,
   type OperatorAlertPort,
   type OperatorAlertSubjectType,
+  type OperatorAlertType,
 } from "./operator-alerts.ts";
 export {
   dispatchOutboxBatch,
