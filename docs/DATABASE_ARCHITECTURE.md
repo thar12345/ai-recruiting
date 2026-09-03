@@ -821,6 +821,8 @@ Transactional intent for every provider side effect. Columns: `id`, `aggregate_t
 
 Application command dedupe for human submits, bulk review, Slack actions, and provider calls. Columns: `id`, `scope`, `idempotency_key`, `request_hash`, `status` (`processing`, `completed`, `failed`), nullable `resource_type`, `resource_id`, replay-safe `response_json`, `started_at`, `completed_at`, `expires_at`. UQ `(scope, idempotency_key)`. A reused key with a different request hash is rejected.
 
+Provider effects live in the same table under scope `provider_effect:<provider>` and key `v1|<effect>|<uuid>`, with `request_hash` holding that same canonical fingerprint, `started_at` as the lease anchor, and `expires_at` as a thirty-day retention window; `resource_type` and `resource_id` stay null because provider identifiers are not UUIDs. `response_json` carries the state the executor reads back: `{state: "completed", externalId, resourceType}`, `{state: "failed", errorCode}`, or `{state: "ambiguous", reasonCode, observedAt}` while a claim is still held for reconciliation, so a stuck effect is found by `response_json->>'state' = 'ambiguous'` rather than inferred from an old lease. Five worker-only security definers own the rows: `private.claim_provider_effect(scope, idempotency_key, request_fingerprint, lease_seconds)` inserts `processing` with `on conflict do nothing` as the lock and returns `claimed`, or on an existing row `fingerprint_conflict`, `completed` with the stored external id, `failed_permanently` with the stored error code, `in_flight` while `started_at + lease_seconds` is in the future, or `expired_claim` after taking the lease over (anchor moved to now, retention renewed, ambiguous marker cleared) so the caller reconciles before it performs anything; `private.complete_provider_effect(scope, key, external_id, resource_type)`, `private.fail_provider_effect(scope, key, error_code)`, and `private.mark_provider_effect_ambiguous(scope, key, reason_code)` accept only a `processing` row and raise `55000` otherwise; `private.release_provider_effect(scope, key)` deletes a `processing` row and returns whether it did, and never removes a completed or failed record. Inputs outside the scope, key, code, and lease shapes raise `22023`. No database adapter binds these to `ProviderIdempotencyPort` yet.
+
 #### `job_runs`
 
 Provena-side workflow observability independent of Inngest retention. Columns: `id`, `job_type`, `workload_lane`, `subject_type`, `subject_id`, `inngest_run_id`, `status`, `attempt_number`, `idempotency_key`, `input_json`, redacted `output_summary_json`, `started_at`, `completed_at`, `heartbeat_at`, `error_code`, `correlation_id`, `created_at`. UQ `(job_type, idempotency_key, attempt_number)`; index `(status, heartbeat_at)`, `(workload_lane, status, created_at)`, and `(subject_type, subject_id, created_at DESC)`. `input_json` contains durable IDs and schema/routing metadata rather than copied PII. Job types map in code to `interactive`, `bulk`, `integration`, or `recovery`; Inngest owns their separate concurrency limits. Do not reproduce every Inngest step log in PostgreSQL; retain the business-relevant outcome.
@@ -879,6 +881,11 @@ As owning features activate behavior, the protected function surface in `private
 - `private.mark_outbox_published`
 - `private.fail_outbox_event`
 - `private.raise_operator_task`
+- `private.claim_provider_effect`
+- `private.complete_provider_effect`
+- `private.fail_provider_effect`
+- `private.mark_provider_effect_ambiguous`
+- `private.release_provider_effect`
 
 These functions accept expected versions/states for optimistic concurrency and write Audit or state events. `set_member_status` also prevents removal of the final active Member.
 
