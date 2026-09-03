@@ -3,7 +3,7 @@
 -- the connection probe. Nothing here reaches a provider.
 begin;
 
-select plan(61);
+select plan(63);
 
 select ok(
   exists (
@@ -172,48 +172,16 @@ select ok(
   'the inbox loader returns the counts where the cap used to be'
 );
 
--- The global connection row is seeded by the migration, with nothing secret.
+-- provider_connections is an exported table, so the migration seeds nothing:
+-- the first probe creates the global row and until then it is absent.
 select is(
   (
     select pg_catalog.count(*)::integer
     from app.provider_connections as connection_row
     where connection_row.provider = 'instantly'
-      and connection_row.scope_type = 'global'
-      and connection_row.scope_key = 'global'
-      and connection_row.company_id is null
-      and connection_row.status = 'pending'::app.connection_status
-      and connection_row.credential_secret_ref is null
-      and connection_row.config_json = '{}'::jsonb
-      and connection_row.capabilities_json = '{}'::jsonb
-      and connection_row.created_by_member_id is null
   ),
-  1,
-  'the global Instantly connection exists once as pending with no credential'
-);
-
-set local role provena_migrator;
-
-insert into app.provider_connections (
-  provider, scope_type, scope_key, display_name, status,
-  credential_secret_ref, config_json, capabilities_json
-)
-values (
-  'instantly', 'global', 'global', 'Instantly',
-  'pending'::app.connection_status, null, '{}'::jsonb, '{}'::jsonb
-)
-on conflict (provider, scope_type, scope_key) do nothing;
-
-reset role;
-
-select is(
-  (
-    select pg_catalog.count(*)::integer
-    from app.provider_connections as connection_row
-    where connection_row.provider = 'instantly'
-      and connection_row.scope_type = 'global'
-  ),
-  1,
-  'replaying the seed insert leaves one global Instantly row'
+  0,
+  'no Instantly connection row exists before the first probe'
 );
 
 insert into auth.users (id)
@@ -793,6 +761,57 @@ select lives_ok(
 reset role;
 set local role provena_worker;
 
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from private.load_provider_connection_status('instantly') as loaded
+  ),
+  0,
+  'the status reader returns no row before the first probe'
+);
+
+select throws_ok(
+  $$select private.record_sending_inbox_provisioned(
+      '00000000-0000-4000-8000-000000002251',
+      'ava@syncfixturecareers.example'
+    )$$,
+  '55000',
+  null,
+  'a mailbox cannot be provisioned before the connection has been probed'
+);
+
+-- The first probe creates the global row with nothing secret and no creator.
+select lives_ok(
+  $$select private.record_provider_connection_probe('instantly', 'connected', null)$$,
+  'a successful probe is recorded'
+);
+
+reset role;
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from app.provider_connections as connection_row
+    where connection_row.provider = 'instantly'
+      and connection_row.scope_type = 'global'
+      and connection_row.scope_key = 'global'
+      and connection_row.company_id is null
+      and connection_row.display_name = 'Instantly'
+      and connection_row.status = 'connected'::app.connection_status
+      and connection_row.connected_at is not null
+      and connection_row.last_health_check_at is not null
+      and connection_row.last_error_code is null
+      and connection_row.credential_secret_ref is null
+      and connection_row.config_json = '{}'::jsonb
+      and connection_row.capabilities_json = '{}'::jsonb
+      and connection_row.created_by_member_id is null
+  ),
+  1,
+  'the first probe creates the global Instantly row once, connected, with no secret'
+);
+
+set local role provena_worker;
+
 -- Provisioning maps the mailbox onto its provider account by address, and
 -- doing it again, however the provider cases the address, is the same mapping.
 select is(
@@ -867,29 +886,7 @@ select ok(
 
 set local role provena_worker;
 
--- The probe records the connection's verdict on the global row.
-select lives_ok(
-  $$select private.record_provider_connection_probe('instantly', 'connected', null)$$,
-  'a successful probe is recorded'
-);
-
-reset role;
-
-select ok(
-  (
-    select connection_row.status = 'connected'::app.connection_status
-      and connection_row.connected_at is not null
-      and connection_row.last_health_check_at is not null
-      and connection_row.last_error_code is null
-    from app.provider_connections as connection_row
-    where connection_row.provider = 'instantly'
-      and connection_row.scope_type = 'global'
-  ),
-  'a connected probe sets the status, the connection time, and the check time'
-);
-
-set local role provena_worker;
-
+-- A later probe updates the same row rather than adding one.
 select lives_ok(
   $$select private.record_provider_connection_probe(
       'instantly', 'degraded', 'rate_limited'
@@ -955,6 +952,16 @@ select ok(
       and connection_row.scope_type = 'global'
   ),
   'a later degraded probe keeps the original connection time'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from app.provider_connections as connection_row
+    where connection_row.provider = 'instantly'
+  ),
+  1,
+  'two probes leave exactly one global Instantly row'
 );
 
 select * from finish();
