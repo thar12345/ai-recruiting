@@ -20,6 +20,14 @@ export {
   type OutboxRepositoryErrorCode,
 } from "./outbox-repository.ts";
 export {
+  createProviderEffectRepository,
+  ProviderEffectRepositoryError,
+  providerIdempotencyFor,
+  type ProviderEffectQueryExecutor,
+  type ProviderEffectRepositoryErrorCode,
+  type ProviderEffectStore,
+} from "./provider-effect-repository.ts";
+export {
   createDatabase,
   RuntimeDatabaseError,
   type CreateDatabaseOptions,

@@ -94,6 +94,32 @@ const operatorAlert = Object.freeze({
   subjectType: "outbox_event" as const,
   type: "provider_failure" as const,
 });
+const providerEffectIdentity = Object.freeze({
+  idempotencyKey: `v1|send_sequence_step|${outboxEventId}`,
+  scope: "provider_effect:instantly",
+});
+const providerEffectClaimInput = Object.freeze({
+  ...providerEffectIdentity,
+  leaseSeconds: 300,
+  now: outboxNow,
+  requestFingerprint: providerEffectIdentity.idempotencyKey,
+});
+const providerEffectCompletionInput = Object.freeze({
+  ...providerEffectIdentity,
+  externalId: "external-1",
+  now: outboxNow,
+  resourceType: "sequence_message",
+});
+const providerEffectFailureInput = Object.freeze({
+  ...providerEffectIdentity,
+  errorCode: "provider_422",
+  now: outboxNow,
+});
+const providerEffectAmbiguityInput = Object.freeze({
+  ...providerEffectIdentity,
+  now: outboxNow,
+  reasonCode: "provider_exposes_no_queryable_resource",
+});
 
 describe("runtime database client", () => {
   beforeEach(() => {
@@ -422,6 +448,67 @@ describe("runtime database client", () => {
       RuntimeDatabaseError,
     );
     expect(prismaClient.queryRaw).toHaveBeenCalledTimes(4);
+  });
+
+  it("refuses the provider-effect store on a web handle before querying", async () => {
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    await expect(
+      database.claimProviderEffect(providerEffectClaimInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.completeProviderEffect(providerEffectCompletionInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.failProviderEffect(providerEffectFailureInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.markProviderEffectAmbiguous(providerEffectAmbiguityInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.releaseProviderEffect(providerEffectIdentity),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+    await database.close();
+  });
+
+  it("runs the provider-effect store on an open worker handle", async () => {
+    prismaClient.queryRaw
+      .mockResolvedValueOnce([
+        { errorCode: null, externalId: null, outcome: "claimed" },
+      ])
+      .mockResolvedValueOnce([{ completed: true }])
+      .mockResolvedValueOnce([{ failed: true }])
+      .mockResolvedValueOnce([{ marked: true }])
+      .mockResolvedValueOnce([{ released: true }]);
+    const database = createDatabase(connectionString, { runtime: "worker" });
+
+    await expect(
+      database.claimProviderEffect(providerEffectClaimInput),
+    ).resolves.toEqual({ outcome: "claimed" });
+    await expect(
+      database.completeProviderEffect(providerEffectCompletionInput),
+    ).resolves.toBeUndefined();
+    await expect(
+      database.failProviderEffect(providerEffectFailureInput),
+    ).resolves.toBeUndefined();
+    await expect(
+      database.markProviderEffectAmbiguous(providerEffectAmbiguityInput),
+    ).resolves.toBeUndefined();
+    await expect(
+      database.releaseProviderEffect(providerEffectIdentity),
+    ).resolves.toBeUndefined();
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
+
+    await database.close();
+    await expect(
+      database.claimProviderEffect(providerEffectClaimInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.releaseProviderEffect(providerEffectIdentity),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
   });
 
   it("returns the database compatibility head and floor", async () => {

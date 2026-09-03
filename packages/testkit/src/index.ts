@@ -17,6 +17,13 @@ export {
   type PersonalDataLeak,
 } from "./personal-data-canary.ts";
 export {
+  providerEffectConformanceScope,
+  runProviderEffectConformance,
+  type ProviderEffectConformanceBackend,
+  type ProviderEffectConformanceOptions,
+  type ProviderEffectConformanceResult,
+} from "./provider-effect-conformance.ts";
+export {
   FakeContactEnrichmentProvider,
   FakeOutreachSendProvider,
   FakeReplySyncProvider,

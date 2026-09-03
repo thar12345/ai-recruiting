@@ -135,6 +135,11 @@ function databaseHandle(
     }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
     markPublished: vi.fn().mockResolvedValue("not_found"),
+    claimProviderEffect: vi.fn().mockResolvedValue({ outcome: "in_flight" }),
+    completeProviderEffect: vi.fn().mockResolvedValue(undefined),
+    failProviderEffect: vi.fn().mockResolvedValue(undefined),
+    markProviderEffectAmbiguous: vi.fn().mockResolvedValue(undefined),
+    releaseProviderEffect: vi.fn().mockResolvedValue(undefined),
     raise: vi.fn().mockResolvedValue(undefined),
     setupRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",

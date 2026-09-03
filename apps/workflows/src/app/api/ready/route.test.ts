@@ -66,6 +66,11 @@ function databaseHandle(
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
     markPublished: vi.fn().mockResolvedValue("claim_lost"),
+    claimProviderEffect: vi.fn().mockResolvedValue({ outcome: "in_flight" }),
+    completeProviderEffect: vi.fn().mockResolvedValue(undefined),
+    failProviderEffect: vi.fn().mockResolvedValue(undefined),
+    markProviderEffectAmbiguous: vi.fn().mockResolvedValue(undefined),
+    releaseProviderEffect: vi.fn().mockResolvedValue(undefined),
     raise: vi.fn().mockResolvedValue(undefined),
     recordFailure: vi.fn().mockResolvedValue("claim_lost"),
     requestRoleBrainGeneration: vi.fn().mockResolvedValue({
