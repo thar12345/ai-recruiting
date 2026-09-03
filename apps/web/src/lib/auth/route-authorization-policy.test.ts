@@ -81,6 +81,7 @@ describe("web authorization inventory", () => {
 
     expect(actionModules).toEqual([
       "features/companies/suppression-actions.ts",
+      "features/company-brain/company-brain-actions.ts",
       "features/outreach/sending-actions.ts",
       "features/roles/role-brain/diff-actions.ts",
       "features/roles/role-brain/generation-actions.ts",
@@ -97,6 +98,7 @@ describe("web authorization inventory", () => {
   // trusting the page that rendered the form.
   it("re-checks the current Member inside every product Server Action", () => {
     for (const file of [
+      "features/company-brain/company-brain-actions.ts",
       "features/companies/suppression-actions.ts",
       "features/outreach/sending-actions.ts",
       "features/roles/role-brain/diff-actions.ts",

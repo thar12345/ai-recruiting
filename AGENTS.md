@@ -81,8 +81,11 @@ path requires a name, accepts an optional normalized domain, and creates the
 Company, Company Brain root, pending generation job, registered PII-free outbox
 request, initial Role target event, Role Brain root, optional pasted or
 public-URL JD version, idempotency record, and redacted audits in one protected
-transaction. No checked workflow consumes the Company Brain request yet, so it
-remains queued and makes no AI or provider call. URL mode performs a hardened
+transaction. The registered A3-only dispatcher now claims exactly that Company
+Brain event, and its fenced worker performs one bounded OpenAI Responses request
+with required public-web search, strict output, at most four tool calls,
+`store: false`, and no SDK retry. Missing configuration and provider failures
+become safe persisted states rather than alternate content. URL mode performs a hardened
 server-side HTTPS fetch after authorization and idempotency preflight but before
 the write transaction; it blocks private/reserved destinations and bounds
 redirects, time, MIME, bytes, and extracted text. Failure writes nothing and
@@ -91,16 +94,19 @@ suppression CSV imports remain inactive until their feature-owned contracts
 land. Create Role shows the CSV as a disabled, non-submitting fallback; a
 handcrafted upload field fails closed before the Role creation database command
 runs. Existing-Company submissions append no outbox row; inline Company creation
-appends only the queued Company Brain request and makes no credentialed provider
-or mutation call. The stored Company detail route is a read-only A3 exception:
+appends only the queued Company Brain request and makes no provider call inside
+the transaction. The stored Company detail route is a live A3 exception:
 an active Member loads persisted active Company identity, the current Company
 Brain and latest generation state, and exact Company-scoped Roles through
 protected functions. Brain, Roles, and the existing B-owned
 sending/suppression projection fail independently. Schema-v1 Brain content is
 labelled legacy with sources unavailable; rootless Companies and missing
-sections stay explicitly unavailable. The route exposes no Company Brain Start,
-Retry, Edit, or Refresh mutation, and the A3 workflow factories remain
-unregistered until the provider slice lands. The Companies home remains
+sections stay explicitly unavailable. An active Member can start research for a
+legacy rootless/no-job Company or retry the exact terminal initial job through
+replay-safe, active-pair-checked commands; those commands cannot create refresh
+work or overwrite completed content. Edit and Refresh remain inactive. Local
+and CI tests use synthetic evaluation cases and injected fake provider
+responses, never paid calls. The Companies home remains
 deterministic preview data, but its Warp and Nimbus rows are labelled and
 non-navigable so they cannot masquerade as persisted Company detail.
 The remaining Role panels are still fixture-backed until their vertical slices
@@ -118,8 +124,10 @@ or audits.
 Settings now lists active Members from PostgreSQL and provides audited
 add/reactivation and final-Member-safe revocation commands; revocation blocks
 the next guarded request without globally deleting Supabase sessions. Hosted
-Auth/provider activation remains inactive except for the checked A2 Role Brain
-adapter and Instantly reconciliation paths above. Other product mutations remain inactive
+Auth, Member bootstrap, and provider-account activation remain environment-owned
+release decisions. The checked A2 Role Brain and A3 Company Brain adapters are
+the only AI execution paths; Instantly reconciliation is the only other checked
+provider network path. Other product mutations remain inactive
 until their feature-owned vertical slices land. Verify this boundary in the code and `README.md`; update
 this section and the README when it changes. Never invent an API, table,
 provider capability, or deployment merely because a target document describes

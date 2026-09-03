@@ -34,7 +34,10 @@ const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
 const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
   [
     ["dispatch-a2-outbox-v1", 2],
+    ["dispatch-a3-company-brain-outbox-v1", 2],
     ["dispatch-outbox-v1", 2],
+    ["generate-company-brain-v1", 1],
+    ["generate-company-brain-v1-failure", 1],
     ["generate-role-brain-diff-v1", 1],
     ["generate-role-brain-diff-v1-failure", 1],
     ["generate-role-brain-v1", 1],
@@ -562,7 +565,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
       "http://127.0.0.1:3001/api/inngest",
       (body, response) =>
         response.status === 200 &&
-        body.function_count === 8 &&
+        body.function_count === 11 &&
         body.mode === "dev",
       workflows,
       { headers: { Accept: "application/json" } },

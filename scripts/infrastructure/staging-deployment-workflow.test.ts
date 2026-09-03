@@ -405,10 +405,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 8/u);
+  assert.match(sync, /\.data[.]functionCount == 11/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=10/u);
-  assert.match(sync, /\([.]data \| length\) == 8/u);
+  assert.match(sync, /functions\?limit=20/u);
+  assert.match(sync, /\([.]data \| length\) == 11/u);
   assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
   assert.match(
     sync,
@@ -420,10 +420,12 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   );
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-outbox-v1",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"reconcile-provider-v1"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"reconcile-provider-v1"\s*\]/u,
   );
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
+  assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-outbox-v1", 2\]/u);
+  assert.match(sync, /\["generate-company-brain-v1", 1\]/u);
   assert.match(sync, /\["infrastructure-canary", 0\]/u);
   assert.match(sync, /\["reconcile-provider-v1", 2\]/u);
   assert.match(sync, /\([.]page[.]hasMore \/\/ false\) == false/u);

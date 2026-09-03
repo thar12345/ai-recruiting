@@ -54,6 +54,7 @@ describe("Company Brain page data", () => {
         research: {
           attemptCount: 0,
           failureKind: null,
+          jobId: null,
           lastAttemptAt: null,
           state: "not_started",
           submittedAt: null,

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./company-brain/openai": "./src/company-brain/openai-company-brain.ts",
     "./jd-extraction": {
       "types": "./src/jd-extraction/index.ts",
       "default": "./src/jd-extraction/index.ts"

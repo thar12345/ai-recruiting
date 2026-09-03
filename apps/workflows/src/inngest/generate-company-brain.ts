@@ -36,7 +36,7 @@ function inactiveResult(
   });
 }
 
-/** Factory only: P1 deliberately does not add this function to the live route. */
+/** Company-only generator registered by the workflows composition root. */
 export function createGenerateCompanyBrain(
   inngest: Inngest,
   database: CompanyBrainGenerationPort,

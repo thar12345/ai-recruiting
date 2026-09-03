@@ -23,6 +23,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { CompanyBrainPanelState } from "@/features/company-brain/company-brain-data";
+import { CompanyBrainRecoveryControls } from "@/features/company-brain/company-brain-recovery-controls";
 
 const sectionMessageKeys = Object.freeze({
   competitor: "competitors",
@@ -206,7 +207,13 @@ function unavailableSections(): readonly CompanyBrainSectionSnapshot[] {
   );
 }
 
-function CompanyBrainContent({ view }: { view: CompanyBrainView }) {
+function CompanyBrainContent({
+  companySlug,
+  view,
+}: {
+  companySlug: string;
+  view: CompanyBrainView;
+}) {
   const t = useTranslations("Product.Company.brain");
   const sections =
     view.content.state === "absent"
@@ -215,6 +222,28 @@ function CompanyBrainContent({ view }: { view: CompanyBrainView }) {
   return (
     <>
       <ResearchNotice research={view.research} />
+      {view.content.state === "absent" &&
+      view.research.state === "not_started" ? (
+        <CompanyBrainRecoveryControls
+          companyId={view.companyId}
+          companySlug={companySlug}
+          kind="start"
+        />
+      ) : null}
+      {view.content.state === "absent" &&
+      (view.research.state === "failed" ||
+        view.research.state === "dead_lettered") &&
+      view.brainId !== null &&
+      view.lockVersion !== null &&
+      view.research.jobId !== null ? (
+        <CompanyBrainRecoveryControls
+          companyId={view.companyId}
+          companySlug={companySlug}
+          expectedLockVersion={view.lockVersion}
+          expectedTerminalJobId={view.research.jobId}
+          kind="retry"
+        />
+      ) : null}
       {view.content.state === "legacy_unverified" ? (
         <Alert>
           <InfoIcon />
@@ -245,8 +274,10 @@ function CompanyBrainContent({ view }: { view: CompanyBrainView }) {
 }
 
 export function CompanyBrainPanel({
+  companySlug,
   state,
 }: {
+  companySlug: string;
   state: CompanyBrainPanelState;
 }) {
   const t = useTranslations("Product.Company.brain");
@@ -264,7 +295,7 @@ export function CompanyBrainPanel({
             <AlertDescription>{t("unavailable.description")}</AlertDescription>
           </Alert>
         ) : (
-          <CompanyBrainContent view={state.view} />
+          <CompanyBrainContent companySlug={companySlug} view={state.view} />
         )}
       </CardContent>
     </Card>

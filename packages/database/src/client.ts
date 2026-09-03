@@ -1,7 +1,10 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   CandidatePipelinePort,
+  CompanyBrainGenerationPort,
+  CompanyBrainOutboxDispatchPort,
   CompanyBrainReadPort,
+  CompanyBrainRecoveryPort,
   MemberAccessPort,
   MemberAdministrationPort,
   CompanyOverviewPort,
@@ -33,6 +36,9 @@ import {
 } from "./schema-compatibility.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
+import { createCompanyBrainGenerationRepository } from "./company-brain-generation-repository.ts";
+import { createCompanyBrainOutboxRepository } from "./company-brain-outbox-repository.ts";
+import { createCompanyBrainRecoveryRepository } from "./company-brain-recovery-repository.ts";
 import {
   createMemberAccessRepository,
   type MemberAccessQueryExecutor,
@@ -82,7 +88,10 @@ export interface CreateDatabaseOptions {
 export interface Database
   extends
     CandidatePipelinePort,
+    CompanyBrainGenerationPort,
+    CompanyBrainOutboxDispatchPort,
     CompanyBrainReadPort,
+    CompanyBrainRecoveryPort,
     MemberAccessPort,
     CompanyOverviewPort,
     CompanySuppressionPort,
@@ -242,6 +251,18 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const companyBrainGeneration = createCompanyBrainGenerationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const companyBrainOutbox = createCompanyBrainOutboxRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const companyBrainRecovery = createCompanyBrainRecoveryRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const outreachSending = createOutreachSendingRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -319,6 +340,26 @@ export function createDatabase(
     return companySuppression;
   }
   const database = Object.freeze({
+    claimCompanyBrainGeneration: async (
+      ...arguments_: Parameters<
+        CompanyBrainGenerationPort["claimCompanyBrainGeneration"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyBrainGeneration.claimCompanyBrainGeneration(...arguments_);
+    },
+    claimCompanyBrainOutboxEvents: async (
+      ...arguments_: Parameters<
+        CompanyBrainOutboxDispatchPort["claimCompanyBrainOutboxEvents"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyBrainOutbox.claimCompanyBrainOutboxEvents(...arguments_);
+    },
     loadCompanyBrain: async (
       ...arguments_: Parameters<CompanyBrainReadPort["loadCompanyBrain"]>
     ) => {
@@ -393,6 +434,18 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return roleBrainDiff.completeRoleBrainDiff(...arguments_);
+    },
+    completeCompanyBrainGeneration: async (
+      ...arguments_: Parameters<
+        CompanyBrainGenerationPort["completeCompanyBrainGeneration"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyBrainGeneration.completeCompanyBrainGeneration(
+        ...arguments_,
+      );
     },
     completeRoleBrainGeneration: async (
       ...arguments_: Parameters<
@@ -625,6 +678,18 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return roleBrainGeneration.deadLetterRoleBrainGeneration(...arguments_);
     },
+    deadLetterCompanyBrainGeneration: async (
+      ...arguments_: Parameters<
+        CompanyBrainGenerationPort["deadLetterCompanyBrainGeneration"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyBrainGeneration.deadLetterCompanyBrainGeneration(
+        ...arguments_,
+      );
+    },
     deadLetterRoleBrainDiff: async (
       ...arguments_: Parameters<RoleBrainDiffPort["deadLetterRoleBrainDiff"]>
     ) => {
@@ -652,6 +717,38 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return roleBrainDiff.failRoleBrainDiff(...arguments_);
     },
+    failCompanyBrainGeneration: async (
+      ...arguments_: Parameters<
+        CompanyBrainGenerationPort["failCompanyBrainGeneration"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyBrainGeneration.failCompanyBrainGeneration(...arguments_);
+    },
+    failCompanyBrainOutboxEvent: async (
+      ...arguments_: Parameters<
+        CompanyBrainOutboxDispatchPort["failCompanyBrainOutboxEvent"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyBrainOutbox.failCompanyBrainOutboxEvent(...arguments_);
+    },
+    heartbeatCompanyBrainGeneration: async (
+      ...arguments_: Parameters<
+        CompanyBrainGenerationPort["heartbeatCompanyBrainGeneration"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyBrainGeneration.heartbeatCompanyBrainGeneration(
+        ...arguments_,
+      );
+    },
     markProviderEffectAmbiguous: async (
       ...arguments_: Parameters<ProviderIdempotencyPort["markAmbiguous"]>
     ) => {
@@ -665,6 +762,16 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return outbox.markPublished(...arguments_);
+    },
+    markCompanyBrainOutboxPublished: async (
+      ...arguments_: Parameters<
+        CompanyBrainOutboxDispatchPort["markCompanyBrainOutboxPublished"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyBrainOutbox.markCompanyBrainOutboxPublished(...arguments_);
     },
     loadRoleDashboard: async (
       ...arguments_: Parameters<RoleDashboardPort["loadRoleDashboard"]>
@@ -681,6 +788,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return roleDashboard.loadRoleIdentity(...arguments_);
+    },
+    startCompanyBrainGeneration: async (
+      ...arguments_: Parameters<
+        CompanyBrainRecoveryPort["startCompanyBrainGeneration"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyBrainRecovery.startCompanyBrainGeneration(...arguments_);
     },
     setupRoleSending: async (
       ...arguments_: Parameters<OutreachSendingPort["setupRoleSending"]>
@@ -718,6 +833,36 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return roleBrainGeneration.requestRoleBrainGeneration(...arguments_);
+    },
+    retryCompanyBrainGeneration: async (
+      ...arguments_: Parameters<
+        CompanyBrainRecoveryPort["retryCompanyBrainGeneration"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyBrainRecovery.retryCompanyBrainGeneration(...arguments_);
+    },
+    recoverCompanyBrainGenerations: async (
+      ...arguments_: Parameters<
+        CompanyBrainOutboxDispatchPort["recoverCompanyBrainGenerations"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyBrainOutbox.recoverCompanyBrainGenerations(...arguments_);
+    },
+    registerCompanyBrainWorkflowRun: async (
+      ...arguments_: Parameters<
+        CompanyBrainGenerationPort["registerCompanyBrainWorkflowRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyBrainGeneration.registerCompanyBrainWorkflowRun(
+        ...arguments_,
+      );
     },
     requestRoleBrainDiff: async (
       ...arguments_: Parameters<RoleBrainDiffPort["requestRoleBrainDiff"]>

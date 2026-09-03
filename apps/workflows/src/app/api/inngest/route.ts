@@ -13,6 +13,10 @@ import {
   createOpenAIRoleBrainDiffExtractor,
   unavailableRoleBrainDiffExtractor,
 } from "@provena/integrations/role-brain/openai-diff";
+import {
+  createOpenAICompanyBrainResearch,
+  unavailableCompanyBrainResearch,
+} from "@provena/integrations/company-brain/openai";
 
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
@@ -20,6 +24,8 @@ import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
 import { createInfrastructureCanary } from "../../../inngest/infrastructure-canary";
 import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
+import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-brain-outbox-dispatcher";
+import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import {
   createSendingInfrastructure,
@@ -51,6 +57,10 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableRoleBrainDiffExtractor
       : createOpenAIRoleBrainDiffExtractor(config.openAiApiKey);
+  const companyResearch =
+    config.openAiApiKey === undefined
+      ? unavailableCompanyBrainResearch
+      : createOpenAICompanyBrainResearch(config.openAiApiKey);
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
@@ -65,6 +75,8 @@ function createHandlers(config: WorkflowsConfig) {
         createA2OutboxDispatcher(client, database),
         createGenerateRoleBrain(client, database, extractor),
         createGenerateRoleBrainDiff(client, database, diffExtractor),
+        createCompanyBrainOutboxDispatcher(client, database),
+        createGenerateCompanyBrain(client, database, companyResearch),
         createReconcileProvider(client, database, sendingInfrastructure),
       ],
     }),

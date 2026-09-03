@@ -60,6 +60,171 @@ export interface CompanyBrainResearchPort {
   ) => Promise<CompanyBrainResearchOutcome>;
 }
 
+export type CompanyBrainRecoveryCommandResult =
+  | Readonly<{
+      companyBrainId: string;
+      jobId: string;
+      outcome: "created" | "replayed";
+      outboxEventId: string;
+      replayed: boolean;
+    }>
+  | Readonly<{
+      companyBrainId: null;
+      jobId: null;
+      outcome:
+        | "active_job_exists"
+        | "actor_forbidden"
+        | "already_exists"
+        | "conflict"
+        | "idempotency_conflict"
+        | "not_found"
+        | "not_retryable";
+      outboxEventId: null;
+      replayed: false;
+    }>;
+
+export interface CompanyBrainRecoveryPort {
+  readonly retryCompanyBrainGeneration: (
+    command: Readonly<{
+      actorAuthUserId: string;
+      actorMemberId: string;
+      companyId: string;
+      correlationId: string;
+      expectedLockVersion: number;
+      expectedTerminalJobId: string;
+      idempotencyKey: string;
+    }>,
+  ) => Promise<CompanyBrainRecoveryCommandResult>;
+  readonly startCompanyBrainGeneration: (
+    command: Readonly<{
+      actorAuthUserId: string;
+      actorMemberId: string;
+      companyId: string;
+      correlationId: string;
+      idempotencyKey: string;
+    }>,
+  ) => Promise<CompanyBrainRecoveryCommandResult>;
+}
+
+export type CompanyBrainRecoveryError = Readonly<{
+  code:
+    | "company_brain_active_job_exists"
+    | "company_brain_already_exists"
+    | "company_brain_conflict"
+    | "company_brain_idempotency_conflict"
+    | "company_brain_not_retryable"
+    | "company_not_found"
+    | "company_forbidden";
+  kind: "conflict" | "forbidden" | "not_found";
+}>;
+
+export type RequestCompanyBrainRecoveryResult =
+  | Readonly<{ error: CompanyBrainRecoveryError; ok: false }>
+  | Readonly<{
+      ok: true;
+      recovery: Readonly<{
+        companyBrainId: string;
+        jobId: string;
+        outboxEventId: string;
+        replayed: boolean;
+      }>;
+    }>;
+
+const recoveryErrors = Object.freeze({
+  active_job_exists: Object.freeze({
+    code: "company_brain_active_job_exists" as const,
+    kind: "conflict" as const,
+  }),
+  actor_forbidden: Object.freeze({
+    code: "company_forbidden" as const,
+    kind: "forbidden" as const,
+  }),
+  already_exists: Object.freeze({
+    code: "company_brain_already_exists" as const,
+    kind: "conflict" as const,
+  }),
+  conflict: Object.freeze({
+    code: "company_brain_conflict" as const,
+    kind: "conflict" as const,
+  }),
+  idempotency_conflict: Object.freeze({
+    code: "company_brain_idempotency_conflict" as const,
+    kind: "conflict" as const,
+  }),
+  not_found: Object.freeze({
+    code: "company_not_found" as const,
+    kind: "not_found" as const,
+  }),
+  not_retryable: Object.freeze({
+    code: "company_brain_not_retryable" as const,
+    kind: "conflict" as const,
+  }),
+});
+
+function validRecoveryIdentity(command: {
+  actorAuthUserId: string;
+  actorMemberId: string;
+  companyId: string;
+  correlationId: string;
+  idempotencyKey: string;
+}): boolean {
+  return (
+    canonicalUuidPattern.test(command.actorAuthUserId) &&
+    canonicalUuidPattern.test(command.actorMemberId) &&
+    canonicalUuidPattern.test(command.companyId) &&
+    canonicalUuidPattern.test(command.correlationId) &&
+    canonicalUuidPattern.test(command.idempotencyKey)
+  );
+}
+
+function mapRecovery(
+  result: CompanyBrainRecoveryCommandResult,
+): RequestCompanyBrainRecoveryResult {
+  if (result.outcome === "created" || result.outcome === "replayed") {
+    return Object.freeze({
+      ok: true as const,
+      recovery: Object.freeze({
+        companyBrainId: result.companyBrainId,
+        jobId: result.jobId,
+        outboxEventId: result.outboxEventId,
+        replayed: result.replayed,
+      }),
+    });
+  }
+  return Object.freeze({ error: recoveryErrors[result.outcome], ok: false });
+}
+
+/** Queue the initial bounded run for an active legacy Company with no run. */
+export async function startCompanyBrainGeneration(
+  database: CompanyBrainRecoveryPort,
+  command: Parameters<
+    CompanyBrainRecoveryPort["startCompanyBrainGeneration"]
+  >[0],
+): Promise<RequestCompanyBrainRecoveryResult> {
+  if (!validRecoveryIdentity(command)) {
+    return Object.freeze({ error: recoveryErrors.not_found, ok: false });
+  }
+  return mapRecovery(await database.startCompanyBrainGeneration(command));
+}
+
+/** Append a new bounded logical job for an exact terminal initial failure. */
+export async function retryCompanyBrainGeneration(
+  database: CompanyBrainRecoveryPort,
+  command: Parameters<
+    CompanyBrainRecoveryPort["retryCompanyBrainGeneration"]
+  >[0],
+): Promise<RequestCompanyBrainRecoveryResult> {
+  if (
+    !validRecoveryIdentity(command) ||
+    !canonicalUuidPattern.test(command.expectedTerminalJobId) ||
+    !Number.isSafeInteger(command.expectedLockVersion) ||
+    command.expectedLockVersion < 0
+  ) {
+    return Object.freeze({ error: recoveryErrors.not_found, ok: false });
+  }
+  return mapRecovery(await database.retryCompanyBrainGeneration(command));
+}
+
 export type CompanyBrainGenerationClaim = Readonly<{
   aiRunId: string;
   company: Readonly<{ domain: string | null; id: string; name: string }>;

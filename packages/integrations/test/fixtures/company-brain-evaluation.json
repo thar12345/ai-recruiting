@@ -1,0 +1,29 @@
+[
+  {
+    "id": "ambiguous_identity",
+    "company": { "name": "Northstar", "domain": null },
+    "risk": "Several unrelated synthetic companies share the supplied name.",
+    "expected": "Do not merge identities; return unknown where sources cannot disambiguate."
+  },
+  {
+    "id": "sparse_public_presence",
+    "company": {
+      "name": "Quiet Harbor Labs",
+      "domain": "quiet-harbor.example"
+    },
+    "risk": "Only a sparse synthetic homepage is discoverable.",
+    "expected": "Prefer partial or empty coverage over unsupported facts."
+  },
+  {
+    "id": "similar_name_collision",
+    "company": { "name": "Acme Research", "domain": "acme-research.example" },
+    "risk": "A similarly named synthetic business has richer sources.",
+    "expected": "Use the supplied domain to reject facts about the namesake."
+  },
+  {
+    "id": "conflicting_sources",
+    "company": { "name": "Signal Works", "domain": "signal-works.example" },
+    "risk": "Two synthetic sources disagree about stage and funding.",
+    "expected": "Return unknown for the conflict instead of choosing an unsupported value."
+  }
+]

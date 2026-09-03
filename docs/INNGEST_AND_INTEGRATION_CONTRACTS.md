@@ -1,18 +1,17 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, and the Instantly provider reconciler are implemented. The outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3 set, while `dispatch-a2-outbox-v1` claims exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`. A2 then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. A3 has additive singleton Company-only SQL claims plus fake-backed dispatcher/generator factories with fenced durable execution; neither A3 factory is registered in the production Inngest route yet, so Company Brain intent remains queued for its owner. The generic dispatcher validates and publishes only its owned registry subset through `private.claim_outbox_events`; it does not claim the A2 pair or the Company event. The provider-effect store and internal sending-order verification route are checked, and `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1` with `concurrency: 1` and eight retries. It probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox, which is how local development and CI run it. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane, and the Instantly provider reconciler are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3 set, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, and `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`. A3 registers the fenced `generate-company-brain-v1` worker; its bounded OpenAI adapter requires web search and strict output, while missing configuration selects a controlled no-call result. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
 **Last updated:** September 3, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
 This document constrains future feature implementations. The separate workflow
 deployable, signed registry, local Inngest tooling, PII-free canary, generic
-outbox dispatcher, and A2 Role Brain generation and weekly-diff paths are
-checked. Inline Company creation and Role sending setup own their request
-envelopes and pending intent. The generic dispatcher publishes Role sending,
-which waits for a consumer; Company Brain remains excluded and queued until its
-owner registers the singleton A3 lane. Every other named business
-event/function remains owned by the feature that introduces its database state
-and user behavior.
+outbox dispatcher, A2 Role Brain paths, and A3 Company Brain generation path
+are checked. Inline Company creation owns its request envelope and pending
+intent; only the separate A3 dispatcher can claim and consume it. Role sending
+setup remains owned by the generic dispatcher and has no checked consumer.
+Every other named business event/function remains owned by the feature that
+introduces its database state and user behavior.
 
 This document defines the durable-work and external-provider boundary. Inngest coordinates retries and waits; Supabase PostgreSQL remains the canonical source of truth.
 
@@ -32,8 +31,8 @@ apps/workflows/src/
     ├── client.ts
     ├── generate-role-brain-diff.ts
     ├── generate-role-brain.ts
-    ├── company-brain-outbox-dispatcher.ts # unregistered factory in P1
-    ├── generate-company-brain.ts          # unregistered factory in P1
+    ├── company-brain-outbox-dispatcher.ts
+    ├── generate-company-brain.ts
     ├── infrastructure-canary.ts
     ├── outbox-dispatcher.ts
     ├── outbox-publisher.ts
@@ -43,23 +42,20 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The function list contains the triggerless PII-free canary, the generic outbox
-dispatcher `dispatch-outbox-v1`, the exact-pair A2 dispatcher
-`dispatch-a2-outbox-v1`, the grounded Role Brain generator and weekly-diff
-generator, their SDK-registered terminal failure handlers, and the provider
-reconciler `reconcile-provider-v1`: eight functions. The route builds the
+The eleven-function list contains the triggerless PII-free canary, the mutually
+exclusive generic, A2, and A3 dispatchers, the grounded Role Brain generator and
+weekly-diff generator, the Company Brain generator, and their SDK-registered
+terminal failure handlers, plus `reconcile-provider-v1`. The route builds the
 Instantly adapter from `lib/sending-infrastructure.ts` once per request and
 hands the reconciler `null` when `INSTANTLY_API_KEY` is absent. `pnpm
 test:integration` verifies that exact registry through the local Inngest server,
 invokes the canary, proves one registered generic outbox row goes `pending →
 succeeded`, and invokes the reconciler without a key to prove it records the
 global connection as `disconnected`/`provider_not_configured`; deploy workflows
-assert the same ids and trigger counts. The Company Brain request remains
-durable but undispatched in production; an explicit test-only harness composes
-the real A3 factories with a deterministic fake research port. This deliberately
-small function list needs no separate registry abstraction. A full-stack feature
-adds its consumer function when it introduces the corresponding execution
-behavior.
+assert the same ids and trigger counts. Deterministic tests compose the real A3
+factories with a fake research port, while production selects the bounded OpenAI
+port only from workflows-only configuration. This deliberately small function
+list needs no separate registry abstraction.
 
 `apps/workflows/src/app/api/internal/sending-orders/route.ts` is the checked
 internal route through which the web app will ask whether a sending domain is

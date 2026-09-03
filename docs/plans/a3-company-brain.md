@@ -1435,8 +1435,8 @@ P0 contract lock
 | --- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------- | -------------- | ------------------------------------------ | --------------------- | ------------------------------ | ----------- |
 | P0  | A3 contracts and cross-owner boundaries approved                                                             | `docs/a3-company-brain-contract`   | `main`         | `067967f023c2db3abdae2e063818226bdee14be0` | N/A                   | Engineer A + named reviewers   | Accepted    |
 | P1  | Existing Company intent completes to an immutable, source-grounded Brain through deterministic fake research | `feat/a3-company-brain-generation` | `main` / #191  | `067967f023c2db3abdae2e063818226bdee14be0` | P0                    | Engineer A                     | In review   |
-| P2  | Persisted Company page exposes truthful read-only Brain/job/roles states while preserving B islands          | `feat/a3-company-page`             | P1 / #191      | `b882ca4fb81a5d0fa591a3814eece9449b1a1963` | P1                    | Engineer A; B seam review      | In progress |
-| P3  | Approved live environments run bounded OpenAI research and expose replay-safe Start/Retry; tests stay fake   | `feat/a3-openai-web-research`      | P2 branch/PR   | Record exact P2 head before branch cut     | P2 and provider gates | Engineer A + Platform/Security | Planned     |
+| P2  | Persisted Company page exposes truthful read-only Brain/job/roles states while preserving B islands          | `feat/a3-company-page`             | P1 / #191      | `2881de9204a846e208c9fecdfb703ebf56cb6752` | P1                    | Engineer A; B seam review      | In review   |
+| P3  | Approved live environments run bounded OpenAI research and expose replay-safe Start/Retry; tests stay fake   | `feat/a3-openai-web-research`      | P2 / #193      | `bae2533a4325cefdc27a02fa382c8353dcbe17b5` | P2 and provider gates | Engineer A + Platform/Security | In progress |
 | P4  | Active Members create immutable CPL-edited versions with lineage and CAS                                     | `feat/a3-company-brain-edits`      | P3 branch/PR   | Record exact P3 head before branch cut     | P3                    | Engineer A                     | Planned     |
 | P5  | Monthly research refreshes only machine-owned sections and cannot overwrite edits                            | `feat/a3-company-brain-refresh`    | P4 branch/PR   | Record exact P4 head before branch cut     | P4                    | Engineer A + Platform          | Planned     |
 | P6  | Full synthetic journey, operational docs, and current-boundary statements are evidenced                      | `test/a3-company-brain-journey`    | P5 branch/PR   | Record exact P5 head before branch cut     | P5                    | Engineer A + QA/Platform       | Planned     |
@@ -1906,9 +1906,9 @@ strictly bounded OpenAI Responses/web-search adapter in explicitly approved
 live configuration, and enable replay-safe Start/Retry recovery in the same
 release that registers the consumer, while keeping all tests deterministic.
 
-**Base branch/PR:** P2 branch/PR
+**Base branch/PR:** `feat/a3-company-page` / #193
 
-**Base SHA:** Record exact P2 head before branch cut.
+**Base SHA:** `bae2533a4325cefdc27a02fa382c8353dcbe17b5`
 
 **Depends on:** P2 plus P0 provider/privacy/account gates
 

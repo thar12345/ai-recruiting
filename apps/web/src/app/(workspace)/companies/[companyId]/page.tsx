@@ -33,7 +33,10 @@ export default async function CompanyPage(
       identity={identity}
       brain={
         <Suspense fallback={<CompanyBrainPanelSkeleton />}>
-          <CompanyBrainSlot companyId={identity.companyId} />
+          <CompanyBrainSlot
+            companyId={identity.companyId}
+            companySlug={identity.slug}
+          />
         </Suspense>
       }
       roles={

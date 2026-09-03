@@ -5,6 +5,10 @@ export {
   type CompanyBrainGenerationQueryExecutor,
 } from "./company-brain-generation-repository.ts";
 export {
+  createCompanyBrainRecoveryRepository,
+  type CompanyBrainRecoveryQueryExecutor,
+} from "./company-brain-recovery-repository.ts";
+export {
   createCompanyBrainReadRepository,
   type CompanyBrainReadQueryExecutor,
 } from "./company-brain-repository.ts";

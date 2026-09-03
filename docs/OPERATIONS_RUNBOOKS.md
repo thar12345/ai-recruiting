@@ -509,7 +509,7 @@ For every incident:
 2. Leave outbox rows unpublished/leased only until expiry; PostgreSQL retains intent. `dispatch-outbox-v1` classifies an unreachable Inngest as `inngest_unavailable` and schedules a retry rather than dead-lettering, so the backlog survives the outage.
 3. Disable unnecessary immediate wake attempts if they amplify errors; keep the one-minute `dispatch-outbox-v1` cron ready for recovery, or pause the function in the Inngest dashboard if partial availability makes its runs fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the function registry (eight functions: the mutually exclusive `dispatch-outbox-v1` and `dispatch-a2-outbox-v1` lanes, `reconcile-provider-v1`, `infrastructure-canary`, the two Role Brain generators, and their `-failure` handlers), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, dispatch, and no-key reconcile checks locally.
+5. When service returns, sync the function registry (eleven functions: the mutually exclusive generic, A2, and A3 dispatch lanes, `reconcile-provider-v1`, `infrastructure-canary`, the two Role Brain generators, the Company Brain generator, and their `-failure` handlers), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, dispatch, and no-key reconcile checks locally.
 
 ## Runbook: provider outage or revoked credential
 
@@ -519,6 +519,39 @@ For every incident:
 4. Rotate/re-authorize the credential through Vault/platform secret store. Never paste it into logs or database JSON. For `INSTANTLY_API_KEY`, issue a new key in the Instantly workspace, replace the secret in the `staging` (and, when live, `production`) GitHub environment, and release the workflows app; the function keeps recording `disconnected` until the release with the new key runs.
 5. Run a no-side-effect capability probe, then one synthetic idempotent action. Invoking `reconcile-provider-v1` (`inngest api invoke-function provena-workflows reconcile-provider-v1 --data '{}'`) is that probe: a run whose output shows `probed: 1` and the row back at `connected` confirms the key.
 6. Reconcile overlapping time windows before restoring normal concurrency. Effects the reconciler could not settle are `provider_failure` operator tasks with dedupe key `provider_effect:<effect>:<mailbox id>`; their claims stay held until a person resolves them.
+
+## Runbook: separately authorized Company Brain live smoke
+
+This smoke is not part of local/CI validation and must not run from ordinary
+implementation authority. The release owner, OpenAI account owner, and
+Security/Privacy owner must authorize the exact environment, commit, public
+synthetic fixture, and a maximum total spend of US$1.00 before it starts.
+
+1. Confirm the workflows environment alone holds the credential, the project
+   permits the pinned model and web-search tool, `store: false` is still in the
+   reviewed request snapshot, and rate/spend alerts are active.
+2. Prepare one publicly reachable synthetic Company fixture containing no real
+   client, Member, Role, Candidate, contact detail, or personal data. Record only
+   its synthetic label and database identifiers in the restricted evidence log.
+3. Record redacted baseline counts for its Brain, generation jobs, outbox rows,
+   and AI runs. Confirm there is no current version or active job.
+4. As an active synthetic Member, submit **Start research** once. Do not submit
+   Retry during the same authorization. Verify one logical job/outbox, at most
+   one provider execution, no more than four search calls, and a terminal safe
+   state within the bounded workflow window.
+5. On success, reload and verify persisted fixed-section coverage, HTTPS sources
+   from the consulted set, and bounded response/token/tool metadata. On failure,
+   verify only the allowlisted category is visible and no raw refusal, response,
+   prompt, search content, or provider error entered UI/logs/audits.
+6. Retain redacted evidence only: environment, commit, correlation/job/outbox/run
+   IDs, timestamps, state, item/source counts, token-known state/counts, tool-call
+   count, and charged amount. Do not retain prompt/output bodies or page content
+   in release evidence.
+7. Abort immediately if spend reaches US$1.00, a second provider execution
+   begins, tool calls exceed four, another event family is claimed, the request
+   exceeds its timeout, or sensitive/raw content appears in telemetry. Remove
+   the web Start/Retry controls and A3 registrations in a forward release,
+   preserve durable intent/history, and follow the provider incident runbook.
 
 ## Runbook: suppression or unintended-send incident
 

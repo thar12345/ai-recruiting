@@ -632,6 +632,8 @@ High-risk operations use typed wrappers over schema-qualified protected function
 - Web-only `private.load_company_identity(...)`,
   `private.load_company_brain_state(...)`, and
   `private.load_company_roles(...)`
+- Web-only `private.start_company_brain_generation(...)` and
+  `private.retry_company_brain_generation(...)`
 - `private.transition_candidacy(...)`
 - `private.record_submission_decision(...)`
 - `private.check_contact_safety(...)`
@@ -650,9 +652,12 @@ section coverage, and same-version machine citations. Three separate web-only
 reads expose active persisted Company identity, current Brain/latest safe job
 state, and exact Company-scoped Roles after rechecking the active Member pair;
 they grant no direct table access or mutation. Historical schema-v1 rows remain
-readable and are presented as legacy without sources. The P1 workflow
-composition uses only an injected fake and is not present in the production
-route.
+readable and are presented as legacy without sources. Start and retry require
+the active Member/Auth pair, exact Company/lock/terminal-job state, and a unique
+idempotency request; they can append only initial recovery work. The A3
+dispatcher and fenced generator are registered separately from A2 in the
+production workflow route, while tests inject fakes and require no provider
+credential or network.
 
 ### Vault credential boundary
 
