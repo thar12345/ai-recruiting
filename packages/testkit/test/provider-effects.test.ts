@@ -26,11 +26,11 @@ import {
 } from "../src/index.js";
 
 const start = new Date("2026-08-31T12:00:00.000Z");
-const outboxEventId = testUuid(11);
+const subjectId = testUuid(11);
 
 const fingerprint: ProviderEffectFingerprint = Object.freeze({
   effectName: "send_sequence_step",
-  outboxEventId,
+  subjectId,
   provider: "instantly",
 });
 
@@ -156,6 +156,17 @@ describe("executeProviderEffect", () => {
     expect(providerEffectFollowUp(result)).toBe("alert_operator");
     expect(provider.deliveries).toHaveLength(1);
 
+    // The store says why the claim is stuck, so an operator can list it.
+    expect(
+      idempotency.ambiguityOf(
+        "provider_effect:instantly",
+        `v1|send_sequence_step|${subjectId}`,
+      ),
+    ).toEqual({
+      observedAt: start,
+      reasonCode: "provider_exposes_no_queryable_resource",
+    });
+
     // The follow-up an operator sees, composed the way a workflow function does.
     const alerts = new RecordingOperatorAlerts();
     if (providerEffectFollowUp(result) === "alert_operator") {
@@ -163,9 +174,9 @@ describe("executeProviderEffect", () => {
         { alerts },
         {
           effectName: fingerprint.effectName,
-          outboxEventId,
           reasonCode:
             result.outcome === "ambiguous" ? result.reasonCode : "unknown",
+          subjectId,
         },
       );
     }
@@ -203,6 +214,9 @@ describe("executeProviderEffect", () => {
     });
     await run();
     expect(provider.deliveries).toHaveLength(1);
+    const scope = "provider_effect:instantly";
+    const idempotencyKey = `v1|send_sequence_step|${subjectId}`;
+    expect(idempotency.ambiguityOf(scope, idempotencyKey)).not.toBeNull();
 
     // The lease lapses and the provider can answer again.
     clock.advanceMs(301_000);
@@ -211,6 +225,41 @@ describe("executeProviderEffect", () => {
     const takeover = await run();
 
     expect(takeover).toMatchObject({ outcome: "confirmed", replayed: true });
+    expect(provider.deliveries).toHaveLength(1);
+    // Taking the claim over cleared the stale ambiguity before reconciling.
+    expect(idempotency.ambiguityOf(scope, idempotencyKey)).toBeNull();
+  });
+
+  it("clears a stale ambiguity on takeover even when the provider still cannot answer", async () => {
+    provider.behaveOnSend({ kind: "accept_then_lose_response" });
+    provider.behaveOnReconcile({
+      kind: "indeterminate",
+      reasonCode: "provider_exposes_no_queryable_resource",
+    });
+    await run();
+    const scope = "provider_effect:instantly";
+    const idempotencyKey = `v1|send_sequence_step|${subjectId}`;
+    expect(idempotency.ambiguityOf(scope, idempotencyKey)?.observedAt).toEqual(
+      start,
+    );
+
+    clock.advanceMs(301_000);
+    provider.behaveOnReconcile({
+      kind: "indeterminate",
+      reasonCode: "provider_retention_window_elapsed",
+    });
+
+    const takeover = await run();
+
+    expect(takeover).toMatchObject({
+      outcome: "ambiguous",
+      reasonCode: "provider_retention_window_elapsed",
+    });
+    // The mark is the takeover's own observation, not the first attempt's.
+    expect(idempotency.ambiguityOf(scope, idempotencyKey)).toEqual({
+      observedAt: clock.now(),
+      reasonCode: "provider_retention_window_elapsed",
+    });
     expect(provider.deliveries).toHaveLength(1);
   });
 
@@ -276,10 +325,10 @@ describe("executeProviderEffect", () => {
 
   it("refuses to call when the stored request fingerprint does not match", async () => {
     await idempotency.claim({
-      idempotencyKey: `v1|send_sequence_step|${outboxEventId}`,
+      idempotencyKey: `v1|send_sequence_step|${subjectId}`,
       leaseSeconds: 300,
       now: clock.now(),
-      requestFingerprint: "v1|something_else|" + outboxEventId,
+      requestFingerprint: "v1|something_else|" + subjectId,
       scope: "provider_effect:instantly",
     });
 
@@ -353,21 +402,21 @@ describe("provider effect observability", () => {
       { alerts },
       {
         effectName: fingerprint.effectName,
-        outboxEventId,
         reasonCode: "provider_exposes_no_queryable_resource",
+        subjectId,
       },
     );
     await raiseProviderEffectAlert(
       { alerts },
       {
         effectName: fingerprint.effectName,
-        outboxEventId,
         reasonCode: "provider_exposes_no_queryable_resource",
+        subjectId,
       },
     );
 
     expect(alerts.openDedupeKeys).toEqual([
-      `provider_effect:send_sequence_step:${outboxEventId}`,
+      `provider_effect:send_sequence_step:${subjectId}`,
     ]);
   });
 });

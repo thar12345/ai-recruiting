@@ -1,0 +1,49 @@
+{
+  "email": "sarah@example.invalid",
+  "timestamp_created": "2026-09-02T12:00:00.000Z",
+  "timestamp_updated": "2026-09-05T08:15:00.000Z",
+  "first_name": "Sarah",
+  "last_name": "Chen",
+  "warmup": {
+    "limit": 30,
+    "advanced": {
+      "warm_ctd": false,
+      "open_rate": 0.95,
+      "important_rate": 0.8,
+      "read_emulation": true,
+      "spam_save_rate": 0.02,
+      "weekday_only": false
+    },
+    "warmup_custom_ftag": "warmup",
+    "increment": "1",
+    "reply_rate": 0.1
+  },
+  "added_by": null,
+  "daily_limit": 30,
+  "daily_limit_max": null,
+  "warmup_limit_max": null,
+  "modified_by": null,
+  "tracking_domain_name": null,
+  "tracking_domain_status": null,
+  "status": -1,
+  "enable_slow_ramp": true,
+  "inbox_placement_test_limit": null,
+  "organization": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "warmup_status": 0,
+  "status_message": {
+    "code": "EENVELOPE",
+    "command": "DATA",
+    "response": "550-5.4.5 Daily user sending limit exceeded.",
+    "e_message": "error: data command failed: 550-5.4.5 daily user sending limit exceeded",
+    "responseCode": 550
+  },
+  "timestamp_warmup_start": "2026-09-02T12:30:00.000Z",
+  "provider_code": 2,
+  "setup_pending": false,
+  "is_managed_account": true,
+  "stat_warmup_score": 41,
+  "sending_gap": 10,
+  "signature": "Sarah Chen, Head of Talent",
+  "reply_to": null,
+  "autofix_failed": false
+}
