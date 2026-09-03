@@ -1431,15 +1431,15 @@ P0 contract lock
                                      └──► P6 end-to-end verification/docs
 ```
 
-| ID  | Reviewable outcome                                                                                           | Suggested branch                   | Base branch/PR | Base SHA                                   | Depends on            | Owner                          | Status      |
-| --- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------- | -------------- | ------------------------------------------ | --------------------- | ------------------------------ | ----------- |
-| P0  | A3 contracts and cross-owner boundaries approved                                                             | `docs/a3-company-brain-contract`   | `main`         | `067967f023c2db3abdae2e063818226bdee14be0` | N/A                   | Engineer A + named reviewers   | Accepted    |
-| P1  | Existing Company intent completes to an immutable, source-grounded Brain through deterministic fake research | `feat/a3-company-brain-generation` | `main` / #191  | `067967f023c2db3abdae2e063818226bdee14be0` | P0                    | Engineer A                     | In review   |
-| P2  | Persisted Company page exposes truthful read-only Brain/job/roles states while preserving B islands          | `feat/a3-company-page`             | P1 / #191      | `2881de9204a846e208c9fecdfb703ebf56cb6752` | P1                    | Engineer A; B seam review      | In review   |
-| P3  | Approved live environments run bounded OpenAI research and expose replay-safe Start/Retry; tests stay fake   | `feat/a3-openai-web-research`      | P2 / #193      | `bae2533a4325cefdc27a02fa382c8353dcbe17b5` | P2 and provider gates | Engineer A + Platform/Security | In review   |
-| P4  | Active Members create immutable CPL-edited versions with lineage and CAS                                     | `feat/a3-company-brain-edits`      | P3 / #196      | `ef8f326f24c092d2fea695f4fdda7f4c03bf4a3b` | P3                    | Engineer A                     | In review   |
-| P5  | Monthly research refreshes only machine-owned sections and cannot overwrite edits                            | `feat/a3-company-brain-refresh`    | P4 / #197      | `769018edd38ee3d26d21ff72ebad5fccaba59370` | P4                    | Engineer A + Platform          | In progress |
-| P6  | Full synthetic journey, operational docs, and current-boundary statements are evidenced                      | `test/a3-company-brain-journey`    | P5 branch/PR   | Record exact P5 head before branch cut     | P5                    | Engineer A + QA/Platform       | Planned     |
+| ID  | Reviewable outcome                                                                                           | Suggested branch                   | Base branch/PR | Base SHA                                   | Depends on            | Owner                          | Status    |
+| --- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------- | -------------- | ------------------------------------------ | --------------------- | ------------------------------ | --------- |
+| P0  | A3 contracts and cross-owner boundaries approved                                                             | `docs/a3-company-brain-contract`   | `main`         | `067967f023c2db3abdae2e063818226bdee14be0` | N/A                   | Engineer A + named reviewers   | Accepted  |
+| P1  | Existing Company intent completes to an immutable, source-grounded Brain through deterministic fake research | `feat/a3-company-brain-generation` | `main` / #191  | `067967f023c2db3abdae2e063818226bdee14be0` | P0                    | Engineer A                     | In review |
+| P2  | Persisted Company page exposes truthful read-only Brain/job/roles states while preserving B islands          | `feat/a3-company-page`             | P1 / #191      | `2881de9204a846e208c9fecdfb703ebf56cb6752` | P1                    | Engineer A; B seam review      | In review |
+| P3  | Approved live environments run bounded OpenAI research and expose replay-safe Start/Retry; tests stay fake   | `feat/a3-openai-web-research`      | P2 / #193      | `bae2533a4325cefdc27a02fa382c8353dcbe17b5` | P2 and provider gates | Engineer A + Platform/Security | In review |
+| P4  | Active Members create immutable CPL-edited versions with lineage and CAS                                     | `feat/a3-company-brain-edits`      | P3 / #196      | `ef8f326f24c092d2fea695f4fdda7f4c03bf4a3b` | P3                    | Engineer A                     | In review |
+| P5  | Monthly research refreshes only machine-owned sections and cannot overwrite edits                            | `feat/a3-company-brain-refresh`    | P4 / #197      | `769018edd38ee3d26d21ff72ebad5fccaba59370` | P4                    | Engineer A + Platform          | In review |
+| P6  | Full synthetic journey, operational docs, and current-boundary statements are evidenced                      | `test/a3-company-brain-journey`    | P5 / #200      | `156aa2b57e7804f299008f51ff0509778be1afff` | P5                    | Engineer A + QA/Platform       | Planned   |
 
 Every PR targets its immediate predecessor. Before cutting a successor, update
 this table with the predecessor's full 40-character head SHA, re-run
@@ -2134,11 +2134,14 @@ accessibility screenshots/evidence, audit redaction proof, and gate results.
 **Objective:** Enqueue bounded monthly web research and atomically update only
 still-machine-owned sections against the exact version that was researched.
 
-**Base branch/PR:** P4 branch/PR
+**Base branch/PR:** `feat/a3-company-brain-edits` / #197
 
-**Base SHA:** Record exact P4 head before branch cut.
+**Base SHA:** `769018edd38ee3d26d21ff72ebad5fccaba59370`
 
 **Depends on:** P4
+
+**Status/head:** In review in #200 at
+`156aa2b57e7804f299008f51ff0509778be1afff`.
 
 **Exact scope and likely files/packages:**
 
@@ -2258,9 +2261,9 @@ human-preservation/stale proof, schedule metrics/alerts, and gate results.
 to-refresh journey, close documentation drift, and hand operators a
 forward-only rollout/recovery procedure.
 
-**Base branch/PR:** P5 branch/PR
+**Base branch/PR:** `feat/a3-company-brain-refresh` / #200
 
-**Base SHA:** Record exact P5 head before branch cut.
+**Base SHA:** `156aa2b57e7804f299008f51ff0509778be1afff`
 
 **Depends on:** P5
 
@@ -2438,6 +2441,7 @@ instead of querying B tables or widening the dispatcher.
 | 2026-09-02 | `067967f023c2db3abdae2e063818226bdee14be0` | Fetched/reconciled the closing main delta and open B PRs #180/#182–#188; isolated draft #188's generic-dispatch conflict without consuming B contracts                   | Review P0 decisions and ownership boundaries |
 | 2026-09-02 | `067967f023c2db3abdae2e063818226bdee14be0` | P0 assumptions accepted by execution direction; cut `feat/a3-company-brain-generation` directly from verified `origin/main` with the singleton dispatch matrix unchanged | Complete P1 and open the first stack PR      |
 | 2026-09-03 | `b882ca4fb81a5d0fa591a3814eece9449b1a1963` | Completed P1, opened #191, and corrected its Company outbox barrel export after an optimized build exposed the resolver mismatch; rebase P2 onto this exact head         | Complete P2 and open the second stack PR     |
+| 2026-09-03 | `156aa2b57e7804f299008f51ff0509778be1afff` | Completed P5, opened #200 against P4 #197, and recorded the exact UTC/month, retry-chain, human-preservation, and synthetic validation evidence                          | Cut P6 from this exact P5 head               |
 
 ## Completion and archive
 
