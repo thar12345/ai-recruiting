@@ -52,7 +52,6 @@ export function providerEffectTelemetry(
       result.outcome === "accepted" || result.outcome === "confirmed"
         ? result.externalId
         : null,
-    outbox_event_id: fingerprint.outboxEventId,
     outcome: result.outcome,
     provider: fingerprint.provider,
     reason_code: result.outcome === "ambiguous" ? result.reasonCode : null,
@@ -61,6 +60,7 @@ export function providerEffectTelemetry(
         ? String(result.replayed)
         : null,
     state: result.state,
+    subject_id: fingerprint.subjectId,
   });
 }
 
