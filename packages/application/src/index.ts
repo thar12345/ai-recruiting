@@ -5,7 +5,7 @@ export {
   type CompanyBrainOutboxDispatchOutcome,
   type CompanyBrainOutboxDispatchPort,
   type RecoveredCompanyBrainGeneration,
-} from "./company-brain-outbox.js";
+} from "./company-brain-outbox.ts";
 export {
   companyBrainGenerationErrorCodes,
   runCompanyBrainGeneration,
