@@ -25,9 +25,12 @@ appends an outbox row and makes no provider call; the generic
 `dispatch-outbox-v1` publishes it to Inngest, where no function consumes it yet,
 so no external side effect exists. The worker-only warm-up sync functions exist
 in the database and the worker database handle implements the
-`SendingSyncStore` port over them; the global Instantly connection row is
-created by the first probe rather than seeded, and no workflow calls the port
-yet. The workflows app also exposes
+`SendingSyncStore` port over them. `reconcile-provider-v1` observes warm-up
+state from Instantly every fifteen minutes when `INSTANTLY_API_KEY` is
+configured, configures a newly set-up mailbox once, and carries an unsent
+mailbox's edited identity to the provider; without a key the global connection
+row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
+The workflows app also exposes
 one authenticated internal route, `POST /api/internal/sending-orders`, that
 checks a sending domain's availability or simulates an order through the
 Instantly adapter when `INSTANTLY_API_KEY` is configured and answers
@@ -45,8 +48,8 @@ exception: an active Member can paste text or privately upload a validated
 `.txt`, `.md`, or `.vtt` file, and immutable transcript versions and stable
 source lines load from PostgreSQL after reload. Uploaded bytes use the private
 `intake-transcripts` Storage bucket. An active Member can request asynchronous
-Role Brain extraction from the latest transcript. The generic
-`dispatch-outbox-v1` drains every registered outbox event every minute;
+Role Brain extraction from the latest transcript. The dedicated
+`dispatch-a2-outbox-v1` drains exactly the two Role Brain events every minute;
 `provena/role-brain.generate.requested.v1` and
 `provena/role-brain.diff.requested.v1` are consumed by the Role Brain workers,
 which reload transcript text inside
@@ -60,9 +63,10 @@ an all-rejected set creates none. Diff generation never changes Brain pointers,
 and application preserves the prior approved pointer and relocks the tabs.
 Missing configuration, provider credits, refusal, timeout, invalid output, and
 exhausted retries are controlled visible states. Local and CI tests use synthetic
-transcripts and fake provider responses. The Company Brain and role-sending
-events are published to Inngest by the same dispatcher, but no function consumes
-them yet. An active Member can edit any current
+transcripts and fake provider responses. The generic dispatcher publishes the
+role-sending event, which has no checked consumer. Company Brain intent remains
+queued because the singleton A3 dispatcher and generator factories are not
+registered in the production route on this stack layer. An active Member can edit any current
 Brain section; each save
 creates an immutable human-authored version, preserves item/evidence lineage,
 and requires an explicit exemption for a source-free fact. Exact-current
@@ -104,8 +108,8 @@ or audits.
 Settings now lists active Members from PostgreSQL and provides audited
 add/reactivation and final-Member-safe revocation commands; revocation blocks
 the next guarded request without globally deleting Supabase sessions. Hosted
-Auth/provider activation and other provider/AI execution remain inactive except
-for the A2 Role Brain adapter above. Other product mutations remain inactive
+Auth/provider activation remains inactive except for the checked A2 Role Brain
+adapter and Instantly reconciliation paths above. Other product mutations remain inactive
 until their feature-owned vertical slices land. Verify this boundary in the code and `README.md`; update
 this section and the README when it changes. Never invent an API, table,
 provider capability, or deployment merely because a target document describes
