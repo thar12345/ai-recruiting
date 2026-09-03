@@ -1,12 +1,51 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { pathToFileURL } from "node:url";
+
+import { Client } from "pg";
+
+import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
+import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
+import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
+
+/**
+ * Proves the built workflows app against the local Inngest dev server: the
+ * registry it serves is exactly the one the deploy workflows assert, the
+ * canary completes, and one registered outbox row goes `pending → succeeded`
+ * through the real `dispatch-outbox-v1` function. The fixture row carries UUIDs
+ * only and is removed before the lane exits.
+ */
 
 const failureMessage = "The local workflow runtime smoke test failed.";
 const repositoryRoot = process.cwd();
 const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const startupTimeoutMilliseconds = 30_000;
+const dispatchTimeoutMilliseconds = 60_000;
 const pollIntervalMilliseconds = 250;
+const workflowsAppId = "provena-workflows";
+const dispatcherFunctionId = "dispatch-outbox-v1";
+const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
+
+/** Function id and trigger count, as the deploy workflows assert them. */
+const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
+  [
+    ["dispatch-outbox-v1", 2],
+    ["generate-role-brain-diff-v1", 1],
+    ["generate-role-brain-diff-v1-failure", 1],
+    ["generate-role-brain-v1", 1],
+    ["generate-role-brain-v1-failure", 1],
+    ["infrastructure-canary", 0],
+  ],
+);
+
+interface DispatchFixture {
+  readonly aggregateId: string;
+  readonly companyId: string;
+  readonly correlationId: string;
+  readonly id: string;
+  readonly roleId: string;
+}
 
 function delay(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -115,13 +154,59 @@ function runInngestApi(arguments_: readonly string[]) {
   return result.status === 0 ? parseJson(result.stdout) : undefined;
 }
 
-async function invokeCanary(): Promise<string> {
+function registeredFunctions(
+  response: Record<string, unknown> | undefined,
+): readonly (readonly [string, number])[] | undefined {
+  const data = response?.data;
+  if (!Array.isArray(data)) return undefined;
+  const functions: (readonly [string, number])[] = [];
+  for (const entry of data) {
+    const record = asRecord(entry);
+    const app = asRecord(record?.app);
+    // A triggerless function is listed without a `triggers` key at all.
+    const triggers = record?.triggers ?? [];
+    if (
+      record === undefined ||
+      app?.id !== workflowsAppId ||
+      typeof record.id !== "string" ||
+      record.slug !== record.id ||
+      !Array.isArray(triggers)
+    ) {
+      return undefined;
+    }
+    functions.push([record.id, triggers.length]);
+  }
+  return functions.sort(([left], [right]) => left.localeCompare(right));
+}
+
+/**
+ * The dev server syncs the app after it starts, so the registry is polled until
+ * it lists exactly the expected functions with their trigger counts.
+ */
+async function verifyRegisteredFunctions(): Promise<void> {
+  const deadline = Date.now() + startupTimeoutMilliseconds;
+  while (Date.now() < deadline) {
+    const functions = registeredFunctions(
+      runInngestApi(["get-functions", workflowsAppId]),
+    );
+    if (
+      functions !== undefined &&
+      JSON.stringify(functions) === JSON.stringify(expectedFunctions)
+    ) {
+      return;
+    }
+    await delay(pollIntervalMilliseconds);
+  }
+  throw new Error(failureMessage);
+}
+
+async function invokeFunction(functionId: string): Promise<string> {
   const deadline = Date.now() + startupTimeoutMilliseconds;
   while (Date.now() < deadline) {
     const response = runInngestApi([
       "invoke-function",
-      "provena-workflows",
-      "infrastructure-canary",
+      workflowsAppId,
+      functionId,
       "--data",
       "{}",
     ]);
@@ -132,8 +217,12 @@ async function invokeCanary(): Promise<string> {
   throw new Error(failureMessage);
 }
 
-async function verifyCanaryRun(runId: string): Promise<void> {
-  const deadline = Date.now() + startupTimeoutMilliseconds;
+async function waitForCompletedRun(
+  runId: string,
+  functionId: string,
+  timeoutMilliseconds: number,
+): Promise<Record<string, unknown> | undefined> {
+  const deadline = Date.now() + timeoutMilliseconds;
   while (Date.now() < deadline) {
     const response = runInngestApi([
       "get-function-run",
@@ -144,15 +233,10 @@ async function verifyCanaryRun(runId: string): Promise<void> {
     if (data?.status === "COMPLETED") {
       const app = asRecord(data.app);
       const function_ = asRecord(data.function);
-      const output = asRecord(data.output);
-      if (
-        app?.id === "provena-workflows" &&
-        function_?.id === "infrastructure-canary" &&
-        output?.status === "ok"
-      ) {
-        return;
+      if (app?.id !== workflowsAppId || function_?.id !== functionId) {
+        throw new Error(failureMessage);
       }
-      throw new Error(failureMessage);
+      return asRecord(data.output);
     }
     if (data?.status === "FAILED" || data?.status === "CANCELLED") {
       throw new Error(failureMessage);
@@ -160,6 +244,193 @@ async function verifyCanaryRun(runId: string): Promise<void> {
     await delay(pollIntervalMilliseconds);
   }
   throw new Error(failureMessage);
+}
+
+async function verifyCanaryRun(runId: string): Promise<void> {
+  const output = await waitForCompletedRun(
+    runId,
+    "infrastructure-canary",
+    startupTimeoutMilliseconds,
+  );
+  if (output?.status !== "ok") throw new Error(failureMessage);
+}
+
+async function verifyDispatchRun(runId: string): Promise<void> {
+  const output = await waitForCompletedRun(
+    runId,
+    dispatcherFunctionId,
+    dispatchTimeoutMilliseconds,
+  );
+  const publishedCount = output?.publishedCount;
+  if (typeof publishedCount !== "number" || publishedCount < 1) {
+    throw new Error(failureMessage);
+  }
+}
+
+async function requireReadyTopology(
+  runtime: Parameters<typeof verifyLocalSupabaseTopology>[0],
+): Promise<void> {
+  const topology = await verifyLocalSupabaseTopology(runtime);
+  if (!("state" in topology) || topology.state !== "ready") {
+    throw new Error(failureMessage);
+  }
+}
+
+function createDispatchFixture(): DispatchFixture {
+  return {
+    aggregateId: randomUUID(),
+    companyId: randomUUID(),
+    correlationId: randomUUID(),
+    id: randomUUID(),
+    roleId: randomUUID(),
+  };
+}
+
+async function insertDispatchFixture(
+  owner: Client,
+  fixture: DispatchFixture,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.outbox_events (
+         id, aggregate_type, aggregate_id, event_type, payload_json,
+         payload_schema_version, idempotency_key, correlation_id
+       ) values (
+         $1::uuid, 'sending_domain'::text, $2::uuid, $3::text, $4::jsonb,
+         1, $5::text, $6::uuid
+       )`,
+      [
+        fixture.id,
+        fixture.aggregateId,
+        dispatchFixtureEventType,
+        JSON.stringify({
+          candidacyId: null,
+          causationId: null,
+          companyId: fixture.companyId,
+          correlationId: fixture.correlationId,
+          outboxEventId: fixture.id,
+          recordId: fixture.aggregateId,
+          roleId: fixture.roleId,
+          schemaVersion: 1,
+        }),
+        `workflow-runtime:sending_domain:${fixture.id}`,
+        fixture.correlationId,
+      ],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function readDispatchFixtureStatus(
+  owner: Client,
+  fixtureId: string,
+): Promise<string | undefined> {
+  await owner.query("begin transaction read only");
+  try {
+    await owner.query("set local role provena_migrator");
+    const result = await owner.query<{ readonly status: string }>(
+      `select event_row.status::text
+       from app.outbox_events as event_row
+       where event_row.id = $1::uuid`,
+      [fixtureId],
+    );
+    await owner.query("commit");
+    return result.rows[0]?.status;
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * The row must reach `succeeded` through the dispatcher; a dead letter is a
+ * definite failure and is reported without waiting for the timeout.
+ */
+async function waitForDispatchFixturePublished(
+  owner: Client,
+  fixtureId: string,
+): Promise<void> {
+  const deadline = Date.now() + dispatchTimeoutMilliseconds;
+  while (Date.now() < deadline) {
+    const status = await readDispatchFixtureStatus(owner, fixtureId);
+    if (status === "succeeded") return;
+    if (status === undefined || status === "dead_lettered") {
+      throw new Error(failureMessage);
+    }
+    await delay(pollIntervalMilliseconds);
+  }
+  throw new Error(failureMessage);
+}
+
+async function removeDispatchFixture(
+  owner: Client,
+  fixtureId: string,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    // Outbox payloads are immutable by trigger; the lane owns this row, so the
+    // cleanup runs with triggers disabled the way the worker lane does.
+    await owner.query("set local session_replication_role = replica");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `delete from app.operator_tasks as task_row
+       where task_row.dedupe_key = $1::text`,
+      [`outbox_event:${fixtureId}`],
+    );
+    await owner.query(
+      `delete from app.outbox_events as event_row
+       where event_row.id = $1::uuid`,
+      [fixtureId],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function verifyOutboxDispatch(): Promise<void> {
+  const prepared = prepareLocalSupabaseSession();
+  if (!("session" in prepared)) throw new Error(failureMessage);
+
+  const owner = new Client({
+    application_name: "provena_workflow_runtime_verify_owner",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  const fixture = createDispatchFixture();
+  let ownerConnected = false;
+  let fixtureInserted = false;
+  let failed = false;
+
+  try {
+    await requireReadyTopology(prepared.session.runtime);
+    await owner.connect();
+    ownerConnected = true;
+    await insertDispatchFixture(owner, fixture);
+    fixtureInserted = true;
+    const runId = await invokeFunction(dispatcherFunctionId);
+    await waitForDispatchFixturePublished(owner, fixture.id);
+    await verifyDispatchRun(runId);
+  } catch {
+    failed = true;
+  } finally {
+    if (ownerConnected && fixtureInserted) {
+      await removeDispatchFixture(owner, fixture.id).catch(
+        () => (failed = true),
+      );
+    }
+    if (ownerConnected) await owner.end().catch(() => (failed = true));
+    if (!prepared.session.dispose()) failed = true;
+  }
+
+  if (failed) throw new Error(failureMessage);
 }
 
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
@@ -195,7 +466,9 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     const devServer = startPnpm(["dev:inngest"]);
     children.push(devServer);
     await waitForHttp("http://127.0.0.1:8288", devServer);
-    await verifyCanaryRun(await invokeCanary());
+    await verifyRegisteredFunctions();
+    await verifyCanaryRun(await invokeFunction("infrastructure-canary"));
+    await verifyOutboxDispatch();
   } finally {
     for (const child of children.reverse()) await stopChild(child);
   }

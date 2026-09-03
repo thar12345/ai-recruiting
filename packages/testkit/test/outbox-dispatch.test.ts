@@ -80,7 +80,12 @@ describe("dispatchOutboxBatch", () => {
     const result = await dispatchOutboxBatch(ports(), command());
 
     expect(result.outcomes).toEqual([
-      { eventId, outcome: "published", reasonCode: null },
+      {
+        eventId,
+        eventType: "provena/provider-command.execute.requested.v1",
+        outcome: "published",
+        reasonCode: null,
+      },
     ]);
     expect(publisher.published).toHaveLength(1);
     expect(publisher.published[0]?.externalEventId).toBe(eventId);
@@ -127,6 +132,7 @@ describe("dispatchOutboxBatch", () => {
     expect(result.outcomes).toEqual([
       {
         eventId,
+        eventType: "provena/not-registered.requested.v1",
         outcome: "dead_lettered",
         reasonCode: "outbox_permanent_failure",
       },
@@ -170,6 +176,7 @@ describe("dispatchOutboxBatch", () => {
 
     expect(result.outcomes[0]).toEqual({
       eventId,
+      eventType: "provena/provider-command.execute.requested.v1",
       outcome: "retry_scheduled",
       reasonCode: "publisher_unavailable",
     });
@@ -262,7 +269,12 @@ describe("dispatchOutboxBatch", () => {
         payload: row.payload,
         payloadSchemaVersion: row.payloadSchemaVersion,
       },
-      outcome ?? { eventId, outcome: "published", reasonCode: null },
+      outcome ?? {
+        eventId,
+        eventType: row.eventType,
+        outcome: "published",
+        reasonCode: null,
+      },
     );
 
     assertNoPersonalData("outbox dispatch telemetry", record);

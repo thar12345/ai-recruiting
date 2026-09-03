@@ -98,6 +98,8 @@ export interface OutboxEventPublisherPort {
 
 export type OutboxDispatchOutcome = Readonly<{
   eventId: string;
+  /** The row's stored `event_type`: a registry name, or the unknown one it was dead-lettered for. */
+  eventType: string;
   outcome: "claim_lost" | "dead_lettered" | "published" | "retry_scheduled";
   reasonCode: string | null;
 }>;
@@ -123,11 +125,16 @@ type DispatchPorts = Readonly<{
 }>;
 
 function outcome(
-  eventId: string,
+  event: ClaimedOutboxEvent,
   value: OutboxDispatchOutcome["outcome"],
   reasonCode: string | null = null,
 ): OutboxDispatchOutcome {
-  return Object.freeze({ eventId, outcome: value, reasonCode });
+  return Object.freeze({
+    eventId: event.id,
+    eventType: event.eventType,
+    outcome: value,
+    reasonCode,
+  });
 }
 
 async function finalizeFailure(
@@ -154,7 +161,7 @@ async function finalizeFailure(
   });
 
   if (finalization === "claim_lost") {
-    return outcome(event.id, "claim_lost", errorCode);
+    return outcome(event, "claim_lost", errorCode);
   }
 
   if (plan.decision === "dead_letter") {
@@ -165,10 +172,10 @@ async function finalizeFailure(
       subjectType: "outbox_event",
       type: "provider_failure",
     });
-    return outcome(event.id, "dead_lettered", plan.reason);
+    return outcome(event, "dead_lettered", plan.reason);
   }
 
-  return outcome(event.id, "retry_scheduled", errorCode);
+  return outcome(event, "retry_scheduled", errorCode);
 }
 
 async function dispatchOne(
@@ -221,8 +228,8 @@ async function dispatchOne(
   // eligible and is sent again under the same event ID; that duplicate is the
   // cheap half of the trade ADR 0005 makes, and the consumer absorbs it.
   return finalization === "claim_lost"
-    ? outcome(event.id, "claim_lost", "publication_acknowledgment_lost")
-    : outcome(event.id, "published");
+    ? outcome(event, "claim_lost", "publication_acknowledgment_lost")
+    : outcome(event, "published");
 }
 
 /**

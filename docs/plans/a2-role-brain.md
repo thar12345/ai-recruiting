@@ -66,7 +66,9 @@ Triage work.
 - The user explicitly authorized a temporary A2-only dispatcher rather than
   waiting for Engineer B. Its SQL allowlist and repository hard-pin exactly one
   Role Brain event and reject B/Company/Outreach event types. It does not
-  replace or modify the future generic dispatcher.
+  replace or modify the future generic dispatcher. Status 2026-09-02: PRO-16
+  turned that temporary A2 adapter into the shared `dispatch-outbox-v1`, which
+  drains every registered event; the Role Brain workers are unchanged.
 - A1's complete workspace projection and B-A1-READ are not published. A2 owns
   only the Brain/transcript projection and approval operand. Slack, warm-up,
   contacted/in-sequence, and suppression remain unavailable until their owners

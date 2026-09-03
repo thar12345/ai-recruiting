@@ -934,7 +934,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 1 and
+            .function_count == 6 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1090,7 +1090,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 1 and
+            .function_count == 6 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1144,7 +1144,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 1 and
+            .data.functionCount == 6 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1163,15 +1163,29 @@ jobs:
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${functions_file}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=2"
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=10"
           jq --exit-status '
-            (.data | length) == 1 and
-            .data[0].app.id == "provena-workflows" and
-            .data[0].id == "infrastructure-canary" and
-            .data[0].slug == "infrastructure-canary" and
-            (.data[0].isArchived // false) == false and
-            (.data[0].isPaused // false) == false and
-            (.data[0].triggers | length) == 0 and
+            (.data | length) == 6 and
+            all(.data[]; .app.id == "provena-workflows") and
+            all(.data[]; .slug == .id) and
+            all(.data[]; (.isArchived // false) == false) and
+            all(.data[]; (.isPaused // false) == false) and
+            ([.data[].id] | sort) == [
+              "dispatch-outbox-v1",
+              "generate-role-brain-diff-v1",
+              "generate-role-brain-diff-v1-failure",
+              "generate-role-brain-v1",
+              "generate-role-brain-v1-failure",
+              "infrastructure-canary"
+            ] and
+            ([.data[] | [.id, (.triggers | length)]] | sort) == [
+              ["dispatch-outbox-v1", 2],
+              ["generate-role-brain-diff-v1", 1],
+              ["generate-role-brain-diff-v1-failure", 1],
+              ["generate-role-brain-v1", 1],
+              ["generate-role-brain-v1-failure", 1],
+              ["infrastructure-canary", 0]
+            ] and
             (.page.hasMore // false) == false
           ' "${functions_file}" > /dev/null
 
@@ -1920,7 +1934,7 @@ jobs:
             test "${registry_status}" = "200"
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 1 and
+              .function_count == 6 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -1940,15 +1954,29 @@ jobs:
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=2"
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=10"
             jq --exit-status '
-              (.data | length) == 1 and
-              .data[0].app.id == "provena-workflows" and
-              .data[0].id == "infrastructure-canary" and
-              .data[0].slug == "infrastructure-canary" and
-              (.data[0].isArchived // false) == false and
-              (.data[0].isPaused // false) == false and
-              (.data[0].triggers | length) == 0 and
+              (.data | length) == 6 and
+              all(.data[]; .app.id == "provena-workflows") and
+              all(.data[]; .slug == .id) and
+              all(.data[]; (.isArchived // false) == false) and
+              all(.data[]; (.isPaused // false) == false) and
+              ([.data[].id] | sort) == [
+                "dispatch-outbox-v1",
+                "generate-role-brain-diff-v1",
+                "generate-role-brain-diff-v1-failure",
+                "generate-role-brain-v1",
+                "generate-role-brain-v1-failure",
+                "infrastructure-canary"
+              ] and
+              ([.data[] | [.id, (.triggers | length)]] | sort) == [
+                ["dispatch-outbox-v1", 2],
+                ["generate-role-brain-diff-v1", 1],
+                ["generate-role-brain-diff-v1-failure", 1],
+                ["generate-role-brain-v1", 1],
+                ["generate-role-brain-v1-failure", 1],
+                ["infrastructure-canary", 0]
+              ] and
               (.page.hasMore // false) == false
             ' "${functions_file}" > /dev/null
 

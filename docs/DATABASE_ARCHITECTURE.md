@@ -1,6 +1,6 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract. The default-deny baseline, checked product slices, and A2 transcript-to-grounded-draft Role Brain generation, immutable human editing, exact-current approval, and human-reviewed weekly diffs are live. A2 activates only its protected transcript/generation/diff/review/read commands and event-specific dispatcher; the remaining target capabilities stay inactive.<br>
+**Status:** Accepted V1 logical/physical contract. The default-deny baseline, checked product slices, and A2 transcript-to-grounded-draft Role Brain generation, immutable human editing, exact-current approval, and human-reviewed weekly diffs are live. A2 activates only its protected transcript/generation/diff/review/read commands; the shared `dispatch-outbox-v1` drains every registered outbox event through the worker-only dispatch functions, and the remaining target capabilities stay inactive.<br>
 **Last updated:** September 2, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
