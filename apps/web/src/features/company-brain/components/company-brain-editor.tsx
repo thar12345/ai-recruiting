@@ -276,7 +276,7 @@ export function CompanyBrainEditor({
                       pendingFocusKey.current =
                         section.items[itemIndex + 1]?.clientKey ??
                         section.items[itemIndex - 1]?.clientKey ??
-                        `add:${section.section}`;
+                        section.section;
                       updateSection(sectionIndex, {
                         ...section,
                         items: section.items.filter(
@@ -293,7 +293,7 @@ export function CompanyBrainEditor({
             {section.items.length < caps[section.section] ? (
               <Button
                 className="self-start"
-                ref={focusRef(`add:${section.section}`)}
+                ref={focusRef(section.section)}
                 type="button"
                 variant="outline"
                 onClick={() => {
