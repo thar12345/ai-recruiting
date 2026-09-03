@@ -1,6 +1,6 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime and the A2 Role Brain generation and weekly-diff slices are implemented. A2 registers and dispatches exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`, then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. Its SQL dispatcher functions hard-reject any non-A2 allowlist; Company Brain and Engineer B events remain queued and unconsumed. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime and the A2 Role Brain generation and weekly-diff slices are implemented. A2 registers and dispatches exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`, then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. Its SQL dispatcher functions hard-reject any non-A2 allowlist; Company Brain and Engineer B events remain queued and unconsumed. The contracts registry also names `provena/role-sending.setup.requested.v1` and `provena/role-sending.mailbox.requested.v1` with PII-free envelopes, but `private.setup_role_sending` still writes the legacy `role_sending.setup_requested` type, the A2 dispatcher rejects both, nothing publishes them, and the `provision-role-sending-v1` consumer does not exist. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
 **Last updated:** September 2, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
@@ -81,22 +81,24 @@ Events contain opaque durable IDs and non-sensitive control values only. They ne
 
 Initial registry:
 
-| Event name                                          | `recordId` means                          | Consumer                  |
-| --------------------------------------------------- | ----------------------------------------- | ------------------------- |
-| `provena/outbox.scan.requested.v1`                  | requested Outbox Event or scan request ID | dispatcher                |
-| `provena/webhook.process.requested.v1`              | Webhook Inbox row                         | inbox processor           |
-| `provena/company-brain.generate.requested.v1`       | pending Company Brain `app.job_runs.id`   | brain generator           |
-| `provena/role-brain.generate.requested.v1`          | Role Brain generation request/AI run      | brain generator           |
-| `provena/role-brain.diff.requested.v1`              | Role Brain weekly-diff job                | brain diff generator      |
-| `provena/strategy.generate.requested.v1`            | Strategy generation request               | strategy generator        |
-| `provena/sourcing-run.execute.requested.v1`         | Sourcing Run                              | sourcing executor         |
-| `provena/candidate-evaluation.execute.requested.v1` | evaluation batch/job                      | evaluator                 |
-| `provena/publication.enrich.requested.v1`           | Campaign Publication Batch                | enrichment workflow       |
-| `provena/provider-command.execute.requested.v1`     | idempotent provider command               | provider command executor |
-| `provena/reply.classify.requested.v1`               | Reply                                     | classifier                |
-| `provena/message-draft.generate.requested.v1`       | Message Draft                             | drafting workflow         |
-| `provena/provider.reconcile.requested.v1`           | Provider Connection/cursor                | reconciler                |
-| `provena/recovery.scan.requested.v1`                | recovery scan record                      | stale-work recovery       |
+| Event name                                          | `recordId` means                          | Consumer                    |
+| --------------------------------------------------- | ----------------------------------------- | --------------------------- |
+| `provena/outbox.scan.requested.v1`                  | requested Outbox Event or scan request ID | dispatcher                  |
+| `provena/webhook.process.requested.v1`              | Webhook Inbox row                         | inbox processor             |
+| `provena/company-brain.generate.requested.v1`       | pending Company Brain `app.job_runs.id`   | brain generator             |
+| `provena/role-brain.generate.requested.v1`          | Role Brain generation request/AI run      | brain generator             |
+| `provena/role-brain.diff.requested.v1`              | Role Brain weekly-diff job                | brain diff generator        |
+| `provena/strategy.generate.requested.v1`            | Strategy generation request               | strategy generator          |
+| `provena/sourcing-run.execute.requested.v1`         | Sourcing Run                              | sourcing executor           |
+| `provena/candidate-evaluation.execute.requested.v1` | evaluation batch/job                      | evaluator                   |
+| `provena/publication.enrich.requested.v1`           | Campaign Publication Batch                | enrichment workflow         |
+| `provena/provider-command.execute.requested.v1`     | idempotent provider command               | provider command executor   |
+| `provena/role-sending.setup.requested.v1`           | sending domain                            | `provision-role-sending-v1` |
+| `provena/role-sending.mailbox.requested.v1`         | sending inbox                             | `provision-role-sending-v1` |
+| `provena/reply.classify.requested.v1`               | Reply                                     | classifier                  |
+| `provena/message-draft.generate.requested.v1`       | Message Draft                             | drafting workflow           |
+| `provena/provider.reconcile.requested.v1`           | Provider Connection/cursor                | reconciler                  |
+| `provena/recovery.scan.requested.v1`                | recovery scan record                      | stale-work recovery         |
 
 Outbox event types map one-to-one to a registry entry in checked-in code. Unknown event names or schema versions are dead-lettered with a safe operator task; they are never guessed or silently discarded.
 
