@@ -33,7 +33,6 @@ function isoHoursBefore(hours: number): string {
 
 function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
   return Object.freeze({
-    configuredDailyCap: null,
     effectiveDailyCap: 15,
     elapsedHours: 500,
     email: "sarah@warpcareers.com",

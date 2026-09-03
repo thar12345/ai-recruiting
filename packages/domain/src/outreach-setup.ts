@@ -32,12 +32,6 @@ export const outreachSetupStates = Object.freeze([
 ] as const satisfies readonly OutreachSetupState[]);
 
 export type SendingInboxSnapshot = Readonly<{
-  /**
-   * Sends per day the provider reports for this mailbox. Provider-owned and
-   * informational: Provena's own cap is the policy figure, and null here means
-   * the provider has not reported one.
-   */
-  dailyCap: number | null;
   email: string;
   healthScore: number | null;
   id: string;
@@ -49,6 +43,14 @@ export type SendingInboxSnapshot = Readonly<{
   signatureText: string;
   slowRampEnabled: boolean;
   warmupEnabled: boolean;
+  /**
+   * The sample behind `healthScore`: warm-up emails the provider reports as
+   * sent and as landing in the inbox over the score's window. Informational,
+   * so the health floor can be reviewed against real counts; never a gate
+   * operand. Null until the provider has reported them.
+   */
+  warmupInboxCount: number | null;
+  warmupSentCount: number | null;
   warmupStartedAt: Date | null;
   warmupStatus: InboxWarmupStatus;
 }>;
@@ -137,8 +139,7 @@ export function evaluateSendingInbox(
   return Object.freeze({
     // Provena's figure, not the provider's. Every mailbox may send the same
     // number, so this is the policy value rather than anything read off the
-    // row; the provider's own reported cap stays on the snapshot so a
-    // disagreement is visible rather than silently resolved.
+    // row.
     effectiveDailyCap: policy.inboxDailySendCap,
     gate,
     inbox,

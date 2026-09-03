@@ -25,7 +25,6 @@ export type OutreachInboxGateCode =
   "health_below_threshold" | "health_unknown" | "not_started" | "time_floor";
 
 export type OutreachInboxView = Readonly<{
-  configuredDailyCap: number | null;
   /** "First Last": the From name the provider composes from the two names. */
   sendsAs: string;
   signatureText: string;
@@ -141,7 +140,6 @@ function toInboxView(
   now: Date,
 ): OutreachInboxView {
   return Object.freeze({
-    configuredDailyCap: readiness.inbox.dailyCap,
     sendsAs: `${readiness.inbox.firstName} ${readiness.inbox.lastName}`,
     signatureText: readiness.inbox.signatureText,
     effectiveDailyCap: readiness.effectiveDailyCap,
