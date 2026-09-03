@@ -100,37 +100,38 @@ The table records the implemented root command contract, including the local
 Auth foundation commands. Later product features add provider, webhook, browser
 Auth, and business-integration commands only when those capabilities exist.
 
-| Command                                                         | Purpose                                                                                       |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `pnpm local:setup`                                              | initialize/reset generic local services and deployable environment files                      |
-| `pnpm local:health`                                             | verify topology and actual web/worker database access without mutation                        |
-| `pnpm local:members:configure`                                  | privately record exactly three local Google operator emails once per worktree                 |
-| `pnpm local:members:require-empty`                              | fail closed unless the local database has zero active Members                                 |
-| `pnpm local:members:sync`                                       | ensure the three configured emails are active local Members                                   |
-| `pnpm dev`                                                      | run web, workflows, and local Inngest together                                                |
-| `pnpm dev:web`                                                  | run only `apps/web` on 3000                                                                   |
-| `pnpm dev:workflows`                                            | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                                        |
-| `pnpm dev:inngest`                                              | run pinned Inngest Dev Server against `http://127.0.0.1:3001/api/inngest`                     |
-| `pnpm supabase:start`                                           | start checked-in local Supabase stack                                                         |
-| `pnpm supabase:stop`                                            | stop local stack without deleting volumes                                                     |
-| `pnpm supabase:status`                                          | print local service status; never print secrets in CI logs                                    |
-| `pnpm db:migration:new -- <name>`                               | create timestamped Supabase SQL migration                                                     |
-| `pnpm db:reset`                                                 | destroy/recreate the local DB from migrations and ordered seed files                          |
-| `pnpm db:test`                                                  | run foundation and dormant V1 pgTAP migration, structure, RLS, grant, and invariant contracts |
-| `pnpm db:drift`                                                 | compare migrations, live local schema, and Prisma projection                                  |
-| `pnpm test:auth-foundation`                                     | race Member binds and final-Member revokes; prove continuing access denial                    |
-| `pnpm members:bootstrap --email <email> --environment <target>` | initialize the sole first Member through the owner-only protected command                     |
-| `pnpm db:hosted:provision -- staging`                           | provision and verify the external generic staging database                                    |
-| `pnpm db:validate`                                              | validate the checked Prisma projection without database credentials                           |
-| `pnpm db:generate`                                              | validate and generate Prisma client                                                           |
-| `pnpm db:generate:check`                                        | regenerate the ignored client twice and verify byte-for-byte determinism                      |
-| `pnpm lint:migration-authority`                                 | reject Prisma migration artifacts and executable Prisma write/introspection paths             |
-| `pnpm test`                                                     | all fast unit/component tests                                                                 |
-| `pnpm test:integration`                                         | production-mode worker readiness, Inngest registry, and PII-free canary                       |
-| `pnpm backup:recovery:smoke`                                    | create a classified local archive and prove isolated recovery and cleanup                     |
-| `pnpm test:e2e`                                                 | production and development Playwright suites                                                  |
-| `pnpm check`                                                    | Prisma generation, formatting, lint, dependency rules, types, tests, builds                   |
-| `pnpm check:foundation`                                         | `check` plus clean DB replay/tests/drift, runtime roles, and workflow canary                  |
+| Command                                                         | Purpose                                                                                        |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `pnpm local:setup`                                              | initialize/reset generic local services and deployable environment files                       |
+| `pnpm local:health`                                             | verify topology and actual web/worker database access without mutation                         |
+| `pnpm local:members:configure`                                  | privately record exactly three local Google operator emails once per worktree                  |
+| `pnpm local:members:require-empty`                              | fail closed unless the local database has zero active Members                                  |
+| `pnpm local:members:sync`                                       | ensure the three configured emails are active local Members                                    |
+| `pnpm dev`                                                      | run web, workflows, and local Inngest together                                                 |
+| `pnpm dev:web`                                                  | run only `apps/web` on 3000                                                                    |
+| `pnpm dev:workflows`                                            | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                                         |
+| `pnpm dev:inngest`                                              | run pinned Inngest Dev Server against `http://127.0.0.1:3001/api/inngest`                      |
+| `pnpm supabase:start`                                           | start checked-in local Supabase stack                                                          |
+| `pnpm supabase:stop`                                            | stop local stack without deleting volumes                                                      |
+| `pnpm supabase:status`                                          | print local service status; never print secrets in CI logs                                     |
+| `pnpm db:migration:new -- <name>`                               | create timestamped Supabase SQL migration                                                      |
+| `pnpm db:reset`                                                 | destroy/recreate the local DB from migrations and ordered seed files                           |
+| `pnpm db:test`                                                  | run foundation and dormant V1 pgTAP migration, structure, RLS, grant, and invariant contracts  |
+| `pnpm db:drift`                                                 | compare migrations, live local schema, and Prisma projection                                   |
+| `pnpm test:auth-foundation`                                     | race Member binds and final-Member revokes; prove continuing access denial                     |
+| `pnpm test:worker-foundation`                                   | drain synthetic outbox rows and raise operator tasks as the worker login; refuse the web login |
+| `pnpm members:bootstrap --email <email> --environment <target>` | initialize the sole first Member through the owner-only protected command                      |
+| `pnpm db:hosted:provision -- staging`                           | provision and verify the external generic staging database                                     |
+| `pnpm db:validate`                                              | validate the checked Prisma projection without database credentials                            |
+| `pnpm db:generate`                                              | validate and generate Prisma client                                                            |
+| `pnpm db:generate:check`                                        | regenerate the ignored client twice and verify byte-for-byte determinism                       |
+| `pnpm lint:migration-authority`                                 | reject Prisma migration artifacts and executable Prisma write/introspection paths              |
+| `pnpm test`                                                     | all fast unit/component tests                                                                  |
+| `pnpm test:integration`                                         | production-mode worker readiness, Inngest registry, and PII-free canary                        |
+| `pnpm backup:recovery:smoke`                                    | create a classified local archive and prove isolated recovery and cleanup                      |
+| `pnpm test:e2e`                                                 | production and development Playwright suites                                                   |
+| `pnpm check`                                                    | Prisma generation, formatting, lint, dependency rules, types, tests, builds                    |
+| `pnpm check:foundation`                                         | `check` plus clean DB replay/tests/drift, runtime roles, and workflow canary                   |
 
 Implemented commands are non-interactive in CI. Local database commands are
 bound to the repository's fixed loopback target and accept no caller-supplied
@@ -160,7 +161,11 @@ worker database URL, and the workflow file never receives the web database URL.
 `.env.example` is a reference contract, not input copied by
 the setup command. Existing files are preserved byte-for-byte and are not
 validated or refreshed; intentionally remove the exact ignored file before
-rerunning setup when regeneration is required. Each app's config schema rejects
+rerunning setup when regeneration is required. Checkouts set up before
+`INTERNAL_SERVICE_TOKEN` became required (web also needs
+`WORKFLOWS_INTERNAL_BASE_URL`) must delete all three `.env.local` files and
+rerun `pnpm local:setup`; until then both apps refuse to start with a config
+validation error naming the missing variable. Each app's config schema rejects
 a variable that belongs exclusively to the other deployment when `APP_ENV` is
 hosted; local files may contain shared fake values only when the test harness
 needs them.
@@ -356,6 +361,8 @@ Vitest resolves the marker package `server-only` to a checked-in no-op test stub
 - local web/worker login provisioning and read-only runtime health checks;
 - Auth hook, exact-grant, bind-race, and immediate-revocation checks through the
   real local Auth/database roles;
+- outbox claim, lease, publication, dead-letter, and operator-task checks through
+  the real worker login, with the web login refused;
 - pgTAP foundation, dormant V1, and Auth structure, RLS, grant, invariant, and
   migration tests;
 - migration-ledger, live-schema, and Prisma-projection drift verification;
@@ -405,10 +412,10 @@ the same `pnpm check` and `pnpm test:e2e` scripts documented for local use. The
 scan redacts findings and permits only fingerprint-specific reviewed fake/example
 baselines. A separate database workflow runs on every pull request and push to
 `main`. Its separately reported steps run `pnpm local:setup`,
-`pnpm local:health`, `pnpm test:auth-foundation`, `pnpm db:test`, and
-`pnpm db:drift` against the full local Supabase stack. It then runs the neutral
-workflow runtime and isolated backup recovery smokes before asserting that no
-tracked or untracked non-ignored input changed.
+`pnpm local:health`, `pnpm test:auth-foundation`, `pnpm test:worker-foundation`,
+`pnpm db:test`, and `pnpm db:drift` against the full local Supabase stack. It
+then runs the neutral workflow runtime and isolated backup recovery smokes
+before asserting that no tracked or untracked non-ignored input changed.
 
 The database lane pins Docker 29.7.2 because the GitHub-hosted Ubuntu 24.04
 image's bundled Docker release is below the repository's supported minimum. It
@@ -445,8 +452,8 @@ pnpm supabase:stop
 ```
 
 `pnpm check:foundation` combines bootstrap/health, Auth binding/revocation,
-database replay/tests/drift, repository checks and both builds, and the neutral
-workflow canary. The
+worker outbox dispatch and operator-task access, database replay/tests/drift,
+repository checks and both builds, and the neutral workflow canary. The
 clean-clone flow must leave `git status --short` empty, make no external network call except
 dependency/container acquisition, send no email/Slack/LinkedIn action, and prove
 only generic local services and infrastructure checks. Product workflows are

@@ -27,7 +27,18 @@ import type {
  * answer a reconciliation question at all.
  */
 
+export type IdempotencyAmbiguity = Readonly<{
+  observedAt: Date;
+  reasonCode: string;
+}>;
+
 type IdempotencyRecord = {
+  /**
+   * Set while a held claim could not be reconciled, mirroring the
+   * `{state: "ambiguous"}` response the database store keeps for an operator
+   * query. Cleared when a later attempt takes the lapsed claim over.
+   */
+  ambiguity: IdempotencyAmbiguity | null;
   completedAt: Date | null;
   errorCode: string | null;
   expiresAt: Date;
@@ -39,6 +50,17 @@ type IdempotencyRecord = {
 
 export class InMemoryProviderIdempotency implements ProviderIdempotencyPort {
   readonly records = new Map<string, IdempotencyRecord>();
+
+  /** The recorded ambiguity of one effect, or null when it has none. */
+  ambiguityOf(
+    scope: string,
+    idempotencyKey: string,
+  ): IdempotencyAmbiguity | null {
+    return (
+      this.records.get(this.#key(scope, idempotencyKey))?.ambiguity ?? null
+    );
+  }
+
   /**
    * True only while this fake is inside its own write. A provider fake asserts
    * it is false when it is called, which is how "a provider network call never
@@ -72,6 +94,7 @@ export class InMemoryProviderIdempotency implements ProviderIdempotencyPort {
 
       if (existing === undefined) {
         this.records.set(key, {
+          ambiguity: null,
           completedAt: null,
           errorCode: null,
           expiresAt: new Date(
@@ -104,6 +127,7 @@ export class InMemoryProviderIdempotency implements ProviderIdempotencyPort {
         return Object.freeze({ outcome: "in_flight" as const });
       }
 
+      existing.ambiguity = null;
       existing.expiresAt = new Date(
         request.now.getTime() + request.leaseSeconds * 1_000,
       );
@@ -145,6 +169,25 @@ export class InMemoryProviderIdempotency implements ProviderIdempotencyPort {
       record.completedAt = request.now;
       record.errorCode = request.errorCode;
       record.status = "failed";
+    });
+
+  markAmbiguous = async (request: {
+    idempotencyKey: string;
+    now: Date;
+    reasonCode: string;
+    scope: string;
+  }): Promise<void> =>
+    this.#inTransaction(() => {
+      const record = this.records.get(
+        this.#key(request.scope, request.idempotencyKey),
+      );
+      if (record === undefined || record.status !== "processing") {
+        return;
+      }
+      record.ambiguity = Object.freeze({
+        observedAt: request.now,
+        reasonCode: request.reasonCode,
+      });
     });
 
   release = async (request: {

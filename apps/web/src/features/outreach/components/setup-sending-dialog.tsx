@@ -1,15 +1,27 @@
 "use client";
 
-/** One mailbox as the CPL is typing it: an address and the person behind it. */
+/**
+ * One mailbox as the CPL is typing it: an address and the person behind it.
+ * The person is a first and a last name because the sending provider requires
+ * both per mailbox and composes the From name from them.
+ */
 type InboxDraft = {
+  firstName: string;
+  lastName: string;
   localPart: string;
-  senderDisplayName: string;
   signatureText: string;
+};
+
+const emptyInboxDraft: InboxDraft = {
+  firstName: "",
+  lastName: "",
+  localPart: "",
+  signatureText: "",
 };
 
 import { useActionState, useId, useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 
 import { maximumRoleInboxes } from "@provena/application";
 import {
@@ -46,6 +58,7 @@ import { Input } from "@/components/ui/input";
 import { setupRoleSendingAction } from "@/features/outreach/sending-actions";
 import {
   idleSendingMutationState,
+  type InboxFieldName,
   type SendingMutationState,
 } from "@/features/outreach/sending-action-state";
 import { type OutreachSendingView } from "@/features/outreach/sending-view-model";
@@ -62,6 +75,8 @@ import { type OutreachSendingView } from "@/features/outreach/sending-view-model
  * field validates against the same normalizer the Server Action re-runs, so a
  * malformed hostname is refused here instead of failing after submission.
  */
+
+const maximumNameLength = 60;
 
 function ConfirmButton({ disabled }: Readonly<{ disabled: boolean }>) {
   const t = useTranslations("Product.Outreach.sending");
@@ -86,6 +101,7 @@ function OrderFeedback({
   state,
 }: Readonly<{ id: string; state: SendingMutationState }>) {
   const t = useTranslations("Product.Outreach.sending");
+  const format = useFormatter();
   if (state.status === "idle" || state.status === "blocked") return null;
 
   const success = state.status === "success";
@@ -103,6 +119,16 @@ function OrderFeedback({
       case "inbox-required":
         message = t("order.feedback.inboxRequired");
         break;
+      case "invalid-inbox-fields": {
+        const positions = [
+          ...new Set(state.inboxFields.map((entry) => entry.position)),
+        ].sort((left, right) => left - right);
+        message = t("order.feedback.inboxFields", {
+          count: positions.length,
+          positions: format.list(positions.map((position) => String(position))),
+        });
+        break;
+      }
       case "not-found":
         message = t("order.feedback.roleMissing");
         break;
@@ -143,12 +169,12 @@ export function SetupSendingDialog({
   );
   const fieldId = useId();
   const feedbackId = useId();
-  // Each mailbox is a different person, so a row carries all three fields
+  // Each mailbox is a different person, so a row carries all four fields
   // together. They travel to the action as one JSON value for the same reason:
   // parallel fields can lose their alignment and put one person's name on
   // another's address.
   const [inboxes, setInboxes] = useState<readonly InboxDraft[]>(() => [
-    { localPart: "", senderDisplayName: "", signatureText: "" },
+    emptyInboxDraft,
   ]);
   // One key for the life of this dialog. Re-submitting after a failure reaches
   // the same outbox row rather than ordering a second domain, and a successful
@@ -169,10 +195,31 @@ export function SetupSendingDialog({
   const complete = inboxes.filter(
     (inbox) =>
       inbox.localPart.trim() !== "" &&
-      inbox.senderDisplayName.trim() !== "" &&
+      inbox.firstName.trim() !== "" &&
+      inbox.lastName.trim() !== "" &&
       inbox.signatureText.trim() !== "",
   );
   const canSubmit = normalizedDomain.ok && complete.length === inboxes.length;
+
+  // The action names the row and the field it refused, so the refusal lands
+  // on the input the CPL has to fix rather than only in the summary alert.
+  function fieldInvalid(index: number, field: InboxFieldName): boolean {
+    return (
+      state.status === "error" &&
+      state.code === "invalid-inbox-fields" &&
+      state.inboxFields.some(
+        (entry) => entry.position === index + 1 && entry.field === field,
+      )
+    );
+  }
+
+  function updateInbox(index: number, patch: Partial<InboxDraft>): void {
+    setInboxes((current) =>
+      current.map((entry, entryIndex) =>
+        entryIndex === index ? { ...entry, ...patch } : entry,
+      ),
+    );
+  }
 
   return (
     <Dialog defaultOpen={defaultOpen}>
@@ -239,127 +286,150 @@ export function SetupSendingDialog({
                 {t("order.fields.inboxes")}
               </FieldLabel>
               <ul className="flex flex-col gap-3">
-                {inboxes.map((inbox, index) => (
-                  <li
-                    key={index}
-                    className="flex flex-col gap-3 rounded-lg border p-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium">
-                        {t("order.fields.mailboxHeading", {
-                          position: index + 1,
-                        })}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={inboxes.length === 1 || pending}
-                        aria-label={t("order.removeInbox", {
-                          position: index + 1,
-                        })}
-                        onClick={() =>
-                          setInboxes((current) =>
-                            current.filter(
-                              (_, entryIndex) => entryIndex !== index,
-                            ),
-                          )
-                        }
-                      >
-                        <XIcon data-icon="inline-start" aria-hidden="true" />
-                      </Button>
-                    </div>
+                {inboxes.map((inbox, index) => {
+                  const rowId = `${fieldId}-inbox-${String(index)}`;
+                  const localPartInvalid = fieldInvalid(index, "localPart");
+                  const firstNameInvalid = fieldInvalid(index, "firstName");
+                  const lastNameInvalid = fieldInvalid(index, "lastName");
+                  const signatureInvalid = fieldInvalid(index, "signatureText");
 
-                    <Field>
-                      <FieldLabel
-                        htmlFor={`${fieldId}-inbox-${String(index)}-local`}
-                      >
-                        {t("order.fields.localPartLabel")}
-                      </FieldLabel>
-                      <div className="flex items-center gap-2">
-                        <Input
-                          id={`${fieldId}-inbox-${String(index)}-local`}
-                          value={inbox.localPart}
-                          maxLength={64}
-                          onChange={(event) =>
+                  return (
+                    <li
+                      key={index}
+                      className="flex flex-col gap-3 rounded-lg border p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-medium">
+                          {t("order.fields.mailboxHeading", {
+                            position: index + 1,
+                          })}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={inboxes.length === 1 || pending}
+                          aria-label={t("order.removeInbox", {
+                            position: index + 1,
+                          })}
+                          onClick={() =>
                             setInboxes((current) =>
-                              current.map((entry, entryIndex) =>
-                                entryIndex === index
-                                  ? { ...entry, localPart: event.target.value }
-                                  : entry,
+                              current.filter(
+                                (_, entryIndex) => entryIndex !== index,
                               ),
                             )
                           }
-                          className="min-w-0 flex-1"
-                        />
-                        <span className="shrink-0 text-sm text-muted-foreground">
-                          {t("order.fields.atDomain", {
-                            domain: previewDomain,
-                          })}
-                        </span>
+                        >
+                          <XIcon data-icon="inline-start" aria-hidden="true" />
+                        </Button>
                       </div>
-                      <FieldDescription>
-                        {t("order.fields.localPartHint")}
-                      </FieldDescription>
-                    </Field>
 
-                    <Field>
-                      <FieldLabel
-                        htmlFor={`${fieldId}-inbox-${String(index)}-sender`}
-                      >
-                        {t("order.fields.sendsAsLabel")}
-                      </FieldLabel>
-                      <Input
-                        id={`${fieldId}-inbox-${String(index)}-sender`}
-                        value={inbox.senderDisplayName}
-                        maxLength={120}
-                        onChange={(event) =>
-                          setInboxes((current) =>
-                            current.map((entry, entryIndex) =>
-                              entryIndex === index
-                                ? {
-                                    ...entry,
-                                    senderDisplayName: event.target.value,
-                                  }
-                                : entry,
-                            ),
-                          )
-                        }
-                      />
-                      <FieldDescription>
-                        {t("order.fields.sendsAsHint")}
-                      </FieldDescription>
-                    </Field>
+                      <Field>
+                        <FieldLabel htmlFor={`${rowId}-local`}>
+                          {t("order.fields.localPartLabel")}
+                        </FieldLabel>
+                        <div className="flex items-center gap-2">
+                          <Input
+                            id={`${rowId}-local`}
+                            value={inbox.localPart}
+                            maxLength={64}
+                            aria-invalid={localPartInvalid}
+                            aria-describedby={`${rowId}-local-description`}
+                            onChange={(event) =>
+                              updateInbox(index, {
+                                localPart: event.target.value,
+                              })
+                            }
+                            className="min-w-0 flex-1"
+                          />
+                          <span className="shrink-0 text-sm text-muted-foreground">
+                            {t("order.fields.atDomain", {
+                              domain: previewDomain,
+                            })}
+                          </span>
+                        </div>
+                        <FieldDescription id={`${rowId}-local-description`}>
+                          {localPartInvalid
+                            ? t("order.fields.localPartInvalid")
+                            : t("order.fields.localPartHint")}
+                        </FieldDescription>
+                      </Field>
 
-                    <Field>
-                      <FieldLabel
-                        htmlFor={`${fieldId}-inbox-${String(index)}-signature`}
-                      >
-                        {t("order.fields.signatureLabel")}
-                      </FieldLabel>
-                      <Input
-                        id={`${fieldId}-inbox-${String(index)}-signature`}
-                        value={inbox.signatureText}
-                        maxLength={2_000}
-                        onChange={(event) =>
-                          setInboxes((current) =>
-                            current.map((entry, entryIndex) =>
-                              entryIndex === index
-                                ? {
-                                    ...entry,
-                                    signatureText: event.target.value,
-                                  }
-                                : entry,
-                            ),
-                          )
-                        }
-                      />
-                      <FieldDescription>
-                        {t("order.fields.signatureHint")}
-                      </FieldDescription>
-                    </Field>
-                  </li>
-                ))}
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field>
+                          <FieldLabel htmlFor={`${rowId}-first`}>
+                            {t("order.fields.firstName")}
+                          </FieldLabel>
+                          <Input
+                            id={`${rowId}-first`}
+                            value={inbox.firstName}
+                            maxLength={maximumNameLength}
+                            autoComplete="off"
+                            aria-invalid={firstNameInvalid}
+                            aria-describedby={`${rowId}-first-description`}
+                            onChange={(event) =>
+                              updateInbox(index, {
+                                firstName: event.target.value,
+                              })
+                            }
+                          />
+                          <FieldDescription id={`${rowId}-first-description`}>
+                            {firstNameInvalid
+                              ? t("order.fields.firstNameInvalid")
+                              : t("order.fields.firstNameDescription")}
+                          </FieldDescription>
+                        </Field>
+
+                        <Field>
+                          <FieldLabel htmlFor={`${rowId}-last`}>
+                            {t("order.fields.lastName")}
+                          </FieldLabel>
+                          <Input
+                            id={`${rowId}-last`}
+                            value={inbox.lastName}
+                            maxLength={maximumNameLength}
+                            autoComplete="off"
+                            aria-invalid={lastNameInvalid}
+                            aria-describedby={`${rowId}-last-description`}
+                            onChange={(event) =>
+                              updateInbox(index, {
+                                lastName: event.target.value,
+                              })
+                            }
+                          />
+                          <FieldDescription id={`${rowId}-last-description`}>
+                            {lastNameInvalid
+                              ? t("order.fields.lastNameInvalid")
+                              : t("order.fields.lastNameDescription")}
+                          </FieldDescription>
+                        </Field>
+                      </div>
+
+                      <Field>
+                        <FieldLabel htmlFor={`${rowId}-signature`}>
+                          {t("order.fields.signatureLabel")}
+                        </FieldLabel>
+                        <Input
+                          id={`${rowId}-signature`}
+                          value={inbox.signatureText}
+                          maxLength={2_000}
+                          aria-invalid={signatureInvalid}
+                          aria-describedby={`${rowId}-signature-description`}
+                          onChange={(event) =>
+                            updateInbox(index, {
+                              signatureText: event.target.value,
+                            })
+                          }
+                        />
+                        <FieldDescription id={`${rowId}-signature-description`}>
+                          {signatureInvalid
+                            ? t("order.fields.signatureInvalid")
+                            : t("order.fields.signatureHint")}
+                        </FieldDescription>
+                      </Field>
+                    </li>
+                  );
+                })}
               </ul>
               <Button
                 type="button"
@@ -367,10 +437,7 @@ export function SetupSendingDialog({
                 size="sm"
                 disabled={inboxes.length >= maximumRoleInboxes || pending}
                 onClick={() =>
-                  setInboxes((current) => [
-                    ...current,
-                    { localPart: "", senderDisplayName: "", signatureText: "" },
-                  ])
+                  setInboxes((current) => [...current, emptyInboxDraft])
                 }
               >
                 <PlusIcon data-icon="inline-start" aria-hidden="true" />

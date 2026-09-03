@@ -115,12 +115,16 @@ test.describe("outreach sending setup", () => {
         await page.getByRole("button", { name: sending.order.trigger }).click();
 
         // Every mailbox is a person, so setup cannot proceed on the domain
-        // alone: an address, a name and a signature are all required.
+        // alone: an address, both names and a signature are all required.
         const dialog = page.getByRole("dialog");
-        const at = (key: string) => dialog.getByLabel(key).first();
+        const at = (key: string) =>
+          dialog.getByLabel(key, { exact: true }).first();
         await at(sending.order.fields.localPartLabel).fill("sarah");
-        await at(sending.order.fields.sendsAsLabel).fill("Sarah Chen at Warp");
-        await at(sending.order.fields.signatureLabel).fill("Sarah");
+        await at(sending.order.fields.firstName).fill("Sarah");
+        await at(sending.order.fields.lastName).fill("Chen");
+        await at(sending.order.fields.signatureLabel).fill(
+          "Sarah Chen, Head of Talent",
+        );
 
         await page.getByRole("button", { name: sending.order.confirm }).click();
 
@@ -130,6 +134,11 @@ test.describe("outreach sending setup", () => {
         expect(await countSetupIntents(fixture.companyId)).toBe(1);
 
         await expandSendingSetup(page);
+        // The From name is the two names the CPL typed, composed here rather
+        // than stored as one string.
+        await expect(
+          page.getByText("Sarah Chen", { exact: true }).first(),
+        ).toBeVisible();
         await expect(
           page
             .getByText(sending.inbox.gates.notStarted, { exact: false })
@@ -163,6 +172,9 @@ test.describe("outreach sending setup", () => {
           page.getByText(`Sending domain · ${fixture.domainName ?? ""}`),
         ).toBeVisible();
         await expandSendingSetup(page);
+        await expect(
+          page.getByText("Mike Delgado", { exact: true }).first(),
+        ).toBeVisible();
         const needed = fixture.minimumHealthScore;
         // The progress label is briefly present twice while the server-rendered
         // copy and its hydrated replacement overlap, so match the first rather

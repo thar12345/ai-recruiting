@@ -118,6 +118,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/local/setup.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/verify-auth-member-access.ts", new Set(["argv", "exitCode"])],
   [
+    "scripts/local/verify-worker-database-access.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-workflow-runtime.ts",
     new Set(["argv", "cwd", "exitCode", "kill", "platform"]),
   ],
@@ -127,6 +131,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "getuid", "pid", "stdin", "stdout"]),
   ],
   ["scripts/seed/seed.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/providers/instantly-observe.ts",
+    new Set(["argv", "exit", "exitCode", "stdout"]),
+  ],
   [
     "packages/config/scripts/verify-environment-access.ts",
     new Set(["cwd", "exitCode"]),
@@ -181,6 +189,7 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ],
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
+  ["scripts/providers/instantly-observe.ts", new Set(["INSTANTLY_API_KEY"])],
   [
     "scripts/members/bootstrap.ts",
     new Set([

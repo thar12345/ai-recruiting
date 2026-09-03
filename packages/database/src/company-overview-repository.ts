@@ -128,7 +128,8 @@ export function createCompanyOverviewRepository(
         loaded.inbox_warmup_started_at as "inboxWarmupStartedAt",
         loaded.inbox_warmup_health_score as "inboxWarmupHealthScore",
         loaded.inbox_safe_to_send_at as "inboxSafeToSendAt",
-        loaded.inbox_sender_display_name as "inboxSenderDisplayName",
+        loaded.inbox_first_name as "inboxFirstName",
+        loaded.inbox_last_name as "inboxLastName",
         loaded.holding_role_id as "holdingRoleId",
         loaded.holding_role_title as "holdingRoleTitle"
       from private.load_company_sending_infrastructure(
@@ -175,7 +176,8 @@ export function createCompanyOverviewRepository(
       const localPart = readText(row.inboxLocalPart);
       const email = readText(row.inboxEmail);
       const warmupStatus = readText(row.inboxWarmupStatus);
-      const senderDisplayName = readText(row.inboxSenderDisplayName);
+      const firstName = readText(row.inboxFirstName);
+      const lastName = readText(row.inboxLastName);
       // A domain belongs to exactly one Role, and the loader joins that Role
       // rather than leaving it outer, so a mailbox without a holder is a
       // contradiction rather than a spare.
@@ -187,7 +189,8 @@ export function createCompanyOverviewRepository(
         localPart === null ||
         email === null ||
         warmupStatus === null ||
-        senderDisplayName === null
+        firstName === null ||
+        lastName === null
       ) {
         throw createError();
       }
@@ -195,12 +198,13 @@ export function createCompanyOverviewRepository(
       domain.inboxes.push(
         Object.freeze({
           email,
+          firstName,
           holdingRoleId,
           holdingRoleTitle,
           inboxId,
+          lastName,
           localPart,
           safeToSendAt: readDate(row.inboxSafeToSendAt),
-          senderDisplayName,
           warmupHealthScore: readSmallInt(row.inboxWarmupHealthScore),
           warmupStartedAt: readDate(row.inboxWarmupStartedAt),
           warmupStatus,
