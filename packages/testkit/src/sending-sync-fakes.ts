@@ -26,7 +26,8 @@ import {
  * than in the worker lane. The rules mirror `private.record_sending_inbox_observation`
  * and its siblings: the warm-up clock rule, Provena's readiness gate applied in
  * both directions, the domain's forward-only lifecycle, provisioning keyed on
- * the mailbox's own address, and a probe that observes but never revokes.
+ * the mailbox's own address, a connection row the first probe creates, and a
+ * probe that observes but never revokes.
  */
 
 export type SendingSyncStoreErrorCode = "invalid_input" | "query_failed";
@@ -38,7 +39,7 @@ export type SendingSyncStoreErrorCode = "invalid_input" | "query_failed";
  */
 export type SendingSyncRefusal =
   | "address_mismatch"
-  | "connection_missing"
+  | "connection_not_probed"
   | "connection_revoked"
   | "domain_not_observed"
   | "inbox_not_found"
@@ -124,10 +125,10 @@ export type SendingInboxSeed = Readonly<{
 
 export type InMemorySendingSyncStoreOptions = Readonly<{
   /**
-   * The global connection row the migration seeds. Null stands for a database
-   * the seed never reached, which provisioning and probes refuse.
+   * An existing global connection row. Absent by default: the database has
+   * none until the first probe creates it, and provisioning refuses until then.
    */
-  connection?: Pick<ProviderConnectionRow, "status"> | null;
+  connection?: Pick<ProviderConnectionRow, "status">;
   domains: readonly SendingDomainSeed[];
   inboxes: readonly SendingInboxSeed[];
   /** The store's own clock, standing in for `transaction_timestamp()`. */
@@ -175,13 +176,13 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
     this.#now = options.now ?? (() => new Date());
     this.#policy = options.policy ?? defaultPolicy;
     this.connection =
-      options.connection === null
+      options.connection === undefined
         ? null
         : {
             connectedAt: null,
             lastErrorCode: null,
             lastHealthCheckAt: null,
-            status: options.connection?.status ?? "pending",
+            status: options.connection.status,
           };
     for (const seed of options.domains) {
       this.domains.set(seed.sendingDomainId, {
@@ -355,7 +356,7 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
       this.#refuse("query_failed", "address_mismatch");
     }
     if (this.connection === null) {
-      this.#refuse("query_failed", "connection_missing");
+      this.#refuse("query_failed", "connection_not_probed");
     }
 
     // The mapping is keyed on the address as the mailbox spells it, the way
@@ -391,19 +392,23 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
     if (!isValidConnectionProbe(probe)) {
       this.#refuse("invalid_input", "invalid_input");
     }
-    if (this.connection === null) {
-      this.#refuse("query_failed", "connection_missing");
-    }
-    if (this.connection.status === "revoked") {
+    if (this.connection?.status === "revoked") {
       this.#refuse("query_failed", "connection_revoked");
     }
+    // The first probe creates the row; every later one updates it.
     const now = this.#now();
-    this.connection.status = probe.status;
+    const connection = (this.connection ??= {
+      connectedAt: null,
+      lastErrorCode: null,
+      lastHealthCheckAt: null,
+      status: probe.status,
+    });
+    connection.status = probe.status;
     if (probe.status === "connected") {
-      this.connection.connectedAt ??= now;
+      connection.connectedAt ??= now;
     }
-    this.connection.lastHealthCheckAt = now;
-    this.connection.lastErrorCode = probe.errorCode;
+    connection.lastHealthCheckAt = now;
+    connection.lastErrorCode = probe.errorCode;
   };
 
   loadConnectionStatus = async (query: {

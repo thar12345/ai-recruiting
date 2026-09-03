@@ -279,9 +279,14 @@ describe("in-memory sending sync store provisioning", () => {
   let clock: TestClock;
   let store: InMemorySendingSyncStore;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     clock = new TestClock(new Date("2026-09-10T11:00:00.000Z"));
     store = createStore(clock);
+    await store.recordConnectionProbe({
+      errorCode: null,
+      provider: "instantly",
+      status: "connected",
+    });
   });
 
   it("maps a mailbox once, however the provider cases its address", async () => {
@@ -341,7 +346,7 @@ describe("in-memory sending sync store provisioning", () => {
     );
   });
 
-  it("refuses an unknown mailbox and a missing connection row", async () => {
+  it("refuses an unknown mailbox and a connection nothing has probed", async () => {
     await expectRefusal(
       store.recordProvisioned({
         externalId: "first@sync-lane.example.invalid",
@@ -351,8 +356,7 @@ describe("in-memory sending sync store provisioning", () => {
       "inbox_not_found",
     );
 
-    const unseeded = new InMemorySendingSyncStore({
-      connection: null,
+    const unprobed = new InMemorySendingSyncStore({
       domains: [{ sendingDomainId: domainId }],
       inboxes: [
         {
@@ -363,28 +367,27 @@ describe("in-memory sending sync store provisioning", () => {
       ],
     });
     await expectRefusal(
-      unseeded.recordProvisioned({
+      unprobed.recordProvisioned({
         externalId: "first@sync-lane.example.invalid",
         sendingInboxId: mailboxIds.first,
       }),
       "query_failed",
-      "connection_missing",
+      "connection_not_probed",
     );
+    expect(unprobed.connection).toBeNull();
+    expect(unprobed.mappings.size).toBe(0);
   });
 });
 
 describe("in-memory sending sync store connection", () => {
-  it("records probes and reads them back, keeping the first connection time", async () => {
+  it("creates the row on the first probe, updates it after, and keeps the first connection time", async () => {
     const clock = new TestClock(new Date("2026-09-10T11:00:00.000Z"));
     const store = createStore(clock);
 
     await expect(
       store.loadConnectionStatus({ provider: "instantly" }),
-    ).resolves.toEqual({
-      lastErrorCode: null,
-      lastHealthCheckAt: null,
-      status: "pending",
-    });
+    ).resolves.toBeNull();
+    expect(store.connection).toBeNull();
 
     await store.recordConnectionProbe({
       errorCode: null,
@@ -450,16 +453,23 @@ describe("in-memory sending sync store connection", () => {
     ).resolves.toMatchObject({ status: "revoked" });
   });
 
-  it("reads null when the seed never reached the database", async () => {
-    const store = new InMemorySendingSyncStore({
-      connection: null,
-      domains: [],
-      inboxes: [],
-    });
+  it("reads null until something has probed", async () => {
+    const store = new InMemorySendingSyncStore({ domains: [], inboxes: [] });
 
     await expect(
       store.loadConnectionStatus({ provider: "instantly" }),
     ).resolves.toBeNull();
+    await store.recordConnectionProbe({
+      errorCode: "provider_not_configured",
+      provider: "instantly",
+      status: "disconnected",
+    });
+    await expect(
+      store.loadConnectionStatus({ provider: "instantly" }),
+    ).resolves.toMatchObject({
+      lastErrorCode: "provider_not_configured",
+      status: "disconnected",
+    });
   });
 });
 

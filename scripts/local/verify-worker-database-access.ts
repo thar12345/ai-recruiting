@@ -44,7 +44,8 @@ import { localWebDatabaseUrl, localWorkerDatabaseUrl } from "./environment.js";
  * domain and three mailboxes on `example.invalid` are written as the migrator,
  * the shared transition cases the in-memory store also passes are replayed
  * through the worker adapter, provisioning and the connection probe are
- * exercised, and the fixture is removed and the global connection row reset.
+ * exercised, and the fixture and the connection row the probe created are
+ * removed.
  */
 
 const failureMessage = "Local worker database access verification failed.";
@@ -715,7 +716,7 @@ const globalInstantlyConnection = `
 
 async function readGlobalConnection(
   owner: Client,
-): Promise<SendingSyncConnectionRow> {
+): Promise<SendingSyncConnectionRow | null> {
   const rows = await readAsMigrator<SendingSyncConnectionRow>(
     owner,
     `select
@@ -726,7 +727,8 @@ async function readGlobalConnection(
      ${globalInstantlyConnection}`,
     [],
   );
-  return rows[0] ?? fail();
+  if (rows.length > 1) fail();
+  return rows[0] ?? null;
 }
 
 async function countMappingsFor(
@@ -792,7 +794,12 @@ async function verifySendingSync(
 ): Promise<void> {
   const store = sendingSyncStoreFor(worker);
   await requireCasePolicy(owner);
-  if ((await store.loadConnectionStatus({ provider: "instantly" })) === null) {
+  // Nothing has probed on a freshly reset database, so no connection row
+  // exists yet and a mailbox cannot be mapped onto one.
+  if (
+    (await store.loadConnectionStatus({ provider: "instantly" })) !== null ||
+    (await readGlobalConnection(owner)) !== null
+  ) {
     fail();
   }
 
@@ -892,6 +899,55 @@ async function verifySendingSync(
     fail();
   }
 
+  await requireRuntimeRefusal(() =>
+    store.recordProvisioned({
+      externalId: fixture.mailboxes.first.email,
+      sendingInboxId: firstInboxId,
+    }),
+  );
+  if ((await countMappingsFor(owner, firstInboxId)) !== "0") fail();
+
+  await store.recordConnectionProbe({
+    errorCode: null,
+    provider: "instantly",
+    status: "connected",
+  });
+  const connected = (await readGlobalConnection(owner)) ?? fail();
+  if (
+    connected.status !== "connected" ||
+    connected.connected_at === null ||
+    connected.last_health_check_at === null ||
+    connected.last_error_code !== null
+  ) {
+    fail();
+  }
+  await store.recordConnectionProbe({
+    errorCode: "rate_limited",
+    provider: "instantly",
+    status: "degraded",
+  });
+  const degraded = await store.loadConnectionStatus({ provider: "instantly" });
+  const degradedRow = (await readGlobalConnection(owner)) ?? fail();
+  if (
+    degraded?.status !== "degraded" ||
+    degraded.lastErrorCode !== "rate_limited" ||
+    degraded.lastHealthCheckAt === null ||
+    !sameInstant(
+      degraded.lastHealthCheckAt,
+      degradedRow.last_health_check_at,
+    ) ||
+    !sameInstant(degradedRow.connected_at, connected.connected_at)
+  ) {
+    fail();
+  }
+  await requireRuntimeRefusal(() =>
+    store.recordConnectionProbe({
+      errorCode: "Rate-Limited",
+      provider: "instantly",
+      status: "disconnected",
+    }),
+  );
+
   const provisioned = await store.recordProvisioned({
     externalId: fixture.mailboxes.first.email,
     sendingInboxId: firstInboxId,
@@ -922,47 +978,6 @@ async function verifySendingSync(
   ) {
     fail();
   }
-
-  await store.recordConnectionProbe({
-    errorCode: null,
-    provider: "instantly",
-    status: "connected",
-  });
-  const connected = await readGlobalConnection(owner);
-  if (
-    connected.status !== "connected" ||
-    connected.connected_at === null ||
-    connected.last_health_check_at === null ||
-    connected.last_error_code !== null
-  ) {
-    fail();
-  }
-  await store.recordConnectionProbe({
-    errorCode: "rate_limited",
-    provider: "instantly",
-    status: "degraded",
-  });
-  const degraded = await store.loadConnectionStatus({ provider: "instantly" });
-  const degradedRow = await readGlobalConnection(owner);
-  if (
-    degraded?.status !== "degraded" ||
-    degraded.lastErrorCode !== "rate_limited" ||
-    degraded.lastHealthCheckAt === null ||
-    !sameInstant(
-      degraded.lastHealthCheckAt,
-      degradedRow.last_health_check_at,
-    ) ||
-    !sameInstant(degradedRow.connected_at, connected.connected_at)
-  ) {
-    fail();
-  }
-  await requireRuntimeRefusal(() =>
-    store.recordConnectionProbe({
-      errorCode: "Rate-Limited",
-      provider: "instantly",
-      status: "disconnected",
-    }),
-  );
 }
 
 async function removeSendingSyncRows(
@@ -973,19 +988,6 @@ async function removeSendingSyncRows(
   await owner.query("begin");
   try {
     await owner.query("set local role provena_migrator");
-    // The probe's verdict is the lane's, not the database's; the row goes back
-    // to the state the migration seeded so the next run starts where this did.
-    await owner.query(
-      `update app.provider_connections as connection_row
-       set
-         status = 'pending'::app.connection_status,
-         connected_at = null,
-         last_health_check_at = null,
-         last_error_code = null
-       where connection_row.provider = 'instantly'
-         and connection_row.scope_type = 'global'
-         and connection_row.scope_key = 'global'`,
-    );
     await owner.query(
       `update app.sending_inboxes as inbox_row
        set provider_connection_id = null, provider_mapping_id = null
@@ -1021,6 +1023,10 @@ async function removeSendingSyncRows(
       `delete from app.members as member_row where member_row.id = $1::uuid`,
       [fixture.memberId],
     );
+    // The lane's probe created the global row. `provider_connections` is an
+    // exported table the recovery drill expects empty after migrations, so
+    // the row leaves with the fixture rather than being reset.
+    await owner.query(`delete ${globalInstantlyConnection}`);
     await owner.query("commit");
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
@@ -1057,12 +1063,9 @@ async function requireSendingSyncRowsAbsent(
       fixture.memberId,
     ],
   );
-  const connection = await readGlobalConnection(owner);
   if (
     rows[0]?.row_count !== "0" ||
-    connection.status !== "pending" ||
-    connection.last_health_check_at !== null ||
-    connection.last_error_code !== null
+    (await readGlobalConnection(owner)) !== null
   ) {
     fail();
   }
