@@ -444,7 +444,32 @@ export async function createOutreachFixture(
  * provider call.
  */
 export async function countSetupIntents(companyId: string): Promise<number> {
-  return withOwnerClient("provena_e2e_outreach_count", async (owner) => {
+  return countIntents(
+    companyId,
+    "provena/role-sending.setup.requested.v1",
+    "provena_e2e_outreach_count",
+  );
+}
+
+/**
+ * Adding a mailbox to a domain the Role already has appends its own intent,
+ * naming the mailbox rather than the domain. Counted separately from the setup
+ * intent so a test cannot mistake one for the other.
+ */
+export async function countMailboxIntents(companyId: string): Promise<number> {
+  return countIntents(
+    companyId,
+    "provena/role-sending.mailbox.requested.v1",
+    "provena_e2e_mailbox_count",
+  );
+}
+
+async function countIntents(
+  companyId: string,
+  eventType: string,
+  applicationName: string,
+): Promise<number> {
+  return withOwnerClient(applicationName, async (owner) => {
     // `app.outbox_events` is default-deny with row level security on, so no
     // application role can read it and the count runs as the migrator that owns
     // the table. Read-only because a helper that only counts must not be able
@@ -455,9 +480,9 @@ export async function countSetupIntents(companyId: string): Promise<number> {
       const result = await owner.query<{ readonly total: string }>(
         `select pg_catalog.count(*)::text as total
          from app.outbox_events as event_row
-         where event_row.event_type = 'provena/role-sending.setup.requested.v1'
+         where event_row.event_type = $2::text
            and event_row.payload_json ->> 'companyId' = $1::text`,
-        [companyId],
+        [companyId, eventType],
       );
       await owner.query("commit");
       const total = result.rows[0]?.total;

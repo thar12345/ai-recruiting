@@ -14,20 +14,23 @@ still render deterministic fixture-backed product states. The database layer
 contains the generic foundation plus a precreated, default-deny V1 relational
 baseline; table existence does not make product persistence or a business
 workflow live. The Role Outreach tab is the first exception: setting up a Role's
-sending and the launch gate read and write PostgreSQL through
-`private.setup_role_sending` and `private.launch_campaign`. A Role owns one
+sending, adding a mailbox to a domain the Role already has, and the launch gate
+read and write PostgreSQL through `private.setup_role_sending`,
+`private.add_role_sending_mailbox` and `private.launch_campaign`. A Role owns one
 sending domain and up to three mailboxes on it, each mailbox carrying the person
-it sends as; archiving a Role stops its campaign and keeps the domain and
-mailboxes attached, so un-archiving restores them. The warm-up readiness policy
-and Provena's fifteen-a-day per-mailbox cap are stored rows rather than
-constants, and nothing enforces that cap yet because nothing sends yet. That slice
-appends an outbox row and makes no provider call itself; the generic
-`dispatch-outbox-v1` publishes it to Inngest, where `provision-role-sending-v1`
-orders the Google done-for-you domain and its mailboxes at Instantly through a
-provider effect keyed on the event when `INSTANTLY_API_KEY` is configured;
-without one the order fails closed as `provider_not_configured`. Adding a
-mailbox to an ordered domain places an extra-accounts order the same way once a
-producer for its event lands. The worker-only warm-up sync functions exist
+it sends as; a second or third mailbox can be added after setup while the domain
+is provisioning, warming or ready, and archiving a Role stops its campaign and
+keeps the domain and mailboxes attached, so un-archiving restores them. The
+warm-up readiness policy and Provena's fifteen-a-day per-mailbox cap are stored
+rows rather than constants, and nothing enforces that cap yet because nothing
+sends yet. That slice appends an outbox row and makes no provider call itself;
+the generic `dispatch-outbox-v1` publishes it to Inngest, where
+`provision-role-sending-v1` orders the Google done-for-you domain and its
+mailboxes at Instantly through a provider effect keyed on the event when
+`INSTANTLY_API_KEY` is configured; without one the order fails closed as
+`provider_not_configured`. Adding a mailbox to an ordered domain appends its own
+outbox row, and the same consumer turns that row into an extra-accounts order on
+the domain the Role already has. The worker-only warm-up sync functions exist
 in the database and the worker database handle implements the
 `SendingSyncStore` port over them. `reconcile-provider-v1` observes warm-up
 state from Instantly every fifteen minutes when `INSTANTLY_API_KEY` is

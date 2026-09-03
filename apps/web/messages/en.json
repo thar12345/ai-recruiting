@@ -1529,6 +1529,25 @@
             }
           }
         },
+        "addMailbox": {
+          "trigger": "Add mailbox",
+          "title": "Add a mailbox",
+          "description": "Add one more mailbox to {domain}. It is ordered as an extra account on the domain you already have, and neither the domain nor the mailboxes already on it change.",
+          "confirm": "Add mailbox",
+          "confirmPending": "Adding…",
+          "warmupDescription": "A new mailbox starts warm-up from zero, so it cannot send on the day it is added.",
+          "fields": {
+            "localPartTaken": "Another mailbox on this domain uses this address. Choose a different one."
+          },
+          "feedback": {
+            "added": "Mailbox recorded. It will be ordered as an extra account and then starts warming up; nothing has been sent.",
+            "domainNotReady": "This domain cannot take another mailbox yet. Wait until the provider has accepted the order.",
+            "localPartTaken": "A mailbox on this domain already uses that address. Choose another one.",
+            "tooManyMailboxes": "A role can have at most three mailboxes.",
+            "checkFields": "Check the address and the person this mailbox sends as.",
+            "invalid": "Check the address and the person this mailbox sends as."
+          }
+        },
         "launch": {
           "title": "Launch",
           "description": "Every gate must pass before any email is sent. None of them can be overridden.",

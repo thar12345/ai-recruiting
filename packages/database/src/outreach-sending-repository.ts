@@ -1,4 +1,5 @@
 import type {
+  AddRoleSendingMailboxPortResult,
   CampaignSnapshot,
   LaunchCampaignPortResult,
   SetupRoleSendingPortResult,
@@ -38,6 +39,7 @@ const maximumInboxesPerDomain = 50;
 // PostgreSQL's integer ceiling: the sample counts are `integer` columns.
 const maximumInteger = 2_147_483_647;
 const maximumIdempotencyKeyLength = 200;
+const maximumLocalPartLength = 64;
 const maximumTextLength = 2_000;
 const maximumPersonNameLength = 60;
 const maximumSignatureLength = 2_000;
@@ -107,6 +109,12 @@ const orderKeys = Object.freeze([
   "outcome",
 ] as const);
 
+const mailboxKeys = Object.freeze([
+  "addedOutboxEventId",
+  "addedSendingInboxId",
+  "outcome",
+] as const);
+
 const launchKeys = Object.freeze([
   "effectiveDailyCap",
   "inboxWarmupHealthScore",
@@ -129,6 +137,16 @@ const orderOutcomes: ReadonlySet<string> = new Set([
   "domain_already_ordered",
   "inbox_required",
   "too_many_inboxes",
+  "invalid_request",
+]);
+const mailboxOutcomes: ReadonlySet<string> = new Set([
+  "added",
+  "already_added",
+  "actor_forbidden",
+  "role_not_found",
+  "domain_not_ready",
+  "too_many_inboxes",
+  "local_part_taken",
   "invalid_request",
 ]);
 const launchOutcomes: ReadonlySet<string> = new Set([
@@ -396,6 +414,69 @@ export function createOutreachSendingRepository(
   }
 
   return Object.freeze({
+    addRoleSendingMailbox: async (
+      command,
+    ): Promise<AddRoleSendingMailboxPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          correlationId === null ||
+          command.idempotencyKey.trim() === "" ||
+          command.idempotencyKey.length > maximumIdempotencyKeyLength ||
+          command.localPart.trim() === "" ||
+          command.localPart.length > maximumLocalPartLength ||
+          command.firstName.trim() === "" ||
+          command.firstName.length > maximumPersonNameLength ||
+          command.lastName.trim() === "" ||
+          command.lastName.length > maximumPersonNameLength ||
+          command.signatureText.trim() === "" ||
+          command.signatureText.length > maximumSignatureLength
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select
+            added.outcome,
+            added.sending_inbox_id as "addedSendingInboxId",
+            added.outbox_event_id as "addedOutboxEventId"
+          from private.add_role_sending_mailbox(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${command.localPart}::extensions.citext,
+            ${command.firstName}::pg_catalog.text,
+            ${command.lastName}::pg_catalog.text,
+            ${command.signatureText}::pg_catalog.text,
+            ${command.idempotencyKey}::pg_catalog.text,
+            ${correlationId}::pg_catalog.uuid
+          ) as added
+        `;
+        const row = readSingleRow(rows, mailboxKeys);
+        const outcome = readMember<AddRoleSendingMailboxPortResult["outcome"]>(
+          row.outcome,
+          mailboxOutcomes,
+        );
+        if (outcome !== "added" && outcome !== "already_added") {
+          return Object.freeze({ outcome });
+        }
+
+        return Object.freeze({
+          outboxEventId: readUuid(row.addedOutboxEventId),
+          outcome,
+          sendingInboxId: readUuid(row.addedSendingInboxId),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
     checkSendingDomainAvailability: async (
       actor,
       domainName,

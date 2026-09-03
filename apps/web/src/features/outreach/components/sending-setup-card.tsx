@@ -42,6 +42,7 @@ import {
   ProgressValue,
 } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AddMailboxDialog } from "@/features/outreach/components/add-mailbox-dialog";
 import { SetupSendingDialog } from "@/features/outreach/components/setup-sending-dialog";
 import type { SendingOrderNote } from "@/features/outreach/sending-action-state";
 import type {
@@ -51,7 +52,8 @@ import type {
   OutreachSendingView,
   OutreachSummaryLine,
 } from "@/features/outreach/sending-view-model";
-import type { OutreachSetupState } from "@provena/domain";
+import { maximumRoleInboxes } from "@provena/application";
+import type { OutreachSetupState, SendingDomainStatus } from "@provena/domain";
 
 /**
  * PRD V1-OUT-26: every inbox shows its warm-up status, both readiness operands,
@@ -449,6 +451,36 @@ const collapsedStates: ReadonlySet<OutreachSetupState> = new Set([
   "live",
 ]);
 
+/**
+ * The domain states an extra mailbox can be ordered onto. A domain still
+ * `requested` has no provider-side object to attach an account to, and a
+ * `failed` or `retired` one is not going to get one, so the control is absent
+ * rather than disabled: there is nothing the CPL could do to make it work.
+ * `private.add_role_sending_mailbox` refuses the same three, and that refusal
+ * is the authority.
+ */
+const mailboxAddableStates: ReadonlySet<SendingDomainStatus> = new Set([
+  "provisioning",
+  "warming",
+  "ready",
+]);
+
+/**
+ * A retired mailbox keeps its address but does not count toward the ceiling,
+ * which is how the database counts them too.
+ */
+function liveMailboxCount(inboxes: readonly OutreachInboxView[]): number {
+  return inboxes.filter((inbox) => inbox.unusableReason !== "retired").length;
+}
+
+export function canAddMailbox(view: OutreachSendingView): boolean {
+  return (
+    view.domain !== null &&
+    mailboxAddableStates.has(view.domain.status) &&
+    liveMailboxCount(view.inboxes) < maximumRoleInboxes
+  );
+}
+
 export function SendingSetupCard({
   openOrderDialog = false,
   view,
@@ -458,6 +490,9 @@ export function SendingSetupCard({
   // The dialog unmounts the moment the order is recorded, so what the CPL
   // still needs to know about that order lives here for the rest of the visit.
   const [orderNote, setOrderNote] = useState<SendingOrderNote | null>(null);
+  // A third mailbox closes the control that added it, so the confirmation
+  // belongs to the card for the same reason the order note does.
+  const [mailboxAdded, setMailboxAdded] = useState(false);
   const summaryText = useSummaryText();
 
   if (view.domain === null || view.summaryLine === null) {
@@ -510,6 +545,13 @@ export function SendingSetupCard({
           */}
           <CardDescription>{summaryText(view.summaryLine)}</CardDescription>
           <CardAction className="col-start-1 row-span-1 row-start-3 mt-2 flex flex-wrap items-center gap-2 justify-self-start sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:justify-self-end">
+            {canAddMailbox(view) ? (
+              <AddMailboxDialog
+                domainName={domain.name}
+                onAdded={() => setMailboxAdded(true)}
+                roleId={view.roleId}
+              />
+            ) : null}
             <DomainStateBadge state={view.state} />
             <CollapsibleTrigger
               render={
@@ -537,6 +579,22 @@ export function SendingSetupCard({
             />
           </CardContent>
         )}
+
+        {/*
+          Outside the collapsible: adding the Role's third mailbox closes the
+          control that added it, and on a warmed domain the card is collapsed,
+          so a confirmation inside the detail would never be read.
+        */}
+        {mailboxAdded ? (
+          <CardContent>
+            <Alert variant="success" role="status" aria-live="polite">
+              <CheckCircle2Icon aria-hidden="true" />
+              <AlertDescription>
+                {t("addMailbox.feedback.added")}
+              </AlertDescription>
+            </Alert>
+          </CardContent>
+        ) : null}
 
         <CollapsibleContent>
           <CardContent className="flex flex-col gap-4">

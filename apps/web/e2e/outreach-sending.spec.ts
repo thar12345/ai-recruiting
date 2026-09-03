@@ -4,6 +4,7 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
+  countMailboxIntents,
   countSetupIntents,
   createOutreachFixture,
   type OutreachFixture,
@@ -639,6 +640,196 @@ test.describe("outreach provisioning states", () => {
           page,
           testInfo,
         });
+      },
+    );
+  });
+});
+
+/**
+ * S5.3. A Role that already has its domain can be given a second or third
+ * mailbox. The control is on the sending card, the confirmation records one
+ * mailbox and one intent, and the ceiling is the same three the database
+ * enforces.
+ */
+test.describe("adding a mailbox to an ordered domain", () => {
+  async function fillMailbox(
+    page: Page,
+    person: Readonly<{
+      firstName: string;
+      lastName: string;
+      localPart: string;
+      signatureText: string;
+    }>,
+  ): Promise<void> {
+    const dialog = page.getByRole("dialog");
+    const at = (key: string) => dialog.getByLabel(key, { exact: true }).first();
+    await at(sending.order.fields.localPartLabel).fill(person.localPart);
+    await at(sending.order.fields.firstName).fill(person.firstName);
+    await at(sending.order.fields.lastName).fill(person.lastName);
+    await at(sending.order.fields.signatureLabel).fill(person.signatureText);
+  }
+
+  test("records a second mailbox as not started without contacting a provider", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await withFixture(
+      "warming",
+      syntheticSession.ids.memberId,
+      async (fixture) => {
+        const externalRequests: string[] = [];
+        await page.route("**/*", async (route) => {
+          const url = route.request().url();
+          if (!url.startsWith("http://127.0.0.1:")) externalRequests.push(url);
+          await route.continue();
+        });
+
+        await page.goto(`/roles/${fixture.roleId}/outreach`);
+        expect(await countMailboxIntents(fixture.companyId)).toBe(0);
+
+        await page
+          .getByRole("button", { name: sending.addMailbox.trigger })
+          .click();
+        await fillMailbox(page, {
+          firstName: "Ana",
+          lastName: "Diaz",
+          localPart: "ana",
+          signatureText: "Ana Diaz, Talent",
+        });
+        await page
+          .getByRole("button", { name: sending.addMailbox.confirm })
+          .click();
+
+        const confirmation = page
+          .getByRole("status")
+          .filter({ hasText: /Mailbox recorded/u });
+        await expect(confirmation).toBeVisible();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        expect(externalRequests).toEqual([]);
+        expect(await countMailboxIntents(fixture.companyId)).toBe(1);
+        // The domain's own intent is untouched: adding a mailbox is a
+        // different order from setting the Role up.
+        expect(await countSetupIntents(fixture.companyId)).toBe(0);
+
+        await expectNoAccessibilityViolations({
+          attachmentName: "outreach-add-mailbox-axe-results",
+          page,
+          testInfo,
+        });
+        await page.setViewportSize({ height: 900, width: 390 });
+        await expect(confirmation).toBeVisible();
+        await expectNoAccessibilityViolations({
+          attachmentName: "outreach-add-mailbox-mobile-axe-results",
+          page,
+          testInfo,
+        });
+
+        await page.setViewportSize({ height: 900, width: 1280 });
+        await expandSendingSetup(page);
+        await expect(
+          page.getByText(`ana@${fixture.domainName ?? ""}`).first(),
+        ).toBeVisible();
+        await expect(
+          page.getByText("Ana Diaz", { exact: true }).first(),
+        ).toBeVisible();
+        await expect(
+          page.getByText(sending.inbox.statuses.notStarted).first(),
+        ).toBeVisible();
+      },
+    );
+  });
+
+  // A refusal the database names about the address is shown on the address and
+  // nowhere else, and focus moves there so it is announced at all: the field
+  // description is read when the input takes focus, not when the form returns.
+  test("shows a taken address on the field alone and moves focus to it", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await withFixture(
+      "warming",
+      syntheticSession.ids.memberId,
+      async (fixture) => {
+        await page.goto(`/roles/${fixture.roleId}/outreach`);
+        await page
+          .getByRole("button", { name: sending.addMailbox.trigger })
+          .click();
+        // `mike` is the mailbox the fixture already put on this domain.
+        await fillMailbox(page, {
+          firstName: "Ana",
+          lastName: "Diaz",
+          localPart: "mike",
+          signatureText: "Ana Diaz, Talent",
+        });
+        await page
+          .getByRole("button", { name: sending.addMailbox.confirm })
+          .click();
+
+        const dialog = page.getByRole("dialog");
+        await expect(
+          dialog.getByText(sending.addMailbox.fields.localPartTaken),
+        ).toBeVisible();
+        await expect(dialog.getByRole("alert")).toHaveCount(0);
+        await expect(
+          dialog.getByLabel(sending.order.fields.localPartLabel, {
+            exact: true,
+          }),
+        ).toBeFocused();
+        expect(await countMailboxIntents(fixture.companyId)).toBe(0);
+
+        await expectNoAccessibilityViolations({
+          attachmentName: "outreach-add-mailbox-refused-axe-results",
+          page,
+          testInfo,
+        });
+        await page.setViewportSize({ height: 900, width: 390 });
+        await expect(
+          dialog.getByText(sending.addMailbox.fields.localPartTaken),
+        ).toBeVisible();
+        await expectNoAccessibilityViolations({
+          attachmentName: "outreach-add-mailbox-refused-mobile-axe-results",
+          page,
+          testInfo,
+        });
+      },
+    );
+  });
+
+  // The ceiling is three live mailboxes; the ready fixture holds two, so the
+  // third is added here and the control is then absent rather than disabled.
+  test("stops offering the control once the Role holds three mailboxes", async ({
+    page,
+    syntheticSession,
+  }) => {
+    await withFixture(
+      "ready",
+      syntheticSession.ids.memberId,
+      async (fixture) => {
+        await page.goto(`/roles/${fixture.roleId}/outreach`);
+
+        const trigger = page.getByRole("button", {
+          name: sending.addMailbox.trigger,
+        });
+        await expect(trigger).toBeVisible();
+        await trigger.click();
+        await fillMailbox(page, {
+          firstName: "Ana",
+          lastName: "Diaz",
+          localPart: "ana",
+          signatureText: "Ana Diaz, Talent",
+        });
+        await page
+          .getByRole("button", { name: sending.addMailbox.confirm })
+          .click();
+
+        await expect(
+          page.getByRole("status").filter({ hasText: /Mailbox recorded/u }),
+        ).toBeVisible();
+
+        // The third mailbox closes the control that added it, which is why the
+        // confirmation had to leave the dialog.
+        await expect(trigger).toHaveCount(0);
+        expect(await countMailboxIntents(fixture.companyId)).toBe(1);
       },
     );
   });

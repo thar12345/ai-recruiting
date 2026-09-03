@@ -114,6 +114,33 @@ export type SetupRoleSendingPortResult =
         | "too_many_inboxes";
     }>;
 
+export type AddRoleSendingMailboxCommand = OutreachActor &
+  Readonly<{
+    correlationId: string;
+    firstName: string;
+    idempotencyKey: string;
+    lastName: string;
+    localPart: string;
+    roleId: string;
+    signatureText: string;
+  }>;
+
+export type AddRoleSendingMailboxPortResult =
+  | Readonly<{
+      outboxEventId: string;
+      outcome: "added" | "already_added";
+      sendingInboxId: string;
+    }>
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "domain_not_ready"
+        | "invalid_request"
+        | "local_part_taken"
+        | "role_not_found"
+        | "too_many_inboxes";
+    }>;
+
 export type LaunchCampaignCommand = OutreachActor &
   Readonly<{
     campaignId: string;
@@ -144,6 +171,9 @@ export type SendingDomainAvailability =
   "actor_forbidden" | "already_ordered" | "unclaimed";
 
 export interface OutreachSendingPort {
+  readonly addRoleSendingMailbox: (
+    command: AddRoleSendingMailboxCommand,
+  ) => Promise<AddRoleSendingMailboxPortResult>;
   readonly checkSendingDomainAvailability: (
     actor: OutreachActor,
     domainName: string,
@@ -427,6 +457,120 @@ export async function setupRoleSending(
     case "too_many_inboxes":
       return Object.freeze({
         error: orderError("too_many_inboxes", "validation"),
+        ok: false,
+      });
+  }
+}
+
+export type AddRoleSendingMailboxError = Readonly<{
+  code:
+    | "domain_not_ready"
+    | "inbox_local_part_invalid"
+    | "invalid_order_request"
+    | "local_part_taken"
+    | "outreach_role_not_found"
+    | "too_many_inboxes";
+  kind: "conflict" | "not_found" | "validation";
+}>;
+
+export type AddRoleSendingMailboxResult =
+  | Readonly<{
+      ok: true;
+      outboxEventId: string;
+      outcome: "added" | "already_added";
+      sendingInboxId: string;
+    }>
+  | Readonly<{
+      error: AddRoleSendingMailboxError | OutreachForbidden;
+      ok: false;
+    }>;
+
+function mailboxError(
+  code: AddRoleSendingMailboxError["code"],
+  kind: AddRoleSendingMailboxError["kind"],
+): AddRoleSendingMailboxError {
+  return Object.freeze({ code, kind });
+}
+
+/**
+ * PRD V1-OUT-1. Setting a Role up orders its domain and its first mailboxes
+ * together; wanting a second or a third one later is a different intent, and
+ * this is it. The domain is already with the provider, so the mailbox is an
+ * extra account on it rather than a new order, and nothing about the domain or
+ * the mailboxes already on it changes.
+ *
+ * The refusals that matter to a CPL — a domain not far enough along, a Role
+ * already at three, an address another mailbox holds — are named rather than
+ * raised, and the database refuses each of them a second time. That second
+ * refusal is the authority: two operators confirming at once are counted one
+ * after the other there, not here.
+ */
+export async function addRoleSendingMailbox(
+  port: OutreachSendingPort,
+  command: AddRoleSendingMailboxCommand,
+): Promise<AddRoleSendingMailboxResult> {
+  const localPart = normalizeInboxLocalPart(command.localPart);
+  if (!localPart.ok) {
+    return Object.freeze({
+      error: mailboxError("inbox_local_part_invalid", "validation"),
+      ok: false,
+    });
+  }
+  const identity = normalizeSendingIdentity({
+    firstName: command.firstName,
+    lastName: command.lastName,
+    signatureText: command.signatureText,
+  });
+  if (!identity.ok) {
+    return Object.freeze({
+      error: mailboxError("invalid_order_request", "validation"),
+      ok: false,
+    });
+  }
+
+  const result = await port.addRoleSendingMailbox({
+    ...command,
+    firstName: identity.value.firstName,
+    lastName: identity.value.lastName,
+    localPart: localPart.value,
+    signatureText: identity.value.signatureText,
+  });
+
+  switch (result.outcome) {
+    case "added":
+    case "already_added":
+      return Object.freeze({
+        ok: true,
+        outboxEventId: result.outboxEventId,
+        outcome: result.outcome,
+        sendingInboxId: result.sendingInboxId,
+      });
+    case "actor_forbidden":
+      return Object.freeze({ error: outreachForbidden, ok: false });
+    case "role_not_found":
+      return Object.freeze({ error: outreachRoleNotFound, ok: false });
+    case "invalid_request":
+      return Object.freeze({
+        error: mailboxError("invalid_order_request", "validation"),
+        ok: false,
+      });
+    // The last three describe the world rather than the request: the domain is
+    // not far enough along, the Role is already at three mailboxes, or another
+    // mailbox holds the address. Each is a conflict the CPL resolves by
+    // choosing differently or waiting, not by correcting a malformed field.
+    case "domain_not_ready":
+      return Object.freeze({
+        error: mailboxError("domain_not_ready", "conflict"),
+        ok: false,
+      });
+    case "too_many_inboxes":
+      return Object.freeze({
+        error: mailboxError("too_many_inboxes", "conflict"),
+        ok: false,
+      });
+    case "local_part_taken":
+      return Object.freeze({
+        error: mailboxError("local_part_taken", "conflict"),
         ok: false,
       });
   }

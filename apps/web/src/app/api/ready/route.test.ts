@@ -55,6 +55,9 @@ function databaseHandle(
     addAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    addRoleSendingMailbox: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     applyCompanySuppression: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

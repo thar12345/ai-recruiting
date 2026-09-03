@@ -4,7 +4,11 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { launchCampaign, setupRoleSending } from "@provena/application";
+import {
+  addRoleSendingMailbox,
+  launchCampaign,
+  setupRoleSending,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import {
   sendingOrderRequestSchema,
@@ -109,6 +113,34 @@ const setupInputSchema = z
     roleId: z.uuid(),
   })
   .strict();
+
+/**
+ * Adding one mailbox to a domain a Role already has. The four fields arrive
+ * flat rather than as JSON: there is exactly one mailbox, so there is no
+ * alignment to lose, and a refused field can name itself.
+ */
+const addMailboxInputSchema = z
+  .object({
+    firstName: z.string().trim().min(1).max(maximumNameLength),
+    idempotencyKey: z.uuid(),
+    lastName: z.string().trim().min(1).max(maximumNameLength),
+    localPart: z.string().min(1).max(64),
+    roleId: z.uuid(),
+    signatureText: z.string().min(1).max(maximumSignatureLength),
+  })
+  .strict();
+
+function mailboxFieldErrors(error: z.ZodError): readonly InboxFieldError[] {
+  const seen = new Set<string>();
+  const errors: InboxFieldError[] = [];
+  for (const issue of error.issues) {
+    const [field] = issue.path;
+    if (!isInboxFieldName(field) || seen.has(field)) continue;
+    seen.add(field);
+    errors.push(Object.freeze({ field, position: 1 }));
+  }
+  return Object.freeze(errors);
+}
 
 const launchInputSchema = z
   .object({
@@ -359,6 +391,75 @@ export async function setupRoleSendingAction(
     note: verdict.note,
     status: "success",
   });
+}
+
+/**
+ * PRD V1-OUT-1. A CPL who needs a second or third mailbox after setup adds it
+ * here. The confirmation records the mailbox and appends the outbox row that
+ * will later order it as an extra provider account; it contacts no provider,
+ * and the idempotency key the dialog carries means a double submit re-reads the
+ * first mailbox rather than ordering a second one.
+ */
+export async function addRoleSendingMailboxAction(
+  _previousState: SendingMutationState,
+  formData: FormData,
+): Promise<SendingMutationState> {
+  const actor = await requireActiveMember();
+  const input = addMailboxInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set([
+        "firstName",
+        "idempotencyKey",
+        "lastName",
+        "localPart",
+        "roleId",
+        "signatureText",
+      ]),
+    ),
+  );
+  if (!input.success) {
+    const inboxFields = mailboxFieldErrors(input.error);
+    return inboxFields.length === 0
+      ? state({ code: "invalid-order", status: "error" })
+      : state({ code: "invalid-inbox-fields", inboxFields, status: "error" });
+  }
+
+  const result = await executeSendingCommand((database) =>
+    addRoleSendingMailbox(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      firstName: input.data.firstName,
+      idempotencyKey: input.data.idempotencyKey,
+      lastName: input.data.lastName,
+      localPart: input.data.localPart,
+      roleId: input.data.roleId,
+      signatureText: input.data.signatureText,
+    }),
+  );
+  if (result === null) return state({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (result.error.kind === "forbidden") redirect("/not-authorized");
+    switch (result.error.code) {
+      case "outreach_role_not_found":
+        return state({ code: "not-found", status: "error" });
+      case "domain_not_ready":
+        return state({ code: "domain-not-ready", status: "error" });
+      case "inbox_local_part_invalid":
+        return state({ code: "inbox-local-part-invalid", status: "error" });
+      case "invalid_order_request":
+        return state({ code: "invalid-order", status: "error" });
+      case "local_part_taken":
+        return state({ code: "local-part-taken", status: "error" });
+      case "too_many_inboxes":
+        return state({ code: "too-many-inboxes", status: "error" });
+    }
+  }
+
+  revalidateOutreach(input.data.roleId);
+  return state({ code: "mailbox-added", status: "success" });
 }
 
 export async function launchCampaignAction(

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type {
+  AddRoleSendingMailboxCommand,
   LaunchCampaignCommand,
   OutreachActor,
   SetupRoleSendingCommand,
@@ -109,6 +110,22 @@ function setupCommand(
       },
     ]),
     roleId,
+    ...overrides,
+  });
+}
+
+function mailboxCommand(
+  overrides: Partial<AddRoleSendingMailboxCommand> = {},
+): AddRoleSendingMailboxCommand {
+  return Object.freeze({
+    ...actor,
+    correlationId,
+    firstName: "Ana",
+    idempotencyKey: "add-mailbox-1",
+    lastName: "Diaz",
+    localPart: "ana",
+    roleId,
+    signatureText: "Ana Diaz",
     ...overrides,
   });
 }
@@ -491,6 +508,96 @@ describe("setting up a Role's sending", () => {
       repository(
         executorReturning([{ ...setUpRow, outcome: "shipped" }]),
       ).setupRoleSending(setupCommand()),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});
+
+describe("adding a mailbox to an ordered domain", () => {
+  const addedRow = Object.freeze({
+    addedOutboxEventId: outboxEventId,
+    addedSendingInboxId: inboxId,
+    outcome: "added",
+  });
+
+  it("maps an added mailbox", async () => {
+    const result = await repository(
+      executorReturning([addedRow]),
+    ).addRoleSendingMailbox(mailboxCommand());
+
+    expect(result).toEqual({
+      outboxEventId,
+      outcome: "added",
+      sendingInboxId: inboxId,
+    });
+  });
+
+  it("maps a replay as the same mailbox", async () => {
+    const result = await repository(
+      executorReturning([{ ...addedRow, outcome: "already_added" }]),
+    ).addRoleSendingMailbox(mailboxCommand());
+
+    expect(result).toMatchObject({
+      outcome: "already_added",
+      sendingInboxId: inboxId,
+    });
+  });
+
+  it.each([
+    ["actor_forbidden"],
+    ["role_not_found"],
+    ["domain_not_ready"],
+    ["too_many_inboxes"],
+    ["local_part_taken"],
+    ["invalid_request"],
+  ] as const)(
+    "maps the %s refusal without demanding identifiers",
+    async (outcome) => {
+      const result = await repository(
+        executorReturning([
+          {
+            addedOutboxEventId: null,
+            addedSendingInboxId: null,
+            outcome,
+          },
+        ]),
+      ).addRoleSendingMailbox(mailboxCommand());
+
+      expect(result).toEqual({ outcome });
+    },
+  );
+
+  it.each([
+    ["a blank idempotency key", { idempotencyKey: "   " }],
+    ["an unusable correlation identifier", { correlationId: "not-a-uuid" }],
+    ["an unusable Role identifier", { roleId: "not-a-uuid" }],
+    ["a blank local part", { localPart: "   " }],
+    ["a local part the column would refuse", { localPart: "a".repeat(65) }],
+    ["no first name", { firstName: " " }],
+    ["no last name", { lastName: "" }],
+    ["a last name the column would refuse", { lastName: "D".repeat(61) }],
+    ["a blank signature", { signatureText: "" }],
+  ])("refuses to send a command with %s", async (_label, overrides) => {
+    const execute = executorReturning([addedRow]);
+
+    await expect(
+      repository(execute).addRoleSendingMailbox(mailboxCommand(overrides)),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses an outcome it does not recognize", async () => {
+    await expect(
+      repository(
+        executorReturning([{ ...addedRow, outcome: "queued" }]),
+      ).addRoleSendingMailbox(mailboxCommand()),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("refuses a row that names no mailbox", async () => {
+    await expect(
+      repository(
+        executorReturning([{ ...addedRow, addedSendingInboxId: null }]),
+      ).addRoleSendingMailbox(mailboxCommand()),
     ).rejects.toThrow(safeDatabaseError);
   });
 });

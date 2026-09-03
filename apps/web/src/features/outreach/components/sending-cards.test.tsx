@@ -2,12 +2,14 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  addRoleSendingMailboxAction: vi.fn(),
   checkSendingDomainAction: vi.fn(),
   launchCampaignAction: vi.fn(),
   setupRoleSendingAction: vi.fn(),
 }));
 
 vi.mock("@/features/outreach/sending-actions", () => ({
+  addRoleSendingMailboxAction: mocks.addRoleSendingMailboxAction,
   checkSendingDomainAction: mocks.checkSendingDomainAction,
   launchCampaignAction: mocks.launchCampaignAction,
   setupRoleSendingAction: mocks.setupRoleSendingAction,
@@ -22,6 +24,7 @@ import {
   SendingSetupUnavailableCard,
 } from "./sending-setup-card";
 import { SetupSendingDialog } from "./setup-sending-dialog";
+import { AddMailboxDialog } from "./add-mailbox-dialog";
 import type {
   OutreachInboxView,
   OutreachSendingView,
@@ -1228,6 +1231,326 @@ describe("SetupSendingDialog", () => {
 
     await waitFor(() => {
       expect(onOrdered).toHaveBeenCalledWith("confirmed_at_order");
+    });
+  });
+});
+
+describe("adding a mailbox from the sending card", () => {
+  beforeEach(() => {
+    mocks.addRoleSendingMailboxAction.mockReset();
+  });
+
+  function retiredInbox(id: string): OutreachInboxView {
+    return inbox({
+      email: `gone-${id}@warpcareers.com`,
+      id,
+      isCampaignInbox: false,
+      localPart: `gone-${id}`,
+      sendable: false,
+      unusableReason: "retired",
+      warmupStatus: "retired",
+    });
+  }
+
+  function liveInbox(id: string): OutreachInboxView {
+    return notStartedInbox({
+      email: `mailbox-${id}@warpcareers.com`,
+      id,
+      isCampaignInbox: false,
+      localPart: `mailbox-${id}`,
+    });
+  }
+
+  function addTrigger(): HTMLElement | null {
+    return screen.queryByRole("button", { name: "Add mailbox" });
+  }
+
+  it.each([
+    ["provisioning" as const],
+    ["warming" as const],
+    ["ready" as const],
+  ])("offers the control on a %s domain below the ceiling", (status) => {
+    renderWithIntl(
+      <SendingSetupCard view={view({ domain: domain({ status }) })} />,
+    );
+
+    expect(addTrigger()).toBeVisible();
+  });
+
+  // A domain still `requested` has nothing for the provider to attach an
+  // account to, and a failed or retired one never will, so the control is
+  // absent rather than disabled.
+  it.each([["requested" as const], ["failed" as const], ["retired" as const]])(
+    "hides the control on a %s domain",
+    (status) => {
+      renderWithIntl(
+        <SendingSetupCard view={view({ domain: domain({ status }) })} />,
+      );
+
+      expect(addTrigger()).toBeNull();
+    },
+  );
+
+  it("hides the control once the Role holds three live mailboxes", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox(),
+            liveInbox("22222222-2222-4222-8222-222222222222"),
+            liveInbox("33333333-3333-4333-8333-333333333333"),
+          ]),
+        })}
+      />,
+    );
+
+    expect(addTrigger()).toBeNull();
+  });
+
+  // A retired mailbox keeps its address but does not count toward the ceiling,
+  // which is how `private.add_role_sending_mailbox` counts them too.
+  // The confirmation sits outside the collapsible detail, because a warmed
+  // domain renders the card collapsed and the third mailbox closes the control.
+  it("confirms a recorded mailbox on the card itself", async () => {
+    mocks.addRoleSendingMailboxAction.mockResolvedValue({
+      code: "mailbox-added",
+      status: "success",
+    });
+    renderWithIntl(<SendingSetupCard view={view()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+    fireEvent.change(screen.getByLabelText("Mailbox address"), {
+      target: { value: "ana" },
+    });
+    fireEvent.change(screen.getByLabelText("First name"), {
+      target: { value: "Ana" },
+    });
+    fireEvent.change(screen.getByLabelText("Last name"), {
+      target: { value: "Diaz" },
+    });
+    fireEvent.change(screen.getByLabelText("Signs off as"), {
+      target: { value: "Ana Diaz" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+
+    const announcement = await screen.findByRole("status");
+    expect(announcement).toHaveAttribute("aria-live", "polite");
+    expect(announcement).toHaveTextContent("nothing has been sent");
+  });
+
+  it("keeps the control while a third mailbox is only retired", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox(),
+            liveInbox("22222222-2222-4222-8222-222222222222"),
+            retiredInbox("44444444-4444-4444-8444-444444444444"),
+          ]),
+        })}
+      />,
+    );
+
+    expect(addTrigger()).toBeVisible();
+  });
+});
+
+describe("AddMailboxDialog", () => {
+  beforeEach(() => {
+    mocks.addRoleSendingMailboxAction.mockReset();
+  });
+
+  function openAddDialog() {
+    return renderWithIntl(
+      <AddMailboxDialog
+        defaultOpen
+        domainName="warpcareers.com"
+        roleId="66666666-6666-4666-8666-666666666666"
+      />,
+    );
+  }
+
+  function typeMailbox(
+    person: Readonly<{
+      firstName: string;
+      lastName: string;
+      localPart: string;
+      signatureText: string;
+    }>,
+  ) {
+    fireEvent.change(screen.getByLabelText("Mailbox address"), {
+      target: { value: person.localPart },
+    });
+    fireEvent.change(screen.getByLabelText("First name"), {
+      target: { value: person.firstName },
+    });
+    fireEvent.change(screen.getByLabelText("Last name"), {
+      target: { value: person.lastName },
+    });
+    fireEvent.change(screen.getByLabelText("Signs off as"), {
+      target: { value: person.signatureText },
+    });
+  }
+
+  function hiddenValue(name: string): string | undefined {
+    return document.querySelector<HTMLInputElement>(`input[name="${name}"]`)
+      ?.value;
+  }
+
+  it("asks for one mailbox on the domain the Role already has", () => {
+    openAddDialog();
+
+    expect(screen.getAllByLabelText("Mailbox address")).toHaveLength(1);
+    expect(screen.getByText("@warpcareers.com")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Add another mailbox" }),
+    ).toBeNull();
+    expect(screen.queryByLabelText("Domain")).toBeNull();
+  });
+
+  it("holds the confirmation until the mailbox names a person", () => {
+    openAddDialog();
+
+    const confirm = screen.getByRole("button", { name: "Add mailbox" });
+    expect(confirm).toBeDisabled();
+
+    typeMailbox({
+      firstName: "Ana",
+      lastName: "  ",
+      localPart: "ana",
+      signatureText: "Ana Diaz",
+    });
+    expect(confirm).toBeDisabled();
+
+    typeMailbox({
+      firstName: "Ana",
+      lastName: "Diaz",
+      localPart: "ana",
+      signatureText: "Ana Diaz",
+    });
+    expect(confirm).toBeEnabled();
+    expect(hiddenValue("localPart")).toBe("ana");
+    expect(hiddenValue("firstName")).toBe("Ana");
+    expect(hiddenValue("lastName")).toBe("Diaz");
+    expect(hiddenValue("signatureText")).toBe("Ana Diaz");
+    expect(hiddenValue("roleId")).toBe("66666666-6666-4666-8666-666666666666");
+  });
+
+  // An address another mailbox holds is a refusal about the address, so it is
+  // shown on that input and nowhere else: with one mailbox in this dialog a
+  // summary saying the same thing would only stutter.
+  it("puts a taken address on the address field and shows no summary", async () => {
+    mocks.addRoleSendingMailboxAction.mockResolvedValue({
+      code: "local-part-taken",
+      status: "error",
+    });
+    openAddDialog();
+    typeMailbox({
+      firstName: "Ana",
+      lastName: "Diaz",
+      localPart: "sarah",
+      signatureText: "Ana Diaz",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+
+    expect(
+      await screen.findByText(
+        "Another mailbox on this domain uses this address. Choose a different one.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Mailbox address")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // The field message is announced when the input takes focus, not when the
+  // form returns, so a refusal with no summary must move focus to be heard.
+  it("moves focus to the field a refusal names", async () => {
+    mocks.addRoleSendingMailboxAction.mockResolvedValue({
+      code: "invalid-inbox-fields",
+      inboxFields: [{ field: "lastName", position: 1 }],
+      status: "error",
+    });
+    openAddDialog();
+    typeMailbox({
+      firstName: "Ana",
+      lastName: "Diaz",
+      localPart: "ana",
+      signatureText: "Ana Diaz",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Last name")).toHaveFocus();
+    });
+    expect(screen.getByLabelText("Last name")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // A refusal with no field to attach to keeps the summary; it is the only
+  // place it could be said.
+  it("reports a ceiling reached since the dialog opened", async () => {
+    mocks.addRoleSendingMailboxAction.mockResolvedValue({
+      code: "too-many-inboxes",
+      status: "error",
+    });
+    openAddDialog();
+    typeMailbox({
+      firstName: "Ana",
+      lastName: "Diaz",
+      localPart: "ana",
+      signatureText: "Ana Diaz",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A role can have at most three mailboxes.",
+    );
+    expect(screen.getByLabelText("Mailbox address")).toHaveAttribute(
+      "aria-invalid",
+      "false",
+    );
+  });
+
+  // A recorded mailbox may be the Role's third, which closes this control, so
+  // the dialog hands the news to the card and gets out of the way rather than
+  // showing a confirmation it may be unmounted before anyone reads.
+  it("closes and hands a recorded mailbox to the card", async () => {
+    const onAdded = vi.fn();
+    mocks.addRoleSendingMailboxAction.mockResolvedValue({
+      code: "mailbox-added",
+      status: "success",
+    });
+    renderWithIntl(
+      <AddMailboxDialog
+        defaultOpen
+        domainName="warpcareers.com"
+        onAdded={onAdded}
+        roleId="66666666-6666-4666-8666-666666666666"
+      />,
+    );
+    typeMailbox({
+      firstName: "Ana",
+      lastName: "Diaz",
+      localPart: "ana",
+      signatureText: "Ana Diaz",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+
+    await waitFor(() => {
+      expect(onAdded).toHaveBeenCalledOnce();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
   });
 });

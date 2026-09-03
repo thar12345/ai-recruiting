@@ -544,6 +544,14 @@ export function createDatabase(
       }
       return memberAdministration.addAllowlistMember(...arguments_);
     },
+    addRoleSendingMailbox: async (
+      ...arguments_: Parameters<OutreachSendingPort["addRoleSendingMailbox"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.addRoleSendingMailbox(...arguments_);
+    },
     bindAuthenticatedMember: async (
       ...arguments_: Parameters<MemberAccessPort["bindAuthenticatedMember"]>
     ) => {

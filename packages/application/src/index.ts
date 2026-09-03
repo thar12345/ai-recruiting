@@ -165,12 +165,17 @@ export {
   type RevokeAllowlistMemberResult,
 } from "./member-administration.ts";
 export {
+  addRoleSendingMailbox,
   checkSendingDomainAvailability,
   launchCampaign,
   loadRoleOutreachSetup,
   maximumRoleInboxes,
   setupRoleSending,
   projectRoleOutreachSetup,
+  type AddRoleSendingMailboxCommand,
+  type AddRoleSendingMailboxError,
+  type AddRoleSendingMailboxPortResult,
+  type AddRoleSendingMailboxResult,
   type CampaignLaunchBlocked,
   type CampaignSnapshot,
   type LaunchCampaignCommand,

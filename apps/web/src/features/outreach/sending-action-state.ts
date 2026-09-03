@@ -14,6 +14,8 @@ import type { CampaignLaunchGate } from "@provena/domain";
 export type SendingErrorCode =
   | "conflict"
   | "domain-already-ordered"
+  | "domain-not-ready"
+  | "local-part-taken"
   | "inbox-local-part-invalid"
   | "role-already-set-up"
   | "too-many-inboxes"
@@ -98,7 +100,7 @@ export type SendingMutationState =
       status: "success";
     }>
   | Readonly<{
-      code: "cap-lowered" | "inbox-claimed" | "launched";
+      code: "cap-lowered" | "inbox-claimed" | "launched" | "mailbox-added";
       status: "success";
     }>;
 

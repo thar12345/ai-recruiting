@@ -124,17 +124,20 @@ function that is the only way a candidacy changes state, its legal graph
 mirrored in `packages/domain`, and the append-only event log every transition
 writes. The checked outreach sending slice is the first product persistence:
 guarded functions set up a Role's sending domain and up to three mailboxes, each
-carrying the person it sends as, and refuse a launch whose warm-up,
-client-review or publication gates are unmet. The readiness thresholds and
-Provena's fifteen-a-day per-mailbox cap are stored rows, so moving either is a
-settings change. Archiving a Role stops its campaign and keeps its domain and
+carrying the person it sends as, add a second or third mailbox to a domain the
+Role already has, and refuse a launch whose warm-up, client-review or
+publication gates are unmet. The readiness thresholds and Provena's
+fifteen-a-day per-mailbox cap are stored rows, so moving either is a settings
+change. Archiving a Role stops its campaign and keeps its domain and
 mailboxes attached, so un-archiving restores them. That slice appends one
 `app.outbox_events` row and makes no provider call itself; the generic
 `dispatch-outbox-v1` publishes it to Inngest, where `provision-role-sending-v1`
 orders the Google done-for-you domain and its mailboxes at Instantly through a
 provider effect keyed on the event when `INSTANTLY_API_KEY` is configured, so a
 redispatch replays rather than reorders; without a key the order fails closed
-as `provider_not_configured`. The database also holds the worker-only
+as `provider_not_configured`. A mailbox added to an ordered domain appends its
+own row, which the same consumer turns into an extra-accounts order rather than
+a second domain order. The database also holds the worker-only
 warm-up sync functions (list mailboxes to observe, record an observation under
 Provena's readiness gate, record a provisioned mailbox, record and read the
 connection probe), and the worker database handle implements the application's

@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  addRoleSendingMailbox,
   launchCampaign,
   loadRoleOutreachSetup,
   maximumRoleInboxes,
   setupRoleSending,
+  type AddRoleSendingMailboxCommand,
+  type AddRoleSendingMailboxPortResult,
   type LaunchCampaignPortResult,
   type OutreachActor,
   type OutreachSendingPort,
@@ -96,6 +99,13 @@ function port(
   overrides: Partial<OutreachSendingPort> = {},
 ): OutreachSendingPort {
   return Object.freeze({
+    addRoleSendingMailbox: vi.fn(
+      async (): Promise<AddRoleSendingMailboxPortResult> => ({
+        outboxEventId: "88888888-8888-4888-8888-888888888888",
+        outcome: "added",
+        sendingInboxId: "99999999-9999-4999-8999-999999999999",
+      }),
+    ),
     checkSendingDomainAvailability: vi.fn(async () => "unclaimed" as const),
     launchCampaign: vi.fn(async (): Promise<LaunchCampaignPortResult> => ({
       effectiveDailyCap: 15,
@@ -487,6 +497,162 @@ describe("setting up a Role's sending", () => {
     );
 
     expect(result).toMatchObject({ error: { code }, ok: false });
+  });
+});
+
+describe("adding a mailbox to an ordered domain", () => {
+  const command: AddRoleSendingMailboxCommand = Object.freeze({
+    ...actor,
+    correlationId: "88888888-8888-4888-8888-888888888888",
+    firstName: "Ana",
+    idempotencyKey: "add-mailbox-1",
+    lastName: "Diaz",
+    localPart: "ana",
+    roleId: "66666666-6666-4666-8666-666666666666",
+    signatureText: "Ana Diaz\nWarp",
+  });
+
+  function refusing(
+    outcome: Exclude<
+      AddRoleSendingMailboxPortResult["outcome"],
+      "added" | "already_added"
+    >,
+  ): OutreachSendingPort {
+    return port({
+      addRoleSendingMailbox: vi.fn(
+        async (): Promise<AddRoleSendingMailboxPortResult> => ({ outcome }),
+      ),
+    });
+  }
+
+  it("normalizes the address and the person before writing durable intent", async () => {
+    const sendingPort = port();
+    const result = await addRoleSendingMailbox(sendingPort, {
+      ...command,
+      firstName: "  Ana  ",
+      lastName: "Diaz ",
+      localPart: " Ana ",
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      outcome: "added",
+      sendingInboxId: "99999999-9999-4999-8999-999999999999",
+    });
+    expect(sendingPort.addRoleSendingMailbox).toHaveBeenCalledWith(
+      expect.objectContaining({
+        firstName: "Ana",
+        lastName: "Diaz",
+        localPart: "ana",
+        signatureText: "Ana Diaz\nWarp",
+      }),
+    );
+  });
+
+  // The same confirmation twice reaches the first mailbox rather than ordering
+  // a second account, and the caller is told so by name.
+  it("reports a replay as already added and carries the first identifiers", async () => {
+    const sendingPort = port({
+      addRoleSendingMailbox: vi.fn(
+        async (): Promise<AddRoleSendingMailboxPortResult> => ({
+          outboxEventId: "88888888-8888-4888-8888-888888888888",
+          outcome: "already_added",
+          sendingInboxId: "99999999-9999-4999-8999-999999999999",
+        }),
+      ),
+    });
+
+    await expect(
+      addRoleSendingMailbox(sendingPort, command),
+    ).resolves.toMatchObject({
+      ok: true,
+      outboxEventId: "88888888-8888-4888-8888-888888888888",
+      outcome: "already_added",
+    });
+  });
+
+  it("refuses a local part that is not an address without asking the database", async () => {
+    const sendingPort = port();
+    const result = await addRoleSendingMailbox(sendingPort, {
+      ...command,
+      localPart: "ana diaz",
+    });
+
+    expect(result).toMatchObject({
+      error: { code: "inbox_local_part_invalid", kind: "validation" },
+      ok: false,
+    });
+    expect(sendingPort.addRoleSendingMailbox).not.toHaveBeenCalled();
+  });
+
+  it("refuses a mailbox with no last name without asking the database", async () => {
+    const sendingPort = port();
+    const result = await addRoleSendingMailbox(sendingPort, {
+      ...command,
+      lastName: "   ",
+    });
+
+    expect(result).toMatchObject({
+      error: { code: "invalid_order_request", kind: "validation" },
+      ok: false,
+    });
+    expect(sendingPort.addRoleSendingMailbox).not.toHaveBeenCalled();
+  });
+
+  it("reports a refused actor as forbidden", async () => {
+    await expect(
+      addRoleSendingMailbox(refusing("actor_forbidden"), command),
+    ).resolves.toMatchObject({
+      error: { code: "outreach_forbidden", kind: "forbidden" },
+      ok: false,
+    });
+  });
+
+  it("reports an absent or archived Role as not found", async () => {
+    await expect(
+      addRoleSendingMailbox(refusing("role_not_found"), command),
+    ).resolves.toMatchObject({
+      error: { code: "outreach_role_not_found", kind: "not_found" },
+      ok: false,
+    });
+  });
+
+  // The last three describe the world rather than the request, so each is a
+  // conflict the CPL resolves by choosing differently or by waiting.
+  it("reports a domain the provider cannot add an account to as a conflict", async () => {
+    await expect(
+      addRoleSendingMailbox(refusing("domain_not_ready"), command),
+    ).resolves.toMatchObject({
+      error: { code: "domain_not_ready", kind: "conflict" },
+      ok: false,
+    });
+  });
+
+  it("reports a Role already at three mailboxes as a conflict", async () => {
+    await expect(
+      addRoleSendingMailbox(refusing("too_many_inboxes"), command),
+    ).resolves.toMatchObject({
+      error: { code: "too_many_inboxes", kind: "conflict" },
+      ok: false,
+    });
+  });
+
+  it("reports an address another mailbox holds as a conflict", async () => {
+    await expect(
+      addRoleSendingMailbox(refusing("local_part_taken"), command),
+    ).resolves.toMatchObject({
+      error: { code: "local_part_taken", kind: "conflict" },
+      ok: false,
+    });
+  });
+
+  it("reports a request the database refused as invalid", async () => {
+    await expect(
+      addRoleSendingMailbox(refusing("invalid_request"), command),
+    ).resolves.toMatchObject({
+      error: { code: "invalid_order_request", kind: "validation" },
+      ok: false,
+    });
   });
 });
 

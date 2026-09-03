@@ -1,24 +1,5 @@
 "use client";
 
-/**
- * One mailbox as the CPL is typing it: an address and the person behind it.
- * The person is a first and a last name because the sending provider requires
- * both per mailbox and composes the From name from them.
- */
-type InboxDraft = {
-  firstName: string;
-  lastName: string;
-  localPart: string;
-  signatureText: string;
-};
-
-const emptyInboxDraft: InboxDraft = {
-  firstName: "",
-  lastName: "",
-  localPart: "",
-  signatureText: "",
-};
-
 import { useActionState, useId, useMemo, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useFormatter, useTranslations } from "next-intl";
@@ -58,6 +39,11 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
+  emptyMailboxDraft,
+  MailboxFields,
+  type MailboxDraft,
+} from "@/features/outreach/components/mailbox-fields";
+import {
   checkSendingDomainAction,
   setupRoleSendingAction,
 } from "@/features/outreach/sending-actions";
@@ -86,8 +72,6 @@ import { type OutreachSendingView } from "@/features/outreach/sending-view-model
  * field validates against the same normalizer the Server Action re-runs, so a
  * malformed hostname is refused here instead of failing after submission.
  */
-
-const maximumNameLength = 60;
 
 type DomainAvailability =
   | Readonly<{ status: "idle" }>
@@ -318,8 +302,8 @@ export function SetupSendingDialog({
   // together. They travel to the action as one JSON value for the same reason:
   // parallel fields can lose their alignment and put one person's name on
   // another's address.
-  const [inboxes, setInboxes] = useState<readonly InboxDraft[]>(() => [
-    emptyInboxDraft,
+  const [inboxes, setInboxes] = useState<readonly MailboxDraft[]>(() => [
+    emptyMailboxDraft,
   ]);
   // One key for the life of this dialog. Re-submitting after a failure reaches
   // the same outbox row rather than ordering a second domain, and a successful
@@ -502,7 +486,7 @@ export function SetupSendingDialog({
     return null;
   }
 
-  function updateInbox(index: number, patch: Partial<InboxDraft>): void {
+  function updateInbox(index: number, patch: Partial<MailboxDraft>): void {
     setInboxes((current) =>
       current.map((entry, entryIndex) =>
         entryIndex === index ? { ...entry, ...patch } : entry,
@@ -610,11 +594,6 @@ export function SetupSendingDialog({
               <ul className="flex flex-col gap-3">
                 {inboxes.map((inbox, index) => {
                   const rowId = `${fieldId}-inbox-${String(index)}`;
-                  const localPartIssue = fieldIssue(index, "localPart");
-                  const firstNameIssue = fieldIssue(index, "firstName");
-                  const lastNameIssue = fieldIssue(index, "lastName");
-                  const signatureIssue = fieldIssue(index, "signatureText");
-
                   return (
                     <li
                       key={index}
@@ -646,113 +625,13 @@ export function SetupSendingDialog({
                         </Button>
                       </div>
 
-                      <Field>
-                        <FieldLabel htmlFor={`${rowId}-local`}>
-                          {t("order.fields.localPartLabel")}
-                        </FieldLabel>
-                        <div className="flex items-center gap-2">
-                          <Input
-                            id={`${rowId}-local`}
-                            value={inbox.localPart}
-                            maxLength={64}
-                            aria-invalid={localPartIssue !== null}
-                            aria-describedby={`${rowId}-local-description`}
-                            onChange={(event) =>
-                              updateInbox(index, {
-                                localPart: event.target.value,
-                              })
-                            }
-                            className="min-w-0 flex-1"
-                          />
-                          <span className="shrink-0 text-sm text-muted-foreground">
-                            {t("order.fields.atDomain", {
-                              domain: previewDomain,
-                            })}
-                          </span>
-                        </div>
-                        <FieldDescription id={`${rowId}-local-description`}>
-                          {localPartIssue ?? t("order.fields.localPartHint")}
-                        </FieldDescription>
-                      </Field>
-
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <Field>
-                          <FieldLabel htmlFor={`${rowId}-first`}>
-                            {t("order.fields.firstName")}
-                          </FieldLabel>
-                          <Input
-                            id={`${rowId}-first`}
-                            value={inbox.firstName}
-                            maxLength={maximumNameLength}
-                            autoComplete="off"
-                            aria-invalid={firstNameIssue !== null}
-                            {...(firstNameIssue === null
-                              ? {}
-                              : {
-                                  "aria-describedby": `${rowId}-first-description`,
-                                })}
-                            onChange={(event) =>
-                              updateInbox(index, {
-                                firstName: event.target.value,
-                              })
-                            }
-                          />
-                          {firstNameIssue === null ? null : (
-                            <FieldDescription id={`${rowId}-first-description`}>
-                              {firstNameIssue}
-                            </FieldDescription>
-                          )}
-                        </Field>
-
-                        <Field>
-                          <FieldLabel htmlFor={`${rowId}-last`}>
-                            {t("order.fields.lastName")}
-                          </FieldLabel>
-                          <Input
-                            id={`${rowId}-last`}
-                            value={inbox.lastName}
-                            maxLength={maximumNameLength}
-                            autoComplete="off"
-                            aria-invalid={lastNameIssue !== null}
-                            {...(lastNameIssue === null
-                              ? {}
-                              : {
-                                  "aria-describedby": `${rowId}-last-description`,
-                                })}
-                            onChange={(event) =>
-                              updateInbox(index, {
-                                lastName: event.target.value,
-                              })
-                            }
-                          />
-                          {lastNameIssue === null ? null : (
-                            <FieldDescription id={`${rowId}-last-description`}>
-                              {lastNameIssue}
-                            </FieldDescription>
-                          )}
-                        </Field>
-                      </div>
-
-                      <Field>
-                        <FieldLabel htmlFor={`${rowId}-signature`}>
-                          {t("order.fields.signatureLabel")}
-                        </FieldLabel>
-                        <Input
-                          id={`${rowId}-signature`}
-                          value={inbox.signatureText}
-                          maxLength={2_000}
-                          aria-invalid={signatureIssue !== null}
-                          aria-describedby={`${rowId}-signature-description`}
-                          onChange={(event) =>
-                            updateInbox(index, {
-                              signatureText: event.target.value,
-                            })
-                          }
-                        />
-                        <FieldDescription id={`${rowId}-signature-description`}>
-                          {signatureIssue ?? t("order.fields.signatureHint")}
-                        </FieldDescription>
-                      </Field>
+                      <MailboxFields
+                        domain={previewDomain}
+                        draft={inbox}
+                        idPrefix={rowId}
+                        issueFor={(field) => fieldIssue(index, field)}
+                        onChange={(patch) => updateInbox(index, patch)}
+                      />
                     </li>
                   );
                 })}
@@ -763,7 +642,7 @@ export function SetupSendingDialog({
                 size="sm"
                 disabled={inboxes.length >= maximumRoleInboxes || pending}
                 onClick={() =>
-                  setInboxes((current) => [...current, emptyInboxDraft])
+                  setInboxes((current) => [...current, emptyMailboxDraft])
                 }
               >
                 <PlusIcon data-icon="inline-start" aria-hidden="true" />

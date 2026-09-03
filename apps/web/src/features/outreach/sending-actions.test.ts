@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  addRoleSendingMailbox: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   redirect: vi.fn(),
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 
 vi.mock("@provena/application", () => ({
+  addRoleSendingMailbox: mocks.addRoleSendingMailbox,
   launchCampaign: vi.fn(),
   setupRoleSending: mocks.setupRoleSending,
 }));
@@ -46,6 +48,7 @@ vi.mock("@/lib/workflows/sending-orders-client", () => ({
 
 import { idleSendingMutationState } from "./sending-action-state";
 import {
+  addRoleSendingMailboxAction,
   checkSendingDomainAction,
   setupRoleSendingAction,
 } from "./sending-actions";
@@ -347,5 +350,148 @@ describe("the domain check action", () => {
       "NEXT_REDIRECT",
     );
     expect(mocks.requestSendingOrderCheck).not.toHaveBeenCalled();
+  });
+});
+
+describe("the add mailbox action", () => {
+  function addForm(overrides: Record<string, string> = {}): FormData {
+    const fields: Record<string, string> = {
+      firstName: "Ana",
+      idempotencyKey,
+      lastName: "Diaz",
+      localPart: "ana",
+      roleId,
+      signatureText: "Ana Diaz, Talent",
+      ...overrides,
+    };
+    const form = new FormData();
+    for (const [name, value] of Object.entries(fields)) {
+      form.append(name, value);
+    }
+    return form;
+  }
+
+  beforeEach(() => {
+    mocks.requireActiveMember.mockResolvedValue({
+      authUserId: actorAuthUserId,
+      id: actorMemberId,
+    });
+    mocks.close.mockResolvedValue(undefined);
+    mocks.createDatabase.mockReturnValue(database);
+    mocks.redirect.mockReset();
+    mocks.revalidatePath.mockReset();
+    mocks.addRoleSendingMailbox.mockReset();
+    mocks.addRoleSendingMailbox.mockResolvedValue({
+      ok: true,
+      outcome: "added",
+    });
+  });
+
+  it("carries the mailbox to the command and revalidates the tab", async () => {
+    const result = await addRoleSendingMailboxAction(
+      idleSendingMutationState,
+      addForm({ firstName: " Ana ", lastName: "Diaz " }),
+    );
+
+    expect(result).toEqual({ code: "mailbox-added", status: "success" });
+    expect(mocks.addRoleSendingMailbox).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({
+        actorAuthUserId,
+        actorMemberId,
+        firstName: "Ana",
+        idempotencyKey,
+        lastName: "Diaz",
+        localPart: "ana",
+        roleId,
+      }),
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/outreach`,
+    );
+  });
+
+  it("sends a refused Member to the not-authorized route", async () => {
+    mocks.addRoleSendingMailbox.mockResolvedValue({
+      error: { code: "outreach_forbidden", kind: "forbidden" },
+      ok: false,
+    });
+
+    await addRoleSendingMailboxAction(idleSendingMutationState, addForm());
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it.each([
+    ["a blank last name", { lastName: "   " }, "lastName"],
+    ["a blank first name", { firstName: "" }, "firstName"],
+    ["a blank signature", { signatureText: "" }, "signatureText"],
+    ["a blank address", { localPart: "" }, "localPart"],
+  ])(
+    "refuses %s as a field error before reaching the database",
+    async (_label, overrides, field) => {
+      const result = await addRoleSendingMailboxAction(
+        idleSendingMutationState,
+        addForm(overrides),
+      );
+
+      expect(result).toEqual({
+        code: "invalid-inbox-fields",
+        inboxFields: [{ field, position: 1 }],
+        status: "error",
+      });
+      expect(mocks.addRoleSendingMailbox).not.toHaveBeenCalled();
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  // A form carrying a field the action does not read is a stale or handcrafted
+  // client, and it is refused as a whole rather than mapped onto a field.
+  it("refuses a form carrying a field it does not read", async () => {
+    const form = addForm();
+    form.append("domainName", "warprecruiting.com");
+
+    const result = await addRoleSendingMailboxAction(
+      idleSendingMutationState,
+      form,
+    );
+
+    expect(result).toEqual({ code: "invalid-order", status: "error" });
+    expect(mocks.addRoleSendingMailbox).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["outreach_role_not_found", "not-found"],
+    ["domain_not_ready", "domain-not-ready"],
+    ["local_part_taken", "local-part-taken"],
+    ["too_many_inboxes", "too-many-inboxes"],
+    ["inbox_local_part_invalid", "inbox-local-part-invalid"],
+    ["invalid_order_request", "invalid-order"],
+  ] as const)("maps the %s refusal to %s", async (code, expected) => {
+    mocks.addRoleSendingMailbox.mockResolvedValue({
+      error: { code, kind: "conflict" },
+      ok: false,
+    });
+
+    const result = await addRoleSendingMailboxAction(
+      idleSendingMutationState,
+      addForm(),
+    );
+
+    expect(result).toEqual({ code: expected, status: "error" });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("reports an unreachable database as unavailable", async () => {
+    mocks.createDatabase.mockImplementation(() => {
+      throw new Error("no database");
+    });
+
+    const result = await addRoleSendingMailboxAction(
+      idleSendingMutationState,
+      addForm(),
+    );
+
+    expect(result).toEqual({ code: "unavailable", status: "error" });
   });
 });
