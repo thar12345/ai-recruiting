@@ -1,0 +1,289 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { createCompanyBrainReadRepository } from "../src/company-brain-repository.ts";
+
+const actor = Object.freeze({
+  actorAuthUserId: "00000000-0000-4000-8000-000000000201",
+  actorMemberId: "00000000-0000-4000-8000-000000000101",
+});
+const companyId = "00000000-0000-4000-8000-000000000301";
+const brainId = "00000000-0000-4000-8000-000000000401";
+const versionId = "00000000-0000-4000-8000-000000000501";
+const timestamp = "2026-09-02T12:00:00.000Z";
+
+function executor(result: unknown) {
+  return vi.fn().mockResolvedValue(result);
+}
+
+function repository(result: unknown) {
+  return createCompanyBrainReadRepository(
+    executor(result),
+    () => new Error("safe"),
+  );
+}
+
+function coverage(value: "supported" | "unknown" = "supported") {
+  return Object.fromEntries(
+    [
+      "what_they_do",
+      "stage_and_funding",
+      "competitor",
+      "talent_source",
+      "selling_point",
+    ].map((section) => [
+      section,
+      {
+        coverage: value,
+        human_edit_reason: null,
+        provenance: "ai_researched",
+        researched_at: timestamp,
+      },
+    ]),
+  );
+}
+
+describe("the Company Brain read repository", () => {
+  it("strictly maps a grounded current version", async () => {
+    const result = [
+      {
+        brainId,
+        companyId,
+        currentVersion: {
+          coverage: coverage(),
+          createdAt: timestamp,
+          items: [
+            {
+              itemId: "00000000-0000-4000-8000-000000000601",
+              ordinal: 0,
+              originKind: "web_researched",
+              section: "what_they_do",
+              sources: [
+                {
+                  publishedAt: null,
+                  publisher: "example.com",
+                  retrievedAt: timestamp,
+                  sourceId: "00000000-0000-4000-8000-000000000701",
+                  title: "Company overview",
+                  url: "https://example.com/company",
+                },
+              ],
+              stableKey: "what_they_do:primary",
+              text: "Builds a recruiting operations platform.",
+            },
+            ...[
+              "stage_and_funding",
+              "competitor",
+              "talent_source",
+              "selling_point",
+            ].map((section, index) => ({
+              itemId: `00000000-0000-4000-8000-00000000060${index + 2}`,
+              ordinal: 0,
+              originKind: "human_authored",
+              section,
+              sources: [],
+              stableKey: `${section}:primary`,
+              text: `Supported ${section}`,
+            })),
+          ],
+          schemaVersion: 2,
+          versionId,
+          versionNumber: 1,
+        },
+        latestJob: {
+          completedAt: timestamp,
+          createdAt: timestamp,
+          errorCode: null,
+          executionAttemptCount: 1,
+          heartbeatAt: timestamp,
+          jobId: "00000000-0000-4000-8000-000000000801",
+          leaseExpiresAt: null,
+          startedAt: timestamp,
+          status: "succeeded",
+        },
+        lockVersion: 1n,
+        outcome: "loaded",
+      },
+    ];
+
+    const mapped = await repository(result).loadCompanyBrain({
+      ...actor,
+      companyId,
+    });
+    expect(mapped).toMatchObject({ outcome: "loaded" });
+    if (mapped.outcome !== "loaded") return;
+    expect(mapped.value.companyId).toBe(companyId);
+    expect(mapped.value.currentVersion).toMatchObject({
+      schemaVersion: 2,
+      versionId,
+    });
+    expect(mapped.value.currentVersion?.sections).toHaveLength(5);
+    expect(mapped.value.currentVersion?.sections[0]).toMatchObject({
+      coverage: "supported",
+      section: "what_they_do",
+    });
+    expect(mapped.value.currentVersion?.sections[0]?.items[0]).toMatchObject({
+      sources: [{ url: "https://example.com/company" }],
+      text: "Builds a recruiting operations platform.",
+    });
+  });
+
+  it("maps rootless and empty Role projections without inventing records", async () => {
+    await expect(
+      repository([
+        {
+          brainId: null,
+          companyId,
+          currentVersion: null,
+          latestJob: null,
+          lockVersion: null,
+          outcome: "loaded",
+        },
+      ]).loadCompanyBrain({ ...actor, companyId }),
+    ).resolves.toEqual({
+      outcome: "loaded",
+      value: {
+        brainId: null,
+        companyId,
+        currentVersion: null,
+        latestJob: null,
+        lockVersion: null,
+      },
+    });
+
+    await expect(
+      repository([
+        {
+          companyId,
+          outcome: "loaded",
+          roleCreatedAt: null,
+          roleId: null,
+          roleStatus: null,
+          roleTitle: null,
+        },
+      ]).loadCompanyRoles({ ...actor, companyId }),
+    ).resolves.toEqual({ outcome: "loaded", value: [] });
+  });
+
+  it("treats schema-v1 items as legacy and never as sourced machine facts", async () => {
+    const legacyCoverage = Object.fromEntries(
+      [
+        "what_they_do",
+        "stage_and_funding",
+        "competitor",
+        "talent_source",
+        "selling_point",
+      ].map((section) => [section, section === "what_they_do"]),
+    );
+    const result = [
+      {
+        brainId,
+        companyId,
+        currentVersion: {
+          coverage: legacyCoverage,
+          createdAt: timestamp,
+          items: [
+            {
+              itemId: "00000000-0000-4000-8000-000000000601",
+              ordinal: 0,
+              originKind: null,
+              section: "what_they_do",
+              sources: [],
+              stableKey: null,
+              text: "Stored legacy fact",
+            },
+          ],
+          schemaVersion: 1,
+          versionId,
+          versionNumber: 1,
+        },
+        latestJob: null,
+        lockVersion: 0,
+        outcome: "loaded",
+      },
+    ];
+
+    const mapped = await repository(result).loadCompanyBrain({
+      ...actor,
+      companyId,
+    });
+    expect(mapped.outcome).toBe("loaded");
+    if (mapped.outcome !== "loaded") return;
+    expect(mapped.value.currentVersion?.sections).toHaveLength(5);
+    expect(mapped.value.currentVersion?.sections[0]).toMatchObject({
+      items: [{ origin: "legacy_unverified", sources: [] }],
+      provenance: "legacy_unverified",
+    });
+  });
+
+  it("rejects unsafe source URLs and malformed exact projections with a safe error", async () => {
+    const malformed = repository([
+      {
+        companyId,
+        companyName: "Acme",
+        companySlug: "acme",
+        companyStatus: "active",
+        outcome: "loaded",
+        providerDetail: "must not pass",
+      },
+    ]);
+    await expect(
+      malformed.loadCompanyIdentity({ ...actor, slug: "acme" }),
+    ).rejects.toThrow("safe");
+
+    const unsafe = repository([
+      {
+        brainId,
+        companyId,
+        currentVersion: {
+          coverage: coverage("unknown"),
+          createdAt: timestamp,
+          items: [
+            {
+              itemId: "00000000-0000-4000-8000-000000000601",
+              ordinal: 0,
+              originKind: "web_researched",
+              section: "what_they_do",
+              sources: [
+                {
+                  publishedAt: null,
+                  publisher: "localhost",
+                  retrievedAt: timestamp,
+                  sourceId: "00000000-0000-4000-8000-000000000701",
+                  title: "Unsafe",
+                  url: "https://localhost/company",
+                },
+              ],
+              stableKey: "what_they_do:primary",
+              text: "Unsafe",
+            },
+          ],
+          schemaVersion: 2,
+          versionId,
+          versionNumber: 1,
+        },
+        latestJob: null,
+        lockVersion: 1,
+        outcome: "loaded",
+      },
+    ]);
+    await expect(
+      unsafe.loadCompanyBrain({ ...actor, companyId }),
+    ).rejects.toThrow("safe");
+  });
+
+  it("requires the protected result to match the requested Company", async () => {
+    const otherCompany = "00000000-0000-4000-8000-000000000999";
+    await expect(
+      repository([
+        {
+          companyId: otherCompany,
+          outcome: "loaded",
+          roleCreatedAt: timestamp,
+          roleId: "00000000-0000-4000-8000-000000000901",
+          roleStatus: "active",
+          roleTitle: "Account Executive",
+        },
+      ]).loadCompanyRoles({ ...actor, companyId }),
+    ).rejects.toThrow("safe");
+  });
+});

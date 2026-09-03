@@ -1,0 +1,292 @@
+import type {
+  CompanyBrainFailureKind,
+  CompanyBrainResearchView,
+  CompanyBrainSectionSnapshot,
+  CompanyBrainView,
+} from "@provena/application";
+import {
+  companyBrainSections,
+  type CompanyBrainSection,
+} from "@provena/domain";
+import { InfoIcon } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import type { CompanyBrainPanelState } from "@/features/company-brain/company-brain-data";
+
+const sectionMessageKeys = Object.freeze({
+  competitor: "competitors",
+  selling_point: "sellPoints",
+  stage_and_funding: "stageFunding",
+  talent_source: "talentPool",
+  what_they_do: "whatTheyDo",
+} as const satisfies Record<CompanyBrainSection, string>);
+
+const failureMessageKeys = Object.freeze({
+  authentication: "authentication",
+  configuration: "configuration",
+  credits: "credits",
+  delivery: "delivery",
+  exhausted: "exhausted",
+  permission: "permission",
+  refused: "refused",
+  unknown: "unknown",
+  validation: "validation",
+} as const satisfies Record<CompanyBrainFailureKind, string>);
+
+function originKey(section: CompanyBrainSectionSnapshot) {
+  if (section.provenance === "cpl_edited") return "cplEdited" as const;
+  if (section.provenance === "mixed") return "mixed" as const;
+  if (section.provenance === "legacy_unverified") return "legacy" as const;
+  return "machineResearched" as const;
+}
+
+function ResearchNotice({ research }: { research: CompanyBrainResearchView }) {
+  const format = useFormatter();
+  const t = useTranslations("Product.Company.brain");
+  if (research.state === "idle") return null;
+
+  const title = t(`research.states.${research.state}.title`);
+  let description = t(`research.states.${research.state}.description`);
+  if (
+    (research.state === "failed" || research.state === "dead_lettered") &&
+    research.failureKind !== null
+  ) {
+    description = t(
+      `research.failures.${failureMessageKeys[research.failureKind]}`,
+    );
+  }
+
+  return (
+    <Alert
+      variant={
+        research.state === "failed" || research.state === "dead_lettered"
+          ? "destructive"
+          : "default"
+      }
+    >
+      <InfoIcon />
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription className="flex flex-col gap-1">
+        <span>{description}</span>
+        {research.submittedAt === null ? null : (
+          <span className="type-caption text-muted-foreground">
+            {t("research.submitted", {
+              date: format.dateTime(research.submittedAt, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              }),
+            })}
+          </span>
+        )}
+        {research.lastAttemptAt === null ? null : (
+          <span className="type-caption text-muted-foreground">
+            {t("research.lastAttempt", {
+              date: format.dateTime(research.lastAttemptAt, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              }),
+            })}
+          </span>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function SourceList({ section }: { section: CompanyBrainSectionSnapshot }) {
+  const t = useTranslations("Product.Company.brain");
+  return (
+    <ul
+      aria-label={t("sources.label", {
+        section: t(`sections.${sectionMessageKeys[section.section]}`),
+      })}
+      className="flex flex-col gap-1"
+    >
+      {section.items.flatMap((item) =>
+        item.sources.map((source) => (
+          <li key={`${item.itemId}:${source.sourceId}`}>
+            <a
+              className="text-link type-caption underline-offset-4 hover:underline"
+              href={source.url}
+              rel="noreferrer noopener"
+              target="_blank"
+            >
+              {source.publisher === null
+                ? source.title
+                : t("sources.named", {
+                    publisher: source.publisher,
+                    title: source.title,
+                  })}
+            </a>
+          </li>
+        )),
+      )}
+    </ul>
+  );
+}
+
+function BrainSection({
+  section,
+  unavailable = false,
+}: {
+  section: CompanyBrainSectionSnapshot;
+  unavailable?: boolean;
+}) {
+  const format = useFormatter();
+  const t = useTranslations("Product.Company.brain");
+  const label = t(`sections.${sectionMessageKeys[section.section]}`);
+  const hasSources = section.items.some((item) => item.sources.length > 0);
+
+  return (
+    <section
+      aria-labelledby={`company-brain-${section.section}`}
+      className="flex flex-col gap-2"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2
+          className="type-table-heading font-semibold tracking-table-heading text-muted-foreground uppercase"
+          id={`company-brain-${section.section}`}
+        >
+          {label}
+        </h2>
+        <Badge variant="outline">
+          {unavailable
+            ? t("origins.unavailable")
+            : t(`origins.${originKey(section)}`)}
+        </Badge>
+      </div>
+      {section.coverage === "unknown" ? (
+        <p className="text-muted-foreground">{t("unknown")}</p>
+      ) : (
+        <ul
+          aria-label={t("factsLabel", { section: label })}
+          className="flex flex-col gap-2"
+        >
+          {section.items.map((item) => (
+            <li key={item.itemId}>{item.text}</li>
+          ))}
+        </ul>
+      )}
+      {hasSources ? <SourceList section={section} /> : null}
+      {section.researchedAt === null ? null : (
+        <p className="type-caption text-muted-foreground">
+          {t("researched", {
+            date: format.dateTime(section.researchedAt, {
+              dateStyle: "medium",
+            }),
+          })}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function unavailableSections(): readonly CompanyBrainSectionSnapshot[] {
+  return Object.freeze(
+    companyBrainSections.map((section) =>
+      Object.freeze({
+        coverage: "unknown" as const,
+        items: Object.freeze([]),
+        provenance: "legacy_unverified" as const,
+        researchedAt: null,
+        section,
+      }),
+    ),
+  );
+}
+
+function CompanyBrainContent({ view }: { view: CompanyBrainView }) {
+  const t = useTranslations("Product.Company.brain");
+  const sections =
+    view.content.state === "absent"
+      ? unavailableSections()
+      : view.content.sections;
+  return (
+    <>
+      <ResearchNotice research={view.research} />
+      {view.content.state === "legacy_unverified" ? (
+        <Alert>
+          <InfoIcon />
+          <AlertTitle>{t("legacy.title")}</AlertTitle>
+          <AlertDescription>{t("legacy.description")}</AlertDescription>
+        </Alert>
+      ) : null}
+      {view.content.state === "empty" ? (
+        <Alert>
+          <InfoIcon />
+          <AlertTitle>{t("empty.title")}</AlertTitle>
+          <AlertDescription>{t("empty.description")}</AlertDescription>
+        </Alert>
+      ) : null}
+      <div className="flex flex-col gap-3">
+        {sections.map((section, index) => (
+          <div className="flex flex-col gap-3" key={section.section}>
+            {index === 0 ? null : <Separator />}
+            <BrainSection
+              section={section}
+              unavailable={view.content.state === "absent"}
+            />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function CompanyBrainPanel({
+  state,
+}: {
+  state: CompanyBrainPanelState;
+}) {
+  const t = useTranslations("Product.Company.brain");
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("title")}</CardTitle>
+        <CardDescription>{t("description")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {state.status === "unavailable" ? (
+          <Alert variant="destructive">
+            <InfoIcon />
+            <AlertTitle>{t("unavailable.title")}</AlertTitle>
+            <AlertDescription>{t("unavailable.description")}</AlertDescription>
+          </Alert>
+        ) : (
+          <CompanyBrainContent view={state.view} />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function CompanyBrainPanelSkeleton() {
+  const t = useTranslations("Product.Company.brain");
+  return (
+    <Card aria-label={t("loading")}>
+      <CardHeader>
+        <CardTitle>{t("title")}</CardTitle>
+        <CardDescription>{t("description")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {companyBrainSections.map((section) => (
+          <div className="flex flex-col gap-2" key={section}>
+            <Skeleton className="h-3 w-32" />
+            <Skeleton className="h-4 w-full" />
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}

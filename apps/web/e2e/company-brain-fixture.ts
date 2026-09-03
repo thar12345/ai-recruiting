@@ -1,0 +1,255 @@
+import { randomUUID } from "node:crypto";
+
+import { Client } from "pg";
+
+import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+
+const fixtureFailureMessage = "Synthetic Company Brain fixture failed.";
+
+export type CompanyBrainFixtureState =
+  | "dead_lettered"
+  | "empty"
+  | "failed"
+  | "full"
+  | "legacy"
+  | "partial"
+  | "pending"
+  | "processing"
+  | "retrying"
+  | "rootless";
+
+export type CompanyBrainFixture = Readonly<{
+  companyName: string;
+  slug: string;
+}>;
+
+const sections = Object.freeze([
+  "what_they_do",
+  "stage_and_funding",
+  "competitor",
+  "talent_source",
+  "selling_point",
+]);
+
+function coverageFor(state: "empty" | "full" | "partial") {
+  return Object.fromEntries(
+    sections.map((section, index) => [
+      section,
+      {
+        coverage:
+          state === "full" || (state === "partial" && index < 2)
+            ? "supported"
+            : "unknown",
+        human_edit_reason: "Synthetic browser fixture",
+        provenance: "cpl_edited",
+        researched_at: null,
+      },
+    ]),
+  );
+}
+
+async function insertVersion(
+  owner: Client,
+  input: Readonly<{
+    brainId: string;
+    memberId: string;
+    state: "empty" | "full" | "legacy" | "partial";
+  }>,
+) {
+  const versionId = randomUUID();
+  if (input.state === "legacy") {
+    await owner.query(
+      `insert into app.company_brain_versions (
+         id, company_brain_id, version_number, source, schema_version,
+         content_checksum, section_coverage_json
+       ) values (
+         $1::uuid, $2::uuid, 1, 'import', 1, $3::text, $4::jsonb
+       )`,
+      [
+        versionId,
+        input.brainId,
+        "a".repeat(64),
+        JSON.stringify(
+          Object.fromEntries(sections.map((section) => [section, true])),
+        ),
+      ],
+    );
+    for (const section of sections) {
+      await owner.query(
+        `insert into app.company_brain_items (
+           id, company_brain_version_id, section, display_text, ordinal
+         ) values ($1::uuid, $2::uuid, $3::text, $4::text, 0)`,
+        [randomUUID(), versionId, section, `Persisted legacy ${section}`],
+      );
+    }
+  } else {
+    await owner.query(
+      `insert into app.company_brain_versions (
+         id, company_brain_id, version_number, source, schema_version,
+         content_checksum, section_coverage_json, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', 2, $3::text, $4::jsonb,
+         $5::uuid
+       )`,
+      [
+        versionId,
+        input.brainId,
+        "b".repeat(64),
+        JSON.stringify(coverageFor(input.state)),
+        input.memberId,
+      ],
+    );
+    for (const [index, section] of sections.entries()) {
+      if (
+        input.state === "empty" ||
+        (input.state === "partial" && index >= 2)
+      ) {
+        continue;
+      }
+      await owner.query(
+        `insert into app.company_brain_items (
+           id, company_brain_version_id, section, display_text, ordinal,
+           stable_key, origin_kind, created_by_member_id
+         ) values (
+           $1::uuid, $2::uuid, $3::text, $4::text, 0, $5::text,
+           'human_authored', $6::uuid
+         )`,
+        [
+          randomUUID(),
+          versionId,
+          section,
+          `Persisted ${input.state} ${section}`,
+          `${section}:browser`,
+          input.memberId,
+        ],
+      );
+    }
+  }
+
+  await owner.query(
+    `update app.company_brains
+     set current_version_id = $1::uuid, lock_version = 1,
+       updated_at = pg_catalog.transaction_timestamp()
+     where id = $2::uuid`,
+    [versionId, input.brainId],
+  );
+}
+
+async function insertJob(
+  owner: Client,
+  input: Readonly<{
+    brainId: string;
+    companyId: string;
+    state: "dead_lettered" | "failed" | "pending" | "processing" | "retrying";
+  }>,
+) {
+  const terminal = input.state === "failed" || input.state === "dead_lettered";
+  const processing = input.state === "processing" || input.state === "retrying";
+  const status = input.state === "retrying" ? "processing" : input.state;
+  const leaseInterval = input.state === "retrying" ? "-5 minutes" : "5 minutes";
+  const errorCode =
+    input.state === "dead_lettered"
+      ? "automatic_retries_exhausted"
+      : input.state === "failed"
+        ? "provider_refused"
+        : null;
+
+  await owner.query(
+    `insert into app.job_runs (
+       id, job_type, workload_lane, subject_type, subject_id, status,
+       attempt_number, idempotency_key, input_json, started_at, completed_at,
+       heartbeat_at, error_code, correlation_id, claim_token,
+       lease_expires_at, execution_attempt_count, trigger_kind
+     ) values (
+       $1::uuid, 'generate-company-brain-v1', 'bulk', 'company_brain',
+       $2::uuid, $3::app.work_status, 1, $4::text, $5::jsonb,
+       case when $6::boolean then pg_catalog.transaction_timestamp() else null end,
+       case when $7::boolean then pg_catalog.transaction_timestamp() else null end,
+       case when $6::boolean then pg_catalog.transaction_timestamp() else null end,
+       $8::text, $9::uuid,
+       case when $6::boolean then $10::uuid else null end,
+       case when $6::boolean then pg_catalog.transaction_timestamp()
+         + $11::interval else null end,
+       case when $6::boolean or $7::boolean then 1 else 0 end,
+       'initial'
+     )`,
+    [
+      randomUUID(),
+      input.brainId,
+      status,
+      `company-brain-browser:${input.companyId}:${input.state}`,
+      JSON.stringify({
+        companyBrainId: input.brainId,
+        companyId: input.companyId,
+      }),
+      processing,
+      terminal,
+      errorCode,
+      randomUUID(),
+      randomUUID(),
+      leaseInterval,
+    ],
+  );
+}
+
+export async function createCompanyBrainFixture(
+  memberId: string,
+  state: CompanyBrainFixtureState,
+): Promise<CompanyBrainFixture> {
+  const suffix = randomUUID().slice(0, 8);
+  const companyId = randomUUID();
+  const companyName = `Brain ${state} ${suffix}`;
+  const slug = `brain-${state.replaceAll("_", "-")}-${suffix}`;
+  const owner = new Client({
+    application_name: "provena_e2e_company_brain",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+
+  try {
+    await owner.connect();
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.companies (id, name, slug, time_zone, created_by_member_id)
+       values ($1::uuid, $2::text, $3::text, 'America/New_York', $4::uuid)`,
+      [companyId, companyName, slug, memberId],
+    );
+
+    if (state !== "rootless") {
+      const brainId = randomUUID();
+      await owner.query(
+        `insert into app.company_brains (id, company_id)
+         values ($1::uuid, $2::uuid)`,
+        [brainId, companyId],
+      );
+      if (
+        state === "empty" ||
+        state === "full" ||
+        state === "legacy" ||
+        state === "partial"
+      ) {
+        await insertVersion(owner, {
+          brainId,
+          memberId,
+          state,
+        });
+      } else {
+        await insertJob(owner, {
+          brainId,
+          companyId,
+          state,
+        });
+      }
+    }
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw new Error(fixtureFailureMessage, { cause: error });
+  } finally {
+    await owner.end().catch(() => undefined);
+  }
+
+  return Object.freeze({ companyName, slug });
+}

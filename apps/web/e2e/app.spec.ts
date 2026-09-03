@@ -91,7 +91,11 @@ test.describe("application shell", () => {
       ],
       ["/triage", englishMessages.Product.Triage.title, "triage"],
       ["/companies", englishMessages.Product.Companies.title, "companies"],
-      ["/companies/warp", "Warp", "company-detail"],
+      [
+        `/companies/${storedRole.companySlug}`,
+        storedRole.companyName,
+        "company-detail",
+      ],
       ["/settings", englishMessages.Product.Settings.title, "settings"],
     ] as const;
 

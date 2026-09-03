@@ -276,6 +276,16 @@ and intake suppression CSVs remain inactive. Create Role renders the CSV control
 disabled and non-submitting; a handcrafted upload fails closed before the Role
 creation database command runs, while creating a Draft without a CSV remains
 available.
+`/companies/[companyId]` now resolves an active persisted Company by slug and
+loads its current Company Brain, latest generation state, and exact
+Company-scoped Roles through active-Member-pair-checked protected reads. The
+Brain, Roles, and existing sending/suppression operations render independently,
+so one unavailable projection does not invent facts for another. The Brain is
+read-only in this release: legacy content, unknown sections, stalled work, and
+safe failure categories are explicit, while Start, Retry, Edit, and Refresh are
+absent until the A3 consumer release. `/companies` remains a deterministic,
+clearly labelled preview; its sample rows do not navigate into the persisted
+detail route.
 The activity column is explicitly unavailable pending B-A1-READ. The live
 Overview keeps unread setup facts unavailable rather than treating fixture
 values as stored truth. Its publish checklist contains only JD, Slack channel,
@@ -304,21 +314,22 @@ slices, provider calls, and other business mutations still belong to their
 vertical feature slices. Hosted Google Auth remains inactive until a separately
 approved activation.
 
-| Route                                  | Current surface                                          |
-| -------------------------------------- | -------------------------------------------------------- |
-| `/`                                    | redirects to the Roles workspace                         |
-| `/login`                               | sole public human product entry                          |
-| `/not-authorized`                      | generic Auth denial transition with logout               |
-| `/roles`                               | live lifecycle dashboard + atomic Draft/Company intake   |
-| `/roles/[roleId]`                      | live transcript intake + versioned Role Brain review     |
-| `/roles/[roleId]/sourcing`             | strategy, sourcing runs, results, and imports            |
-| `/roles/[roleId]/review`               | live Role identity + fixture-backed focused review queue |
-| `/roles/[roleId]/candidates`           | candidate table and detail drawer                        |
-| `/roles/[roleId]/outreach`             | sending, sequence, members, launch, and suppression      |
-| `/triage`                              | grouped reply list and thread workspace                  |
-| `/companies`, `/companies/[companyId]` | company list and Company Brain/infrastructure detail     |
-| `/settings`                            | live member allowlist + fixture connection status        |
-| `/dev/design-system` (development)     | colour, typography, and component reference              |
+| Route                              | Current surface                                          |
+| ---------------------------------- | -------------------------------------------------------- |
+| `/`                                | redirects to the Roles workspace                         |
+| `/login`                           | sole public human product entry                          |
+| `/not-authorized`                  | generic Auth denial transition with logout               |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake   |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review     |
+| `/roles/[roleId]/sourcing`         | strategy, sourcing runs, results, and imports            |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                        |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression      |
+| `/triage`                          | grouped reply list and thread workspace                  |
+| `/companies`                       | non-navigable deterministic Company preview              |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations     |
+| `/settings`                        | live member allowlist + fixture connection status        |
+| `/dev/design-system` (development) | colour, typography, and component reference              |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

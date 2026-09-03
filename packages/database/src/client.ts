@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   CandidatePipelinePort,
+  CompanyBrainReadPort,
   MemberAccessPort,
   MemberAdministrationPort,
   CompanyOverviewPort,
@@ -31,6 +32,7 @@ import {
   WORKER_MIN_SCHEMA_REVISION,
 } from "./schema-compatibility.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
+import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
 import {
   createMemberAccessRepository,
   type MemberAccessQueryExecutor,
@@ -80,6 +82,7 @@ export interface CreateDatabaseOptions {
 export interface Database
   extends
     CandidatePipelinePort,
+    CompanyBrainReadPort,
     MemberAccessPort,
     CompanyOverviewPort,
     CompanySuppressionPort,
@@ -235,6 +238,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const companyBrainRead = createCompanyBrainReadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const outreachSending = createOutreachSendingRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -312,6 +319,24 @@ export function createDatabase(
     return companySuppression;
   }
   const database = Object.freeze({
+    loadCompanyBrain: async (
+      ...arguments_: Parameters<CompanyBrainReadPort["loadCompanyBrain"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyBrainRead.loadCompanyBrain(...arguments_);
+    },
+    loadCompanyIdentity: async (
+      ...arguments_: Parameters<CompanyBrainReadPort["loadCompanyIdentity"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyBrainRead.loadCompanyIdentity(...arguments_);
+    },
+    loadCompanyRoles: async (
+      ...arguments_: Parameters<CompanyBrainReadPort["loadCompanyRoles"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyBrainRead.loadCompanyRoles(...arguments_);
+    },
     applyRoleBrainDiff: async (
       ...arguments_: Parameters<RoleBrainDiffPort["applyRoleBrainDiff"]>
     ) => {
