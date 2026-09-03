@@ -2,13 +2,13 @@
 
 | Field                    | Value                                                          |
 | ------------------------ | -------------------------------------------------------------- |
-| Status                   | `Active` — P1–P5 implemented; P6 verification in progress      |
+| Status                   | `Active` — P1–P6 implemented; stacked remote checks pending    |
 | Owner                    | Engineer A                                                     |
 | Tracking                 | N/A — direct planning request; create before P0 implementation |
 | Target                   | A3 — Company Brain                                             |
 | Target branch            | `main`                                                         |
-| Verified repository base | `067967f023c2db3abdae2e063818226bdee14be0`                     |
-| Current stack head       | `caedb2dfedf461c4d45005d2691374febc74fe05`                     |
+| Verified repository base | `78226fcea6791eefa54cb0ac943707f4be1cc52c`                     |
+| Current stack head       | `abd5f00b2dd6e68c2ed263c3261f5685164be50c`                     |
 | Last verified            | `2026-09-03`                                                   |
 | Review cadence           | Before every branch cut and after any A2/B/shared-seam change  |
 
@@ -27,14 +27,16 @@ resolved the blocking dispatcher coordination assumption. The implementation
 stack therefore starts P1 directly from the verified `origin/main` SHA while
 retaining the singleton A3/A2/B isolation matrix in this plan.
 
-P1–P5 are now implemented as the stacked PRs #191, #193, #196, #197, and #200.
-Each successor was reconciled with its predecessor after moving-main changes;
-the current P5 head and P6 base is `caedb2d…`. P6 is auditing the complete
-stack and adding final deterministic journey evidence. The pre-existing
-`supabase/config.toml` change remains outside the stack and has not been
-inspected or modified. No `.env*` value or secret was inspected, no hosted
-deployment/provider configuration was changed, and no live OpenAI or
-Crunchbase call was performed.
+P1–P5 are implemented as the stacked PRs #191, #193, #196, #197, and #200; P6
+is implemented on `test/a3-company-brain-journey` and awaits its PR. During P6,
+remote `main` advanced to `78226fcea6791eefa54cb0ac943707f4be1cc52c` through
+the checked Instantly reconciliation/provisioning stack. That main delta was
+reviewed and merged through P1–P6 in order, preserving each PR's immediate
+predecessor. The current P5 head/P6 base is `a831e4e…`, and the locally verified
+P6 head is `abd5f00…`. The pre-existing `supabase/config.toml` change remains
+outside the stack and has not been inspected or modified. No `.env*` value or
+secret was inspected, no hosted deployment/provider configuration was changed,
+and no live OpenAI or Crunchbase call was performed.
 
 ## Outcome
 
@@ -144,13 +146,15 @@ The implemented stack changes that baseline as follows:
 
 | Slice | PR and reconciled head                                                                                   | Checked outcome                                                                                                                                                         |
 | ----- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1    | [#191](https://github.com/provena-eng/provena-os/pull/191) at `ff9be907d18320d5885762f107a4a826531ec39c` | Durable schema-v2 generation, singleton A3 claims, fencing/recovery, and fake-provider composition; production route intentionally remained unregistered at this layer. |
-| P2    | [#193](https://github.com/provena-eng/provena-os/pull/193) at `41e08f552ed2565285be663750a5160db62df2a0` | Persisted Company identity, Brain/job/source states, exact Company Roles, and independent A/B page slots with no fixture fallback for stored detail.                    |
-| P3    | [#196](https://github.com/provena-eng/provena-os/pull/196) at `2113536a27112e251fb7f28930204ad6fe4fc5d0` | Registered A3 dispatcher/generator, bounded OpenAI Responses web-search adapter, safe static error mapping, and replay-safe Start/Retry.                                |
-| P4    | [#197](https://github.com/provena-eng/provena-os/pull/197) at `2d645bb78cd4405fc5fe2f5ea51fcbf563eb3281` | Exact-version/lock immutable edits with bounded reasons, citation preservation for unchanged facts, and citation removal for changed prose.                             |
-| P5    | [#200](https://github.com/provena-eng/provena-os/pull/200) at `caedb2dfedf461c4d45005d2691374febc74fe05` | Database-UTC monthly due logic, daily bounded scheduler, manual refresh/retry/legacy re-research, and machine-only exact-base reconciliation.                           |
+| P1    | [#191](https://github.com/provena-eng/provena-os/pull/191) at `9e477d758fbf65e32f4e6512238303e55a9d93ac` | Durable schema-v2 generation, singleton A3 claims, fencing/recovery, and fake-provider composition; production route intentionally remained unregistered at this layer. |
+| P2    | [#193](https://github.com/provena-eng/provena-os/pull/193) at `2d7c970dfcea9d5733509e192a4787b4cbef73d1` | Persisted Company identity, Brain/job/source states, exact Company Roles, and independent A/B page slots with no fixture fallback for stored detail.                    |
+| P3    | [#196](https://github.com/provena-eng/provena-os/pull/196) at `52b5ece52bf600cbeeb8690fdadb12e7d71225dc` | Registered A3 dispatcher/generator, bounded OpenAI Responses web-search adapter, safe static error mapping, and replay-safe Start/Retry.                                |
+| P4    | [#197](https://github.com/provena-eng/provena-os/pull/197) at `f74b0f2bf837e47910f42e00f4d930b9e7c0758f` | Exact-version/lock immutable edits with bounded reasons, citation preservation for unchanged facts, and citation removal for changed prose.                             |
+| P5    | [#200](https://github.com/provena-eng/provena-os/pull/200) at `a831e4e86870ec394ba6ec19da84672b19fd19a9` | Database-UTC monthly due logic, daily bounded scheduler, manual refresh/retry/legacy re-research, and machine-only exact-base reconciliation.                           |
+| P6    | `test/a3-company-brain-journey` at `abd5f00b2dd6e68c2ed263c3261f5685164be50c`                            | Full synthetic journey, current-boundary/operations documentation, and final cross-package regression coverage; PR and remote checks pending.                           |
 
-At P5 the combined workflow route has exactly eleven registered functions. No
+At the reconciled P6 head the combined workflow route has exactly twelve
+registered functions. No
 Crunchbase code/configuration exists in A3, and the checked OpenAI adapter was
 validated with fakes and its missing-key path rather than a hosted/provider
 call.
@@ -1459,12 +1463,12 @@ P0 contract lock
 | ID  | Reviewable outcome                                                                                           | Suggested branch                   | Base branch/PR | Base SHA                                   | Depends on            | Owner                          | Status             |
 | --- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------- | -------------- | ------------------------------------------ | --------------------- | ------------------------------ | ------------------ |
 | P0  | A3 contracts and cross-owner boundaries approved                                                             | `docs/a3-company-brain-contract`   | `main`         | `067967f023c2db3abdae2e063818226bdee14be0` | N/A                   | Engineer A + named reviewers   | Accepted           |
-| P1  | Existing Company intent completes to an immutable, source-grounded Brain through deterministic fake research | `feat/a3-company-brain-generation` | `main` / #191  | `067967f023c2db3abdae2e063818226bdee14be0` | P0                    | Engineer A                     | Implemented / #191 |
-| P2  | Persisted Company page exposes truthful read-only Brain/job/roles states while preserving B islands          | `feat/a3-company-page`             | P1 / #191      | `ff9be907d18320d5885762f107a4a826531ec39c` | P1                    | Engineer A; B seam review      | Implemented / #193 |
-| P3  | Checked bounded OpenAI research and replay-safe Start/Retry; hosted activation remains separately gated      | `feat/a3-openai-web-research`      | P2 / #193      | `41e08f552ed2565285be663750a5160db62df2a0` | P2 and provider gates | Engineer A + Platform/Security | Implemented / #196 |
-| P4  | Active Members create immutable CPL-edited versions with lineage and CAS                                     | `feat/a3-company-brain-edits`      | P3 / #196      | `2113536a27112e251fb7f28930204ad6fe4fc5d0` | P3                    | Engineer A                     | Implemented / #197 |
-| P5  | Monthly research refreshes only machine-owned sections and cannot overwrite edits                            | `feat/a3-company-brain-refresh`    | P4 / #197      | `2d645bb78cd4405fc5fe2f5ea51fcbf563eb3281` | P4                    | Engineer A + Platform          | Implemented / #200 |
-| P6  | Full synthetic journey, operational docs, and current-boundary statements are evidenced                      | `test/a3-company-brain-journey`    | P5 / #200      | `caedb2dfedf461c4d45005d2691374febc74fe05` | P5                    | Engineer A + QA/Platform       | In progress        |
+| P1  | Existing Company intent completes to an immutable, source-grounded Brain through deterministic fake research | `feat/a3-company-brain-generation` | `main` / #191  | `78226fcea6791eefa54cb0ac943707f4be1cc52c` | P0                    | Engineer A                     | Implemented / #191 |
+| P2  | Persisted Company page exposes truthful read-only Brain/job/roles states while preserving B islands          | `feat/a3-company-page`             | P1 / #191      | `9e477d758fbf65e32f4e6512238303e55a9d93ac` | P1                    | Engineer A; B seam review      | Implemented / #193 |
+| P3  | Checked bounded OpenAI research and replay-safe Start/Retry; hosted activation remains separately gated      | `feat/a3-openai-web-research`      | P2 / #193      | `2d7c970dfcea9d5733509e192a4787b4cbef73d1` | P2 and provider gates | Engineer A + Platform/Security | Implemented / #196 |
+| P4  | Active Members create immutable CPL-edited versions with lineage and CAS                                     | `feat/a3-company-brain-edits`      | P3 / #196      | `52b5ece52bf600cbeeb8690fdadb12e7d71225dc` | P3                    | Engineer A                     | Implemented / #197 |
+| P5  | Monthly research refreshes only machine-owned sections and cannot overwrite edits                            | `feat/a3-company-brain-refresh`    | P4 / #197      | `f74b0f2bf837e47910f42e00f4d930b9e7c0758f` | P4                    | Engineer A + Platform          | Implemented / #200 |
+| P6  | Full synthetic journey, operational docs, and current-boundary statements are evidenced                      | `test/a3-company-brain-journey`    | P5 / #200      | `a831e4e86870ec394ba6ec19da84672b19fd19a9` | P5                    | Engineer A + QA/Platform       | Locally verified   |
 
 Every PR targets its immediate predecessor. Before cutting a successor, update
 this table with the predecessor's full 40-character head SHA, re-run
@@ -1514,7 +1518,7 @@ schema/provider choices become costly.
 
 **Base branch/PR:** `main`
 
-**Base SHA:** `067967f023c2db3abdae2e063818226bdee14be0`
+**Base SHA:** `78226fcea6791eefa54cb0ac943707f4be1cc52c`
 
 **Depends on:** N/A
 
@@ -1621,7 +1625,7 @@ source-grounded Brain—without a paid provider.
 **Depends on:** P0
 
 **Status/head:** Implemented in #191; reconciled head
-`ff9be907d18320d5885762f107a4a826531ec39c`.
+`9e477d758fbf65e32f4e6512238303e55a9d93ac`.
 
 **Exact scope and likely files/packages:**
 
@@ -1792,12 +1796,12 @@ preserving B's live operations islands.
 
 **Base branch/PR:** `feat/a3-company-brain-generation` / #191
 
-**Base SHA:** `ff9be907d18320d5885762f107a4a826531ec39c`
+**Base SHA:** `9e477d758fbf65e32f4e6512238303e55a9d93ac`
 
 **Depends on:** P1
 
 **Status/head:** Implemented in #193; reconciled head
-`41e08f552ed2565285be663750a5160db62df2a0`.
+`2d7c970dfcea9d5733509e192a4787b4cbef73d1`.
 
 **Exact scope and likely files/packages:**
 
@@ -1939,12 +1943,12 @@ release that registers the consumer, while keeping all tests deterministic.
 
 **Base branch/PR:** `feat/a3-company-page` / #193
 
-**Base SHA:** `41e08f552ed2565285be663750a5160db62df2a0`
+**Base SHA:** `2d7c970dfcea9d5733509e192a4787b4cbef73d1`
 
 **Depends on:** P2 plus P0 provider/privacy/account gates
 
 **Status/head:** Implemented in #196; reconciled head
-`2113536a27112e251fb7f28930204ad6fe4fc5d0`. Account/privacy approval and
+`52b5ece52bf600cbeeb8690fdadb12e7d71225dc`. Account/privacy approval and
 hosted activation remain separate release gates; neither was performed by the
 implementation PR.
 
@@ -2071,12 +2075,12 @@ concurrent changes.
 
 **Base branch/PR:** `feat/a3-openai-web-research` / #196
 
-**Base SHA:** `2113536a27112e251fb7f28930204ad6fe4fc5d0`
+**Base SHA:** `52b5ece52bf600cbeeb8690fdadb12e7d71225dc`
 
 **Depends on:** P3
 
 **Status/head:** Implemented in #197; reconciled head
-`2d645bb78cd4405fc5fe2f5ea51fcbf563eb3281`.
+`f74b0f2bf837e47910f42e00f4d930b9e7c0758f`.
 
 **Exact scope and likely files/packages:**
 
@@ -2175,12 +2179,12 @@ still-machine-owned sections against the exact version that was researched.
 
 **Base branch/PR:** `feat/a3-company-brain-edits` / #197
 
-**Base SHA:** `2d645bb78cd4405fc5fe2f5ea51fcbf563eb3281`
+**Base SHA:** `f74b0f2bf837e47910f42e00f4d930b9e7c0758f`
 
 **Depends on:** P4
 
 **Status/head:** Implemented in #200; reconciled head
-`caedb2dfedf461c4d45005d2691374febc74fe05`.
+`a831e4e86870ec394ba6ec19da84672b19fd19a9`.
 
 **Exact scope and likely files/packages:**
 
@@ -2302,12 +2306,14 @@ forward-only rollout/recovery procedure.
 
 **Base branch/PR:** `feat/a3-company-brain-refresh` / #200
 
-**Base SHA:** `caedb2dfedf461c4d45005d2691374febc74fe05`
+**Base SHA:** `a831e4e86870ec394ba6ec19da84672b19fd19a9`
 
 **Depends on:** P5
 
-**Status/head:** In progress on `test/a3-company-brain-journey`; final P6 SHA
-and PR are recorded after deterministic journey and documentation validation.
+**Status/head:** Implemented and locally verified on
+`test/a3-company-brain-journey` at
+`abd5f00b2dd6e68c2ed263c3261f5685164be50c`; PR creation and remote checks are
+pending.
 
 **Exact scope and likely files/packages:**
 
@@ -2349,15 +2355,15 @@ rollback, and validation evidence.
 
 **Acceptance criteria:**
 
-- [ ] All goal/success measures have local deterministic evidence and every
+- [x] All goal/success measures have local deterministic evidence and every
       failure/recovery state survives reload.
-- [ ] No test/config requires actual OpenAI/Crunchbase access, real Company
+- [x] No test/config requires actual OpenAI/Crunchbase access, real Company
       data, or a paid call.
-- [ ] A3 claims only its singleton event; A2 still claims only its exact two;
+- [x] A3 claims only its singleton event; A2 still claims only its exact two;
       representative B events remain pending for their owner.
-- [ ] Stored Company identity/Brain/roles are never replaced by fixture facts,
+- [x] Stored Company identity/Brain/roles are never replaced by fixture facts,
       and existing sending/suppression journeys remain green.
-- [ ] Root/README/canonical docs accurately separate live behavior, future
+- [x] Root/README/canonical docs accurately separate live behavior, future
       target, Crunchbase gates, and unexecuted hosted rollout.
 - [ ] Applicable local gates are green, remote application/database workflows
       are observed when a PR exists, and any unrun check is explicitly recorded.
@@ -2437,20 +2443,26 @@ Mixed-version compatibility is mandatory:
 The first rows preserve the original planning evidence. P1–P5 subsequently ran
 their focused package/workspace tests, schema replay, pgTAP, drift, builds, and
 applicable browser/runtime checks before handoff; their PRs and recorded heads
-own the exact per-slice output. P6 reruns the complete serialized gates and
-records the final aggregate evidence before this plan can become `Done`.
+own the exact per-slice output. P6 completed the aggregate local run below.
+Remote application/database checks remain outstanding until the P6 PR exists,
+so this plan remains `Active`.
 
-| Scope                   | Command or evidence                                                                                               | Result                                                                                                                                                                                                                   | SHA/date               | Owner                   |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- | ----------------------- |
-| Baseline                | `git status --short --branch`, `git rev-parse HEAD`, fetch/remote-main query, commit timestamps                   | Analysis started at local/remote `65632805…`; fetched and reconciled current `origin/main` `067967f0…`; dirty local branch intentionally remains two commits behind and `supabase/config.toml` remains preserved/unread  | `067967f / 2026-09-02` | Plan author             |
-| Repository/current code | Targeted `rg`, file reads, tests, migration/Prisma/app/workflow inspection, and `65632805..067967f0` delta review | Verified evidence table above; closing main delta changes only B Instantly docs/fixtures, not an A3 path                                                                                                                 | `067967f / 2026-09-02` | Plan author             |
-| GitHub/B boundary       | `gh pr list --state open`, branches API, PR file lists/diffs, merged PR and both B-plan reviews                   | Open B PRs #180/#182–#188 and their eight branches recorded; #188's generic SQL conflict and all shared files named; no unmerged B behavior treated as live                                                              | `067967f / 2026-09-02` | Plan author             |
-| Provider                | Official OpenAI web search, Structured Outputs, Responses create, model, data-control, and error documentation    | Assumptions linked and dated 2026-09-02; must be rechecked before P3/live activation                                                                                                                                     | `2026-09-02`           | Plan author             |
-| Plan format             | Node/pnpm version check; `pnpm exec prettier --check docs/plans/a3-company-brain.md`                              | Passed with Node 24.19.0 and pnpm 11.24.0; Prettier reports all matched files formatted                                                                                                                                  | `2026-09-02`           | Plan author             |
-| Plan contract audit     | Required-field count for each P0–P6 ticket                                                                        | Passed: all twelve required ticket fields occur exactly seven times; independent architecture, database/workflow, and UI/B-boundary audits report no remaining material blocker                                          | `2026-09-02`           | Plan author + reviewers |
-| Diff hygiene            | `git diff --check`; plan trailing-whitespace scan; changed-link/path/status manual review                         | Passed; official OpenAI links were opened, GitHub PR links/file lists were queried, referenced current paths were inspected, and only this untracked plan plus the preserved pre-existing config change remain in status | `2026-09-02`           | Plan author             |
-| P1–P5 product gates     | Focused package/workspace tests, schema replay, pgTAP, drift, builds, workflow integration, and Playwright lanes  | Implemented on the recorded stacked heads with deterministic fixtures/fakes; P6 final aggregate rerun and remote status remain to be recorded                                                                            | `ff9be90..caedb2d`     | Slice owner             |
-| Hosted/provider         | Live smoke/deployment                                                                                             | Not run and not authorized by the implementation stack; no OpenAI or Crunchbase call was performed                                                                                                                       | N/A                    | Release owner           |
+| Scope                   | Command or evidence                                                                                               | Result                                                                                                                                                                                                                                                                                        | SHA/date               | Owner                   |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ----------------------- |
+| Baseline                | `git status --short --branch`, `git rev-parse HEAD`, fetch/remote-main query, commit timestamps                   | Analysis started at local/remote `65632805…`; fetched and reconciled current `origin/main` `067967f0…`; dirty local branch intentionally remains two commits behind and `supabase/config.toml` remains preserved/unread                                                                       | `067967f / 2026-09-02` | Plan author             |
+| Repository/current code | Targeted `rg`, file reads, tests, migration/Prisma/app/workflow inspection, and `65632805..067967f0` delta review | Verified evidence table above; closing main delta changes only B Instantly docs/fixtures, not an A3 path                                                                                                                                                                                      | `067967f / 2026-09-02` | Plan author             |
+| GitHub/B boundary       | `gh pr list --state open`, branches API, PR file lists/diffs, merged PR and both B-plan reviews                   | Open B PRs #180/#182–#188 and their eight branches recorded; #188's generic SQL conflict and all shared files named; no unmerged B behavior treated as live                                                                                                                                   | `067967f / 2026-09-02` | Plan author             |
+| Provider                | Official OpenAI web search, Structured Outputs, Responses create, model, data-control, and error documentation    | Assumptions linked and dated 2026-09-02; must be rechecked before P3/live activation                                                                                                                                                                                                          | `2026-09-02`           | Plan author             |
+| Plan format             | Node/pnpm version check; `pnpm exec prettier --check docs/plans/a3-company-brain.md`                              | Passed with Node 24.19.0 and pnpm 11.24.0; Prettier reports all matched files formatted                                                                                                                                                                                                       | `2026-09-02`           | Plan author             |
+| Plan contract audit     | Required-field count for each P0–P6 ticket                                                                        | Passed: all twelve required ticket fields occur exactly seven times; independent architecture, database/workflow, and UI/B-boundary audits report no remaining material blocker                                                                                                               | `2026-09-02`           | Plan author + reviewers |
+| Diff hygiene            | `git diff --check`; plan trailing-whitespace scan; changed-link/path/status manual review                         | Passed; official OpenAI links were opened, GitHub PR links/file lists were queried, referenced current paths were inspected, and only this untracked plan plus the preserved pre-existing config change remain in status                                                                      | `2026-09-02`           | Plan author             |
+| P1–P5 product gates     | Focused package/workspace tests, schema replay, pgTAP, drift, builds, workflow integration, and Playwright lanes  | Implemented on the recorded stacked heads with deterministic fixtures/fakes; all five branches were reconciled in order with `78226fc…` and their current heads are recorded above                                                                                                            | `9e477d7..a831e4e`     | Slice owner             |
+| P6 aggregate check      | `pnpm check`                                                                                                      | Deterministic generation, formatting, lint, 564-module/1,259-dependency architecture checks, migration/schema/environment checks, and all typechecks passed; 1,050/1,051 script tests passed, with the sole stop caused by the preserved local Google-enabled `supabase/config.toml` contract | `abd5f00 / 2026-09-03` | Slice owner             |
+| P6 database foundation  | `pnpm check:foundation`                                                                                           | Replayed all 35 migrations, passed local health/Auth/worker access, all 29 pgTAP files and 1,022 assertions, and drift; its embedded `pnpm check` stopped only at the same preserved local Auth config assertion                                                                              | `abd5f00 / 2026-09-03` | Slice owner             |
+| P6 workflow runtime     | `INTERNAL_SERVICE_TOKEN=<ephemeral fake> OPENAI_API_KEY= INSTANTLY_API_KEY= pnpm test:integration`                | Passed against all 12 exact registered functions; canary and generic intent completed, provider-not-configured states stayed controlled, and no provider call ran                                                                                                                             | `abd5f00 / 2026-09-03` | Slice owner             |
+| P6 packages/builds      | `pnpm --recursive --if-present run test`; `pnpm build`; `pnpm build:workflows`                                    | All 2,388 workspace tests and both production builds passed                                                                                                                                                                                                                                   | `abd5f00 / 2026-09-03` | Slice owner             |
+| P6 browser journey      | `pnpm local:setup && pnpm test:e2e`                                                                               | Passed 64 production and one development browser test after temporarily regenerating the documented stale ignored web environment; the original ignored file was restored byte-for-byte                                                                                                       | `abd5f00 / 2026-09-03` | Slice owner             |
+| Hosted/provider         | Live smoke/deployment                                                                                             | Not run and not authorized by the implementation stack; no OpenAI or Crunchbase call was performed                                                                                                                                                                                            | N/A                    | Release owner           |
 
 ## Risks and open decisions
 
@@ -2480,30 +2492,30 @@ instead of querying B tables or widening the dispatcher.
 
 ## Progress log
 
-| Date       | SHA                                        | Change or evidence                                                                                                                                                       | Next step                                    |
-| ---------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| 2026-09-02 | `65632805f181be574c0337e267d8d11bdee01486` | Verified repository/docs/code/tests/official OpenAI state and drafted the A3 architecture/stack; no product or hosted change                                             | Recheck moving remote/B state                |
-| 2026-09-02 | `067967f023c2db3abdae2e063818226bdee14be0` | Fetched/reconciled the closing main delta and open B PRs #180/#182–#188; isolated draft #188's generic-dispatch conflict without consuming B contracts                   | Review P0 decisions and ownership boundaries |
-| 2026-09-02 | `067967f023c2db3abdae2e063818226bdee14be0` | P0 assumptions accepted by execution direction; cut `feat/a3-company-brain-generation` directly from verified `origin/main` with the singleton dispatch matrix unchanged | Complete P1 and open the first stack PR      |
-| 2026-09-03 | `ff9be907d18320d5885762f107a4a826531ec39c` | Completed/reconciled P1 with moving main and preserved the singleton A3, exact-pair A2, and excluding generic dispatch matrix; #191 remains the stack root               | P2 targets this exact head                   |
-| 2026-09-03 | `41e08f552ed2565285be663750a5160db62df2a0` | Completed/reconciled the persisted Company page and independently failing A/B slots in #193                                                                              | P3 targets this exact head                   |
-| 2026-09-03 | `2113536a27112e251fb7f28930204ad6fe4fc5d0` | Completed/reconciled bounded OpenAI web research, A3 registration, safe recovery controls, and exact A2/A3/generic release checks in #196                                | P4 targets this exact head                   |
-| 2026-09-03 | `2d645bb78cd4405fc5fe2f5ea51fcbf563eb3281` | Completed/reconciled immutable CPL edits and citation lineage in #197                                                                                                    | P5 targets this exact head                   |
-| 2026-09-03 | `caedb2dfedf461c4d45005d2691374febc74fe05` | Completed/reconciled monthly Company Brain refresh in #200, including UTC buckets, exact-base fencing, human preservation, and the daily bounded scheduler               | Run P6 final journey/docs audit              |
-| 2026-09-03 | `caedb2dfedf461c4d45005d2691374febc74fe05` | Cut `test/a3-company-brain-journey` from the final P5 head; documentation audit and final deterministic browser/recovery coverage are in progress                        | Record P6 head/PR and aggregate gates        |
+| Date       | SHA                                        | Change or evidence                                                                                                                                                         | Next step                                    |
+| ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 2026-09-02 | `65632805f181be574c0337e267d8d11bdee01486` | Verified repository/docs/code/tests/official OpenAI state and drafted the A3 architecture/stack; no product or hosted change                                               | Recheck moving remote/B state                |
+| 2026-09-02 | `067967f023c2db3abdae2e063818226bdee14be0` | Fetched/reconciled the closing main delta and open B PRs #180/#182–#188; isolated draft #188's generic-dispatch conflict without consuming B contracts                     | Review P0 decisions and ownership boundaries |
+| 2026-09-02 | `067967f023c2db3abdae2e063818226bdee14be0` | P0 assumptions accepted by execution direction; cut `feat/a3-company-brain-generation` directly from verified `origin/main` with the singleton dispatch matrix unchanged   | Complete P1 and open the first stack PR      |
+| 2026-09-03 | `9e477d758fbf65e32f4e6512238303e55a9d93ac` | Completed P1 and reconciled current `main`, preserving the singleton A3, exact-pair A2, and excluding generic dispatch matrix; #191 remains the stack root                 | P2 targets this exact head                   |
+| 2026-09-03 | `2d7c970dfcea9d5733509e192a4787b4cbef73d1` | Completed/reconciled the persisted Company page and independently failing A/B slots in #193                                                                                | P3 targets this exact head                   |
+| 2026-09-03 | `52b5ece52bf600cbeeb8690fdadb12e7d71225dc` | Completed/reconciled bounded OpenAI web research, A3 registration, safe recovery controls, and exact A2/A3/generic release checks in #196                                  | P4 targets this exact head                   |
+| 2026-09-03 | `f74b0f2bf837e47910f42e00f4d930b9e7c0758f` | Completed/reconciled immutable CPL edits and citation lineage in #197                                                                                                      | P5 targets this exact head                   |
+| 2026-09-03 | `a831e4e86870ec394ba6ec19da84672b19fd19a9` | Completed/reconciled monthly Company Brain refresh in #200, including UTC buckets, exact-base fencing, human preservation, and the daily bounded scheduler                 | P6 targets this exact head                   |
+| 2026-09-03 | `abd5f00b2dd6e68c2ed263c3261f5685164be50c` | Completed the P6 synthetic journey, documentation audit, cross-package regression corrections, and aggregate local validation after merging current main through the stack | Open P6 PR and observe remote checks         |
 
 ## Completion and archive
 
 - [ ] P0 decisions, reviewers, tracking link, and exact successor SHAs recorded.
-- [ ] Company create intent completes through an exact Company-only lane with
+- [x] Company create intent completes through an exact Company-only lane with
       immutable source-grounded persistence and visible safe failure.
-- [ ] Live Company page, Roles, edits, and monthly machine-only refresh meet all
+- [x] Live Company page, Roles, edits, and monthly machine-only refresh meet all
       acceptance/failure/accessibility cases without changing B behavior.
 - [ ] Every stack branch targets its recorded predecessor and applicable local
       and remote gates are green.
 - [ ] Old intent, provider spend/data controls, alerts, runbooks, rollback, and
       on-call ownership are resolved before live activation.
-- [ ] Current-boundary docs describe only actually deployed/live behavior and
+- [x] Current-boundary docs describe only actually deployed/live behavior and
       Crunchbase remains explicitly separate until gated.
 - [ ] Plan status becomes `Done` or `Superseded` with final SHA/links and any
       successor recorded.
