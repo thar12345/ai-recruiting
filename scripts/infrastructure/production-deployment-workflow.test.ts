@@ -333,6 +333,8 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "INNGEST_EVENT_KEY",
     "INNGEST_SIGNING_KEY",
     "INNGEST_SIGNING_KEY_FALLBACK",
+    "INSTANTLY_API_KEY",
+    "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
     "OPENAI_API_KEY",
     "OTEL_EXPORTER_OTLP_HEADERS",
@@ -398,6 +400,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "DATABASE_URL",
     "HEALTHCHECK_TOKEN",
     "INNGEST_EVENT_KEY",
+    "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
     "NEXT_PUBLIC_APP_ENV",
     "NEXT_PUBLIC_SENTRY_DSN",
@@ -407,6 +410,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
     "SENTRY_DSN",
+    "WORKFLOWS_INTERNAL_BASE_URL",
     "WORKFLOWS_ORIGIN",
   ]);
   assert.match(deployment, /SENTRY_DSN: \$\{\{ secrets[.]SENTRY_WEB_DSN \}\}/u);

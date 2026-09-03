@@ -23,6 +23,7 @@ const sharedHostedEnv = {
   HEALTHCHECK_TOKEN:
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   INNGEST_EVENT_KEY: "test-only-inngest-event-key",
+  INTERNAL_SERVICE_TOKEN: "test-only-internal-service-token-long-enough",
   LOG_LEVEL: "info",
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "https://otel.example.invalid/v1/traces",
   OTEL_EXPORTER_OTLP_HEADERS: "authorization=test-only",
@@ -35,6 +36,7 @@ export const hostedWebEnv = {
   DATABASE_URL:
     "postgresql://provena_web_login_blue.abcdefghijklmnopqrst:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require",
   OTEL_SERVICE_NAME: "provena-web",
+  WORKFLOWS_INTERNAL_BASE_URL: "https://workflows-staging.provena.example",
   WORKFLOWS_ORIGIN: "https://workflows-staging.provena.example",
 } satisfies EnvironmentFixture;
 
@@ -42,6 +44,7 @@ export const hostedWorkflowsEnv = {
   ...sharedHostedEnv,
   INNGEST_SIGNING_KEY: "test-only-inngest-signing-key",
   INNGEST_SIGNING_KEY_FALLBACK: "test-only-inngest-fallback-key",
+  INSTANTLY_API_KEY: "test-only-instantly-api-key",
   OTEL_SERVICE_NAME: "provena-workflows",
   OPENAI_API_KEY: "test-only-openai-key",
   WORKER_DATABASE_URL:
@@ -56,6 +59,7 @@ const sharedLocalEnv = {
   INNGEST_BASE_URL: "http://127.0.0.1:8288",
   INNGEST_DEV: "1",
   INNGEST_EVENT_KEY: "test-only-inngest-event-key",
+  INTERNAL_SERVICE_TOKEN: "test-only-internal-token",
   LOG_LEVEL: "debug",
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://127.0.0.1:4318/v1/traces",
   OTEL_EXPORTER_OTLP_HEADERS: "authorization=test-only",
@@ -68,6 +72,7 @@ export const localWebEnv = {
   DATABASE_URL:
     "postgresql://provena_web_login:test-only@127.0.0.1:54322/postgres",
   OTEL_SERVICE_NAME: "provena-web",
+  WORKFLOWS_INTERNAL_BASE_URL: "http://127.0.0.1:3001",
   WORKFLOWS_ORIGIN: "http://127.0.0.1:3001",
 } satisfies EnvironmentFixture;
 
