@@ -27,6 +27,11 @@ import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-brain-outbox-dispatcher";
 import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
 import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-brains";
+import { createReconcileProvider } from "../../../inngest/reconcile-provider";
+import {
+  createSendingInfrastructure,
+  instantlyTelemetry,
+} from "../../../lib/sending-infrastructure";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -57,6 +62,10 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableCompanyBrainResearch
       : createOpenAICompanyBrainResearch(config.openAiApiKey);
+  const sendingInfrastructure = createSendingInfrastructure(config, {
+    fetchApi: fetch,
+    telemetry: instantlyTelemetry,
+  });
   return {
     database,
     handlers: serve({
@@ -70,6 +79,7 @@ function createHandlers(config: WorkflowsConfig) {
         createCompanyBrainOutboxDispatcher(client, database),
         createGenerateCompanyBrain(client, database, companyResearch),
         createRefreshCompanyBrains(client, database),
+        createReconcileProvider(client, database, sendingInfrastructure),
       ],
     }),
   };

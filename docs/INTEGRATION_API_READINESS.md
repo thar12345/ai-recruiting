@@ -89,7 +89,7 @@ uses injected fakes. No hosted A3 rollout or live OpenAI call was performed by
 the implementation stack.
 
 The generic, A2, and A3 dispatchers are mutually exclusive. The complete
-checked Inngest route registers eleven functions, including the three
+checked Inngest route registers twelve functions, including the three
 dispatchers, three Brain generators, their three SDK failure handlers, the
 Company refresh scheduler, and the infrastructure canary. Role-sending events
 are published by the generic lane but still have no checked consumer. Settings

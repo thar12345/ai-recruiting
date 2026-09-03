@@ -25,9 +25,12 @@ appends an outbox row and makes no provider call; the generic
 `dispatch-outbox-v1` publishes it to Inngest, where no function consumes it yet,
 so no external side effect exists. The worker-only warm-up sync functions exist
 in the database and the worker database handle implements the
-`SendingSyncStore` port over them; the global Instantly connection row is
-created by the first probe rather than seeded, and no workflow calls the port
-yet. The workflows app also exposes
+`SendingSyncStore` port over them. `reconcile-provider-v1` observes warm-up
+state from Instantly every fifteen minutes when `INSTANTLY_API_KEY` is
+configured, configures a newly set-up mailbox once, and carries an unsent
+mailbox's edited identity to the provider; without a key the global connection
+row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
+The workflows app also exposes
 one authenticated internal route, `POST /api/internal/sending-orders`, that
 checks a sending domain's availability or simulates an order through the
 Instantly adapter when `INSTANTLY_API_KEY` is configured and answers
@@ -137,7 +140,8 @@ the next guarded request without globally deleting Supabase sessions. Hosted
 Auth, Member bootstrap, and provider-account activation remain environment-owned
 release decisions. The checked A2 Role Brain and A3 Company Brain adapters are
 the only AI execution paths. The no-order Instantly verification/simulation
-route described above is the only other checked provider network path. Other product mutations remain inactive
+route and the Instantly reconciler described above are the only other checked
+provider network paths. Other product mutations remain inactive
 until their feature-owned vertical slices land. Verify this boundary in the code and `README.md`; update
 this section and the README when it changes. Never invent an API, table,
 provider capability, or deployment merely because a target document describes

@@ -7,7 +7,10 @@ import {
   type ProviderReconciliationOutcome,
 } from "@provena/domain";
 
-import type { OperatorAlertPort } from "./operator-alerts.ts";
+import type {
+  OperatorAlertPort,
+  OperatorAlertSubjectType,
+} from "./operator-alerts.ts";
 import type {
   ProviderCallOutcome,
   ProviderErrorKind,
@@ -367,6 +370,8 @@ export type RaiseProviderEffectAlertCommand = Readonly<{
   reasonCode: string;
   /** `ProviderEffectFingerprint.subjectId` of the stuck effect. */
   subjectId: string;
+  /** What the subject names; an outbox event unless the caller says otherwise. */
+  subjectType?: OperatorAlertSubjectType;
 }>;
 
 /**
@@ -382,7 +387,7 @@ export async function raiseProviderEffectAlert(
     dedupeKey: `provider_effect:${command.effectName}:${command.subjectId}`,
     reasonCode: command.reasonCode,
     subjectId: command.subjectId,
-    subjectType: "outbox_event",
+    subjectType: command.subjectType ?? "outbox_event",
     type: "provider_failure",
   });
 }
