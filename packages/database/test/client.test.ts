@@ -120,6 +120,29 @@ const providerEffectAmbiguityInput = Object.freeze({
   now: outboxNow,
   reasonCode: "provider_exposes_no_queryable_resource",
 });
+const sendingSyncObservation = Object.freeze({
+  healthStatus: "warming",
+  observedAt: outboxNow,
+  providerReportedDailyCap: 30,
+  sendingInboxId: outboxEventId,
+  setupPending: false,
+  slowRampEnabled: true,
+  warmupHealthScore: 40,
+  warmupInboxCount: 9,
+  warmupSentCount: 10,
+  warmupStartedAt: new Date("2026-09-01T12:00:00.000Z"),
+  warmupStatus: "warming" as const,
+});
+const sendingSyncProvisioning = Object.freeze({
+  externalId: "sample@sync-lane.example.invalid",
+  sendingInboxId: outboxEventId,
+});
+const sendingSyncProbe = Object.freeze({
+  errorCode: null,
+  provider: "instantly" as const,
+  status: "connected" as const,
+});
+const sendingSyncConnection = Object.freeze({ provider: "instantly" as const });
 
 describe("runtime database client", () => {
   beforeEach(() => {
@@ -507,6 +530,81 @@ describe("runtime database client", () => {
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     await expect(
       database.releaseProviderEffect(providerEffectIdentity),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
+  });
+
+  it("refuses the sending sync store on a web handle before querying", async () => {
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    await expect(
+      database.listMailboxesForSync({ limit: 10 }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordSendingInboxObservation(sendingSyncObservation),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordSendingInboxProvisioned(sendingSyncProvisioning),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordProviderConnectionProbe(sendingSyncProbe),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.loadProviderConnectionStatus(sendingSyncConnection),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+    await database.close();
+  });
+
+  it("runs the sending sync store on an open worker handle", async () => {
+    prismaClient.queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { domainStatus: "warming", inboxStatus: "warming" },
+      ])
+      .mockResolvedValueOnce([
+        { providerMappingId: "99999999-9999-4999-8999-999999999999" },
+      ])
+      .mockResolvedValueOnce([{ recorded: true }])
+      .mockResolvedValueOnce([
+        {
+          lastErrorCode: null,
+          lastHealthCheckAt: outboxNow,
+          status: "connected",
+        },
+      ]);
+    const database = createDatabase(connectionString, { runtime: "worker" });
+
+    await expect(database.listMailboxesForSync({ limit: 10 })).resolves.toEqual(
+      [],
+    );
+    await expect(
+      database.recordSendingInboxObservation(sendingSyncObservation),
+    ).resolves.toEqual({ domainStatus: "warming", inboxStatus: "warming" });
+    await expect(
+      database.recordSendingInboxProvisioned(sendingSyncProvisioning),
+    ).resolves.toEqual({
+      providerMappingId: "99999999-9999-4999-8999-999999999999",
+    });
+    await expect(
+      database.recordProviderConnectionProbe(sendingSyncProbe),
+    ).resolves.toBeUndefined();
+    await expect(
+      database.loadProviderConnectionStatus(sendingSyncConnection),
+    ).resolves.toEqual({
+      lastErrorCode: null,
+      lastHealthCheckAt: outboxNow,
+      status: "connected",
+    });
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
+
+    await database.close();
+    await expect(
+      database.listMailboxesForSync({ limit: 10 }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordSendingInboxObservation(sendingSyncObservation),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
   });

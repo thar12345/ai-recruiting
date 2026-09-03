@@ -15,6 +15,7 @@ import type {
   RoleBrainReviewPort,
   RoleDashboardPort,
   RoleIntakePort,
+  SendingSyncStore,
 } from "@provena/application";
 import type { PoolConfig } from "pg";
 
@@ -55,6 +56,10 @@ import {
   type ProviderEffectStore,
 } from "./provider-effect-repository.ts";
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
+import {
+  createSendingSyncRepository,
+  type SendingSyncDatabaseStore,
+} from "./sending-sync-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 export type DatabaseRuntime =
@@ -88,7 +93,8 @@ export interface Database
     RoleBrainPort,
     RoleBrainReviewPort,
     RoleDashboardPort,
-    RoleIntakePort {
+    RoleIntakePort,
+    SendingSyncDatabaseStore {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
   readonly close: () => Promise<void>;
 }
@@ -266,6 +272,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const roleIntake = createRoleIntakeRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sendingSync = createSendingSyncRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -498,6 +508,43 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return memberAdministration.listActiveMembers(...arguments_);
+    },
+    // The warm-up sync's store, reachable from the worker runtime only;
+    // `sendingSyncStoreFor(database)` presents these members as the port.
+    listMailboxesForSync: async (
+      ...arguments_: Parameters<SendingSyncStore["listMailboxesForSync"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingSync.listMailboxesForSync(...arguments_);
+    },
+    loadProviderConnectionStatus: async (
+      ...arguments_: Parameters<SendingSyncStore["loadConnectionStatus"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingSync.loadProviderConnectionStatus(...arguments_);
+    },
+    recordProviderConnectionProbe: async (
+      ...arguments_: Parameters<SendingSyncStore["recordConnectionProbe"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingSync.recordProviderConnectionProbe(...arguments_);
+    },
+    recordSendingInboxObservation: async (
+      ...arguments_: Parameters<SendingSyncStore["recordObservation"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingSync.recordSendingInboxObservation(...arguments_);
+    },
+    recordSendingInboxProvisioned: async (
+      ...arguments_: Parameters<SendingSyncStore["recordProvisioned"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingSync.recordSendingInboxProvisioned(...arguments_);
     },
     loadRoleOutreachSetup: async (
       ...arguments_: Parameters<OutreachSendingPort["loadRoleOutreachSetup"]>

@@ -134,8 +134,10 @@ mailboxes attached, so un-archiving restores them. That slice appends one
 so no external side effect exists. The database also holds the worker-only
 warm-up sync functions (list mailboxes to observe, record an observation under
 Provena's readiness gate, record a provisioned mailbox, record and read the
-connection probe); the global Instantly connection row is created by the first
-probe rather than seeded, and no workflow calls them yet. The checked Roles workspace slice adds
+connection probe), and the worker database handle implements the application's
+`SendingSyncStore` port over them; the global Instantly connection row is
+created by the first probe rather than seeded, and no workflow calls the port
+yet. The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
 Role route identity, plus atomic Draft intake for an existing active Company or
 a Company created inline on final submission. Inline creation also stores the
