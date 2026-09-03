@@ -1,6 +1,10 @@
 import "server-only";
 
 export {
+  createCompanyBrainEditRepository,
+  type CompanyBrainEditQueryExecutor,
+} from "./company-brain-edit-repository.ts";
+export {
   createCompanyBrainGenerationRepository,
   type CompanyBrainGenerationQueryExecutor,
 } from "./company-brain-generation-repository.ts";

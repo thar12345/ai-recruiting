@@ -145,6 +145,64 @@ test.describe("persisted Company page", () => {
     }
   });
 
+  test("persists an immutable edit while dropping only changed citations", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createCompanyBrainFixture(
+      syntheticSession.ids.memberId,
+      "machine",
+    );
+    await page.goto(`/companies/${fixture.slug}`);
+    await expect(
+      page.getByRole("link", { name: /Source what_they_do/u }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /Source talent_source/u }),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: brain.editor.edit }).click();
+    await page
+      .getByLabel(
+        brain.editor.itemLabel
+          .replace("{index}", "1")
+          .replace("{section}", brain.sections.whatTheyDo),
+      )
+      .fill("Persisted CPL correction");
+    await page
+      .getByLabel(
+        brain.editor.reasonLabel.replace(
+          "{section}",
+          brain.sections.whatTheyDo,
+        ),
+      )
+      .fill("Corrected product scope");
+    await page.getByRole("button", { name: brain.editor.save }).click();
+
+    await expect(
+      page.getByText("Persisted CPL correction", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(brain.origins.cplEdited, { exact: true }).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /Source what_they_do/u }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: /Source talent_source/u }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText("Persisted CPL correction", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /Source what_they_do/u }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: /Source talent_source/u }),
+    ).toBeVisible();
+  });
+
   test("returns not-found and keeps preview identifiers non-navigable", async ({
     page,
   }) => {

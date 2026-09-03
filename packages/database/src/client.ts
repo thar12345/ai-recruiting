@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   CandidatePipelinePort,
+  CompanyBrainEditPort,
   CompanyBrainGenerationPort,
   CompanyBrainOutboxDispatchPort,
   CompanyBrainReadPort,
@@ -36,6 +37,7 @@ import {
 } from "./schema-compatibility.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
+import { createCompanyBrainEditRepository } from "./company-brain-edit-repository.ts";
 import { createCompanyBrainGenerationRepository } from "./company-brain-generation-repository.ts";
 import { createCompanyBrainOutboxRepository } from "./company-brain-outbox-repository.ts";
 import { createCompanyBrainRecoveryRepository } from "./company-brain-recovery-repository.ts";
@@ -88,6 +90,7 @@ export interface CreateDatabaseOptions {
 export interface Database
   extends
     CandidatePipelinePort,
+    CompanyBrainEditPort,
     CompanyBrainGenerationPort,
     CompanyBrainOutboxDispatchPort,
     CompanyBrainReadPort,
@@ -251,6 +254,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const companyBrainEdit = createCompanyBrainEditRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const companyBrainGeneration = createCompanyBrainGenerationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -340,6 +347,12 @@ export function createDatabase(
     return companySuppression;
   }
   const database = Object.freeze({
+    editCompanyBrain: async (
+      ...arguments_: Parameters<CompanyBrainEditPort["editCompanyBrain"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyBrainEdit.editCompanyBrain(...arguments_);
+    },
     claimCompanyBrainGeneration: async (
       ...arguments_: Parameters<
         CompanyBrainGenerationPort["claimCompanyBrainGeneration"]

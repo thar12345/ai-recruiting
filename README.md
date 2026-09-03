@@ -289,7 +289,12 @@ so one unavailable projection does not invent facts for another. Legacy
 content, unknown sections, stalled work, and safe failure categories are
 explicit. Active Members can start a missing initial run and retry the exact
 terminal initial failure through replay-safe protected commands; completed,
-active, and refresh work fail closed. Edit and Refresh remain absent.
+active, and refresh work fail closed. They can also edit or clear any section
+against the exact current version and lock. A save appends an immutable
+human-authored version, preserves sources on byte-stable facts even within a
+changed list, drops old citations from changed prose, and requires a bounded
+private reason for
+every changed, reordered, or cleared section. Refresh remains absent.
 `/companies` remains a deterministic,
 clearly labelled preview; its sample rows do not navigate into the persisted
 detail route.

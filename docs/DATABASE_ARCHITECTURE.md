@@ -845,6 +845,9 @@ Application validation improves errors; PostgreSQL constraints protect truth. Th
 4. Every Candidate begins with exactly one sequence-1 `surfaced` state event, and event sequence, current-event pointer, and current-state projection stay contiguous.
 5. `cpl_rejected` requires a CPL-rejection Feedback Event. `client_passed` requires a client-pass Feedback Event.
 6. A Brain or Strategy version is immutable. Approval targets the content hash/version that was reviewed.
+   Company Brain edits require the exact current pointer and lock, retain
+   machine citations only for byte-stable facts, and store changed prose as
+   source-free CPL-authored content with a bounded private section reason.
 7. A Sourcing Run references an approved Role Brain and Strategy, stores immutable input versions, and—after a preceding Crust run—references an accepted latest-Feedback review, even when its result is no change.
 8. Manual Strategy edits require nonblank reasons and create Feedback Events in the same transaction.
 9. Publishing is an explicit Member command, creates Campaign Membership, passes current gates, checks suppression, and transitions `cpl_approved -> published` atomically.

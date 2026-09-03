@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  edit: vi.fn(),
   redirect: vi.fn(),
   retry: vi.fn(),
   revalidatePath: vi.fn(),
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
+  editCompanyBrain: mocks.edit,
   retryCompanyBrainGeneration: mocks.retry,
   startCompanyBrainGeneration: mocks.start,
 }));
@@ -34,7 +36,9 @@ vi.mock("@/server/a2-outbox-wake", () => ({
 }));
 
 import { idleCompanyBrainRecoveryActionState } from "./company-brain-action-state";
+import { idleCompanyBrainEditActionState } from "./company-brain-edit-action-state";
 import {
+  editCompanyBrainAction,
   retryCompanyBrainGenerationAction,
   startCompanyBrainGenerationAction,
 } from "./company-brain-actions";
@@ -51,6 +55,19 @@ const outboxEventId = "77777777-7777-4777-8777-777777777777";
 const idempotencyKey = "88888888-8888-4888-8888-888888888888";
 const database = Object.freeze({ close: mocks.close });
 
+const editSnapshot = [
+  "what_they_do",
+  "stage_and_funding",
+  "competitor",
+  "talent_source",
+  "selling_point",
+].map((section, index) => ({
+  coverage: index === 0 ? "supported" : "unknown",
+  editReason: index === 0 ? "Corrected fact" : null,
+  items: index === 0 ? [{ itemId: null, text: "A corrected fact" }] : [],
+  section,
+}));
+
 function startForm(): FormData {
   const form = new FormData();
   form.set("companyId", companyId);
@@ -66,10 +83,26 @@ function retryForm(): FormData {
   return form;
 }
 
+function editForm(): FormData {
+  const form = startForm();
+  form.set("expectedCurrentVersionId", "99999999-9999-4999-8999-999999999999");
+  form.set("expectedLockVersion", "3");
+  form.set("snapshot", JSON.stringify(editSnapshot));
+  return form;
+}
+
 describe("Company Brain recovery Server Actions", () => {
   beforeEach(() => {
     mocks.close.mockReset().mockResolvedValue(undefined);
     mocks.createDatabase.mockReset().mockReturnValue(database);
+    mocks.edit.mockReset().mockResolvedValue({
+      ok: true,
+      version: {
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        versionNumber: 2,
+        wasReplayed: false,
+      },
+    });
     mocks.redirect.mockReset().mockImplementation((destination: string) => {
       throw new Error(`redirect:${destination}`);
     });
@@ -189,5 +222,43 @@ describe("Company Brain recovery Server Actions", () => {
       ),
     ).resolves.toEqual({ code: "conflict", status: "error" });
     expect(mocks.scheduleWake).not.toHaveBeenCalled();
+  });
+
+  it("saves an exact source-free edit after rechecking the active Member", async () => {
+    await expect(
+      editCompanyBrainAction(idleCompanyBrainEditActionState, editForm()),
+    ).resolves.toEqual({
+      status: "success",
+      versionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      versionNumber: 2,
+    });
+    expect(mocks.edit).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        companyId,
+        expectedLockVersion: 3,
+        snapshot: editSnapshot,
+      }),
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      "/companies/stored-company",
+    );
+  });
+
+  it("rejects client source attachment before persistence", async () => {
+    const form = editForm();
+    const unsafe = structuredClone(editSnapshot) as Array<
+      Record<string, unknown>
+    >;
+    (unsafe[0]?.items as Array<Record<string, unknown>>)[0]!.sourceIds = [
+      outboxEventId,
+    ];
+    form.set("snapshot", JSON.stringify(unsafe));
+    await expect(
+      editCompanyBrainAction(idleCompanyBrainEditActionState, form),
+    ).resolves.toEqual({ code: "invalid", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 });

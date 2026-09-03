@@ -198,6 +198,7 @@ function databaseHandle(
       outcome: "actor_forbidden",
     }),
     startCompanyBrainGeneration: vi.fn(),
+    editCompanyBrain: vi.fn(),
   } satisfies Database;
 }
 

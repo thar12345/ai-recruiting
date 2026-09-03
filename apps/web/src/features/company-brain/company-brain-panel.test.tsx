@@ -6,6 +6,7 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/features/company-brain/company-brain-actions", () => ({
+  editCompanyBrainAction: vi.fn(),
   retryCompanyBrainGenerationAction: vi.fn(),
   startCompanyBrainGenerationAction: vi.fn(),
 }));

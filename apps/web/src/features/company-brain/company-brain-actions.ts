@@ -5,10 +5,13 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import {
+  editCompanyBrain,
   retryCompanyBrainGeneration,
   startCompanyBrainGeneration,
   type RequestCompanyBrainRecoveryResult,
+  type EditCompanyBrainResult,
 } from "@provena/application";
+import { companyBrainSections } from "@provena/domain";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase } from "@provena/database";
 import { revalidatePath } from "next/cache";
@@ -19,6 +22,7 @@ import type {
   CompanyBrainRecoveryActionErrorCode,
   CompanyBrainRecoveryActionState,
 } from "@/features/company-brain/company-brain-action-state";
+import type { CompanyBrainEditActionState } from "@/features/company-brain/company-brain-edit-action-state";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
 
@@ -27,6 +31,14 @@ const retryKeys = new Set([
   ...baseKeys,
   "expectedLockVersion",
   "expectedTerminalJobId",
+]);
+const editKeys = new Set([
+  "companyId",
+  "companySlug",
+  "expectedCurrentVersionId",
+  "expectedLockVersion",
+  "idempotencyKey",
+  "snapshot",
 ]);
 const companySlugSchema = z
   .string()
@@ -51,6 +63,52 @@ const retrySchema = startSchema
     expectedTerminalJobId: z.uuid(),
   })
   .strict();
+const editFormSchema = z
+  .object({
+    companyId: z.uuid(),
+    companySlug: companySlugSchema,
+    expectedCurrentVersionId: z.uuid(),
+    expectedLockVersion: lockVersionSchema,
+    idempotencyKey: z.uuid(),
+    snapshot: z.string().max(100_000),
+  })
+  .strict();
+const editItemSchema = z
+  .object({ itemId: z.uuid().nullable(), text: z.string().max(1_500) })
+  .strict();
+const editSnapshotSchema = z
+  .array(
+    z
+      .object({
+        coverage: z.enum(["supported", "unknown"]),
+        editReason: z.string().max(500).nullable(),
+        items: z.array(editItemSchema).max(10),
+        section: z.enum(companyBrainSections),
+      })
+      .strict(),
+  )
+  .length(companyBrainSections.length)
+  .superRefine((snapshot, context) => {
+    snapshot.forEach((section, index) => {
+      if (section.section !== companyBrainSections[index]) {
+        context.addIssue({ code: "custom", message: "Invalid section order." });
+      }
+      const cap =
+        section.section === "what_they_do" ||
+        section.section === "stage_and_funding"
+          ? 1
+          : 10;
+      if (
+        section.items.length > cap ||
+        (section.coverage === "supported") !== section.items.length > 0
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: "Invalid section content.",
+        });
+      }
+    });
+  });
 
 function exactInput(formData: FormData, allowed: ReadonlySet<string>): unknown {
   const keys = Array.from(formData.keys()).filter(
@@ -69,6 +127,23 @@ function failed(
   code: CompanyBrainRecoveryActionErrorCode,
 ): CompanyBrainRecoveryActionState {
   return Object.freeze({ code, status: "error" });
+}
+
+function editFailed(
+  code: Extract<CompanyBrainEditActionState, { status: "error" }>["code"],
+): CompanyBrainEditActionState {
+  return Object.freeze({ code, status: "error" });
+}
+
+function editFailureState(
+  result: Extract<EditCompanyBrainResult, { ok: false }>,
+): CompanyBrainEditActionState {
+  if (result.error.kind === "forbidden") redirect("/not-authorized");
+  if (result.error.kind === "not_found") return editFailed("not_found");
+  if (result.error.code === "company_brain_edit_no_op")
+    return editFailed("no_op");
+  if (result.error.kind === "validation") return editFailed("invalid");
+  return editFailed("conflict");
 }
 
 function failureState(
@@ -153,4 +228,50 @@ export async function retryCompanyBrainGenerationAction(
     await database.close().catch(() => undefined);
   }
   return finishRecovery(result, input.data.companySlug, correlationId);
+}
+
+/** Persist one complete, source-free edit against the exact current Brain. */
+export async function editCompanyBrainAction(
+  _previousState: CompanyBrainEditActionState,
+  formData: FormData,
+): Promise<CompanyBrainEditActionState> {
+  const actor = await requireActiveMember();
+  const input = editFormSchema.safeParse(exactInput(formData, editKeys));
+  if (!input.success) return editFailed("invalid");
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(input.data.snapshot);
+  } catch {
+    return editFailed("invalid");
+  }
+  const snapshot = editSnapshotSchema.safeParse(decoded);
+  if (!snapshot.success) return editFailed("invalid");
+
+  const database = createDatabase(loadWebServerConfig().databaseUrl, {
+    runtime: "web",
+  });
+  let result: EditCompanyBrainResult;
+  try {
+    result = await editCompanyBrain(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      companyId: input.data.companyId,
+      correlationId: randomUUID(),
+      expectedCurrentVersionId: input.data.expectedCurrentVersionId,
+      expectedLockVersion: input.data.expectedLockVersion,
+      idempotencyKey: input.data.idempotencyKey,
+      snapshot: snapshot.data,
+    });
+  } catch {
+    return editFailed("unavailable");
+  } finally {
+    await database.close().catch(() => undefined);
+  }
+  if (!result.ok) return editFailureState(result);
+  revalidatePath(`/companies/${input.data.companySlug}`);
+  return Object.freeze({
+    status: "success",
+    versionId: result.version.id,
+    versionNumber: result.version.versionNumber,
+  });
 }

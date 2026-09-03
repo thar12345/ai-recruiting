@@ -122,6 +122,7 @@ function databaseHandle(
     }),
     retryCompanyBrainGeneration: vi.fn(),
     startCompanyBrainGeneration: vi.fn(),
+    editCompanyBrain: vi.fn(),
     addAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
