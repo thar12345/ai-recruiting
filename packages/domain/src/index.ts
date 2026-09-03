@@ -136,6 +136,22 @@ export {
   type VerifiedGoogleMemberReference,
 } from "./member.ts";
 export {
+  identityDiffers,
+  identityHash,
+  projectInboxObservation,
+  type InboxHealthStatus,
+  type InboxObservationCandidate,
+  type InboxObservationProjection,
+  type ObservedMailbox,
+  type ObservedMailboxAccountStatus,
+  type ObservedMailboxIdentity,
+  type ObservedMailboxWarmupStatus,
+  type ObservedWarmupAnalytics,
+  type ProjectedInboxWarmupStatus,
+  type ProjectInboxObservationInput,
+  type StoredMailboxIdentity,
+} from "./warmup-observation.ts";
+export {
   evaluateInboxWarmupGate,
   inboxWarmupStatuses,
   projectSafeToSendAt,

@@ -27,6 +27,8 @@ vi.mock("@provena/config/workflows", () => ({
 }));
 
 vi.mock("@provena/database", () => ({
+  providerIdempotencyFor: vi.fn(),
+  sendingSyncStoreFor: vi.fn(),
   createDatabase: vi.fn(() => ({
     claim: vi.fn(),
     claimRoleBrainGeneration: vi.fn(),
@@ -64,6 +66,10 @@ vi.mock("@provena/integrations/role-brain/openai", () => ({
   unavailableRoleBrainExtractor: { extract: vi.fn() },
 }));
 
+vi.mock("@provena/integrations/outreach/instantly", () => ({
+  createInstantlySendingInfrastructure: vi.fn(),
+}));
+
 vi.mock("@provena/integrations/role-brain/openai-diff", () => ({
   createOpenAIRoleBrainDiffExtractor: vi.fn(),
   unavailableRoleBrainDiffExtractor: { extractDiff: vi.fn() },
@@ -93,7 +99,7 @@ vi.mock("../../../observability", () => {
 import { GET, PUT } from "./route";
 
 describe("Inngest serve route", () => {
-  it("exposes the canary plus the exact isolated A2 and A3 jobs in local mode", async () => {
+  it("exposes the canary plus the exact isolated A2/A3 jobs and provider reconciler in local mode", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
         headers: { Accept: "application/json" },
@@ -104,7 +110,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 10,
+      function_count: 11,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -112,7 +118,7 @@ describe("Inngest serve route", () => {
     expect(createOpenAICompanyBrainResearch).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the ten isolated function ids", async () => {
+  it("registers exactly the eleven function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -151,6 +157,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-generate-role-brain-v1", 1],
         ["provena-workflows-generate-role-brain-v1-failure", 1],
         ["provena-workflows-infrastructure-canary", 0],
+        ["provena-workflows-reconcile-provider-v1", 2],
       ]);
     } finally {
       vi.unstubAllGlobals();

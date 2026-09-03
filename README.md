@@ -135,9 +135,13 @@ so no external side effect exists. The database also holds the worker-only
 warm-up sync functions (list mailboxes to observe, record an observation under
 Provena's readiness gate, record a provisioned mailbox, record and read the
 connection probe), and the worker database handle implements the application's
-`SendingSyncStore` port over them; the global Instantly connection row is
-created by the first probe rather than seeded, and no workflow calls the port
-yet. The checked Roles workspace slice adds
+`SendingSyncStore` port over them. `reconcile-provider-v1` calls that port every
+fifteen minutes: when `INSTANTLY_API_KEY` is configured it probes Instantly,
+records the global connection row, observes every live mailbox's warm-up state
+by address, configures a newly set-up mailbox exactly once, and carries an
+unsent mailbox's edited identity to the provider; without a key the connection
+row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
+The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
 Role route identity, plus atomic Draft intake for an existing active Company or
 a Company created inline on final submission. Inline creation also stores the
@@ -150,12 +154,14 @@ or text extracted by the hardened, server-only public-HTTPS JD adapter after a
 read-only idempotency preflight and before its write transaction.
 The checked Role Brain slice accepts pasted text or validated `.txt`, `.md`, and
 `.vtt` uploads, stores immutable transcript versions and stable source lines,
-and asynchronously extracts a nine-section grounded draft. The generic
-`dispatch-outbox-v1` drains every registered outbox event every minute;
+and asynchronously extracts a nine-section grounded draft. The dedicated
+`dispatch-a2-outbox-v1` drains exactly the two Role Brain events every minute;
 `provena/role-brain.generate.requested.v1` and
 `provena/role-brain.diff.requested.v1` are consumed by the Role Brain workers,
-while the Company Brain and role-sending events are published to Inngest but no
-function consumes them yet. The workers reload transcript text inside sensitive
+while the generic dispatcher publishes the role-sending event, which has no
+checked consumer. Company Brain intent remains queued because its singleton
+dispatcher and generator factories are not registered in the production route
+on this stack layer. The workers reload transcript text inside sensitive
 steps, use OpenAI Structured Outputs with `store: false`, validate every item or
 proposal against same-Role transcript lines, and persist content-free
 operational summaries. A later transcript can be compared with the exact current
@@ -175,9 +181,9 @@ Engineer B command.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression persists through active-Member-pair-checked protected functions for
-apply, revoke, and the matching read. The generic durable dispatcher is live;
-`pnpm test:integration` proves a registered row goes `pending → succeeded`
-through it against the local Inngest server. The
+apply, revoke, and the matching read. The mutually exclusive generic and A2
+durable dispatchers are live; `pnpm test:integration` proves a registered
+generic row goes `pending → succeeded` through the local Inngest server. The
 web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
 continuing Member authorization, logout, and an authoritative Settings
 allowlist around the remaining fixture-backed surfaces. The hosted Google
