@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  classifySendingFailure,
   composeInboxEmail,
   defaultSendingIdentity,
   deriveOutreachSetupState,
+  deriveSendingDomainState,
   evaluateCampaignLaunch,
   evaluateSendingInbox,
   normalizeInboxLocalPart,
@@ -13,6 +15,11 @@ import {
   proposeLookalikeDomain,
   resolveRoleSendingCapacity,
   selectCampaignInbox,
+  sendingDomainStatuses,
+  sendingFailureCodes,
+  type SendingDomainState,
+  type SendingDomainStatus,
+  type SendingFailureKind,
   type SendingInboxSnapshot,
   type SendingPolicy,
 } from "../src/index.js";
@@ -36,8 +43,11 @@ function inbox(
   return Object.freeze({
     email: "sarah@warpcareers.com",
     healthScore: 96,
+    healthStatus: "healthy",
     id: "11111111-1111-4111-8111-111111111111",
+    lastHealthSyncAt: hoursBefore(1),
     localPart: "sarah",
+    providerReportedDailyCap: null,
     retiredAt: null,
     firstName: "Sarah",
     lastName: "Chen",
@@ -183,9 +193,12 @@ describe("the derived Outreach tab state", () => {
       now,
     );
 
-  it("covers exactly the six states the tab renders", () => {
+  it("covers exactly the nine states the tab renders", () => {
     expect(outreachSetupStates).toEqual([
       "no_domain",
+      "ordering",
+      "provisioning",
+      "order_failed",
       "no_inbox",
       "warming",
       "ready",
@@ -199,8 +212,48 @@ describe("the derived Outreach tab state", () => {
       "no_domain",
       {
         campaignStatus: null,
-        hasSendingDomain: false,
+        domainStatus: null,
         inboxes: [],
+        publishedMemberCount: 0,
+      },
+    ],
+    // Setup names the mailboxes with the order, so an ordering domain already
+    // carries mailboxes with no warm-up clock. Their absence of a clock is not
+    // "warming" and not "no inbox": the provider has not accepted the order.
+    [
+      "ordering",
+      {
+        campaignStatus: "draft",
+        domainStatus: "requested",
+        inboxes: [
+          evaluateSendingInbox(
+            inbox({
+              healthScore: null,
+              warmupStartedAt: null,
+              warmupStatus: "not_started",
+            }),
+            policy,
+            now,
+          ),
+        ],
+        publishedMemberCount: 0,
+      },
+    ],
+    [
+      "provisioning",
+      {
+        campaignStatus: "draft",
+        domainStatus: "provisioning",
+        inboxes: [cold()],
+        publishedMemberCount: 0,
+      },
+    ],
+    [
+      "order_failed",
+      {
+        campaignStatus: "draft",
+        domainStatus: "failed",
+        inboxes: [cold()],
         publishedMemberCount: 0,
       },
     ],
@@ -211,7 +264,7 @@ describe("the derived Outreach tab state", () => {
       "no_inbox",
       {
         campaignStatus: "draft",
-        hasSendingDomain: true,
+        domainStatus: "warming",
         inboxes: [],
         publishedMemberCount: 0,
       },
@@ -220,7 +273,18 @@ describe("the derived Outreach tab state", () => {
       "warming",
       {
         campaignStatus: "draft",
-        hasSendingDomain: true,
+        domainStatus: "warming",
+        inboxes: [cold()],
+        publishedMemberCount: 0,
+      },
+    ],
+    // The provider calling the domain ready does not make a mailbox sendable:
+    // the warm-up gate is Provena's, and it is still shut here.
+    [
+      "warming",
+      {
+        campaignStatus: "draft",
+        domainStatus: "ready",
         inboxes: [cold()],
         publishedMemberCount: 0,
       },
@@ -229,7 +293,7 @@ describe("the derived Outreach tab state", () => {
       "ready",
       {
         campaignStatus: "draft",
-        hasSendingDomain: true,
+        domainStatus: "ready",
         inboxes: [cold(), warm()],
         publishedMemberCount: 0,
       },
@@ -238,7 +302,7 @@ describe("the derived Outreach tab state", () => {
       "published",
       {
         campaignStatus: "ready",
-        hasSendingDomain: true,
+        domainStatus: "ready",
         inboxes: [warm()],
         publishedMemberCount: 22,
       },
@@ -247,7 +311,7 @@ describe("the derived Outreach tab state", () => {
       "live",
       {
         campaignStatus: "launched",
-        hasSendingDomain: true,
+        domainStatus: "ready",
         inboxes: [warm()],
         publishedMemberCount: 22,
       },
@@ -256,13 +320,107 @@ describe("the derived Outreach tab state", () => {
       "live",
       {
         campaignStatus: "paused",
-        hasSendingDomain: true,
+        domainStatus: "ready",
         inboxes: [cold()],
         publishedMemberCount: 22,
       },
     ],
   ] as const)("renders %s from data alone", (expected, input) => {
     expect(deriveOutreachSetupState(input)).toBe(expected);
+  });
+
+  // Every stored domain status against every mailbox mix. The pre-warm-up
+  // statuses decide the state on their own; from warming onward the mailboxes
+  // decide, which is what keeps a provider's "ready" from opening the gate.
+  type InboxMix = Readonly<{
+    anySendable: boolean;
+    inboxCount: number;
+    label: string;
+  }>;
+  const inboxMixes: readonly InboxMix[] = [
+    { anySendable: false, inboxCount: 0, label: "no mailbox" },
+    { anySendable: false, inboxCount: 2, label: "mailboxes still warming" },
+    { anySendable: true, inboxCount: 2, label: "a sendable mailbox" },
+  ];
+
+  const expectedDomainStates: Readonly<
+    Record<SendingDomainStatus | "none", readonly SendingDomainState[]>
+  > = Object.freeze({
+    failed: ["order_failed", "order_failed", "order_failed"],
+    none: ["no_domain", "no_domain", "no_domain"],
+    provisioning: ["provisioning", "provisioning", "provisioning"],
+    ready: ["no_inbox", "warming", "ready"],
+    requested: ["ordering", "ordering", "ordering"],
+    retired: ["no_domain", "no_domain", "no_domain"],
+    warming: ["no_inbox", "warming", "ready"],
+  });
+
+  type DomainStateCase = readonly [
+    statusLabel: string,
+    mixLabel: string,
+    domainStatus: SendingDomainStatus | null,
+    mix: InboxMix,
+    expected: SendingDomainState,
+  ];
+  const domainStateCases: DomainStateCase[] = [
+    null,
+    ...sendingDomainStatuses,
+  ].flatMap((domainStatus): DomainStateCase[] =>
+    inboxMixes.map((mix, index): DomainStateCase => {
+      const expected = expectedDomainStates[domainStatus ?? "none"][index];
+      if (expected === undefined) throw new Error("Every mix is expected.");
+      return [
+        domainStatus ?? "no domain",
+        mix.label,
+        domainStatus,
+        mix,
+        expected,
+      ];
+    }),
+  );
+
+  it.each(domainStateCases)(
+    "derives the domain state for a %s domain with %s",
+    (_statusLabel, _mixLabel, domainStatus, mix, expected) => {
+      expect(
+        deriveSendingDomainState({
+          anySendable: mix.anySendable,
+          domainStatus,
+          inboxCount: mix.inboxCount,
+        }),
+      ).toBe(expected);
+    },
+  );
+});
+
+describe("who can act on a failed order", () => {
+  // The split is by who holds the fix, not by how bad the failure is: a CPL
+  // can pick another name, and only Provena can pay or configure a provider.
+  const expectedKinds: Readonly<Record<string, SendingFailureKind>> =
+    Object.freeze({
+      domain_invalid: "cpl_fixable",
+      domain_restricted: "cpl_fixable",
+      domain_unavailable: "cpl_fixable",
+      mailbox_invalid: "cpl_fixable",
+      payment_failed: "provena_ops",
+      provider_not_configured: "provena_ops",
+      provider_unavailable: "provena_ops",
+    });
+
+  it("covers every code on the closed list", () => {
+    expect(Object.keys(expectedKinds).sort()).toEqual(
+      [...sendingFailureCodes].sort(),
+    );
+  });
+
+  it.each(sendingFailureCodes)("classifies %s", (code) => {
+    expect(classifySendingFailure(code)).toBe(expectedKinds[code]);
+  });
+
+  // A failure the card cannot name is not one it may tell a CPL to fix.
+  it("hands an unrecorded or unknown code to Provena", () => {
+    expect(classifySendingFailure(null)).toBe("provena_ops");
+    expect(classifySendingFailure("registrar_exploded")).toBe("provena_ops");
   });
 });
 

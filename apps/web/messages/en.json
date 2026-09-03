@@ -1073,6 +1073,37 @@
         "warming": "Warming",
         "safeDate": "Safe to send {date}",
         "sendsAs": "Sends as {person}",
+        "states": {
+          "ordering": "Ordering",
+          "provisioning": "Provisioning",
+          "orderFailed": "Needs attention",
+          "noInbox": "No mailboxes",
+          "warming": "Warming",
+          "ready": "Ready",
+          "retired": "Retired"
+        },
+        "failures": {
+          "cplFixable": "Needs a change from the role's Outreach tab: {reason}.",
+          "provenaOps": "Provena has been notified: {reason}.",
+          "reasons": {
+            "domainUnavailable": "domain unavailable",
+            "domainRestricted": "domain restricted",
+            "domainInvalid": "domain invalid",
+            "mailboxInvalid": "mailbox refused",
+            "paymentFailed": "payment failed",
+            "providerNotConfigured": "provider not configured",
+            "providerUnavailable": "provider unreachable",
+            "unknown": "order refused"
+          }
+        },
+        "mailboxStatuses": {
+          "ready": "Ready",
+          "warming": "Warming",
+          "notStarted": "Not started",
+          "paused": "Paused",
+          "failed": "Failed",
+          "retired": "Retired"
+        },
         "registerDescription": "Domains and mailboxes for this client, and the role each domain belongs to. Setup happens on a role's Outreach tab.",
         "emptyTitle": "No sending infrastructure yet",
         "emptyDescription": "A role sets up its domain and mailboxes from its Outreach tab.",
@@ -1340,9 +1371,51 @@
         "domainTitle": "Sending domain · {domain}",
         "orderedDescription": "Ordered {date}",
         "orderedUnknown": "Order date not recorded",
-        "statusOrdered": "Ordered, not started",
-        "statusWarming": "Warming up",
-        "statusWarmed": "Warmed",
+        "provisioningSince": "Provider accepted the order {date}",
+        "domain": {
+          "states": {
+            "ordering": "Ordering",
+            "provisioning": "Provisioning",
+            "orderFailed": "Needs attention",
+            "noInbox": "No mailboxes",
+            "warming": "Warming up",
+            "ready": "Ready",
+            "live": "Live"
+          },
+          "failures": {
+            "cplFixableTitle": "Sending setup needs a change",
+            "provenaOpsTitle": "Sending setup is waiting on Provena",
+            "reasons": {
+              "domainUnavailable": "domain unavailable",
+              "domainRestricted": "domain restricted",
+              "domainInvalid": "domain invalid",
+              "mailboxInvalid": "mailbox refused",
+              "paymentFailed": "payment failed",
+              "providerNotConfigured": "provider not configured",
+              "providerUnavailable": "provider unreachable",
+              "unknown": "order refused",
+              "noInbox": "no mailboxes on the domain"
+            },
+            "descriptions": {
+              "domainUnavailable": "{domain} is already registered to someone else. Ask Provena to retire it and set up sending again with a different name; the mailboxes you named can be kept.",
+              "domainRestricted": "{domain} is on the provider's restricted list, so it cannot be registered. Ask Provena to retire it and set up sending again with a different name.",
+              "domainInvalid": "{domain} is not a name the provider can register. Ask Provena to retire it and set up sending again with a valid domain name.",
+              "mailboxInvalid": "The provider refused one of the mailboxes, usually a name or address it will not accept. Ask Provena to correct the mailbox before the order is placed again.",
+              "paymentFailed": "The provider could not take payment for the order. Provena has been notified; there is nothing to change on your side.",
+              "providerNotConfigured": "The sending provider is not configured for this environment. Provena has been notified.",
+              "providerUnavailable": "The sending provider could not be reached after several attempts. Provena has been notified and will place the order again.",
+              "unknown": "The provider refused the order. Provena has been notified and will look into it."
+            }
+          }
+        },
+        "summary": {
+          "ordering": "Ordering · waiting for the provider to accept",
+          "provisioning": "Provisioning · mailboxes being created",
+          "warming": "Warming · first mailbox ready {date}",
+          "warmingUnscheduled": "Warming · no mailbox has started warm-up",
+          "ready": "Ready · {count, plural, one {# mailbox} other {# mailboxes}} · {capacity, number} a day",
+          "needsAttention": "Needs attention · {reason}"
+        },
         "toggle": "Toggle sending setup details",
         "noInboxTitle": "No mailboxes yet",
         "noInboxDescription": "{domain} has no mailboxes. Set up sending again to add them.",
@@ -1363,6 +1436,8 @@
           "healthLabel": "Health score",
           "healthValue": "{score, number} of {needs, number} needed",
           "healthUnknownValue": "Not reported yet · {needs, number} needed",
+          "lastChecked": "last checked {ago}",
+          "providerCap": "provider reports {count, number}",
           "safeToSendLabel": "Safe to send from",
           "rampLabel": "Daily cap",
           "capValue": "{count, number} per day",
@@ -1447,6 +1522,9 @@
             "clientReview": "Client reviewed",
             "candidatesPublished": "Candidates published",
             "noDomain": "No domain ordered",
+            "ordering": "Domain order not yet accepted",
+            "provisioning": "Domain being provisioned",
+            "orderFailed": "Domain order failed",
             "warming": "Warming · safe {date}",
             "warmingUnknown": "Warmup has not started",
             "inboxReady": "Ready · {inbox}",
@@ -1473,9 +1551,7 @@
             "conflict": "The campaign changed while you were looking at it. Reload and try again.",
             "missing": "This campaign no longer exists."
           }
-        },
-        "capacityValue": "{total, number} per day",
-        "capacityNone": "No capacity yet — no mailbox can send"
+        }
       }
     },
     "Triage": {

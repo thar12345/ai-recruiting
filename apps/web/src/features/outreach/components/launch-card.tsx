@@ -202,6 +202,13 @@ export function LaunchCard({ view }: Readonly<{ view: OutreachSendingView }>) {
           });
         }
         if (view.domain === null) return t("launch.gates.noDomain");
+        // Before the provider has accepted the order there is no warm-up to
+        // report on, and the gate row must say what it is really waiting for.
+        if (view.state === "ordering") return t("launch.gates.ordering");
+        if (view.state === "provisioning") {
+          return t("launch.gates.provisioning");
+        }
+        if (view.state === "order_failed") return t("launch.gates.orderFailed");
         if (campaignInbox?.safeToSendAt == null) {
           return t("launch.gates.warmingUnknown");
         }

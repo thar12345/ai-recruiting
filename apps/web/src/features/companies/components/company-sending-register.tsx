@@ -1,9 +1,24 @@
 "use client";
 
 import { useFormatter, useTranslations } from "next-intl";
+import {
+  CheckCircle2Icon,
+  CircleAlertIcon,
+  CirclePauseIcon,
+  CircleXIcon,
+  Clock3Icon,
+  LoaderCircleIcon,
+} from "lucide-react";
 
 import type { CompanySendingDomainSnapshot } from "@provena/application";
+import {
+  classifySendingFailure,
+  deriveSendingDomainState,
+  isSendingFailureCode,
+  type SendingFailureCode,
+} from "@provena/domain";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
   Empty,
@@ -23,9 +38,157 @@ import { Separator } from "@/components/ui/separator";
  * Naming the Role and the person is the point: a domain belongs to exactly one
  * Role and every mailbox on it sends as a different person, so this is the one
  * place a CPL sees the whole client's sending footprint at once.
+ *
+ * The states are the Outreach tab's, derived by the same rule from the same
+ * rows. The register has no readiness policy to evaluate the warm-up gate, so
+ * "sendable" here is the stored warm-up status the sync writes; the tab's
+ * gate is the authority when the two ever disagree.
  */
-function warmupVariant(status: string) {
-  return status === "ready" ? ("success" as const) : ("warning" as const);
+
+const failureReasonKeys = Object.freeze({
+  domain_invalid: "domainInvalid",
+  domain_restricted: "domainRestricted",
+  domain_unavailable: "domainUnavailable",
+  mailbox_invalid: "mailboxInvalid",
+  payment_failed: "paymentFailed",
+  provider_not_configured: "providerNotConfigured",
+  provider_unavailable: "providerUnavailable",
+  unknown: "unknown",
+} as const satisfies Readonly<Record<SendingFailureCode | "unknown", string>>);
+
+function DomainStateBadge({
+  domain,
+}: Readonly<{ domain: CompanySendingDomainSnapshot }>) {
+  const t = useTranslations("Product.Company.infrastructure");
+  const state = deriveSendingDomainState({
+    anySendable: domain.inboxes.some((inbox) => inbox.warmupStatus === "ready"),
+    domainStatus: domain.status,
+    inboxCount: domain.inboxes.length,
+  });
+
+  switch (state) {
+    case "ordering":
+      return (
+        <Badge variant="secondary">
+          <Clock3Icon data-icon="inline-start" aria-hidden="true" />
+          {t("states.ordering")}
+        </Badge>
+      );
+    case "provisioning":
+      return (
+        <Badge variant="info">
+          <LoaderCircleIcon data-icon="inline-start" aria-hidden="true" />
+          {t("states.provisioning")}
+        </Badge>
+      );
+    case "order_failed":
+      return (
+        <Badge variant="destructive">
+          <CircleAlertIcon data-icon="inline-start" aria-hidden="true" />
+          {t("states.orderFailed")}
+        </Badge>
+      );
+    case "no_inbox":
+      return (
+        <Badge variant="warning">
+          <CircleAlertIcon data-icon="inline-start" aria-hidden="true" />
+          {t("states.noInbox")}
+        </Badge>
+      );
+    case "warming":
+      return (
+        <Badge variant="warning">
+          <Clock3Icon data-icon="inline-start" aria-hidden="true" />
+          {t("states.warming")}
+        </Badge>
+      );
+    case "ready":
+      return (
+        <Badge variant="success">
+          <CheckCircle2Icon data-icon="inline-start" aria-hidden="true" />
+          {t("states.ready")}
+        </Badge>
+      );
+    // The loader excludes retired domains, so this is unreachable from stored
+    // rows; it is still named rather than folded into another state.
+    case "no_domain":
+      return (
+        <Badge variant="outline">
+          <CircleXIcon data-icon="inline-start" aria-hidden="true" />
+          {t("states.retired")}
+        </Badge>
+      );
+  }
+}
+
+function DomainFailureAlert({
+  failureCode,
+}: Readonly<{ failureCode: string | null }>) {
+  const t = useTranslations("Product.Company.infrastructure");
+  const code = isSendingFailureCode(failureCode) ? failureCode : "unknown";
+  const reason = t(`failures.reasons.${failureReasonKeys[code]}`);
+
+  return (
+    <Alert variant="destructive" role="alert">
+      <CircleAlertIcon aria-hidden="true" />
+      <AlertDescription>
+        {classifySendingFailure(failureCode) === "cpl_fixable"
+          ? t("failures.cplFixable", { reason })
+          : t("failures.provenaOps", { reason })}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function MailboxStatusBadge({ status }: Readonly<{ status: string }>) {
+  const t = useTranslations("Product.Company.infrastructure");
+
+  switch (status) {
+    case "ready":
+      return (
+        <Badge variant="success">
+          <CheckCircle2Icon data-icon="inline-start" aria-hidden="true" />
+          {t("mailboxStatuses.ready")}
+        </Badge>
+      );
+    case "warming":
+      return (
+        <Badge variant="warning">
+          <Clock3Icon data-icon="inline-start" aria-hidden="true" />
+          {t("mailboxStatuses.warming")}
+        </Badge>
+      );
+    case "paused":
+      return (
+        <Badge variant="warning">
+          <CirclePauseIcon data-icon="inline-start" aria-hidden="true" />
+          {t("mailboxStatuses.paused")}
+        </Badge>
+      );
+    case "failed":
+      return (
+        <Badge variant="destructive">
+          <CircleAlertIcon data-icon="inline-start" aria-hidden="true" />
+          {t("mailboxStatuses.failed")}
+        </Badge>
+      );
+    case "retired":
+      return (
+        <Badge variant="outline">
+          <CircleXIcon data-icon="inline-start" aria-hidden="true" />
+          {t("mailboxStatuses.retired")}
+        </Badge>
+      );
+    // `not_started`, and any status the enum gains before this switch does:
+    // a mailbox with no clock running is the honest reading of both.
+    default:
+      return (
+        <Badge variant="secondary">
+          <Clock3Icon data-icon="inline-start" aria-hidden="true" />
+          {t("mailboxStatuses.notStarted")}
+        </Badge>
+      );
+  }
 }
 
 export function CompanySendingRegister({
@@ -60,7 +223,11 @@ export function CompanySendingRegister({
                 </span>
               )}
             </div>
+            <DomainStateBadge domain={domain} />
           </div>
+          {domain.status === "failed" ? (
+            <DomainFailureAlert failureCode={domain.failureCode} />
+          ) : null}
           {domain.inboxes.length === 0 ? null : <Separator />}
           <div className="flex flex-col gap-3">
             {domain.inboxes.map((inbox) => (
@@ -82,11 +249,7 @@ export function CompanySendingRegister({
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant={warmupVariant(inbox.warmupStatus)}>
-                    {inbox.warmupStatus === "ready"
-                      ? t("warmed")
-                      : t("warming")}
-                  </Badge>
+                  <MailboxStatusBadge status={inbox.warmupStatus} />
                   {/*
                     The person, not a cap. Every mailbox sends the same number a
                     day under Provena's policy, so a per-mailbox cap badge here

@@ -17,14 +17,21 @@ function hoursBefore(hours: number): Date {
   return new Date(now.getTime() - hours * 3_600_000);
 }
 
+function minutesBefore(minutes: number): Date {
+  return new Date(now.getTime() - minutes * 60_000);
+}
+
 function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
     email: "sarah@warpcareers.com",
     healthScore: 96,
+    healthStatus: "healthy",
     id: "11111111-1111-4111-8111-111111111111",
+    lastHealthSyncAt: minutesBefore(5),
     localPart: "sarah",
+    providerReportedDailyCap: null,
     retiredAt: null,
     firstName: "Sarah",
     lastName: "Chen",
@@ -35,6 +42,37 @@ function inbox(
     warmupSentCount: 123,
     warmupStartedAt: hoursBefore(500),
     warmupStatus: "ready",
+    ...overrides,
+  });
+}
+
+function warmingInbox(
+  overrides: Partial<SendingInboxSnapshot> = {},
+): SendingInboxSnapshot {
+  return inbox({
+    email: "priya@warpcareers.com",
+    healthScore: 61,
+    id: "77777777-7777-4777-8777-777777777777",
+    localPart: "priya",
+    firstName: "Priya",
+    lastName: "Raman",
+    signatureText: "Priya Raman\nWarp",
+    warmupStartedAt: hoursBefore(36),
+    warmupStatus: "warming",
+    ...overrides,
+  });
+}
+
+function domain(
+  overrides: Partial<NonNullable<RoleOutreachSetupSnapshot["domain"]>> = {},
+): NonNullable<RoleOutreachSetupSnapshot["domain"]> {
+  return Object.freeze({
+    domainName: "warpcareers.com",
+    failureCode: null,
+    id: "55555555-5555-4555-8555-555555555555",
+    orderedAt: hoursBefore(600),
+    provisioningStartedAt: hoursBefore(590),
+    status: "ready",
     ...overrides,
   });
 }
@@ -54,12 +92,7 @@ function snapshot(
     companyId: "44444444-4444-4444-8444-444444444444",
     companyName: "Warp",
     companySlug: "warp",
-    domain: Object.freeze({
-      domainName: "warpcareers.com",
-      id: "55555555-5555-4555-8555-555555555555",
-      orderedAt: hoursBefore(600),
-      status: "ready",
-    }),
+    domain: domain(),
     hiringManagerEmail: "sarah@warp.example",
     hiringManagerName: "Sarah Chen",
     inboxes: Object.freeze([inbox()]),
@@ -291,5 +324,256 @@ describe("the Outreach sending view model", () => {
 
     expect(view.state).toBe("live");
     expect(view.publishedMemberCount).toBe(22);
+  });
+
+  // The collapsed line is decided once, here, so the card and every test of
+  // it read the same next actionable fact for a given set of rows.
+  describe("the summary line", () => {
+    const notStarted = () =>
+      inbox({
+        healthScore: null,
+        lastHealthSyncAt: null,
+        warmupStartedAt: null,
+        warmupStatus: "not_started",
+      });
+
+    it("is absent while there is no domain to summarise", () => {
+      const view = viewFor(
+        snapshot({ campaign: null, domain: null, inboxes: Object.freeze([]) }),
+      );
+
+      expect(view.summaryLine).toBeNull();
+    });
+
+    it("reads ordering while the provider has not accepted the order", () => {
+      const view = viewFor(
+        snapshot({
+          domain: domain({ provisioningStartedAt: null, status: "requested" }),
+          inboxes: Object.freeze([notStarted()]),
+        }),
+      );
+
+      expect(view.state).toBe("ordering");
+      expect(view.summaryLine).toEqual({ kind: "ordering" });
+    });
+
+    it("reads provisioning once the provider has the order", () => {
+      const view = viewFor(
+        snapshot({
+          domain: domain({ status: "provisioning" }),
+          inboxes: Object.freeze([notStarted()]),
+        }),
+      );
+
+      expect(view.state).toBe("provisioning");
+      expect(view.summaryLine).toEqual({ kind: "provisioning" });
+    });
+
+    // The first mailbox to clear the time floor is the date the CPL waits on;
+    // a mailbox that can never send must not be the one that sets it.
+    it("names the first mailbox's projected date while warming", () => {
+      const view = viewFor(
+        snapshot({
+          inboxes: Object.freeze([
+            warmingInbox({ warmupStartedAt: hoursBefore(12) }),
+            warmingInbox({
+              id: "88888888-8888-4888-8888-888888888888",
+              localPart: "tom",
+              warmupStartedAt: hoursBefore(36),
+            }),
+            warmingInbox({
+              id: "99999999-9999-4999-8999-999999999999",
+              localPart: "paused",
+              warmupStartedAt: hoursBefore(90),
+              warmupStatus: "paused",
+            }),
+          ]),
+        }),
+      );
+
+      expect(view.state).toBe("warming");
+      expect(view.summaryLine).toEqual({
+        firstReadyAt: hoursBefore(36 - 96).toISOString(),
+        kind: "warming",
+      });
+    });
+
+    it("says warm-up has not started when no mailbox carries a clock", () => {
+      const view = viewFor(
+        snapshot({
+          domain: domain({ status: "warming" }),
+          inboxes: Object.freeze([notStarted()]),
+        }),
+      );
+
+      expect(view.state).toBe("warming");
+      expect(view.summaryLine).toEqual({ firstReadyAt: null, kind: "warming" });
+    });
+
+    // Capacity counts sendable mailboxes only, so the count beside it is the
+    // same set: one warm mailbox of two is fifteen a day, not thirty.
+    it("reads the sendable count and capacity once a mailbox can send", () => {
+      const view = viewFor(
+        snapshot({ inboxes: Object.freeze([inbox(), warmingInbox()]) }),
+      );
+
+      expect(view.state).toBe("ready");
+      expect(view.summaryLine).toEqual({
+        capacity: 15,
+        kind: "ready",
+        mailboxCount: 1,
+      });
+    });
+
+    it("keeps the ready line through published and live", () => {
+      const published = viewFor(snapshot({ publishedMemberCount: 4 }));
+      const live = viewFor(
+        snapshot({
+          campaign: Object.freeze({
+            clientReviewedVersionId: versionId,
+            currentVersionId: versionId,
+            id: "33333333-3333-4333-8333-333333333333",
+            launchedVersionId: versionId,
+            lockVersion: BigInt(9),
+            status: "launched",
+          }),
+          publishedMemberCount: 4,
+        }),
+      );
+
+      expect(published.summaryLine).toEqual({
+        capacity: 15,
+        kind: "ready",
+        mailboxCount: 1,
+      });
+      expect(live.summaryLine).toEqual({
+        capacity: 15,
+        kind: "ready",
+        mailboxCount: 1,
+      });
+    });
+
+    it("asks for attention when a domain holds no mailbox", () => {
+      const view = viewFor(snapshot({ inboxes: Object.freeze([]) }));
+
+      expect(view.state).toBe("no_inbox");
+      expect(view.summaryLine).toEqual({
+        kind: "needs_attention",
+        reason: "no_inbox",
+      });
+    });
+  });
+
+  describe("a failed order", () => {
+    it("names a CPL-fixable refusal and its code", () => {
+      const view = viewFor(
+        snapshot({
+          domain: domain({
+            failureCode: "domain_unavailable",
+            provisioningStartedAt: null,
+            status: "failed",
+          }),
+        }),
+      );
+
+      expect(view.state).toBe("order_failed");
+      expect(view.domain).toMatchObject({
+        failure: { code: "domain_unavailable", kind: "cpl_fixable" },
+        failureCode: "domain_unavailable",
+      });
+      expect(view.summaryLine).toEqual({
+        kind: "needs_attention",
+        reason: "domain_unavailable",
+      });
+    });
+
+    it("hands a payment failure to Provena", () => {
+      const view = viewFor(
+        snapshot({
+          domain: domain({ failureCode: "payment_failed", status: "failed" }),
+        }),
+      );
+
+      expect(view.domain?.failure).toEqual({
+        code: "payment_failed",
+        kind: "provena_ops",
+      });
+    });
+
+    // The loader does not yet carry the reason, and a reason the card does not
+    // recognise is no better than none: both go to Provena rather than to a
+    // CPL who could not act on them.
+    it("hands an unrecorded or unrecognised reason to Provena", () => {
+      const unrecorded = viewFor(
+        snapshot({ domain: domain({ failureCode: null, status: "failed" }) }),
+      );
+      const unrecognised = viewFor(
+        snapshot({
+          domain: domain({
+            failureCode: "registrar_exploded",
+            status: "failed",
+          }),
+        }),
+      );
+
+      expect(unrecorded.domain?.failure).toEqual({
+        code: "unknown",
+        kind: "provena_ops",
+      });
+      expect(unrecognised.domain?.failure).toEqual({
+        code: "unknown",
+        kind: "provena_ops",
+      });
+      expect(unrecorded.summaryLine).toEqual({
+        kind: "needs_attention",
+        reason: "unknown",
+      });
+    });
+
+    it("carries no failure on a domain that has not failed", () => {
+      const view = viewFor(snapshot());
+
+      expect(view.domain?.failure).toBeNull();
+      expect(view.domain?.provisioningStartedAt).toBe(
+        hoursBefore(590).toISOString(),
+      );
+    });
+  });
+
+  describe("the provider's last report", () => {
+    it("is fresh within the sync window and stale beyond it", () => {
+      const view = viewFor(
+        snapshot({
+          inboxes: Object.freeze([
+            inbox({ lastHealthSyncAt: minutesBefore(29) }),
+            warmingInbox({ lastHealthSyncAt: minutesBefore(31) }),
+          ]),
+        }),
+      );
+
+      expect(view.inboxes[0]).toMatchObject({
+        healthSyncStale: false,
+        lastHealthSyncAt: minutesBefore(29).toISOString(),
+      });
+      expect(view.inboxes[1]).toMatchObject({
+        healthSyncStale: true,
+        lastHealthSyncAt: minutesBefore(31).toISOString(),
+      });
+      expect(view.generatedAt).toBe(now.toISOString());
+    });
+
+    // Nothing has aged when nothing was reported.
+    it("is not stale for a mailbox never reported on", () => {
+      const view = viewFor(
+        snapshot({
+          inboxes: Object.freeze([inbox({ lastHealthSyncAt: null })]),
+        }),
+      );
+
+      expect(view.inboxes[0]).toMatchObject({
+        healthSyncStale: false,
+        lastHealthSyncAt: null,
+      });
+    });
   });
 });

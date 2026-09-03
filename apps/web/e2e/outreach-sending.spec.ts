@@ -11,10 +11,11 @@ import {
 } from "./outreach-fixture";
 
 const sending = englishMessages.Product.Outreach.sending;
+const register = englishMessages.Product.Company.infrastructure;
 
 /**
- * PRD V1-SCR-10 and V1-OUT-4/26/27. One route, five states, decided by rows.
- * Every case here changes only data and asserts what the same page then says.
+ * PRD V1-SCR-10 and V1-OUT-4/26/27. One route, decided by rows. Every case
+ * here changes only data and asserts what the same page then says.
  */
 
 async function withFixture(
@@ -394,6 +395,224 @@ test.describe("outreach sending setup", () => {
 
         await expectNoAccessibilityViolations({
           attachmentName: "outreach-warming-mobile-axe-results",
+          page,
+          testInfo,
+        });
+      },
+    );
+  });
+});
+
+/**
+ * The states a provider order adds before warm-up, read from the stored
+ * domain status. Each is asserted on the tab and on the Company register, at
+ * desktop and at 390px, and never by colour alone: the badge carries an icon
+ * and a word, and a failure raises an alert.
+ */
+type ProvisioningCase = Readonly<{
+  badge: string;
+  registerBadge: string;
+  state: OutreachFixtureState;
+  summary: string;
+}>;
+
+const provisioningCases: readonly ProvisioningCase[] = [
+  {
+    badge: sending.domain.states.ordering,
+    registerBadge: register.states.ordering,
+    state: "ordering",
+    summary: sending.summary.ordering,
+  },
+  {
+    badge: sending.domain.states.provisioning,
+    registerBadge: register.states.provisioning,
+    state: "provisioning",
+    summary: sending.summary.provisioning,
+  },
+  // The two failure states differ in the stored code. Until PRO-31 exposes
+  // `failure_code` through the loader both render as an unrecorded reason, so
+  // they share the assertions below; the CPL-fixable copy is pinned by the
+  // component tests.
+  {
+    badge: sending.domain.states.orderFailed,
+    registerBadge: register.states.orderFailed,
+    state: "order_failed_cpl",
+    summary: sending.summary.needsAttention.replace(
+      "{reason}",
+      sending.domain.failures.reasons.unknown,
+    ),
+  },
+  {
+    badge: sending.domain.states.orderFailed,
+    registerBadge: register.states.orderFailed,
+    state: "order_failed_ops",
+    summary: sending.summary.needsAttention.replace(
+      "{reason}",
+      sending.domain.failures.reasons.unknown,
+    ),
+  },
+];
+
+async function expectBadgeWithIcon(page: Page, text: string): Promise<void> {
+  const badge = page
+    .locator("[data-slot='badge']")
+    .filter({ hasText: text })
+    .first();
+  await expect(badge).toBeVisible();
+  await expect(badge.locator("svg")).toHaveCount(1);
+}
+
+test.describe("outreach provisioning states", () => {
+  for (const provisioningCase of provisioningCases) {
+    const isFailure = provisioningCase.state.startsWith("order_failed");
+
+    test(`renders the ${provisioningCase.state} state on the tab and the register`, async ({
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      await withFixture(
+        provisioningCase.state,
+        syntheticSession.ids.memberId,
+        async (fixture) => {
+          await page.goto(`/roles/${fixture.roleId}/outreach`);
+
+          await expect(
+            page.getByText(`Sending domain · ${fixture.domainName ?? ""}`),
+          ).toBeVisible();
+          await expectBadgeWithIcon(page, provisioningCase.badge);
+          await expect(
+            page.getByText(provisioningCase.summary, { exact: true }),
+          ).toBeVisible();
+          // A domain the provider has not accepted, or has refused, keeps the
+          // launch gate shut and says why on the gate row.
+          await expect(
+            page.getByLabel(sending.launch.gates.warmedInbox),
+          ).not.toBeChecked();
+          await expect(
+            page.getByRole("button", { name: sending.launch.action }),
+          ).toBeDisabled();
+
+          // The fixture-backed Sequence and Members cards carry their own
+          // notices, so the failure alert is found by its title rather than
+          // by being the only alert on the page.
+          const failureAlerts = page.getByRole("alert").filter({
+            hasText: new RegExp(
+              `${sending.domain.failures.cplFixableTitle}|${sending.domain.failures.provenaOpsTitle}`,
+              "u",
+            ),
+          });
+          if (isFailure) {
+            await expect(failureAlerts).toHaveCount(1);
+            await expect(failureAlerts).toContainText(
+              sending.domain.failures.provenaOpsTitle,
+            );
+            await expect(failureAlerts).toContainText(
+              sending.domain.failures.descriptions.unknown,
+            );
+            await expect(failureAlerts.locator("svg")).toHaveCount(1);
+            await expect(
+              page.getByRole("button", { name: /retire|choose/iu }),
+            ).toHaveCount(0);
+          } else {
+            await expect(failureAlerts).toHaveCount(0);
+          }
+
+          // The mailbox named at order time is listed with no clock running.
+          await expect(
+            page.getByText("Mike Delgado", { exact: true }).first(),
+          ).toBeVisible();
+          await expect(
+            page
+              .getByText(sending.inbox.gates.notStarted, { exact: false })
+              .first(),
+          ).toBeVisible();
+
+          await expectNoAccessibilityViolations({
+            attachmentName: `outreach-${provisioningCase.state}-axe-results`,
+            page,
+            testInfo,
+          });
+
+          await page.setViewportSize({ height: 900, width: 390 });
+          await expectBadgeWithIcon(page, provisioningCase.badge);
+          expect(
+            await page.evaluate(() => document.body.scrollWidth),
+          ).toBeLessThanOrEqual(391);
+          await expectNoAccessibilityViolations({
+            attachmentName: `outreach-${provisioningCase.state}-mobile-axe-results`,
+            page,
+            testInfo,
+          });
+
+          // The register reads the same rows in the same vocabulary.
+          await page.setViewportSize({ height: 900, width: 1280 });
+          await page.goto(`/companies/${fixture.companySlug}`);
+          await expect(
+            page.getByText(fixture.domainName ?? "", { exact: true }),
+          ).toBeVisible();
+          await expectBadgeWithIcon(page, provisioningCase.registerBadge);
+          if (isFailure) {
+            await expect(
+              page.getByRole("alert").filter({
+                hasText: register.failures.reasons.unknown,
+              }),
+            ).toBeVisible();
+          }
+          await expectBadgeWithIcon(page, register.mailboxStatuses.notStarted);
+
+          await expectNoAccessibilityViolations({
+            attachmentName: `register-${provisioningCase.state}-axe-results`,
+            page,
+            testInfo,
+          });
+          await page.setViewportSize({ height: 900, width: 390 });
+          await expectBadgeWithIcon(page, provisioningCase.registerBadge);
+          expect(
+            await page.evaluate(() => document.body.scrollWidth),
+          ).toBeLessThanOrEqual(391);
+          await expectNoAccessibilityViolations({
+            attachmentName: `register-${provisioningCase.state}-mobile-axe-results`,
+            page,
+            testInfo,
+          });
+        },
+      );
+    });
+  }
+
+  // A score is only as current as the report behind it: past the sync window
+  // the health row dates the provider's last report instead of letting a
+  // stale figure pass for the present.
+  test("dates a stale provider report beside the health score", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await withFixture(
+      "warming_stale_sync",
+      syntheticSession.ids.memberId,
+      async (fixture) => {
+        await page.goto(`/roles/${fixture.roleId}/outreach`);
+        await expandSendingSetup(page);
+
+        await expectBadgeWithIcon(page, sending.domain.states.warming);
+        await expect(
+          page.getByText(/^Warming · first mailbox ready /u),
+        ).toBeVisible();
+        await expect(
+          page.getByText(/last checked 3 hours ago/u).first(),
+        ).toBeVisible();
+
+        await expectNoAccessibilityViolations({
+          attachmentName: "outreach-warming-stale-sync-axe-results",
+          page,
+          testInfo,
+        });
+        await page.setViewportSize({ height: 900, width: 390 });
+        await expect(
+          page.getByText(/last checked 3 hours ago/u).first(),
+        ).toBeVisible();
+        await expectNoAccessibilityViolations({
+          attachmentName: "outreach-warming-stale-sync-mobile-axe-results",
           page,
           testInfo,
         });

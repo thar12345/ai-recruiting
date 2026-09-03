@@ -149,9 +149,12 @@ describe("loading the Role outreach setup", () => {
         email: "sarah@warpcareers.com",
         firstName: "Sarah",
         healthScore: 96,
+        healthStatus: "healthy",
         id: inboxId,
+        lastHealthSyncAt: orderedAt,
         lastName: "Chen",
         localPart: "sarah",
+        providerReportedDailyCap: null,
         retiredAt: null,
         signatureText: "Sarah",
         slowRampEnabled: true,
@@ -168,6 +171,60 @@ describe("loading the Role outreach setup", () => {
       lockVersion: 0n,
       status: "draft",
     });
+  });
+
+  // The summary loader does not yet expose why an order failed, so the adapter
+  // reports the failure without a reason rather than inventing one; the card
+  // then hands it to Provena.
+  it("maps a failed domain with no recorded reason", async () => {
+    const setup = await repository(
+      executorReturning(
+        [{ ...summaryRow, domainStatus: "failed" }],
+        [{ ...inboxRow, inboxWarmupStatus: "not_started" }],
+      ),
+    ).loadRoleOutreachSetup(actor, roleId);
+
+    expect(setup?.domain).toEqual({
+      domainName: "warpcareers.com",
+      failureCode: null,
+      id: domainId,
+      orderedAt,
+      provisioningStartedAt: null,
+      status: "failed",
+    });
+  });
+
+  it("maps a mailbox the sync has not yet reported on", async () => {
+    const setup = await repository(
+      executorReturning(
+        [summaryRow],
+        [
+          {
+            ...inboxRow,
+            inboxHealthStatus: "unknown",
+            inboxLastHealthSyncAt: null,
+            inboxWarmupHealthScore: null,
+          },
+        ],
+      ),
+    ).loadRoleOutreachSetup(actor, roleId);
+
+    expect(setup?.inboxes[0]).toMatchObject({
+      healthScore: null,
+      healthStatus: "unknown",
+      lastHealthSyncAt: null,
+    });
+  });
+
+  it("refuses a health status the sync could not have written", async () => {
+    await expect(
+      repository(
+        executorReturning(
+          [summaryRow],
+          [{ ...inboxRow, inboxHealthStatus: "Healthy; drop table" }],
+        ),
+      ).loadRoleOutreachSetup(actor, roleId),
+    ).rejects.toThrow(safeDatabaseError);
   });
 
   it("skips the inbox query when no domain has been ordered", async () => {

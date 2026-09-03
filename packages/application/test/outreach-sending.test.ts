@@ -35,8 +35,11 @@ function inbox(
   return Object.freeze({
     email: "sarah@warpcareers.com",
     healthScore: 96,
+    healthStatus: "healthy",
     id: "11111111-1111-4111-8111-111111111111",
+    lastHealthSyncAt: hoursBefore(1),
     localPart: "sarah",
+    providerReportedDailyCap: null,
     retiredAt: null,
     firstName: "Sarah",
     lastName: "Chen",
@@ -68,8 +71,10 @@ function snapshot(
     companySlug: "warp",
     domain: Object.freeze({
       domainName: "warpcareers.com",
+      failureCode: null,
       id: "55555555-5555-4555-8555-555555555555",
       orderedAt: hoursBefore(600),
+      provisioningStartedAt: hoursBefore(590),
       status: "ready",
     }),
     hiringManagerEmail: "sarah@warp.example",

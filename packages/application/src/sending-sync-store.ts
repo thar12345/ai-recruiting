@@ -1,4 +1,8 @@
-import type { InboxWarmupStatus } from "@provena/domain";
+import {
+  sendingDomainStatuses,
+  type InboxWarmupStatus,
+  type SendingDomainStatus,
+} from "@provena/domain";
 
 /**
  * The sync's side of Provena's own state: which mailboxes to ask the provider
@@ -11,20 +15,10 @@ import type { InboxWarmupStatus } from "@provena/domain";
 export type SendingSyncProvider = "instantly";
 
 /**
- * A domain's lifecycle, in the order it moves through. The order is part of the
- * contract: an observation may move a domain forward through it and never back,
- * and `failed` and `retired` are left alone entirely.
+ * The lifecycle the domain owns; re-exported here because the sync's
+ * forward-only rule is stated in terms of its order.
  */
-export const sendingDomainStatuses = Object.freeze([
-  "requested",
-  "provisioning",
-  "warming",
-  "ready",
-  "failed",
-  "retired",
-] as const);
-
-export type SendingDomainStatus = (typeof sendingDomainStatuses)[number];
+export { sendingDomainStatuses, type SendingDomainStatus };
 
 /**
  * One mailbox the provider should be asked about. Carries the person so the

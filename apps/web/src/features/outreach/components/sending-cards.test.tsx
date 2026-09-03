@@ -37,9 +37,12 @@ function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
     elapsedHours: 500,
     email: "sarah@warpcareers.com",
     healthScore: 96,
+    healthSyncStale: false,
     id: "11111111-1111-4111-8111-111111111111",
     isCampaignInbox: true,
+    lastHealthSyncAt: isoHoursBefore(0.1),
     localPart: "sarah",
+    providerReportedDailyCap: null,
     safeToSendAt: isoHoursBefore(404),
     sendable: true,
     sendsAs: "Sarah Chen",
@@ -53,6 +56,44 @@ function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
   });
 }
 
+function notStartedInbox(
+  overrides: Partial<OutreachInboxView> = {},
+): OutreachInboxView {
+  return inbox({
+    elapsedHours: null,
+    healthScore: null,
+    lastHealthSyncAt: null,
+    safeToSendAt: null,
+    sendable: false,
+    timeProgress: null,
+    unmet: Object.freeze(["not_started"] as const),
+    warmupStatus: "not_started",
+    ...overrides,
+  });
+}
+
+function domain(
+  overrides: Partial<NonNullable<OutreachSendingView["domain"]>> = {},
+): NonNullable<OutreachSendingView["domain"]> {
+  return Object.freeze({
+    failure: null,
+    failureCode: null,
+    name: "warpcareers.com",
+    orderedAt: isoHoursBefore(600),
+    provisioningStartedAt: isoHoursBefore(590),
+    status: "ready",
+    ...overrides,
+  });
+}
+
+function badgeNamed(text: string): HTMLElement {
+  const badge = screen.getByText(text).closest("[data-slot='badge']");
+  if (!(badge instanceof HTMLElement)) {
+    throw new Error(`No badge reads ${text}.`);
+  }
+  return badge;
+}
+
 function view(
   overrides: Partial<OutreachSendingView> = {},
 ): OutreachSendingView {
@@ -61,11 +102,8 @@ function view(
     campaignInboxId: "11111111-1111-4111-8111-111111111111",
     campaignLockVersion: "0",
     companyName: "Warp",
-    domain: Object.freeze({
-      name: "warpcareers.com",
-      orderedAt: isoHoursBefore(600),
-      status: "ready",
-    }),
+    domain: domain(),
+    generatedAt: now.toISOString(),
     hiringManagerName: "Sarah Chen",
     inboxes: Object.freeze([inbox()]),
     launchGates: Object.freeze(["client_review", "published_members"] as const),
@@ -80,8 +118,21 @@ function view(
     roleId: "66666666-6666-4666-8666-666666666666",
     sendingCapacity: 15,
     state: "ready",
+    summaryLine: Object.freeze({
+      capacity: 15,
+      kind: "ready",
+      mailboxCount: 1,
+    }),
     ...overrides,
   });
+}
+
+function descriptionText(): string {
+  const description = document.querySelector("[data-slot='card-description']");
+  if (!(description instanceof HTMLElement)) {
+    throw new Error("The card has no description.");
+  }
+  return description.textContent ?? "";
 }
 
 describe("SendingSetupCard", () => {
@@ -100,6 +151,7 @@ describe("SendingSetupCard", () => {
           inboxes: Object.freeze([]),
           sendingCapacity: null,
           state: "no_domain",
+          summaryLine: null,
         })}
       />,
     );
@@ -129,6 +181,7 @@ describe("SendingSetupCard", () => {
           ]),
           sendingCapacity: null,
           state: "warming",
+          summaryLine: Object.freeze({ firstReadyAt: null, kind: "warming" }),
         })}
       />,
     );
@@ -148,12 +201,20 @@ describe("SendingSetupCard", () => {
           inboxes: Object.freeze([]),
           sendingCapacity: null,
           state: "no_inbox",
+          summaryLine: Object.freeze({
+            kind: "needs_attention",
+            reason: "no_inbox",
+          }),
         })}
       />,
     );
 
     expect(screen.getByText("No mailboxes yet")).toBeVisible();
     expect(screen.getByText(/has no mailboxes/iu)).toBeVisible();
+    expect(badgeNamed("No mailboxes")).toBeVisible();
+    expect(descriptionText()).toBe(
+      "Needs attention · no mailboxes on the domain",
+    );
   });
 
   // PRD V1-OUT-5: the cap belongs to the mailbox, so a Role's throughput is
@@ -183,20 +244,21 @@ describe("SendingSetupCard", () => {
             }),
           ]),
           sendingCapacity: 45,
+          summaryLine: Object.freeze({
+            capacity: 45,
+            kind: "ready",
+            mailboxCount: 3,
+          }),
         })}
       />,
     );
 
-    // The summary composes several fragments, so match the element's own text.
-    expect(
-      screen.getByText(
-        (_, element) => element?.textContent?.includes("45 per day") === true,
-        { selector: "[data-slot='card-description']" },
-      ),
-    ).toBeVisible();
+    expect(descriptionText()).toBe("Ready · 3 mailboxes · 45 a day");
   });
 
-  it("says a Role with nothing sendable has no capacity yet", () => {
+  // The collapsed line reads the next actionable fact: while nothing can send
+  // that is the date the first mailbox is projected to clear the floor.
+  it("names the first projected date while nothing can send", () => {
     renderWithIntl(
       <SendingSetupCard
         view={view({
@@ -209,18 +271,19 @@ describe("SendingSetupCard", () => {
             }),
           ]),
           sendingCapacity: null,
+          state: "warming",
+          summaryLine: Object.freeze({
+            firstReadyAt: "2026-09-08T12:00:00.000Z",
+            kind: "warming",
+          }),
         })}
       />,
     );
 
-    expect(
-      screen.getByText(
-        (_, element) =>
-          element?.textContent?.toLowerCase().includes("no capacity yet") ===
-          true,
-        { selector: "[data-slot='card-description']" },
-      ),
-    ).toBeVisible();
+    expect(descriptionText()).toMatch(
+      /^Warming · first mailbox ready .*2026$/u,
+    );
+    expect(badgeNamed("Warming up")).toBeVisible();
   });
 
   it("names the unmet health operand on a warming inbox", () => {
@@ -302,28 +365,201 @@ describe("SendingSetupCard", () => {
 
   // A freshly ordered domain has handed nothing to a provider, so no clock is
   // running. Labelling it "Warming up" invites the CPL to wait for a date that
-  // will never arrive, so the badge distinguishes the two.
-  it("does not claim a freshly ordered domain is warming", () => {
+  // will never arrive, so the badge reads the stored domain status first.
+  it("reads ordering, not warming, while the provider has not accepted the order", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          domain: domain({ provisioningStartedAt: null, status: "requested" }),
+          inboxes: Object.freeze([notStartedInbox()]),
+          sendingCapacity: null,
+          state: "ordering",
+          summaryLine: Object.freeze({ kind: "ordering" }),
+        })}
+      />,
+    );
+
+    const badge = badgeNamed("Ordering");
+    expect(badge).toBeVisible();
+    expect(badge.querySelector("svg")).not.toBeNull();
+    expect(screen.queryByText("Warming up")).toBeNull();
+    expect(descriptionText()).toBe(
+      "Ordering · waiting for the provider to accept",
+    );
+    // The card stays open while the CPL is waiting on the provider, and the
+    // mailboxes named at order time are listed with no clock running.
+    expect(screen.getByText("Sarah Chen")).toBeVisible();
+    expect(screen.getByText(/warmup has not started/iu)).toBeVisible();
+  });
+
+  it("reads provisioning once the provider has the order", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          domain: domain({ status: "provisioning" }),
+          inboxes: Object.freeze([notStartedInbox()]),
+          sendingCapacity: null,
+          state: "provisioning",
+          summaryLine: Object.freeze({ kind: "provisioning" }),
+        })}
+      />,
+    );
+
+    const badge = badgeNamed("Provisioning");
+    expect(badge).toBeVisible();
+    expect(badge.querySelector("svg")).not.toBeNull();
+    expect(descriptionText()).toBe("Provisioning · mailboxes being created");
+    expect(
+      screen.getByText(/provider accepted the order .*2026/iu),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("reads live from the campaign with a sending icon", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          launchGates: Object.freeze([]),
+          publishedMemberCount: 22,
+          state: "live",
+        })}
+      />,
+    );
+
+    const badge = badgeNamed("Live");
+    expect(badge.querySelector("svg")).not.toBeNull();
+    expect(descriptionText()).toBe("Ready · 1 mailbox · 15 a day");
+  });
+
+  it("pairs the ready badge with an icon rather than colour alone", () => {
+    renderWithIntl(<SendingSetupCard view={view()} />);
+
+    // The card is collapsed once a mailbox can send, so only the domain badge
+    // is in the document; it carries an icon beside the colour.
+    expect(badgeNamed("Ready").querySelector("svg")).not.toBeNull();
+  });
+
+  // Failures are split by who can act. A refused name is the CPL's to change,
+  // and until the retire-and-retry control lands the copy names the fix and
+  // sends them to Provena; nothing is offered to press.
+  describe("a failed order", () => {
+    function failedView(
+      failure: NonNullable<
+        NonNullable<OutreachSendingView["domain"]>["failure"]
+      >,
+    ): OutreachSendingView {
+      return view({
+        domain: domain({
+          failure,
+          failureCode: failure.code === "unknown" ? null : failure.code,
+          provisioningStartedAt: null,
+          status: "failed",
+        }),
+        inboxes: Object.freeze([notStartedInbox()]),
+        sendingCapacity: null,
+        state: "order_failed",
+        summaryLine: Object.freeze({
+          kind: "needs_attention",
+          reason: failure.code,
+        }),
+      });
+    }
+
+    it("names the fix for a CPL-fixable refusal", () => {
+      renderWithIntl(
+        <SendingSetupCard
+          view={failedView({
+            code: "domain_unavailable",
+            kind: "cpl_fixable",
+          })}
+        />,
+      );
+
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("Sending setup needs a change");
+      expect(alert).toHaveTextContent(
+        /warpcareers\.com is already registered to someone else/u,
+      );
+      expect(alert).toHaveTextContent(/ask provena to retire it/iu);
+      expect(alert.querySelector("svg")).not.toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /retire|choose/iu }),
+      ).toBeNull();
+      expect(descriptionText()).toBe("Needs attention · domain unavailable");
+      const badge = badgeNamed("Needs attention");
+      expect(badge.querySelector("svg")).not.toBeNull();
+    });
+
+    it("says Provena has been notified of a Provena-ops failure", () => {
+      renderWithIntl(
+        <SendingSetupCard
+          view={failedView({ code: "payment_failed", kind: "provena_ops" })}
+        />,
+      );
+
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("Sending setup is waiting on Provena");
+      expect(alert).toHaveTextContent(/provena has been notified/iu);
+      expect(alert).not.toHaveTextContent(/ask provena/iu);
+      expect(
+        screen.queryByRole("button", { name: /retire|choose/iu }),
+      ).toBeNull();
+      expect(descriptionText()).toBe("Needs attention · payment failed");
+    });
+
+    it("hands an unrecorded reason to Provena without raw provider text", () => {
+      renderWithIntl(
+        <SendingSetupCard
+          view={failedView({ code: "unknown", kind: "provena_ops" })}
+        />,
+      );
+
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "The provider refused the order. Provena has been notified and will look into it.",
+      );
+      expect(descriptionText()).toBe("Needs attention · order refused");
+    });
+
+    it("keeps the failure visible when the detail is collapsed", () => {
+      renderWithIntl(
+        <SendingSetupCard
+          view={failedView({ code: "domain_invalid", kind: "cpl_fixable" })}
+        />,
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Toggle sending setup details" }),
+      );
+
+      expect(screen.getByRole("alert")).toBeVisible();
+    });
+  });
+
+  // A score is only as current as the report behind it. Past the sync window
+  // the card says when the provider last reported, and says nothing about age
+  // while the report is fresh or absent.
+  it("dates a health score whose report has gone stale", () => {
     const { unmount } = renderWithIntl(
       <SendingSetupCard
         view={view({
           inboxes: Object.freeze([
             inbox({
-              elapsedHours: null,
-              healthScore: null,
-              safeToSendAt: null,
+              healthSyncStale: true,
+              lastHealthSyncAt: isoHoursBefore(3),
               sendable: false,
-              timeProgress: null,
-              warmupStatus: "not_started",
+              warmupStatus: "warming",
             }),
           ]),
           sendingCapacity: null,
+          state: "warming",
+          summaryLine: Object.freeze({ firstReadyAt: null, kind: "warming" }),
         })}
       />,
     );
 
-    expect(screen.getByText("Ordered, not started")).toBeVisible();
-    expect(screen.queryByText("Warming up")).toBeNull();
+    expect(
+      screen.getByText("96 of 90 needed · last checked 3 hours ago"),
+    ).toBeVisible();
     unmount();
 
     renderWithIntl(
@@ -333,12 +569,46 @@ describe("SendingSetupCard", () => {
             inbox({ sendable: false, warmupStatus: "warming" }),
           ]),
           sendingCapacity: null,
+          state: "warming",
+          summaryLine: Object.freeze({ firstReadyAt: null, kind: "warming" }),
         })}
       />,
     );
 
-    expect(screen.getByText("Warming up")).toBeVisible();
-    expect(screen.queryByText("Ordered, not started")).toBeNull();
+    expect(screen.getByText("96 of 90 needed")).toBeVisible();
+    expect(screen.queryByText(/last checked/iu)).toBeNull();
+  });
+
+  // Provena's cap leads and the provider's is shown only when it disagrees, so
+  // a discrepancy is visible rather than silently resolved.
+  it("shows the provider's cap only when it differs from Provena's", () => {
+    const { unmount } = renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([inbox({ providerReportedDailyCap: 30 })]),
+        })}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle sending setup details" }),
+    );
+
+    expect(screen.getByText("15 per day · provider reports 30")).toBeVisible();
+    unmount();
+
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([inbox({ providerReportedDailyCap: 15 })]),
+        })}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle sending setup details" }),
+    );
+
+    expect(screen.getByText("15 per day")).toBeVisible();
+    expect(screen.queryByText(/provider reports/iu)).toBeNull();
   });
 
   // The wireframe collapses the setup card once an inbox is warmed, and opens
@@ -428,6 +698,32 @@ describe("LaunchCard", () => {
     expect(
       screen.getByRole("button", { name: "Launch campaign" }),
     ).toBeDisabled();
+  });
+
+  // Before the provider has accepted the order there is no warm-up to report
+  // on, so the gate row says what it is really waiting for.
+  it.each([
+    ["ordering", "Domain order not yet accepted"],
+    ["provisioning", "Domain being provisioned"],
+    ["order_failed", "Domain order failed"],
+  ] as const)("names the %s domain on the warm-up gate", (state, detail) => {
+    renderWithIntl(
+      <LaunchCard
+        view={view({
+          inboxes: Object.freeze([notStartedInbox()]),
+          launchGates: Object.freeze([
+            "warmup_not_started",
+            "client_review",
+            "published_members",
+          ] as const),
+          sendingCapacity: null,
+          state,
+        })}
+      />,
+    );
+
+    expect(screen.getByLabelText("Warmed inbox")).not.toBeChecked();
+    expect(screen.getByText(detail)).toBeVisible();
   });
 
   it("enables launch only when no gate remains", () => {

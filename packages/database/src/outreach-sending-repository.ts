@@ -11,6 +11,7 @@ import type {
 import {
   inboxWarmupStatuses,
   isCampaignLaunchGate,
+  sendingDomainStatuses,
   type CampaignLaunchGate,
   type InboxWarmupStatus,
   type SendingInboxSnapshot,
@@ -42,14 +43,10 @@ const maximumPersonNameLength = 60;
 const maximumSignatureLength = 2_000;
 const failureMessage = "Invalid outreach sending result.";
 
-const domainStatuses: ReadonlySet<string> = new Set([
-  "requested",
-  "provisioning",
-  "warming",
-  "ready",
-  "failed",
-  "retired",
-]);
+const domainStatuses: ReadonlySet<string> = new Set(sendingDomainStatuses);
+// `private.record_sending_inbox_observation` accepts exactly this shape for a
+// health status, so a row carrying anything else was not written by the sync.
+const healthStatusPattern = /^[a-z][a-z0-9_]{0,63}$/u;
 const campaignStatuses: ReadonlySet<string> = new Set([
   "draft",
   "ready",
@@ -272,14 +269,25 @@ function mapDomain(
   const id = readNullableUuid(row.sendingDomainId);
   if (id === null) return null;
   return Object.freeze({
+    // `private.load_role_outreach_summary` does not yet return `failure_code`
+    // or `provisioning_started_at`, and migrations are serialized behind the
+    // provisioning writers. PRO-31 extends the loader and reads both here;
+    // until then a failed domain is reported without its reason.
+    failureCode: null,
     domainName: readText(row.domainName),
     id,
     orderedAt: readNullableDate(row.domainOrderedAt),
+    provisioningStartedAt: null,
     status: readMember<SendingDomainSnapshot["status"]>(
       row.domainStatus,
       domainStatuses,
     ),
   });
+}
+
+function readHealthStatus(value: unknown): string {
+  if (typeof value !== "string" || !healthStatusPattern.test(value)) fail();
+  return value;
 }
 
 function mapCampaign(
@@ -306,9 +314,15 @@ function mapInbox(row: unknown): SendingInboxSnapshot {
     email: readText(row.inboxEmail),
     firstName: readText(row.inboxFirstName),
     healthScore: readNullableSmallInt(row.inboxWarmupHealthScore, 0, 100),
+    healthStatus: readHealthStatus(row.inboxHealthStatus),
     id: readUuid(row.inboxId),
+    lastHealthSyncAt: readNullableDate(row.inboxLastHealthSyncAt),
     lastName: readText(row.inboxLastName),
     localPart: readText(row.inboxLocalPart),
+    // `private.load_sending_inboxes` does not yet return
+    // `provider_reported_daily_cap`; PRO-31 adds it alongside the domain
+    // columns above.
+    providerReportedDailyCap: null,
     retiredAt: readNullableDate(row.inboxRetiredAt),
     signatureText: readText(row.inboxSignatureText),
     slowRampEnabled: readBoolean(row.inboxSlowRampEnabled),

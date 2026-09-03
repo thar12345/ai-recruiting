@@ -6,7 +6,9 @@ import {
   ChevronDownIcon,
   CircleAlertIcon,
   Clock3Icon,
+  LoaderCircleIcon,
   MailIcon,
+  SendIcon,
 } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -40,9 +42,13 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { SetupSendingDialog } from "@/features/outreach/components/setup-sending-dialog";
 import type {
+  OutreachAttentionReason,
+  OutreachDomainFailure,
   OutreachInboxView,
   OutreachSendingView,
+  OutreachSummaryLine,
 } from "@/features/outreach/sending-view-model";
+import type { OutreachSetupState } from "@provena/domain";
 
 /**
  * PRD V1-OUT-26: every inbox shows its warm-up status, both readiness operands,
@@ -51,11 +57,30 @@ import type {
  * the health threshold reads as still blocked rather than as contradictory.
  */
 
+/**
+ * The catalogue key for each failure reason. Spelled out rather than derived
+ * from the code so a code the catalogue does not carry is a type error here
+ * instead of a missing-message error on the CPL's screen.
+ */
+const attentionReasonKeys = Object.freeze({
+  domain_invalid: "domainInvalid",
+  domain_restricted: "domainRestricted",
+  domain_unavailable: "domainUnavailable",
+  mailbox_invalid: "mailboxInvalid",
+  no_inbox: "noInbox",
+  payment_failed: "paymentFailed",
+  provider_not_configured: "providerNotConfigured",
+  provider_unavailable: "providerUnavailable",
+  unknown: "unknown",
+} as const satisfies Readonly<Record<OutreachAttentionReason, string>>);
+
 function InboxRow({
+  generatedAt,
   inbox,
   minimumHealthScore,
   minimumWarmupHours,
 }: Readonly<{
+  generatedAt: string;
   inbox: OutreachInboxView;
   minimumHealthScore: number;
   minimumWarmupHours: number;
@@ -130,6 +155,50 @@ function InboxRow({
     return parts.join(t("inbox.gateSeparator"));
   }
 
+  // A score is only as good as the report behind it. Once that report is older
+  // than the sync's cadence allows, its age is said beside the number rather
+  // than letting a stale figure pass for a current one.
+  function healthLine(): string {
+    const value =
+      inbox.healthScore === null
+        ? t("inbox.healthUnknownValue", { needs: minimumHealthScore })
+        : t("inbox.healthValue", {
+            needs: minimumHealthScore,
+            score: inbox.healthScore,
+          });
+    if (!inbox.healthSyncStale || inbox.lastHealthSyncAt === null) {
+      return value;
+    }
+    return [
+      value,
+      t("inbox.lastChecked", {
+        ago: format.relativeTime(
+          new Date(inbox.lastHealthSyncAt),
+          new Date(generatedAt),
+        ),
+      }),
+    ].join(t("inbox.gateSeparator"));
+  }
+
+  // Provena's figure leads; the provider's is shown only when it disagrees, so
+  // a discrepancy is visible rather than silently resolved either way.
+  function capLine(): string {
+    const value =
+      inbox.slowRampEnabled && !inbox.sendable
+        ? t("inbox.capRamping", { to: inbox.effectiveDailyCap })
+        : t("inbox.capValue", { count: inbox.effectiveDailyCap });
+    if (
+      inbox.providerReportedDailyCap === null ||
+      inbox.providerReportedDailyCap === inbox.effectiveDailyCap
+    ) {
+      return value;
+    }
+    return [
+      value,
+      t("inbox.providerCap", { count: inbox.providerReportedDailyCap }),
+    ].join(t("inbox.gateSeparator"));
+  }
+
   return (
     <li className="flex flex-col gap-3 rounded-lg bg-muted/50 p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -166,14 +235,7 @@ function InboxRow({
       <dl className="grid gap-3 text-sm sm:grid-cols-3">
         <div className="flex flex-col gap-1">
           <dt className="font-medium">{t("inbox.healthLabel")}</dt>
-          <dd className="text-muted-foreground">
-            {inbox.healthScore === null
-              ? t("inbox.healthUnknownValue", { needs: minimumHealthScore })
-              : t("inbox.healthValue", {
-                  needs: minimumHealthScore,
-                  score: inbox.healthScore,
-                })}
-          </dd>
+          <dd className="text-muted-foreground">{healthLine()}</dd>
         </div>
         <div className="flex flex-col gap-1">
           <dt className="font-medium">{t("inbox.safeToSendLabel")}</dt>
@@ -185,11 +247,7 @@ function InboxRow({
         </div>
         <div className="flex flex-col gap-1">
           <dt className="font-medium">{t("inbox.rampLabel")}</dt>
-          <dd className="text-muted-foreground">
-            {inbox.slowRampEnabled && !inbox.sendable
-              ? t("inbox.capRamping", { to: inbox.effectiveDailyCap })
-              : t("inbox.capValue", { count: inbox.effectiveDailyCap })}
-          </dd>
+          <dd className="text-muted-foreground">{capLine()}</dd>
         </div>
       </dl>
     </li>
@@ -257,26 +315,136 @@ export function SendingSetupMissingRoleCard() {
 }
 
 /**
- * The domain summary badge. "Warming up" may only appear once at least one
- * inbox actually carries a warm-up clock, because nothing starts one until the
- * provider has been handed the order - and until then a progress-shaped label
- * invites a CPL to wait for a date that will never arrive.
+ * The domain badge reads the derived state, which puts the stored domain
+ * status ahead of the mailboxes: until the provider has accepted the order no
+ * mailbox carries a clock, and a progress-shaped label there would invite a
+ * CPL to wait for a date that will never arrive. Every badge pairs its colour
+ * with an icon and a word, so no state is told apart by colour alone.
  */
-function domainStatusKey(
-  anySendable: boolean,
-  anyWarmupStarted: boolean,
-): "statusOrdered" | "statusWarmed" | "statusWarming" {
-  if (anySendable) return "statusWarmed";
-  return anyWarmupStarted ? "statusWarming" : "statusOrdered";
+function DomainStateBadge({ state }: Readonly<{ state: OutreachSetupState }>) {
+  const t = useTranslations("Product.Outreach.sending");
+
+  switch (state) {
+    case "no_domain":
+      return null;
+    case "ordering":
+      return (
+        <Badge variant="secondary">
+          <Clock3Icon data-icon="inline-start" aria-hidden="true" />
+          {t("domain.states.ordering")}
+        </Badge>
+      );
+    case "provisioning":
+      return (
+        <Badge variant="info">
+          <LoaderCircleIcon data-icon="inline-start" aria-hidden="true" />
+          {t("domain.states.provisioning")}
+        </Badge>
+      );
+    case "order_failed":
+      return (
+        <Badge variant="destructive">
+          <CircleAlertIcon data-icon="inline-start" aria-hidden="true" />
+          {t("domain.states.orderFailed")}
+        </Badge>
+      );
+    case "no_inbox":
+      return (
+        <Badge variant="warning">
+          <CircleAlertIcon data-icon="inline-start" aria-hidden="true" />
+          {t("domain.states.noInbox")}
+        </Badge>
+      );
+    case "warming":
+      return (
+        <Badge variant="warning">
+          <Clock3Icon data-icon="inline-start" aria-hidden="true" />
+          {t("domain.states.warming")}
+        </Badge>
+      );
+    case "ready":
+    case "published":
+      return (
+        <Badge variant="success">
+          <CheckCircle2Icon data-icon="inline-start" aria-hidden="true" />
+          {t("domain.states.ready")}
+        </Badge>
+      );
+    case "live":
+      return (
+        <Badge variant="success">
+          <SendIcon data-icon="inline-start" aria-hidden="true" />
+          {t("domain.states.live")}
+        </Badge>
+      );
+  }
 }
 
-function domainStatusVariant(
-  anySendable: boolean,
-  anyWarmupStarted: boolean,
-): "secondary" | "success" | "warning" {
-  if (anySendable) return "success";
-  return anyWarmupStarted ? "warning" : "secondary";
+/**
+ * The failure is split by who can act. A CPL-fixable refusal names the fix;
+ * the retire-and-retry control that performs it arrives with the S5.4 slice,
+ * so until then the copy sends the CPL to Provena. A Provena-ops failure says
+ * Provena has been notified and offers nothing to press, because the
+ * dead-letter path has already raised the operator task.
+ */
+function DomainFailureAlert({
+  domainName,
+  failure,
+}: Readonly<{ domainName: string; failure: OutreachDomainFailure }>) {
+  const t = useTranslations("Product.Outreach.sending");
+  const key = attentionReasonKeys[failure.code];
+
+  return (
+    <Alert variant="destructive" role="alert">
+      <CircleAlertIcon aria-hidden="true" />
+      <AlertTitle>
+        {failure.kind === "cpl_fixable"
+          ? t("domain.failures.cplFixableTitle")
+          : t("domain.failures.provenaOpsTitle")}
+      </AlertTitle>
+      <AlertDescription>
+        {t(`domain.failures.descriptions.${key}`, { domain: domainName })}
+      </AlertDescription>
+    </Alert>
+  );
 }
+
+function useSummaryText(): (line: OutreachSummaryLine) => string {
+  const t = useTranslations("Product.Outreach.sending");
+  const format = useFormatter();
+
+  return (line) => {
+    switch (line.kind) {
+      case "ordering":
+        return t("summary.ordering");
+      case "provisioning":
+        return t("summary.provisioning");
+      case "warming":
+        return line.firstReadyAt === null
+          ? t("summary.warmingUnscheduled")
+          : t("summary.warming", {
+              date: format.dateTime(new Date(line.firstReadyAt), "shortDate"),
+            });
+      case "ready":
+        return t("summary.ready", {
+          capacity: line.capacity,
+          count: line.mailboxCount,
+        });
+      case "needs_attention":
+        return t("summary.needsAttention", {
+          reason: t(
+            `domain.failures.reasons.${attentionReasonKeys[line.reason]}`,
+          ),
+        });
+    }
+  };
+}
+
+const collapsedStates: ReadonlySet<OutreachSetupState> = new Set([
+  "ready",
+  "published",
+  "live",
+]);
 
 export function SendingSetupCard({
   openOrderDialog = false,
@@ -284,8 +452,9 @@ export function SendingSetupCard({
 }: Readonly<{ openOrderDialog?: boolean; view: OutreachSendingView }>) {
   const t = useTranslations("Product.Outreach.sending");
   const format = useFormatter();
+  const summaryText = useSummaryText();
 
-  if (view.domain === null) {
+  if (view.domain === null || view.summaryLine === null) {
     return (
       <Card size="sm">
         <CardHeader>
@@ -312,51 +481,26 @@ export function SendingSetupCard({
     );
   }
 
-  const anySendable = view.inboxes.some((inbox) => inbox.sendable);
-  // A domain whose inboxes have no warm-up clock is not warming: nothing has
-  // been handed to the provider yet, so the badge must not imply elapsed
-  // progress a CPL would wait on. The inbox rows already draw this line
-  // between "not started" and "warming"; the summary badge follows it.
-  const anyWarmupStarted = view.inboxes.some(
-    (inbox) => inbox.warmupStatus !== "not_started",
-  );
+  const domain = view.domain;
 
+  // The wireframe collapses the card once a mailbox can send and keeps it open
+  // while the CPL is waiting on one, which includes waiting on the provider.
   return (
-    <Collapsible className="group/setup" defaultOpen={!anySendable}>
+    <Collapsible
+      className="group/setup"
+      defaultOpen={!collapsedStates.has(view.state)}
+    >
       <Card size="sm">
         <CardHeader className="has-data-[slot=card-action]:grid-cols-1 sm:has-data-[slot=card-action]:grid-cols-[1fr_auto]">
-          <CardTitle>
-            {t("domainTitle", { domain: view.domain.name })}
-          </CardTitle>
-          <CardDescription>
-            {view.domain.orderedAt === null
-              ? t("orderedUnknown")
-              : t("orderedDescription", {
-                  date: format.dateTime(
-                    new Date(view.domain.orderedAt),
-                    "shortDate",
-                  ),
-                })}
-            {view.inboxes.length > 0 ? (
-              <>
-                {t("inbox.gateSeparator")}
-                {/*
-                  PRD V1-OUT-5: the cap belongs to the mailbox, so a Role's
-                  throughput is the sum of the inboxes it holds. This sits in
-                  the summary rather than the detail because the card collapses
-                  once an inbox is warmed, and capacity is the number a CPL
-                  checks most often.
-                */}
-                {view.sendingCapacity === null
-                  ? t("capacityNone")
-                  : t("capacityValue", { total: view.sendingCapacity })}
-              </>
-            ) : null}
-          </CardDescription>
+          <CardTitle>{t("domainTitle", { domain: domain.name })}</CardTitle>
+          {/*
+            The collapsed line is the next actionable fact rather than the
+            order date: what a CPL checks most often is whether anything is
+            waiting on them, and on a warmed domain, how much it can send.
+          */}
+          <CardDescription>{summaryText(view.summaryLine)}</CardDescription>
           <CardAction className="col-start-1 row-span-1 row-start-3 mt-2 flex flex-wrap items-center gap-2 justify-self-start sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:justify-self-end">
-            <Badge variant={domainStatusVariant(anySendable, anyWarmupStarted)}>
-              {t(domainStatusKey(anySendable, anyWarmupStarted))}
-            </Badge>
+            <DomainStateBadge state={view.state} />
             <CollapsibleTrigger
               render={
                 <Button
@@ -375,8 +519,38 @@ export function SendingSetupCard({
           </CardAction>
         </CardHeader>
 
+        {domain.failure === null ? null : (
+          <CardContent>
+            <DomainFailureAlert
+              domainName={domain.name}
+              failure={domain.failure}
+            />
+          </CardContent>
+        )}
+
         <CollapsibleContent>
           <CardContent className="flex flex-col gap-4">
+            <p className="text-xs text-muted-foreground">
+              {domain.orderedAt === null
+                ? t("orderedUnknown")
+                : t("orderedDescription", {
+                    date: format.dateTime(
+                      new Date(domain.orderedAt),
+                      "shortDate",
+                    ),
+                  })}
+              {domain.provisioningStartedAt === null ? null : (
+                <>
+                  {t("inbox.gateSeparator")}
+                  {t("provisioningSince", {
+                    date: format.dateTime(
+                      new Date(domain.provisioningStartedAt),
+                      "shortDate",
+                    ),
+                  })}
+                </>
+              )}
+            </p>
             {view.inboxes.length === 0 ? (
               <Empty className="min-h-28 border">
                 <EmptyHeader>
@@ -385,9 +559,7 @@ export function SendingSetupCard({
                   </EmptyMedia>
                   <EmptyTitle>{t("noInboxTitle")}</EmptyTitle>
                   <EmptyDescription>
-                    {t("noInboxDescription", {
-                      domain: view.domain?.name ?? "",
-                    })}
+                    {t("noInboxDescription", { domain: domain.name })}
                   </EmptyDescription>
                 </EmptyHeader>
               </Empty>
@@ -396,6 +568,7 @@ export function SendingSetupCard({
                 {view.inboxes.map((inbox) => (
                   <InboxRow
                     key={inbox.id}
+                    generatedAt={view.generatedAt}
                     inbox={inbox}
                     minimumHealthScore={view.minimumHealthScore}
                     minimumWarmupHours={view.minimumWarmupHours}

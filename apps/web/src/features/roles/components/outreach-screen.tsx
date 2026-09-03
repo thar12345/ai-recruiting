@@ -101,8 +101,13 @@ function placeholderStateFor(sending: OutreachSendingData): OutreachState {
   if (sending.status !== "ready") return "fresh";
   switch (sending.view.state) {
     case "no_domain":
-    // A Role with no inbox of its own has nothing to sequence or publish
-    // against either, so the placeholder cards read the same as a fresh Role.
+    // A domain still with the provider, or refused by it, has no mailbox to
+    // sequence against yet, and a Role with no inbox of its own has nothing to
+    // sequence or publish against either, so the placeholder cards read the
+    // same as a fresh Role.
+    case "ordering":
+    case "provisioning":
+    case "order_failed":
     case "no_inbox":
       return "fresh";
     case "warming":

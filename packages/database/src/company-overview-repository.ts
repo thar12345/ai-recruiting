@@ -5,6 +5,10 @@ import type {
   CompanySendingDomainSnapshot,
   CompanySendingInboxSnapshot,
 } from "@provena/application";
+import {
+  isSendingDomainStatus,
+  type SendingDomainStatus,
+} from "@provena/domain";
 
 /**
  * Adapt the guarded Company reads to the application port. The functions are
@@ -147,15 +151,19 @@ export function createCompanyOverviewRepository(
         domainName: string;
         inboxes: CompanySendingInboxSnapshot[];
         orderedAt: Date | null;
-        status: string;
+        status: SendingDomainStatus;
       }
     >();
 
     for (const row of rows(result)) {
       const domainId = readUuid(row.domainId);
       const domainName = readText(row.domainName);
-      const status = readText(row.domainStatus);
-      if (domainId === null || domainName === null || status === null) {
+      const status = row.domainStatus;
+      if (
+        domainId === null ||
+        domainName === null ||
+        !isSendingDomainStatus(status)
+      ) {
         throw createError();
       }
 
@@ -217,6 +225,9 @@ export function createCompanyOverviewRepository(
         Object.freeze({
           domainId,
           domainName: domain.domainName,
+          // `private.load_company_sending_infrastructure` does not yet return
+          // `failure_code`; PRO-31 extends it with the Role loader.
+          failureCode: null,
           inboxes: Object.freeze(domain.inboxes),
           orderedAt: domain.orderedAt,
           status: domain.status,

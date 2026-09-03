@@ -10,6 +10,7 @@ import {
   type CampaignLaunchGate,
   type SendingPolicy,
   type OutreachSetupState,
+  type SendingDomainStatus,
   type SendingIdentity,
   type SendingInboxReadiness,
   type SendingInboxSnapshot,
@@ -33,10 +34,18 @@ export type OutreachActor = Readonly<{
 
 export type SendingDomainSnapshot = Readonly<{
   domainName: string;
+  /**
+   * Why the order failed, as the provisioning worker recorded it. Null while
+   * the domain has not failed, and null for a failed domain the loader cannot
+   * yet describe; the card then hands the failure to Provena rather than
+   * naming a fix it cannot vouch for.
+   */
+  failureCode: string | null;
   id: string;
   orderedAt: Date | null;
-  status:
-    "failed" | "provisioning" | "ready" | "requested" | "retired" | "warming";
+  /** When the provider accepted the order; null until it has. */
+  provisioningStartedAt: Date | null;
+  status: SendingDomainStatus;
 }>;
 
 export type CampaignSnapshot = Readonly<{
@@ -223,7 +232,7 @@ export function projectRoleOutreachSetup(
   const sendingCapacity = resolveRoleSendingCapacity(inboxes, snapshot.policy);
   const state = deriveOutreachSetupState({
     campaignStatus: snapshot.campaign?.status ?? null,
-    hasSendingDomain: snapshot.domain !== null,
+    domainStatus: snapshot.domain?.status ?? null,
     inboxes,
     publishedMemberCount: snapshot.publishedMemberCount,
   });
