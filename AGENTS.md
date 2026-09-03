@@ -75,7 +75,17 @@ land. Create Role shows the CSV as a disabled, non-submitting fallback; a
 handcrafted upload field fails closed before the Role creation database command
 runs. Existing-Company submissions append no outbox row; inline Company creation
 appends only the queued Company Brain request and makes no credentialed provider
-or mutation call.
+or mutation call. The stored Company detail route is a read-only A3 exception:
+an active Member loads persisted active Company identity, the current Company
+Brain and latest generation state, and exact Company-scoped Roles through
+protected functions. Brain, Roles, and the existing B-owned
+sending/suppression projection fail independently. Schema-v1 Brain content is
+labelled legacy with sources unavailable; rootless Companies and missing
+sections stay explicitly unavailable. The route exposes no Company Brain Start,
+Retry, Edit, or Refresh mutation, and the A3 workflow factories remain
+unregistered until the provider slice lands. The Companies home remains
+deterministic preview data, but its Warp and Nimbus rows are labelled and
+non-navigable so they cannot masquerade as persisted Company detail.
 The remaining Role panels are still fixture-backed until their vertical slices
 land. The Company page suppression card and its modal persist: adding and
 revoking a person writes through `private.apply_company_suppression` and

@@ -629,6 +629,9 @@ High-risk operations use typed wrappers over schema-qualified protected function
   `private.mark_company_brain_outbox_published(...)`, and
   `private.fail_company_brain_outbox_event(...)`, plus fenced Company Brain
   register/claim/heartbeat/complete/fail/dead-letter/recovery functions
+- Web-only `private.load_company_identity(...)`,
+  `private.load_company_brain_state(...)`, and
+  `private.load_company_roles(...)`
 - `private.transition_candidacy(...)`
 - `private.record_submission_decision(...)`
 - `private.check_contact_safety(...)`
@@ -638,15 +641,18 @@ High-risk operations use typed wrappers over schema-qualified protected function
 
 Functions use explicit scalar/JSON arguments validated again in SQL, fixed search paths, narrow execute grants, optimistic versions/idempotency keys, and atomic Audit/Event/Outbox writes. They return stable table-shaped results versioned by TypeScript schemas. No route issues free-form raw SQL.
 
-The Company Brain functions are worker-only and additive. They preserve the
-legacy inline-Company job/input/event shape, initialize its new metadata only
-from an exact matching delivered event under lock, and fence each external
-attempt with a database token and lease. The schema-v2 insert/current-pointer
-guards enforce immutable same-Brain lineage, fixed section coverage, and
-same-version machine citations. Historical schema-v1 fixture rows remain
-readable; the deterministic development projection advances to a source-backed
-v2 child without rewriting that history. The P1 workflow composition uses only
-an injected fake and is not present in the production route.
+The Company Brain mutation functions are worker-only and additive. They
+preserve the legacy inline-Company job/input/event shape, initialize its new
+metadata only from an exact matching delivered event under lock, and fence each
+external attempt with a database token and lease. The schema-v2
+insert/current-pointer guards enforce immutable same-Brain lineage, fixed
+section coverage, and same-version machine citations. Three separate web-only
+reads expose active persisted Company identity, current Brain/latest safe job
+state, and exact Company-scoped Roles after rechecking the active Member pair;
+they grant no direct table access or mutation. Historical schema-v1 rows remain
+readable and are presented as legacy without sources. The P1 workflow
+composition uses only an injected fake and is not present in the production
+route.
 
 ### Vault credential boundary
 

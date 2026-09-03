@@ -1,11 +1,9 @@
-import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { ArrowRightIcon, Building2Icon } from "lucide-react";
+import { Building2Icon } from "lucide-react";
 
 import { PageHeader } from "@/components/product/page-header";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -49,9 +47,9 @@ export function CompaniesScreen() {
       <PageHeader title={t("title")} description={t("description")} />
       <div className="p-4 sm:p-6">
         <Card className="gap-0 py-0">
-          <CardHeader className="sr-only">
+          <CardHeader className="py-4">
             <CardTitle>{t("table.title")}</CardTitle>
-            <CardDescription>{t("table.description")}</CardDescription>
+            <CardDescription>{t("preview.description")}</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
             <Table>
@@ -78,12 +76,7 @@ export function CompaniesScreen() {
                         <Avatar>
                           <AvatarFallback>{company.initials}</AvatarFallback>
                         </Avatar>
-                        <Link
-                          href={`/companies/${company.id}`}
-                          className="font-medium hover:underline hover:underline-offset-4"
-                        >
-                          {company.name}
-                        </Link>
+                        <span className="font-medium">{company.name}</span>
                       </div>
                     </TableCell>
                     <TableCell>
@@ -99,15 +92,7 @@ export function CompaniesScreen() {
                       })}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        render={<Link href={`/companies/${company.id}`} />}
-                        nativeButton={false}
-                        variant="ghost"
-                        size="sm"
-                      >
-                        {t("open")}
-                        <ArrowRightIcon data-icon="inline-end" />
-                      </Button>
+                      <Badge variant="outline">{t("preview.label")}</Badge>
                     </TableCell>
                   </TableRow>
                 ))}

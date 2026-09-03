@@ -1,0 +1,321 @@
+import type {
+  CompanyBrainResearchView,
+  CompanyBrainView,
+} from "@provena/application";
+import { screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { renderWithIntl } from "@/test/render-with-intl";
+
+import { CompanyBrainPanel } from "./company-brain-panel";
+
+const companyId = "00000000-0000-4000-8000-000000000301";
+
+function research(
+  overrides: Partial<CompanyBrainResearchView> = {},
+): CompanyBrainResearchView {
+  return Object.freeze({
+    attemptCount: 0,
+    failureKind: null,
+    lastAttemptAt: null,
+    state: "idle",
+    submittedAt: null,
+    ...overrides,
+  });
+}
+
+function absentView(
+  researchView: CompanyBrainResearchView = research({ state: "not_started" }),
+): CompanyBrainView {
+  return Object.freeze({
+    brainId: null,
+    companyId,
+    content: Object.freeze({ state: "absent" }),
+    lockVersion: null,
+    research: researchView,
+  });
+}
+
+function fullView(schemaVersion = 2): CompanyBrainView {
+  const names = [
+    "what_they_do",
+    "stage_and_funding",
+    "competitor",
+    "talent_source",
+    "selling_point",
+  ] as const;
+  return Object.freeze({
+    brainId: "00000000-0000-4000-8000-000000000401",
+    companyId,
+    content: Object.freeze({
+      createdAt: new Date("2026-08-01T00:00:00.000Z"),
+      schemaVersion,
+      sections: Object.freeze(
+        names.map((section, index) =>
+          Object.freeze({
+            coverage: "supported" as const,
+            items: Object.freeze([
+              Object.freeze({
+                itemId: `00000000-0000-4000-8000-00000000050${index}`,
+                ordinal: 0,
+                origin:
+                  schemaVersion === 1
+                    ? ("legacy_unverified" as const)
+                    : ("web_researched" as const),
+                sources:
+                  schemaVersion === 1
+                    ? Object.freeze([])
+                    : Object.freeze([
+                        Object.freeze({
+                          publishedAt: null,
+                          publisher: "example.com",
+                          retrievedAt: new Date("2026-08-01T00:00:00.000Z"),
+                          sourceId: `00000000-0000-4000-8000-00000000060${index}`,
+                          title: "Company overview",
+                          url: "https://example.com/company",
+                        }),
+                      ]),
+                stableKey: `${section}:primary`,
+                text: `Persisted ${section} fact`,
+              }),
+            ]),
+            provenance:
+              schemaVersion === 1
+                ? ("legacy_unverified" as const)
+                : ("ai_researched" as const),
+            researchedAt:
+              schemaVersion === 1 ? null : new Date("2026-08-01T00:00:00.000Z"),
+            section,
+          }),
+        ),
+      ),
+      state:
+        schemaVersion === 1
+          ? ("legacy_unverified" as const)
+          : ("completed" as const),
+      versionId: "00000000-0000-4000-8000-000000000701",
+      versionNumber: 1,
+    }),
+    lockVersion: 1,
+    research: research(),
+  });
+}
+
+function partialView(): CompanyBrainView {
+  const base = fullView();
+  if (base.content.state === "absent") return base;
+  return Object.freeze({
+    ...base,
+    content: Object.freeze({
+      ...base.content,
+      sections: Object.freeze(
+        base.content.sections.map((section, index) => {
+          if (index >= 3) {
+            return Object.freeze({
+              ...section,
+              coverage: "unknown" as const,
+              items: Object.freeze([]),
+            });
+          }
+          if (index === 1) {
+            return Object.freeze({
+              ...section,
+              items: Object.freeze(
+                section.items.map((item) =>
+                  Object.freeze({
+                    ...item,
+                    origin: "human_authored" as const,
+                    sources: Object.freeze([]),
+                  }),
+                ),
+              ),
+              provenance: "cpl_edited" as const,
+            });
+          }
+          if (index === 2) {
+            return Object.freeze({
+              ...section,
+              items: Object.freeze([
+                ...section.items,
+                Object.freeze({
+                  ...section.items[0],
+                  itemId: "00000000-0000-4000-8000-000000000599",
+                  ordinal: 1,
+                  origin: "human_authored" as const,
+                  sources: Object.freeze([]),
+                  stableKey: "competitor:human",
+                  text: "Persisted CPL competitor fact",
+                }),
+              ]),
+              provenance: "mixed" as const,
+            });
+          }
+          return section;
+        }),
+      ),
+      state: "partial" as const,
+    }),
+  });
+}
+
+function emptyView(): CompanyBrainView {
+  const base = fullView();
+  if (base.content.state === "absent") return base;
+  return Object.freeze({
+    ...base,
+    content: Object.freeze({
+      ...base.content,
+      sections: Object.freeze(
+        base.content.sections.map((section) =>
+          Object.freeze({
+            ...section,
+            coverage: "unknown" as const,
+            items: Object.freeze([]),
+          }),
+        ),
+      ),
+      state: "empty" as const,
+    }),
+  });
+}
+
+describe("CompanyBrainPanel", () => {
+  it("renders five unavailable sections and no premature action", () => {
+    renderWithIntl(
+      <CompanyBrainPanel state={{ status: "ready", view: absentView() }} />,
+    );
+
+    expect(screen.getByText("Research has not started")).toBeVisible();
+    expect(
+      screen.getAllByText("Not enough reliable information found."),
+    ).toHaveLength(5);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Warp/u)).not.toBeInTheDocument();
+  });
+
+  it("renders persisted facts with safe external source links", () => {
+    renderWithIntl(
+      <CompanyBrainPanel state={{ status: "ready", view: fullView() }} />,
+    );
+
+    expect(screen.getByText("Persisted what_they_do fact")).toBeVisible();
+    const links = screen.getAllByRole("link", {
+      name: "Company overview — example.com",
+    });
+    expect(links).toHaveLength(5);
+    expect(links[0]).toHaveAttribute("href", "https://example.com/company");
+    expect(links[0]).toHaveAttribute("target", "_blank");
+    expect(links[0]).toHaveAttribute("rel", "noreferrer noopener");
+  });
+
+  it("marks schema-v1 content as legacy with sources unavailable", () => {
+    renderWithIntl(
+      <CompanyBrainPanel state={{ status: "ready", view: fullView(1) }} />,
+    );
+
+    expect(screen.getByText("Legacy content")).toBeVisible();
+    expect(
+      screen.getAllByText("Legacy content — sources unavailable"),
+    ).toHaveLength(5);
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("renders partial supported and unknown sections with explicit ownership", () => {
+    renderWithIntl(
+      <CompanyBrainPanel state={{ status: "ready", view: partialView() }} />,
+    );
+
+    expect(screen.getAllByText("Machine researched")).toHaveLength(3);
+    expect(screen.getByText("CPL edited")).toBeVisible();
+    expect(screen.getByText("Machine + CPL")).toBeVisible();
+    expect(
+      screen.getAllByText("Not enough reliable information found."),
+    ).toHaveLength(2);
+  });
+
+  it("renders an explicit empty research result", () => {
+    renderWithIntl(
+      <CompanyBrainPanel state={{ status: "ready", view: emptyView() }} />,
+    );
+
+    expect(
+      screen.getByText("Research completed with no supported facts"),
+    ).toBeVisible();
+    expect(
+      screen.getAllByText("Not enough reliable information found."),
+    ).toHaveLength(5);
+  });
+
+  it.each([
+    ["pending", "Research queued"],
+    ["processing", "Research in progress"],
+    ["retrying", "Research retrying"],
+    ["stale", "Research result not applied"],
+  ] as const)("renders the %s research state", (state, title) => {
+    renderWithIntl(
+      <CompanyBrainPanel
+        state={{
+          status: "ready",
+          view: absentView(
+            research({
+              state,
+              submittedAt: new Date("2026-09-02T12:00:00.000Z"),
+            }),
+          ),
+        }}
+      />,
+    );
+    expect(screen.getByText(title)).toBeVisible();
+  });
+
+  it("renders dead-letter and local unavailable states without internals", () => {
+    const { rerender } = renderWithIntl(
+      <CompanyBrainPanel
+        state={{
+          status: "ready",
+          view: absentView(
+            research({
+              failureKind: "exhausted",
+              state: "dead_lettered",
+            }),
+          ),
+        }}
+      />,
+    );
+    expect(screen.getByText("Automatic retries exhausted")).toBeVisible();
+    expect(
+      screen.queryByText(/error_code|claim|provider_/u),
+    ).not.toBeInTheDocument();
+
+    rerender(<CompanyBrainPanel state={{ status: "unavailable" }} />);
+    expect(screen.getByText("Company Brain unavailable")).toBeVisible();
+  });
+
+  it("renders a safe failed-research category and attempt time", () => {
+    renderWithIntl(
+      <CompanyBrainPanel
+        state={{
+          status: "ready",
+          view: absentView(
+            research({
+              failureKind: "credits",
+              lastAttemptAt: new Date("2026-09-02T12:00:00.000Z"),
+              state: "failed",
+            }),
+          ),
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Research failed")).toBeVisible();
+    expect(
+      screen.getByText(
+        "The research provider has no available credits. Existing content remains unchanged.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/Last attempt/u)).toBeVisible();
+    expect(
+      screen.queryByText(/provider_credits_exhausted/u),
+    ).not.toBeInTheDocument();
+  });
+});

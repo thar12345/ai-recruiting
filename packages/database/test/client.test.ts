@@ -322,6 +322,13 @@ describe("runtime database client", () => {
     await expect(
       database.preflightDraftRole(roleDraftCommand),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.loadCompanyIdentity({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        slug: "stored-company",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prismaClient.queryRaw).not.toHaveBeenCalled();
 
     await database.close();
@@ -330,7 +337,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260902200000",
+        currentRevision: "20260902220000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -339,7 +346,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260902200000",
+      currentRevision: "20260902220000",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });

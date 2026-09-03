@@ -5,7 +5,7 @@ export {
   type CompanyBrainOutboxDispatchOutcome,
   type CompanyBrainOutboxDispatchPort,
   type RecoveredCompanyBrainGeneration,
-} from "./company-brain-outbox.js";
+} from "./company-brain-outbox.ts";
 export {
   companyBrainGenerationErrorCodes,
   runCompanyBrainGeneration,
@@ -21,6 +21,31 @@ export {
   type RegisterCompanyBrainWorkflowResult,
   type RunCompanyBrainGenerationResult,
 } from "./company-brain-generation.ts";
+export {
+  companyBrainReadSections,
+  loadCompanyBrainState,
+  loadCompanyIdentity,
+  loadCompanyRoles,
+  type CompanyBrainContentView,
+  type CompanyBrainFailureKind,
+  type CompanyBrainItemSnapshot,
+  type CompanyBrainJobSnapshot,
+  type CompanyBrainReadPort,
+  type CompanyBrainReadSnapshot,
+  type CompanyBrainResearchView,
+  type CompanyBrainSectionSnapshot,
+  type CompanyBrainSourceSnapshot,
+  type CompanyBrainVersionSnapshot,
+  type CompanyBrainView,
+  type CompanyIdentity,
+  type CompanyReadActor,
+  type CompanyReadError,
+  type CompanyReadPortResult,
+  type CompanyRoleSnapshot,
+  type LoadCompanyBrainStateResult,
+  type LoadCompanyIdentityResult,
+  type LoadCompanyRolesResult,
+} from "./company-brain.ts";
 export {
   applyRoleBrainDiff,
   decideRoleBrainDiff,

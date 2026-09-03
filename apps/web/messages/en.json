@@ -874,6 +874,10 @@
         "infrastructure": "{domains, plural, one {# domain} other {# domains}} · {inboxes, plural, one {# warmed inbox} other {# warmed inboxes}}"
       },
       "open": "Open company",
+      "preview": {
+        "label": "Preview data",
+        "description": "These deterministic examples preview the Companies workspace. They do not link to persisted Company records."
+      },
       "empty": {
         "title": "No companies yet",
         "description": "Create a company while starting the first role."
@@ -886,6 +890,82 @@
       "brain": {
         "title": "Company Brain",
         "description": "A fixed research summary used across every role.",
+        "loading": "Loading Company Brain",
+        "factsLabel": "Facts for {section}",
+        "unknown": "Not enough reliable information found.",
+        "researched": "Researched {date}",
+        "origins": {
+          "machineResearched": "Machine researched",
+          "cplEdited": "CPL edited",
+          "mixed": "Machine + CPL",
+          "legacy": "Legacy content — sources unavailable",
+          "unavailable": "Unavailable"
+        },
+        "sources": {
+          "label": "Sources for {section}",
+          "named": "{title} — {publisher}"
+        },
+        "legacy": {
+          "title": "Legacy content",
+          "description": "This stored version predates source-grounded research. Sources are unavailable, so its facts are not marked as machine verified."
+        },
+        "empty": {
+          "title": "Research completed with no supported facts",
+          "description": "The research run finished, but it did not find enough reliable information for any section."
+        },
+        "unavailable": {
+          "title": "Company Brain unavailable",
+          "description": "The stored Brain could not be loaded. Sending infrastructure and suppression may still be available. Reload to try again."
+        },
+        "research": {
+          "submitted": "Submitted {date}",
+          "lastAttempt": "Last attempt {date}",
+          "states": {
+            "not_started": {
+              "title": "Research has not started",
+              "description": "The five sections remain unavailable. Research actions arrive with the Company research consumer release."
+            },
+            "pending": {
+              "title": "Research queued",
+              "description": "The persisted request is waiting for a worker. Existing content remains visible."
+            },
+            "processing": {
+              "title": "Research in progress",
+              "description": "Public sources are being checked. Existing content remains visible."
+            },
+            "retrying": {
+              "title": "Research retrying",
+              "description": "The previous attempt did not finish. The durable request remains recoverable and existing content remains visible."
+            },
+            "failed": {
+              "title": "Research failed",
+              "description": "Research could not finish. A retry action becomes available with the Company research consumer release."
+            },
+            "dead_lettered": {
+              "title": "Automatic retries exhausted",
+              "description": "Research stopped after its bounded retries. A manual retry becomes available with the Company research consumer release."
+            },
+            "stale": {
+              "title": "Research result not applied",
+              "description": "A newer Company Brain version won while research was running. The current human-owned content remains unchanged."
+            },
+            "unavailable": {
+              "title": "Research state unavailable",
+              "description": "The stored research state could not be loaded."
+            }
+          },
+          "failures": {
+            "authentication": "The research provider rejected its configured credentials. Existing content remains unchanged.",
+            "configuration": "Company research is not configured. Existing content remains unchanged.",
+            "credits": "The research provider has no available credits. Existing content remains unchanged.",
+            "delivery": "The durable research request could not reach its worker. Existing content remains unchanged.",
+            "exhausted": "Automatic retries were exhausted. Existing content remains unchanged.",
+            "permission": "The configured research provider does not permit this request. Existing content remains unchanged.",
+            "refused": "The research provider declined this request. Existing content remains unchanged.",
+            "unknown": "Research could not finish. Existing content remains unchanged.",
+            "validation": "The research result did not meet Provena's grounding rules. Existing content remains unchanged."
+          }
+        },
         "save": "Save Brain",
         "editLabel": "Edit {section}",
         "sections": {
@@ -898,7 +978,8 @@
       },
       "roles": {
         "title": "Roles",
-        "description": "Current work for this company.",
+        "description": "Persisted recruiting work for this company.",
+        "loading": "Loading Company roles",
         "columns": {
           "role": "Role",
           "status": "Status",
@@ -906,7 +987,34 @@
           "actions": "Actions"
         },
         "health": "{approved, number} / {target, number} approved this week",
-        "open": "Open role"
+        "open": "Open role",
+        "status": {
+          "draft": "Draft",
+          "active": "Active",
+          "paused": "Paused",
+          "archived": "Archived"
+        },
+        "empty": {
+          "title": "No roles yet",
+          "description": "This company has no persisted recruiting roles."
+        },
+        "unavailable": {
+          "title": "Roles unavailable",
+          "description": "Company roles could not be loaded. The Company Brain and operations may still be available."
+        }
+      },
+      "operations": {
+        "title": "Company operations",
+        "description": "Sending infrastructure and suppression for this company.",
+        "loading": "Loading Company operations",
+        "unavailable": {
+          "title": "Company operations unavailable",
+          "description": "Sending infrastructure and suppression could not be loaded. The Company Brain and roles remain independent."
+        }
+      },
+      "identityUnavailable": {
+        "title": "Company unavailable",
+        "description": "This persisted Company could not be loaded. Reload to try again."
       },
       "infrastructure": {
         "title": "Sending infrastructure",
