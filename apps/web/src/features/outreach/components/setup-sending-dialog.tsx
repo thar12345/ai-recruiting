@@ -19,14 +19,16 @@ const emptyInboxDraft: InboxDraft = {
   signatureText: "",
 };
 
-import { useActionState, useId, useMemo, useState } from "react";
+import { useActionState, useId, useMemo, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { maximumRoleInboxes } from "@provena/application";
 import {
+  BanIcon,
   CheckCircle2Icon,
   CircleAlertIcon,
+  CircleHelpIcon,
   Clock3Icon,
   LoaderCircleIcon,
   PlusIcon,
@@ -55,18 +57,27 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { setupRoleSendingAction } from "@/features/outreach/sending-actions";
+import {
+  checkSendingDomainAction,
+  setupRoleSendingAction,
+} from "@/features/outreach/sending-actions";
 import {
   idleSendingMutationState,
   type InboxFieldName,
+  type SendingMailboxRefusalReason,
   type SendingMutationState,
+  type SendingOrderNote,
+  type SendingOrderRefusalReason,
 } from "@/features/outreach/sending-action-state";
 import { type OutreachSendingView } from "@/features/outreach/sending-view-model";
 
 /**
  * PRD V1-OUT-1: the CPL orders the lookalike domain from inside the OS. The
- * confirmation persists the order and appends an outbox row; the provider call
- * is a separate slice, so no registrar is consulted here and the copy says so.
+ * provider is consulted twice, and only through the workflows app: once when
+ * the CPL leaves the domain field, and once as a whole-order simulation when
+ * they confirm. Never per keystroke — the provider allows thirty domain checks
+ * a minute across the account. The confirmation persists the order and appends
+ * an outbox row; the order itself is placed by a later worker.
  *
  * `{client}careers.com` is the proposal, not the rule. Nothing below this
  * component constrains the suffix — the schema, `normalizeSendingDomainName`
@@ -77,6 +88,36 @@ import { type OutreachSendingView } from "@/features/outreach/sending-view-model
  */
 
 const maximumNameLength = 60;
+
+type DomainAvailability =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ status: "checking" }>
+  | Readonly<{ status: "available" }>
+  | Readonly<{ status: "taken"; suggestions: readonly string[] }>
+  | Readonly<{ status: "restricted" }>
+  | Readonly<{ status: "unverified" }>;
+
+const idleAvailability: DomainAvailability = Object.freeze({ status: "idle" });
+
+/** A domain-level simulation refusal lands on the domain field. */
+const domainRefusalReasons: ReadonlySet<SendingOrderRefusalReason> = new Set([
+  "domain_invalid",
+  "domain_restricted",
+  "domain_unavailable",
+]);
+
+/** Which input a refused mailbox lands on. */
+function fieldForRefusal(reason: SendingMailboxRefusalReason): InboxFieldName {
+  switch (reason) {
+    case "first_name_required":
+      return "firstName";
+    case "last_name_required":
+      return "lastName";
+    case "other":
+    case "prefix_invalid":
+      return "localPart";
+  }
+}
 
 function ConfirmButton({ disabled }: Readonly<{ disabled: boolean }>) {
   const t = useTranslations("Product.Outreach.sending");
@@ -94,6 +135,55 @@ function ConfirmButton({ disabled }: Readonly<{ disabled: boolean }>) {
       {pending ? t("order.confirmPending") : t("order.confirm")}
     </Button>
   );
+}
+
+function AvailabilityBadge({
+  availability,
+}: Readonly<{ availability: DomainAvailability }>) {
+  const t = useTranslations("Product.Outreach.sending.order.availability");
+  switch (availability.status) {
+    case "idle":
+      return null;
+    case "checking":
+      return (
+        <Badge variant="secondary">
+          <LoaderCircleIcon
+            data-icon="inline-start"
+            aria-hidden="true"
+            className="animate-spin motion-reduce:animate-none"
+          />
+          {t("checking")}
+        </Badge>
+      );
+    case "available":
+      return (
+        <Badge variant="success">
+          <CheckCircle2Icon data-icon="inline-start" aria-hidden="true" />
+          {t("available")}
+        </Badge>
+      );
+    case "taken":
+      return (
+        <Badge variant="destructive">
+          <CircleAlertIcon data-icon="inline-start" aria-hidden="true" />
+          {t("taken")}
+        </Badge>
+      );
+    case "restricted":
+      return (
+        <Badge variant="destructive">
+          <BanIcon data-icon="inline-start" aria-hidden="true" />
+          {t("restricted")}
+        </Badge>
+      );
+    case "unverified":
+      return (
+        <Badge variant="warning">
+          <CircleHelpIcon data-icon="inline-start" aria-hidden="true" />
+          {t("unverified")}
+        </Badge>
+      );
+  }
 }
 
 function OrderFeedback({
@@ -129,6 +219,40 @@ function OrderFeedback({
         });
         break;
       }
+      case "order-refused":
+        switch (state.reason) {
+          case "domain_invalid":
+            message = t("order.refusal.domainInvalid");
+            break;
+          case "domain_restricted":
+            message = t("order.refusal.domainRestricted");
+            break;
+          case "domain_unavailable":
+            message = t("order.refusal.domainUnavailable");
+            break;
+          case "payment_failed":
+            message = t("order.refusal.paymentFailed");
+            break;
+          case "unsupported":
+            message = t("order.refusal.unsupported");
+            break;
+          case "mailbox_invalid": {
+            const positions = [
+              ...new Set(state.mailboxes.map((entry) => entry.position)),
+            ].sort((left, right) => left - right);
+            message =
+              positions.length === 0
+                ? t("order.feedback.invalid")
+                : t("order.refusal.mailboxInvalid", {
+                    count: positions.length,
+                    positions: format.list(
+                      positions.map((position) => String(position)),
+                    ),
+                  });
+            break;
+          }
+        }
+        break;
       case "not-found":
         message = t("order.feedback.roleMissing");
         break;
@@ -160,11 +284,32 @@ function OrderFeedback({
 
 export function SetupSendingDialog({
   defaultOpen = false,
+  onOrdered,
   view,
-}: Readonly<{ defaultOpen?: boolean; view: OutreachSendingView }>) {
+}: Readonly<{
+  defaultOpen?: boolean;
+  /**
+   * A recorded order re-renders the card into its ordered state, which
+   * unmounts this dialog, so anything the CPL must still read about the order
+   * is handed to the card rather than shown here.
+   */
+  onOrdered?: (note: SendingOrderNote | null) => void;
+  view: OutreachSendingView;
+}>) {
   const t = useTranslations("Product.Outreach.sending");
+  // The field the simulation refused belongs to the domain that was submitted;
+  // once the CPL edits the name the refusal no longer describes the field.
+  const [submittedDomain, setSubmittedDomain] = useState<string | null>(null);
   const [state, action, pending] = useActionState(
-    setupRoleSendingAction,
+    async (previous: SendingMutationState, formData: FormData) => {
+      const domain = formData.get("domainName");
+      setSubmittedDomain(typeof domain === "string" ? domain : null);
+      const result = await setupRoleSendingAction(previous, formData);
+      if (result.status === "success" && result.code === "domain-ordered") {
+        onOrdered?.(result.note);
+      }
+      return result;
+    },
     idleSendingMutationState,
   );
   const fieldId = useId();
@@ -184,6 +329,19 @@ export function SetupSendingDialog({
   const [domainName, setDomainName] = useState<string>(
     view.proposedDomainName ?? "",
   );
+  const domainInputRef = useRef<HTMLInputElement>(null);
+  const [availability, setAvailability] =
+    useState<DomainAvailability>(idleAvailability);
+  // The newest check wins: an answer for a name the CPL has since replaced is
+  // dropped rather than shown against the current one.
+  const checkSequence = useRef(0);
+  // A settled verdict is not asked for again on every blur; only an
+  // unverified one is worth retrying, because the provider may be back.
+  const lastCheck = useRef<Readonly<{
+    domain: string;
+    settled: boolean;
+  }> | null>(null);
+
   // The Server Action re-runs this exact normalizer, so the field refuses what
   // the command would refuse rather than letting the round trip discover it.
   const normalizedDomain = useMemo(
@@ -199,18 +357,149 @@ export function SetupSendingDialog({
       inbox.lastName.trim() !== "" &&
       inbox.signatureText.trim() !== "",
   );
-  const canSubmit = normalizedDomain.ok && complete.length === inboxes.length;
+  const domainRefused =
+    availability.status === "taken" || availability.status === "restricted";
+  const canSubmit =
+    normalizedDomain.ok &&
+    complete.length === inboxes.length &&
+    availability.status !== "checking" &&
+    !domainRefused;
+
+  const domainRefusal =
+    state.status === "error" &&
+    state.code === "order-refused" &&
+    domainRefusalReasons.has(state.reason) &&
+    submittedDomain === domainName
+      ? state.reason
+      : null;
+
+  async function checkDomain(candidate: string): Promise<void> {
+    const normalized = normalizeSendingDomainName(candidate);
+    if (!normalized.ok) return;
+    if (
+      lastCheck.current?.domain === normalized.value &&
+      lastCheck.current.settled
+    ) {
+      return;
+    }
+    const sequence = ++checkSequence.current;
+    setAvailability({ status: "checking" });
+    let verdict: Awaited<ReturnType<typeof checkSendingDomainAction>>;
+    try {
+      verdict = await checkSendingDomainAction(normalized.value);
+    } catch {
+      verdict = { outcome: "unverified" };
+    }
+    if (sequence !== checkSequence.current) return;
+    lastCheck.current = {
+      domain: normalized.value,
+      settled:
+        verdict.outcome !== "unverified" && verdict.outcome !== "invalid",
+    };
+    switch (verdict.outcome) {
+      case "available":
+      case "restricted":
+      case "unverified":
+        setAvailability({ status: verdict.outcome });
+        break;
+      case "taken":
+        setAvailability({
+          status: "taken",
+          suggestions: verdict.suggestions,
+        });
+        break;
+      case "invalid":
+        setAvailability(idleAvailability);
+        break;
+    }
+  }
+
+  function changeDomain(value: string): void {
+    setDomainName(value);
+    const normalized = normalizeSendingDomainName(value);
+    if (!normalized.ok || lastCheck.current?.domain !== normalized.value) {
+      lastCheck.current = null;
+      checkSequence.current += 1;
+      setAvailability(idleAvailability);
+    }
+  }
+
+  function applySuggestion(suggestion: string): void {
+    setDomainName(suggestion);
+    domainInputRef.current?.focus();
+    void checkDomain(suggestion);
+  }
+
+  function domainDescription(): string {
+    if (domainInvalid) return t("order.fields.domainInvalid");
+    switch (domainRefusal) {
+      case "domain_invalid":
+        return t("order.refusal.domainInvalid");
+      case "domain_restricted":
+        return t("order.refusal.domainRestricted");
+      case "domain_unavailable":
+        return t("order.refusal.domainUnavailable");
+      case null:
+        break;
+    }
+    switch (availability.status) {
+      case "available":
+        return t("order.availability.availableDescription");
+      case "taken":
+        return availability.suggestions.length === 0
+          ? t("order.availability.takenNoSuggestions")
+          : t("order.availability.takenDescription");
+      case "restricted":
+        return t("order.availability.restrictedDescription");
+      case "unverified":
+        return t("order.availability.unverifiedDescription");
+      case "checking":
+      case "idle":
+        return t("order.fields.domainDescription");
+    }
+  }
 
   // The action names the row and the field it refused, so the refusal lands
   // on the input the CPL has to fix rather than only in the summary alert.
-  function fieldInvalid(index: number, field: InboxFieldName): boolean {
-    return (
-      state.status === "error" &&
+  function fieldIssue(index: number, field: InboxFieldName): string | null {
+    if (state.status !== "error") return null;
+    if (
       state.code === "invalid-inbox-fields" &&
       state.inboxFields.some(
         (entry) => entry.position === index + 1 && entry.field === field,
       )
-    );
+    ) {
+      switch (field) {
+        case "firstName":
+          return t("order.fields.firstNameInvalid");
+        case "lastName":
+          return t("order.fields.lastNameInvalid");
+        case "localPart":
+          return t("order.fields.localPartInvalid");
+        case "signatureText":
+          return t("order.fields.signatureInvalid");
+      }
+    }
+    if (state.code === "order-refused") {
+      const refusal = state.mailboxes.find(
+        (entry) =>
+          entry.position === index + 1 &&
+          fieldForRefusal(entry.reason) === field,
+      );
+      switch (refusal?.reason) {
+        case "first_name_required":
+          return t("order.refusal.mailbox.firstNameRequired");
+        case "last_name_required":
+          return t("order.refusal.mailbox.lastNameRequired");
+        case "prefix_invalid":
+          return t("order.refusal.mailbox.prefixInvalid");
+        case "other":
+          return t("order.refusal.mailbox.other");
+        case undefined:
+          return null;
+      }
+    }
+    return null;
   }
 
   function updateInbox(index: number, patch: Partial<InboxDraft>): void {
@@ -220,6 +509,9 @@ export function SetupSendingDialog({
       ),
     );
   }
+
+  const suggestions =
+    availability.status === "taken" ? availability.suggestions : [];
 
   return (
     <Dialog defaultOpen={defaultOpen}>
@@ -258,27 +550,57 @@ export function SetupSendingDialog({
               </FieldLabel>
               <div className="flex flex-wrap items-center gap-2">
                 <Input
+                  ref={domainInputRef}
                   id={`${fieldId}-domain`}
                   name="domainName"
                   value={domainName}
-                  onChange={(event) => setDomainName(event.target.value)}
+                  onChange={(event) => changeDomain(event.target.value)}
+                  onBlur={() => void checkDomain(domainName)}
                   disabled={pending}
-                  aria-invalid={domainInvalid}
+                  aria-invalid={
+                    domainInvalid || domainRefused || domainRefusal !== null
+                  }
                   aria-describedby={`${fieldId}-domain-description`}
                   autoComplete="off"
                   spellCheck={false}
                   className="min-w-0 flex-1"
                 />
-                <Badge variant="secondary">
-                  <Clock3Icon data-icon="inline-start" aria-hidden="true" />
-                  {t("order.unclaimed")}
-                </Badge>
+                <span role="status" aria-live="polite" aria-atomic="true">
+                  <AvailabilityBadge availability={availability} />
+                </span>
               </div>
               <FieldDescription id={`${fieldId}-domain-description`}>
-                {domainInvalid
-                  ? t("order.fields.domainInvalid")
-                  : t("order.fields.domainDescription")}
+                {domainDescription()}
               </FieldDescription>
+              {suggestions.length > 0 ? (
+                <div
+                  role="group"
+                  aria-labelledby={`${fieldId}-suggestions`}
+                  className="flex flex-wrap items-center gap-2"
+                >
+                  <span
+                    id={`${fieldId}-suggestions`}
+                    className="text-sm text-muted-foreground"
+                  >
+                    {t("order.availability.suggestionsLabel")}
+                  </span>
+                  {suggestions.map((suggestion) => (
+                    <Button
+                      key={suggestion}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={pending}
+                      aria-label={t("order.availability.useSuggestion", {
+                        domain: suggestion,
+                      })}
+                      onClick={() => applySuggestion(suggestion)}
+                    >
+                      {suggestion}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
             </Field>
 
             <Field>
@@ -288,10 +610,10 @@ export function SetupSendingDialog({
               <ul className="flex flex-col gap-3">
                 {inboxes.map((inbox, index) => {
                   const rowId = `${fieldId}-inbox-${String(index)}`;
-                  const localPartInvalid = fieldInvalid(index, "localPart");
-                  const firstNameInvalid = fieldInvalid(index, "firstName");
-                  const lastNameInvalid = fieldInvalid(index, "lastName");
-                  const signatureInvalid = fieldInvalid(index, "signatureText");
+                  const localPartIssue = fieldIssue(index, "localPart");
+                  const firstNameIssue = fieldIssue(index, "firstName");
+                  const lastNameIssue = fieldIssue(index, "lastName");
+                  const signatureIssue = fieldIssue(index, "signatureText");
 
                   return (
                     <li
@@ -333,7 +655,7 @@ export function SetupSendingDialog({
                             id={`${rowId}-local`}
                             value={inbox.localPart}
                             maxLength={64}
-                            aria-invalid={localPartInvalid}
+                            aria-invalid={localPartIssue !== null}
                             aria-describedby={`${rowId}-local-description`}
                             onChange={(event) =>
                               updateInbox(index, {
@@ -349,9 +671,7 @@ export function SetupSendingDialog({
                           </span>
                         </div>
                         <FieldDescription id={`${rowId}-local-description`}>
-                          {localPartInvalid
-                            ? t("order.fields.localPartInvalid")
-                            : t("order.fields.localPartHint")}
+                          {localPartIssue ?? t("order.fields.localPartHint")}
                         </FieldDescription>
                       </Field>
 
@@ -365,19 +685,23 @@ export function SetupSendingDialog({
                             value={inbox.firstName}
                             maxLength={maximumNameLength}
                             autoComplete="off"
-                            aria-invalid={firstNameInvalid}
-                            aria-describedby={`${rowId}-first-description`}
+                            aria-invalid={firstNameIssue !== null}
+                            {...(firstNameIssue === null
+                              ? {}
+                              : {
+                                  "aria-describedby": `${rowId}-first-description`,
+                                })}
                             onChange={(event) =>
                               updateInbox(index, {
                                 firstName: event.target.value,
                               })
                             }
                           />
-                          <FieldDescription id={`${rowId}-first-description`}>
-                            {firstNameInvalid
-                              ? t("order.fields.firstNameInvalid")
-                              : t("order.fields.firstNameDescription")}
-                          </FieldDescription>
+                          {firstNameIssue === null ? null : (
+                            <FieldDescription id={`${rowId}-first-description`}>
+                              {firstNameIssue}
+                            </FieldDescription>
+                          )}
                         </Field>
 
                         <Field>
@@ -389,19 +713,23 @@ export function SetupSendingDialog({
                             value={inbox.lastName}
                             maxLength={maximumNameLength}
                             autoComplete="off"
-                            aria-invalid={lastNameInvalid}
-                            aria-describedby={`${rowId}-last-description`}
+                            aria-invalid={lastNameIssue !== null}
+                            {...(lastNameIssue === null
+                              ? {}
+                              : {
+                                  "aria-describedby": `${rowId}-last-description`,
+                                })}
                             onChange={(event) =>
                               updateInbox(index, {
                                 lastName: event.target.value,
                               })
                             }
                           />
-                          <FieldDescription id={`${rowId}-last-description`}>
-                            {lastNameInvalid
-                              ? t("order.fields.lastNameInvalid")
-                              : t("order.fields.lastNameDescription")}
-                          </FieldDescription>
+                          {lastNameIssue === null ? null : (
+                            <FieldDescription id={`${rowId}-last-description`}>
+                              {lastNameIssue}
+                            </FieldDescription>
+                          )}
                         </Field>
                       </div>
 
@@ -413,7 +741,7 @@ export function SetupSendingDialog({
                           id={`${rowId}-signature`}
                           value={inbox.signatureText}
                           maxLength={2_000}
-                          aria-invalid={signatureInvalid}
+                          aria-invalid={signatureIssue !== null}
                           aria-describedby={`${rowId}-signature-description`}
                           onChange={(event) =>
                             updateInbox(index, {
@@ -422,9 +750,7 @@ export function SetupSendingDialog({
                           }
                         />
                         <FieldDescription id={`${rowId}-signature-description`}>
-                          {signatureInvalid
-                            ? t("order.fields.signatureInvalid")
-                            : t("order.fields.signatureHint")}
+                          {signatureIssue ?? t("order.fields.signatureHint")}
                         </FieldDescription>
                       </Field>
                     </li>

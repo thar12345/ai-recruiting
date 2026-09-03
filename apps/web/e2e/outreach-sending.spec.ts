@@ -94,7 +94,10 @@ test.describe("outreach sending setup", () => {
 
   // PRD V1-OUT-1 and ADR 0005: the confirmation writes durable intent and one
   // outbox row, makes no provider call, and moves the same route to the next
-  // state without navigating anywhere.
+  // state without navigating anywhere. The browser suite runs the web app
+  // alone, so the workflows app's internal route is unreachable: the domain
+  // check and the order simulation both answer unverified, and that must let
+  // the order through with a note rather than block it.
   test("records a domain order without contacting a provider", async ({
     page,
     syntheticSession,
@@ -115,11 +118,27 @@ test.describe("outreach sending setup", () => {
 
         await page.getByRole("button", { name: sending.order.trigger }).click();
 
-        // Every mailbox is a person, so setup cannot proceed on the domain
-        // alone: an address, both names and a signature are all required.
         const dialog = page.getByRole("dialog");
         const at = (key: string) =>
           dialog.getByLabel(key, { exact: true }).first();
+
+        // Leaving the domain field asks the workflows app once; with nothing
+        // listening the badge says the domain is not confirmed and the field
+        // is not marked invalid.
+        const domainField = at(sending.order.fields.domain);
+        await domainField.focus();
+        await domainField.press("Tab");
+        const availability = dialog.getByRole("status").filter({
+          hasText: sending.order.availability.unverified,
+        });
+        await expect(availability).toBeVisible();
+        await expect(
+          dialog.getByText(sending.order.availability.unverifiedDescription),
+        ).toBeVisible();
+        await expect(domainField).toHaveAttribute("aria-invalid", "false");
+
+        // Every mailbox is a person, so setup cannot proceed on the domain
+        // alone: an address, both names and a signature are all required.
         await at(sending.order.fields.localPartLabel).fill("sarah");
         await at(sending.order.fields.firstName).fill("Sarah");
         await at(sending.order.fields.lastName).fill("Chen");
@@ -129,8 +148,12 @@ test.describe("outreach sending setup", () => {
 
         await page.getByRole("button", { name: sending.order.confirm }).click();
 
-        // The card re-renders into the ordered state, which closes the dialog.
+        // The card re-renders into the ordered state, which closes the dialog,
+        // and carries the note that the unverified simulation left behind.
         await expect(page.getByText(/Sending domain/u)).toBeVisible();
+        await expect(
+          page.getByText(sending.order.availability.confirmedAtOrder),
+        ).toBeVisible();
         expect(externalRequests).toEqual([]);
         expect(await countSetupIntents(fixture.companyId)).toBe(1);
 

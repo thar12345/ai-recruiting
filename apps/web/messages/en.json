@@ -1463,7 +1463,6 @@
           "trigger": "Setup Sending",
           "title": "Setup Sending",
           "description": "Create dedicated sending infrastructure for {company}.",
-          "unclaimed": "Availability checked on order",
           "addInbox": "Add another mailbox",
           "removeInbox": "Remove mailbox {position, number}",
           "confirm": "Set up sending",
@@ -1472,16 +1471,14 @@
           "warmupDescription": "No campaign can launch until an inbox has warmed for {days, number} days and reports a health score of at least {score, number}.",
           "fields": {
             "domain": "Domain",
-            "domainDescription": "Defaults to the client name followed by careers.com. Edit it if the client wants a different lookalike, such as warprecruiting.com. Provena checks it has not already ordered this domain when you confirm; the registrar is only checked once the order reaches the provider.",
+            "domainDescription": "Defaults to the client name followed by careers.com. Edit it if the client wants a different lookalike, such as warprecruiting.com. Availability is checked when you leave the field and the whole order is checked when you confirm.",
             "domainInvalid": "Enter a domain name such as warprecruiting.com — lowercase letters, numbers and hyphens, with at least one dot and no scheme.",
             "inboxes": "Mailboxes",
             "inboxesDescription": "Each mailbox is one person, and mail from it is signed by them. Up to three, at fifteen emails a day each.",
             "localPartLabel": "Mailbox address",
             "firstName": "First name",
-            "firstNameDescription": "Shown with the last name as the sender of every email.",
             "firstNameInvalid": "Enter a first name of up to 60 characters.",
             "lastName": "Last name",
-            "lastNameDescription": "Required. A title such as Head of Talent belongs in the signature.",
             "lastNameInvalid": "Enter a last name of up to 60 characters.",
             "signatureLabel": "Signs off as",
             "signatureInvalid": "Enter a signature of up to 2,000 characters.",
@@ -1501,6 +1498,35 @@
             "invalid": "Check the domain, inbox names, and sender identity.",
             "roleAlreadySetUp": "This role already has sending set up.",
             "tooManyInboxes": "A role can have at most three mailboxes."
+          },
+          "availability": {
+            "checking": "Checking availability…",
+            "available": "Available",
+            "availableDescription": "Free to order.",
+            "taken": "Taken",
+            "takenDescription": "Someone already owns this domain. Pick an alternative below or edit the name.",
+            "takenNoSuggestions": "Someone already owns this domain. Edit the name and try another.",
+            "restricted": "Restricted",
+            "restrictedDescription": "The provider cannot order this domain. Choose a different name.",
+            "unverified": "Not confirmed",
+            "unverifiedDescription": "Provena could not reach the provider to check this domain. We’ll confirm it when the order is placed.",
+            "suggestionsLabel": "Available alternatives",
+            "useSuggestion": "Use {domain}",
+            "confirmedAtOrder": "The provider could not be reached to check this order before it was recorded. Domain availability and the mailbox names are confirmed when the order is placed."
+          },
+          "refusal": {
+            "domainUnavailable": "The provider reports this domain is already taken. Choose a different name.",
+            "domainRestricted": "The provider cannot order this domain. Choose a different name.",
+            "domainInvalid": "The provider does not accept this domain name. Check the spelling and the ending.",
+            "mailboxInvalid": "The provider refused {count, plural, one {a mailbox} other {# mailboxes}}. Check {count, plural, one {mailbox} other {mailboxes}} {positions}.",
+            "paymentFailed": "The provider could not take payment for this order. Provena has been notified; nothing was ordered.",
+            "unsupported": "The provider cannot place this order as described. Provena has been notified; nothing was ordered.",
+            "mailbox": {
+              "firstNameRequired": "The provider requires a first name for this mailbox.",
+              "lastNameRequired": "The provider requires a last name for this mailbox.",
+              "prefixInvalid": "The provider does not accept this mailbox address. Use letters and numbers, separated by dots, hyphens or underscores.",
+              "other": "The provider refused this mailbox. Check the address and both names."
+            }
           }
         },
         "launch": {

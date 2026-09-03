@@ -38,8 +38,14 @@ The workflows app also exposes
 one authenticated internal route, `POST /api/internal/sending-orders`, that
 checks a sending domain's availability or simulates an order through the
 Instantly adapter when `INSTANTLY_API_KEY` is configured and answers
-`unverified` otherwise; it makes no order, returns no price, and no checked web
-code calls it yet. The Roles home is a read-only exception: its
+`unverified` otherwise; it makes no order and returns no price. The web app
+calls it from one server-only client with the shared `INTERNAL_SERVICE_TOKEN`:
+the Setup Sending dialog checks the domain when the CPL leaves the field (never
+per keystroke) and simulates the whole order before `setup_role_sending` writes,
+so a taken or restricted domain and a refused mailbox name are reported against
+the field or row first. An `unverified` answer, including the route being
+unreachable, lets the order through with a note that it is confirmed when
+placed. The Roles home is a read-only exception: its
 lifecycle tabs, event-derived health, and Role route identity load through
 active-Member-pair-checked protected functions. Contacted/In-sequence remains
 explicitly unavailable until Engineer B publishes B-A1-READ; A1 does not inspect

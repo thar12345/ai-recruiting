@@ -1,10 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   CheckCircle2Icon,
   ChevronDownIcon,
   CircleAlertIcon,
+  CircleHelpIcon,
   Clock3Icon,
   LoaderCircleIcon,
   MailIcon,
@@ -41,6 +43,7 @@ import {
 } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SetupSendingDialog } from "@/features/outreach/components/setup-sending-dialog";
+import type { SendingOrderNote } from "@/features/outreach/sending-action-state";
 import type {
   OutreachAttentionReason,
   OutreachDomainFailure,
@@ -452,6 +455,9 @@ export function SendingSetupCard({
 }: Readonly<{ openOrderDialog?: boolean; view: OutreachSendingView }>) {
   const t = useTranslations("Product.Outreach.sending");
   const format = useFormatter();
+  // The dialog unmounts the moment the order is recorded, so what the CPL
+  // still needs to know about that order lives here for the rest of the visit.
+  const [orderNote, setOrderNote] = useState<SendingOrderNote | null>(null);
   const summaryText = useSummaryText();
 
   if (view.domain === null || view.summaryLine === null) {
@@ -463,7 +469,11 @@ export function SendingSetupCard({
             {t("noDomainDescription", { company: view.companyName })}
           </CardDescription>
           <CardAction>
-            <SetupSendingDialog defaultOpen={openOrderDialog} view={view} />
+            <SetupSendingDialog
+              defaultOpen={openOrderDialog}
+              onOrdered={setOrderNote}
+              view={view}
+            />
           </CardAction>
         </CardHeader>
         <CardContent>
@@ -530,6 +540,14 @@ export function SendingSetupCard({
 
         <CollapsibleContent>
           <CardContent className="flex flex-col gap-4">
+            {orderNote === "confirmed_at_order" ? (
+              <Alert variant="info" role="status">
+                <CircleHelpIcon aria-hidden="true" />
+                <AlertDescription>
+                  {t("order.availability.confirmedAtOrder")}
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <p className="text-xs text-muted-foreground">
               {domain.orderedAt === null
                 ? t("orderedUnknown")

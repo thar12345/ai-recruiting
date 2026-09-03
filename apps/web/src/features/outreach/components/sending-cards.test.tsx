@@ -1,12 +1,14 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  checkSendingDomainAction: vi.fn(),
   launchCampaignAction: vi.fn(),
   setupRoleSendingAction: vi.fn(),
 }));
 
 vi.mock("@/features/outreach/sending-actions", () => ({
+  checkSendingDomainAction: mocks.checkSendingDomainAction,
   launchCampaignAction: mocks.launchCampaignAction,
   setupRoleSendingAction: mocks.setupRoleSendingAction,
 }));
@@ -778,12 +780,17 @@ describe("LaunchCard", () => {
 describe("SetupSendingDialog", () => {
   beforeEach(() => {
     mocks.setupRoleSendingAction.mockReset();
+    mocks.checkSendingDomainAction.mockReset();
+    mocks.checkSendingDomainAction.mockResolvedValue({ outcome: "available" });
   });
 
-  function openSetupDialog() {
+  function openSetupDialog(
+    onOrdered?: (note: "confirmed_at_order" | null) => void,
+  ) {
     return renderWithIntl(
       <SetupSendingDialog
         defaultOpen
+        {...(onOrdered === undefined ? {} : { onOrdered })}
         view={view({
           campaignId: null,
           campaignInboxId: null,
@@ -966,5 +973,261 @@ describe("SetupSendingDialog", () => {
 
     expect(screen.getAllByLabelText("Mailbox address")[2]).toBeVisible();
     expect(add).toBeDisabled();
+  });
+
+  function availabilityStatus(): HTMLElement {
+    // The live region sits beside the domain field; the page's other status
+    // regions are the warm-up notice and the feedback alert.
+    return screen
+      .getAllByRole("status")
+      .find((element) => element.tagName === "SPAN")!;
+  }
+
+  // The provider allows thirty domain checks a minute across the account, so
+  // the field asks once when the CPL leaves it and never while they type.
+  it("checks the domain on blur and never on a keystroke", async () => {
+    openSetupDialog();
+    const domain = screen.getByLabelText("Domain");
+
+    for (const value of ["warpc", "warpca", "warpcareers.com"]) {
+      fireEvent.change(domain, { target: { value } });
+    }
+    expect(mocks.checkSendingDomainAction).not.toHaveBeenCalled();
+    expect(availabilityStatus()).toBeEmptyDOMElement();
+
+    fireEvent.blur(domain);
+
+    expect(mocks.checkSendingDomainAction).toHaveBeenCalledTimes(1);
+    expect(mocks.checkSendingDomainAction).toHaveBeenCalledWith(
+      "warpcareers.com",
+    );
+    expect(await screen.findByText("Available")).toBeVisible();
+    expect(screen.getByText("Free to order.")).toBeVisible();
+
+    // Leaving an already-settled name again does not spend another check.
+    fireEvent.blur(domain);
+    expect(mocks.checkSendingDomainAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces the check while it runs and holds the order until it answers", async () => {
+    let answer: (value: { outcome: "available" }) => void = () => undefined;
+    mocks.checkSendingDomainAction.mockImplementation(
+      () =>
+        new Promise<{ outcome: "available" }>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    openSetupDialog();
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      signatureText: "Sarah Chen",
+    });
+
+    fireEvent.blur(screen.getByLabelText("Domain"));
+
+    const status = availabilityStatus();
+    expect(status).toHaveTextContent("Checking availability…");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeDisabled();
+
+    answer({ outcome: "available" });
+
+    expect(await screen.findByText("Available")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeEnabled();
+  });
+
+  it("offers a taken domain's alternatives and checks the one picked", async () => {
+    mocks.checkSendingDomainAction
+      .mockResolvedValueOnce({
+        outcome: "taken",
+        suggestions: ["warphiring.com", "warptalent.org"],
+      })
+      .mockResolvedValueOnce({ outcome: "available" });
+    openSetupDialog();
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      signatureText: "Sarah Chen",
+    });
+    const domain = screen.getByLabelText("Domain");
+
+    fireEvent.blur(domain);
+
+    expect(await screen.findByText("Taken")).toBeVisible();
+    expect(domain).toHaveAttribute("aria-invalid", "true");
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeDisabled();
+    const alternatives = screen.getByRole("group", {
+      name: "Available alternatives",
+    });
+    expect(
+      within(alternatives)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["warphiring.com", "warptalent.org"]);
+
+    fireEvent.click(
+      within(alternatives).getByRole("button", { name: "Use warptalent.org" }),
+    );
+
+    expect(domain).toHaveValue("warptalent.org");
+    expect(mocks.checkSendingDomainAction).toHaveBeenCalledTimes(2);
+    expect(mocks.checkSendingDomainAction).toHaveBeenLastCalledWith(
+      "warptalent.org",
+    );
+    expect(await screen.findByText("Available")).toBeVisible();
+    expect(screen.getByText("@warptalent.org")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeEnabled();
+  });
+
+  it("says a restricted domain cannot be ordered", async () => {
+    mocks.checkSendingDomainAction.mockResolvedValue({ outcome: "restricted" });
+    openSetupDialog();
+
+    fireEvent.blur(screen.getByLabelText("Domain"));
+
+    expect(await screen.findByText("Restricted")).toBeVisible();
+    expect(screen.getByText(/cannot order this domain/iu)).toBeVisible();
+    expect(screen.getByLabelText("Domain")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  // An outage is not a verdict: the CPL may still confirm and is told the
+  // domain is confirmed when the order is placed.
+  it("lets an unverified domain through with a note", async () => {
+    mocks.checkSendingDomainAction.mockResolvedValue({ outcome: "unverified" });
+    openSetupDialog();
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      signatureText: "Sarah Chen",
+    });
+
+    fireEvent.blur(screen.getByLabelText("Domain"));
+
+    expect(await screen.findByText("Not confirmed")).toBeVisible();
+    expect(
+      screen.getByText(/confirm it when the order is placed/iu),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Domain")).toHaveAttribute(
+      "aria-invalid",
+      "false",
+    );
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeEnabled();
+  });
+
+  it("drops a stale verdict once the CPL edits the name", async () => {
+    openSetupDialog();
+    const domain = screen.getByLabelText("Domain");
+
+    fireEvent.blur(domain);
+    expect(await screen.findByText("Available")).toBeVisible();
+
+    fireEvent.change(domain, { target: { value: "warprecruiting.com" } });
+
+    expect(screen.queryByText("Available")).not.toBeInTheDocument();
+    expect(availabilityStatus()).toBeEmptyDOMElement();
+  });
+
+  it("places a mailbox the simulation refused on its row", async () => {
+    mocks.setupRoleSendingAction.mockResolvedValue({
+      code: "order-refused",
+      mailboxes: [{ position: 2, reason: "last_name_required" }],
+      reason: "mailbox_invalid",
+      status: "error",
+    });
+    openSetupDialog();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add another mailbox" }),
+    );
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      signatureText: "Sarah Chen",
+    });
+    typePerson(2, {
+      firstName: "Priya",
+      lastName: "Raman",
+      localPart: "priya",
+      signatureText: "Priya Raman",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The provider refused a mailbox. Check mailbox 2.",
+    );
+    const lastNames = screen.getAllByLabelText("Last name");
+    expect(lastNames[1]).toHaveAttribute("aria-invalid", "true");
+    expect(lastNames[0]).toHaveAttribute("aria-invalid", "false");
+    expect(
+      screen.getByText("The provider requires a last name for this mailbox."),
+    ).toBeVisible();
+  });
+
+  it("places a domain the simulation refused on the domain field", async () => {
+    mocks.setupRoleSendingAction.mockResolvedValue({
+      code: "order-refused",
+      mailboxes: [],
+      reason: "domain_unavailable",
+      status: "error",
+    });
+    openSetupDialog();
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      signatureText: "Sarah Chen",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /already taken/iu,
+    );
+    const domain = screen.getByLabelText("Domain");
+    expect(domain).toHaveAttribute("aria-invalid", "true");
+
+    // Editing the name retires the refusal; it described the old one.
+    fireEvent.change(domain, { target: { value: "warprecruiting.com" } });
+    expect(domain).toHaveAttribute("aria-invalid", "false");
+  });
+
+  it("hands the confirmed-at-order note to the card", async () => {
+    mocks.setupRoleSendingAction.mockResolvedValue({
+      code: "domain-ordered",
+      note: "confirmed_at_order",
+      status: "success",
+    });
+    const onOrdered = vi.fn();
+    openSetupDialog(onOrdered);
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      signatureText: "Sarah Chen",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
+
+    await waitFor(() => {
+      expect(onOrdered).toHaveBeenCalledWith("confirmed_at_order");
+    });
   });
 });

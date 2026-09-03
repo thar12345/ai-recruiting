@@ -375,10 +375,14 @@ Inngest Dev Server shows registered functions, events, runs, retries, steps,
 and output.
 
 The workflows app also serves `POST /api/internal/sending-orders`, which the
-web app will call with the shared `INTERNAL_SERVICE_TOKEN` to check a sending
-domain or simulate an order. Without `INSTANTLY_API_KEY` it answers
-`{ "outcome": "unverified", "reason": "not_configured" }`; it never places an
-order or returns a price.
+web app calls with the shared `INTERNAL_SERVICE_TOKEN` from
+`apps/web/src/lib/workflows/sending-orders-client.ts` to check a sending
+domain when the CPL leaves the Setup Sending dialog's domain field and to
+simulate the whole order before it is recorded. Without `INSTANTLY_API_KEY` it
+answers `{ "outcome": "unverified", "reason": "not_configured" }`, and the web
+app treats an unreachable route the same way: the order is still recorded and
+the card notes that it is confirmed when placed. It never places an order or
+returns a price.
 
 ```sh
 pnpm --filter @provena/workflows test

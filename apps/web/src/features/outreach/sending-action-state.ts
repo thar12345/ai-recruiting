@@ -1,3 +1,7 @@
+import type {
+  sendingOrderInvalidReasons,
+  sendingOrderMailboxReasons,
+} from "@provena/contracts";
 import type { CampaignLaunchGate } from "@provena/domain";
 
 /**
@@ -17,6 +21,7 @@ export type SendingErrorCode =
   | "invalid-inbox-fields"
   | "invalid-order"
   | "not-found"
+  | "order-refused"
   | "unavailable";
 
 export type InboxFieldName =
@@ -31,6 +36,36 @@ export type InboxFieldError = Readonly<{
   position: number;
 }>;
 
+export type SendingOrderRefusalReason =
+  (typeof sendingOrderInvalidReasons)[number];
+
+export type SendingMailboxRefusalReason =
+  (typeof sendingOrderMailboxReasons)[number];
+
+/** A mailbox the provider's simulation refused, by its row in the dialog. */
+export type MailboxRefusal = Readonly<{
+  position: number;
+  reason: SendingMailboxRefusalReason;
+}>;
+
+/**
+ * The order was recorded without the provider confirming it first, so the
+ * domain and mailbox names are confirmed when the worker places the order.
+ */
+export type SendingOrderNote = "confirmed_at_order";
+
+/**
+ * What the domain field learns when the CPL leaves it. `invalid` is the
+ * action refusing a malformed name the field has already flagged, so the
+ * badge shows nothing rather than a provider verdict on a non-domain.
+ */
+export type SendingDomainAvailability =
+  | Readonly<{ outcome: "available" }>
+  | Readonly<{ outcome: "invalid" }>
+  | Readonly<{ outcome: "restricted" }>
+  | Readonly<{ outcome: "taken"; suggestions: readonly string[] }>
+  | Readonly<{ outcome: "unverified" }>;
+
 export type LaunchBlockDetail = Readonly<{
   healthScore: number | null;
   minimumHealthScore: number;
@@ -43,7 +78,7 @@ export type SendingMutationState =
   | Readonly<{ status: "idle" }>
   | Readonly<{ block: LaunchBlockDetail; status: "blocked" }>
   | Readonly<{
-      code: Exclude<SendingErrorCode, "invalid-inbox-fields">;
+      code: Exclude<SendingErrorCode, "invalid-inbox-fields" | "order-refused">;
       status: "error";
     }>
   | Readonly<{
@@ -52,7 +87,18 @@ export type SendingMutationState =
       status: "error";
     }>
   | Readonly<{
-      code: "cap-lowered" | "domain-ordered" | "inbox-claimed" | "launched";
+      code: "order-refused";
+      mailboxes: readonly MailboxRefusal[];
+      reason: SendingOrderRefusalReason;
+      status: "error";
+    }>
+  | Readonly<{
+      code: "domain-ordered";
+      note: SendingOrderNote | null;
+      status: "success";
+    }>
+  | Readonly<{
+      code: "cap-lowered" | "inbox-claimed" | "launched";
       status: "success";
     }>;
 

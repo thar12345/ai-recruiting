@@ -6,6 +6,11 @@ import { randomUUID } from "node:crypto";
 
 import { launchCampaign, setupRoleSending } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
+import {
+  sendingOrderRequestSchema,
+  type SendingOrderRequest,
+  type SendingOrderResponse,
+} from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -14,15 +19,21 @@ import { z } from "zod";
 import {
   type InboxFieldError,
   type InboxFieldName,
+  type MailboxRefusal,
+  type SendingDomainAvailability,
   type SendingMutationState,
 } from "@/features/outreach/sending-action-state";
 import { requireActiveMember } from "@/lib/auth/require-member";
+import { requestSendingOrderCheck } from "@/lib/workflows/sending-orders-client";
 
 const maximumPostgresBigint = BigInt("9223372036854775807");
 const maximumInboxes = 3;
 const maximumNameLength = 60;
 const maximumSignatureLength = 2_000;
 const maximumDomainLength = 253;
+// Google done-for-you mailboxes, decided 2026-09-02 for the pilot; the
+// simulation must ask about the product the worker will order.
+const mailboxProduct = "google" as const;
 
 // Both names are required because the sending provider refuses the whole
 // order on a blank last name; the column checks hold the same sixty.
@@ -49,15 +60,18 @@ function isInboxFieldName(value: unknown): value is InboxFieldName {
 /**
  * The mailbox rows are one JSON field, so a refused name would otherwise
  * surface as "the order is invalid" with no row to point at. Each issue under
- * `inboxes[n].field` becomes a field error naming that row.
+ * `<rows>[n].field` becomes a field error naming that row.
  */
-function inboxFieldErrors(error: z.ZodError): readonly InboxFieldError[] {
+function inboxFieldErrors(
+  error: z.ZodError,
+  rows: "inboxes" | "mailboxes",
+): readonly InboxFieldError[] {
   const seen = new Set<string>();
   const errors: InboxFieldError[] = [];
   for (const issue of error.issues) {
     const [root, index, field] = issue.path;
     if (
-      root !== "inboxes" ||
+      root !== rows ||
       typeof index !== "number" ||
       !isInboxFieldName(field) ||
       seen.has(`${String(index)}:${field}`)
@@ -150,15 +164,119 @@ function state(
   return Object.freeze(value);
 }
 
+const domainCheckInputSchema = z.string().max(maximumDomainLength);
+
+function availabilityFrom(
+  response: SendingOrderResponse,
+): SendingDomainAvailability {
+  switch (response.outcome) {
+    case "available":
+    case "restricted":
+      return Object.freeze({ outcome: response.outcome });
+    case "taken":
+      return Object.freeze({
+        outcome: "taken",
+        suggestions: Object.freeze([...response.suggestions]),
+      });
+    // A simulation verdict answers a question this action did not ask, so it
+    // is no more a verdict on the domain than an outage would be.
+    case "invalid":
+    case "unverified":
+    case "valid":
+      return Object.freeze({ outcome: "unverified" });
+  }
+}
+
+/**
+ * Asked when the CPL leaves the domain field, never per keystroke: the
+ * provider allows thirty domain checks a minute across the whole account.
+ */
+export async function checkSendingDomainAction(
+  domainName: unknown,
+): Promise<SendingDomainAvailability> {
+  await requireActiveMember();
+  const input = domainCheckInputSchema.safeParse(domainName);
+  const request = input.success
+    ? sendingOrderRequestSchema.safeParse({
+        domainName: input.data,
+        mode: "domain",
+      })
+    : null;
+  if (request === null || !request.success) {
+    return Object.freeze({ outcome: "invalid" });
+  }
+  return availabilityFrom(
+    await requestSendingOrderCheck(request.data, randomUUID()),
+  );
+}
+
+type SimulationVerdict =
+  | Readonly<{ kind: "proceed"; note: "confirmed_at_order" | null }>
+  | Readonly<{ kind: "refused"; state: SendingMutationState }>;
+
+/**
+ * The provider names a refused mailbox by its address; the dialog knows rows.
+ * The simulated request holds the rows in dialog order, so the address finds
+ * its position there.
+ */
+function mailboxRefusals(
+  request: Extract<SendingOrderRequest, { mode: "simulate" }>,
+  response: Extract<SendingOrderResponse, { outcome: "invalid" }>,
+): readonly MailboxRefusal[] {
+  const refusals: MailboxRefusal[] = [];
+  for (const { localPart, reason } of response.mailboxReasons) {
+    const index = request.mailboxes.findIndex(
+      (mailbox) => mailbox.localPart === localPart,
+    );
+    if (index !== -1) {
+      refusals.push(Object.freeze({ position: index + 1, reason }));
+    }
+  }
+  return Object.freeze(refusals);
+}
+
+/**
+ * The order is simulated before the command writes anything, so a taken
+ * domain or a refused name is reported while the CPL can still fix it. An
+ * unverifiable answer lets the order through with a note: the worker checks
+ * again when it places the order, and an outage must not block setup.
+ */
+async function simulateOrder(
+  request: Extract<SendingOrderRequest, { mode: "simulate" }>,
+  correlationId: string,
+): Promise<SimulationVerdict> {
+  const response = await requestSendingOrderCheck(request, correlationId);
+  switch (response.outcome) {
+    case "valid":
+      return { kind: "proceed", note: null };
+    case "invalid":
+      return {
+        kind: "refused",
+        state: state({
+          code: "order-refused",
+          mailboxes: mailboxRefusals(request, response),
+          reason: response.reason,
+          status: "error",
+        }),
+      };
+    case "available":
+    case "restricted":
+    case "taken":
+    case "unverified":
+      return { kind: "proceed", note: "confirmed_at_order" };
+  }
+}
+
 function revalidateOutreach(roleId: string): void {
   revalidatePath(`/roles/${roleId}/outreach`);
 }
 
 /**
  * PRD V1-OUT-1. The confirmation writes durable intent and appends the outbox
- * row that will later cause the provider order. It makes no provider call, and
- * the idempotency key the form carries means a double submit re-reads the first
- * order rather than ordering a second domain.
+ * row that will later cause the provider order. The only provider contact is
+ * the read-only simulation, which runs before and never inside the database
+ * command, and the idempotency key the form carries means a double submit
+ * re-reads the first order rather than ordering a second domain.
  */
 export async function setupRoleSendingAction(
   _previousState: SendingMutationState,
@@ -172,17 +290,41 @@ export async function setupRoleSendingAction(
     ),
   );
   if (!input.success) {
-    const inboxFields = inboxFieldErrors(input.error);
+    const inboxFields = inboxFieldErrors(input.error, "inboxes");
     return inboxFields.length === 0
       ? state({ code: "invalid-order", status: "error" })
       : state({ code: "invalid-inbox-fields", inboxFields, status: "error" });
   }
 
+  const simulation = sendingOrderRequestSchema.safeParse({
+    domainName: input.data.domainName,
+    mailboxes: input.data.inboxes.map(({ firstName, lastName, localPart }) => ({
+      firstName,
+      lastName,
+      localPart,
+    })),
+    mode: "simulate",
+    product: mailboxProduct,
+  });
+  if (!simulation.success) {
+    const inboxFields = inboxFieldErrors(simulation.error, "mailboxes");
+    return inboxFields.length === 0
+      ? state({ code: "invalid-order", status: "error" })
+      : state({ code: "invalid-inbox-fields", inboxFields, status: "error" });
+  }
+  if (simulation.data.mode !== "simulate") {
+    return state({ code: "invalid-order", status: "error" });
+  }
+
+  const correlationId = randomUUID();
+  const verdict = await simulateOrder(simulation.data, correlationId);
+  if (verdict.kind === "refused") return verdict.state;
+
   const result = await executeSendingCommand((database) =>
     setupRoleSending(database, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
-      correlationId: randomUUID(),
+      correlationId,
       domainName: input.data.domainName,
       idempotencyKey: input.data.idempotencyKey,
       inboxes: input.data.inboxes,
@@ -212,7 +354,11 @@ export async function setupRoleSendingAction(
   }
 
   revalidateOutreach(input.data.roleId);
-  return state({ code: "domain-ordered", status: "success" });
+  return state({
+    code: "domain-ordered",
+    note: verdict.note,
+    status: "success",
+  });
 }
 
 export async function launchCampaignAction(
