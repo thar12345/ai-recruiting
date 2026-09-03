@@ -9,6 +9,10 @@
       "default": "./src/jd-extraction/index.ts"
     },
     "./outreach/execution": "./src/outreach/execution.ts",
+    "./outreach/instantly": {
+      "types": "./src/outreach/instantly/index.ts",
+      "default": "./src/outreach/instantly/index.ts"
+    },
     "./role-brain/openai": "./src/role-brain/openai-role-brain.ts",
     "./role-brain/openai-diff": "./src/role-brain/openai-role-brain-diff.ts"
   },
@@ -18,12 +22,15 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@instantlyai/sdk": "1.0.0-beta.1",
     "@provena/application": "workspace:*",
     "openai": "7.9.0",
     "parse5": "8.0.1",
-    "server-only": "0.0.1"
+    "server-only": "0.0.1",
+    "zod": "4.4.3"
   },
   "devDependencies": {
+    "@provena/domain": "workspace:*",
     "vitest": "4.1.11"
   }
 }
