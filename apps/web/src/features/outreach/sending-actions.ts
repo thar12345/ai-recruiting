@@ -11,22 +11,64 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { type SendingMutationState } from "@/features/outreach/sending-action-state";
+import {
+  type InboxFieldError,
+  type InboxFieldName,
+  type SendingMutationState,
+} from "@/features/outreach/sending-action-state";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 const maximumPostgresBigint = BigInt("9223372036854775807");
 const maximumInboxes = 3;
-const maximumNameLength = 120;
+const maximumNameLength = 60;
 const maximumSignatureLength = 2_000;
 const maximumDomainLength = 253;
 
+// Both names are required because the sending provider refuses the whole
+// order on a blank last name; the column checks hold the same sixty.
 const inboxDraftSchema = z
   .object({
+    firstName: z.string().trim().min(1).max(maximumNameLength),
+    lastName: z.string().trim().min(1).max(maximumNameLength),
     localPart: z.string().min(1).max(64),
-    senderDisplayName: z.string().min(1).max(maximumNameLength),
     signatureText: z.string().min(1).max(maximumSignatureLength),
   })
   .strict();
+
+const inboxFieldNames: ReadonlySet<string> = new Set<InboxFieldName>([
+  "firstName",
+  "lastName",
+  "localPart",
+  "signatureText",
+]);
+
+function isInboxFieldName(value: unknown): value is InboxFieldName {
+  return typeof value === "string" && inboxFieldNames.has(value);
+}
+
+/**
+ * The mailbox rows are one JSON field, so a refused name would otherwise
+ * surface as "the order is invalid" with no row to point at. Each issue under
+ * `inboxes[n].field` becomes a field error naming that row.
+ */
+function inboxFieldErrors(error: z.ZodError): readonly InboxFieldError[] {
+  const seen = new Set<string>();
+  const errors: InboxFieldError[] = [];
+  for (const issue of error.issues) {
+    const [root, index, field] = issue.path;
+    if (
+      root !== "inboxes" ||
+      typeof index !== "number" ||
+      !isInboxFieldName(field) ||
+      seen.has(`${String(index)}:${field}`)
+    ) {
+      continue;
+    }
+    seen.add(`${String(index)}:${field}`);
+    errors.push(Object.freeze({ field, position: index + 1 }));
+  }
+  return Object.freeze(errors);
+}
 
 /**
  * The mailboxes arrive as one JSON field rather than parallel comma-joined
@@ -129,7 +171,12 @@ export async function setupRoleSendingAction(
       new Set(["domainName", "idempotencyKey", "inboxes", "roleId"]),
     ),
   );
-  if (!input.success) return state({ code: "invalid-order", status: "error" });
+  if (!input.success) {
+    const inboxFields = inboxFieldErrors(input.error);
+    return inboxFields.length === 0
+      ? state({ code: "invalid-order", status: "error" })
+      : state({ code: "invalid-inbox-fields", inboxFields, status: "error" });
+  }
 
   const result = await executeSendingCommand((database) =>
     setupRoleSending(database, {

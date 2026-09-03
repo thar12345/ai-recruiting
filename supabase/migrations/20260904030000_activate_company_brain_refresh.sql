@@ -1292,7 +1292,7 @@ to provena_worker;
 
 insert into app.schema_revisions (
   revision, minimum_runtime_revision, release_sha
-) values ('20260903010000', '20260827114317', null);
+) values ('20260904030000', '20260827114317', null);
 
 reset search_path;
 reset role;

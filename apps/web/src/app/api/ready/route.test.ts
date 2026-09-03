@@ -152,6 +152,21 @@ function databaseHandle(
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
     markPublished: vi.fn().mockResolvedValue("not_found"),
     markCompanyBrainOutboxPublished: vi.fn(),
+    claimProviderEffect: vi.fn().mockResolvedValue({ outcome: "in_flight" }),
+    completeProviderEffect: vi.fn().mockResolvedValue(undefined),
+    failProviderEffect: vi.fn().mockResolvedValue(undefined),
+    markProviderEffectAmbiguous: vi.fn().mockResolvedValue(undefined),
+    releaseProviderEffect: vi.fn().mockResolvedValue(undefined),
+    listMailboxesForSync: vi.fn().mockResolvedValue([]),
+    loadProviderConnectionStatus: vi.fn().mockResolvedValue(null),
+    recordProviderConnectionProbe: vi.fn().mockResolvedValue(undefined),
+    recordSendingInboxObservation: vi.fn().mockResolvedValue({
+      domainStatus: "requested",
+      inboxStatus: "not_started",
+    }),
+    recordSendingInboxProvisioned: vi.fn().mockResolvedValue({
+      providerMappingId: "00000000-0000-4000-8000-000000000001",
+    }),
     raise: vi.fn().mockResolvedValue(undefined),
     setupRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",

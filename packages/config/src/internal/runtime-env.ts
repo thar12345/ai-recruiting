@@ -22,6 +22,7 @@ import {
   rejectPlaceholder,
   validateHealthcheckToken,
   validateEnvironmentUrl,
+  validateInternalServiceToken,
   validateLogLevel,
   validateRuntimeDatabaseUrl,
   validateTelemetry,
@@ -33,11 +34,13 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "APP_VERSION",
   "APP_ORIGIN",
   "WORKFLOWS_ORIGIN",
+  "WORKFLOWS_INTERNAL_BASE_URL",
   "LOG_LEVEL",
   "OTEL_SERVICE_NAME",
   "DATABASE_URL",
   "INNGEST_EVENT_KEY",
   "HEALTHCHECK_TOKEN",
+  "INTERNAL_SERVICE_TOKEN",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -57,6 +60,8 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "INNGEST_SIGNING_KEY_FALLBACK",
   "OPENAI_API_KEY",
   "HEALTHCHECK_TOKEN",
+  "INTERNAL_SERVICE_TOKEN",
+  "INSTANTLY_API_KEY",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -69,11 +74,13 @@ const webServerSchema = z.object({
   APP_VERSION: nonEmptyStringSchema,
   APP_ORIGIN: nonEmptyStringSchema,
   WORKFLOWS_ORIGIN: nonEmptyStringSchema,
+  WORKFLOWS_INTERNAL_BASE_URL: nonEmptyStringSchema,
   LOG_LEVEL: logLevelSchema,
   OTEL_SERVICE_NAME: z.literal("provena-web"),
   DATABASE_URL: nonEmptyStringSchema,
   INNGEST_EVENT_KEY: nonEmptyStringSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
+  INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -93,6 +100,8 @@ const workflowsSchema = z.object({
   INNGEST_SIGNING_KEY_FALLBACK: optionalStringSchema,
   OPENAI_API_KEY: optionalStringSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
+  INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
+  INSTANTLY_API_KEY: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -110,6 +119,7 @@ export interface WebServerConfig {
   readonly appVersion: string;
   readonly appOrigin: string;
   readonly workflowsOrigin: string;
+  readonly workflowsInternalBaseUrl: string;
   readonly logLevel: "debug" | "info" | "warn";
   readonly otelServiceName: "provena-web";
   readonly supabaseUrl: string;
@@ -118,6 +128,7 @@ export interface WebServerConfig {
   readonly databaseUrl: string;
   readonly inngestEventKey: string;
   readonly healthcheckToken: string;
+  readonly internalServiceToken: string;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -137,6 +148,8 @@ export interface WorkflowsConfig {
   readonly inngestSigningKeyFallback?: string;
   readonly openAiApiKey?: string;
   readonly healthcheckToken: string;
+  readonly internalServiceToken: string;
+  readonly instantlyApiKey?: string;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -240,11 +253,13 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     APP_VERSION: environment.APP_VERSION,
     APP_ORIGIN: environment.APP_ORIGIN,
     WORKFLOWS_ORIGIN: environment.WORKFLOWS_ORIGIN,
+    WORKFLOWS_INTERNAL_BASE_URL: environment.WORKFLOWS_INTERNAL_BASE_URL,
     LOG_LEVEL: environment.LOG_LEVEL,
     OTEL_SERVICE_NAME: environment.OTEL_SERVICE_NAME,
     DATABASE_URL: environment.DATABASE_URL,
     INNGEST_EVENT_KEY: environment.INNGEST_EVENT_KEY,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
+    INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -269,6 +284,16 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     issues,
     validateEnvironmentUrl(parsed.WORKFLOWS_ORIGIN, {
       path: "WORKFLOWS_ORIGIN",
+      appEnv: parsed.APP_ENV,
+      localPort: "3001",
+      requireOriginShape: true,
+    }),
+  );
+
+  pushIssue(
+    issues,
+    validateEnvironmentUrl(parsed.WORKFLOWS_INTERNAL_BASE_URL, {
+      path: "WORKFLOWS_INTERNAL_BASE_URL",
       appEnv: parsed.APP_ENV,
       localPort: "3001",
       requireOriginShape: true,
@@ -306,6 +331,10 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     issues,
     validateHealthcheckToken(parsed.APP_ENV, parsed.HEALTHCHECK_TOKEN),
   );
+  pushIssue(
+    issues,
+    validateInternalServiceToken(parsed.APP_ENV, parsed.INTERNAL_SERVICE_TOKEN),
+  );
   validateLocalInngest(
     parsed.APP_ENV,
     parsed.INNGEST_DEV,
@@ -319,6 +348,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     appVersion: parsed.APP_VERSION,
     appOrigin: parsed.APP_ORIGIN,
     workflowsOrigin: parsed.WORKFLOWS_ORIGIN,
+    workflowsInternalBaseUrl: parsed.WORKFLOWS_INTERNAL_BASE_URL,
     logLevel: parsed.LOG_LEVEL,
     otelServiceName: parsed.OTEL_SERVICE_NAME,
     supabaseUrl: publicConfig.supabaseUrl,
@@ -329,6 +359,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     databaseUrl: parsed.DATABASE_URL,
     inngestEventKey: parsed.INNGEST_EVENT_KEY,
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
+    internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),
@@ -362,6 +393,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     INNGEST_SIGNING_KEY_FALLBACK: environment.INNGEST_SIGNING_KEY_FALLBACK,
     OPENAI_API_KEY: environment.OPENAI_API_KEY,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
+    INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
+    INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -401,6 +434,10 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     issues,
     validateHealthcheckToken(parsed.APP_ENV, parsed.HEALTHCHECK_TOKEN),
   );
+  pushIssue(
+    issues,
+    validateInternalServiceToken(parsed.APP_ENV, parsed.INTERNAL_SERVICE_TOKEN),
+  );
   if (parsed.INNGEST_SIGNING_KEY_FALLBACK !== undefined) {
     pushIssue(
       issues,
@@ -408,6 +445,16 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
         parsed.APP_ENV,
         "INNGEST_SIGNING_KEY_FALLBACK",
         parsed.INNGEST_SIGNING_KEY_FALLBACK,
+      ),
+    );
+  }
+  if (parsed.INSTANTLY_API_KEY !== undefined) {
+    pushIssue(
+      issues,
+      rejectPlaceholder(
+        parsed.APP_ENV,
+        "INSTANTLY_API_KEY",
+        parsed.INSTANTLY_API_KEY,
       ),
     );
   }
@@ -436,6 +483,10 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ? {}
       : { openAiApiKey: parsed.OPENAI_API_KEY }),
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
+    internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
+    ...(parsed.INSTANTLY_API_KEY === undefined
+      ? {}
+      : { instantlyApiKey: parsed.INSTANTLY_API_KEY }),
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),

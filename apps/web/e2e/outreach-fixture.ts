@@ -154,14 +154,14 @@ export async function createOutreachFixture(
         await owner.query(
           `insert into app.sending_inboxes (
              id, sending_domain_id, company_id, local_part, email,
-             sender_display_name, signature_text,
+             first_name, last_name, signature_text,
              warmup_status, warmup_enabled, slow_ramp_enabled,
              warmup_started_at, warmup_health_score, safe_to_send_at,
              health_status, last_health_sync_at
            )
            select
              $1::uuid, $2::uuid, $3::uuid, 'mike', $4::extensions.citext,
-             'Mike Delgado', 'Mike',
+             'Mike', 'Delgado', 'Mike Delgado',
              'warming', true, true, $5::timestamptz, 61,
              private.inbox_safe_to_send_at($5::timestamptz, policy.minimum_warmup_hours),
              'warming', $6::timestamptz
@@ -181,14 +181,14 @@ export async function createOutreachFixture(
           await owner.query(
             `insert into app.sending_inboxes (
                id, sending_domain_id, company_id, local_part, email,
-               sender_display_name, signature_text,
+               first_name, last_name, signature_text,
                warmup_status, warmup_enabled, slow_ramp_enabled,
                warmup_started_at, warmup_health_score, safe_to_send_at,
                health_status, last_health_sync_at
              )
              select
                $1::uuid, $2::uuid, $3::uuid, 'priya', $4::extensions.citext,
-               'Priya Nair', 'Priya',
+               'Priya', 'Nair', 'Priya Nair',
                'ready', true, true, $5::timestamptz, 96,
                private.inbox_safe_to_send_at($5::timestamptz, policy.minimum_warmup_hours),
                'healthy', $6::timestamptz
@@ -374,7 +374,7 @@ export async function countSetupIntents(companyId: string): Promise<number> {
       const result = await owner.query<{ readonly total: string }>(
         `select pg_catalog.count(*)::text as total
          from app.outbox_events as event_row
-         where event_row.event_type = 'role_sending.setup_requested'
+         where event_row.event_type = 'provena/role-sending.setup.requested.v1'
            and event_row.payload_json ->> 'companyId' = $1::text`,
         [companyId],
       );

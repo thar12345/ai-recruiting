@@ -21,16 +21,18 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
-    dailyCap: 30,
     email: "sarah@warpcareers.com",
     healthScore: 96,
     id: "11111111-1111-4111-8111-111111111111",
     localPart: "sarah",
     retiredAt: null,
-    senderDisplayName: "Sarah Chen at Warp",
-    signatureText: "Sarah",
+    firstName: "Sarah",
+    lastName: "Chen",
+    signatureText: "Sarah Chen\nWarp",
     slowRampEnabled: true,
     warmupEnabled: true,
+    warmupInboxCount: 118,
+    warmupSentCount: 123,
     warmupStartedAt: hoursBefore(500),
     warmupStatus: "ready",
     ...overrides,
@@ -74,10 +76,10 @@ function snapshot(
 }
 
 function viewFor(input: RoleOutreachSetupSnapshot) {
-  const identity = defaultSendingIdentity(
-    input.hiringManagerName,
-    input.companyName,
-  );
+  const identity = defaultSendingIdentity({
+    companyName: input.companyName,
+    hiringManagerName: input.hiringManagerName,
+  });
   return toOutreachSendingView(
     projectRoleOutreachSetup(input, now, identity.ok ? identity.value : null),
     "warpcareers.com",
@@ -122,21 +124,19 @@ describe("the Outreach sending view model", () => {
             email: "priya@warpcareers.com",
             id: "77777777-7777-4777-8777-777777777777",
             localPart: "priya",
-            senderDisplayName: "Priya Raman at Warp",
-            signatureText: "Priya",
+            firstName: "Priya",
+            lastName: "Raman",
+            signatureText: "Priya Raman\nWarp",
           }),
         ]),
       }),
     );
 
     expect(
-      view.inboxes.map((entry) => [
-        entry.senderDisplayName,
-        entry.signatureText,
-      ]),
+      view.inboxes.map((entry) => [entry.sendsAs, entry.signatureText]),
     ).toEqual([
-      ["Sarah Chen at Warp", "Sarah"],
-      ["Priya Raman at Warp", "Priya"],
+      ["Sarah Chen", "Sarah Chen\nWarp"],
+      ["Priya Raman", "Priya Raman\nWarp"],
     ]);
   });
 
@@ -152,15 +152,17 @@ describe("the Outreach sending view model", () => {
             email: "priya@warpcareers.com",
             id: "77777777-7777-4777-8777-777777777777",
             localPart: "priya",
-            senderDisplayName: "Priya Raman at Warp",
-            signatureText: "Priya",
+            firstName: "Priya",
+            lastName: "Raman",
+            signatureText: "Priya Raman\nWarp",
           }),
           inbox({
             email: "tom@warpcareers.com",
             id: "88888888-8888-4888-8888-888888888888",
             localPart: "tom",
-            senderDisplayName: "Tom Alvarez at Warp",
-            signatureText: "Tom",
+            firstName: "Tom",
+            lastName: "Alvarez",
+            signatureText: "Tom Alvarez\nWarp",
           }),
         ]),
       }),
@@ -181,8 +183,9 @@ describe("the Outreach sending view model", () => {
             healthScore: 61,
             id: "77777777-7777-4777-8777-777777777777",
             localPart: "priya",
-            senderDisplayName: "Priya Raman at Warp",
-            signatureText: "Priya",
+            firstName: "Priya",
+            lastName: "Raman",
+            signatureText: "Priya Raman\nWarp",
             warmupStatus: "warming",
           }),
         ]),
@@ -237,7 +240,8 @@ describe("the Outreach sending view model", () => {
     expect(view.campaignId).toBeNull();
     expect(view.campaignLockVersion).toBeNull();
     expect(view.proposedDomainName).toBe("warpcareers.com");
-    expect(view.proposedSenderDisplayName).toBe("Sarah Chen at Warp");
+    expect(view.proposedFirstName).toBe("Sarah");
+    expect(view.proposedLastName).toBe("Chen");
     expect(view.sendingCapacity).toBeNull();
     expect(view.launchGates).toEqual([
       "sequence_version",
@@ -247,11 +251,16 @@ describe("the Outreach sending view model", () => {
     ]);
   });
 
-  // PRD V1-OUT-5, amended: a cap the provider has not reported is reported as
-  // absent and blocks nothing. Provena's own figure still sets the capacity.
-  it("shows Provena's cap when the provider has reported none", () => {
+  // PRD V1-OUT-5, amended: the cap shown is Provena's policy figure, and it
+  // stands whether or not the provider has reported the sample behind the
+  // health score.
+  it("shows Provena's cap when the provider has reported no sample", () => {
     const view = viewFor(
-      snapshot({ inboxes: Object.freeze([inbox({ dailyCap: null })]) }),
+      snapshot({
+        inboxes: Object.freeze([
+          inbox({ warmupInboxCount: null, warmupSentCount: null }),
+        ]),
+      }),
     );
 
     expect(view.inboxes[0]).toMatchObject({

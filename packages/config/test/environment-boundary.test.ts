@@ -71,11 +71,12 @@ describe("deployment environment boundaries", () => {
     "WORKER_DATABASE_URL",
     "INNGEST_SIGNING_KEY",
     "INNGEST_SIGNING_KEY_FALLBACK",
+    "INSTANTLY_API_KEY",
   ])("rejects workflow-only %s from hosted web", (name) => {
     expect(() => assertWebDeploymentBoundary("staging", [name])).toThrow(name);
   });
 
-  it.each(["DATABASE_URL", "WORKFLOWS_ORIGIN"])(
+  it.each(["DATABASE_URL", "WORKFLOWS_ORIGIN", "WORKFLOWS_INTERNAL_BASE_URL"])(
     "rejects web-only %s from hosted workflows",
     (name) => {
       expect(() =>
@@ -83,6 +84,17 @@ describe("deployment environment boundaries", () => {
       ).toThrow(name);
     },
   );
+
+  it("allows the shared internal service token on both hosted sides", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["INTERNAL_SERVICE_TOKEN"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", [
+        "INTERNAL_SERVICE_TOKEN",
+      ]),
+    ).not.toThrow();
+  });
 
   it("rejects public variables from hosted workflows", () => {
     expect(() =>

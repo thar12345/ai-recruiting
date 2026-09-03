@@ -59,6 +59,91 @@ const roleDraftCommand = Object.freeze({
   weeklyApprovalTarget: 3,
 });
 
+const outboxEventId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const outboxClaimToken = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const outboxNow = new Date("2026-09-02T12:00:00.000Z");
+const outboxClaimInput = Object.freeze({
+  batchSize: 50,
+  claimToken: outboxClaimToken,
+  eventTypes: Object.freeze(["provena/role-sending.setup.requested.v1"]),
+  leaseSeconds: 300,
+  now: outboxNow,
+  workerId: "inngest:synthetic-run",
+});
+const outboxPublicationInput = Object.freeze({
+  claimToken: outboxClaimToken,
+  externalEventId: outboxEventId,
+  id: outboxEventId,
+  now: outboxNow,
+});
+const outboxFailureInput = Object.freeze({
+  claimToken: outboxClaimToken,
+  errorCode: "publisher_unavailable",
+  id: outboxEventId,
+  now: outboxNow,
+  plan: Object.freeze({
+    attemptCount: 1,
+    decision: "dead_letter" as const,
+    reason: "outbox_permanent_failure" as const,
+  }),
+});
+const operatorAlert = Object.freeze({
+  dedupeKey: `outbox_event:${outboxEventId}`,
+  reasonCode: "outbox_permanent_failure",
+  subjectId: outboxEventId,
+  subjectType: "outbox_event" as const,
+  type: "provider_failure" as const,
+});
+const providerEffectIdentity = Object.freeze({
+  idempotencyKey: `v1|send_sequence_step|${outboxEventId}`,
+  scope: "provider_effect:instantly",
+});
+const providerEffectClaimInput = Object.freeze({
+  ...providerEffectIdentity,
+  leaseSeconds: 300,
+  now: outboxNow,
+  requestFingerprint: providerEffectIdentity.idempotencyKey,
+});
+const providerEffectCompletionInput = Object.freeze({
+  ...providerEffectIdentity,
+  externalId: "external-1",
+  now: outboxNow,
+  resourceType: "sequence_message",
+});
+const providerEffectFailureInput = Object.freeze({
+  ...providerEffectIdentity,
+  errorCode: "provider_422",
+  now: outboxNow,
+});
+const providerEffectAmbiguityInput = Object.freeze({
+  ...providerEffectIdentity,
+  now: outboxNow,
+  reasonCode: "provider_exposes_no_queryable_resource",
+});
+const sendingSyncObservation = Object.freeze({
+  healthStatus: "warming",
+  observedAt: outboxNow,
+  providerReportedDailyCap: 30,
+  sendingInboxId: outboxEventId,
+  setupPending: false,
+  slowRampEnabled: true,
+  warmupHealthScore: 40,
+  warmupInboxCount: 9,
+  warmupSentCount: 10,
+  warmupStartedAt: new Date("2026-09-01T12:00:00.000Z"),
+  warmupStatus: "warming" as const,
+});
+const sendingSyncProvisioning = Object.freeze({
+  externalId: "sample@sync-lane.example.invalid",
+  sendingInboxId: outboxEventId,
+});
+const sendingSyncProbe = Object.freeze({
+  errorCode: null,
+  provider: "instantly" as const,
+  status: "connected" as const,
+});
+const sendingSyncConnection = Object.freeze({ provider: "instantly" as const });
+
 describe("runtime database client", () => {
   beforeEach(() => {
     prismaClient.disconnect.mockReset().mockResolvedValue(undefined);
@@ -334,10 +419,207 @@ describe("runtime database client", () => {
     await database.close();
   });
 
+  it("refuses outbox dispatch and operator tasks on a web handle before querying", async () => {
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    await expect(database.claim(outboxClaimInput)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    await expect(
+      database.markPublished(outboxPublicationInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordFailure(outboxFailureInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(database.raise(operatorAlert)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+    await database.close();
+  });
+
+  it("runs outbox dispatch and operator tasks on an open worker handle", async () => {
+    prismaClient.queryRaw
+      .mockResolvedValueOnce([
+        {
+          attemptCount: 0,
+          claimToken: outboxClaimInput.claimToken,
+          eventType: outboxClaimInput.eventTypes[0],
+          firstEligibleAt: outboxClaimInput.now,
+          id: outboxEventId,
+          leaseExpiresAt: new Date(outboxClaimInput.now.getTime() + 300_000),
+          payload: { schemaVersion: 1 },
+          payloadSchemaVersion: 1,
+        },
+      ])
+      .mockResolvedValueOnce([{ outcome: "finalized" }])
+      .mockResolvedValueOnce([{ outcome: "claim_lost" }])
+      .mockResolvedValueOnce([
+        { taskId: "99999999-9999-4999-8999-999999999999" },
+      ]);
+    const database = createDatabase(connectionString, { runtime: "worker" });
+
+    await expect(database.claim(outboxClaimInput)).resolves.toHaveLength(1);
+    await expect(database.markPublished(outboxPublicationInput)).resolves.toBe(
+      "finalized",
+    );
+    await expect(database.recordFailure(outboxFailureInput)).resolves.toBe(
+      "claim_lost",
+    );
+    await expect(database.raise(operatorAlert)).resolves.toBeUndefined();
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(4);
+
+    await database.close();
+    await expect(database.claim(outboxClaimInput)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    await expect(database.raise(operatorAlert)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(4);
+  });
+
+  it("refuses the provider-effect store on a web handle before querying", async () => {
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    await expect(
+      database.claimProviderEffect(providerEffectClaimInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.completeProviderEffect(providerEffectCompletionInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.failProviderEffect(providerEffectFailureInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.markProviderEffectAmbiguous(providerEffectAmbiguityInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.releaseProviderEffect(providerEffectIdentity),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+    await database.close();
+  });
+
+  it("runs the provider-effect store on an open worker handle", async () => {
+    prismaClient.queryRaw
+      .mockResolvedValueOnce([
+        { errorCode: null, externalId: null, outcome: "claimed" },
+      ])
+      .mockResolvedValueOnce([{ completed: true }])
+      .mockResolvedValueOnce([{ failed: true }])
+      .mockResolvedValueOnce([{ marked: true }])
+      .mockResolvedValueOnce([{ released: true }]);
+    const database = createDatabase(connectionString, { runtime: "worker" });
+
+    await expect(
+      database.claimProviderEffect(providerEffectClaimInput),
+    ).resolves.toEqual({ outcome: "claimed" });
+    await expect(
+      database.completeProviderEffect(providerEffectCompletionInput),
+    ).resolves.toBeUndefined();
+    await expect(
+      database.failProviderEffect(providerEffectFailureInput),
+    ).resolves.toBeUndefined();
+    await expect(
+      database.markProviderEffectAmbiguous(providerEffectAmbiguityInput),
+    ).resolves.toBeUndefined();
+    await expect(
+      database.releaseProviderEffect(providerEffectIdentity),
+    ).resolves.toBeUndefined();
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
+
+    await database.close();
+    await expect(
+      database.claimProviderEffect(providerEffectClaimInput),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.releaseProviderEffect(providerEffectIdentity),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
+  });
+
+  it("refuses the sending sync store on a web handle before querying", async () => {
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    await expect(
+      database.listMailboxesForSync({ limit: 10 }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordSendingInboxObservation(sendingSyncObservation),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordSendingInboxProvisioned(sendingSyncProvisioning),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordProviderConnectionProbe(sendingSyncProbe),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.loadProviderConnectionStatus(sendingSyncConnection),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+    await database.close();
+  });
+
+  it("runs the sending sync store on an open worker handle", async () => {
+    prismaClient.queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { domainStatus: "warming", inboxStatus: "warming" },
+      ])
+      .mockResolvedValueOnce([
+        { providerMappingId: "99999999-9999-4999-8999-999999999999" },
+      ])
+      .mockResolvedValueOnce([{ recorded: true }])
+      .mockResolvedValueOnce([
+        {
+          lastErrorCode: null,
+          lastHealthCheckAt: outboxNow,
+          status: "connected",
+        },
+      ]);
+    const database = createDatabase(connectionString, { runtime: "worker" });
+
+    await expect(database.listMailboxesForSync({ limit: 10 })).resolves.toEqual(
+      [],
+    );
+    await expect(
+      database.recordSendingInboxObservation(sendingSyncObservation),
+    ).resolves.toEqual({ domainStatus: "warming", inboxStatus: "warming" });
+    await expect(
+      database.recordSendingInboxProvisioned(sendingSyncProvisioning),
+    ).resolves.toEqual({
+      providerMappingId: "99999999-9999-4999-8999-999999999999",
+    });
+    await expect(
+      database.recordProviderConnectionProbe(sendingSyncProbe),
+    ).resolves.toBeUndefined();
+    await expect(
+      database.loadProviderConnectionStatus(sendingSyncConnection),
+    ).resolves.toEqual({
+      lastErrorCode: null,
+      lastHealthCheckAt: outboxNow,
+      status: "connected",
+    });
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
+
+    await database.close();
+    await expect(
+      database.listMailboxesForSync({ limit: 10 }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordSendingInboxObservation(sendingSyncObservation),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
+  });
+
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260903010000",
+        currentRevision: "20260904030000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -346,7 +628,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260903010000",
+      currentRevision: "20260904030000",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });
@@ -355,9 +637,9 @@ describe("runtime database client", () => {
     await database.close();
   });
 
-  // The Outreach tab reads each mailbox's person and the stored per-mailbox
-  // send cap, so the web runtime must refuse a database that predates them
-  // even if dashboard reads are present.
+  // The Outreach tab reads each mailbox's person and the warm-up sample
+  // counts through the inbox loader, so the web runtime must refuse a
+  // database that predates them even if dashboard reads are present.
   it("refuses a database below the web runtime floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {

@@ -1,6 +1,6 @@
 begin;
 
-select plan(37);
+select plan(41);
 
 select ok(
   exists (
@@ -99,8 +99,17 @@ select ok(
   'no approved-function-name table remains'
 );
 
+-- The provider's number is the one it reports, kept for display; Provena's own
+-- daily figure is the policy row. There is no second column and no literal.
 select ok(
   not exists (
+    select 1
+    from pg_catalog.pg_attribute as attribute
+    where attribute.attrelid = pg_catalog.to_regclass('app.sending_inboxes')
+      and attribute.attname = 'daily_cap'
+      and not attribute.attisdropped
+  )
+  and not exists (
     select 1
     from pg_catalog.pg_constraint as constraint_row
     where constraint_row.conrelid
@@ -111,11 +120,12 @@ select ok(
       and constraint_row.contype = 'c'
       and constraint_row.conname in (
         'sending_inboxes_daily_cap_check',
+        'sending_inboxes_provider_cap_check',
         'campaign_versions_cap_check'
       )
       and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%30%'
   ),
-  'no cap constraint hard-codes the thirty-a-day ceiling any more'
+  'the daily_cap column is gone and no cap constraint hard-codes thirty a day'
 );
 
 -- PRD V1-OUT-27: safe_to_send_at is the gate's output, so it cannot exist
@@ -294,17 +304,20 @@ from private.setup_role_sending(
   '[
     {
       "localPart": "sarah.chen",
-      "senderDisplayName": "Sarah Chen",
+      "firstName": "Sarah",
+      "lastName": "Chen",
       "signatureText": "Sarah Chen, Sending Fixture"
     },
     {
       "localPart": "mike.ross",
-      "senderDisplayName": "Mike Ross",
+      "firstName": "Mike",
+      "lastName": "Ross",
       "signatureText": "Mike Ross, Sending Fixture"
     },
     {
       "localPart": "rachel.zane",
-      "senderDisplayName": "Rachel Zane",
+      "firstName": "Rachel",
+      "lastName": "Zane",
       "signatureText": "Rachel Zane, Sending Fixture"
     }
   ]'::jsonb,
@@ -325,14 +338,22 @@ select is(
     select pg_catalog.count(*)::integer
     from app.outbox_events as event_row
     where event_row.idempotency_key = 'sending-fixture-setup-1'
-      and event_row.event_type = 'role_sending.setup_requested'
+      and event_row.event_type = 'provena/role-sending.setup.requested.v1'
       and event_row.status = 'pending'
       and event_row.payload_schema_version = 1
-      and not (event_row.payload_json ? 'domainName')
-      and not (event_row.payload_json ? 'senderDisplayName')
+      and (
+        select pg_catalog.array_agg(key_row.key order by key_row.key)
+        from pg_catalog.jsonb_object_keys(event_row.payload_json) as key_row(key)
+      ) = array[
+        'candidacyId', 'causationId', 'companyId', 'correlationId',
+        'outboxEventId', 'recordId', 'roleId', 'schemaVersion'
+      ]::text[]
+      and event_row.payload_json ->> 'outboxEventId' = event_row.id::text
+      and event_row.payload_json ->> 'recordId'
+        = (select setup_row.sending_domain_id::text from role_sending_setup as setup_row)
   ),
   1,
-  'setup appends one pending outbox row carrying identifiers only'
+  'setup appends one pending registered outbox row carrying the envelope only'
 );
 
 select is(
@@ -351,11 +372,12 @@ select is(
 );
 
 -- The mailbox is a person, so each one carries its own name rather than
--- borrowing one the campaign holds on everybody's behalf.
+-- borrowing one the campaign holds on everybody's behalf. The provider
+-- addresses that person by first and last name, so both are stored as typed.
 select is(
   (
     select pg_catalog.array_agg(
-      inbox_row.sender_display_name
+      inbox_row.first_name || ' ' || inbox_row.last_name
       order by inbox_row.local_part collate pg_catalog."C"
     )
     from app.sending_inboxes as inbox_row
@@ -364,6 +386,22 @@ select is(
   ),
   array['Mike Ross', 'Rachel Zane', 'Sarah Chen'],
   'every ordered mailbox carries the human it sends as'
+);
+
+select is(
+  (
+    select pg_catalog.array_agg(
+      loaded.inbox_first_name || ' ' || loaded.inbox_last_name
+      order by loaded.inbox_local_part collate pg_catalog."C"
+    )
+    from private.load_sending_inboxes(
+      '00000000-0000-4000-8000-000000000811',
+      '00000000-0000-4000-8000-000000000801',
+      (select setup_row.sending_domain_id from role_sending_setup as setup_row)
+    ) as loaded
+  ),
+  array['Mike Ross', 'Rachel Zane', 'Sarah Chen'],
+  'the inbox loader returns each person as a first and a last name'
 );
 
 select is(
@@ -386,7 +424,7 @@ select is(
       '00000000-0000-4000-8000-000000000801',
       '00000000-0000-4000-8000-000000000822',
       'sendingfixturecareers.example'::extensions.citext,
-      '[{"localPart": "sarah.chen", "senderDisplayName": "Sarah Chen",
+      '[{"localPart": "sarah.chen", "firstName": "Sarah", "lastName": "Chen",
          "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
       'sending-fixture-setup-1',
       '00000000-0000-4000-8000-000000000831'
@@ -416,7 +454,7 @@ select is(
       '00000000-0000-4000-8000-000000000801',
       '00000000-0000-4000-8000-000000000822',
       'secondfixturecareers.example'::extensions.citext,
-      '[{"localPart": "sarah.chen", "senderDisplayName": "Sarah Chen",
+      '[{"localPart": "sarah.chen", "firstName": "Sarah", "lastName": "Chen",
          "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
       'sending-fixture-setup-2',
       '00000000-0000-4000-8000-000000000832'
@@ -434,11 +472,13 @@ select is(
       '00000000-0000-4000-8000-000000000801',
       '00000000-0000-4000-8000-000000000823',
       'crowdedfixturecareers.example'::extensions.citext,
-      '[{"localPart": "one", "senderDisplayName": "One", "signatureText": "One"},
-        {"localPart": "two", "senderDisplayName": "Two", "signatureText": "Two"},
-        {"localPart": "three", "senderDisplayName": "Three",
+      '[{"localPart": "one", "firstName": "One", "lastName": "Mailbox",
+         "signatureText": "One"},
+        {"localPart": "two", "firstName": "Two", "lastName": "Mailbox",
+         "signatureText": "Two"},
+        {"localPart": "three", "firstName": "Three", "lastName": "Mailbox",
          "signatureText": "Three"},
-        {"localPart": "four", "senderDisplayName": "Four",
+        {"localPart": "four", "firstName": "Four", "lastName": "Mailbox",
          "signatureText": "Four"}]'::jsonb,
       'sending-fixture-setup-3',
       '00000000-0000-4000-8000-000000000833'
@@ -458,7 +498,7 @@ select is(
       '00000000-0000-4000-8000-000000000801',
       '00000000-0000-4000-8000-000000000823',
       'namelessfixturecareers.example'::extensions.citext,
-      '[{"localPart": "sarah.chen", "senderDisplayName": "   ",
+      '[{"localPart": "sarah.chen", "firstName": "   ", "lastName": "Chen",
          "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
       'sending-fixture-setup-4',
       '00000000-0000-4000-8000-000000000834'
@@ -466,6 +506,74 @@ select is(
   ),
   'invalid_request',
   'a mailbox with no human behind it is refused before anything is ordered'
+);
+
+-- The provider refuses the whole order on a blank last name, so the command
+-- refuses it first. A title belongs in the signature, not in place of a name.
+select is(
+  (
+    select surnameless.outcome
+    from private.setup_role_sending(
+      '00000000-0000-4000-8000-000000000811',
+      '00000000-0000-4000-8000-000000000801',
+      '00000000-0000-4000-8000-000000000823',
+      'surnamelesscareers.example'::extensions.citext,
+      '[{"localPart": "sarah.chen", "firstName": "Sarah", "lastName": "  ",
+         "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
+      'sending-fixture-setup-6',
+      '00000000-0000-4000-8000-000000000836'
+    ) as surnameless
+  ),
+  'invalid_request',
+  'a mailbox with a first name but no last name is refused'
+);
+
+select is(
+  (
+    select overlong.outcome
+    from private.setup_role_sending(
+      '00000000-0000-4000-8000-000000000811',
+      '00000000-0000-4000-8000-000000000801',
+      '00000000-0000-4000-8000-000000000823',
+      'overlongfirstcareers.example'::extensions.citext,
+      pg_catalog.jsonb_build_array(
+        pg_catalog.jsonb_build_object(
+          'localPart', 'sarah.chen',
+          'firstName', pg_catalog.repeat('S', 61),
+          'lastName', 'Chen',
+          'signatureText', 'Sarah Chen, Sending Fixture'
+        )
+      ),
+      'sending-fixture-setup-7',
+      '00000000-0000-4000-8000-000000000837'
+    ) as overlong
+  ),
+  'invalid_request',
+  'a first name longer than sixty characters is refused'
+);
+
+select is(
+  (
+    select overlong.outcome
+    from private.setup_role_sending(
+      '00000000-0000-4000-8000-000000000811',
+      '00000000-0000-4000-8000-000000000801',
+      '00000000-0000-4000-8000-000000000823',
+      'overlonglastcareers.example'::extensions.citext,
+      pg_catalog.jsonb_build_array(
+        pg_catalog.jsonb_build_object(
+          'localPart', 'sarah.chen',
+          'firstName', 'Sarah',
+          'lastName', pg_catalog.repeat('C', 61),
+          'signatureText', 'Sarah Chen, Sending Fixture'
+        )
+      ),
+      'sending-fixture-setup-8',
+      '00000000-0000-4000-8000-000000000838'
+    ) as overlong
+  ),
+  'invalid_request',
+  'a last name longer than sixty characters is refused'
 );
 
 select is(
@@ -476,7 +584,7 @@ select is(
       '00000000-0000-4000-8000-000000000802',
       '00000000-0000-4000-8000-000000000823',
       'revokedcareers.example'::extensions.citext,
-      '[{"localPart": "sarah.chen", "senderDisplayName": "Sarah Chen",
+      '[{"localPart": "sarah.chen", "firstName": "Sarah", "lastName": "Chen",
          "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
       'sending-fixture-setup-5',
       '00000000-0000-4000-8000-000000000835'
@@ -491,14 +599,14 @@ select is(
 select throws_ok(
   $$insert into app.sending_inboxes (
       sending_domain_id, company_id, local_part, email,
-      sender_display_name, signature_text
+      first_name, last_name, signature_text
     )
     select
       domain_row.id,
       domain_row.company_id,
       'sarah chen',
       'sarah chen@sendingfixturecareers.example'::extensions.citext,
-      'Sarah Chen',
+      'Sarah', 'Chen',
       'Sarah Chen, Sending Fixture'
     from app.sending_domains as domain_row
     where domain_row.domain_name
@@ -511,14 +619,14 @@ select throws_ok(
 select throws_ok(
   $$insert into app.sending_inboxes (
       sending_domain_id, company_id, local_part, email,
-      sender_display_name, signature_text
+      first_name, last_name, signature_text
     )
     select
       domain_row.id,
       domain_row.company_id,
       'sarah+chen',
       'sarah+chen@sendingfixturecareers.example'::extensions.citext,
-      'Sarah Chen',
+      'Sarah', 'Chen',
       'Sarah Chen, Sending Fixture'
     from app.sending_domains as domain_row
     where domain_row.domain_name
@@ -530,11 +638,11 @@ select throws_ok(
 
 select throws_ok(
   $$update app.sending_inboxes
-    set daily_cap = 0
+    set provider_reported_daily_cap = 0
     where local_part = 'sarah.chen'$$,
   '23514',
   null,
-  'the check constraint still refuses a cap of zero'
+  'the check constraint still refuses a provider-reported cap of zero'
 );
 
 -- The clock is satisfied and the health score is not, so the cases below prove

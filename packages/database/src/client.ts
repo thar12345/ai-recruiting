@@ -14,12 +14,14 @@ import type {
   OutreachSendingPort,
   OperatorAlertPort,
   OutboxDispatchPort,
+  ProviderIdempotencyPort,
   RoleBrainDiffPort,
   RoleBrainPort,
   RoleBrainGenerationPort,
   RoleBrainReviewPort,
   RoleDashboardPort,
   RoleIntakePort,
+  SendingSyncStore,
 } from "@provena/application";
 import type { PoolConfig } from "pg";
 
@@ -61,7 +63,15 @@ import {
   createOperatorAlertRepository,
   createOutboxRepository,
 } from "./outbox-repository.ts";
+import {
+  createProviderEffectRepository,
+  type ProviderEffectStore,
+} from "./provider-effect-repository.ts";
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
+import {
+  createSendingSyncRepository,
+  type SendingSyncDatabaseStore,
+} from "./sending-sync-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 export type DatabaseRuntime =
@@ -95,12 +105,14 @@ export interface Database
     OutreachSendingPort,
     OperatorAlertPort,
     OutboxDispatchPort,
+    ProviderEffectStore,
     RoleBrainDiffPort,
     RoleBrainGenerationPort,
     RoleBrainPort,
     RoleBrainReviewPort,
     RoleDashboardPort,
-    RoleIntakePort {
+    RoleIntakePort,
+    SendingSyncDatabaseStore {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
   readonly close: () => Promise<void>;
 }
@@ -297,7 +309,15 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const providerEffects = createProviderEffectRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const roleIntake = createRoleIntakeRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sendingSync = createSendingSyncRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -415,6 +435,16 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return outbox.claim(...arguments_);
     },
+    // The provider-effect store keeps its own member names because the port's
+    // `claim` shares a name with the outbox dispatch claim above;
+    // `providerIdempotencyFor(database)` presents them as the port.
+    claimProviderEffect: async (
+      ...arguments_: Parameters<ProviderIdempotencyPort["claim"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return providerEffects.claimProviderEffect(...arguments_);
+    },
     claimRoleBrainGeneration: async (
       ...arguments_: Parameters<
         RoleBrainGenerationPort["claimRoleBrainGeneration"]
@@ -430,6 +460,13 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return roleBrainDiff.claimRoleBrainDiff(...arguments_);
+    },
+    completeProviderEffect: async (
+      ...arguments_: Parameters<ProviderIdempotencyPort["complete"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return providerEffects.completeProviderEffect(...arguments_);
     },
     completeRoleBrainDiff: async (
       ...arguments_: Parameters<RoleBrainDiffPort["completeRoleBrainDiff"]>
@@ -590,6 +627,43 @@ export function createDatabase(
       }
       return memberAdministration.listActiveMembers(...arguments_);
     },
+    // The warm-up sync's store, reachable from the worker runtime only;
+    // `sendingSyncStoreFor(database)` presents these members as the port.
+    listMailboxesForSync: async (
+      ...arguments_: Parameters<SendingSyncStore["listMailboxesForSync"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingSync.listMailboxesForSync(...arguments_);
+    },
+    loadProviderConnectionStatus: async (
+      ...arguments_: Parameters<SendingSyncStore["loadConnectionStatus"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingSync.loadProviderConnectionStatus(...arguments_);
+    },
+    recordProviderConnectionProbe: async (
+      ...arguments_: Parameters<SendingSyncStore["recordConnectionProbe"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingSync.recordProviderConnectionProbe(...arguments_);
+    },
+    recordSendingInboxObservation: async (
+      ...arguments_: Parameters<SendingSyncStore["recordObservation"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingSync.recordSendingInboxObservation(...arguments_);
+    },
+    recordSendingInboxProvisioned: async (
+      ...arguments_: Parameters<SendingSyncStore["recordProvisioned"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingSync.recordSendingInboxProvisioned(...arguments_);
+    },
     loadRoleOutreachSetup: async (
       ...arguments_: Parameters<OutreachSendingPort["loadRoleOutreachSetup"]>
     ) => {
@@ -669,6 +743,13 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return roleBrainDiff.decideRoleBrainDiff(...arguments_);
     },
+    failProviderEffect: async (
+      ...arguments_: Parameters<ProviderIdempotencyPort["fail"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return providerEffects.failProviderEffect(...arguments_);
+    },
     failRoleBrainDiff: async (
       ...arguments_: Parameters<RoleBrainDiffPort["failRoleBrainDiff"]>
     ) => {
@@ -707,6 +788,13 @@ export function createDatabase(
       return companyBrainGeneration.heartbeatCompanyBrainGeneration(
         ...arguments_,
       );
+    },
+    markProviderEffectAmbiguous: async (
+      ...arguments_: Parameters<ProviderIdempotencyPort["markAmbiguous"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return providerEffects.markProviderEffectAmbiguous(...arguments_);
     },
     markPublished: async (
       ...arguments_: Parameters<OutboxDispatchPort["markPublished"]>
@@ -826,6 +914,13 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return operatorAlerts.raise(...arguments_);
+    },
+    releaseProviderEffect: async (
+      ...arguments_: Parameters<ProviderIdempotencyPort["release"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return providerEffects.releaseProviderEffect(...arguments_);
     },
     // Operator screens and background provider work both move candidates, so
     // this is the one port the worker runtime shares with the web runtime.

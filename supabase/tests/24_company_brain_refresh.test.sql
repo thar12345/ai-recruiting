@@ -5,7 +5,7 @@ select plan(52);
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260903010000'
+    where revision = '20260904030000'
       and minimum_runtime_revision = '20260827114317'
   ),
   'Company Brain refresh records an additive schema revision'

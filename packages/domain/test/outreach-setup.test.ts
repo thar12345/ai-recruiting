@@ -34,16 +34,18 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
-    dailyCap: 30,
     email: "sarah@warpcareers.com",
     healthScore: 96,
     id: "11111111-1111-4111-8111-111111111111",
     localPart: "sarah",
     retiredAt: null,
-    senderDisplayName: "Sarah Chen at Warp",
-    signatureText: "Sarah",
+    firstName: "Sarah",
+    lastName: "Chen",
+    signatureText: "Sarah Chen\nWarp",
     slowRampEnabled: true,
     warmupEnabled: true,
+    warmupInboxCount: 118,
+    warmupSentCount: 123,
     warmupStartedAt: hoursBefore(500),
     warmupStatus: "ready",
     ...overrides,
@@ -74,14 +76,12 @@ describe("sending inbox readiness", () => {
     expect(readiness.gate.ready).toBe(false);
   });
 
-  // PRD V1-OUT-5, amended: the provider's cap is informational, so a mailbox it
-  // has not reported one for is still sendable. What Provena will send from it
-  // is the policy figure, and that exists whether or not the provider answered.
-  // Provena's figure is what the mailbox may send, so it stands whether or not
-  // the provider has reported one of its own.
-  it("reports Provena's cap even when the provider has reported none", () => {
+  // The sample counts behind the health score are for review, not for the
+  // gate: a mailbox the provider has not reported them for is judged on the
+  // score and the clock alone.
+  it("does not read the sample counts as gate operands", () => {
     const readiness = evaluateSendingInbox(
-      inbox({ dailyCap: null }),
+      inbox({ warmupInboxCount: null, warmupSentCount: null }),
       policy,
       now,
     );
@@ -89,22 +89,6 @@ describe("sending inbox readiness", () => {
     expect(readiness.effectiveDailyCap).toBe(policy.inboxDailySendCap);
     expect(readiness.unusableReason).toBeNull();
     expect(readiness.sendable).toBe(true);
-  });
-
-  // The provider's own figure stays on the snapshot rather than becoming what
-  // the mailbox may send, so a disagreement between the two is visible instead
-  // of silently resolved in the provider's favour.
-  // against Provena's, so a disagreement between the two is visible on the card
-  // instead of being silently resolved in one direction.
-  it("does not let the provider's cap override Provena's", () => {
-    const readiness = evaluateSendingInbox(
-      inbox({ dailyCap: 17 }),
-      policy,
-      now,
-    );
-
-    expect(readiness.effectiveDailyCap).toBe(policy.inboxDailySendCap);
-    expect(readiness.inbox.dailyCap).toBe(17);
   });
 
   it.each([
@@ -142,21 +126,22 @@ describe("sending inbox readiness", () => {
   });
 
   // A Role's capacity is Provena's per-mailbox figure times the mailboxes that
-  // can send, not the sum of the caps the provider reported. Three warm
-  // mailboxes at fifteen a day is forty-five however the provider counts them,
-  // which is why the differing caps below do not move the answer.
+  // can send. Three warm mailboxes at fifteen a day is forty-five whatever the
+  // provider has reported about each of them.
   it("multiplies the policy cap by the mailboxes that can send", () => {
     const held = [
       inbox(),
       inbox({
-        dailyCap: 20,
         id: "44444444-4444-4444-8444-444444444444",
         localPart: "maya",
+        warmupInboxCount: 40,
+        warmupSentCount: 41,
       }),
       inbox({
-        dailyCap: null,
         id: "55555555-5555-4555-8555-555555555555",
         localPart: "daniel",
+        warmupInboxCount: null,
+        warmupSentCount: null,
       }),
     ].map((snapshot) => evaluateSendingInbox(snapshot, policy, now));
 
@@ -295,13 +280,17 @@ describe("the campaign launch decision", () => {
     ).toEqual({ ok: true });
   });
 
-  // PRD V1-OUT-5, amended: an unreported cap is not a launch precondition.
-  it("launches a mailbox whose cap the provider has not reported", () => {
+  // The sample counts are review data, not a launch precondition.
+  it("launches a mailbox whose sample counts the provider has not reported", () => {
     expect(
       evaluateCampaignLaunch({
         clientReviewedVersionId: versionId,
         currentVersionId: versionId,
-        inbox: evaluateSendingInbox(inbox({ dailyCap: null }), policy, now),
+        inbox: evaluateSendingInbox(
+          inbox({ warmupInboxCount: null, warmupSentCount: null }),
+          policy,
+          now,
+        ),
         publishedMemberCount: 3,
       }),
     ).toEqual({ ok: true });
@@ -463,38 +452,113 @@ describe("sending names and identity", () => {
     );
   });
 
-  // PRD V1-OUT-3: the identity defaults to the hiring manager.
-  it("defaults the sending identity to the hiring manager", () => {
-    expect(defaultSendingIdentity("Sarah Chen", "Warp")).toEqual({
+  // PRD V1-OUT-3: the identity defaults to the hiring manager. The provider
+  // addresses a person by first and last name, so the proposal is the pair
+  // rather than one display string, split at the last space.
+  it("proposes the hiring manager's first and last name", () => {
+    expect(
+      defaultSendingIdentity({
+        companyName: "Warp",
+        hiringManagerName: "Sarah Chen",
+      }),
+    ).toEqual({
       ok: true,
       value: {
-        senderDisplayName: "Sarah Chen at Warp",
-        signatureText: "Sarah Chen",
+        firstName: "Sarah",
+        lastName: "Chen",
+        signatureText: "Sarah Chen\nWarp",
       },
+    });
+    expect(
+      defaultSendingIdentity({
+        companyName: "Warp",
+        hiringManagerName: "  Mary   Anne  Chen ",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { firstName: "Mary Anne", lastName: "Chen" },
     });
   });
 
-  it("falls back to the company when no hiring manager is recorded", () => {
-    expect(defaultSendingIdentity(null, "Warp")).toEqual({
+  // A single-token name is not split into a name and nothing; the last name
+  // stays empty so the dialog asks for it instead of the order being refused.
+  it("leaves the last name empty when the manager has one name", () => {
+    expect(
+      defaultSendingIdentity({
+        companyName: "Warp",
+        hiringManagerName: "Sarah",
+      }),
+    ).toEqual({
       ok: true,
-      value: { senderDisplayName: "Warp", signatureText: "Warp" },
+      value: { firstName: "Sarah", lastName: "", signatureText: "Sarah\nWarp" },
     });
-    expect(defaultSendingIdentity("Sarah Chen", "   ")).toMatchObject({
+  });
+
+  it("proposes nothing but the company when no hiring manager is recorded", () => {
+    expect(
+      defaultSendingIdentity({ companyName: "Warp", hiringManagerName: null }),
+    ).toEqual({
+      ok: true,
+      value: { firstName: "", lastName: "", signatureText: "Warp" },
+    });
+    expect(
+      defaultSendingIdentity({
+        companyName: "   ",
+        hiringManagerName: "Sarah Chen",
+      }),
+    ).toMatchObject({
       error: { code: "invalid_sending_identity" },
       ok: false,
     });
   });
 
-  it("refuses an empty or oversized edited identity", () => {
-    expect(normalizeSendingIdentity("Sarah at Warp", "Sarah")).toEqual({
+  it("leaves a name the mailbox could not store empty", () => {
+    expect(
+      defaultSendingIdentity({
+        companyName: "Warp",
+        hiringManagerName: `${"S".repeat(61)} Chen`,
+      }),
+    ).toMatchObject({
       ok: true,
-      value: { senderDisplayName: "Sarah at Warp", signatureText: "Sarah" },
+      value: { firstName: "", lastName: "Chen" },
     });
-    expect(normalizeSendingIdentity("  ", "Sarah")).toMatchObject({
-      ok: false,
+  });
+
+  it("trims, collapses and bounds an edited identity", () => {
+    expect(
+      normalizeSendingIdentity({
+        firstName: "  Sarah ",
+        lastName: " Anne \t Chen",
+        signatureText: " Sarah Chen\nHead of Talent, Warp ",
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        firstName: "Sarah",
+        lastName: "Anne Chen",
+        signatureText: "Sarah Chen\nHead of Talent, Warp",
+      },
     });
-    expect(normalizeSendingIdentity("Sarah", "x".repeat(2_001))).toMatchObject({
-      ok: false,
-    });
+  });
+
+  it.each([
+    ["a blank first name", { firstName: "  " }],
+    ["a blank last name", { lastName: "" }],
+    ["a blank signature", { signatureText: " " }],
+    ["a first name over sixty characters", { firstName: "S".repeat(61) }],
+    ["a last name over sixty characters", { lastName: "C".repeat(61) }],
+    [
+      "a signature over two thousand characters",
+      { signatureText: "x".repeat(2_001) },
+    ],
+  ])("refuses an edited identity with %s", (_label, overrides) => {
+    expect(
+      normalizeSendingIdentity({
+        firstName: "Sarah",
+        lastName: "Chen",
+        signatureText: "Sarah Chen",
+        ...overrides,
+      }),
+    ).toMatchObject({ error: { code: "invalid_sending_identity" }, ok: false });
   });
 });

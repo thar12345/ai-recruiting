@@ -33,7 +33,6 @@ function isoHoursBefore(hours: number): string {
 
 function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
   return Object.freeze({
-    configuredDailyCap: null,
     effectiveDailyCap: 15,
     elapsedHours: 500,
     email: "sarah@warpcareers.com",
@@ -43,8 +42,8 @@ function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
     localPart: "sarah",
     safeToSendAt: isoHoursBefore(404),
     sendable: true,
-    senderDisplayName: "Sarah Chen at Warp",
-    signatureText: "Sarah",
+    sendsAs: "Sarah Chen",
+    signatureText: "Sarah Chen\nWarp",
     slowRampEnabled: true,
     timeProgress: 1,
     unmet: [],
@@ -74,8 +73,9 @@ function view(
     minimumWarmupHours: 96,
     proposedDomainName: "warpcareers.com",
     proposedInboxLocalParts: Object.freeze([] as const),
-    proposedSenderDisplayName: "Sarah Chen at Warp",
-    proposedSignatureText: "Sarah Chen",
+    proposedFirstName: "Sarah",
+    proposedLastName: "Chen",
+    proposedSignatureText: "Sarah Chen\nWarp",
     publishedMemberCount: 0,
     roleId: "66666666-6666-4666-8666-666666666666",
     sendingCapacity: 15,
@@ -122,7 +122,7 @@ describe("SendingSetupCard", () => {
               isCampaignInbox: false,
               localPart: "priya",
               sendable: false,
-              senderDisplayName: "Priya Raman at Warp",
+              sendsAs: "Priya Raman",
               signatureText: "Priya",
               warmupStatus: "warming",
             }),
@@ -133,9 +133,9 @@ describe("SendingSetupCard", () => {
       />,
     );
 
-    expect(screen.getByText("Sarah Chen at Warp")).toBeVisible();
+    expect(screen.getByText("Sarah Chen")).toBeVisible();
     expect(screen.getByText("sarah@warpcareers.com")).toBeVisible();
-    expect(screen.getByText("Priya Raman at Warp")).toBeVisible();
+    expect(screen.getByText("Priya Raman")).toBeVisible();
     expect(screen.getByText("priya@warpcareers.com")).toBeVisible();
   });
 
@@ -170,7 +170,7 @@ describe("SendingSetupCard", () => {
               id: "77777777-7777-4777-8777-777777777777",
               isCampaignInbox: false,
               localPart: "priya",
-              senderDisplayName: "Priya Raman at Warp",
+              sendsAs: "Priya Raman",
               signatureText: "Priya",
             }),
             inbox({
@@ -178,7 +178,7 @@ describe("SendingSetupCard", () => {
               id: "88888888-8888-4888-8888-888888888888",
               isCampaignInbox: false,
               localPart: "tom",
-              senderDisplayName: "Tom Alvarez at Warp",
+              sendsAs: "Tom Alvarez",
               signatureText: "Tom",
             }),
           ]),
@@ -504,8 +504,9 @@ describe("SetupSendingDialog", () => {
   function typePerson(
     position: number,
     person: Readonly<{
+      firstName: string;
+      lastName: string;
       localPart: string;
-      senderDisplayName: string;
       signatureText: string;
     }>,
   ) {
@@ -515,8 +516,11 @@ describe("SetupSendingDialog", () => {
     fireEvent.change(screen.getAllByLabelText("Mailbox address")[index]!, {
       target: { value: person.localPart },
     });
-    fireEvent.change(screen.getAllByLabelText("Sends as")[index]!, {
-      target: { value: person.senderDisplayName },
+    fireEvent.change(screen.getAllByLabelText("First name")[index]!, {
+      target: { value: person.firstName },
+    });
+    fireEvent.change(screen.getAllByLabelText("Last name")[index]!, {
+      target: { value: person.lastName },
     });
     fireEvent.change(screen.getAllByLabelText("Signs off as")[index]!, {
       target: { value: person.signatureText },
@@ -534,9 +538,10 @@ describe("SetupSendingDialog", () => {
 
     fireEvent.change(domain, { target: { value: "warprecruiting.com" } });
     typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
       localPart: "sarah",
-      senderDisplayName: "Sarah Chen at Warp",
-      signatureText: "Sarah",
+      signatureText: "Sarah Chen",
     });
 
     // The address preview follows the edited domain rather than the proposal.
@@ -548,9 +553,10 @@ describe("SetupSendingDialog", () => {
     ).toBe(
       JSON.stringify([
         {
+          firstName: "Sarah",
+          lastName: "Chen",
           localPart: "sarah",
-          senderDisplayName: "Sarah Chen at Warp",
-          signatureText: "Sarah",
+          signatureText: "Sarah Chen",
         },
       ]),
     );
@@ -559,13 +565,84 @@ describe("SetupSendingDialog", () => {
     ).toBeEnabled();
   });
 
+  // The provider refuses the whole order on a blank last name, so the dialog
+  // asks for both names on every row and holds the order until it has them.
+  it("asks for a first and a last name on every mailbox", () => {
+    openSetupDialog();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add another mailbox" }),
+    );
+
+    expect(screen.getAllByLabelText("First name")).toHaveLength(2);
+    expect(screen.getAllByLabelText("Last name")).toHaveLength(2);
+    expect(screen.getAllByLabelText("Mailbox address")).toHaveLength(2);
+    expect(screen.getAllByLabelText("Signs off as")).toHaveLength(2);
+
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "  ",
+      localPart: "sarah",
+      signatureText: "Sarah Chen",
+    });
+    typePerson(2, {
+      firstName: "Priya",
+      lastName: "Raman",
+      localPart: "priya",
+      signatureText: "Priya Raman",
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeDisabled();
+  });
+
+  // A refusal from the action names the row and the field, and the dialog
+  // puts it on that input rather than leaving the CPL to guess which of three
+  // people it meant.
+  it("places a refused name on the mailbox row the action named", async () => {
+    mocks.setupRoleSendingAction.mockResolvedValue({
+      code: "invalid-inbox-fields",
+      inboxFields: [{ field: "lastName", position: 2 }],
+      status: "error",
+    });
+    openSetupDialog();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add another mailbox" }),
+    );
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      signatureText: "Sarah Chen",
+    });
+    typePerson(2, {
+      firstName: "Priya",
+      lastName: "Raman",
+      localPart: "priya",
+      signatureText: "Priya Raman",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Check mailbox 2.",
+    );
+    const lastNames = screen.getAllByLabelText("Last name");
+    expect(lastNames[1]).toHaveAttribute("aria-invalid", "true");
+    expect(lastNames[0]).toHaveAttribute("aria-invalid", "false");
+    expect(
+      screen.getByText("Enter a last name of up to 60 characters."),
+    ).toBeVisible();
+  });
+
   it("refuses a malformed domain before the action is called", () => {
     openSetupDialog();
 
     typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
       localPart: "sarah",
-      senderDisplayName: "Sarah Chen at Warp",
-      signatureText: "Sarah",
+      signatureText: "Sarah Chen",
     });
     fireEvent.change(screen.getByLabelText("Domain"), {
       target: { value: "https://warp" },

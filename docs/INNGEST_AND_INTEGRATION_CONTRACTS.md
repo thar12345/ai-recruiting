@@ -1,15 +1,17 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime and the A2 Role Brain generation and weekly-diff slices are implemented. A2 registers and dispatches exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`, then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. A3 registers a separate singleton Company-only dispatcher and fenced `generate-company-brain-v1` worker for exactly `provena/company-brain.generate.requested.v1`. Its bounded OpenAI adapter requires web search and strict output; missing configuration selects a controlled no-call result. A daily 02:17 UTC scheduler persists at most 25 due monthly Company refresh intents and makes no provider call itself; the shared generator reloads section ownership and applies only exact-base machine-owned changes. Neither A2 nor A3 can claim Outreach or Engineer B events. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic outbox dispatcher, and the A2 Role Brain generation and weekly-diff slices are implemented. Production callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3 set, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, and `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`. A3 registers the fenced `generate-company-brain-v1` worker; its bounded OpenAI adapter requires web search and strict output, while missing configuration selects a controlled no-call result. A daily 02:17 UTC scheduler persists at most 25 due monthly Company refresh intents and makes no provider call itself; the shared generator reloads section ownership and applies only exact-base machine-owned changes. Provider-effect persistence and the internal sending-order verification route are implemented, but no checked workflow provisions sending or reconciles a provider yet. Neither A2 nor A3 can claim Outreach or Engineer B events. Webhook inbox, Slack, outreach execution, and the remaining business contracts below are still targets.<br>
 **Last updated:** September 3, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
 This document constrains future feature implementations. The separate workflow
-deployable, signed registry, local Inngest tooling, PII-free canary, A2 Role
-Brain paths, and A3 Company Brain generation path are checked. Inline Company
-creation owns its request envelope and pending intent; only the separate A3
-dispatcher can claim and consume it. Every other named business event/function remains owned by the
-feature that introduces its database state and user behavior.
+deployable, signed registry, local Inngest tooling, PII-free canary, generic
+outbox dispatcher, A2 Role Brain paths, and A3 Company Brain generation path
+are checked. Inline Company creation owns its request envelope and pending
+intent; only the separate A3 dispatcher can claim and consume it. Role sending
+setup remains owned by the generic dispatcher and has no checked consumer.
+Every other named business event/function remains owned by the feature that
+introduces its database state and user behavior.
 
 This document defines the durable-work and external-provider boundary. Inngest coordinates retries and waits; Supabase PostgreSQL remains the canonical source of truth.
 
@@ -20,6 +22,10 @@ apps/workflows/src/
 ├── app/api/health/route.ts
 ├── app/api/ready/route.ts
 ├── app/api/inngest/route.ts
+├── app/api/internal/sending-orders/route.ts
+├── lib/
+│   ├── bearer-token.ts
+│   └── sending-infrastructure.ts
 └── inngest/
     ├── client.ts
     ├── generate-role-brain-diff.ts
@@ -28,21 +34,36 @@ apps/workflows/src/
     ├── generate-company-brain.ts
     ├── infrastructure-canary.ts
     ├── outbox-dispatcher.ts
-    └── outbox-publisher.ts
+    ├── outbox-publisher.ts
+    └── refresh-company-brains.ts
 ```
 
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The nine-function list contains the triggerless PII-free canary, the exact A2
-and A3 dispatchers, the grounded Role Brain generator and weekly-diff generator,
-the Company Brain generator, and their SDK-registered terminal failure
-handlers. The process-level smoke test verifies that exact registry and invokes
-it through the local Inngest server. Deterministic tests compose the real A3
-factories with a fake research port, while production selects the bounded
-OpenAI port only from workflows-only configuration. This deliberately small function
-list needs no separate registry abstraction. A full-stack feature adds its
-consumer function when it introduces the corresponding execution behavior.
+The eleven-function list contains the triggerless PII-free canary, the mutually
+exclusive generic, A2, and A3 dispatchers, the grounded Role Brain generator and
+weekly-diff generator, the Company Brain generator, their SDK-registered
+terminal failure handlers, and the Company Brain refresh scheduler. The process-level smoke test verifies that exact
+registry and invokes it through the local Inngest server. Deterministic tests
+compose the real A3 factories with a fake research port, while production
+selects the bounded OpenAI port only from workflows-only configuration. This
+deliberately small function list needs no separate registry abstraction. A
+full-stack feature adds its consumer function when it introduces the
+corresponding execution behavior.
+
+`apps/workflows/src/app/api/internal/sending-orders/route.ts` is the checked
+internal route through which the web app will ask whether a sending domain is
+available and whether a whole order would be valid, without holding the
+Instantly key. It accepts `POST` only, authenticates a `Bearer` token against
+`INTERNAL_SERVICE_TOKEN` by comparing SHA-256 digests in constant time, caps the
+body at 8 KiB, and validates the request and its own response against the
+`@provena/contracts` sending-order schemas, which have no price field. Without
+`INSTANTLY_API_KEY` it answers `unverified/not_configured`; a rate limit,
+timeout, or other provider failure answers `unverified` rather than a product
+outcome, and the worker re-checks at order time. The route performs no side
+effect and logs only a correlation ID, mode, outcome, and status. No checked web
+code calls it yet.
 
 ## Typed event registry
 
@@ -67,22 +88,24 @@ Events contain opaque durable IDs and non-sensitive control values only. They ne
 
 Initial registry:
 
-| Event name                                          | `recordId` means                          | Consumer                  |
-| --------------------------------------------------- | ----------------------------------------- | ------------------------- |
-| `provena/outbox.scan.requested.v1`                  | requested Outbox Event or scan request ID | dispatcher                |
-| `provena/webhook.process.requested.v1`              | Webhook Inbox row                         | inbox processor           |
-| `provena/company-brain.generate.requested.v1`       | pending Company Brain `app.job_runs.id`   | brain generator           |
-| `provena/role-brain.generate.requested.v1`          | Role Brain generation request/AI run      | brain generator           |
-| `provena/role-brain.diff.requested.v1`              | Role Brain weekly-diff job                | brain diff generator      |
-| `provena/strategy.generate.requested.v1`            | Strategy generation request               | strategy generator        |
-| `provena/sourcing-run.execute.requested.v1`         | Sourcing Run                              | sourcing executor         |
-| `provena/candidate-evaluation.execute.requested.v1` | evaluation batch/job                      | evaluator                 |
-| `provena/publication.enrich.requested.v1`           | Campaign Publication Batch                | enrichment workflow       |
-| `provena/provider-command.execute.requested.v1`     | idempotent provider command               | provider command executor |
-| `provena/reply.classify.requested.v1`               | Reply                                     | classifier                |
-| `provena/message-draft.generate.requested.v1`       | Message Draft                             | drafting workflow         |
-| `provena/provider.reconcile.requested.v1`           | Provider Connection/cursor                | reconciler                |
-| `provena/recovery.scan.requested.v1`                | recovery scan record                      | stale-work recovery       |
+| Event name                                          | `recordId` means                          | Consumer                    |
+| --------------------------------------------------- | ----------------------------------------- | --------------------------- |
+| `provena/outbox.scan.requested.v1`                  | requested Outbox Event or scan request ID | dispatcher                  |
+| `provena/webhook.process.requested.v1`              | Webhook Inbox row                         | inbox processor             |
+| `provena/company-brain.generate.requested.v1`       | pending Company Brain `app.job_runs.id`   | brain generator             |
+| `provena/role-brain.generate.requested.v1`          | Role Brain generation request/AI run      | brain generator             |
+| `provena/role-brain.diff.requested.v1`              | Role Brain weekly-diff job                | brain diff generator        |
+| `provena/strategy.generate.requested.v1`            | Strategy generation request               | strategy generator          |
+| `provena/sourcing-run.execute.requested.v1`         | Sourcing Run                              | sourcing executor           |
+| `provena/candidate-evaluation.execute.requested.v1` | evaluation batch/job                      | evaluator                   |
+| `provena/publication.enrich.requested.v1`           | Campaign Publication Batch                | enrichment workflow         |
+| `provena/provider-command.execute.requested.v1`     | idempotent provider command               | provider command executor   |
+| `provena/role-sending.setup.requested.v1`           | sending domain                            | `provision-role-sending-v1` |
+| `provena/role-sending.mailbox.requested.v1`         | sending inbox                             | `provision-role-sending-v1` |
+| `provena/reply.classify.requested.v1`               | Reply                                     | classifier                  |
+| `provena/message-draft.generate.requested.v1`       | Message Draft                             | drafting workflow           |
+| `provena/provider.reconcile.requested.v1`           | Provider Connection/cursor                | reconciler                  |
+| `provena/recovery.scan.requested.v1`                | recovery scan record                      | stale-work recovery         |
 
 Outbox event types map one-to-one to a registry entry in checked-in code. Unknown event names or schema versions are dead-lettered with a safe operator task; they are never guessed or silently discarded.
 
@@ -90,22 +113,23 @@ Outbox event types map one-to-one to a registry entry in checked-in code. Unknow
 
 Every function has a stable ID, explicit trigger, owner lane, retry count, concurrency policy, and idempotency test. Initial limits are conservative and changed only from provider measurements:
 
-| Function ID                   | Trigger                                             | Lane        | Retries | Initial concurrency                            |
-| ----------------------------- | --------------------------------------------------- | ----------- | ------- | ---------------------------------------------- |
-| `dispatch-outbox-v1`          | event plus `*/1 * * * *` cron                       | recovery    | 8       | 1 per environment                              |
-| `process-webhook-inbox-v1`    | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
-| `generate-company-brain-v1`   | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
-| `generate-role-brain-v1`      | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
-| `generate-role-brain-diff-v1` | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
-| `generate-strategy-v1`        | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                            |
-| `execute-sourcing-run-v1`     | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
-| `evaluate-candidates-v1`      | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
-| `enrich-publication-v1`       | publication event                                   | integration | 8       | 10 total; 2 per Company/provider               |
-| `execute-provider-command-v1` | provider command event                              | interactive | 8       | 20 total; 1 per Candidacy and 2 per connection |
-| `classify-reply-v1`           | Reply event                                         | interactive | 5       | 10 total                                       |
-| `generate-message-draft-v1`   | Message Draft event                                 | interactive | 5       | 10 total                                       |
-| `reconcile-provider-v1`       | event/5-minute schedules by provider                | integration | 8       | 8 total; 1 per connection                      |
-| `recover-stale-work-v1`       | 5-minute cron                                       | recovery    | 5       | 1 per environment                              |
+| Function ID                                     | Trigger                                             | Lane        | Retries | Initial concurrency                            |
+| ----------------------------------------------- | --------------------------------------------------- | ----------- | ------- | ---------------------------------------------- |
+| `dispatch-outbox-v1` (live)                     | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
+| `enqueue-due-company-brain-refreshes-v1` (live) | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                              |
+| `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
+| `generate-company-brain-v1`                     | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
+| `generate-role-brain-v1`                        | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
+| `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
+| `generate-strategy-v1`                          | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                            |
+| `execute-sourcing-run-v1`                       | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
+| `evaluate-candidates-v1`                        | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
+| `enrich-publication-v1`                         | publication event                                   | integration | 8       | 10 total; 2 per Company/provider               |
+| `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 20 total; 1 per Candidacy and 2 per connection |
+| `classify-reply-v1`                             | Reply event                                         | interactive | 5       | 10 total                                       |
+| `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                                       |
+| `reconcile-provider-v1`                         | event/5-minute schedules by provider                | integration | 8       | 8 total; 1 per connection                      |
+| `recover-stale-work-v1`                         | 5-minute cron                                       | recovery    | 5       | 1 per environment                              |
 
 When the SDK supports two concurrency clauses, enforce both the total and keyed value. When a third ordering constraint is needed, use database claims/aggregate versions—not an in-memory mutex. Bulk work never shares a concurrency key with interactive Slack/Triage work.
 
@@ -124,9 +148,9 @@ Every provider call has an `AbortSignal` and explicit timeout. Initial HTTP time
 
 Business commands write `app.outbox_events` in the same transaction as projections/events. A web Server Action/Route Handler schedules `inngest.send(provena/outbox.scan.requested.v1)` with Next.js `after()` only after commit; workflow code performs the equivalent post-transaction send in a separate step. This is a latency optimization only and `after()` must never contain the business effect itself.
 
-The dispatcher also runs every minute and:
+The dispatcher `dispatch-outbox-v1` (`apps/workflows/src/inngest/outbox-dispatcher.ts`) also runs every minute with `concurrency: 1` and eight retries. Its scan trigger carries no event schema: the function reads PostgreSQL rather than the wake payload, and a schema there would make a manual invocation (`inngest api invoke-function provena-workflows dispatch-outbox-v1 --data '{}'`) fail validation. Inside its single `dispatch-outbox-batch` step it loops over batches until a claim returns no rows or 200 seconds have elapsed, whichever comes first, so a run finishes inside the client's 240-second checkpoint limit and the lease; the next minute's cron takes whatever remains. Each batch:
 
-1. calls `private.claim_outbox_events(batch_size => 50, lease_seconds => 300, worker_id, claim_token)`;
+1. calls `private.claim_outbox_events(batch_size => 50, lease_seconds => 300, worker_id, claim_token, dispatchable_event_types => outboxEventNames)`, the five-argument claim; the caller passes the registry's names from `@provena/contracts`, the database adapter and the function validate the list as a non-empty set of distinct `provena/<name>.vN` names, and only rows whose `event_type` is on it are claimed;
 2. validates each stored `event_type`, `schema_version`, and ID-only payload with the event registry;
 3. sends each event using the Outbox UUID as the external event ID;
 4. calls `private.mark_outbox_published(id, claim_token, inngest_event_id)` only after acceptance;
@@ -134,7 +158,7 @@ The dispatcher also runs every minute and:
 6. releases/reclaims the five-minute lease and schedules failed publication attempts after 5 seconds, 30 seconds, 2 minutes, 10 minutes, 30 minutes, 2 hours, and 6 hours, with deterministic +/-20% jitter derived from the Outbox UUID;
 7. after the eighth failed publication attempt or 24 hours since first eligibility—whichever arrives first—marks the row dead-letter and creates an `operator_tasks` row.
 
-The dispatcher never marks a batch published before all individual sends have succeeded. If Inngest accepted an event but the database acknowledgment failed, the event is sent again; the consumer's idempotency record makes the duplicate harmless. Use the Outbox UUID as the Inngest event ID and benefit from Inngest's 24-hour event-ID deduplication, but never treat that time-bounded platform dedupe as authoritative—database idempotency remains permanent for the effect's required retention.
+The dispatcher marks publication per row, never per batch, and logs one sanitized line per row (`outbox_event_id`, `event_name`, `outcome`, `error_code`) plus a count summary as the step result; payload contents are never logged. A database failure surfaces as `outbox_dispatch_failed` with the cause attached so Inngest retries the step. If Inngest accepted an event but the database acknowledgment failed, the event is sent again; the consumer's idempotency record makes the duplicate harmless. Use the Outbox UUID as the Inngest event ID and benefit from Inngest's 24-hour event-ID deduplication, but never treat that time-bounded platform dedupe as authoritative—database idempotency remains permanent for the effect's required retention.
 
 The A3 Company path is a separate capability-specific dispatcher. Its
 application/database port exposes no event-name argument and its SQL pins the
@@ -179,6 +203,7 @@ All routes below use the Node.js runtime.
 | `GET /api/health`                                   | public                                                                    | static process/version liveness                                              | under 100 ms                                       |
 | `GET /api/ready`                                    | bearer `HEALTHCHECK_TOKEN`                                                | database reachability + schema range                                         | under 1 second                                     |
 | `GET/POST/PUT /api/inngest`                         | Inngest signing protocol                                                  | function registration/invocation                                             | platform limit; workflow app only                  |
+| `POST /api/internal/sending-orders`                 | bearer `INTERNAL_SERVICE_TOKEN`                                           | domain availability or order simulation; no side effect, no price            | under 10 seconds; workflow app only                |
 
 Return `401` for a failed machine signature without revealing why. Return success for an already accepted duplicate. Rate-limit by provider/installation plus source network as a secondary signal; never trust IP allowlisting alone.
 
