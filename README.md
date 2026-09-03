@@ -29,7 +29,10 @@ pnpm dev
 `pnpm local:setup` starts local Supabase, rebuilds the local database from
 checked migrations and seeds, provisions the web and worker database logins,
 and creates ignored `.env.local` files. It resets only local data and does not
-need Supabase, Vercel, Inngest, Sentry, AWS, or provider credentials.
+need Supabase, Vercel, Inngest, Sentry, AWS, or provider credentials. Existing
+`.env.local` files are preserved, so a checkout created before
+`INTERNAL_SERVICE_TOKEN` became required must delete the root, `apps/web`, and
+`apps/workflows` files and rerun `pnpm local:setup` before the apps will start.
 
 Manual Google OAuth development uses a private, ignored three-address allowlist.
 Run `pnpm local:members:configure` once per worktree and enter the exact Google
@@ -326,6 +329,12 @@ Add Inngest functions under `apps/workflows/src/inngest/` and register them in
 `apps/workflows/src/app/api/inngest/route.ts`. With `pnpm dev` running, the
 Inngest Dev Server shows registered functions, events, runs, retries, steps,
 and output.
+
+The workflows app also serves `POST /api/internal/sending-orders`, which the
+web app will call with the shared `INTERNAL_SERVICE_TOKEN` to check a sending
+domain or simulate an order. Without `INSTANTLY_API_KEY` it answers
+`{ "outcome": "unverified", "reason": "not_configured" }`; it never places an
+order or returns a price.
 
 ```sh
 pnpm --filter @provena/workflows test
