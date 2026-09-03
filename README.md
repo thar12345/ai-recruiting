@@ -131,7 +131,11 @@ settings change. Archiving a Role stops its campaign and keeps its domain and
 mailboxes attached, so un-archiving restores them. That slice appends one
 `app.outbox_events` row and makes no provider call; the generic
 `dispatch-outbox-v1` publishes it to Inngest, where no function consumes it yet,
-so no external side effect exists. The checked Roles workspace slice adds
+so no external side effect exists. The database also holds the worker-only
+warm-up sync functions (list mailboxes to observe, record an observation under
+Provena's readiness gate, record a provisioned mailbox, record and read the
+connection probe) and the seeded global Instantly connection row in `pending`;
+no workflow calls them yet. The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
 Role route identity, plus atomic Draft intake for an existing active Company or
 a Company created inline on final submission. Inline creation also stores the

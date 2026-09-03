@@ -23,7 +23,9 @@ and Provena's fifteen-a-day per-mailbox cap are stored rows rather than
 constants, and nothing enforces that cap yet because nothing sends yet. That slice
 appends an outbox row and makes no provider call; the generic
 `dispatch-outbox-v1` publishes it to Inngest, where no function consumes it yet,
-so no external side effect exists. The workflows app also exposes
+so no external side effect exists. The worker-only warm-up sync functions and
+the seeded `pending` global Instantly connection row exist in the database, but
+no workflow calls them yet. The workflows app also exposes
 one authenticated internal route, `POST /api/internal/sending-orders`, that
 checks a sending domain's availability or simulates an order through the
 Instantly adapter when `INSTANTLY_API_KEY` is configured and answers

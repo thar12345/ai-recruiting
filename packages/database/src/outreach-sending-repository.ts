@@ -34,6 +34,8 @@ const canonicalUuidPattern =
 const uuidInputPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const maximumInboxesPerDomain = 50;
+// PostgreSQL's integer ceiling: the sample counts are `integer` columns.
+const maximumInteger = 2_147_483_647;
 const maximumIdempotencyKeyLength = 200;
 const maximumTextLength = 2_000;
 const maximumPersonNameLength = 60;
@@ -82,7 +84,6 @@ const summaryKeys = Object.freeze([
 ] as const);
 
 const inboxKeys = Object.freeze([
-  "inboxDailyCap",
   "inboxEmail",
   "inboxFirstName",
   "inboxHealthStatus",
@@ -96,6 +97,8 @@ const inboxKeys = Object.freeze([
   "inboxSlowRampEnabled",
   "inboxWarmupEnabled",
   "inboxWarmupHealthScore",
+  "inboxWarmupInboxCount",
+  "inboxWarmupSentCount",
   "inboxWarmupStartedAt",
   "inboxWarmupStatus",
 ] as const);
@@ -300,7 +303,6 @@ function mapCampaign(
 function mapInbox(row: unknown): SendingInboxSnapshot {
   if (!isRecord(row) || !hasExactKeys(row, inboxKeys)) fail();
   return Object.freeze({
-    dailyCap: readNullableSmallInt(row.inboxDailyCap, 1, 32_767),
     email: readText(row.inboxEmail),
     firstName: readText(row.inboxFirstName),
     healthScore: readNullableSmallInt(row.inboxWarmupHealthScore, 0, 100),
@@ -311,6 +313,16 @@ function mapInbox(row: unknown): SendingInboxSnapshot {
     signatureText: readText(row.inboxSignatureText),
     slowRampEnabled: readBoolean(row.inboxSlowRampEnabled),
     warmupEnabled: readBoolean(row.inboxWarmupEnabled),
+    warmupInboxCount: readNullableSmallInt(
+      row.inboxWarmupInboxCount,
+      0,
+      maximumInteger,
+    ),
+    warmupSentCount: readNullableSmallInt(
+      row.inboxWarmupSentCount,
+      0,
+      maximumInteger,
+    ),
     warmupStartedAt: readNullableDate(row.inboxWarmupStartedAt),
     warmupStatus: readMember<InboxWarmupStatus>(
       row.inboxWarmupStatus,
@@ -352,8 +364,9 @@ export function createOutreachSendingRepository(
         loaded.inbox_warmup_enabled as "inboxWarmupEnabled",
         loaded.inbox_warmup_started_at as "inboxWarmupStartedAt",
         loaded.inbox_warmup_health_score as "inboxWarmupHealthScore",
+        loaded.inbox_warmup_sent_count as "inboxWarmupSentCount",
+        loaded.inbox_warmup_inbox_count as "inboxWarmupInboxCount",
         loaded.inbox_slow_ramp_enabled as "inboxSlowRampEnabled",
-        loaded.inbox_daily_cap as "inboxDailyCap",
         loaded.inbox_safe_to_send_at as "inboxSafeToSendAt",
         loaded.inbox_health_status as "inboxHealthStatus",
         loaded.inbox_last_health_sync_at as "inboxLastHealthSyncAt",

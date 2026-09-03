@@ -99,8 +99,17 @@ select ok(
   'no approved-function-name table remains'
 );
 
+-- The provider's number is the one it reports, kept for display; Provena's own
+-- daily figure is the policy row. There is no second column and no literal.
 select ok(
   not exists (
+    select 1
+    from pg_catalog.pg_attribute as attribute
+    where attribute.attrelid = pg_catalog.to_regclass('app.sending_inboxes')
+      and attribute.attname = 'daily_cap'
+      and not attribute.attisdropped
+  )
+  and not exists (
     select 1
     from pg_catalog.pg_constraint as constraint_row
     where constraint_row.conrelid
@@ -111,11 +120,12 @@ select ok(
       and constraint_row.contype = 'c'
       and constraint_row.conname in (
         'sending_inboxes_daily_cap_check',
+        'sending_inboxes_provider_cap_check',
         'campaign_versions_cap_check'
       )
       and pg_catalog.pg_get_constraintdef(constraint_row.oid) like '%30%'
   ),
-  'no cap constraint hard-codes the thirty-a-day ceiling any more'
+  'the daily_cap column is gone and no cap constraint hard-codes thirty a day'
 );
 
 -- PRD V1-OUT-27: safe_to_send_at is the gate's output, so it cannot exist
@@ -628,11 +638,11 @@ select throws_ok(
 
 select throws_ok(
   $$update app.sending_inboxes
-    set daily_cap = 0
+    set provider_reported_daily_cap = 0
     where local_part = 'sarah.chen'$$,
   '23514',
   null,
-  'the check constraint still refuses a cap of zero'
+  'the check constraint still refuses a provider-reported cap of zero'
 );
 
 -- The clock is satisfied and the health score is not, so the cases below prove

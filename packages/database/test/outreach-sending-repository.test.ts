@@ -55,7 +55,6 @@ const summaryRow = Object.freeze({
 });
 
 const inboxRow = Object.freeze({
-  inboxDailyCap: 30,
   inboxEmail: "sarah@warpcareers.com",
   inboxFirstName: "Sarah",
   inboxHealthStatus: "healthy",
@@ -69,6 +68,8 @@ const inboxRow = Object.freeze({
   inboxSlowRampEnabled: true,
   inboxWarmupEnabled: true,
   inboxWarmupHealthScore: 96,
+  inboxWarmupInboxCount: 118,
+  inboxWarmupSentCount: 123,
   inboxWarmupStartedAt: warmupStartedAt,
   inboxWarmupStatus: "ready",
 });
@@ -145,7 +146,6 @@ describe("loading the Role outreach setup", () => {
     // identity per inbox rather than once for the Role.
     expect(setup?.inboxes).toEqual([
       {
-        dailyCap: 30,
         email: "sarah@warpcareers.com",
         firstName: "Sarah",
         healthScore: 96,
@@ -156,6 +156,8 @@ describe("loading the Role outreach setup", () => {
         signatureText: "Sarah",
         slowRampEnabled: true,
         warmupEnabled: true,
+        warmupInboxCount: 118,
+        warmupSentCount: 123,
         warmupStartedAt,
         warmupStatus: "ready",
       },

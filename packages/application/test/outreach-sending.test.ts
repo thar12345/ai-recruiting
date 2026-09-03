@@ -33,7 +33,6 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
-    dailyCap: 30,
     email: "sarah@warpcareers.com",
     healthScore: 96,
     id: "11111111-1111-4111-8111-111111111111",
@@ -43,6 +42,8 @@ function inbox(
     lastName: "Chen",
     signatureText: "Sarah Chen\nWarp",
     slowRampEnabled: true,
+    warmupInboxCount: 118,
+    warmupSentCount: 123,
     warmupEnabled: true,
     warmupStartedAt: hoursBefore(500),
     warmupStatus: "ready",

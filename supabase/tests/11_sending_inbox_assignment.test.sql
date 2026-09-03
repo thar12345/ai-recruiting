@@ -606,6 +606,8 @@ select throws_ok(
 select lives_ok(
   $$update app.sending_inboxes as inbox_row
     set warmup_health_score = 91,
+        warmup_sent_count = 140,
+        warmup_inbox_count = 127,
         health_status = 'healthy',
         last_health_sync_at = pg_catalog.transaction_timestamp()
     where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
@@ -622,7 +624,7 @@ select lives_ok(
     set first_name = inbox_row.first_name,
         last_name = inbox_row.last_name,
         signature_text = inbox_row.signature_text,
-        daily_cap = 25
+        provider_reported_daily_cap = 25
     where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
   'a full-row write carrying the identity it already has is not a change'
 );

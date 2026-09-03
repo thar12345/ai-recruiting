@@ -34,7 +34,6 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
-    dailyCap: 30,
     email: "sarah@warpcareers.com",
     healthScore: 96,
     id: "11111111-1111-4111-8111-111111111111",
@@ -45,6 +44,8 @@ function inbox(
     signatureText: "Sarah Chen\nWarp",
     slowRampEnabled: true,
     warmupEnabled: true,
+    warmupInboxCount: 118,
+    warmupSentCount: 123,
     warmupStartedAt: hoursBefore(500),
     warmupStatus: "ready",
     ...overrides,
@@ -75,14 +76,12 @@ describe("sending inbox readiness", () => {
     expect(readiness.gate.ready).toBe(false);
   });
 
-  // PRD V1-OUT-5, amended: the provider's cap is informational, so a mailbox it
-  // has not reported one for is still sendable. What Provena will send from it
-  // is the policy figure, and that exists whether or not the provider answered.
-  // Provena's figure is what the mailbox may send, so it stands whether or not
-  // the provider has reported one of its own.
-  it("reports Provena's cap even when the provider has reported none", () => {
+  // The sample counts behind the health score are for review, not for the
+  // gate: a mailbox the provider has not reported them for is judged on the
+  // score and the clock alone.
+  it("does not read the sample counts as gate operands", () => {
     const readiness = evaluateSendingInbox(
-      inbox({ dailyCap: null }),
+      inbox({ warmupInboxCount: null, warmupSentCount: null }),
       policy,
       now,
     );
@@ -90,22 +89,6 @@ describe("sending inbox readiness", () => {
     expect(readiness.effectiveDailyCap).toBe(policy.inboxDailySendCap);
     expect(readiness.unusableReason).toBeNull();
     expect(readiness.sendable).toBe(true);
-  });
-
-  // The provider's own figure stays on the snapshot rather than becoming what
-  // the mailbox may send, so a disagreement between the two is visible instead
-  // of silently resolved in the provider's favour.
-  // against Provena's, so a disagreement between the two is visible on the card
-  // instead of being silently resolved in one direction.
-  it("does not let the provider's cap override Provena's", () => {
-    const readiness = evaluateSendingInbox(
-      inbox({ dailyCap: 17 }),
-      policy,
-      now,
-    );
-
-    expect(readiness.effectiveDailyCap).toBe(policy.inboxDailySendCap);
-    expect(readiness.inbox.dailyCap).toBe(17);
   });
 
   it.each([
@@ -143,21 +126,22 @@ describe("sending inbox readiness", () => {
   });
 
   // A Role's capacity is Provena's per-mailbox figure times the mailboxes that
-  // can send, not the sum of the caps the provider reported. Three warm
-  // mailboxes at fifteen a day is forty-five however the provider counts them,
-  // which is why the differing caps below do not move the answer.
+  // can send. Three warm mailboxes at fifteen a day is forty-five whatever the
+  // provider has reported about each of them.
   it("multiplies the policy cap by the mailboxes that can send", () => {
     const held = [
       inbox(),
       inbox({
-        dailyCap: 20,
         id: "44444444-4444-4444-8444-444444444444",
         localPart: "maya",
+        warmupInboxCount: 40,
+        warmupSentCount: 41,
       }),
       inbox({
-        dailyCap: null,
         id: "55555555-5555-4555-8555-555555555555",
         localPart: "daniel",
+        warmupInboxCount: null,
+        warmupSentCount: null,
       }),
     ].map((snapshot) => evaluateSendingInbox(snapshot, policy, now));
 
@@ -296,13 +280,17 @@ describe("the campaign launch decision", () => {
     ).toEqual({ ok: true });
   });
 
-  // PRD V1-OUT-5, amended: an unreported cap is not a launch precondition.
-  it("launches a mailbox whose cap the provider has not reported", () => {
+  // The sample counts are review data, not a launch precondition.
+  it("launches a mailbox whose sample counts the provider has not reported", () => {
     expect(
       evaluateCampaignLaunch({
         clientReviewedVersionId: versionId,
         currentVersionId: versionId,
-        inbox: evaluateSendingInbox(inbox({ dailyCap: null }), policy, now),
+        inbox: evaluateSendingInbox(
+          inbox({ warmupInboxCount: null, warmupSentCount: null }),
+          policy,
+          now,
+        ),
         publishedMemberCount: 3,
       }),
     ).toEqual({ ok: true });
