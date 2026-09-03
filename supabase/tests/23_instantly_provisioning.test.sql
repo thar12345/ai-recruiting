@@ -133,7 +133,42 @@ select ok(
 insert into auth.users (id)
 values ('00000000-0000-4000-8000-000000002301');
 
+-- This suite asserts what an order does before and after the global Instantly
+-- connection exists, so it must start without one. `app.provider_connections`
+-- is an exported table, so that row survives a deploy, and the deployed
+-- reconciliation cron probes every fifteen minutes, so a live database already
+-- carries it. Establish the pre-probe state here instead of assuming a pristine
+-- database; the surrounding transaction rolls the removal back.
+select coalesce(
+  (
+    select connection_row.id
+    from app.provider_connections as connection_row
+    where connection_row.provider = 'instantly'
+      and connection_row.scope_type = 'global'
+      and connection_row.scope_key = 'global'
+  ),
+  '00000000-0000-4000-8000-0000000023ff'::uuid
+) as probed_connection_id
+\gset
+
 set local role provena_migrator;
+
+-- Everything that can point at the row is `on delete restrict`, so the pointers
+-- go first. A table that gains such a pointer later fails loudly here rather
+-- than leaving the suite dependent on live state again.
+update app.sending_inboxes
+set provider_connection_id = null, provider_mapping_id = null
+where provider_connection_id = :'probed_connection_id'::uuid;
+
+update app.sending_domains
+set provider_connection_id = null, provider_mapping_id = null
+where provider_connection_id = :'probed_connection_id'::uuid;
+
+delete from app.provider_object_mappings
+where provider_connection_id = :'probed_connection_id'::uuid;
+
+delete from app.provider_connections
+where id = :'probed_connection_id'::uuid;
 
 insert into app.members (id, auth_user_id, email, display_name)
 values (
@@ -610,7 +645,12 @@ select is(
   (
     select pg_catalog.count(*)::integer
     from app.provider_object_mappings as mapping_row
+    join app.provider_connections as connection_row
+      on connection_row.id = mapping_row.provider_connection_id
     where mapping_row.object_type = 'dfy_domain'
+      and connection_row.provider = 'instantly'
+      and connection_row.scope_type = 'global'
+      and connection_row.scope_key = 'global'
   ),
   2,
   'two recorded orders leave exactly two domain mappings'
