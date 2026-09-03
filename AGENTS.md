@@ -63,10 +63,10 @@ an all-rejected set creates none. Diff generation never changes Brain pointers,
 and application preserves the prior approved pointer and relocks the tabs.
 Missing configuration, provider credits, refusal, timeout, invalid output, and
 exhausted retries are controlled visible states. Local and CI tests use synthetic
-transcripts and fake provider responses. The generic dispatcher publishes the
-role-sending event, which has no checked consumer. Company Brain intent remains
-queued because the singleton A3 dispatcher and generator factories are not
-registered in the production route on this stack layer. An active Member can edit any current
+transcripts and fake provider responses. The A2 dispatcher publishes exactly
+the two Role Brain events, the A3 dispatcher publishes exactly the Company
+Brain event, and the generic dispatcher publishes registered events outside
+those sets. The role-sending event has no checked consumer yet. An active Member can edit any current
 Brain section; each save
 creates an immutable human-authored version, preserves item/evidence lineage,
 and requires an explicit exemption for a source-free fact. Exact-current
@@ -118,7 +118,8 @@ machine section when new research is unknown, and loses to any intervening
 edit through exact pointer/lock fencing. All-human work skips without an AI
 run, and no-change results retain usage evidence without a redundant version.
 Local and CI tests use synthetic evaluation cases and injected fake provider
-responses, never paid calls. The Companies home remains
+responses, never paid calls. This stack did not deploy A3, activate a hosted
+provider account, call OpenAI live, or add Crunchbase. The Companies home remains
 deterministic preview data, but its Warp and Nimbus rows are labelled and
 non-navigable so they cannot masquerade as persisted Company detail.
 The remaining Role panels are still fixture-backed until their vertical slices
@@ -138,8 +139,9 @@ add/reactivation and final-Member-safe revocation commands; revocation blocks
 the next guarded request without globally deleting Supabase sessions. Hosted
 Auth, Member bootstrap, and provider-account activation remain environment-owned
 release decisions. The checked A2 Role Brain and A3 Company Brain adapters are
-the only AI execution paths; Instantly reconciliation is the only other checked
-provider network path. Other product mutations remain inactive
+the only AI execution paths. The no-order Instantly verification/simulation
+route and the Instantly reconciler described above are the only other checked
+provider network paths. Other product mutations remain inactive
 until their feature-owned vertical slices land. Verify this boundary in the code and `README.md`; update
 this section and the README when it changes. Never invent an API, table,
 provider capability, or deployment merely because a target document describes

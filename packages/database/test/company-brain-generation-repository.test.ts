@@ -65,6 +65,36 @@ describe("Company Brain generation repository", () => {
       claim: { aiRunId: ids.aiRun, company: { name: "Example" } },
       outcome: "claimed",
     });
+    const claimSql = execute.mock.calls[0]?.[0].join("?");
+    expect(claimSql).toContain("?::pg_catalog.int4");
+    expect(claimSql).not.toContain("pg_catalog.integer");
+  });
+
+  it("uses catalog-native scalar types for a provider failure", async () => {
+    const execute = vi
+      .fn<CompanyBrainGenerationQueryExecutor>()
+      .mockResolvedValue([{ jobStatus: "failed", outcome: "failed" }]);
+    await expect(
+      createCompanyBrainGenerationRepository(
+        execute,
+      ).failCompanyBrainGeneration({
+        aiRunId: ids.aiRun,
+        claimToken: ids.claim,
+        errorCode: "provider_refused",
+        inputTokenCount: 0,
+        jobId: ids.job,
+        outputTokenCount: 0,
+        providerResponseId: null,
+        retryable: false,
+        toolCallCount: 0,
+        usageMeasurementStatus: "unknown",
+      }),
+    ).resolves.toEqual({ jobStatus: "failed", outcome: "failed" });
+    const failureSql = execute.mock.calls[0]?.[0].join("?");
+    expect(failureSql).toContain("?::pg_catalog.bool");
+    expect(failureSql).toContain("?::pg_catalog.int4");
+    expect(failureSql).not.toContain("pg_catalog.boolean");
+    expect(failureSql).not.toContain("pg_catalog.integer");
   });
 
   it("rejects content on a non-claim outcome", async () => {

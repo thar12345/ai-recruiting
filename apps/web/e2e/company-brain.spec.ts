@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+
+import type { Page } from "@playwright/test";
+
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, test } from "./authenticated-test";
@@ -5,9 +9,67 @@ import {
   createCompanyBrainFixture,
   type CompanyBrainFixtureState,
 } from "./company-brain-fixture";
-import { createStoredRoleFixture } from "./roles-dashboard-fixture";
+import { settleLatestCompanyBrainJob } from "./company-brain-harness-client";
+import {
+  createStoredRoleFixture,
+  readInlineCompanyDraftEvidence,
+} from "./roles-dashboard-fixture";
 
 const brain = englishMessages.Product.Company.brain;
+const roles = englishMessages.Product.Roles;
+
+async function createInlineCompany(page: Page) {
+  const suffix = randomUUID().slice(0, 8);
+  const companyName = `A3 Journey Company ${suffix}`;
+  const roleTitle = `A3 Journey Role ${suffix}`;
+
+  await page.goto("/roles");
+  await page.getByRole("button", { name: roles.create.trigger }).click();
+  const dialog = page.getByRole("dialog", { name: roles.create.title });
+  const companyInput = dialog.getByLabel(roles.create.company.label);
+  await dialog
+    .getByRole("button", { name: roles.create.company.triggerLabel })
+    .click();
+  await companyInput.fill(companyName);
+  await page.getByRole("option", { name: roles.create.company.add }).click();
+  const companyNameInput = dialog.getByLabel(
+    roles.create.company.newName.label,
+  );
+  await expect(companyNameInput).toBeFocused();
+  await expect(companyNameInput).toHaveValue(companyName);
+  await dialog.getByLabel(roles.create.roleTitle.label).fill(roleTitle);
+  await Promise.all([
+    page.waitForURL(/\/roles\/[0-9a-f-]+$/u),
+    dialog.getByRole("button", { name: roles.create.submit }).click(),
+  ]);
+  const roleId = new URL(page.url()).pathname.split("/").at(-1);
+  if (roleId === undefined) throw new Error("Synthetic Role was not created.");
+  return readInlineCompanyDraftEvidence(roleId);
+}
+
+async function openEditor(page: Page) {
+  await page.getByRole("button", { name: brain.editor.edit }).click();
+  return page.getByLabel(
+    brain.editor.itemLabel
+      .replace("{index}", "1")
+      .replace("{section}", brain.sections.whatTheyDo),
+  );
+}
+
+async function saveWhatTheyDo(
+  page: Page,
+  text: string,
+  reason: string,
+): Promise<void> {
+  await (await openEditor(page)).fill(text);
+  await page
+    .getByLabel(
+      brain.editor.reasonLabel.replace("{section}", brain.sections.whatTheyDo),
+    )
+    .fill(reason);
+  await page.getByRole("button", { name: brain.editor.save }).click();
+  await expect(page.getByText(text, { exact: true })).toBeVisible();
+}
 
 test.describe("persisted Company page", () => {
   test("keeps A and B panels independently visible at desktop and mobile", async ({
@@ -99,6 +161,127 @@ test.describe("persisted Company page", () => {
     await page.reload();
     await expect(
       page.getByText(brain.research.states.pending.title, { exact: true }),
+    ).toBeVisible();
+  });
+
+  test("runs the synthetic inline-Company journey through full, partial, and empty research", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const inline = await createInlineCompany(page);
+    expect(inline.counts).toMatchObject({
+      companies: 1,
+      companyBrainJobs: 1,
+      outboxEvents: 1,
+      roles: 1,
+    });
+    expect(inline.companyBrain.currentVersionId).toBeNull();
+    expect(inline.companyBrainJob.status).toBe("pending");
+    expect(inline.outbox.status).toBe("pending");
+
+    await page.goto(`/companies/${inline.company.slug}`);
+    await expect(
+      page.getByText(brain.research.states.pending.title, { exact: true }),
+    ).toBeVisible();
+    const completed = await settleLatestCompanyBrainJob(
+      inline.company.slug,
+      "full",
+    );
+    expect(completed).toMatchObject({
+      outcome: "completed",
+      providerRequestCount: 1,
+    });
+    await page.reload();
+    await expect(
+      page.getByText("Builds synthetic recruiting software.", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Synthetic Rival", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /Synthetic company research/u }).first(),
+    ).toHaveAttribute("href", "https://research.example/company");
+    await testInfo.attach("company-brain-full-synthetic-journey", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+
+    for (const scenario of ["partial", "empty"] as const) {
+      const fixture = await createCompanyBrainFixture(
+        syntheticSession.ids.memberId,
+        "rootless",
+      );
+      await page.goto(`/companies/${fixture.slug}`);
+      await page
+        .getByRole("button", { name: brain.research.actions.start })
+        .click();
+      await expect(
+        page.getByText(brain.research.states.pending.title, { exact: true }),
+      ).toBeVisible();
+      const settled = await settleLatestCompanyBrainJob(fixture.slug, scenario);
+      expect(settled).toMatchObject({
+        outcome: "completed",
+        providerRequestCount: 1,
+      });
+      await page.reload();
+      await expect(
+        scenario === "partial"
+          ? page.getByText("Builds synthetic recruiting software.", {
+              exact: true,
+            })
+          : page.getByText(brain.empty.title, { exact: true }),
+      ).toBeVisible();
+      await page.reload();
+      await expect(
+        scenario === "partial"
+          ? page.getByText("Builds synthetic recruiting software.", {
+              exact: true,
+            })
+          : page.getByText(brain.empty.title, { exact: true }),
+      ).toBeVisible();
+    }
+  });
+
+  test("survives terminal fake-provider failure, manual retry, and reload", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createCompanyBrainFixture(
+      syntheticSession.ids.memberId,
+      "rootless",
+    );
+    await page.goto(`/companies/${fixture.slug}`);
+    await page
+      .getByRole("button", { name: brain.research.actions.start })
+      .click();
+    const failed = await settleLatestCompanyBrainJob(fixture.slug, {
+      errorCode: "provider_refused",
+      kind: "failure",
+      retryable: false,
+    });
+    expect(failed).toMatchObject({
+      outcome: "failed",
+      providerRequestCount: 1,
+    });
+    await page.reload();
+    await expect(
+      page.getByText(brain.research.states.failed.title, { exact: true }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: brain.research.actions.retry })
+      .click();
+    await expect(
+      page.getByText(brain.research.states.pending.title, { exact: true }),
+    ).toBeVisible();
+    const retried = await settleLatestCompanyBrainJob(fixture.slug, "partial");
+    expect(retried).toMatchObject({
+      outcome: "completed",
+      providerRequestCount: 1,
+    });
+    await page.reload();
+    await expect(
+      page.getByText("Builds synthetic recruiting software.", { exact: true }),
     ).toBeVisible();
   });
 
@@ -203,6 +386,74 @@ test.describe("persisted Company page", () => {
     ).toBeVisible();
   });
 
+  test("preserves a stale editor draft when a concurrent immutable edit wins", async ({
+    context,
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createCompanyBrainFixture(
+      syntheticSession.ids.memberId,
+      "machine",
+    );
+    const stalePage = await context.newPage();
+    await Promise.all([
+      page.goto(`/companies/${fixture.slug}`),
+      stalePage.goto(`/companies/${fixture.slug}`),
+    ]);
+    const winningInput = await openEditor(page);
+    const staleInput = await openEditor(stalePage);
+    const firstText = "The first concurrent edit wins.";
+    const secondText = "The second concurrent edit wins.";
+    await winningInput.fill(firstText);
+    await staleInput.fill(secondText);
+    await Promise.all([
+      page
+        .getByLabel(
+          brain.editor.reasonLabel.replace(
+            "{section}",
+            brain.sections.whatTheyDo,
+          ),
+        )
+        .fill("Exercise the first optimistic write"),
+      stalePage
+        .getByLabel(
+          brain.editor.reasonLabel.replace(
+            "{section}",
+            brain.sections.whatTheyDo,
+          ),
+        )
+        .fill("Exercise the second optimistic write"),
+    ]);
+    await Promise.all([
+      page.getByRole("button", { name: brain.editor.save }).click(),
+      stalePage.getByRole("button", { name: brain.editor.save }).click(),
+    ]);
+    const firstConflict = page.getByText(brain.editor.errors.conflict, {
+      exact: true,
+    });
+    const secondConflict = stalePage.getByText(brain.editor.errors.conflict, {
+      exact: true,
+    });
+    await expect
+      .poll(
+        async () =>
+          Number(await firstConflict.isVisible()) +
+          Number(await secondConflict.isVisible()),
+      )
+      .toBe(1);
+    const firstLost = await firstConflict.isVisible();
+    const losingPage = firstLost ? page : stalePage;
+    const losingInput = firstLost ? winningInput : staleInput;
+    const losingText = firstLost ? firstText : secondText;
+    const persistedText = firstLost ? secondText : firstText;
+    await expect(losingInput).toHaveValue(losingText);
+    await losingPage.reload();
+    await expect(
+      losingPage.getByText(persistedText, { exact: true }),
+    ).toBeVisible();
+    await stalePage.close();
+  });
+
   test("queues explicit legacy re-research without hiding stored content", async ({
     page,
     syntheticSession,
@@ -229,6 +480,58 @@ test.describe("persisted Company page", () => {
       page.getByText(brain.research.states.pending.title, { exact: true }),
     ).toBeVisible();
   });
+
+  for (const viewport of [
+    { height: 900, label: "desktop", width: 1280 },
+    { height: 844, label: "mobile", width: 390 },
+  ] as const) {
+    test(`keeps a ${viewport.label} CPL edit when a queued refresh becomes stale`, async ({
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      await page.setViewportSize({
+        height: viewport.height,
+        width: viewport.width,
+      });
+      const fixture = await createCompanyBrainFixture(
+        syntheticSession.ids.memberId,
+        "legacy",
+      );
+      await page.goto(`/companies/${fixture.slug}`);
+      await page
+        .getByRole("button", { name: brain.research.actions.refresh })
+        .click();
+      await expect(
+        page.getByText(brain.research.states.pending.title, { exact: true }),
+      ).toBeVisible();
+
+      const humanText = `Human edit wins the ${viewport.label} refresh race.`;
+      await saveWhatTheyDo(
+        page,
+        humanText,
+        "Preserve the operator correction during refresh",
+      );
+      const settled = await settleLatestCompanyBrainJob(fixture.slug, "full");
+      expect(settled).toMatchObject({
+        outcome: "stale",
+        providerRequestCount: 0,
+      });
+      await page.reload();
+      await expect(page.getByText(humanText, { exact: true })).toBeVisible();
+      await expect(
+        page.getByText(brain.research.states.stale.title, { exact: true }),
+      ).toBeVisible();
+      await expectNoAccessibilityViolations({
+        attachmentName: `company-brain-refresh-race-${viewport.label}-axe-results`,
+        page,
+        testInfo,
+      });
+      await testInfo.attach(`company-brain-refresh-race-${viewport.label}`, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+    });
+  }
 
   test("returns not-found and keeps preview identifiers non-navigable", async ({
     page,

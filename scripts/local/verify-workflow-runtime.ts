@@ -196,7 +196,7 @@ async function verifyRegisteredFunctions(): Promise<void> {
   const deadline = Date.now() + startupTimeoutMilliseconds;
   while (Date.now() < deadline) {
     const functions = registeredFunctions(
-      runInngestApi(["get-functions", workflowsAppId]),
+      runInngestApi(["get-functions", workflowsAppId, "--limit", "20"]),
     );
     if (
       functions !== undefined &&

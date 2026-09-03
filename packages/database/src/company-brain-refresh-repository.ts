@@ -151,7 +151,7 @@ export function createCompanyBrainRefreshRepository(
             enqueued.job_id::text as "jobId",
             enqueued.outbox_event_id::text as "outboxEventId"
           from private.enqueue_due_company_brain_refreshes(
-            ${command.batchSize}::pg_catalog.integer,
+            ${command.batchSize}::pg_catalog.int4,
             ${correlationId}::pg_catalog.uuid
           ) as enqueued
         `;

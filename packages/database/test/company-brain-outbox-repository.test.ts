@@ -41,6 +41,9 @@ describe("Company Brain outbox repository", () => {
       "inngest:synthetic-run",
       claimToken,
     ]);
+    const claimSql = execute.mock.calls[0]?.[0].join("?");
+    expect(claimSql).toContain("?::pg_catalog.int4");
+    expect(claimSql).not.toContain("pg_catalog.integer");
   });
 
   it("rejects an A2 event returned by SQL", async () => {

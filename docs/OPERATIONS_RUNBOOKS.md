@@ -1,7 +1,7 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow liveness and authenticated database readiness, local Auth admission and Member bootstrap checks, guarded browser Auth, bound-Member backup reconciliation, local workflow checks and a successful credentialed staging canary, structured runtime logging, Node tracing/error instrumentation, protected staging/production releases, AWS backup destination template, protected production backup capture/publication, isolated local database recovery verification, manual hosted database-and-classified-Storage recovery automation, and external backup-health alerting are available, while hosted Auth/provider activation, production hosted resources, live application telemetry ingestion and alerting, live backup resources, and the first hosted recovery execution remain pending<br>
-**Last updated:** September 1, 2026
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact twelve-function A2/A3/generic/Instantly registry contract, Company Brain static error/retry/refresh pause guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. Hosted Auth/provider activation, deployment of A3, a live Company Brain smoke, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Last updated:** September 3, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
 
@@ -520,12 +520,40 @@ For every incident:
 5. Run a no-side-effect capability probe, then one synthetic idempotent action. Invoking `reconcile-provider-v1` (`inngest api invoke-function provena-workflows reconcile-provider-v1 --data '{}'`) is that probe: a run whose output shows `probed: 1` and the row back at `connected` confirms the key.
 6. Reconcile overlapping time windows before restoring normal concurrency. Effects the reconciler could not settle are `provider_failure` operator tasks with dedupe key `provider_effect:<effect>:<mailbox id>`; their claims stay held until a person resolves them.
 
+### Company Brain safe-state triage
+
+The Company page maps internal failures to static, localized categories and
+keeps existing content visible. Operators may use the persisted safe code and
+correlation/job/run IDs, but must not expose prompt/output/search bodies or raw
+provider errors:
+
+| Safe category                                                                             | Operator response                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Configuration, authentication, permission, or credits                                     | Do not repeatedly retry. Correct the workflows-only credential/account entitlement or spend control, run a no-side-effect capability check, then use the exact terminal-job Retry control once.                          |
+| Rate limit, timeout, or provider unavailable                                              | Let the bounded workflow retry while the provider is recoverable; reduce concurrency if needed. After terminal exhaustion, wait for provider stability and use the exact initial/refresh retry rather than editing rows. |
+| Refusal, incomplete output, invalid output, invalid sources, or unknown provider response | Preserve the failed run and current Brain. Review the synthetic evaluation/prompt/provider contract and ship a forward correction before retrying; never accept or hand-repair unsupported content.                      |
+| Dispatch dead letter or delayed workflow start                                            | Restore Inngest/registry health, confirm the A3 singleton lane and expired lease state, then use the protected recovery path. Do not mark the outbox or job succeeded manually.                                          |
+| Stale result after an edit                                                                | No repair is required: the current human version won. Start new due/retry work only through the exact-current command if it is eligible.                                                                                 |
+| All-human, no eligible machine sections, or canonical no-change                           | No provider retry is required. Human ownership and the unchanged current pointer are the intended outcome.                                                                                                               |
+
+To stop new Company research during an incident, pause
+`generate-company-brain-v1` first and then
+`dispatch-a3-company-brain-outbox-v1` in the affected Inngest environment;
+leave PostgreSQL intent and leases intact. For a deployment correction, remove
+the A3 generator/dispatcher and web mutation controls together in a forward
+release. Resume only after the exact registry intended by the corrected release
+is synced and a separately authorized synthetic check passes.
+The monthly scheduler has the narrower pause procedure below.
+
 ## Runbook: separately authorized Company Brain live smoke
 
 This smoke is not part of local/CI validation and must not run from ordinary
 implementation authority. The release owner, OpenAI account owner, and
 Security/Privacy owner must authorize the exact environment, commit, public
 synthetic fixture, and a maximum total spend of US$1.00 before it starts.
+As of September 3, 2026, no A3 hosted rollout, provider-account activation, or
+live Company Brain smoke has been performed; the checked evidence is local/CI
+only with injected fake responses and the controlled missing-key path.
 
 1. Confirm the workflows environment alone holds the credential, the project
    permits the pinned model and web-search tool, `store: false` is still in the

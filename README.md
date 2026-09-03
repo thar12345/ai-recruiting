@@ -154,14 +154,12 @@ or text extracted by the hardened, server-only public-HTTPS JD adapter after a
 read-only idempotency preflight and before its write transaction.
 The checked Role Brain slice accepts pasted text or validated `.txt`, `.md`, and
 `.vtt` uploads, stores immutable transcript versions and stable source lines,
-and asynchronously extracts a nine-section grounded draft. The dedicated
-`dispatch-a2-outbox-v1` drains exactly the two Role Brain events every minute;
-`provena/role-brain.generate.requested.v1` and
-`provena/role-brain.diff.requested.v1` are consumed by the Role Brain workers,
-while the generic dispatcher publishes the role-sending event, which has no
-checked consumer. Company Brain intent remains queued because its singleton
-dispatcher and generator factories are not registered in the production route
-on this stack layer. The workers reload transcript text inside sensitive
+and asynchronously extracts a nine-section grounded draft. Three mutually
+exclusive dispatchers drain registered outbox events every minute: the A2 lane
+publishes exactly the two Role Brain events, the A3 lane publishes exactly the
+Company Brain event, and the generic lane publishes the remaining registered
+events. The Role and Company Brain workers consume their respective events; the
+role-sending event has no checked consumer yet. The Role Brain workers reload transcript text inside sensitive
 steps, use OpenAI Structured Outputs with `store: false`, validate every item or
 proposal against same-Role transcript lines, and persist content-free
 operational summaries. A later transcript can be compared with the exact current
@@ -301,8 +299,10 @@ updates only machine-owned sections, preserves CPL/mixed content and citations,
 keeps supported machine facts when a new result is unknown, and treats an
 intervening edit as stale. Active Members can request due refreshes, retry an
 exact terminal refresh, and explicitly re-research unedited legacy sections.
-All-human and no-change outcomes create no redundant Brain version. `/companies`
-remains a deterministic,
+All-human and no-change outcomes create no redundant Brain version. These A3
+paths are checked with synthetic data and injected provider fakes; no hosted A3
+rollout, provider-account activation, live OpenAI request, or Crunchbase
+integration was performed by this stack. `/companies` remains a deterministic,
 clearly labelled preview; its sample rows do not navigate into the persisted
 detail route.
 The activity column is explicitly unavailable pending B-A1-READ. The live
@@ -328,10 +328,9 @@ uses synthetic Supabase identities and never calls Google. The Settings Member
 list and add/reactivate/revoke actions are authoritative PostgreSQL-backed
 behavior, while its provider connection cards remain fixtures. Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
-sessions. Recruiting mutations beyond the checked Draft-intake and Outreach
-slices, provider calls, and other business mutations still belong to their
-vertical feature slices. Hosted Google Auth remains inactive until a separately
-approved activation.
+sessions. Recruiting mutations and provider calls beyond the checked slices
+above still belong to their vertical feature owners. Hosted Google Auth and A3
+provider-account activation remain inactive until separately approved.
 
 | Route                              | Current surface                                          |
 | ---------------------------------- | -------------------------------------------------------- |

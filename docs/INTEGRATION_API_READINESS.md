@@ -1,7 +1,8 @@
 # Integration API Readiness and F5 Spike Dossier
 
-- Status: pre-implementation research and decision plan
-- Last verified: 2026-09-02 (Instantly section); 2026-08-30 elsewhere
+- Status: mixed current-boundary and future-provider readiness dossier
+- Last verified: 2026-09-03 for the checked A3 Company Brain path; 2026-09-02
+  for the Instantly observation; 2026-08-30 elsewhere
 - Scope: Provena OS V1 sourcing, enrichment, outreach, reply sync, and Slack
   approval integrations
 
@@ -68,44 +69,51 @@ canonical product intent is in the [PRD](PRD.md), while the durable integration
 rules are in
 [Inngest and Integration Contracts](INNGEST_AND_INTEGRATION_CONTRACTS.md).
 
-The checked implementation is deliberately earlier than that target:
+Most recruiting routes remain deterministic fixtures, but the checked
+implementation now includes narrow live slices. Google-only OAuth/SSR,
+continuing active-Member authorization, Settings Member administration, Role
+intake/Role Brain work, Role sending setup, Company suppression, and the stored
+Company detail route use protected PostgreSQL functions. Hosted Auth and
+provider-account activation remain separate release decisions.
 
-- recruiting web routes render deterministic fixture-backed states, while Auth
-  and the Settings Member allowlist are checked vertical slices;
-- Google-only OAuth/SSR, continuing active-Member authorization, and audited
-  Member add/reactivation/revocation are implemented in code and synthetic local
-  tests, but hosted Auth/provider configuration and recruiting persistence are
-  not active;
-- domain and application packages contain Auth/Member operations but not the
-  recruiting or integration use cases described by this dossier;
-- the integration package exports no live adapters;
-- Prisma and SQL contain the complete dormant, default-deny V1 relational
-  baseline plus the narrow Auth/Member-administration activation; table presence
-  does not make recruiting behavior live;
-- Inngest has a neutral canary, not product workflows;
-- provider connection states in Settings are presentation fixtures; and
-- runtime environment validation contains platform configuration for the
-  database, Supabase, Inngest, and telemetry, but no product-provider
-  Crustdata/Clay/Slack/Instantly/HeyReach/OpenAI credential contracts.
+For A3 specifically, inline Company creation persists one IDs-only Company
+Brain request. The singleton A3 dispatcher claims only that event; the fenced
+Company worker uses the workflows-only `OPENAI_API_KEY` when present and calls
+the Responses API with required public-web search, strict output,
+`store: false`, at most four tool calls, no SDK retry, and a 30-second adapter
+deadline. Missing configuration and provider failures become controlled
+persisted states. A daily 02:17 UTC scheduler queues at most 25 due monthly
+refreshes without calling the provider, and refresh completion preserves
+CPL-owned sections through exact pointer/lock fencing. Local and CI coverage
+uses injected fakes. No hosted A3 rollout or live OpenAI call was performed by
+the implementation stack.
 
-That means this document is implementation input, not evidence that any
-integration is already wired. It must be updated when a vertical slice changes
-the boundary.
+The generic, A2, and A3 dispatchers are mutually exclusive. The complete
+checked Inngest route registers twelve functions, including the three
+dispatchers, three Brain generators, their three SDK failure handlers, the
+Company refresh scheduler, and the infrastructure canary. Role-sending events
+are published by the generic lane but still have no checked consumer. Settings
+provider connection cards remain presentation fixtures, and no Crustdata,
+Clay, Slack, HeyReach, or Crunchbase adapter is activated by A3.
+
+The rest of this dossier remains implementation input for future provider
+slices and must not be read as evidence that a target integration is wired.
 
 ### V1 integration responsibilities
 
-| Product step           | Canonical state                                                         | Provider role                                                                                                     |
-| ---------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Role intake and rubric | PostgreSQL                                                              | JD URL fetch or pasted text supplies untrusted input; OpenAI may produce a structured draft for human review.     |
-| Company Brain          | PostgreSQL snapshot with citations                                      | Crunchbase supplies structured firmographics and the logo; OpenAI web search supplies the qualitative half.       |
-| Company record cache   | PostgreSQL company row, per-field provenance and refresh timestamp      | Crunchbase is upstream for machine-sourced fields; a monthly job refreshes them and never overwrites a CPL edit.  |
-| Review evidence        | PostgreSQL candidate snapshot captured at surface time                  | Crustdata Search supplies timeline and per-role descriptions; Profile Enrich adds honors/summary for Tier 1 only. |
-| Person sourcing        | PostgreSQL search run and immutable candidate snapshots                 | Crustdata searches and enriches. Clay is a fallback only.                                                         |
-| Contact eligibility    | PostgreSQL contact points, provenance, suppression, and safety decision | Crustdata or Clay provides evidence; the provider never decides outbound eligibility.                             |
-| Email campaign         | PostgreSQL campaign, launch intent, membership, and send ledger         | Instantly executes provider-side warmup and sending.                                                              |
-| LinkedIn campaign      | PostgreSQL campaign/membership/reply cursor                             | HeyReach executes campaign operations and supplies conversations.                                                 |
-| Client approval        | PostgreSQL approval decision and audit trail                            | Slack renders cards and conveys interactions; Slack is not the record of truth.                                   |
-| Durable orchestration  | PostgreSQL outbox/inbox/effect records                                  | Inngest schedules and retries work; its 24-hour dedupe is not permanent idempotency.                              |
+| Product step                   | Canonical state                                                          | Provider role                                                                                                       |
+| ------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Role intake and rubric         | PostgreSQL                                                               | JD URL fetch or pasted text supplies untrusted input; OpenAI may produce a structured draft for human review.       |
+| Company Brain                  | PostgreSQL immutable versions/items with section ownership and citations | The checked OpenAI adapter supplies bounded public-web research; missing or unsupported facts remain unknown.       |
+| Company research refresh       | PostgreSQL monthly job intent plus exact-base immutable reconciliation   | The checked scheduler queues due work; the same worker updates only machine-owned sections and preserves CPL edits. |
+| Future structured company data | Separate provider-neutral contract not implemented by A3                 | Crunchbase remains blocked; deterministic initials replace provider logos until a separately approved slice exists. |
+| Review evidence                | PostgreSQL candidate snapshot captured at surface time                   | Crustdata Search supplies timeline and per-role descriptions; Profile Enrich adds honors/summary for Tier 1 only.   |
+| Person sourcing                | PostgreSQL search run and immutable candidate snapshots                  | Crustdata searches and enriches. Clay is a fallback only.                                                           |
+| Contact eligibility            | PostgreSQL contact points, provenance, suppression, and safety decision  | Crustdata or Clay provides evidence; the provider never decides outbound eligibility.                               |
+| Email campaign                 | PostgreSQL campaign, launch intent, membership, and send ledger          | Instantly executes provider-side warmup and sending.                                                                |
+| LinkedIn campaign              | PostgreSQL campaign/membership/reply cursor                              | HeyReach executes campaign operations and supplies conversations.                                                   |
+| Client approval                | PostgreSQL approval decision and audit trail                             | Slack renders cards and conveys interactions; Slack is not the record of truth.                                     |
+| Durable orchestration          | PostgreSQL outbox/inbox/effect records                                   | Inngest schedules and retries work; its 24-hour dedupe is not permanent idempotency.                                |
 
 ### Non-negotiable invariants
 
@@ -750,6 +758,14 @@ Crunchbase is a **no-go until contractual**, and it is the only provider in this
 dossier whose blocker is commercial rather than technical. The endpoints exist and
 are adequate; the question is whether our licence permits the two things V1 is
 built on.
+
+The checked A3 stack has taken the documented fallback: it performs bounded
+OpenAI public-web research for the five Company Brain sections and renders
+deterministic initials where a logo would otherwise appear. It contains no
+Crunchbase credential, adapter, request, cache, refresh job, or provider-derived
+field. Its monthly refresh is Company Brain web research, not a Crunchbase
+cache refresh. Activating Crunchbase still requires a separate plan and the
+written gates below.
 
 The PRD moved Crunchbase from a trigger-gated contingency to a committed V1
 integration (V1-INT-26) because two requirements now depend on it. The Company
@@ -1590,6 +1606,13 @@ integration decisions and current blockers relevant to feature work.
 
 ### OpenAI: structured extraction, triage, and Company Brain
 
+The checked Role and Company Brain adapters are the repository's only AI
+execution paths. The Company adapter implements the bounded Responses/web-search
+contract described below; tests inject fake responses and the missing-key path
+makes no network call. The repository change did not activate a hosted key,
+approve a provider account, or execute a live research request. Triage and
+other proposed OpenAI workloads in this section remain targets.
+
 Use the Responses API with Structured Outputs for runtime-validated drafts.
 Current strict-schema limits and behaviors matter:
 
@@ -2140,7 +2163,7 @@ This register is the handoff artifact to update during F5.
 | HeyReach stop                     | Endpoint documented with empty success.                                                                                                                                                                               | Repeated/ambiguous stop and future-action proof.                                                                                                                                   | B                |
 | OpenAI structured outputs         | Strict schema behavior documented.                                                                                                                                                                                    | Pinned model eval, refusal/incomplete/cost/latency and privacy mode.                                                                                                               | Platform         |
 | OpenAI workload semantics         | Model/API primitives exist; semantic correctness is not guaranteed.                                                                                                                                                   | Separate transcript/profile/triage/drafting adversarial eval gates.                                                                                                                | Product/platform |
-| Company research                  | OpenAI web_search provides citations and full source list.                                                                                                                                                            | Fixed-schema field-level provenance eval across varied companies.                                                                                                                  | Product/platform |
+| Company research                  | Checked bounded OpenAI `web_search` adapter, strict five-section output, consulted-source validation, fake fixtures, and controlled missing-key/error states.                                                         | Approved hosted model/tool entitlement, spend/data controls, and a separately authorized live smoke; broader quality evaluation remains required.                                  | Product/platform |
 | Clay fallback                     | Async routines and verifier states documented.                                                                                                                                                                        | Exact routine/plan/schema/credits/accuracy/rights.                                                                                                                                 | A                |
 | Crunchbase entitlement            | Basic exposes three organization endpoints; all others need Advanced/Commercial. Free tier discontinued.                                                                                                              | Account, plan, endpoint access, rate limits, and refresh cost at our company volume.                                                                                               | A                |
 | Crunchbase storage rights         | Terms grant limited use per Order Form; caching/storage not described; purge-on-termination in 10 days.                                                                                                               | **Written right to store and refresh.** Blocks V1-INT-27 and the whole local-company-cache design.                                                                                 | A                |

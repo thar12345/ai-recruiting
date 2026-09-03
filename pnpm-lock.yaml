@@ -173,6 +173,9 @@ importers:
       '@playwright/test':
         specifier: 1.62.1
         version: 1.62.1
+      '@provena/testkit':
+        specifier: workspace:*
+        version: link:../../packages/testkit
       '@tailwindcss/postcss':
         specifier: ^4
         version: 4.3.3
