@@ -1,4 +1,27 @@
 export {
+  companyBrainOutboxEventType,
+  dispatchCompanyBrainOutboxBatch,
+  type ClaimedCompanyBrainOutboxEvent,
+  type CompanyBrainOutboxDispatchOutcome,
+  type CompanyBrainOutboxDispatchPort,
+  type RecoveredCompanyBrainGeneration,
+} from "./company-brain-outbox.js";
+export {
+  companyBrainGenerationErrorCodes,
+  runCompanyBrainGeneration,
+  type ClaimCompanyBrainGenerationResult,
+  type CompanyBrainGenerationClaim,
+  type CompanyBrainGenerationErrorCode,
+  type CompanyBrainGenerationPort,
+  type CompanyBrainInvocationMetadata,
+  type CompanyBrainResearchOutcome,
+  type CompanyBrainResearchPort,
+  type CompleteCompanyBrainGenerationCommand,
+  type CompleteCompanyBrainGenerationResult,
+  type RegisterCompanyBrainWorkflowResult,
+  type RunCompanyBrainGenerationResult,
+} from "./company-brain-generation.ts";
+export {
   applyRoleBrainDiff,
   decideRoleBrainDiff,
   loadRoleBrainDiffWorkspace,

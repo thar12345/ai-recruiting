@@ -1,6 +1,6 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime and the A2 Role Brain generation and weekly-diff slices are implemented. A2 registers and dispatches exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`, then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. Its SQL dispatcher functions hard-reject any non-A2 allowlist; Company Brain and Engineer B events remain queued and unconsumed. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime and the A2 Role Brain generation and weekly-diff slices are implemented. A2 registers and dispatches exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`, then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. A3 now has additive singleton Company-only SQL claims plus fake-backed dispatcher/generator factories with fenced durable execution; neither factory is registered in the production Inngest route yet, so Company Brain and Engineer B events remain queued and unconsumed in production. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
 **Last updated:** September 2, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
@@ -24,6 +24,8 @@ apps/workflows/src/
     ├── client.ts
     ├── generate-role-brain-diff.ts
     ├── generate-role-brain.ts
+    ├── company-brain-outbox-dispatcher.ts # unregistered factory in P1
+    ├── generate-company-brain.ts          # unregistered factory in P1
     ├── infrastructure-canary.ts
     ├── outbox-dispatcher.ts
     └── outbox-publisher.ts
@@ -37,7 +39,9 @@ dispatcher, the grounded Role Brain generator and weekly-diff generator, and
 their SDK-registered terminal failure handlers. The process-level smoke test
 verifies that exact
 registry and invokes it through the local Inngest server. The Company Brain
-request is therefore durable but undispatched. This deliberately small function
+request is therefore durable but undispatched in production; an explicit
+test-only harness composes the real A3 factories with a deterministic fake
+research port. This deliberately small function
 list needs no separate registry abstraction. A full-stack feature adds its
 consumer function when it introduces the corresponding execution behavior.
 
@@ -132,6 +136,16 @@ The dispatcher also runs every minute and:
 7. after the eighth failed publication attempt or 24 hours since first eligibility—whichever arrives first—marks the row dead-letter and creates an `operator_tasks` row.
 
 The dispatcher never marks a batch published before all individual sends have succeeded. If Inngest accepted an event but the database acknowledgment failed, the event is sent again; the consumer's idempotency record makes the duplicate harmless. Use the Outbox UUID as the Inngest event ID and benefit from Inngest's 24-hour event-ID deduplication, but never treat that time-bounded platform dedupe as authoritative—database idempotency remains permanent for the effect's required retention.
+
+The A3 Company path is a separate capability-specific dispatcher. Its
+application/database port exposes no event-name argument and its SQL pins the
+single Company event again on claim, mark, and failure. It first recovers
+expired two-minute generation leases and ten-minute published-but-unregistered
+starts, then applies the same per-row publication discipline through the
+Company-only functions. A Company row older than 24 hours atomically
+dead-letters the row, fails its exact pending job, and opens a content-free
+operator task. P1 keeps this composition test-only; production registration and
+the real research adapter belong to P3.
 
 Alert thresholds: oldest eligible unpublished row over 2 minutes, over 100 eligible rows, any interactive row over 1 minute, or any dead letter.
 

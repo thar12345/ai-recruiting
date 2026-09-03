@@ -1,6 +1,10 @@
 // Deterministic test fakes and fixtures are exported from this boundary.
 export { TestClock, testUuid } from "./clock.ts";
 export {
+  FakeCompanyBrainResearch,
+  type CompanyBrainFakeScenario,
+} from "./company-brain-fakes.ts";
+export {
   InMemoryOutbox,
   RecordingEventPublisher,
   RecordingOperatorAlerts,
