@@ -58,7 +58,7 @@ No recovery project exists today.
 - Install command: identical root frozen install
 - Build command: `pnpm --workspace-root build:workflows` (including deterministic database client generation)
 - Node version and region: identical to web
-- Routes: `/api/inngest`, `/api/health`, `/api/ready`; no operator pages
+- Routes: `/api/inngest`, `/api/internal/sending-orders`, `/api/health`, `/api/ready`; no operator pages
 - Database login: active `provena_worker_login_blue` or `provena_worker_login_green` slot through Supavisor transaction mode
 - `maxDuration`: initially 300 seconds on the Inngest route; durable functions split longer work into bounded steps/waits
 

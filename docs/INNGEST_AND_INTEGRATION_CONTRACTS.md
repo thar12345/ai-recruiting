@@ -20,6 +20,10 @@ apps/workflows/src/
 ├── app/api/health/route.ts
 ├── app/api/ready/route.ts
 ├── app/api/inngest/route.ts
+├── app/api/internal/sending-orders/route.ts
+├── lib/
+│   ├── bearer-token.ts
+│   └── sending-infrastructure.ts
 └── inngest/
     ├── client.ts
     ├── generate-role-brain-diff.ts
@@ -40,6 +44,19 @@ registry and invokes it through the local Inngest server. The Company Brain
 request is therefore durable but undispatched. This deliberately small function
 list needs no separate registry abstraction. A full-stack feature adds its
 consumer function when it introduces the corresponding execution behavior.
+
+`apps/workflows/src/app/api/internal/sending-orders/route.ts` is the checked
+internal route through which the web app will ask whether a sending domain is
+available and whether a whole order would be valid, without holding the
+Instantly key. It accepts `POST` only, authenticates a `Bearer` token against
+`INTERNAL_SERVICE_TOKEN` by comparing SHA-256 digests in constant time, caps the
+body at 8 KiB, and validates the request and its own response against the
+`@provena/contracts` sending-order schemas, which have no price field. Without
+`INSTANTLY_API_KEY` it answers `unverified/not_configured`; a rate limit,
+timeout, or other provider failure answers `unverified` rather than a product
+outcome, and the worker re-checks at order time. The route performs no side
+effect and logs only a correlation ID, mode, outcome, and status. No checked web
+code calls it yet.
 
 ## Typed event registry
 
@@ -165,6 +182,7 @@ All routes below use the Node.js runtime.
 | `GET /api/health`                                   | public                                                                    | static process/version liveness                                              | under 100 ms                                       |
 | `GET /api/ready`                                    | bearer `HEALTHCHECK_TOKEN`                                                | database reachability + schema range                                         | under 1 second                                     |
 | `GET/POST/PUT /api/inngest`                         | Inngest signing protocol                                                  | function registration/invocation                                             | platform limit; workflow app only                  |
+| `POST /api/internal/sending-orders`                 | bearer `INTERNAL_SERVICE_TOKEN`                                           | domain availability or order simulation; no side effect, no price            | under 10 seconds; workflow app only                |
 
 Return `401` for a failed machine signature without revealing why. Return success for an already accepted duplicate. Rate-limit by provider/installation plus source network as a secondary signal; never trust IP allowlisting alone.
 

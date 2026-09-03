@@ -327,6 +327,12 @@ Add Inngest functions under `apps/workflows/src/inngest/` and register them in
 Inngest Dev Server shows registered functions, events, runs, retries, steps,
 and output.
 
+The workflows app also serves `POST /api/internal/sending-orders`, which the
+web app will call with the shared `INTERNAL_SERVICE_TOKEN` to check a sending
+domain or simulate an order. Without `INSTANTLY_API_KEY` it answers
+`{ "outcome": "unverified", "reason": "not_configured" }`; it never places an
+order or returns a price.
+
 ```sh
 pnpm --filter @provena/workflows test
 pnpm test:integration
