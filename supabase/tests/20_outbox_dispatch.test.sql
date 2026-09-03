@@ -159,7 +159,8 @@ from private.setup_role_sending(
   '[
     {
       "localPart": "casey.field",
-      "senderDisplayName": "Casey Field",
+      "firstName": "Casey",
+      "lastName": "Field",
       "signatureText": "Casey Field, Dispatch Fixture"
     }
   ]'::jsonb,
@@ -223,7 +224,7 @@ select is(
       '00000000-0000-4000-8000-000000002001',
       '00000000-0000-4000-8000-000000002031',
       'dispatchfixturecareers.example'::extensions.citext,
-      '[{"localPart": "casey.field", "senderDisplayName": "Casey Field", "signatureText": "Casey Field, Dispatch Fixture"}]'::jsonb,
+      '[{"localPart": "casey.field", "firstName": "Casey", "lastName": "Field", "signatureText": "Casey Field, Dispatch Fixture"}]'::jsonb,
       'dispatch-fixture-setup-1',
       '00000000-0000-4000-8000-000000002041'
     ) as replay

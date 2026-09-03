@@ -30,8 +30,15 @@ export type SendingIdentityResult<T> =
   | Readonly<{ ok: true; value: T }>
   | Readonly<{ error: SendingIdentityError; ok: false }>;
 
+/**
+ * The person a mailbox sends as. Two names rather than one display string
+ * because the sending provider requires both per mailbox, refuses an order
+ * whose last name is blank, and composes the From name from the pair; a title
+ * such as "Head of Talent" belongs in the signature.
+ */
 export type SendingIdentity = Readonly<{
-  senderDisplayName: string;
+  firstName: string;
+  lastName: string;
   signatureText: string;
 }>;
 
@@ -41,7 +48,8 @@ const boundaryWhitespacePattern =
   /^[\u0009-\u000d\u0020]+|[\u0009-\u000d\u0020]+$/gu;
 const maximumLocalPartLength = 64;
 const maximumDomainLength = 253;
-const maximumDisplayNameLength = 120;
+const internalWhitespacePattern = /[\u0009-\u000d\u0020]+/gu;
+const maximumNameLength = 60;
 const maximumSignatureLength = 2_000;
 
 /**
@@ -72,6 +80,11 @@ function trimmed(value: unknown): string | null {
     .normalize("NFKC")
     .replaceAll(boundaryWhitespacePattern, "");
   return normalized === "" ? null : normalized;
+}
+
+/** A name with its inner runs of whitespace collapsed to one space. */
+function collapsedName(value: unknown): string | null {
+  return trimmed(value)?.replaceAll(internalWhitespacePattern, " ") ?? null;
 }
 
 export function normalizeInboxLocalPart(
@@ -128,67 +141,68 @@ export function composeInboxEmail(
 }
 
 /**
- * PRD V1-OUT-3: the display name and signature are per campaign and default to
- * the Role's hiring manager. Falling back to the Company name keeps the order
- * possible before intake has captured a hiring manager, and never produces the
- * empty From line the schema refuses anyway.
+ * PRD V1-OUT-3: the identity belongs to the mailbox and defaults to the Role's
+ * hiring manager. The manager's name is split at its last space, so "Sarah
+ * Chen" proposes Sarah / Chen and "Mary Anne Chen" proposes Mary Anne / Chen;
+ * a single-token name leaves the last name empty so the dialog asks for it
+ * rather than guessing. The signature is the full name over the Company. A
+ * name the mailbox could not store is left empty for the same reason.
  */
 export function defaultSendingIdentity(
-  hiringManagerName: unknown,
-  companyName: unknown,
+  input: Readonly<{ companyName: unknown; hiringManagerName: unknown }>,
 ): SendingIdentityResult<SendingIdentity> {
-  const manager = trimmed(hiringManagerName);
-  const company = trimmed(companyName);
-  if (company === null || company.length > maximumDisplayNameLength) {
+  const company = trimmed(input.companyName);
+  if (company === null) {
     return Object.freeze({ error: invalidIdentity, ok: false });
   }
 
-  if (manager === null) {
-    return Object.freeze({
-      ok: true,
-      value: Object.freeze({
-        senderDisplayName: company,
-        signatureText: company,
-      }),
-    });
+  const manager = collapsedName(input.hiringManagerName);
+  const boundary = manager?.lastIndexOf(" ") ?? -1;
+  let firstName = manager === null ? "" : manager;
+  let lastName = "";
+  if (manager !== null && boundary !== -1) {
+    firstName = manager.slice(0, boundary);
+    lastName = manager.slice(boundary + 1);
   }
+  if (firstName.length > maximumNameLength) firstName = "";
+  if (lastName.length > maximumNameLength) lastName = "";
 
-  const senderDisplayName = `${manager} at ${company}`;
-  if (senderDisplayName.length > maximumDisplayNameLength) {
-    return Object.freeze({
-      ok: true,
-      value: Object.freeze({
-        senderDisplayName: manager,
-        signatureText: manager,
-      }),
-    });
+  const fullName = [firstName, lastName].filter((part) => part !== "");
+  const signatureText = [fullName.join(" "), company]
+    .filter((line) => line !== "")
+    .join("\n");
+  if (signatureText.length > maximumSignatureLength) {
+    return Object.freeze({ error: invalidIdentity, ok: false });
   }
 
   return Object.freeze({
     ok: true,
-    value: Object.freeze({ senderDisplayName, signatureText: manager }),
+    value: Object.freeze({ firstName, lastName, signatureText }),
   });
 }
 
 export function normalizeSendingIdentity(
-  senderDisplayName: unknown,
-  signatureText: unknown,
+  input: Readonly<{
+    firstName: unknown;
+    lastName: unknown;
+    signatureText: unknown;
+  }>,
 ): SendingIdentityResult<SendingIdentity> {
-  const sender = trimmed(senderDisplayName);
-  const signature = trimmed(signatureText);
+  const firstName = collapsedName(input.firstName);
+  const lastName = collapsedName(input.lastName);
+  const signatureText = trimmed(input.signatureText);
   if (
-    sender === null ||
-    signature === null ||
-    sender.length > maximumDisplayNameLength ||
-    signature.length > maximumSignatureLength
+    firstName === null ||
+    lastName === null ||
+    signatureText === null ||
+    firstName.length > maximumNameLength ||
+    lastName.length > maximumNameLength ||
+    signatureText.length > maximumSignatureLength
   ) {
     return Object.freeze({ error: invalidIdentity, ok: false });
   }
   return Object.freeze({
     ok: true,
-    value: Object.freeze({
-      senderDisplayName: sender,
-      signatureText: signature,
-    }),
+    value: Object.freeze({ firstName, lastName, signatureText }),
   });
 }

@@ -72,8 +72,9 @@ export const maximumRoleInboxes = 3;
 
 /** One mailbox as the CPL described it: an address and the person behind it. */
 export type SendingInboxDraft = Readonly<{
+  firstName: string;
+  lastName: string;
   localPart: string;
-  senderDisplayName: string;
   signatureText: string;
 }>;
 
@@ -331,10 +332,11 @@ export async function setupRoleSending(
         ok: false,
       });
     }
-    const identity = normalizeSendingIdentity(
-      requested.senderDisplayName,
-      requested.signatureText,
-    );
+    const identity = normalizeSendingIdentity({
+      firstName: requested.firstName,
+      lastName: requested.lastName,
+      signatureText: requested.signatureText,
+    });
     if (!identity.ok) {
       return Object.freeze({
         error: orderError("invalid_order_request", "validation"),
@@ -349,8 +351,9 @@ export async function setupRoleSending(
     }
     inboxes.push(
       Object.freeze({
+        firstName: identity.value.firstName,
+        lastName: identity.value.lastName,
         localPart: localPart.value,
-        senderDisplayName: identity.value.senderDisplayName,
         signatureText: identity.value.signatureText,
       }),
     );

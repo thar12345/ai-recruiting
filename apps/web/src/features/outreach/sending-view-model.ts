@@ -26,7 +26,8 @@ export type OutreachInboxGateCode =
 
 export type OutreachInboxView = Readonly<{
   configuredDailyCap: number | null;
-  senderDisplayName: string;
+  /** "First Last": the From name the provider composes from the two names. */
+  sendsAs: string;
   signatureText: string;
   effectiveDailyCap: number;
   elapsedHours: number | null;
@@ -66,7 +67,8 @@ export type OutreachSendingView = Readonly<{
   minimumWarmupHours: number;
   proposedDomainName: string | null;
   proposedInboxLocalParts: readonly string[];
-  proposedSenderDisplayName: string;
+  proposedFirstName: string;
+  proposedLastName: string;
   proposedSignatureText: string;
   publishedMemberCount: number;
   roleId: string;
@@ -140,7 +142,7 @@ function toInboxView(
 ): OutreachInboxView {
   return Object.freeze({
     configuredDailyCap: readiness.inbox.dailyCap,
-    senderDisplayName: readiness.inbox.senderDisplayName,
+    sendsAs: `${readiness.inbox.firstName} ${readiness.inbox.lastName}`,
     signatureText: readiness.inbox.signatureText,
     effectiveDailyCap: readiness.effectiveDailyCap,
     elapsedHours: readiness.gate.elapsedHours,
@@ -199,7 +201,8 @@ export function toOutreachSendingView(
     minimumWarmupHours: setup.policy.minimumWarmupHours,
     proposedDomainName,
     proposedInboxLocalParts: defaultProposedInboxLocalParts,
-    proposedSenderDisplayName: setup.proposedIdentity?.senderDisplayName ?? "",
+    proposedFirstName: setup.proposedIdentity?.firstName ?? "",
+    proposedLastName: setup.proposedIdentity?.lastName ?? "",
     proposedSignatureText: setup.proposedIdentity?.signatureText ?? "",
     publishedMemberCount: setup.publishedMemberCount,
     roleId: setup.roleId,
