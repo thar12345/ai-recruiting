@@ -200,8 +200,10 @@ export {
   type UnsafeValueKind,
 } from "./personal-data.ts";
 export {
+  deriveEffectSubject,
   deriveProviderEffectIdentity,
   isLegalProviderEffectTransition,
+  provenaEffectSubjectNamespace,
   providerEffectPermitsCall,
   reconcileProviderEffect,
   type FingerprintError,

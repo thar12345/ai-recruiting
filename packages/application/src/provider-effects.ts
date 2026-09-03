@@ -77,6 +77,22 @@ export interface ProviderIdempotencyPort {
     }>,
   ) => Promise<void>;
   /**
+   * Record that the held claim's outcome could not be reconciled. The claim
+   * stays held — nothing may call the provider behind the operator's back —
+   * but the store now says *why* it is stuck, so an operator can list ambiguous
+   * effects with one query instead of inferring them from a lapsed lease. A
+   * later takeover of the claim (`expired_claim`) clears the mark before it
+   * reconciles again.
+   */
+  readonly markAmbiguous: (
+    request: Readonly<{
+      idempotencyKey: string;
+      now: Date;
+      reasonCode: string;
+      scope: string;
+    }>,
+  ) => Promise<void>;
+  /**
    * Drop a claim whose call provably caused no side effect. Legal only after a
    * definite provider rejection or a reconciliation that proved the effect
    * absent; releasing after an ambiguous outcome would reopen the double-contact
@@ -175,12 +191,19 @@ async function settleReconciliation(
   }
 
   if (reconciled.nextState === "ambiguous") {
+    const reasonCode =
+      observation.state === "indeterminate"
+        ? observation.reasonCode
+        : "provider_reconciliation_indeterminate";
+    await idempotency.markAmbiguous({
+      idempotencyKey: identity.idempotencyKey,
+      now: options.now,
+      reasonCode,
+      scope: identity.scope,
+    });
     return Object.freeze({
       outcome: "ambiguous",
-      reasonCode:
-        observation.state === "indeterminate"
-          ? observation.reasonCode
-          : "provider_reconciliation_indeterminate",
+      reasonCode,
       state: "ambiguous",
     });
   }
@@ -341,8 +364,9 @@ export function providerEffectFollowUp(
 
 export type RaiseProviderEffectAlertCommand = Readonly<{
   effectName: string;
-  outboxEventId: string;
   reasonCode: string;
+  /** `ProviderEffectFingerprint.subjectId` of the stuck effect. */
+  subjectId: string;
 }>;
 
 /**
@@ -355,9 +379,9 @@ export async function raiseProviderEffectAlert(
   command: RaiseProviderEffectAlertCommand,
 ): Promise<void> {
   await ports.alerts.raise({
-    dedupeKey: `provider_effect:${command.effectName}:${command.outboxEventId}`,
+    dedupeKey: `provider_effect:${command.effectName}:${command.subjectId}`,
     reasonCode: command.reasonCode,
-    subjectId: command.outboxEventId,
+    subjectId: command.subjectId,
     subjectType: "outbox_event",
     type: "provider_failure",
   });
