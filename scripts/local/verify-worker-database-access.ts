@@ -1,10 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
-import { planOutboxFailure } from "@provena/domain";
+import {
+  deriveProviderEffectIdentity,
+  planOutboxFailure,
+  type ProviderEffectIdentity,
+} from "@provena/domain";
 import { Client, DatabaseError } from "pg";
 
-import { createDatabase } from "../../packages/database/src/client.js";
+import {
+  executeProviderEffect,
+  type ProviderEffectAttempt,
+} from "../../packages/application/src/provider-effects.js";
+import {
+  createDatabase,
+  type Database,
+} from "../../packages/database/src/client.js";
+import { providerIdempotencyFor } from "../../packages/database/src/provider-effect-repository.js";
+import { runProviderEffectConformance } from "../../packages/testkit/src/provider-effect-conformance.js";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
@@ -12,10 +25,12 @@ import { localWebDatabaseUrl, localWorkerDatabaseUrl } from "./environment.js";
 
 /**
  * Proves, against the real local roles, that the worker login can drain the
- * outbox and raise operator tasks through the protected functions and that the
- * web login cannot touch the same functions. The fixtures are two synthetic
- * outbox rows whose envelopes carry UUIDs only; everything the lane writes is
- * removed before it exits.
+ * outbox, raise operator tasks, and hold provider-effect claims through the
+ * protected functions and that the web login cannot touch the same functions.
+ * The provider-effect conformance suite runs here over the database adapter,
+ * and two independent worker connections race one claim. The fixtures are two
+ * synthetic outbox rows whose envelopes carry UUIDs only and effect rows named
+ * by random subjects; everything the lane writes is removed before it exits.
  */
 
 const failureMessage = "Local worker database access verification failed.";
@@ -45,6 +60,14 @@ interface OutboxStateRow {
   readonly published_at: string | null;
   readonly status: string;
 }
+
+interface ProviderEffectRow {
+  readonly reason_code: string | null;
+  readonly state: string | null;
+  readonly status: string;
+}
+
+const providerEffectName = "send_sequence_step";
 
 function fail(): never {
   throw new Error(failureMessage);
@@ -195,10 +218,21 @@ async function countOpenTasks(
   }
 }
 
+/**
+ * Effect rows are matched by the subject UUID that ends every idempotency key,
+ * so the cleanup does not depend on which effect names the conformance suite
+ * chose and still finds rows a scenario left behind after failing early.
+ */
+const providerEffectRowsBySubject = `
+  from app.idempotency_records as effect_row
+  where effect_row.scope like 'provider_effect:%'
+    and pg_catalog.right(effect_row.idempotency_key, 36) = any($1::text[])`;
+
 async function requireFixturesAbsent(
   owner: Client,
   eventIds: readonly string[],
   dedupeKeys: readonly string[],
+  subjectIds: readonly string[],
 ): Promise<void> {
   await owner.query("begin transaction read only");
   try {
@@ -215,7 +249,15 @@ async function requireFixturesAbsent(
        where task_row.dedupe_key = any($1::text[])`,
       [dedupeKeys],
     );
-    if (events.rows[0]?.row_count !== "0" || tasks.rows[0]?.row_count !== "0") {
+    const effects = await owner.query<{ readonly row_count: string }>(
+      `select pg_catalog.count(*)::text as row_count ${providerEffectRowsBySubject}`,
+      [subjectIds],
+    );
+    if (
+      events.rows[0]?.row_count !== "0" ||
+      tasks.rows[0]?.row_count !== "0" ||
+      effects.rows[0]?.row_count !== "0"
+    ) {
       fail();
     }
     await owner.query("commit");
@@ -229,6 +271,7 @@ async function removeFixtures(
   owner: Client,
   eventIds: readonly string[],
   dedupeKeys: readonly string[],
+  subjectIds: readonly string[],
 ): Promise<void> {
   await owner.query("begin");
   try {
@@ -246,6 +289,7 @@ async function removeFixtures(
        where event_row.id = any($1::uuid[])`,
       [eventIds],
     );
+    await owner.query(`delete ${providerEffectRowsBySubject}`, [subjectIds]);
     await owner.query("commit");
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
@@ -253,15 +297,216 @@ async function removeFixtures(
   }
 }
 
-async function requireWebLoginRefused(web: Client): Promise<void> {
+async function readProviderEffectRow(
+  owner: Client,
+  identity: ProviderEffectIdentity,
+): Promise<ProviderEffectRow | null> {
+  await owner.query("begin transaction read only");
   try {
-    await web.query(
-      `select claimed.id
-       from private.claim_outbox_events(
-         1::integer, $1::integer, 'web-login-probe'::text, $2::uuid, $3::text[]
-       ) as claimed`,
-      [leaseSeconds, randomUUID(), [...dispatchableEventTypes]],
+    await owner.query("set local role provena_migrator");
+    const result = await owner.query<ProviderEffectRow>(
+      `select
+         effect_row.status,
+         effect_row.response_json ->> 'state' as state,
+         effect_row.response_json ->> 'reasonCode' as reason_code
+       from app.idempotency_records as effect_row
+       where effect_row.scope = $1::text
+         and effect_row.idempotency_key = $2::text`,
+      [identity.scope, identity.idempotencyKey],
     );
+    await owner.query("commit");
+    return result.rows[0] ?? null;
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * A crashed holder, without waiting for the clock: the store anchors leases
+ * on its own transaction time, so the anchor is moved back the way suite 21
+ * does it.
+ */
+async function lapseProviderEffectLease(
+  owner: Client,
+  identity: ProviderEffectIdentity,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    const result = await owner.query(
+      `update app.idempotency_records as effect_row
+       set started_at = effect_row.started_at - interval '1 hour'
+       where effect_row.scope = $1::text
+         and effect_row.idempotency_key = $2::text
+         and effect_row.status = 'processing'`,
+      [identity.scope, identity.idempotencyKey],
+    );
+    if (result.rowCount !== 1) fail();
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+function providerEffectIdentityFor(subjectId: string): ProviderEffectIdentity {
+  const identity = deriveProviderEffectIdentity({
+    effectName: providerEffectName,
+    provider: "instantly",
+    subjectId,
+  });
+  if (!identity.ok) fail();
+  return identity.value;
+}
+
+/**
+ * Two worker connections race the same intent. One claim wins the insert, the
+ * other either finds the claim held or arrives after it completed; both
+ * readings mean the provider was called once.
+ */
+async function requireOnePerformAcrossConnections(
+  worker: Database,
+  subjectId: string,
+): Promise<void> {
+  const second = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
+  try {
+    let performed = 0;
+    const attempt: ProviderEffectAttempt = {
+      fingerprint: {
+        effectName: providerEffectName,
+        provider: "instantly",
+        subjectId,
+      },
+      perform: async () => {
+        performed += 1;
+        return { externalId: `external-${performed}`, outcome: "accepted" };
+      },
+      // Reconciliation is never reached under a live lease; if it were, an
+      // indeterminate answer keeps the lane from performing a second time.
+      reconcile: async () => ({
+        reasonCode: "lane_reconciliation_unexpected",
+        state: "indeterminate",
+      }),
+      resourceType: "sequence_message",
+    };
+    const options = { leaseSeconds, now: new Date() };
+    const results = await Promise.all([
+      executeProviderEffect(
+        { idempotency: providerIdempotencyFor(worker) },
+        attempt,
+        options,
+      ),
+      executeProviderEffect(
+        { idempotency: providerIdempotencyFor(second) },
+        attempt,
+        options,
+      ),
+    ]);
+    const winners = results.filter(
+      (result) => "replayed" in result && !result.replayed,
+    );
+    const losers = results.filter((result) => !winners.includes(result));
+    if (
+      performed !== 1 ||
+      winners.length !== 1 ||
+      winners[0]?.outcome !== "confirmed" ||
+      losers.length !== 1 ||
+      !(
+        losers[0]?.outcome === "in_flight" ||
+        (losers[0]?.outcome === "confirmed" && losers[0].replayed)
+      )
+    ) {
+      fail();
+    }
+  } finally {
+    await second.close();
+  }
+}
+
+/**
+ * A lost response the provider cannot reconcile leaves the claim held and the
+ * ambiguous marker on the row, where an operator's plain query finds it.
+ */
+async function requireAmbiguityVisible(
+  owner: Client,
+  worker: Database,
+  subjectId: string,
+): Promise<void> {
+  const identity = providerEffectIdentityFor(subjectId);
+  const result = await executeProviderEffect(
+    { idempotency: providerIdempotencyFor(worker) },
+    {
+      fingerprint: {
+        effectName: providerEffectName,
+        provider: "instantly",
+        subjectId,
+      },
+      perform: async () => ({
+        outcome: "ambiguous",
+        reasonCode: "provider_call_deadline_exceeded",
+      }),
+      reconcile: async () => ({
+        reasonCode: "provider_exposes_no_queryable_resource",
+        state: "indeterminate",
+      }),
+      resourceType: "sequence_message",
+    },
+    { leaseSeconds, now: new Date() },
+  );
+  if (result.outcome !== "ambiguous") fail();
+
+  const row = await readProviderEffectRow(owner, identity);
+  if (
+    row?.status !== "processing" ||
+    row.state !== "ambiguous" ||
+    row.reason_code !== "provider_exposes_no_queryable_resource"
+  ) {
+    fail();
+  }
+}
+
+async function verifyProviderEffects(
+  owner: Client,
+  worker: Database,
+  createSubjectId: () => string,
+): Promise<void> {
+  const results = await runProviderEffectConformance({
+    createBackend: () => ({
+      idempotency: providerIdempotencyFor(worker),
+      lapseLease: (identity) => lapseProviderEffectLease(owner, identity),
+      readAmbiguity: async (identity) => {
+        const row = await readProviderEffectRow(owner, identity);
+        return row?.status === "processing" &&
+          row.state === "ambiguous" &&
+          row.reason_code !== null
+          ? { reasonCode: row.reason_code }
+          : null;
+      },
+    }),
+    createSubjectId,
+    now: () => new Date(),
+  });
+  const failures = results.filter(({ passed }) => !passed);
+  if (results.length === 0 || failures.length !== 0) {
+    // Scenario details name outcomes and reason codes only.
+    for (const failure of failures) {
+      console.error(
+        `Provider effect conformance: ${failure.name}: ${failure.detail ?? ""}`,
+      );
+    }
+    fail();
+  }
+
+  await requireOnePerformAcrossConnections(worker, createSubjectId());
+  await requireAmbiguityVisible(owner, worker, createSubjectId());
+}
+
+async function requireInsufficientPrivilege(
+  probe: () => Promise<unknown>,
+): Promise<void> {
+  try {
+    await probe();
   } catch (error) {
     if (
       error instanceof DatabaseError &&
@@ -272,6 +517,33 @@ async function requireWebLoginRefused(web: Client): Promise<void> {
     fail();
   }
   fail();
+}
+
+async function requireWebLoginRefused(web: Client): Promise<void> {
+  await requireInsufficientPrivilege(() =>
+    web.query(
+      `select claimed.id
+       from private.claim_outbox_events(
+         1::integer, $1::integer, 'web-login-probe'::text, $2::uuid, $3::text[]
+       ) as claimed`,
+      [leaseSeconds, randomUUID(), [...dispatchableEventTypes]],
+    ),
+  );
+  const identity = providerEffectIdentityFor(randomUUID());
+  await requireInsufficientPrivilege(() =>
+    web.query(
+      `select claimed.outcome
+       from private.claim_provider_effect(
+         $1::text, $2::text, $3::text, $4::integer
+       ) as claimed`,
+      [
+        identity.scope,
+        identity.idempotencyKey,
+        identity.requestFingerprint,
+        leaseSeconds,
+      ],
+    ),
+  );
 }
 
 export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
@@ -309,6 +581,12 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
     providerEffectDedupeKey,
   ];
   const workerId = "worker-foundation-lane";
+  const providerEffectSubjectIds: string[] = [];
+  const createProviderEffectSubjectId = () => {
+    const subjectId = randomUUID();
+    providerEffectSubjectIds.push(subjectId);
+    return subjectId;
+  };
   let worker: ReturnType<typeof createDatabase> | undefined;
   let ownerConnected = false;
   let webConnected = false;
@@ -322,7 +600,12 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
     await web.connect();
     webConnected = true;
     await requireNoClaimableRows(owner);
-    await requireFixturesAbsent(owner, eventIds, dedupeKeys);
+    await requireFixturesAbsent(
+      owner,
+      eventIds,
+      dedupeKeys,
+      providerEffectSubjectIds,
+    );
     fixturesOwned = true;
     await createFixtures(owner, fixtures);
     worker = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
@@ -464,6 +747,7 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       fail();
     }
 
+    await verifyProviderEffects(owner, worker, createProviderEffectSubjectId);
     await requireWebLoginRefused(web);
     await requireReadyTopology(prepared.session.runtime);
   } catch {
@@ -474,8 +758,18 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
     }
     if (ownerConnected && fixturesOwned) {
       try {
-        await removeFixtures(owner, eventIds, dedupeKeys);
-        await requireFixturesAbsent(owner, eventIds, dedupeKeys);
+        await removeFixtures(
+          owner,
+          eventIds,
+          dedupeKeys,
+          providerEffectSubjectIds,
+        );
+        await requireFixturesAbsent(
+          owner,
+          eventIds,
+          dedupeKeys,
+          providerEffectSubjectIds,
+        );
       } catch {
         failed = true;
       }
