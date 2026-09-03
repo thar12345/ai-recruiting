@@ -42,6 +42,27 @@ export {
   type SendingInfrastructureLedgerEntry,
 } from "./sending-infrastructure-fakes.ts";
 export {
+  sendingSyncCasePolicy,
+  sendingSyncObservationCases,
+  sendingSyncRejectedWrites,
+  type SendingSyncFixtureMailbox,
+  type SendingSyncObservationCase,
+  type SendingSyncRejectedWrite,
+} from "./sending-sync-cases.ts";
+export {
+  InMemorySendingSyncStore,
+  InMemorySendingSyncStoreError,
+  type InMemorySendingSyncStoreOptions,
+  type ProviderConnectionRow,
+  type ProviderMappingRow,
+  type SendingDomainRow,
+  type SendingDomainSeed,
+  type SendingInboxRow,
+  type SendingInboxSeed,
+  type SendingSyncRefusal,
+  type SendingSyncStoreErrorCode,
+} from "./sending-sync-fakes.ts";
+export {
   FakeWebhookRouter,
   InMemoryWebhookInbox,
   type RoutedObservation,
