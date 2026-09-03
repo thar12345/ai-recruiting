@@ -13,11 +13,13 @@ const SHARED_TEST_ENV = {
   INNGEST_BASE_URL: "http://127.0.0.1:8288",
   INNGEST_EVENT_KEY: "fake-local-only",
   HEALTHCHECK_TOKEN: "fake-local-only",
+  INTERNAL_SERVICE_TOKEN: "fake-local-only-internal-token",
 } as const;
 
 const WEB_TEST_ENV = {
   ...SHARED_TEST_ENV,
   WORKFLOWS_ORIGIN: "http://127.0.0.1:3001",
+  WORKFLOWS_INTERNAL_BASE_URL: "http://127.0.0.1:3001",
   OTEL_SERVICE_NAME: "provena-web",
   NEXT_PUBLIC_APP_ENV: "test",
   NEXT_PUBLIC_SUPABASE_URL: "http://localhost:54321",

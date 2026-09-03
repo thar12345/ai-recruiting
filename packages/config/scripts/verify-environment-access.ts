@@ -132,6 +132,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["scripts/seed/seed.ts", new Set(["argv", "exitCode"])],
   [
+    "scripts/providers/instantly-observe.ts",
+    new Set(["argv", "exit", "exitCode", "stdout"]),
+  ],
+  [
     "packages/config/scripts/verify-environment-access.ts",
     new Set(["cwd", "exitCode"]),
   ],
@@ -185,6 +189,7 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ],
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
+  ["scripts/providers/instantly-observe.ts", new Set(["INSTANTLY_API_KEY"])],
   [
     "scripts/members/bootstrap.ts",
     new Set([
