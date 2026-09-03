@@ -934,7 +934,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 11 and
+            .function_count == 12 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1090,7 +1090,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 11 and
+            .function_count == 12 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1144,7 +1144,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 11 and
+            .data.functionCount == 12 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1165,7 +1165,7 @@ jobs:
             --output "${functions_file}" \
             "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=20"
           jq --exit-status '
-            (.data | length) == 11 and
+            (.data | length) == 12 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1181,7 +1181,8 @@ jobs:
               "generate-role-brain-diff-v1-failure",
               "generate-role-brain-v1",
               "generate-role-brain-v1-failure",
-              "infrastructure-canary"
+              "infrastructure-canary",
+              "reconcile-provider-v1"
             ] and
             ([.data[] | [.id, (.triggers | length)]] | sort) == [
               ["dispatch-a2-outbox-v1", 2],
@@ -1194,7 +1195,8 @@ jobs:
               ["generate-role-brain-diff-v1-failure", 1],
               ["generate-role-brain-v1", 1],
               ["generate-role-brain-v1-failure", 1],
-              ["infrastructure-canary", 0]
+              ["infrastructure-canary", 0],
+              ["reconcile-provider-v1", 2]
             ] and
             (.page.hasMore // false) == false
           ' "${functions_file}" > /dev/null
@@ -1944,7 +1946,7 @@ jobs:
             test "${registry_status}" = "200"
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 11 and
+              .function_count == 12 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -1966,7 +1968,7 @@ jobs:
               --output "${functions_file}" \
               "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=20"
             jq --exit-status '
-              (.data | length) == 11 and
+              (.data | length) == 12 and
               all(.data[]; .app.id == "provena-workflows") and
               all(.data[]; .slug == .id) and
               all(.data[]; (.isArchived // false) == false) and
@@ -1982,7 +1984,8 @@ jobs:
                 "generate-role-brain-diff-v1-failure",
                 "generate-role-brain-v1",
                 "generate-role-brain-v1-failure",
-                "infrastructure-canary"
+                "infrastructure-canary",
+                "reconcile-provider-v1"
               ] and
               ([.data[] | [.id, (.triggers | length)]] | sort) == [
                 ["dispatch-a2-outbox-v1", 2],
@@ -1995,7 +1998,8 @@ jobs:
                 ["generate-role-brain-diff-v1-failure", 1],
                 ["generate-role-brain-v1", 1],
                 ["generate-role-brain-v1-failure", 1],
-                ["infrastructure-canary", 0]
+                ["infrastructure-canary", 0],
+                ["reconcile-provider-v1", 2]
               ] and
               (.page.hasMore // false) == false
             ' "${functions_file}" > /dev/null
