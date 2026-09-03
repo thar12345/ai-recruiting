@@ -26,6 +26,11 @@ import { createInfrastructureCanary } from "../../../inngest/infrastructure-cana
 import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-brain-outbox-dispatcher";
 import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
+import { createReconcileProvider } from "../../../inngest/reconcile-provider";
+import {
+  createSendingInfrastructure,
+  instantlyTelemetry,
+} from "../../../lib/sending-infrastructure";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -56,6 +61,10 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableCompanyBrainResearch
       : createOpenAICompanyBrainResearch(config.openAiApiKey);
+  const sendingInfrastructure = createSendingInfrastructure(config, {
+    fetchApi: fetch,
+    telemetry: instantlyTelemetry,
+  });
   return {
     database,
     handlers: serve({
@@ -68,6 +77,7 @@ function createHandlers(config: WorkflowsConfig) {
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createCompanyBrainOutboxDispatcher(client, database),
         createGenerateCompanyBrain(client, database, companyResearch),
+        createReconcileProvider(client, database, sendingInfrastructure),
       ],
     }),
   };

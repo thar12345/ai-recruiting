@@ -509,16 +509,16 @@ For every incident:
 2. Leave outbox rows unpublished/leased only until expiry; PostgreSQL retains intent. `dispatch-outbox-v1` classifies an unreachable Inngest as `inngest_unavailable` and schedules a retry rather than dead-lettering, so the backlog survives the outage.
 3. Disable unnecessary immediate wake attempts if they amplify errors; keep the one-minute `dispatch-outbox-v1` cron ready for recovery, or pause the function in the Inngest dashboard if partial availability makes its runs fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the function registry (ten functions: the mutually exclusive generic, A2, and A3 dispatch lanes, `infrastructure-canary`, the two Role Brain generators, the Company Brain generator, and their `-failure` handlers), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry and dispatch checks locally.
+5. When service returns, sync the function registry (eleven functions: the mutually exclusive generic, A2, and A3 dispatch lanes, `reconcile-provider-v1`, `infrastructure-canary`, the two Role Brain generators, the Company Brain generator, and their `-failure` handlers), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, dispatch, and no-key reconcile checks locally.
 
 ## Runbook: provider outage or revoked credential
 
-1. Mark only the affected Provider Connection degraded and stop its new commands/poll cursor.
-2. Preserve queued work and user-visible safe status; do not repeatedly retry an authorization failure.
-3. Check provider status/plan/quota and the last successful receipt/cursor.
-4. Rotate/re-authorize the credential through Vault/platform secret store. Never paste it into logs or database JSON.
-5. Run a no-side-effect capability probe, then one synthetic idempotent action.
-6. Reconcile overlapping time windows before restoring normal concurrency.
+1. Mark only the affected Provider Connection degraded and stop its new commands/poll cursor. For Instantly the row is the global `app.provider_connections` row (`provider 'instantly'`, `scope_key 'global'`) that `reconcile-provider-v1` writes every fifteen minutes: its probe records `connected` on success, `degraded` with the error code on a rate limit or transient failure, and `disconnected` with the error code on a refused key or an undecidable answer, and a `disconnected` probe ends the run before any mailbox is read. Without `INSTANTLY_API_KEY` the row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
+2. Preserve queued work and user-visible safe status; do not repeatedly retry an authorization failure. The reconciler retries only through its next scheduled run; a rejected key is recorded, not retried inside the run.
+3. Check provider status/plan/quota and the last successful receipt/cursor. For Instantly, `last_health_check_at` and `last_error_code` on the connection row are the last probe.
+4. Rotate/re-authorize the credential through Vault/platform secret store. Never paste it into logs or database JSON. For `INSTANTLY_API_KEY`, issue a new key in the Instantly workspace, replace the secret in the `staging` (and, when live, `production`) GitHub environment, and release the workflows app; the function keeps recording `disconnected` until the release with the new key runs.
+5. Run a no-side-effect capability probe, then one synthetic idempotent action. Invoking `reconcile-provider-v1` (`inngest api invoke-function provena-workflows reconcile-provider-v1 --data '{}'`) is that probe: a run whose output shows `probed: 1` and the row back at `connected` confirms the key.
+6. Reconcile overlapping time windows before restoring normal concurrency. Effects the reconciler could not settle are `provider_failure` operator tasks with dedupe key `provider_effect:<effect>:<mailbox id>`; their claims stay held until a person resolves them.
 
 ## Runbook: separately authorized Company Brain live smoke
 
