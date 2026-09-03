@@ -374,7 +374,7 @@ export async function countSetupIntents(companyId: string): Promise<number> {
       const result = await owner.query<{ readonly total: string }>(
         `select pg_catalog.count(*)::text as total
          from app.outbox_events as event_row
-         where event_row.event_type = 'role_sending.setup_requested'
+         where event_row.event_type = 'provena/role-sending.setup.requested.v1'
            and event_row.payload_json ->> 'companyId' = $1::text`,
         [companyId],
       );
