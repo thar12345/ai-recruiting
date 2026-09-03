@@ -8,7 +8,10 @@ import {
   type OutboxDispatchPort,
   type OutboxEventPublisherPort,
 } from "@provena/application";
-import { outboxEventEnvelopeSchema } from "@provena/contracts";
+import {
+  outboxEventEnvelopeSchema,
+  type OutboxEventName,
+} from "@provena/contracts";
 
 import { workflowsLogger } from "../observability";
 import { createOutboxPublisher } from "./outbox-publisher";
@@ -17,6 +20,16 @@ export const outboxScanRequestedEvent = eventType(
   "provena/outbox.scan.requested.v1",
   { schema: outboxEventEnvelopeSchema, version: "1" },
 );
+
+/**
+ * The registered names this dispatcher claims. The database adapter refuses a
+ * row outside the list it is given, so widening dispatch is a change here, not
+ * in SQL.
+ */
+const dispatchableOutboxEventTypes = Object.freeze([
+  "provena/role-brain.diff.requested.v1",
+  "provena/role-brain.generate.requested.v1",
+] as const satisfies readonly OutboxEventName[]);
 
 export interface OutboxDispatcherDependencies {
   readonly claimToken: () => string;
@@ -76,6 +89,7 @@ export function createOutboxDispatcher(
               {
                 batchSize: 50,
                 claimToken: dependencies.claimToken(),
+                eventTypes: dispatchableOutboxEventTypes,
                 leaseSeconds: 300,
                 now,
                 workerId: safeWorkerId(runId),

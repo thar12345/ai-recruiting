@@ -13,10 +13,11 @@ export {
   type RoleBrainGenerationQueryExecutor,
 } from "./role-brain-generation-repository.ts";
 export {
-  a2DispatchableOutboxEventTypes,
   createOperatorAlertRepository,
   createOutboxRepository,
+  OutboxRepositoryError,
   type OutboxQueryExecutor,
+  type OutboxRepositoryErrorCode,
 } from "./outbox-repository.ts";
 export {
   createDatabase,

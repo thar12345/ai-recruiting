@@ -65,7 +65,14 @@ describe("A2 outbox dispatcher", () => {
     expect(result.error).toBeUndefined();
     expect(result.result).toMatchObject({ claimedCount: 1, publishedCount: 1 });
     expect(database.claim).toHaveBeenCalledWith(
-      expect.objectContaining({ batchSize: 50, leaseSeconds: 300 }),
+      expect.objectContaining({
+        batchSize: 50,
+        eventTypes: [
+          "provena/role-brain.diff.requested.v1",
+          "provena/role-brain.generate.requested.v1",
+        ],
+        leaseSeconds: 300,
+      }),
     );
   });
 });
