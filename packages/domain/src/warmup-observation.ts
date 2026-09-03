@@ -1,0 +1,290 @@
+import type { InboxWarmupStatus } from "./inbox-warmup.ts";
+import {
+  deriveEffectSubject,
+  provenaEffectSubjectNamespace,
+} from "./provider-effect.ts";
+
+/**
+ * The one place the provider's vocabulary for a mailbox becomes Provena's.
+ * The sync reads an account and its warm-up analytics, hands both here, and
+ * writes whatever comes back; the write function in PostgreSQL then applies
+ * the readiness gate and the domain's forward-only lifecycle on top. Keeping
+ * the mapping pure means every provider status combination is a table row in
+ * a unit test rather than a branch discovered in the worker lane.
+ *
+ * The shapes are declared here rather than imported so the domain stays
+ * framework- and package-free; the application's port types satisfy them
+ * structurally.
+ */
+
+export type ObservedMailboxAccountStatus =
+  | "active"
+  | "connection_error"
+  | "maintenance"
+  | "paused"
+  | "sending_error"
+  | "soft_bounce_error";
+
+export type ObservedMailboxWarmupStatus =
+  "active" | "banned" | "paused" | "spam_folder_unknown" | "suspended";
+
+/** The identity a mailbox sends as, as Provena stores it. */
+export type StoredMailboxIdentity = Readonly<{
+  firstName: string;
+  lastName: string;
+  signatureText: string;
+}>;
+
+/** The identity the provider reports; a provider may hold no signature at all. */
+export type ObservedMailboxIdentity = Readonly<{
+  firstName: string;
+  lastName: string;
+  signature: string | null;
+}>;
+
+export type ObservedMailbox = ObservedMailboxIdentity &
+  Readonly<{
+    accountStatus: ObservedMailboxAccountStatus;
+    dailyLimit: number;
+    setupPending: boolean;
+    slowRampEnabled: boolean | null;
+    warmupStartedAt: Date | null;
+    warmupStatus: ObservedMailboxWarmupStatus;
+  }>;
+
+export type ObservedWarmupAnalytics = Readonly<{
+  healthScore: number | null;
+  landedInbox: number;
+  sent: number;
+}>;
+
+export type InboxObservationCandidate = Readonly<{
+  sendingInboxId: string;
+  warmupStatus: InboxWarmupStatus;
+}>;
+
+export type ProjectedInboxWarmupStatus = Exclude<InboxWarmupStatus, "retired">;
+
+/**
+ * A mailbox health label. `healthy` is the provider reporting nothing wrong;
+ * the rest name the provider's own error states so the card can say why a
+ * mailbox is not sendable without re-reading the provider.
+ */
+export type InboxHealthStatus =
+  | "banned"
+  | "connection_error"
+  | "healthy"
+  | "sending_error"
+  | "setup_pending"
+  | "soft_bounce_error"
+  | "spam_folder_unknown"
+  | "suspended";
+
+export type InboxObservationProjection = Readonly<{
+  healthStatus: InboxHealthStatus;
+  observedAt: Date;
+  providerReportedDailyCap: number | null;
+  sendingInboxId: string;
+  setupPending: boolean;
+  slowRampEnabled: boolean;
+  warmupHealthScore: number | null;
+  warmupInboxCount: number | null;
+  warmupSentCount: number | null;
+  warmupStartedAt: Date | null;
+  warmupStatus: ProjectedInboxWarmupStatus;
+}>;
+
+export type ProjectInboxObservationInput = Readonly<{
+  /** Null when the provider reports no account for the mailbox's address. */
+  analytics: ObservedWarmupAnalytics | null;
+  candidate: InboxObservationCandidate;
+  now: Date;
+  observation: ObservedMailbox | null;
+}>;
+
+const maximumProviderDailyCap = 32_767;
+const maximumCount = 2_147_483_647;
+
+function usableDate(value: Date | null): Date | null {
+  return value !== null && !Number.isNaN(value.getTime()) ? value : null;
+}
+
+function boundedInteger(
+  value: number | null | undefined,
+  minimum: number,
+  maximum: number,
+): number | null {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= minimum &&
+    value <= maximum
+    ? value
+    : null;
+}
+
+/** Whether a status may be stored without a warm-up clock. */
+function needsClock(status: ProjectedInboxWarmupStatus): boolean {
+  return status !== "not_started" && status !== "failed";
+}
+
+function accountErrorStatus(
+  status: ObservedMailboxAccountStatus,
+): Extract<
+  InboxHealthStatus,
+  "connection_error" | "sending_error" | "soft_bounce_error"
+> | null {
+  switch (status) {
+    case "connection_error":
+    case "sending_error":
+    case "soft_bounce_error":
+      return status;
+    case "active":
+    case "maintenance":
+    case "paused":
+      return null;
+  }
+}
+
+/**
+ * The provider's warm-up and account statuses, combined into one status and
+ * one health label. A ban or suspension is terminal whatever the account
+ * says; an account error pauses whatever the warm-up says; a warm-up in the
+ * spam-folder-unknown state keeps warming but is labelled so the card can
+ * show it.
+ */
+function mapStatuses(observation: ObservedMailbox): Readonly<{
+  healthStatus: InboxHealthStatus;
+  warmupStatus: ProjectedInboxWarmupStatus;
+}> {
+  switch (observation.warmupStatus) {
+    case "banned":
+      return { healthStatus: "banned", warmupStatus: "failed" };
+    case "suspended":
+      return { healthStatus: "suspended", warmupStatus: "failed" };
+    case "active":
+    case "paused":
+    case "spam_folder_unknown":
+      break;
+  }
+
+  const accountError = accountErrorStatus(observation.accountStatus);
+  if (accountError !== null) {
+    return { healthStatus: accountError, warmupStatus: "paused" };
+  }
+
+  switch (observation.warmupStatus) {
+    case "active":
+      return { healthStatus: "healthy", warmupStatus: "warming" };
+    case "paused":
+      return { healthStatus: "healthy", warmupStatus: "paused" };
+    case "spam_folder_unknown":
+      return { healthStatus: "spam_folder_unknown", warmupStatus: "warming" };
+  }
+}
+
+/**
+ * Translate one observation into the write the sync stores, or null when
+ * nothing should be written.
+ *
+ * Null is the answer whenever the provider reports no account: a mailbox the
+ * provider has never seen stays `not_started`, and one it has lost keeps its
+ * last observation and timestamp rather than being reset. `not_started` is
+ * only ever written when the provider reports the account and it carries no
+ * warm-up clock, which is what a freshly ordered account looks like.
+ *
+ * While the provider is still setting the account up the candidate's own
+ * status is kept and `setupPending` marks the write, which holds the domain
+ * at `provisioning`; the projection never advances a mailbox on a pending
+ * setup. `ready` is never produced here: the store decides readiness from the
+ * clock and the score under the stored policy.
+ */
+export function projectInboxObservation(
+  input: ProjectInboxObservationInput,
+): InboxObservationProjection | null {
+  const { analytics, candidate, now, observation } = input;
+  if (observation === null || candidate.warmupStatus === "retired") {
+    return null;
+  }
+
+  const warmupStartedAt = usableDate(observation.warmupStartedAt);
+  let healthStatus: InboxHealthStatus;
+  let warmupStatus: ProjectedInboxWarmupStatus;
+
+  if (observation.setupPending) {
+    healthStatus = "setup_pending";
+    warmupStatus = candidate.warmupStatus;
+  } else {
+    ({ healthStatus, warmupStatus } = mapStatuses(observation));
+  }
+
+  // A status that needs the warm-up clock cannot be stored without one. The
+  // provider reporting the account with no clock is exactly "warm-up not
+  // started", so that is what is written, under the same health label.
+  if (needsClock(warmupStatus) && warmupStartedAt === null) {
+    warmupStatus = "not_started";
+  }
+
+  return Object.freeze({
+    healthStatus,
+    observedAt: now,
+    providerReportedDailyCap: boundedInteger(
+      observation.dailyLimit,
+      1,
+      maximumProviderDailyCap,
+    ),
+    sendingInboxId: candidate.sendingInboxId,
+    setupPending: observation.setupPending,
+    slowRampEnabled: observation.slowRampEnabled ?? false,
+    warmupHealthScore: boundedInteger(analytics?.healthScore, 0, 100),
+    warmupInboxCount: boundedInteger(analytics?.landedInbox, 0, maximumCount),
+    warmupSentCount: boundedInteger(analytics?.sent, 0, maximumCount),
+    warmupStartedAt,
+    warmupStatus,
+  });
+}
+
+function normalizeName(value: string): string {
+  return value.trim();
+}
+
+/**
+ * A signature is compared and hashed with its line endings normalized: the
+ * provider may store it with CRLF where Provena stored LF, and that
+ * difference is not an edit.
+ */
+function normalizeSignature(value: string | null): string {
+  return (value ?? "").replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
+}
+
+/**
+ * Whether the provider's copy of the identity differs from Provena's. Names
+ * are compared case-sensitively after trimming, because a changed
+ * capitalization is a change the person asked for.
+ */
+export function identityDiffers(
+  stored: StoredMailboxIdentity,
+  observed: ObservedMailboxIdentity,
+): boolean {
+  return (
+    normalizeName(stored.firstName) !== normalizeName(observed.firstName) ||
+    normalizeName(stored.lastName) !== normalizeName(observed.lastName) ||
+    normalizeSignature(stored.signatureText) !==
+      normalizeSignature(observed.signature)
+  );
+}
+
+/**
+ * A stable digest of the stored identity, so an effect that carries the
+ * identity to the provider is keyed on what it carries: the same identity
+ * hashes the same on every run, and an edit produces a new effect. It is the
+ * hex of the version-5 UUID the effect-subject derivation produces, so the
+ * domain has one digest and the hash contains no name.
+ */
+export function identityHash(identity: StoredMailboxIdentity): string {
+  return deriveEffectSubject(provenaEffectSubjectNamespace, [
+    "mailbox-identity-v1",
+    normalizeName(identity.firstName),
+    normalizeName(identity.lastName),
+    normalizeSignature(identity.signatureText),
+  ]).replaceAll("-", "");
+}

@@ -20,6 +20,11 @@ import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
 import { createInfrastructureCanary } from "../../../inngest/infrastructure-canary";
 import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
+import { createReconcileProvider } from "../../../inngest/reconcile-provider";
+import {
+  createSendingInfrastructure,
+  instantlyTelemetry,
+} from "../../../lib/sending-infrastructure";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -46,6 +51,10 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableRoleBrainDiffExtractor
       : createOpenAIRoleBrainDiffExtractor(config.openAiApiKey);
+  const sendingInfrastructure = createSendingInfrastructure(config, {
+    fetchApi: fetch,
+    telemetry: instantlyTelemetry,
+  });
   return {
     database,
     handlers: serve({
@@ -56,6 +65,7 @@ function createHandlers(config: WorkflowsConfig) {
         createA2OutboxDispatcher(client, database),
         createGenerateRoleBrain(client, database, extractor),
         createGenerateRoleBrainDiff(client, database, diffExtractor),
+        createReconcileProvider(client, database, sendingInfrastructure),
       ],
     }),
   };

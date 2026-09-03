@@ -12,9 +12,11 @@ import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology
 /**
  * Proves the built workflows app against the local Inngest dev server: the
  * registry it serves is exactly the one the deploy workflows assert, the
- * canary completes, and one registered outbox row goes `pending → succeeded`
- * through the real `dispatch-outbox-v1` function. The fixture row carries UUIDs
- * only and is removed before the lane exits.
+ * canary completes, one registered outbox row goes `pending → succeeded`
+ * through the real `dispatch-outbox-v1` function, and `reconcile-provider-v1`
+ * without a provider key records the global connection as disconnected and
+ * not configured. The fixture row carries UUIDs only, and both it and the
+ * connection row are removed before the lane exits.
  */
 
 const failureMessage = "The local workflow runtime smoke test failed.";
@@ -25,6 +27,7 @@ const dispatchTimeoutMilliseconds = 60_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
 const dispatcherFunctionId = "dispatch-outbox-v1";
+const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
 
 /** Function id and trigger count, as the deploy workflows assert them. */
@@ -37,6 +40,7 @@ const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
     ["generate-role-brain-v1", 1],
     ["generate-role-brain-v1-failure", 1],
     ["infrastructure-canary", 0],
+    ["reconcile-provider-v1", 2],
   ],
 );
 
@@ -395,6 +399,106 @@ async function removeDispatchFixture(
   }
 }
 
+const globalInstantlyConnection = `
+  from app.provider_connections as connection_row
+  where connection_row.provider = 'instantly'
+    and connection_row.scope_type = 'global'
+    and connection_row.scope_key = 'global'`;
+
+interface ProviderConnectionRow {
+  readonly last_error_code: string | null;
+  readonly status: string;
+}
+
+async function readGlobalConnection(
+  owner: Client,
+): Promise<ProviderConnectionRow | undefined> {
+  await owner.query("begin transaction read only");
+  try {
+    await owner.query("set local role provena_migrator");
+    const result = await owner.query<ProviderConnectionRow>(
+      `select connection_row.status::text, connection_row.last_error_code
+       ${globalInstantlyConnection}`,
+    );
+    await owner.query("commit");
+    if (result.rows.length > 1) throw new Error(failureMessage);
+    return result.rows[0];
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * The reconciler's probe created the global row. `provider_connections` is an
+ * exported table the recovery drill expects empty after migrations, so the
+ * row leaves with the lane rather than being left for the drill to find.
+ */
+async function removeGlobalConnection(owner: Client): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(`delete ${globalInstantlyConnection}`);
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function verifyReconcileRun(runId: string): Promise<void> {
+  const output = await waitForCompletedRun(
+    runId,
+    reconcilerFunctionId,
+    dispatchTimeoutMilliseconds,
+  );
+  if (output?.probed !== 0 || output.observed !== 0) {
+    throw new Error(failureMessage);
+  }
+}
+
+/**
+ * The lane runs without `INSTANTLY_API_KEY`, so the function must record the
+ * connection as disconnected and not configured and touch nothing else.
+ */
+async function verifyProviderReconcile(): Promise<void> {
+  const prepared = prepareLocalSupabaseSession();
+  if (!("session" in prepared)) throw new Error(failureMessage);
+
+  const owner = new Client({
+    application_name: "provena_workflow_runtime_verify_owner",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  let ownerConnected = false;
+  let failed = false;
+
+  try {
+    await requireReadyTopology(prepared.session.runtime);
+    await owner.connect();
+    ownerConnected = true;
+    await verifyReconcileRun(await invokeFunction(reconcilerFunctionId));
+    const connection = await readGlobalConnection(owner);
+    if (
+      connection?.status !== "disconnected" ||
+      connection.last_error_code !== "provider_not_configured"
+    ) {
+      throw new Error(failureMessage);
+    }
+  } catch {
+    failed = true;
+  } finally {
+    if (ownerConnected) {
+      await removeGlobalConnection(owner).catch(() => (failed = true));
+      await owner.end().catch(() => (failed = true));
+    }
+    if (!prepared.session.dispose()) failed = true;
+  }
+
+  if (failed) throw new Error(failureMessage);
+}
+
 async function verifyOutboxDispatch(): Promise<void> {
   const prepared = prepareLocalSupabaseSession();
   if (!("session" in prepared)) throw new Error(failureMessage);
@@ -458,7 +562,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
       "http://127.0.0.1:3001/api/inngest",
       (body, response) =>
         response.status === 200 &&
-        body.function_count === 7 &&
+        body.function_count === 8 &&
         body.mode === "dev",
       workflows,
       { headers: { Accept: "application/json" } },
@@ -470,6 +574,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyRegisteredFunctions();
     await verifyCanaryRun(await invokeFunction("infrastructure-canary"));
     await verifyOutboxDispatch();
+    await verifyProviderReconcile();
   } finally {
     for (const child of children.reverse()) await stopChild(child);
   }

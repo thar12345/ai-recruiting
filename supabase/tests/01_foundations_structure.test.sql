@@ -227,7 +227,7 @@ select is(
     from app.schema_revisions
   ),
   '{
-    "count": 31,
+    "count": 32,
     "current_revision": "20260904000000",
     "minimum_runtime_revision": "20260827114317"
   }'::jsonb,
