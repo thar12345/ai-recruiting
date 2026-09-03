@@ -16,6 +16,7 @@ vi.mock("@provena/config/workflows", () => ({
       inngestDev: true,
       inngestEventKey: "fake-local-only",
       inngestSigningKey: "fake-local-only",
+      internalServiceToken: "fake-local-only-internal-token",
       logLevel: "debug",
       otelServiceName: "provena-workflows",
       workerDatabaseUrl:
@@ -73,10 +74,10 @@ vi.mock("../../../observability", () => {
   };
 });
 
-import { GET } from "./route";
+import { GET, PUT } from "./route";
 
 describe("Inngest serve route", () => {
-  it("exposes the canary, A2 jobs, and terminal failure handler in local mode", async () => {
+  it("exposes the canary, isolated dispatchers, the A2 jobs, and their failure handlers in local mode", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
         headers: { Accept: "application/json" },
@@ -87,11 +88,53 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 6,
+      function_count: 7,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
     });
+  });
+
+  it("registers exactly the seven isolated function ids", async () => {
+    // The SDK derives the failure handlers' ids itself, so the expected set is
+    // read from the registration the handler serves rather than assumed.
+    const registrations: {
+      functions: { id: string; triggers: unknown[] }[];
+    }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: RequestInit) => {
+        registrations.push(JSON.parse(String(init?.body)));
+        return Response.json({ ok: true });
+      }),
+    );
+
+    try {
+      const response = await PUT(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          method: "PUT",
+        }),
+        undefined,
+      );
+
+      expect(response.status).toBe(200);
+      expect(registrations).toHaveLength(1);
+      expect(
+        registrations[0]?.functions
+          .map(({ id, triggers }) => [id, triggers.length])
+          .sort(),
+      ).toEqual([
+        ["provena-workflows-dispatch-a2-outbox-v1", 2],
+        ["provena-workflows-dispatch-outbox-v1", 2],
+        ["provena-workflows-generate-role-brain-diff-v1", 1],
+        ["provena-workflows-generate-role-brain-diff-v1-failure", 1],
+        ["provena-workflows-generate-role-brain-v1", 1],
+        ["provena-workflows-generate-role-brain-v1-failure", 1],
+        ["provena-workflows-infrastructure-canary", 0],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("returns a fixed unavailable response when runtime config is invalid", async () => {

@@ -1,0 +1,165 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  selectSuggestedDomains,
+  sendingOrderRequestSchema,
+  sendingOrderResponseSchema,
+} from "../src/index.js";
+
+const mailbox = Object.freeze({
+  firstName: "Synthetic",
+  lastName: "Recruiter",
+  localPart: "recruiting",
+});
+
+describe("sending order request schema", () => {
+  it("accepts a domain check and normalizes the domain name", () => {
+    expect(
+      sendingOrderRequestSchema.parse({
+        domainName: " NorthwindCareers.com ",
+        mode: "domain",
+      }),
+    ).toEqual({ domainName: "northwindcareers.com", mode: "domain" });
+  });
+
+  it("accepts an order simulation and normalizes each local part", () => {
+    expect(
+      sendingOrderRequestSchema.parse({
+        domainName: "northwindcareers.com",
+        mailboxes: [{ ...mailbox, localPart: " Sarah.Chen " }],
+        mode: "simulate",
+        product: "google",
+      }),
+    ).toEqual({
+      domainName: "northwindcareers.com",
+      mailboxes: [{ ...mailbox, localPart: "sarah.chen" }],
+      mode: "simulate",
+      product: "google",
+    });
+  });
+
+  it.each([
+    ["an unknown mode", { domainName: "northwindcareers.com", mode: "order" }],
+    ["a bare label", { domainName: "northwindcareers", mode: "domain" }],
+    ["an extra key", { domainName: "a.com", mode: "domain", price: 1 }],
+    [
+      "no mailboxes",
+      {
+        domainName: "a.com",
+        mailboxes: [],
+        mode: "simulate",
+        product: "google",
+      },
+    ],
+    [
+      "six mailboxes",
+      {
+        domainName: "a.com",
+        mailboxes: Array.from({ length: 6 }, (_, index) => ({
+          ...mailbox,
+          localPart: `inbox${String(index)}`,
+        })),
+        mode: "simulate",
+        product: "google",
+      },
+    ],
+    [
+      "a plus-addressed local part",
+      {
+        domainName: "a.com",
+        mailboxes: [{ ...mailbox, localPart: "recruiting+tag" }],
+        mode: "simulate",
+        product: "google",
+      },
+    ],
+    [
+      "a blank first name",
+      {
+        domainName: "a.com",
+        mailboxes: [{ ...mailbox, firstName: "  " }],
+        mode: "simulate",
+        product: "google",
+      },
+    ],
+    [
+      "an unknown product",
+      {
+        domainName: "a.com",
+        mailboxes: [mailbox],
+        mode: "simulate",
+        product: "outlook",
+      },
+    ],
+  ])("rejects %s", (_label, request) => {
+    expect(sendingOrderRequestSchema.safeParse(request).success).toBe(false);
+  });
+});
+
+describe("sending order response schema", () => {
+  it.each([
+    { outcome: "available" },
+    { outcome: "taken", suggestions: ["northwind-careers.com", "nw.org"] },
+    { outcome: "taken", suggestions: [] },
+    { outcome: "restricted" },
+    { outcome: "valid" },
+    {
+      mailboxReasons: [{ localPart: "sarah", reason: "prefix_invalid" }],
+      outcome: "invalid",
+      reason: "mailbox_invalid",
+    },
+    { outcome: "unverified", reason: "not_configured" },
+    { outcome: "unverified", reason: "rate_limited" },
+  ])("accepts %j unchanged", (response) => {
+    expect(sendingOrderResponseSchema.parse(response)).toEqual(response);
+  });
+
+  it.each([
+    ["a price beside a valid outcome", { outcome: "valid", price: 9.5 }],
+    [
+      "a total beside a taken outcome",
+      { outcome: "taken", suggestions: [], total: 12 },
+    ],
+    [
+      "a sixth suggestion",
+      {
+        outcome: "taken",
+        suggestions: ["a.com", "b.com", "c.com", "d.com", "e.com", "f.com"],
+      },
+    ],
+    ["a .net suggestion", { outcome: "taken", suggestions: ["a.net"] }],
+    [
+      "an unnormalized suggestion",
+      { outcome: "taken", suggestions: ["Northwind.com"] },
+    ],
+    [
+      "provider_unavailable as an invalid reason",
+      {
+        mailboxReasons: [],
+        outcome: "invalid",
+        reason: "provider_unavailable",
+      },
+    ],
+    ["an unknown unverified reason", { outcome: "unverified", reason: "down" }],
+    ["an unknown outcome", { outcome: "priced" }],
+  ])("rejects %s", (_label, response) => {
+    expect(sendingOrderResponseSchema.safeParse(response).success).toBe(false);
+  });
+});
+
+describe("selectSuggestedDomains", () => {
+  it("keeps at most five .com or .org names in the provider's order", () => {
+    expect(
+      selectSuggestedDomains([
+        "a.net",
+        "b.com",
+        "c.org",
+        "D.com",
+        "e.io",
+        "f.com",
+        "g.org",
+        "h.com",
+        "i.com",
+      ]),
+    ).toEqual(["b.com", "c.org", "f.com", "g.org", "h.com"]);
+  });
+});

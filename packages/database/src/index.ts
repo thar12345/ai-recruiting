@@ -25,11 +25,28 @@ export {
   type RoleBrainGenerationQueryExecutor,
 } from "./role-brain-generation-repository.ts";
 export {
-  a2DispatchableOutboxEventTypes,
   createOperatorAlertRepository,
   createOutboxRepository,
+  OutboxRepositoryError,
   type OutboxQueryExecutor,
+  type OutboxRepositoryErrorCode,
 } from "./outbox-repository.ts";
+export {
+  createProviderEffectRepository,
+  ProviderEffectRepositoryError,
+  providerIdempotencyFor,
+  type ProviderEffectQueryExecutor,
+  type ProviderEffectRepositoryErrorCode,
+  type ProviderEffectStore,
+} from "./provider-effect-repository.ts";
+export {
+  createSendingSyncRepository,
+  SendingSyncRepositoryError,
+  sendingSyncStoreFor,
+  type SendingSyncDatabaseStore,
+  type SendingSyncQueryExecutor,
+  type SendingSyncRepositoryErrorCode,
+} from "./sending-sync-repository.ts";
 export {
   createDatabase,
   RuntimeDatabaseError,

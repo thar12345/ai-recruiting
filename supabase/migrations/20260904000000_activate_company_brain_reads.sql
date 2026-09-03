@@ -248,7 +248,7 @@ insert into app.schema_revisions (
   release_sha
 )
 values (
-  '20260902220000',
+  '20260904000000',
   '20260827114317',
   null
 );

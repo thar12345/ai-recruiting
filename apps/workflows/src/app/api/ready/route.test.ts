@@ -66,6 +66,21 @@ function databaseHandle(
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
     markPublished: vi.fn().mockResolvedValue("claim_lost"),
+    claimProviderEffect: vi.fn().mockResolvedValue({ outcome: "in_flight" }),
+    completeProviderEffect: vi.fn().mockResolvedValue(undefined),
+    failProviderEffect: vi.fn().mockResolvedValue(undefined),
+    markProviderEffectAmbiguous: vi.fn().mockResolvedValue(undefined),
+    releaseProviderEffect: vi.fn().mockResolvedValue(undefined),
+    listMailboxesForSync: vi.fn().mockResolvedValue([]),
+    loadProviderConnectionStatus: vi.fn().mockResolvedValue(null),
+    recordProviderConnectionProbe: vi.fn().mockResolvedValue(undefined),
+    recordSendingInboxObservation: vi.fn().mockResolvedValue({
+      domainStatus: "requested",
+      inboxStatus: "not_started",
+    }),
+    recordSendingInboxProvisioned: vi.fn().mockResolvedValue({
+      providerMappingId: "00000000-0000-4000-8000-000000000001",
+    }),
     raise: vi.fn().mockResolvedValue(undefined),
     recordFailure: vi.fn().mockResolvedValue("claim_lost"),
     requestRoleBrainGeneration: vi.fn().mockResolvedValue({

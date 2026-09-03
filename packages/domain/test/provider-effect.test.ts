@@ -1,22 +1,27 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  deriveEffectSubject,
   deriveProviderEffectIdentity,
   isLegalProviderEffectTransition,
+  provenaEffectSubjectNamespace,
   providerEffectPermitsCall,
   reconcileProviderEffect,
   type ProviderEffectFingerprint,
   type ProviderEffectState,
 } from "../src/index.js";
 
-const outboxEventId = "3f1a5c7e-9b2d-4a6f-8c11-0d2e4f6a8b3c";
+const subjectId = "3f1a5c7e-9b2d-4a6f-8c11-0d2e4f6a8b3c";
+const mailboxId = "11111111-1111-4111-8111-111111111111";
+/** RFC 4122 Appendix C: the DNS namespace, a version-1 UUID. */
+const dnsNamespace = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
 
 function fingerprint(
   overrides: Partial<ProviderEffectFingerprint> = {},
 ): ProviderEffectFingerprint {
   return Object.freeze({
     effectName: "send_sequence_step",
-    outboxEventId,
+    subjectId,
     provider: "instantly",
     ...overrides,
   });
@@ -60,15 +65,72 @@ describe("provider effect state machine", () => {
   });
 });
 
+describe("deriveEffectSubject", () => {
+  it("matches the published RFC 4122 version-5 example", () => {
+    // Python's `uuid.uuid5(NAMESPACE_DNS, "www.example.com")`.
+    expect(deriveEffectSubject(dnsNamespace, ["www.example.com"])).toBe(
+      "2ed6657d-e927-568b-95e1-2665a8aea6a2",
+    );
+  });
+
+  it("uses a Provena namespace that is itself the v5 UUID of the product domain", () => {
+    expect(deriveEffectSubject(dnsNamespace, ["useprovena.ai"])).toBe(
+      provenaEffectSubjectNamespace,
+    );
+  });
+
+  it("is deterministic and carries the version and variant bits", () => {
+    const parts = [mailboxId, "identity-hash"];
+    const first = deriveEffectSubject(provenaEffectSubjectNamespace, parts);
+    const second = deriveEffectSubject(provenaEffectSubjectNamespace, parts);
+
+    expect(first).toBe(second);
+    expect(first).toBe("9568969f-1ef4-577b-a439-13dedc7ffc6b");
+    expect(first).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+    );
+  });
+
+  it("separates parts so that a shifted boundary is a different subject", () => {
+    expect(
+      deriveEffectSubject(provenaEffectSubjectNamespace, ["ab", "c"]),
+    ).not.toBe(deriveEffectSubject(provenaEffectSubjectNamespace, ["a", "bc"]));
+    expect(
+      deriveEffectSubject(provenaEffectSubjectNamespace, ["abc"]),
+    ).not.toBe(deriveEffectSubject(provenaEffectSubjectNamespace, ["ab", "c"]));
+  });
+
+  it("hashes the UTF-8 bytes of the parts, including astral characters", () => {
+    expect(
+      deriveEffectSubject(provenaEffectSubjectNamespace, ["héllo\u{1F600}"]),
+    ).toBe("74718610-23f7-5275-93cd-57d4a309e35d");
+  });
+
+  it("handles names that span more than one SHA-1 block", () => {
+    expect(
+      deriveEffectSubject(provenaEffectSubjectNamespace, ["a".repeat(120)]),
+    ).toBe("eba2ae3b-50cd-52d4-99cd-1ddb55fa8dd2");
+  });
+
+  it("refuses a namespace that is not a UUID or an empty part list", () => {
+    expect(() => deriveEffectSubject("provena", [mailboxId])).toThrow(
+      RangeError,
+    );
+    expect(() =>
+      deriveEffectSubject(provenaEffectSubjectNamespace, []),
+    ).toThrow(RangeError);
+  });
+});
+
 describe("deriveProviderEffectIdentity", () => {
-  it("is deterministic for the same intent and effect", () => {
+  it("is deterministic for the same subject and effect", () => {
     const first = deriveProviderEffectIdentity(fingerprint());
     const second = deriveProviderEffectIdentity(fingerprint());
     expect(first).toEqual(second);
     expect(first.ok).toBe(true);
   });
 
-  it("separates two effects of one intent", () => {
+  it("separates two effects of one subject", () => {
     const send = deriveProviderEffectIdentity(fingerprint());
     const stop = deriveProviderEffectIdentity(
       fingerprint({ effectName: "stop_sequence" }),
@@ -105,7 +167,33 @@ describe("deriveProviderEffectIdentity", () => {
     }
   });
 
-  it("rejects an effect name or intent id it cannot make stable", () => {
+  it("accepts a derived subject and formats its identity the same way", () => {
+    const derived = deriveEffectSubject(provenaEffectSubjectNamespace, [
+      mailboxId,
+      "identity-hash",
+    ]);
+    const identity = deriveProviderEffectIdentity(
+      fingerprint({
+        effectName: "instantly_mailbox_configure",
+        subjectId: derived,
+      }),
+    );
+
+    expect(identity).toEqual({
+      ok: true,
+      value: {
+        idempotencyKey:
+          "v1|instantly_mailbox_configure|9568969f-1ef4-577b-a439-13dedc7ffc6b",
+        reconciliationTag:
+          "pvna1.instantly-mailbox-configure.9568969f1ef4577ba43913dedc7ffc6b",
+        requestFingerprint:
+          "v1|instantly_mailbox_configure|9568969f-1ef4-577b-a439-13dedc7ffc6b",
+        scope: "provider_effect:instantly",
+      },
+    });
+  });
+
+  it("rejects an effect name or subject id it cannot make stable", () => {
     expect(
       deriveProviderEffectIdentity(fingerprint({ effectName: "Send" })),
     ).toEqual({
@@ -113,12 +201,10 @@ describe("deriveProviderEffectIdentity", () => {
       ok: false,
     });
     expect(
-      deriveProviderEffectIdentity(
-        fingerprint({ outboxEventId: "not-a-uuid" }),
-      ),
+      deriveProviderEffectIdentity(fingerprint({ subjectId: "not-a-uuid" })),
     ).toEqual({
       error: {
-        code: "provider_effect_outbox_event_id_invalid",
+        code: "provider_effect_subject_id_invalid",
         kind: "validation",
       },
       ok: false,

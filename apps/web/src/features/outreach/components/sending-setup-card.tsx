@@ -134,9 +134,7 @@ function InboxRow({
     <li className="flex flex-col gap-3 rounded-lg bg-muted/50 p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium">
-            {inbox.senderDisplayName}
-          </span>
+          <span className="truncate font-medium">{inbox.sendsAs}</span>
           <span className="truncate text-xs text-muted-foreground">
             {inbox.email}
           </span>

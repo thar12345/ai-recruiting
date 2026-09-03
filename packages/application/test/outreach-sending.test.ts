@@ -33,15 +33,17 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
-    dailyCap: 30,
     email: "sarah@warpcareers.com",
     healthScore: 96,
     id: "11111111-1111-4111-8111-111111111111",
     localPart: "sarah",
     retiredAt: null,
-    senderDisplayName: "Sarah Chen at Warp",
-    signatureText: "Sarah",
+    firstName: "Sarah",
+    lastName: "Chen",
+    signatureText: "Sarah Chen\nWarp",
     slowRampEnabled: true,
+    warmupInboxCount: 118,
+    warmupSentCount: 123,
     warmupEnabled: true,
     warmupStartedAt: hoursBefore(500),
     warmupStatus: "ready",
@@ -114,11 +116,11 @@ function port(
 
 function identityFor(
   input: RoleOutreachSetupSnapshot,
-): { senderDisplayName: string; signatureText: string } | null {
-  const identity = defaultSendingIdentity(
-    input.hiringManagerName,
-    input.companyName,
-  );
+): { firstName: string; lastName: string; signatureText: string } | null {
+  const identity = defaultSendingIdentity({
+    companyName: input.companyName,
+    hiringManagerName: input.hiringManagerName,
+  });
   return identity.ok ? identity.value : null;
 }
 
@@ -142,8 +144,9 @@ describe("loading the Role outreach setup", () => {
       "published_members",
     ]);
     expect(result.setup.proposedIdentity).toEqual({
-      senderDisplayName: "Sarah Chen at Warp",
-      signatureText: "Sarah Chen",
+      firstName: "Sarah",
+      lastName: "Chen",
+      signatureText: "Sarah Chen\nWarp",
     });
   });
 
@@ -160,14 +163,16 @@ describe("loading the Role outreach setup", () => {
                 email: "priya@warpcareers.com",
                 id: "77777777-7777-4777-8777-777777777777",
                 localPart: "priya",
-                senderDisplayName: "Priya Raman at Warp",
+                firstName: "Priya",
+                lastName: "Raman",
                 signatureText: "Priya",
               }),
               inbox({
                 email: "tom@warpcareers.com",
                 id: "88888888-8888-4888-8888-888888888888",
                 localPart: "tom",
-                senderDisplayName: "Tom Alvarez at Warp",
+                firstName: "Tom",
+                lastName: "Alvarez",
                 signatureText: "Tom",
               }),
             ],
@@ -200,7 +205,8 @@ describe("loading the Role outreach setup", () => {
                 healthScore: 61,
                 id: "77777777-7777-4777-8777-777777777777",
                 localPart: "priya",
-                senderDisplayName: "Priya Raman at Warp",
+                firstName: "Priya",
+                lastName: "Raman",
                 signatureText: "Priya",
                 warmupStatus: "warming",
               }),
@@ -295,8 +301,9 @@ describe("setting up a Role's sending", () => {
   function draft(overrides: Partial<InboxDraft> = {}): InboxDraft {
     return Object.freeze({
       localPart: "sarah",
-      senderDisplayName: "Sarah Chen at Warp",
-      signatureText: "Sarah",
+      firstName: "Sarah",
+      lastName: "Chen",
+      signatureText: "Sarah Chen",
       ...overrides,
     });
   }
@@ -316,8 +323,9 @@ describe("setting up a Role's sending", () => {
       ...command,
       inboxes: Object.freeze([
         draft({
+          firstName: " Sarah ",
+          lastName: "Chen ",
           localPart: "Sarah",
-          senderDisplayName: " Sarah Chen at Warp ",
         }),
       ]),
     });
@@ -328,9 +336,10 @@ describe("setting up a Role's sending", () => {
         domainName: "warpcareers.com",
         inboxes: [
           {
+            firstName: "Sarah",
+            lastName: "Chen",
             localPart: "sarah",
-            senderDisplayName: "Sarah Chen at Warp",
-            signatureText: "Sarah",
+            signatureText: "Sarah Chen",
           },
         ],
       }),
@@ -346,8 +355,9 @@ describe("setting up a Role's sending", () => {
       inboxes: Object.freeze([
         draft(),
         draft({
+          firstName: "Someone",
+          lastName: "Else",
           localPart: "Sarah",
-          senderDisplayName: "Someone Else at Warp",
           signatureText: "Someone",
         }),
       ]),
@@ -358,9 +368,10 @@ describe("setting up a Role's sending", () => {
       expect.objectContaining({
         inboxes: [
           {
+            firstName: "Sarah",
+            lastName: "Chen",
             localPart: "sarah",
-            senderDisplayName: "Sarah Chen at Warp",
-            signatureText: "Sarah",
+            signatureText: "Sarah Chen",
           },
         ],
       }),
@@ -413,8 +424,16 @@ describe("setting up a Role's sending", () => {
       { inboxes: Object.freeze([draft({ signatureText: "  " })]) },
     ],
     [
-      "an empty sender name",
-      { inboxes: Object.freeze([draft({ senderDisplayName: "  " })]) },
+      "an empty first name",
+      { inboxes: Object.freeze([draft({ firstName: "  " })]) },
+    ],
+    [
+      "an empty last name",
+      { inboxes: Object.freeze([draft({ lastName: "" })]) },
+    ],
+    [
+      "a last name over sixty characters",
+      { inboxes: Object.freeze([draft({ lastName: "C".repeat(61) })]) },
     ],
   ])("refuses a setup with %s", async (_label, overrides) => {
     const sendingPort = port();

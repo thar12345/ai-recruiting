@@ -34,8 +34,11 @@ const canonicalUuidPattern =
 const uuidInputPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const maximumInboxesPerDomain = 50;
+// PostgreSQL's integer ceiling: the sample counts are `integer` columns.
+const maximumInteger = 2_147_483_647;
 const maximumIdempotencyKeyLength = 200;
 const maximumTextLength = 2_000;
+const maximumPersonNameLength = 60;
 const maximumSignatureLength = 2_000;
 const failureMessage = "Invalid outreach sending result.";
 
@@ -81,19 +84,21 @@ const summaryKeys = Object.freeze([
 ] as const);
 
 const inboxKeys = Object.freeze([
-  "inboxDailyCap",
   "inboxEmail",
+  "inboxFirstName",
   "inboxHealthStatus",
   "inboxId",
   "inboxLastHealthSyncAt",
+  "inboxLastName",
   "inboxLocalPart",
-  "inboxSenderDisplayName",
   "inboxSignatureText",
   "inboxRetiredAt",
   "inboxSafeToSendAt",
   "inboxSlowRampEnabled",
   "inboxWarmupEnabled",
   "inboxWarmupHealthScore",
+  "inboxWarmupInboxCount",
+  "inboxWarmupSentCount",
   "inboxWarmupStartedAt",
   "inboxWarmupStatus",
 ] as const);
@@ -298,16 +303,26 @@ function mapCampaign(
 function mapInbox(row: unknown): SendingInboxSnapshot {
   if (!isRecord(row) || !hasExactKeys(row, inboxKeys)) fail();
   return Object.freeze({
-    dailyCap: readNullableSmallInt(row.inboxDailyCap, 1, 32_767),
     email: readText(row.inboxEmail),
+    firstName: readText(row.inboxFirstName),
     healthScore: readNullableSmallInt(row.inboxWarmupHealthScore, 0, 100),
     id: readUuid(row.inboxId),
+    lastName: readText(row.inboxLastName),
     localPart: readText(row.inboxLocalPart),
     retiredAt: readNullableDate(row.inboxRetiredAt),
-    senderDisplayName: readText(row.inboxSenderDisplayName),
     signatureText: readText(row.inboxSignatureText),
     slowRampEnabled: readBoolean(row.inboxSlowRampEnabled),
     warmupEnabled: readBoolean(row.inboxWarmupEnabled),
+    warmupInboxCount: readNullableSmallInt(
+      row.inboxWarmupInboxCount,
+      0,
+      maximumInteger,
+    ),
+    warmupSentCount: readNullableSmallInt(
+      row.inboxWarmupSentCount,
+      0,
+      maximumInteger,
+    ),
     warmupStartedAt: readNullableDate(row.inboxWarmupStartedAt),
     warmupStatus: readMember<InboxWarmupStatus>(
       row.inboxWarmupStatus,
@@ -341,15 +356,17 @@ export function createOutreachSendingRepository(
       select
         loaded.inbox_id as "inboxId",
         loaded.inbox_local_part as "inboxLocalPart",
-        loaded.inbox_sender_display_name as "inboxSenderDisplayName",
+        loaded.inbox_first_name as "inboxFirstName",
+        loaded.inbox_last_name as "inboxLastName",
         loaded.inbox_signature_text as "inboxSignatureText",
         loaded.inbox_email as "inboxEmail",
         loaded.inbox_warmup_status as "inboxWarmupStatus",
         loaded.inbox_warmup_enabled as "inboxWarmupEnabled",
         loaded.inbox_warmup_started_at as "inboxWarmupStartedAt",
         loaded.inbox_warmup_health_score as "inboxWarmupHealthScore",
+        loaded.inbox_warmup_sent_count as "inboxWarmupSentCount",
+        loaded.inbox_warmup_inbox_count as "inboxWarmupInboxCount",
         loaded.inbox_slow_ramp_enabled as "inboxSlowRampEnabled",
-        loaded.inbox_daily_cap as "inboxDailyCap",
         loaded.inbox_safe_to_send_at as "inboxSafeToSendAt",
         loaded.inbox_health_status as "inboxHealthStatus",
         loaded.inbox_last_health_sync_at as "inboxLastHealthSyncAt",
@@ -584,8 +601,10 @@ export function createOutreachSendingRepository(
             (inbox) =>
               inbox.localPart.trim() === "" ||
               inbox.localPart.length > maximumTextLength ||
-              inbox.senderDisplayName.trim() === "" ||
-              inbox.senderDisplayName.length > maximumTextLength ||
+              inbox.firstName.trim() === "" ||
+              inbox.firstName.length > maximumPersonNameLength ||
+              inbox.lastName.trim() === "" ||
+              inbox.lastName.length > maximumPersonNameLength ||
               inbox.signatureText.trim() === "" ||
               inbox.signatureText.length > maximumSignatureLength,
           )

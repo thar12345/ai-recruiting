@@ -16,6 +16,10 @@ import {
 
 const start = new Date("2026-08-31T12:00:00.000Z");
 const eventId = testUuid(1);
+const dispatchableEventTypes = Object.freeze([
+  "provena/not-registered.requested.v1",
+  "provena/provider-command.execute.requested.v1",
+]);
 
 function envelope() {
   return {
@@ -51,6 +55,7 @@ describe("dispatchOutboxBatch", () => {
     return {
       batchSize: 50,
       claimToken,
+      eventTypes: dispatchableEventTypes,
       leaseSeconds: 300,
       now: clock.now(),
       workerId,
@@ -75,7 +80,12 @@ describe("dispatchOutboxBatch", () => {
     const result = await dispatchOutboxBatch(ports(), command());
 
     expect(result.outcomes).toEqual([
-      { eventId, outcome: "published", reasonCode: null },
+      {
+        eventId,
+        eventType: "provena/provider-command.execute.requested.v1",
+        outcome: "published",
+        reasonCode: null,
+      },
     ]);
     expect(publisher.published).toHaveLength(1);
     expect(publisher.published[0]?.externalEventId).toBe(eventId);
@@ -122,6 +132,7 @@ describe("dispatchOutboxBatch", () => {
     expect(result.outcomes).toEqual([
       {
         eventId,
+        eventType: "provena/not-registered.requested.v1",
         outcome: "dead_lettered",
         reasonCode: "outbox_permanent_failure",
       },
@@ -165,6 +176,7 @@ describe("dispatchOutboxBatch", () => {
 
     expect(result.outcomes[0]).toEqual({
       eventId,
+      eventType: "provena/provider-command.execute.requested.v1",
       outcome: "retry_scheduled",
       reasonCode: "publisher_unavailable",
     });
@@ -190,6 +202,19 @@ describe("dispatchOutboxBatch", () => {
     expect(alerts.openDedupeKeys).toEqual([`outbox_event:${eventId}`]);
   });
 
+  it("leaves a row outside the caller's event types unclaimed", async () => {
+    const row = appendCommand({
+      eventType: "provena/role-sending.setup.requested.v1",
+    });
+
+    const result = await dispatchOutboxBatch(ports(), command());
+
+    expect(result.outcomes).toEqual([]);
+    expect(publisher.published).toHaveLength(0);
+    expect(row.status).toBe("pending");
+    expect(row.claimToken).toBeNull();
+  });
+
   it("lets only one dispatcher claim a row, so one intent publishes once", async () => {
     appendCommand();
 
@@ -210,6 +235,7 @@ describe("dispatchOutboxBatch", () => {
     await outbox.claim({
       batchSize: 1,
       claimToken: testUuid(92),
+      eventTypes: dispatchableEventTypes,
       leaseSeconds: 300,
       now: clock.now(),
       workerId: "worker-b",
@@ -243,7 +269,12 @@ describe("dispatchOutboxBatch", () => {
         payload: row.payload,
         payloadSchemaVersion: row.payloadSchemaVersion,
       },
-      outcome ?? { eventId, outcome: "published", reasonCode: null },
+      outcome ?? {
+        eventId,
+        eventType: row.eventType,
+        outcome: "published",
+        reasonCode: null,
+      },
     );
 
     assertNoPersonalData("outbox dispatch telemetry", record);

@@ -14,9 +14,22 @@ export type SendingErrorCode =
   | "role-already-set-up"
   | "too-many-inboxes"
   | "inbox-required"
+  | "invalid-inbox-fields"
   | "invalid-order"
   | "not-found"
   | "unavailable";
+
+export type InboxFieldName =
+  "firstName" | "lastName" | "localPart" | "signatureText";
+
+/**
+ * One refused mailbox field, named by the row's one-based position in the
+ * dialog so the refusal can land on the input rather than only in the summary.
+ */
+export type InboxFieldError = Readonly<{
+  field: InboxFieldName;
+  position: number;
+}>;
 
 export type LaunchBlockDetail = Readonly<{
   healthScore: number | null;
@@ -29,7 +42,15 @@ export type LaunchBlockDetail = Readonly<{
 export type SendingMutationState =
   | Readonly<{ status: "idle" }>
   | Readonly<{ block: LaunchBlockDetail; status: "blocked" }>
-  | Readonly<{ code: SendingErrorCode; status: "error" }>
+  | Readonly<{
+      code: Exclude<SendingErrorCode, "invalid-inbox-fields">;
+      status: "error";
+    }>
+  | Readonly<{
+      code: "invalid-inbox-fields";
+      inboxFields: readonly InboxFieldError[];
+      status: "error";
+    }>
   | Readonly<{
       code: "cap-lowered" | "domain-ordered" | "inbox-claimed" | "launched";
       status: "success";
