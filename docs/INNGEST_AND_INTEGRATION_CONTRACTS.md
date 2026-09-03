@@ -52,6 +52,20 @@ deliberately small function list needs no separate registry abstraction. A
 full-stack feature adds its consumer function when it introduces the
 corresponding execution behavior.
 
+The exact registered function IDs are:
+
+- `infrastructure-canary`
+- `dispatch-outbox-v1`
+- `dispatch-a2-outbox-v1`
+- `dispatch-a3-company-brain-outbox-v1`
+- `generate-role-brain-v1` and `generate-role-brain-v1-failure`
+- `generate-role-brain-diff-v1` and `generate-role-brain-diff-v1-failure`
+- `generate-company-brain-v1` and `generate-company-brain-v1-failure`
+- `enqueue-due-company-brain-refreshes-v1`
+
+This is a checked local/release contract, not evidence that the A3 functions
+were synced to a hosted environment or that OpenAI was called live.
+
 `apps/workflows/src/app/api/internal/sending-orders/route.ts` is the checked
 internal route through which the web app will ask whether a sending domain is
 available and whether a whole order would be valid, without holding the
@@ -116,6 +130,8 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | Function ID                                     | Trigger                                             | Lane        | Retries | Initial concurrency                            |
 | ----------------------------------------------- | --------------------------------------------------- | ----------- | ------- | ---------------------------------------------- |
 | `dispatch-outbox-v1` (live)                     | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
+| `dispatch-a2-outbox-v1` (live)                  | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
+| `dispatch-a3-company-brain-outbox-v1` (live)    | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
 | `enqueue-due-company-brain-refreshes-v1` (live) | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                              |
 | `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
 | `generate-company-brain-v1`                     | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |

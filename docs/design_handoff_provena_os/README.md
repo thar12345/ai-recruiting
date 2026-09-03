@@ -66,14 +66,28 @@ below and are enforced by the current React implementation.
 ## Current React skeleton
 
 The checked frontend recreates the wireframe structure with shadcn/ui under
-`apps/web`. The recruiting journey remains intentionally fixture-backed: routes,
-responsive layout, cards, tables, dialogs, drawers, status variants, and empty
-states are present. Google Auth, current-Member access, shell identity, and
-logout guard those screens. Settings now lists active Members and performs
-audited add/reactivation and final-Member-safe revocation through protected
-database commands; its provider connection cards remain fixtures. Recruiting
-database reads and mutations, providers, and workflow logic remain for their PRD
-feature slices.
+`apps/web`. Most of the recruiting journey remains deterministic preview data,
+but narrow feature-owned slices are live against PostgreSQL. `/roles` loads
+persisted lifecycle/health/identity and creates Draft Roles; Role Overview owns
+persisted transcript, grounded Role Brain review/edit/approval/diff states;
+Outreach owns persisted sending setup/launch gates; and Company suppression is
+persisted. Google Auth, current-Member access, shell identity, and logout guard
+the screens. Settings lists active Members and performs audited
+add/reactivation and final-Member-safe revocation, while its provider cards stay
+fixtures.
+
+The stored `/companies/[companyId]` route is the A3 exception to the preview
+Companies index. It renders persisted Company identity, five-section Company
+Brain/job/source state, and exact Company Roles in independently failing slots
+beside the unchanged B-owned sending/suppression island. Active Members can
+start/retry bounded research, edit or clear sections into immutable versions,
+and request permitted refresh/re-research work. The daily 02:17 UTC scheduler
+queues at most 25 due monthly intents; completion preserves CPL/mixed sections
+and loses to an intervening edit. Full, partial, unknown, safe terminal,
+legacy, and unavailable states remain explicit after reload. Warp/Nimbus rows
+on `/companies` are labelled, non-navigable previews and cannot masquerade as
+stored detail. A3 uses deterministic initials rather than Crunchbase logos; no
+Crunchbase integration or hosted provider activation has been performed.
 
 The checked revocation guarantee is application denial on the next guarded
 request. The web runtime has no Auth Admin credential and does not globally

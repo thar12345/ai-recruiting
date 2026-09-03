@@ -40,6 +40,12 @@ describe("Company Brain refresh repository", () => {
     expect(execute.mock.calls[0]?.[0].join("?")).toContain(
       "private.enqueue_due_company_brain_refreshes",
     );
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "?::pg_catalog.int4",
+    );
+    expect(execute.mock.calls[0]?.[0].join("?")).not.toContain(
+      "pg_catalog.integer",
+    );
   });
 
   it("passes exact refresh CAS and nullable retry identity", async () => {

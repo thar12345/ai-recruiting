@@ -1,22 +1,22 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, dormant V1 relational baseline, Auth admission/binding foundation, guarded Google web Auth flow, editable Settings allowlist, first-Member bootstrap command, private three-operator local development sync, bound-Member recovery reconciliation, drift verification, runtime access and web readiness, bootstrap/health, CI, hosted staging provisioning, successful foundation and dormant-baseline staging runs through the additive-release workflow, the production backup database boundary, and manual hosted database-and-classified-Storage recovery automation are available; hosted Auth activation, live production/recovery projects, and the first hosted drill are not available<br>
-**Last updated:** September 2, 2026<br>
+**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through A3 Company Brain refresh, drift verification, runtime access/readiness, bootstrap/health, CI, hosted staging provisioning, production backup boundary, and recovery automation are checked. Hosted Auth/provider activation, A3 rollout/live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
+**Last updated:** September 3, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
 
-The reusable platform foundation and the empty, default-deny V1 table/enum
-skeleton are checked independently of feature activation. The Auth and Member
-administration slices own their protected hook and commands, current-Member
-lookup, atomic binding, bootstrap, guarded browser flow, editable Settings
-allowlist, typed repositories, and recovery behavior. A2 owns the checked
-transcript, grounded generation, immutable Role Brain edit, exact-current
-approval, and narrow approval-read functions; only its generation event is
-dispatchable. The hosted Google provider is not active. Other protected
-recruiting commands, repositories, provider/AI behavior, workflows, recruiting
-UI persistence, and business mutations still ship with the full-stack feature
-that owns them.
+The reusable platform foundation and default-deny V1 table/enum skeleton are
+checked independently of feature activation. Auth and Member administration own
+their protected hook and commands, current-Member lookup, atomic binding,
+bootstrap, guarded browser flow, editable Settings allowlist, typed
+repositories, and recovery behavior. A2 owns transcript intake, grounded Role
+Brain generation, immutable edit, exact-current approval, and weekly diffs. A3
+owns Company Brain generation/read/recovery/edit/refresh functions and adapters.
+The generic, A2, and singleton A3 outbox claims are disjoint. The hosted Google
+provider and A3 OpenAI account are not activated by these migrations. Other
+protected recruiting commands, providers, workflows, and mutations still ship
+with their owning full-stack feature.
 
 ## Checked-in layout
 
@@ -25,11 +25,12 @@ supabase/
 ├── config.toml                       # local Auth, Storage, API, mail, and database configuration
 ├── migrations/
 │   ├── 20260827114317_create_database_foundations.sql
-│   ├── 20260828111059_add_staged_schema_compatibility.sql
-│   ├── 20260828115502_enable_production_backups.sql
-│   ├── 20260830020852_create_v1_product_schema_baseline.sql
-│   ├── 20260830094041_activate_auth_member_admission.sql
-│   └── 20260830115000_manage_member_allowlist.sql
+│   ├── ...                           # ordered platform, Auth, A/B feature slices
+│   ├── 20260903230000_activate_company_brain_generation.sql
+│   ├── 20260904000000_activate_company_brain_reads.sql
+│   ├── 20260904010000_activate_company_brain_recovery.sql
+│   ├── 20260904020000_activate_company_brain_edits.sql
+│   └── 20260904030000_activate_company_brain_refresh.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -37,9 +38,12 @@ supabase/
 │   ├── 00_harness.test.sql
 │   ├── 01_foundations_structure.test.sql
 │   ├── 02_foundations_privileges.test.sql
-│   ├── 03_v1_product_schema_baseline.test.sql
-│   ├── 04_auth_member_admission.test.sql
-│   └── 05_member_allowlist_management.test.sql
+│   ├── ...                           # feature-owned behavioral pgTAP suites
+│   ├── 20_company_brain_generation.test.sql
+│   ├── 21_company_brain_reads.test.sql
+│   ├── 22_company_brain_recovery.test.sql
+│   ├── 23_company_brain_edits.test.sql
+│   └── 24_company_brain_refresh.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
@@ -52,6 +56,12 @@ packages/database/
 ├── prisma/schema.prisma              # dormant app table/enum projection; excludes schema_revisions
 └── src/
     ├── client.ts                     # bounded web/worker Prisma factory
+    ├── company-brain-generation-repository.ts # fenced Company generation adapter
+    ├── company-brain-outbox-repository.ts # singleton A3 dispatch adapter
+    ├── company-brain-repository.ts   # protected Company Brain/Role reads
+    ├── company-brain-recovery-repository.ts # initial Start/Retry adapter
+    ├── company-brain-edit-repository.ts # immutable exact-base edits
+    ├── company-brain-refresh-repository.ts # due/manual refresh adapter
     ├── generated/prisma/             # generated client; always ignored and rebuilt
     ├── index.ts                       # server-only opaque runtime API
     ├── member-access-repository.ts    # protected Auth Member function adapter
@@ -293,6 +303,12 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
+At the A3 refresh stack head, the checked maximum plus both web and worker
+minimum revisions are `20260904030000`; the database compatibility floor remains
+the additive foundation revision `20260827114317`. These are repository
+compatibility declarations, not evidence that the migration was applied to a
+hosted project.
+
 The first window-aware runtime starts at the compatibility-protocol migration,
 because that migration creates `current_schema_state()`. The immutable legacy
 foundation deployment bridges the transition through
@@ -518,11 +534,10 @@ not cancel a query already running in PostgreSQL. See the
 
 ## Feature-owned activation contracts
 
-The dormant table shapes below are present under ADR 0006. The sections preserve
-the protected functions, hooks, grants/policies, adapters, application behavior,
-and tests that remain owned by future full-stack features. Table presence does
-not authorize implementing or exposing those behaviors ahead of the feature that
-owns them; small shape corrections use forward Supabase SQL migrations.
+The baseline table shapes below are present under ADR 0006. These sections
+distinguish feature-owned contracts that are now checked from targets that still
+belong to future full-stack slices. Table presence alone does not authorize or
+expose behavior; small shape corrections use forward Supabase SQL migrations.
 
 ### Auth and allowlist implementation
 
@@ -755,6 +770,7 @@ pull request and push to `main`:
 pnpm local:setup
 pnpm local:health
 pnpm test:auth-foundation
+pnpm test:worker-foundation
 pnpm db:test
 pnpm db:drift
 pnpm test:integration
@@ -864,13 +880,23 @@ Create the reusable infrastructure foundation in this order:
 14. the Google-only PKCE callback, SSR session handling, continuing guards, and
     synthetic browser acceptance lane.
 15. audited Settings listing, add/reactivation, and final-Member-safe revocation.
+16. feature-owned candidate, Company suppression/read, Role dashboard/intake,
+    and sending-domain/mailbox/launch contracts.
+17. A2 transcript intake, grounded generation, review/approval, immutable
+    editing, and weekly diffs.
+18. generic registered-event dispatch, provider-effect persistence, mailbox
+    person identity, and the worker-only warm-up sync store.
+19. A3 Company Brain generation, reads, recovery, immutable edits, and monthly
+    refresh in five forward migrations ending at `20260904030000`.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
 Settings allowlist management are the first feature-owned activations over that
-baseline. Provider integrations, live credential-store use, Storage
-buckets/policies, other protected product commands/repositories, and workflow
-behavior remain absent from this sequence and ship with their owning slices.
+baseline. Subsequent feature migrations now activate the checked Role/Company,
+sending, suppression, A2, and A3 contracts described above without making them
+part of the reusable foundation. Unowned provider integrations, live
+credential-store use, and the remaining protected commands/workflows still ship
+only with their owning slices.
 
 ## Foundation acceptance checklist
 

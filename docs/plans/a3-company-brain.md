@@ -2,16 +2,17 @@
 
 | Field                    | Value                                                          |
 | ------------------------ | -------------------------------------------------------------- |
-| Status                   | `Active`                                                       |
+| Status                   | `Active` — P1–P5 implemented; P6 verification in progress      |
 | Owner                    | Engineer A                                                     |
 | Tracking                 | N/A — direct planning request; create before P0 implementation |
 | Target                   | A3 — Company Brain                                             |
 | Target branch            | `main`                                                         |
 | Verified repository base | `067967f023c2db3abdae2e063818226bdee14be0`                     |
-| Last verified            | `2026-09-02`                                                   |
+| Current stack head       | `caedb2dfedf461c4d45005d2691374febc74fe05`                     |
+| Last verified            | `2026-09-03`                                                   |
 | Review cadence           | Before every branch cut and after any A2/B/shared-seam change  |
 
-Analysis began on local and then-remote `main` at
+Planning analysis began on local and then-remote `main` at
 `65632805f181be574c0337e267d8d11bdee01486`, committed
 `2026-09-02T17:17:32-04:00` (“Merge pull request #179 from
 provena-eng/feat/a2-weekly-brain-diffs”). During final review, remote `main`
@@ -19,16 +20,21 @@ advanced to `067967f023c2db3abdae2e063818226bdee14be0`, committed
 `2026-09-02T19:59:24-04:00` (“Record the observed Instantly contract and
 commit sanitized fixtures (#181)”). That two-commit delta was fetched and
 reviewed: it changes B-owned Instantly evidence/fixtures and no A3 code path,
-so this plan's closing verified base is `067967f…`. Repository and provider
-behavior was checked on 2026-09-02. The dirty local branch remains at
-`65632805…`, two commits behind `origin/main`, to preserve the pre-existing
-`supabase/config.toml` modification; that file was neither inspected nor
-changed. No `.env*` value was inspected.
+so the implementation baseline remains `067967f…`.
 
 Execution direction on 2026-09-02 accepted the P0 decisions and explicitly
 resolved the blocking dispatcher coordination assumption. The implementation
 stack therefore starts P1 directly from the verified `origin/main` SHA while
 retaining the singleton A3/A2/B isolation matrix in this plan.
+
+P1–P5 are now implemented as the stacked PRs #191, #193, #196, #197, and #200.
+Each successor was reconciled with its predecessor after moving-main changes;
+the current P5 head and P6 base is `caedb2d…`. P6 is auditing the complete
+stack and adding final deterministic journey evidence. The pre-existing
+`supabase/config.toml` change remains outside the stack and has not been
+inspected or modified. No `.env*` value or secret was inspected, no hosted
+deployment/provider configuration was changed, and no live OpenAI or
+Crunchbase call was performed.
 
 ## Outcome
 
@@ -107,7 +113,11 @@ event.
 - Local, CI, component, workflow, database, and browser tests use synthetic
   Company data and fake provider responses; no paid call is needed.
 
-## Current evidence
+## Planning-base evidence
+
+The table below records the repository state that motivated the plan at
+`067967f…`; statements such as “no Company Brain consumer” are historical
+baseline facts, not claims about the implemented stack.
 
 | Claim                                                                  | Evidence or reproduction                                                                                                                                                                                                                                                                                                                                                                                         | Source/path                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Verified at             |
 | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
@@ -129,6 +139,21 @@ event.
 | Engineer B has an active sending stack                                 | Final GitHub queries found open PRs #180 and #182–#188 on eight visible non-main branches. They cover the sending plan, provider-effect/application/testkit barrels, role-sending event registry, shared config/deploy docs, the Instantly adapter, an internal workflows route, and generic dispatch SQL; none is merged current behavior.                                                                      | `gh pr list --state open`; GitHub branches API; PR file lists for [#180](https://github.com/provena-eng/provena-os/pull/180), [#182](https://github.com/provena-eng/provena-os/pull/182), [#183](https://github.com/provena-eng/provena-os/pull/183), [#184](https://github.com/provena-eng/provena-os/pull/184), [#185](https://github.com/provena-eng/provena-os/pull/185), [#186](https://github.com/provena-eng/provena-os/pull/186), [#187](https://github.com/provena-eng/provena-os/pull/187), and [#188](https://github.com/provena-eng/provena-os/pull/188) | `067967f / 2026-09-02`  |
 | Current remote delta is B-only and Crunchbase remains blocked          | Main advanced through #181 with sanitized Instantly evidence and readiness/plan updates only. The dossier still marks Crunchbase no-go until contractual and names web research/placeholder logos as the fallback.                                                                                                                                                                                               | `git diff --name-status 65632805..067967f0`; `docs/INTEGRATION_API_READINESS.md`; `docs/plans/engineer-b-provider-spike-decisions.md`; merged [#181](https://github.com/provena-eng/provena-os/pull/181)                                                                                                                                                                                                                                                                                                                                                             | `067967f / 2026-09-02`  |
 | B has proposed a directly conflicting generic claim surface            | Open #180 is based before A2. Draft #188 recognizes A2 but would replace its SQL hard pin with a caller-selected list and proves that a full-registry call can claim Company, Role Brain, and B rows together; its current application dispatcher remains A2-only. Neither proposal is live. A3 cannot consume that generic port, and P1 is blocked unless A2/B owners preserve mutually exclusive caller lists. | Current main A2 evidence above; open [#180](https://github.com/provena-eng/provena-os/pull/180) and draft [#188](https://github.com/provena-eng/provena-os/pull/188); #188 SQL/pgTAP diff and PR contract                                                                                                                                                                                                                                                                                                                                                            | `067967f / 2026-09-02`  |
+
+The implemented stack changes that baseline as follows:
+
+| Slice | PR and reconciled head                                                                                   | Checked outcome                                                                                                                                                         |
+| ----- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1    | [#191](https://github.com/provena-eng/provena-os/pull/191) at `ff9be907d18320d5885762f107a4a826531ec39c` | Durable schema-v2 generation, singleton A3 claims, fencing/recovery, and fake-provider composition; production route intentionally remained unregistered at this layer. |
+| P2    | [#193](https://github.com/provena-eng/provena-os/pull/193) at `41e08f552ed2565285be663750a5160db62df2a0` | Persisted Company identity, Brain/job/source states, exact Company Roles, and independent A/B page slots with no fixture fallback for stored detail.                    |
+| P3    | [#196](https://github.com/provena-eng/provena-os/pull/196) at `2113536a27112e251fb7f28930204ad6fe4fc5d0` | Registered A3 dispatcher/generator, bounded OpenAI Responses web-search adapter, safe static error mapping, and replay-safe Start/Retry.                                |
+| P4    | [#197](https://github.com/provena-eng/provena-os/pull/197) at `2d645bb78cd4405fc5fe2f5ea51fcbf563eb3281` | Exact-version/lock immutable edits with bounded reasons, citation preservation for unchanged facts, and citation removal for changed prose.                             |
+| P5    | [#200](https://github.com/provena-eng/provena-os/pull/200) at `caedb2dfedf461c4d45005d2691374febc74fe05` | Database-UTC monthly due logic, daily bounded scheduler, manual refresh/retry/legacy re-research, and machine-only exact-base reconciliation.                           |
+
+At P5 the combined workflow route has exactly eleven registered functions. No
+Crunchbase code/configuration exists in A3, and the checked OpenAI adapter was
+validated with fakes and its missing-key path rather than a hosted/provider
+call.
 
 ### Known gaps and assumptions
 
@@ -1431,15 +1456,15 @@ P0 contract lock
                                      └──► P6 end-to-end verification/docs
 ```
 
-| ID  | Reviewable outcome                                                                                           | Suggested branch                   | Base branch/PR | Base SHA                                   | Depends on            | Owner                          | Status    |
-| --- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------- | -------------- | ------------------------------------------ | --------------------- | ------------------------------ | --------- |
-| P0  | A3 contracts and cross-owner boundaries approved                                                             | `docs/a3-company-brain-contract`   | `main`         | `067967f023c2db3abdae2e063818226bdee14be0` | N/A                   | Engineer A + named reviewers   | Accepted  |
-| P1  | Existing Company intent completes to an immutable, source-grounded Brain through deterministic fake research | `feat/a3-company-brain-generation` | `main` / #191  | `067967f023c2db3abdae2e063818226bdee14be0` | P0                    | Engineer A                     | In review |
-| P2  | Persisted Company page exposes truthful read-only Brain/job/roles states while preserving B islands          | `feat/a3-company-page`             | P1 / #191      | `2881de9204a846e208c9fecdfb703ebf56cb6752` | P1                    | Engineer A; B seam review      | In review |
-| P3  | Approved live environments run bounded OpenAI research and expose replay-safe Start/Retry; tests stay fake   | `feat/a3-openai-web-research`      | P2 / #193      | `bae2533a4325cefdc27a02fa382c8353dcbe17b5` | P2 and provider gates | Engineer A + Platform/Security | In review |
-| P4  | Active Members create immutable CPL-edited versions with lineage and CAS                                     | `feat/a3-company-brain-edits`      | P3 / #196      | `ef8f326f24c092d2fea695f4fdda7f4c03bf4a3b` | P3                    | Engineer A                     | In review |
-| P5  | Monthly research refreshes only machine-owned sections and cannot overwrite edits                            | `feat/a3-company-brain-refresh`    | P4 / #197      | `769018edd38ee3d26d21ff72ebad5fccaba59370` | P4                    | Engineer A + Platform          | In review |
-| P6  | Full synthetic journey, operational docs, and current-boundary statements are evidenced                      | `test/a3-company-brain-journey`    | P5 / #200      | `156aa2b57e7804f299008f51ff0509778be1afff` | P5                    | Engineer A + QA/Platform       | Planned   |
+| ID  | Reviewable outcome                                                                                           | Suggested branch                   | Base branch/PR | Base SHA                                   | Depends on            | Owner                          | Status             |
+| --- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------- | -------------- | ------------------------------------------ | --------------------- | ------------------------------ | ------------------ |
+| P0  | A3 contracts and cross-owner boundaries approved                                                             | `docs/a3-company-brain-contract`   | `main`         | `067967f023c2db3abdae2e063818226bdee14be0` | N/A                   | Engineer A + named reviewers   | Accepted           |
+| P1  | Existing Company intent completes to an immutable, source-grounded Brain through deterministic fake research | `feat/a3-company-brain-generation` | `main` / #191  | `067967f023c2db3abdae2e063818226bdee14be0` | P0                    | Engineer A                     | Implemented / #191 |
+| P2  | Persisted Company page exposes truthful read-only Brain/job/roles states while preserving B islands          | `feat/a3-company-page`             | P1 / #191      | `ff9be907d18320d5885762f107a4a826531ec39c` | P1                    | Engineer A; B seam review      | Implemented / #193 |
+| P3  | Checked bounded OpenAI research and replay-safe Start/Retry; hosted activation remains separately gated      | `feat/a3-openai-web-research`      | P2 / #193      | `41e08f552ed2565285be663750a5160db62df2a0` | P2 and provider gates | Engineer A + Platform/Security | Implemented / #196 |
+| P4  | Active Members create immutable CPL-edited versions with lineage and CAS                                     | `feat/a3-company-brain-edits`      | P3 / #196      | `2113536a27112e251fb7f28930204ad6fe4fc5d0` | P3                    | Engineer A                     | Implemented / #197 |
+| P5  | Monthly research refreshes only machine-owned sections and cannot overwrite edits                            | `feat/a3-company-brain-refresh`    | P4 / #197      | `2d645bb78cd4405fc5fe2f5ea51fcbf563eb3281` | P4                    | Engineer A + Platform          | Implemented / #200 |
+| P6  | Full synthetic journey, operational docs, and current-boundary statements are evidenced                      | `test/a3-company-brain-journey`    | P5 / #200      | `caedb2dfedf461c4d45005d2691374febc74fe05` | P5                    | Engineer A + QA/Platform       | In progress        |
 
 Every PR targets its immediate predecessor. Before cutting a successor, update
 this table with the predecessor's full 40-character head SHA, re-run
@@ -1544,23 +1569,23 @@ policy, action-by-slice activation, and Crunchbase non-goal.
 
 **Acceptance criteria:**
 
-- [ ] No open P1-blocking product/security/provider/database decision remains.
-- [ ] Canonical docs distinguish checked current behavior from this target and
+- [x] No open P1-blocking product/security/provider/database decision remains.
+- [x] Canonical docs distinguish checked current behavior from this target and
       do not claim Crunchbase, a worker, or the Company page is live.
 - [ ] Engineer B signs off that A3 treats the reviewed operations server
       slot/client island as opaque: it may mount the existing projection and
       components but does not interpret, mutate, redesign, or event-consume B
       contracts.
-- [ ] The open B stack has either merged or has an explicit shared-file handoff;
+- [x] The open B stack has either merged or has an explicit shared-file handoff;
       every registered B application dispatcher list demonstrably excludes the
       Company/A2 events, and A3 still excludes both registered role-sending
       events.
-- [ ] Draft #188 is resolved explicitly: if unmerged, current hard pins remain;
+- [x] Draft #188 is resolved explicitly: if unmerged, current hard pins remain;
       if merged, A3 does not call the generic SQL, the A2 application still
       supplies its exact pair, every B caller excludes A2/Company, and the A3
       capability-specific port exposes no event-list argument. Otherwise P1 is
       paused for the A2/B owners and product direction.
-- [ ] All named model/tool/error assumptions remain linked to official OpenAI
+- [x] All named model/tool/error assumptions remain linked to official OpenAI
       material with a 2026-09-02 verification date.
 
 **Failure-path requirements:** If public-web data processing, model/tool entitlement,
@@ -1594,6 +1619,9 @@ source-grounded Brain—without a paid provider.
 **Base SHA:** `067967f023c2db3abdae2e063818226bdee14be0`
 
 **Depends on:** P0
+
+**Status/head:** Implemented in #191; reconciled head
+`ff9be907d18320d5885762f107a4a826531ec39c`.
 
 **Exact scope and likely files/packages:**
 
@@ -1680,48 +1708,48 @@ dispatch port.
 
 **Acceptance criteria:**
 
-- [ ] An inline-created synthetic Company's existing event produces one current
+- [x] An inline-created synthetic Company's existing event produces one current
       immutable Brain with exact five-section coverage, per-item sources,
       prompt/model/schema provenance, one AI run in the no-retry happy path,
       and a succeeded job; forced retries create one preserved AI run per
       provider execution attempt, and every actual network request maps to one
       of those runs.
-- [ ] A synthetic inline Company created after the migration—without changing
+- [x] A synthetic inline Company created after the migration—without changing
       A1's protected-function signature, payload, or replay input—has its exact
       legacy-null job metadata initialized during registration and completes
       through the fake provider. The preclaim alternative accepts only a
       unique exact `succeeded`/published outbox match.
-- [ ] Partial and all-unknown valid fake results persist successfully; invalid
+- [x] Partial and all-unknown valid fake results persist successfully; invalid
       or unsupported facts persist no version.
-- [ ] Duplicate delivery, duplicate claim, expired lease reclaim, late
+- [x] Duplicate delivery, duplicate claim, expired lease reclaim, late
       completion, completion transaction retry, and succeeded replay create at
       most one version.
-- [ ] A workflow that stops after claiming cannot strand the job: after lease
+- [x] A workflow that stops after claiming cannot strand the job: after lease
       expiry the Company-only sweep appends one recovery event below the
       database execution cap, while a capped orphan dead-letters visibly; an
       old run/callback cannot affect the replacement claim.
-- [ ] An expected `succeeded`/published event that never registers a run gets exactly one fenced
+- [x] An expected `succeeded`/published event that never registers a run gets exactly one fenced
       preclaim recovery after the fixed grace, then terminalizes visibly; a
       delayed original delivery cannot displace the expected recovery event.
-- [ ] Missing/incompatible prompt metadata fails the job with no AI run/call,
+- [x] Missing/incompatible prompt metadata fails the job with no AI run/call,
       and every claimed success or failure records response/usage/tool metadata
       with explicit unknown semantics.
-- [ ] Existing A2 generation/diff writes retain their prior token persistence
+- [x] Existing A2 generation/diff writes retain their prior token persistence
       and interpretation with null legacy/unclassified usage/cost
       discriminators; only A3-attached runs require explicit values.
-- [ ] P1's production route still consumes no Company event. Its test harness
+- [x] P1's production route still consumes no Company event. Its test harness
       runs the real function definitions with an explicit fake, and production
       dependency/bundle tests prove `@provena/testkit` is unreachable.
-- [ ] A3/A2/B mixed outbox rows prove exact claimant isolation in SQL and
+- [x] A3/A2/B mixed outbox rows prove exact claimant isolation in SQL and
       TypeScript.
-- [ ] Against the post-rebase event registry, production import/API tests prove
+- [x] Against the post-rebase event registry, production import/API tests prove
       the Company port has no caller-selectable list, cannot reach generic
       claim/mark/fail functions, and cannot claim the two A2 or any B event;
       A2's production caller remains its exact pair.
-- [ ] A >24-hour Company row is dead-lettered by the claim sweep and its exact
+- [x] A >24-hour Company row is dead-lettered by the claim sweep and its exact
       linked pending job/task transition occurs atomically; an older final
       callback cannot affect a newer nonexpired claim.
-- [ ] Default deny, grants, Prisma/schema revision, seed, and redacted
+- [x] Default deny, grants, Prisma/schema revision, seed, and redacted
       log/audit/operator-task tests pass.
 
 **Failure-path requirements:** Cover malformed event, job/event/Company
@@ -1764,9 +1792,12 @@ preserving B's live operations islands.
 
 **Base branch/PR:** `feat/a3-company-brain-generation` / #191
 
-**Base SHA:** `b882ca4fb81a5d0fa591a3814eece9449b1a1963`
+**Base SHA:** `ff9be907d18320d5885762f107a4a826531ec39c`
 
 **Depends on:** P1
+
+**Status/head:** Implemented in #193; reconciled head
+`41e08f552ed2565285be663750a5160db62df2a0`.
 
 **Exact scope and likely files/packages:**
 
@@ -1851,23 +1882,23 @@ Brain mutation or Server Action.
 
 **Acceptance criteria:**
 
-- [ ] Reload shows the same persisted Company/Brain/sources/job state; no stored
+- [x] Reload shows the same persisted Company/Brain/sources/job state; no stored
       Company can display Warp or other fixture facts.
-- [ ] Every supported/unknown, machine/CPL/mixed, expired-lease, and
+- [x] Every supported/unknown, machine/CPL/mixed, expired-lease, and
       legacy-unverified state is explicit and localized; schema-v1 content says
       sources unavailable and internal/provider details are absent.
-- [ ] P2 exports no Brain mutation/Server Action and renders no working
+- [x] P2 exports no Brain mutation/Server Action and renders no working
       Start/Retry/Edit/Refresh control before a production Company consumer is
       registered.
-- [ ] Roles are exact Company-scoped persisted rows with links and no B-derived
+- [x] Roles are exact Company-scoped persisted rows with links and no B-derived
       health/activity.
-- [ ] A Brain/roles failure leaves B operations visible, and a B read failure
+- [x] A Brain/roles failure leaves B operations visible, and a B read failure
       leaves Brain/roles truthful.
-- [ ] The live header uses persisted name/status and deterministic initials and
+- [x] The live header uses persisted name/status and deterministic initials and
       contains no working identity Edit affordance.
-- [ ] Existing sending-register and suppression component/action/browser
+- [x] Existing sending-register and suppression component/action/browser
       behavior passes unchanged at desktop and mobile widths.
-- [ ] Superseded fixture-detail files are removed, and the deterministic
+- [x] Superseded fixture-detail files are removed, and the deterministic
       Companies preview no longer links Warp/Nimbus identifiers into the live
       persisted route.
 
@@ -1908,9 +1939,14 @@ release that registers the consumer, while keeping all tests deterministic.
 
 **Base branch/PR:** `feat/a3-company-page` / #193
 
-**Base SHA:** `bae2533a4325cefdc27a02fa382c8353dcbe17b5`
+**Base SHA:** `41e08f552ed2565285be663750a5160db62df2a0`
 
 **Depends on:** P2 plus P0 provider/privacy/account gates
+
+**Status/head:** Implemented in #196; reconciled head
+`2113536a27112e251fb7f28930204ad6fe4fc5d0`. Account/privacy approval and
+hosted activation remain separate release gates; neither was performed by the
+implementation PR.
 
 **Exact scope and likely files/packages:**
 
@@ -1975,21 +2011,21 @@ contracts; it introduces no runtime feature flag.
 
 **Acceptance criteria:**
 
-- [ ] Adapter request and response handling match the fixed contract and
+- [x] Adapter request and response handling match the fixed contract and
       official capabilities; extra tools/background/storage are impossible.
-- [ ] Every persisted machine item cites an HTTPS URL actually returned in the
+- [x] Every persisted machine item cites an HTTPS URL actually returned in the
       completed search-call source set.
-- [ ] Successful and failed provider responses retain only bounded response,
+- [x] Successful and failed provider responses retain only bounded response,
       usage-known/token, and tool-count metadata; no-response failures remain
       explicitly unknown rather than looking free.
-- [ ] Refusal, timeout, credits, true rate limit, auth, permission, incomplete,
+- [x] Refusal, timeout, credits, true rate limit, auth, permission, incomplete,
       5xx/network, invalid output, and invalid sources reach the correct durable
       UI state without content leakage.
-- [ ] Start/Retry exists only with the registered A3 route, re-establishes
+- [x] Start/Retry exists only with the registered A3 route, re-establishes
       active-Member standing, appends one replay-safe logical job/outbox, and
       cannot be used for a completed Brain, active successor, or refresh.
-- [ ] CI/local run with no `OPENAI_API_KEY`, no network, and no credits.
-- [ ] A separately authorized live smoke procedure has explicit spend cap,
+- [x] CI/local run with no `OPENAI_API_KEY`, no network, and no credits.
+- [x] A separately authorized live smoke procedure has explicit spend cap,
       synthetic Company, redacted evidence, and abort criteria; the PR itself
       does not execute it.
 
@@ -2035,9 +2071,12 @@ concurrent changes.
 
 **Base branch/PR:** `feat/a3-openai-web-research` / #196
 
-**Base SHA:** `ef8f326f24c092d2fea695f4fdda7f4c03bf4a3b`
+**Base SHA:** `2113536a27112e251fb7f28930204ad6fe4fc5d0`
 
 **Depends on:** P3
+
+**Status/head:** Implemented in #197; reconciled head
+`2d645bb78cd4405fc5fe2f5ea51fcbf563eb3281`.
 
 **Exact scope and likely files/packages:**
 
@@ -2088,17 +2127,17 @@ and human version provenance.
 
 **Acceptance criteria:**
 
-- [ ] One successful changed snapshot creates exactly one immutable
+- [x] One successful changed snapshot creates exactly one immutable
       human-authored version and preserves the prior version.
-- [ ] Unchanged facts retain lineage/sources; changed prose is clearly
+- [x] Unchanged facts retain lineage/sources; changed prose is clearly
       CPL-edited and cannot display an old source as if it still supports it.
-- [ ] Every addition/change/delete/reorder/clear has a durable bounded section
+- [x] Every addition/change/delete/reorder/clear has a durable bounded section
       reason; changed/new items have no inherited citation, and neither reason
       nor content appears in logs/audit payloads.
-- [ ] Replayed idempotency returns the original result, a no-op creates
+- [x] Replayed idempotency returns the original result, a no-op creates
       nothing, and stale version/lock creates nothing while preserving the
       browser draft.
-- [ ] A reload shows identical content, section provenance, author-safe label,
+- [x] A reload shows identical content, section provenance, author-safe label,
       sources, and current version.
 
 **Failure-path requirements:** Revoked/inactive actor, cross-Company IDs,
@@ -2136,12 +2175,12 @@ still-machine-owned sections against the exact version that was researched.
 
 **Base branch/PR:** `feat/a3-company-brain-edits` / #197
 
-**Base SHA:** `769018edd38ee3d26d21ff72ebad5fccaba59370`
+**Base SHA:** `2d645bb78cd4405fc5fe2f5ea51fcbf563eb3281`
 
 **Depends on:** P4
 
-**Status/head:** In review in #200 at
-`156aa2b57e7804f299008f51ff0509778be1afff`.
+**Status/head:** Implemented in #200; reconciled head
+`caedb2dfedf461c4d45005d2691374febc74fe05`.
 
 **Exact scope and likely files/packages:**
 
@@ -2263,9 +2302,12 @@ forward-only rollout/recovery procedure.
 
 **Base branch/PR:** `feat/a3-company-brain-refresh` / #200
 
-**Base SHA:** `156aa2b57e7804f299008f51ff0509778be1afff`
+**Base SHA:** `caedb2dfedf461c4d45005d2691374febc74fe05`
 
 **Depends on:** P5
+
+**Status/head:** In progress on `test/a3-company-brain-journey`; final P6 SHA
+and PR are recorded after deterministic journey and documentation validation.
 
 **Exact scope and likely files/packages:**
 
@@ -2392,8 +2434,11 @@ Mixed-version compatibility is mandatory:
 
 ## Validation evidence
 
-This planning turn changed documentation only. Product commands below are
-planned future slice gates, not passing evidence.
+The first rows preserve the original planning evidence. P1–P5 subsequently ran
+their focused package/workspace tests, schema replay, pgTAP, drift, builds, and
+applicable browser/runtime checks before handoff; their PRs and recorded heads
+own the exact per-slice output. P6 reruns the complete serialized gates and
+records the final aggregate evidence before this plan can become `Done`.
 
 | Scope                   | Command or evidence                                                                                               | Result                                                                                                                                                                                                                   | SHA/date               | Owner                   |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- | ----------------------- |
@@ -2404,29 +2449,29 @@ planned future slice gates, not passing evidence.
 | Plan format             | Node/pnpm version check; `pnpm exec prettier --check docs/plans/a3-company-brain.md`                              | Passed with Node 24.19.0 and pnpm 11.24.0; Prettier reports all matched files formatted                                                                                                                                  | `2026-09-02`           | Plan author             |
 | Plan contract audit     | Required-field count for each P0–P6 ticket                                                                        | Passed: all twelve required ticket fields occur exactly seven times; independent architecture, database/workflow, and UI/B-boundary audits report no remaining material blocker                                          | `2026-09-02`           | Plan author + reviewers |
 | Diff hygiene            | `git diff --check`; plan trailing-whitespace scan; changed-link/path/status manual review                         | Passed; official OpenAI links were opened, GitHub PR links/file lists were queried, referenced current paths were inspected, and only this untracked plan plus the preserved pre-existing config change remain in status | `2026-09-02`           | Plan author             |
-| Product gates           | P1–P6 commands above                                                                                              | Planned; no product code implemented in this turn                                                                                                                                                                        | Future slice SHA       | Slice owner             |
-| Remote CI/hosted        | Application/database workflows and live smoke/deployment                                                          | Not run and not authorized in this planning turn                                                                                                                                                                         | N/A                    | Future PR/release owner |
+| P1–P5 product gates     | Focused package/workspace tests, schema replay, pgTAP, drift, builds, workflow integration, and Playwright lanes  | Implemented on the recorded stacked heads with deterministic fixtures/fakes; P6 final aggregate rerun and remote status remain to be recorded                                                                            | `ff9be90..caedb2d`     | Slice owner             |
+| Hosted/provider         | Live smoke/deployment                                                                                             | Not run and not authorized by the implementation stack; no OpenAI or Crunchbase call was performed                                                                                                                       | N/A                    | Release owner           |
 
 ## Risks and open decisions
 
-| Decision/risk                   | Options or tradeoff                                                                                                                                                                                                                                                 | Named owner                                      | Needed by                 | Status/evidence                                                                                            |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Active-Member Company scope     | Preserve current all-active-Member access, or design a new assignment model. The latter is broader auth/product work.                                                                                                                                               | Product + Security                               | P0/P1                     | Open; checked code has no assignment relation                                                              |
-| Public-web/OpenAI data controls | Approve minimum Company identity and normalized citations under current terms, or stop web research.                                                                                                                                                                | Security/Privacy + Legal                         | P0/P3                     | Open; official controls dated 2026-09-02 linked above                                                      |
-| Model/tool/account availability | Approve `gpt-5.6-luna`, web-search access, rate/spend limits, or append a different evaluated prompt/model row.                                                                                                                                                     | Platform/OpenAI account owner + AI quality owner | P3                        | Open; capability exists in official docs, account entitlement unverified                                   |
-| Quality threshold               | Define synthetic/adversarial acceptance rates for correct disambiguation, semantic source support, unknown use, partial/empty rate, and latency/cost.                                                                                                               | Product + AI quality owner                       | P0/P3                     | Open; URL membership alone is not semantic entailment                                                      |
-| Human edit evidence policy      | Confirm the fixed initial rule: every changed section needs a reason, changed/new human items drop machine citations, and user-entered sources remain future work.                                                                                                  | Product + Security                               | P0/P4                     | Proposed; this plan does not permit ambiguous citation retention                                           |
-| Existing old outbox intent      | Explicit bounded re-enqueue after count review, or visible dead-letter/manual retry. Silent live backfill risks unbounded cost.                                                                                                                                     | Product + Operations + FinOps                    | Before phase 0b/migration | Open; inventory must be metadata/count-only                                                                |
-| Company archive during a run    | Recommended: completion records cancelled/stale and does not activate a new visible version until Company is active; unarchive can manual retry.                                                                                                                    | Product + Database owner                         | P0/P1                     | Open policy detail; no B dependency                                                                        |
-| Monthly calendar semantics      | Recommended database UTC calendar-month due date with daily 02:17 UTC sweep; alternatives change edge behavior.                                                                                                                                                     | Product + Operations                             | P5                        | Open until P0/P5 acceptance                                                                                |
-| Exact source support            | Consulted-set membership blocks invented URLs but cannot prove each claim is entailed. Pre-live evaluation and CPL-visible sources mitigate it.                                                                                                                     | AI quality owner                                 | P3                        | Known residual risk                                                                                        |
-| Duplicate paid call after crash | Lease/fencing preserves data but cannot eliminate the request/completion crash window without provider idempotency evidence.                                                                                                                                        | Platform + FinOps                                | P3/live                   | Accepted only with reclaim metrics and bounded concurrency                                                 |
-| Preclaim recovery grace         | Recommended ten database minutes after the expected event is published, with one replacement only. A shorter grace adds harmless duplicate-delivery load; a longer grace delays visible failure.                                                                    | Platform + Operations                            | P0/P1                     | Open until queue/alert policy is approved; event/run fencing still prevents provider duplication           |
-| Cost accounting                 | Record usage now; introduce immutable pricing provenance later rather than falsely recording zero.                                                                                                                                                                  | FinOps + Platform                                | Before cost reporting     | Open follow-up; not a launch blocker if spend caps/usage metrics exist                                     |
-| Generic dispatch collision      | Draft #188 permits caller-selected registered-event lists; later B generic dispatch could race A3 for the Company row. A3 must use a no-list singleton port, A2 keeps its exact pair, and B callers exclude both. If owners cannot guarantee that matrix, pause P1. | Engineer B + A2 owner + Engineer A               | P0/P1                     | Blocking open coordination; #188 is draft/unmerged at the verified main                                    |
-| Company page seam               | Neutral slots minimize conflict, but B may change shared route/data shapes before P2.                                                                                                                                                                               | Engineer A + Engineer B                          | P2 branch cut             | Recheck immediately; #180/#182–#188 are active on 2026-09-02, though none currently edits the Company page |
-| Placeholder logos               | Use deterministic initials/placeholder now; no logo scraping/provider.                                                                                                                                                                                              | Product/Design                                   | P0/P2                     | Recommended, consistent with assigned boundary                                                             |
-| Crunchbase extension            | Proceed only after six named commercial/legal rights plus a separate architecture/plan.                                                                                                                                                                             | Legal/Commercial + Product + Security            | Future, outside P0–P6     | Blocked by absent checked evidence; no API/key assumed                                                     |
+| Decision/risk                   | Options or tradeoff                                                                                                                                                                              | Named owner                                      | Needed by                 | Status/evidence                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------ |
+| Active-Member Company scope     | Preserve current all-active-Member access, or design a new assignment model. The latter is broader auth/product work.                                                                            | Product + Security                               | P0/P1                     | Implemented with the existing active-pair model; assignment remains a separate future decision   |
+| Public-web/OpenAI data controls | Approve minimum Company identity and normalized citations under current terms, or stop web research.                                                                                             | Security/Privacy + Legal                         | P0/P3                     | Open; official controls dated 2026-09-02 linked above                                            |
+| Model/tool/account availability | Approve `gpt-5.6-luna`, web-search access, rate/spend limits, or append a different evaluated prompt/model row.                                                                                  | Platform/OpenAI account owner + AI quality owner | P3                        | Open; capability exists in official docs, account entitlement unverified                         |
+| Quality threshold               | Define synthetic/adversarial acceptance rates for correct disambiguation, semantic source support, unknown use, partial/empty rate, and latency/cost.                                            | Product + AI quality owner                       | P0/P3                     | Open; URL membership alone is not semantic entailment                                            |
+| Human edit evidence policy      | Confirm the fixed initial rule: every changed section needs a reason, changed/new human items drop machine citations, and user-entered sources remain future work.                               | Product + Security                               | P0/P4                     | Implemented in P4; user-entered sources remain future work                                       |
+| Existing old outbox intent      | Explicit bounded re-enqueue after count review, or visible dead-letter/manual retry. Silent live backfill risks unbounded cost.                                                                  | Product + Operations + FinOps                    | Before phase 0b/migration | Open; inventory must be metadata/count-only                                                      |
+| Company archive during a run    | Recommended: completion records cancelled/stale and does not activate a new visible version until Company is active; unarchive can manual retry.                                                 | Product + Database owner                         | P0/P1                     | Open policy detail; no B dependency                                                              |
+| Monthly calendar semantics      | Recommended database UTC calendar-month due date with daily 02:17 UTC sweep; alternatives change edge behavior.                                                                                  | Product + Operations                             | P5                        | Implemented and tested in P5                                                                     |
+| Exact source support            | Consulted-set membership blocks invented URLs but cannot prove each claim is entailed. Pre-live evaluation and CPL-visible sources mitigate it.                                                  | AI quality owner                                 | P3                        | Known residual risk                                                                              |
+| Duplicate paid call after crash | Lease/fencing preserves data but cannot eliminate the request/completion crash window without provider idempotency evidence.                                                                     | Platform + FinOps                                | P3/live                   | Accepted only with reclaim metrics and bounded concurrency                                       |
+| Preclaim recovery grace         | Recommended ten database minutes after the expected event is published, with one replacement only. A shorter grace adds harmless duplicate-delivery load; a longer grace delays visible failure. | Platform + Operations                            | P0/P1                     | Open until queue/alert policy is approved; event/run fencing still prevents provider duplication |
+| Cost accounting                 | Record usage now; introduce immutable pricing provenance later rather than falsely recording zero.                                                                                               | FinOps + Platform                                | Before cost reporting     | Open follow-up; not a launch blocker if spend caps/usage metrics exist                           |
+| Generic dispatch collision      | The generic caller-selected registry must exclude A2 and A3; A2 keeps its exact pair and A3 its no-list singleton port.                                                                          | Engineer B + A2 owner + Engineer A               | P0/P1                     | Resolved in checked code and exact mixed-event/registry tests                                    |
+| Company page seam               | Neutral slots keep A-owned Brain/Roles and B-owned sending/suppression failures independent.                                                                                                     | Engineer A + Engineer B                          | P2 branch cut             | Implemented in P2 with unchanged B behavior and regression coverage                              |
+| Placeholder logos               | Use deterministic initials/placeholder now; no logo scraping/provider.                                                                                                                           | Product/Design                                   | P0/P2                     | Implemented in P2                                                                                |
+| Crunchbase extension            | Proceed only after six named commercial/legal rights plus a separate architecture/plan.                                                                                                          | Legal/Commercial + Product + Security            | Future, outside P0–P6     | Blocked by absent checked evidence; no API/key assumed                                           |
 
 None of these decisions authorizes a change to Engineer B-owned behavior. If a
 future requirement needs B data, provider commands, Slack, suppression, or
@@ -2440,8 +2485,12 @@ instead of querying B tables or widening the dispatcher.
 | 2026-09-02 | `65632805f181be574c0337e267d8d11bdee01486` | Verified repository/docs/code/tests/official OpenAI state and drafted the A3 architecture/stack; no product or hosted change                                             | Recheck moving remote/B state                |
 | 2026-09-02 | `067967f023c2db3abdae2e063818226bdee14be0` | Fetched/reconciled the closing main delta and open B PRs #180/#182–#188; isolated draft #188's generic-dispatch conflict without consuming B contracts                   | Review P0 decisions and ownership boundaries |
 | 2026-09-02 | `067967f023c2db3abdae2e063818226bdee14be0` | P0 assumptions accepted by execution direction; cut `feat/a3-company-brain-generation` directly from verified `origin/main` with the singleton dispatch matrix unchanged | Complete P1 and open the first stack PR      |
-| 2026-09-03 | `b882ca4fb81a5d0fa591a3814eece9449b1a1963` | Completed P1, opened #191, and corrected its Company outbox barrel export after an optimized build exposed the resolver mismatch; rebase P2 onto this exact head         | Complete P2 and open the second stack PR     |
-| 2026-09-03 | `156aa2b57e7804f299008f51ff0509778be1afff` | Completed P5, opened #200 against P4 #197, and recorded the exact UTC/month, retry-chain, human-preservation, and synthetic validation evidence                          | Cut P6 from this exact P5 head               |
+| 2026-09-03 | `ff9be907d18320d5885762f107a4a826531ec39c` | Completed/reconciled P1 with moving main and preserved the singleton A3, exact-pair A2, and excluding generic dispatch matrix; #191 remains the stack root               | P2 targets this exact head                   |
+| 2026-09-03 | `41e08f552ed2565285be663750a5160db62df2a0` | Completed/reconciled the persisted Company page and independently failing A/B slots in #193                                                                              | P3 targets this exact head                   |
+| 2026-09-03 | `2113536a27112e251fb7f28930204ad6fe4fc5d0` | Completed/reconciled bounded OpenAI web research, A3 registration, safe recovery controls, and exact A2/A3/generic release checks in #196                                | P4 targets this exact head                   |
+| 2026-09-03 | `2d645bb78cd4405fc5fe2f5ea51fcbf563eb3281` | Completed/reconciled immutable CPL edits and citation lineage in #197                                                                                                    | P5 targets this exact head                   |
+| 2026-09-03 | `caedb2dfedf461c4d45005d2691374febc74fe05` | Completed/reconciled monthly Company Brain refresh in #200, including UTC buckets, exact-base fencing, human preservation, and the daily bounded scheduler               | Run P6 final journey/docs audit              |
+| 2026-09-03 | `caedb2dfedf461c4d45005d2691374febc74fe05` | Cut `test/a3-company-brain-journey` from the final P5 head; documentation audit and final deterministic browser/recovery coverage are in progress                        | Record P6 head/PR and aggregate gates        |
 
 ## Completion and archive
 

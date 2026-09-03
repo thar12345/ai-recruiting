@@ -81,7 +81,7 @@ export function createCompanyBrainOutboxRepository(
             recovered.outbox_event_id::text as "outboxEventId",
             recovered.outcome
           from private.recover_company_brain_generations(
-            ${batchSize}::pg_catalog.integer
+            ${batchSize}::pg_catalog.int4
           ) as recovered
         `;
         if (!Array.isArray(rows) || rows.length > batchSize) {
@@ -146,8 +146,8 @@ export function createCompanyBrainOutboxRepository(
             claimed.returned_claim_token::text as "claimToken",
             claimed.lease_expires_at as "leaseExpiresAt"
           from private.claim_company_brain_outbox_events(
-            ${input.batchSize}::pg_catalog.integer,
-            ${input.leaseSeconds}::pg_catalog.integer,
+            ${input.batchSize}::pg_catalog.int4,
+            ${input.leaseSeconds}::pg_catalog.int4,
             ${input.workerId}::pg_catalog.text,
             ${claimToken}::pg_catalog.uuid
           ) as claimed
@@ -258,7 +258,7 @@ export function createCompanyBrainOutboxRepository(
             ${claimToken}::pg_catalog.uuid,
             ${input.errorCode}::pg_catalog.text,
             ${input.now}::pg_catalog.timestamptz,
-            ${input.plan.attemptCount}::pg_catalog.integer,
+            ${input.plan.attemptCount}::pg_catalog.int4,
             ${input.plan.decision}::pg_catalog.text,
             ${availableAt}::pg_catalog.timestamptz,
             ${reason}::pg_catalog.text

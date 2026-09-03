@@ -1,7 +1,7 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; the generic local/hosted database tooling, checked dormant V1 relational baseline, local Auth admission, first-Member bootstrap and private three-operator development sync, guarded browser Auth, bound-Member backup reconciliation, neutral workflow runtime, runtime logging/tracing/error instrumentation, checked AWS backup foundation/execution/alerting, manual hosted database-and-classified-Storage recovery automation, staging Vercel projects and successful credentialed foundation and dormant-baseline staging runs through the additive-release workflow, and protected staging/production release paths are available; hosted Auth/provider activation, hosted telemetry ingestion verification, production and recovery hosted resources, the live AWS backup stack, the first production dispatch and hosted recovery drill, contract migrations, and complete Supabase disaster recovery remain pending<br>
-**Last updated:** September 2, 2026<br>
+**Status:** Accepted target implementation contract; local/hosted database tooling, the checked V1 and feature-owned migrations through A3, guarded Auth/Member behavior, the eleven-function workflow registry, observability, backup/recovery automation, staging Vercel projects, prior foundation/dormant-baseline staging evidence, and protected release paths are available. Hosted Auth/provider activation, deployment of the A3 stack, a live Company Brain provider call, hosted telemetry verification, production/recovery resources, the live AWS backup stack, the first production dispatch/recovery drill, contract migrations, and complete Supabase disaster recovery remain pending.<br>
+**Last updated:** September 3, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
 This document defines environment isolation, every boot-time variable, and the release order. It complements [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) and [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md).
@@ -609,6 +609,12 @@ additive migration, the prior deployment remains canonical and has already
 been re-proved against the expanded schema. The database remains
 forward-applied. Contract/drop migration automation and authenticated product
 smoke remain deferred to their owning capabilities.
+
+The current release checks require the canonical Inngest route to expose the
+exact eleven-function A2/A3/generic registry and expected trigger counts before
+cutover. That static release support does not mean A3 has been synced to a
+hosted Inngest environment: no checked A3 branch in this stack was deployed,
+and no hosted Company Brain research or refresh was invoked.
 
 ## Rollback
 

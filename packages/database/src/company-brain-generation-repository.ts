@@ -452,7 +452,7 @@ export function createCompanyBrainGenerationRepository(
             ${jobId}::pg_catalog.uuid,
             ${outboxEventId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid,
-            ${command.leaseSeconds}::pg_catalog.integer,
+            ${command.leaseSeconds}::pg_catalog.int4,
             ${workflowRunId}::pg_catalog.text
           ) as claimed
         `;
@@ -481,7 +481,7 @@ export function createCompanyBrainGenerationRepository(
           from private.heartbeat_company_brain_generation(
             ${jobId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid,
-            ${command.leaseSeconds}::pg_catalog.integer
+            ${command.leaseSeconds}::pg_catalog.int4
           ) as heartbeat
         `;
         return Object.freeze({
@@ -519,11 +519,11 @@ export function createCompanyBrainGenerationRepository(
             ${uuid(command.claimToken)}::pg_catalog.uuid,
             ${command.output}::pg_catalog.jsonb,
             ${draft}::pg_catalog.jsonb,
-            ${command.inputTokenCount}::pg_catalog.integer,
-            ${command.outputTokenCount}::pg_catalog.integer,
+            ${command.inputTokenCount}::pg_catalog.int4,
+            ${command.outputTokenCount}::pg_catalog.int4,
             ${command.usageMeasurementStatus}::pg_catalog.text,
             ${command.providerResponseId}::pg_catalog.text,
-            ${command.toolCallCount}::pg_catalog.integer
+            ${command.toolCallCount}::pg_catalog.int4
           ) as completed
         `;
         return mapCompletion(rows);
@@ -554,12 +554,12 @@ export function createCompanyBrainGenerationRepository(
             ${uuid(command.aiRunId)}::pg_catalog.uuid,
             ${uuid(command.claimToken)}::pg_catalog.uuid,
             ${command.errorCode}::pg_catalog.text,
-            ${command.retryable}::pg_catalog.boolean,
-            ${command.inputTokenCount}::pg_catalog.integer,
-            ${command.outputTokenCount}::pg_catalog.integer,
+            ${command.retryable}::pg_catalog.bool,
+            ${command.inputTokenCount}::pg_catalog.int4,
+            ${command.outputTokenCount}::pg_catalog.int4,
             ${command.usageMeasurementStatus}::pg_catalog.text,
             ${command.providerResponseId}::pg_catalog.text,
-            ${command.toolCallCount}::pg_catalog.integer
+            ${command.toolCallCount}::pg_catalog.int4
           ) as failed
         `;
         const mapped = exactRows(rows, ["jobStatus", "outcome"]);

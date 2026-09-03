@@ -1,22 +1,24 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract. The default-deny baseline, checked product slices, and A2 transcript-to-grounded-draft Role Brain generation, immutable human editing, exact-current approval, and human-reviewed weekly diffs are live. A2 activates only its protected transcript/generation/diff/review/read commands; the shared `dispatch-outbox-v1` drains every registered outbox event through the worker-only dispatch functions, and the remaining target capabilities stay inactive.<br>
-**Last updated:** September 2, 2026<br>
+**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs and A3 Company Brain generation, protected reads/recovery, immutable edits, and monthly machine-only refresh. Three mutually exclusive dispatchers partition generic, A2, and singleton A3 events; remaining target capabilities stay inactive.<br>
+**Last updated:** September 3, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
 This document defines the canonical Supabase/PostgreSQL model for Provena OS. It covers the full V1 product even when an individual feature is temporarily descoped, so a shortcut in the first pilot does not force a destructive remodel later.
 
 The full table and enum catalog is materialized in checked SQL and Prisma as an
-empty, default-deny baseline. On this stack layer, Auth and Member administration
-are exercised locally and add the admission hook, normalized Member-email
-invariant, protected lookup and binding, owner bootstrap, guarded browser
-sessions, bound-Member recovery, active-Member listing, audited add/reactivation,
-and serialized final-Member-safe revocation. This does not activate hosted Auth
-or the remaining target behavior. Feature-owned slices activate behavior
-incrementally; A2 owns immutable transcripts and Brain versions, grounded
-drafts, human edit lineage/exemptions, exact-version approvals, prompt/AI
-provenance, and a narrowly allowlisted asynchronous worker path. Other slices
-make forward-only schema changes where implementation reveals a correction.
+empty, default-deny baseline. Auth and Member administration add the admission
+hook, normalized Member-email invariant, protected lookup and binding, owner
+bootstrap, guarded browser sessions, bound-Member recovery, active-Member
+listing, audited add/reactivation, and serialized final-Member-safe revocation.
+A2 owns immutable transcripts and Role Brain versions, grounded drafts, human
+edit lineage/exemptions, exact-version approvals, prompt/AI provenance, and
+human-reviewed weekly diffs. A3 owns the Company-only generation lane, immutable
+five-section versions and web citations, active-Member read/recovery/edit/refresh
+commands, fenced worker completion, and the bounded monthly enqueue function.
+These checked contracts do not prove hosted Auth or A3 provider activation;
+other slices continue to make forward-only schema changes when implementation
+reveals a correction.
 
 ## Decisions at a glance
 
