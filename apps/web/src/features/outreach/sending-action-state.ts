@@ -17,7 +17,11 @@ export type SendingErrorCode =
   | "domain-not-ready"
   | "local-part-taken"
   | "inbox-local-part-invalid"
+  | "mailbox-has-sent"
+  | "mailbox-not-found"
+  | "nothing-to-retire"
   | "role-already-set-up"
+  | "sending-has-sent"
   | "too-many-inboxes"
   | "inbox-required"
   | "invalid-inbox-fields"
@@ -68,6 +72,18 @@ export type SendingDomainAvailability =
   | Readonly<{ outcome: "taken"; suggestions: readonly string[] }>
   | Readonly<{ outcome: "unverified" }>;
 
+/**
+ * A mailbox as it was described before its domain was retired. The setup
+ * dialog reopens with these, so choosing a different domain costs the CPL the
+ * domain name only rather than every person on it.
+ */
+export type RetiredMailboxDraft = Readonly<{
+  firstName: string;
+  lastName: string;
+  localPart: string;
+  signatureText: string;
+}>;
+
 export type LaunchBlockDetail = Readonly<{
   healthScore: number | null;
   minimumHealthScore: number;
@@ -100,7 +116,17 @@ export type SendingMutationState =
       status: "success";
     }>
   | Readonly<{
-      code: "cap-lowered" | "inbox-claimed" | "launched" | "mailbox-added";
+      code: "sending-retired";
+      mailboxes: readonly RetiredMailboxDraft[];
+      status: "success";
+    }>
+  | Readonly<{
+      code:
+        | "cap-lowered"
+        | "identity-updated"
+        | "inbox-claimed"
+        | "launched"
+        | "mailbox-added";
       status: "success";
     }>;
 

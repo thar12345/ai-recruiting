@@ -211,7 +211,13 @@ function databaseHandle(
       outcome: "not_found",
     }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
+    retireRoleSending: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     setupRoleSending: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    updateSendingInboxIdentity: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     preflightDraftRole: vi.fn().mockResolvedValue({

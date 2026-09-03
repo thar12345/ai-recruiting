@@ -5,15 +5,19 @@ import {
   launchCampaign,
   loadRoleOutreachSetup,
   maximumRoleInboxes,
+  retireRoleSending,
   setupRoleSending,
+  updateSendingInboxIdentity,
   type AddRoleSendingMailboxCommand,
   type AddRoleSendingMailboxPortResult,
   type LaunchCampaignPortResult,
   type OutreachActor,
   type OutreachSendingPort,
+  type RetireRoleSendingPortResult,
   type RoleOutreachSetupSnapshot,
   type SetupRoleSendingCommand,
   type SetupRoleSendingPortResult,
+  type UpdateSendingInboxIdentityPortResult,
 } from "../src/index.js";
 import {
   defaultSendingIdentity,
@@ -38,6 +42,7 @@ function inbox(
   return Object.freeze({
     email: "sarah@warpcareers.com",
     healthScore: 96,
+    hasSent: false,
     healthStatus: "healthy",
     id: "11111111-1111-4111-8111-111111111111",
     lastHealthSyncAt: hoursBefore(1),
@@ -119,12 +124,30 @@ function port(
       warmupStartedAt: hoursBefore(500),
     })),
     loadRoleOutreachSetup: vi.fn(async () => snapshot()),
+    retireRoleSending: vi.fn(
+      async (): Promise<RetireRoleSendingPortResult> => ({
+        mailboxes: Object.freeze([
+          Object.freeze({
+            firstName: "Sarah",
+            lastName: "Chen",
+            localPart: "sarah",
+            signatureText: "Sarah Chen\nWarp",
+          }),
+        ]),
+        outcome: "retired",
+      }),
+    ),
     setupRoleSending: vi.fn(async (): Promise<SetupRoleSendingPortResult> => ({
       campaignId: "33333333-3333-4333-8333-333333333333",
       outboxEventId: "77777777-7777-4777-8777-777777777777",
       outcome: "set_up",
       sendingDomainId: "55555555-5555-4555-8555-555555555555",
     })),
+    updateSendingInboxIdentity: vi.fn(
+      async (): Promise<UpdateSendingInboxIdentityPortResult> => ({
+        outcome: "updated",
+      }),
+    ),
     ...overrides,
   });
 }
@@ -737,6 +760,125 @@ describe("launching a campaign", () => {
       "campaignId",
       "correlationId",
       "expectedLockVersion",
+    ]);
+  });
+});
+
+describe("correcting the person a mailbox sends as", () => {
+  const command = Object.freeze({
+    ...actor,
+    correlationId: "44444444-4444-4444-8444-444444444444",
+    firstName: "Sarah",
+    lastName: "Chen",
+    sendingInboxId: "11111111-1111-4111-8111-111111111111",
+    signatureText: "Sarah Chen\nWarp",
+  });
+
+  it("normalizes the person before the write and never sends the address", async () => {
+    const sendingPort = port();
+    const result = await updateSendingInboxIdentity(sendingPort, {
+      ...command,
+      firstName: "  Sarah  ",
+      lastName: "Chen-Okafor ",
+      signatureText: "  Sarah Chen-Okafor, Warp  ",
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(sendingPort.updateSendingInboxIdentity).toHaveBeenCalledWith({
+      ...command,
+      firstName: "Sarah",
+      lastName: "Chen-Okafor",
+      signatureText: "Sarah Chen-Okafor, Warp",
+    });
+  });
+
+  it("refuses a blank name without reaching the database", async () => {
+    const sendingPort = port();
+    const result = await updateSendingInboxIdentity(sendingPort, {
+      ...command,
+      lastName: "   ",
+    });
+
+    expect(result).toMatchObject({
+      error: { code: "invalid_order_request", kind: "validation" },
+      ok: false,
+    });
+    expect(sendingPort.updateSendingInboxIdentity).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["actor_forbidden", "outreach_forbidden", "forbidden"],
+    ["inbox_not_found", "sending_inbox_not_found", "not_found"],
+    ["already_sent", "sending_inbox_has_sent", "conflict"],
+    ["invalid_request", "invalid_order_request", "validation"],
+  ] as const)("maps %s to %s", async (outcome, code, kind) => {
+    const result = await updateSendingInboxIdentity(
+      port({
+        updateSendingInboxIdentity: vi.fn(
+          async (): Promise<UpdateSendingInboxIdentityPortResult> => ({
+            outcome,
+          }),
+        ),
+      }),
+      command,
+    );
+
+    expect(result).toMatchObject({ error: { code, kind }, ok: false });
+  });
+});
+
+describe("retiring a Role's sending", () => {
+  const command = Object.freeze({
+    ...actor,
+    correlationId: "44444444-4444-4444-8444-444444444444",
+    roleId: "66666666-6666-4666-8666-666666666666",
+  });
+
+  it("returns the retired mailboxes so the dialog can reopen with them", async () => {
+    const sendingPort = port();
+    const result = await retireRoleSending(sendingPort, command);
+
+    expect(result).toEqual({
+      mailboxes: [
+        {
+          firstName: "Sarah",
+          lastName: "Chen",
+          localPart: "sarah",
+          signatureText: "Sarah Chen\nWarp",
+        },
+      ],
+      ok: true,
+    });
+    expect(sendingPort.retireRoleSending).toHaveBeenCalledWith(command);
+  });
+
+  it.each([
+    ["actor_forbidden", "outreach_forbidden", "forbidden"],
+    ["role_not_found", "outreach_role_not_found", "not_found"],
+    ["nothing_to_retire", "nothing_to_retire", "conflict"],
+    ["has_sent", "role_sending_has_sent", "conflict"],
+  ] as const)("maps %s to %s", async (outcome, code, kind) => {
+    const result = await retireRoleSending(
+      port({
+        retireRoleSending: vi.fn(
+          async (): Promise<RetireRoleSendingPortResult> => ({ outcome }),
+        ),
+      }),
+      command,
+    );
+
+    expect(result).toMatchObject({ error: { code, kind }, ok: false });
+  });
+
+  // Retiring is a database write and nothing else: the refused order was never
+  // placed, so there is nothing at the provider to cancel and no second intent
+  // to append.
+  it("takes no idempotency key, because it appends no outbox row", () => {
+    expect(Object.keys(command).sort()).toEqual([
+      "actorAuthUserId",
+      "actorMemberId",
+      "correlationId",
+      "roleId",
     ]);
   });
 });

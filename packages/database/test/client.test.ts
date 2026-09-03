@@ -445,6 +445,25 @@ describe("runtime database client", () => {
         signatureText: "Ana Diaz",
       }),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.updateSendingInboxIdentity({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        correlationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        firstName: "Ana",
+        lastName: "Diaz",
+        sendingInboxId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        signatureText: "Ana Diaz",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.retireRoleSending({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        correlationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prismaClient.queryRaw).not.toHaveBeenCalled();
 
     await database.close();
@@ -713,7 +732,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260904040000",
+        currentRevision: "20260904050000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -722,7 +741,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260904040000",
+      currentRevision: "20260904050000",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });

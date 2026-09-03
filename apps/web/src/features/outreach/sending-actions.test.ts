@@ -9,8 +9,10 @@ const mocks = vi.hoisted(() => ({
   redirect: vi.fn(),
   requestSendingOrderCheck: vi.fn(),
   requireActiveMember: vi.fn(),
+  retireRoleSending: vi.fn(),
   revalidatePath: vi.fn(),
   setupRoleSending: vi.fn(),
+  updateSendingInboxIdentity: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -18,7 +20,9 @@ vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
   addRoleSendingMailbox: mocks.addRoleSendingMailbox,
   launchCampaign: vi.fn(),
+  retireRoleSending: mocks.retireRoleSending,
   setupRoleSending: mocks.setupRoleSending,
+  updateSendingInboxIdentity: mocks.updateSendingInboxIdentity,
 }));
 
 vi.mock("@provena/config/web-server", () => ({
@@ -50,7 +54,9 @@ import { idleSendingMutationState } from "./sending-action-state";
 import {
   addRoleSendingMailboxAction,
   checkSendingDomainAction,
+  retireRoleSendingAction,
   setupRoleSendingAction,
+  updateSendingInboxIdentityAction,
 } from "./sending-actions";
 
 const actorMemberId = "00000000-0000-4000-8000-000000000101";
@@ -490,6 +496,298 @@ describe("the add mailbox action", () => {
     const result = await addRoleSendingMailboxAction(
       idleSendingMutationState,
       addForm(),
+    );
+
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+  });
+});
+
+const sendingInboxId = "00000000-0000-4000-8000-000000000501";
+
+function editForm(overrides: Record<string, string> = {}): FormData {
+  const form = new FormData();
+  const fields: Record<string, string> = {
+    firstName: "Sarah",
+    lastName: "Chen",
+    roleId,
+    sendingInboxId,
+    signatureText: "Sarah Chen, Head of Talent",
+    ...overrides,
+  };
+  for (const [name, value] of Object.entries(fields)) {
+    form.append(name, value);
+  }
+  return form;
+}
+
+describe("the edit mailbox identity action", () => {
+  beforeEach(() => {
+    mocks.requireActiveMember.mockResolvedValue({
+      authUserId: actorAuthUserId,
+      id: actorMemberId,
+    });
+    mocks.close.mockResolvedValue(undefined);
+    mocks.createDatabase.mockReset();
+    mocks.createDatabase.mockReturnValue(database);
+    mocks.redirect.mockReset();
+    mocks.revalidatePath.mockReset();
+    mocks.updateSendingInboxIdentity.mockReset();
+    mocks.updateSendingInboxIdentity.mockResolvedValue({ ok: true });
+  });
+
+  it("carries the person to the command and revalidates the tab", async () => {
+    const result = await updateSendingInboxIdentityAction(
+      idleSendingMutationState,
+      editForm({ firstName: " Sarah ", lastName: "Chen-Okafor " }),
+    );
+
+    expect(result).toEqual({ code: "identity-updated", status: "success" });
+    expect(mocks.updateSendingInboxIdentity).toHaveBeenCalledWith(database, {
+      actorAuthUserId,
+      actorMemberId,
+      correlationId: expect.stringMatching(uuidPattern) as unknown,
+      firstName: "Sarah",
+      lastName: "Chen-Okafor",
+      sendingInboxId,
+      signatureText: "Sarah Chen, Head of Talent",
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/outreach`,
+    );
+  });
+
+  it("sends a refused Member to the not-authorized route", async () => {
+    mocks.updateSendingInboxIdentity.mockResolvedValue({
+      error: { code: "outreach_forbidden", kind: "forbidden" },
+      ok: false,
+    });
+
+    await updateSendingInboxIdentityAction(
+      idleSendingMutationState,
+      editForm(),
+    );
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it.each([
+    ["a blank first name", { firstName: "  " }, "firstName"],
+    ["a blank last name", { lastName: "" }, "lastName"],
+    ["a blank signature", { signatureText: "" }, "signatureText"],
+  ])(
+    "refuses %s as a field error before reaching the database",
+    async (_label, overrides, field) => {
+      const result = await updateSendingInboxIdentityAction(
+        idleSendingMutationState,
+        editForm(overrides),
+      );
+
+      expect(result).toEqual({
+        code: "invalid-inbox-fields",
+        inboxFields: [{ field, position: 1 }],
+        status: "error",
+      });
+      expect(mocks.updateSendingInboxIdentity).not.toHaveBeenCalled();
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  // The address is not a field this action reads. A handcrafted form carrying
+  // one is refused as a whole rather than silently ignored.
+  it("refuses a form that tries to change the address", async () => {
+    const form = editForm();
+    form.append("localPart", "someone-else");
+
+    const result = await updateSendingInboxIdentityAction(
+      idleSendingMutationState,
+      form,
+    );
+
+    expect(result).toEqual({ code: "invalid-order", status: "error" });
+    expect(mocks.updateSendingInboxIdentity).not.toHaveBeenCalled();
+  });
+
+  // The card hides the control once a mailbox has sent, so this refusal means
+  // the first send landed while the dialog was open; revalidating is what
+  // replaces the control with the explanation.
+  it("revalidates the tab when the mailbox has since sent", async () => {
+    mocks.updateSendingInboxIdentity.mockResolvedValue({
+      error: { code: "sending_inbox_has_sent", kind: "conflict" },
+      ok: false,
+    });
+
+    const result = await updateSendingInboxIdentityAction(
+      idleSendingMutationState,
+      editForm(),
+    );
+
+    expect(result).toEqual({ code: "mailbox-has-sent", status: "error" });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/outreach`,
+    );
+  });
+
+  it.each([
+    ["sending_inbox_not_found", "mailbox-not-found"],
+    ["invalid_order_request", "invalid-order"],
+  ] as const)("maps the %s refusal to %s", async (code, expected) => {
+    mocks.updateSendingInboxIdentity.mockResolvedValue({
+      error: { code, kind: "not_found" },
+      ok: false,
+    });
+
+    const result = await updateSendingInboxIdentityAction(
+      idleSendingMutationState,
+      editForm(),
+    );
+
+    expect(result).toEqual({ code: expected, status: "error" });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("reports an unreachable database as unavailable", async () => {
+    mocks.createDatabase.mockImplementation(() => {
+      throw new Error("no database");
+    });
+
+    const result = await updateSendingInboxIdentityAction(
+      idleSendingMutationState,
+      editForm(),
+    );
+
+    expect(result).toEqual({ code: "unavailable", status: "error" });
+  });
+});
+
+describe("the retire sending action", () => {
+  function retireForm(): FormData {
+    const form = new FormData();
+    form.append("roleId", roleId);
+    return form;
+  }
+
+  beforeEach(() => {
+    mocks.requireActiveMember.mockResolvedValue({
+      authUserId: actorAuthUserId,
+      id: actorMemberId,
+    });
+    mocks.close.mockResolvedValue(undefined);
+    mocks.createDatabase.mockReset();
+    mocks.createDatabase.mockReturnValue(database);
+    mocks.redirect.mockReset();
+    mocks.revalidatePath.mockReset();
+    mocks.retireRoleSending.mockReset();
+    mocks.retireRoleSending.mockResolvedValue({
+      mailboxes: [
+        {
+          firstName: "Sarah",
+          lastName: "Chen",
+          localPart: "sarah",
+          signatureText: "Sarah Chen, Head of Talent",
+        },
+      ],
+      ok: true,
+    });
+  });
+
+  it("returns the retired mailboxes so the dialog can reopen with them", async () => {
+    const result = await retireRoleSendingAction(
+      idleSendingMutationState,
+      retireForm(),
+    );
+
+    expect(result).toEqual({
+      code: "sending-retired",
+      mailboxes: [
+        {
+          firstName: "Sarah",
+          lastName: "Chen",
+          localPart: "sarah",
+          signatureText: "Sarah Chen, Head of Talent",
+        },
+      ],
+      status: "success",
+    });
+    expect(mocks.retireRoleSending).toHaveBeenCalledWith(database, {
+      actorAuthUserId,
+      actorMemberId,
+      correlationId: expect.stringMatching(uuidPattern) as unknown,
+      roleId,
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/outreach`,
+    );
+  });
+
+  it("sends a refused Member to the not-authorized route", async () => {
+    mocks.retireRoleSending.mockResolvedValue({
+      error: { code: "outreach_forbidden", kind: "forbidden" },
+      ok: false,
+    });
+
+    await retireRoleSendingAction(idleSendingMutationState, retireForm());
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it("refuses a form carrying a field it does not read", async () => {
+    const form = retireForm();
+    form.append("domainName", "warpcareers.com");
+
+    const result = await retireRoleSendingAction(
+      idleSendingMutationState,
+      form,
+    );
+
+    expect(result).toEqual({ code: "invalid-order", status: "error" });
+    expect(mocks.retireRoleSending).not.toHaveBeenCalled();
+  });
+
+  // Both refusals describe a world that has moved on, so the tab is reloaded
+  // in each case: the CPL is looking at a card that no longer matches the rows.
+  it.each([
+    ["nothing_to_retire", "nothing-to-retire"],
+    ["role_sending_has_sent", "sending-has-sent"],
+  ] as const)("maps the %s refusal to %s", async (code, expected) => {
+    mocks.retireRoleSending.mockResolvedValue({
+      error: { code, kind: "conflict" },
+      ok: false,
+    });
+
+    const result = await retireRoleSendingAction(
+      idleSendingMutationState,
+      retireForm(),
+    );
+
+    expect(result).toEqual({ code: expected, status: "error" });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/outreach`,
+    );
+  });
+
+  it("maps an absent Role without reloading the tab", async () => {
+    mocks.retireRoleSending.mockResolvedValue({
+      error: { code: "outreach_role_not_found", kind: "not_found" },
+      ok: false,
+    });
+
+    const result = await retireRoleSendingAction(
+      idleSendingMutationState,
+      retireForm(),
+    );
+
+    expect(result).toEqual({ code: "not-found", status: "error" });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("reports an unreachable database as unavailable", async () => {
+    mocks.createDatabase.mockImplementation(() => {
+      throw new Error("no database");
+    });
+
+    const result = await retireRoleSendingAction(
+      idleSendingMutationState,
+      retireForm(),
     );
 
     expect(result).toEqual({ code: "unavailable", status: "error" });

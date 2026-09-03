@@ -136,6 +136,12 @@ export type SendingInboxSnapshot = Readonly<{
    * word.
    */
   healthStatus: string;
+  /**
+   * True once `app.messages` records mail sent from this mailbox. The person
+   * it sends as is then a matter of record and cannot be corrected, because
+   * nothing stores the name a sent message went out under.
+   */
+  hasSent: boolean;
   id: string;
   /** When the provider last reported on this mailbox; null before any sync. */
   lastHealthSyncAt: Date | null;

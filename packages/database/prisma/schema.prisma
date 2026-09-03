@@ -1874,7 +1874,7 @@ model sending_domains {
   created_by_member_id     String                    @db.Uuid
   created_at               DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at               DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  role_id                  String                    @unique(map: "sending_domains_one_per_role_key") @db.Uuid
+  role_id                  String                    @unique(map: "sending_domains_one_live_per_role_idx", where: raw("(retired_at IS NULL)")) @db.Uuid
   companies                companies                 @relation(fields: [company_id], references: [id], onUpdate: NoAction)
   members                  members                   @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   provider_connections     provider_connections?     @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)

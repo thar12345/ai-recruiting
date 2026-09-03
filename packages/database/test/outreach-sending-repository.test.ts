@@ -4,7 +4,9 @@ import type {
   AddRoleSendingMailboxCommand,
   LaunchCampaignCommand,
   OutreachActor,
+  RetireRoleSendingCommand,
   SetupRoleSendingCommand,
+  UpdateSendingInboxIdentityCommand,
 } from "@provena/application";
 
 import {
@@ -24,6 +26,7 @@ const outboxEventId = "33333333-3333-4333-8333-333333333333";
 const correlationId = "44444444-4444-4444-8444-444444444444";
 const safeDatabaseError = "The runtime database is unavailable.";
 const orderedAt = new Date("2026-08-10T09:00:00.000Z");
+const provisioningStartedAt = new Date("2026-08-10T10:00:00.000Z");
 const warmupStartedAt = new Date("2026-08-10T09:00:00.000Z");
 
 const actor: OutreachActor = Object.freeze({
@@ -40,8 +43,10 @@ const summaryRow = Object.freeze({
   companyName: "Warp",
   companySlug: "warp",
   currentVersionId: versionId,
+  domainFailureCode: null,
   domainName: "warpcareers.com",
   domainOrderedAt: orderedAt,
+  domainProvisioningStartedAt: provisioningStartedAt,
   domainStatus: "ready",
   hiringManagerEmail: "sarah@warp.example",
   hiringManagerName: "Sarah Chen",
@@ -58,11 +63,13 @@ const summaryRow = Object.freeze({
 const inboxRow = Object.freeze({
   inboxEmail: "sarah@warpcareers.com",
   inboxFirstName: "Sarah",
+  inboxHasSent: false,
   inboxHealthStatus: "healthy",
   inboxId,
   inboxLastHealthSyncAt: orderedAt,
   inboxLastName: "Chen",
   inboxLocalPart: "sarah",
+  inboxProviderReportedDailyCap: 12,
   inboxRetiredAt: null,
   inboxSafeToSendAt: orderedAt,
   inboxSignatureText: "Sarah",
@@ -170,8 +177,9 @@ describe("loading the Role outreach setup", () => {
         id: inboxId,
         lastHealthSyncAt: orderedAt,
         lastName: "Chen",
+        hasSent: false,
         localPart: "sarah",
-        providerReportedDailyCap: null,
+        providerReportedDailyCap: 12,
         retiredAt: null,
         signatureText: "Sarah",
         slowRampEnabled: true,
@@ -190,13 +198,44 @@ describe("loading the Role outreach setup", () => {
     });
   });
 
-  // The summary loader does not yet expose why an order failed, so the adapter
-  // reports the failure without a reason rather than inventing one; the card
-  // then hands it to Provena.
-  it("maps a failed domain with no recorded reason", async () => {
+  // The card splits a failed order by who can act on it, which it can only do
+  // from the stored reason, so the adapter carries the code through as written.
+  it("maps a failed domain with the reason the worker recorded", async () => {
     const setup = await repository(
       executorReturning(
-        [{ ...summaryRow, domainStatus: "failed" }],
+        [
+          {
+            ...summaryRow,
+            domainFailureCode: "domain_unavailable",
+            domainStatus: "failed",
+          },
+        ],
+        [{ ...inboxRow, inboxWarmupStatus: "not_started" }],
+      ),
+    ).loadRoleOutreachSetup(actor, roleId);
+
+    expect(setup?.domain).toEqual({
+      domainName: "warpcareers.com",
+      failureCode: "domain_unavailable",
+      id: domainId,
+      orderedAt,
+      provisioningStartedAt,
+      status: "failed",
+    });
+  });
+
+  // A failure the worker could not name is not one the card may name either:
+  // the reason stays null and the card hands the failure to Provena.
+  it("maps a failed domain the worker could not describe", async () => {
+    const setup = await repository(
+      executorReturning(
+        [
+          {
+            ...summaryRow,
+            domainProvisioningStartedAt: null,
+            domainStatus: "failed",
+          },
+        ],
         [{ ...inboxRow, inboxWarmupStatus: "not_started" }],
       ),
     ).loadRoleOutreachSetup(actor, roleId);
@@ -250,6 +289,7 @@ describe("loading the Role outreach setup", () => {
         ...summaryRow,
         domainName: null,
         domainOrderedAt: null,
+        domainProvisioningStartedAt: null,
         domainStatus: null,
         sendingDomainId: null,
       },
@@ -689,5 +729,163 @@ describe("checking domain availability", () => {
         executorReturning([{ outcome: "maybe" }]),
       ).checkSendingDomainAvailability(actor, "warpcareers.com"),
     ).rejects.toThrow(safeDatabaseError);
+  });
+});
+
+describe("correcting a mailbox identity", () => {
+  const identityCommand: UpdateSendingInboxIdentityCommand = Object.freeze({
+    ...actor,
+    correlationId,
+    firstName: "Sarah",
+    lastName: "Chen-Okafor",
+    sendingInboxId: inboxId,
+    signatureText: "Sarah Chen-Okafor, Warp",
+  });
+
+  it("sends the identity to the guarded door and maps the outcome", async () => {
+    const execute = executorReturning([{ outcome: "updated" }]);
+    const result =
+      await repository(execute).updateSendingInboxIdentity(identityCommand);
+
+    expect(result).toEqual({ outcome: "updated" });
+    const [query, ...values] = execute.mock.calls[0] as [
+      TemplateStringsArray,
+      ...unknown[],
+    ];
+    expect(query.join("?")).toContain("private.update_sending_inbox_identity");
+    expect(values).toEqual([
+      memberId,
+      authUserId,
+      inboxId,
+      "Sarah",
+      "Chen-Okafor",
+      "Sarah Chen-Okafor, Warp",
+      correlationId,
+    ]);
+  });
+
+  it.each([
+    "actor_forbidden",
+    "already_sent",
+    "inbox_not_found",
+    "invalid_request",
+  ] as const)("maps the %s refusal", async (outcome) => {
+    const result = await repository(
+      executorReturning([{ outcome }]),
+    ).updateSendingInboxIdentity(identityCommand);
+
+    expect(result).toEqual({ outcome });
+  });
+
+  it.each([
+    ["a blank first name", { firstName: "   " }],
+    ["a blank last name", { lastName: "" }],
+    ["a blank signature", { signatureText: " " }],
+    ["an over-long first name", { firstName: "S".repeat(61) }],
+    ["an over-long signature", { signatureText: "S".repeat(2_001) }],
+    ["a mailbox identifier that is not a UUID", { sendingInboxId: "sarah" }],
+  ])("refuses %s before querying", async (_label, overrides) => {
+    const execute = executorReturning([{ outcome: "updated" }]);
+
+    await expect(
+      repository(execute).updateSendingInboxIdentity({
+        ...identityCommand,
+        ...overrides,
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("refuses an outcome it does not recognize", async () => {
+    await expect(
+      repository(
+        executorReturning([{ outcome: "renamed" }]),
+      ).updateSendingInboxIdentity(identityCommand),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+});
+
+describe("retiring a Role's sending", () => {
+  const retireCommand: RetireRoleSendingCommand = Object.freeze({
+    ...actor,
+    correlationId,
+    roleId,
+  });
+
+  const retiredMailbox = Object.freeze({
+    firstName: "Sarah",
+    lastName: "Chen",
+    localPart: "sarah",
+    signatureText: "Sarah Chen, Warp",
+  });
+
+  it("maps the retired mailboxes the dialog reopens with", async () => {
+    const execute = executorReturning([
+      { outcome: "retired", retiredMailboxes: [retiredMailbox] },
+    ]);
+    const result = await repository(execute).retireRoleSending(retireCommand);
+
+    expect(result).toEqual({
+      mailboxes: [retiredMailbox],
+      outcome: "retired",
+    });
+    const [query, ...values] = execute.mock.calls[0] as [
+      TemplateStringsArray,
+      ...unknown[],
+    ];
+    expect(query.join("?")).toContain("private.retire_role_sending");
+    expect(values).toEqual([memberId, authUserId, roleId, correlationId]);
+  });
+
+  // A Role whose domain carried no live mailbox still retires; the dialog then
+  // reopens empty rather than not at all.
+  it("accepts a retirement that returned no mailboxes", async () => {
+    const result = await repository(
+      executorReturning([{ outcome: "retired", retiredMailboxes: [] }]),
+    ).retireRoleSending(retireCommand);
+
+    expect(result).toEqual({ mailboxes: [], outcome: "retired" });
+  });
+
+  it.each([
+    "actor_forbidden",
+    "has_sent",
+    "nothing_to_retire",
+    "role_not_found",
+  ] as const)("maps the %s refusal without mailboxes", async (outcome) => {
+    const result = await repository(
+      executorReturning([{ outcome, retiredMailboxes: null }]),
+    ).retireRoleSending(retireCommand);
+
+    expect(result).toEqual({ outcome });
+  });
+
+  it.each([
+    ["a mailbox that is not an object", [1]],
+    ["a mailbox missing a name", [{ ...retiredMailbox, lastName: undefined }]],
+    ["a mailbox carrying an extra key", [{ ...retiredMailbox, id: "x" }]],
+    ["something that is not a list", { localPart: "sarah" }],
+  ])("refuses %s in the retirement result", async (_label, mailboxes) => {
+    await expect(
+      repository(
+        executorReturning([
+          { outcome: "retired", retiredMailboxes: mailboxes },
+        ]),
+      ).retireRoleSending(retireCommand),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("refuses a Role identifier that is not a UUID before querying", async () => {
+    const execute = executorReturning([
+      { outcome: "retired", retiredMailboxes: [] },
+    ]);
+
+    await expect(
+      repository(execute).retireRoleSending({
+        ...retireCommand,
+        roleId: "demo-role",
+      }),
+    ).rejects.toThrow(safeDatabaseError);
+    expect(execute).not.toHaveBeenCalled();
   });
 });

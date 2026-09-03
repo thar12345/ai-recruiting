@@ -713,8 +713,11 @@ function LiveMembersTable({ includeBatch }: { includeBatch: boolean }) {
     return "info" as const;
   }
 
+  // The members table scrolls sideways at a narrow viewport, so it is a
+  // labelled region a keyboard can reach; without that the scrolled columns
+  // are unreachable without a pointer.
   return (
-    <Table>
+    <Table scrollRegionLabel={t("cards.members.tableCaption")}>
       <TableCaption>{t("cards.members.tableCaption")}</TableCaption>
       <TableHeader>
         <TableRow>

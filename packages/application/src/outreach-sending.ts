@@ -141,6 +141,48 @@ export type AddRoleSendingMailboxPortResult =
         | "too_many_inboxes";
     }>;
 
+export type UpdateSendingInboxIdentityCommand = OutreachActor &
+  Readonly<{
+    correlationId: string;
+    firstName: string;
+    lastName: string;
+    sendingInboxId: string;
+    signatureText: string;
+  }>;
+
+export type UpdateSendingInboxIdentityPortResult = Readonly<{
+  outcome:
+    | "actor_forbidden"
+    | "already_sent"
+    | "inbox_not_found"
+    | "invalid_request"
+    | "updated";
+}>;
+
+export type RetireRoleSendingCommand = OutreachActor &
+  Readonly<{
+    correlationId: string;
+    roleId: string;
+  }>;
+
+/** One mailbox as it was described before its domain was retired. */
+export type RetiredSendingMailbox = Readonly<{
+  firstName: string;
+  lastName: string;
+  localPart: string;
+  signatureText: string;
+}>;
+
+export type RetireRoleSendingPortResult =
+  | Readonly<{
+      mailboxes: readonly RetiredSendingMailbox[];
+      outcome: "retired";
+    }>
+  | Readonly<{
+      outcome:
+        "actor_forbidden" | "has_sent" | "nothing_to_retire" | "role_not_found";
+    }>;
+
 export type LaunchCampaignCommand = OutreachActor &
   Readonly<{
     campaignId: string;
@@ -185,9 +227,15 @@ export interface OutreachSendingPort {
     actor: OutreachActor,
     roleId: string,
   ) => Promise<RoleOutreachSetupSnapshot | null>;
+  readonly retireRoleSending: (
+    command: RetireRoleSendingCommand,
+  ) => Promise<RetireRoleSendingPortResult>;
   readonly setupRoleSending: (
     command: SetupRoleSendingCommand,
   ) => Promise<SetupRoleSendingPortResult>;
+  readonly updateSendingInboxIdentity: (
+    command: UpdateSendingInboxIdentityCommand,
+  ) => Promise<UpdateSendingInboxIdentityPortResult>;
 }
 
 export type OutreachForbidden = Readonly<{
@@ -571,6 +619,141 @@ export async function addRoleSendingMailbox(
     case "local_part_taken":
       return Object.freeze({
         error: mailboxError("local_part_taken", "conflict"),
+        ok: false,
+      });
+  }
+}
+
+export type UpdateSendingInboxIdentityError = Readonly<{
+  code:
+    | "invalid_order_request"
+    | "sending_inbox_has_sent"
+    | "sending_inbox_not_found";
+  kind: "conflict" | "not_found" | "validation";
+}>;
+
+export type UpdateSendingInboxIdentityResult =
+  | Readonly<{ ok: true }>
+  | Readonly<{
+      error: OutreachForbidden | UpdateSendingInboxIdentityError;
+      ok: false;
+    }>;
+
+function identityError(
+  code: UpdateSendingInboxIdentityError["code"],
+  kind: UpdateSendingInboxIdentityError["kind"],
+): UpdateSendingInboxIdentityError {
+  return Object.freeze({ code, kind });
+}
+
+/**
+ * PRD V1-OUT-3. Until a mailbox has sent, the person behind it is still a
+ * draft a CPL may correct; afterwards it is a matter of record, because
+ * `app.messages` points at the mailbox rather than storing the name the mail
+ * went out under. The database refuses a sent mailbox twice — by name in the
+ * command and by the freeze trigger behind it — and that refusal is the
+ * authority.
+ *
+ * The address never changes here: it is what the provider ordered and what
+ * recipients replied to. Only who signs the mail moves, and the warm-up sync
+ * carries the change to the provider afterwards.
+ */
+export async function updateSendingInboxIdentity(
+  port: OutreachSendingPort,
+  command: UpdateSendingInboxIdentityCommand,
+): Promise<UpdateSendingInboxIdentityResult> {
+  const identity = normalizeSendingIdentity({
+    firstName: command.firstName,
+    lastName: command.lastName,
+    signatureText: command.signatureText,
+  });
+  if (!identity.ok) {
+    return Object.freeze({
+      error: identityError("invalid_order_request", "validation"),
+      ok: false,
+    });
+  }
+
+  const result = await port.updateSendingInboxIdentity({
+    ...command,
+    firstName: identity.value.firstName,
+    lastName: identity.value.lastName,
+    signatureText: identity.value.signatureText,
+  });
+
+  switch (result.outcome) {
+    case "updated":
+      return Object.freeze({ ok: true });
+    case "actor_forbidden":
+      return Object.freeze({ error: outreachForbidden, ok: false });
+    case "inbox_not_found":
+      return Object.freeze({
+        error: identityError("sending_inbox_not_found", "not_found"),
+        ok: false,
+      });
+    case "already_sent":
+      return Object.freeze({
+        error: identityError("sending_inbox_has_sent", "conflict"),
+        ok: false,
+      });
+    case "invalid_request":
+      return Object.freeze({
+        error: identityError("invalid_order_request", "validation"),
+        ok: false,
+      });
+  }
+}
+
+export type RetireRoleSendingError = Readonly<{
+  code:
+    "outreach_role_not_found" | "role_sending_has_sent" | "nothing_to_retire";
+  kind: "conflict" | "not_found";
+}>;
+
+export type RetireRoleSendingResult =
+  | Readonly<{ mailboxes: readonly RetiredSendingMailbox[]; ok: true }>
+  | Readonly<{
+      error: OutreachForbidden | RetireRoleSendingError;
+      ok: false;
+    }>;
+
+/**
+ * PRD V1-OUT-1. An order the provider refused for a reason a CPL can fix — a
+ * domain someone else owns, a name it will not register — is fixed by choosing
+ * a different domain. Retiring is what makes room for the replacement: the
+ * refused domain keeps its row so its name stays claimed, and the mailboxes it
+ * carried come back so the setup dialog can reopen with the same people.
+ *
+ * A domain whose mailboxes have sent is not retired, because sent mail is
+ * attributed to the mailbox rather than to the address it left from.
+ */
+export async function retireRoleSending(
+  port: OutreachSendingPort,
+  command: RetireRoleSendingCommand,
+): Promise<RetireRoleSendingResult> {
+  const result = await port.retireRoleSending(command);
+
+  switch (result.outcome) {
+    case "retired":
+      return Object.freeze({ mailboxes: result.mailboxes, ok: true });
+    case "actor_forbidden":
+      return Object.freeze({ error: outreachForbidden, ok: false });
+    case "role_not_found":
+      return Object.freeze({ error: outreachRoleNotFound, ok: false });
+    case "nothing_to_retire":
+      return Object.freeze({
+        error: Object.freeze({
+          code: "nothing_to_retire",
+          kind: "conflict",
+        } as const),
+        ok: false,
+      });
+    case "has_sent":
+      return Object.freeze({
+        error: Object.freeze({
+          code: "role_sending_has_sent",
+          kind: "conflict",
+        } as const),
         ok: false,
       });
   }

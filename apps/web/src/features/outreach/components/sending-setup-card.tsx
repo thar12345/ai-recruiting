@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useActionState, useState } from "react";
+import { useFormStatus } from "react-dom";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   CheckCircle2Icon,
@@ -43,8 +44,15 @@ import {
 } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AddMailboxDialog } from "@/features/outreach/components/add-mailbox-dialog";
+import { EditMailboxDialog } from "@/features/outreach/components/edit-mailbox-dialog";
+import type { MailboxDraft } from "@/features/outreach/components/mailbox-fields";
 import { SetupSendingDialog } from "@/features/outreach/components/setup-sending-dialog";
-import type { SendingOrderNote } from "@/features/outreach/sending-action-state";
+import { retireRoleSendingAction } from "@/features/outreach/sending-actions";
+import {
+  idleSendingMutationState,
+  type SendingMutationState,
+  type SendingOrderNote,
+} from "@/features/outreach/sending-action-state";
 import type {
   OutreachAttentionReason,
   OutreachDomainFailure,
@@ -80,15 +88,19 @@ const attentionReasonKeys = Object.freeze({
 } as const satisfies Readonly<Record<OutreachAttentionReason, string>>);
 
 function InboxRow({
+  domainName,
   generatedAt,
   inbox,
   minimumHealthScore,
   minimumWarmupHours,
+  roleId,
 }: Readonly<{
+  domainName: string;
   generatedAt: string;
   inbox: OutreachInboxView;
   minimumHealthScore: number;
   minimumWarmupHours: number;
+  roleId: string;
 }>) {
   const t = useTranslations("Product.Outreach.sending");
   const format = useFormatter();
@@ -224,7 +236,27 @@ function InboxRow({
           )}
           {statusLabel()}
         </Badge>
+        {/*
+          The correction is offered while the mailbox has never sent, and the
+          reason it disappears is said in its place: sent mail is attributed to
+          the mailbox, so the person it went out as is a matter of record.
+          `private.update_sending_inbox_identity` refuses the same edit, and the
+          freeze trigger refuses it again behind that.
+        */}
+        {canEditIdentity(inbox) ? (
+          <EditMailboxDialog
+            domainName={domainName}
+            inbox={inbox}
+            roleId={roleId}
+          />
+        ) : null}
       </div>
+
+      {inbox.hasSent ? (
+        <p className="text-xs text-muted-foreground">
+          {t("editMailbox.frozenExplanation")}
+        </p>
+      ) : null}
 
       <Progress value={progressPercent} aria-label={inbox.email}>
         <ProgressLabel>{gateLine()}</ProgressLabel>
@@ -385,19 +417,73 @@ function DomainStateBadge({ state }: Readonly<{ state: OutreachSetupState }>) {
   }
 }
 
+function RetireButton() {
+  const t = useTranslations("Product.Outreach.sending");
+  const { pending } = useFormStatus();
+
+  return (
+    <Button type="submit" size="sm" variant="outline" disabled={pending}>
+      {pending ? (
+        <LoaderCircleIcon
+          data-icon="inline-start"
+          aria-hidden="true"
+          className="animate-spin motion-reduce:animate-none"
+        />
+      ) : null}
+      {pending ? t("retire.confirmPending") : t("retire.trigger")}
+    </Button>
+  );
+}
+
 /**
- * The failure is split by who can act. A CPL-fixable refusal names the fix;
- * the retire-and-retry control that performs it arrives with the S5.4 slice,
- * so until then the copy sends the CPL to Provena. A Provena-ops failure says
- * Provena has been notified and offers nothing to press, because the
- * dead-letter path has already raised the operator task.
+ * The failure is split by who can act. A CPL-fixable refusal names the fix and
+ * offers it: retiring the refused domain is what makes room for a different
+ * one, and the mailboxes come back so the setup dialog reopens with the same
+ * people. A Provena-ops failure says Provena has been notified and offers
+ * nothing to press, because the dead-letter path has already raised the
+ * operator task.
  */
 function DomainFailureAlert({
   domainName,
   failure,
-}: Readonly<{ domainName: string; failure: OutreachDomainFailure }>) {
+  onRetired,
+  roleId,
+}: Readonly<{
+  domainName: string;
+  failure: OutreachDomainFailure;
+  onRetired: (mailboxes: readonly MailboxDraft[]) => void;
+  roleId: string;
+}>) {
   const t = useTranslations("Product.Outreach.sending");
   const key = attentionReasonKeys[failure.code];
+  const [state, action] = useActionState(
+    async (previous: SendingMutationState, formData: FormData) => {
+      const result = await retireRoleSendingAction(previous, formData);
+      if (result.status === "success" && result.code === "sending-retired") {
+        onRetired(result.mailboxes.map((mailbox) => ({ ...mailbox })));
+      }
+      return result;
+    },
+    idleSendingMutationState,
+  );
+
+  function refusal(): string | null {
+    if (state.status !== "error") return null;
+    switch (state.code) {
+      case "sending-has-sent":
+        return t("retire.feedback.hasSent");
+      case "nothing-to-retire":
+        return t("retire.feedback.nothingToRetire");
+      case "not-found":
+        return t("order.feedback.roleMissing");
+      case "unavailable":
+        return t("feedback.unavailable");
+      default:
+        return t("retire.feedback.invalid");
+    }
+  }
+
+  const refusalMessage = refusal();
 
   return (
     <Alert variant="destructive" role="alert">
@@ -407,8 +493,19 @@ function DomainFailureAlert({
           ? t("domain.failures.cplFixableTitle")
           : t("domain.failures.provenaOpsTitle")}
       </AlertTitle>
-      <AlertDescription>
-        {t(`domain.failures.descriptions.${key}`, { domain: domainName })}
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <span>
+          {t(`domain.failures.descriptions.${key}`, { domain: domainName })}
+        </span>
+        {failure.kind === "cpl_fixable" ? (
+          <form action={action}>
+            <input type="hidden" name="roleId" value={roleId} />
+            <RetireButton />
+          </form>
+        ) : null}
+        {/* The alert around this is already a live region, so the refusal is
+            announced without a nested one that would announce it twice. */}
+        {refusalMessage === null ? null : <span>{refusalMessage}</span>}
       </AlertDescription>
     </Alert>
   );
@@ -473,6 +570,15 @@ function liveMailboxCount(inboxes: readonly OutreachInboxView[]): number {
   return inboxes.filter((inbox) => inbox.unusableReason !== "retired").length;
 }
 
+/**
+ * A retired mailbox is not one anything will send from again, so there is no
+ * identity left to correct; a mailbox that has sent has one that can no longer
+ * move. `private.update_sending_inbox_identity` refuses both.
+ */
+function canEditIdentity(inbox: OutreachInboxView): boolean {
+  return !inbox.hasSent && inbox.unusableReason !== "retired";
+}
+
 export function canAddMailbox(view: OutreachSendingView): boolean {
   return (
     view.domain !== null &&
@@ -493,6 +599,12 @@ export function SendingSetupCard({
   // A third mailbox closes the control that added it, so the confirmation
   // belongs to the card for the same reason the order note does.
   const [mailboxAdded, setMailboxAdded] = useState(false);
+  // Retiring a refused domain re-renders this card into its no-domain state,
+  // and the mailboxes the retirement returned are what the setup dialog then
+  // reopens with, so they live here rather than in either dialog.
+  const [retiredMailboxes, setRetiredMailboxes] = useState<
+    readonly MailboxDraft[] | null
+  >(null);
   const summaryText = useSummaryText();
 
   if (view.domain === null || view.summaryLine === null) {
@@ -505,8 +617,12 @@ export function SendingSetupCard({
           </CardDescription>
           <CardAction>
             <SetupSendingDialog
-              defaultOpen={openOrderDialog}
+              key={retiredMailboxes === null ? "first" : "after-retire"}
+              defaultOpen={openOrderDialog || retiredMailboxes !== null}
               onOrdered={setOrderNote}
+              {...(retiredMailboxes === null
+                ? {}
+                : { prefilledMailboxes: retiredMailboxes })}
               view={view}
             />
           </CardAction>
@@ -576,6 +692,8 @@ export function SendingSetupCard({
             <DomainFailureAlert
               domainName={domain.name}
               failure={domain.failure}
+              onRetired={setRetiredMailboxes}
+              roleId={view.roleId}
             />
           </CardContent>
         )}
@@ -644,10 +762,12 @@ export function SendingSetupCard({
                 {view.inboxes.map((inbox) => (
                   <InboxRow
                     key={inbox.id}
+                    domainName={domain.name}
                     generatedAt={view.generatedAt}
                     inbox={inbox}
                     minimumHealthScore={view.minimumHealthScore}
                     minimumWarmupHours={view.minimumWarmupHours}
+                    roleId={view.roleId}
                   />
                 ))}
               </ul>

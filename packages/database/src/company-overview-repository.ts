@@ -125,6 +125,7 @@ export function createCompanyOverviewRepository(
         loaded.domain_name as "domainName",
         loaded.domain_status as "domainStatus",
         loaded.domain_ordered_at as "domainOrderedAt",
+        loaded.domain_failure_code as "domainFailureCode",
         loaded.inbox_id as "inboxId",
         loaded.inbox_local_part as "inboxLocalPart",
         loaded.inbox_email as "inboxEmail",
@@ -149,6 +150,7 @@ export function createCompanyOverviewRepository(
       string,
       {
         domainName: string;
+        failureCode: string | null;
         inboxes: CompanySendingInboxSnapshot[];
         orderedAt: Date | null;
         status: SendingDomainStatus;
@@ -171,6 +173,7 @@ export function createCompanyOverviewRepository(
       if (domain === undefined) {
         domain = {
           domainName,
+          failureCode: readText(row.domainFailureCode),
           inboxes: [],
           orderedAt: readDate(row.domainOrderedAt),
           status,
@@ -225,9 +228,7 @@ export function createCompanyOverviewRepository(
         Object.freeze({
           domainId,
           domainName: domain.domainName,
-          // `private.load_company_sending_infrastructure` does not yet return
-          // `failure_code`; PRO-31 extends it with the Role loader.
-          failureCode: null,
+          failureCode: domain.failureCode,
           inboxes: Object.freeze(domain.inboxes),
           orderedAt: domain.orderedAt,
           status: domain.status,

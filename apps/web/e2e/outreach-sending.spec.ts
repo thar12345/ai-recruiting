@@ -435,6 +435,16 @@ test.describe("outreach sending setup", () => {
  */
 type ProvisioningCase = Readonly<{
   badge: string;
+  /**
+   * What a failed order says once the loader carries its stored reason: the
+   * title the split chooses, the reason the register names, and whether the
+   * CPL is offered the retire-and-retry control.
+   */
+  failure?: Readonly<{
+    cplFixable: boolean;
+    registerReason: string;
+    title: string;
+  }>;
   registerBadge: string;
   state: OutreachFixtureState;
   summary: string;
@@ -453,26 +463,35 @@ const provisioningCases: readonly ProvisioningCase[] = [
     state: "provisioning",
     summary: sending.summary.provisioning,
   },
-  // The two failure states differ in the stored code. Until PRO-31 exposes
-  // `failure_code` through the loader both render as an unrecorded reason, so
-  // they share the assertions below; the CPL-fixable copy is pinned by the
-  // component tests.
+  // The two failure states differ in the stored code, and the split by who can
+  // act follows from it: a domain someone else owns is the CPL's to replace, a
+  // payment the provider refused is Provena's to sort out.
   {
     badge: sending.domain.states.orderFailed,
+    failure: {
+      cplFixable: true,
+      registerReason: register.failures.reasons.domainUnavailable,
+      title: sending.domain.failures.cplFixableTitle,
+    },
     registerBadge: register.states.orderFailed,
     state: "order_failed_cpl",
     summary: sending.summary.needsAttention.replace(
       "{reason}",
-      sending.domain.failures.reasons.unknown,
+      sending.domain.failures.reasons.domainUnavailable,
     ),
   },
   {
     badge: sending.domain.states.orderFailed,
+    failure: {
+      cplFixable: false,
+      registerReason: register.failures.reasons.paymentFailed,
+      title: sending.domain.failures.provenaOpsTitle,
+    },
     registerBadge: register.states.orderFailed,
     state: "order_failed_ops",
     summary: sending.summary.needsAttention.replace(
       "{reason}",
-      sending.domain.failures.reasons.unknown,
+      sending.domain.failures.reasons.paymentFailed,
     ),
   },
 ];
@@ -488,8 +507,6 @@ async function expectBadgeWithIcon(page: Page, text: string): Promise<void> {
 
 test.describe("outreach provisioning states", () => {
   for (const provisioningCase of provisioningCases) {
-    const isFailure = provisioningCase.state.startsWith("order_failed");
-
     test(`renders the ${provisioningCase.state} state on the tab and the register`, async ({
       page,
       syntheticSession,
@@ -525,20 +542,18 @@ test.describe("outreach provisioning states", () => {
               "u",
             ),
           });
-          if (isFailure) {
-            await expect(failureAlerts).toHaveCount(1);
-            await expect(failureAlerts).toContainText(
-              sending.domain.failures.provenaOpsTitle,
-            );
-            await expect(failureAlerts).toContainText(
-              sending.domain.failures.descriptions.unknown,
-            );
-            await expect(failureAlerts.locator("svg")).toHaveCount(1);
-            await expect(
-              page.getByRole("button", { name: /retire|choose/iu }),
-            ).toHaveCount(0);
-          } else {
+          const failure = provisioningCase.failure;
+          if (failure === undefined) {
             await expect(failureAlerts).toHaveCount(0);
+          } else {
+            await expect(failureAlerts).toHaveCount(1);
+            await expect(failureAlerts).toContainText(failure.title);
+            await expect(failureAlerts.locator("svg")).toHaveCount(1);
+            // The control that retires the refused domain is offered only
+            // where the CPL is the one who can act.
+            await expect(
+              page.getByRole("button", { name: sending.retire.trigger }),
+            ).toHaveCount(failure.cplFixable ? 1 : 0);
           }
 
           // The mailbox named at order time is listed with no clock running.
@@ -575,10 +590,10 @@ test.describe("outreach provisioning states", () => {
             page.getByText(fixture.domainName ?? "", { exact: true }),
           ).toBeVisible();
           await expectBadgeWithIcon(page, provisioningCase.registerBadge);
-          if (isFailure) {
+          if (failure !== undefined) {
             await expect(
               page.getByRole("alert").filter({
-                hasText: register.failures.reasons.unknown,
+                hasText: failure.registerReason,
               }),
             ).toBeVisible();
           }
@@ -830,6 +845,208 @@ test.describe("adding a mailbox to an ordered domain", () => {
         // confirmation had to leave the dialog.
         await expect(trigger).toHaveCount(0);
         expect(await countMailboxIntents(fixture.companyId)).toBe(1);
+      },
+    );
+  });
+});
+
+test.describe("correcting a mailbox and replacing a refused domain", () => {
+  // PRD V1-OUT-3. Until a mailbox has sent, the person behind it is a draft a
+  // CPL may correct; the correction is a database write and the warm-up sync
+  // carries it to the provider, so nothing here reaches one.
+  test("corrects the person an unsent mailbox sends as", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await withFixture(
+      "warming",
+      syntheticSession.ids.memberId,
+      async (fixture) => {
+        await page.goto(`/roles/${fixture.roleId}/outreach`);
+        await expandSendingSetup(page);
+
+        const trigger = page.getByRole("button", {
+          name: sending.editMailbox.trigger.replace(
+            "{mailbox}",
+            fixture.warmingInboxEmail ?? "",
+          ),
+        });
+        await expect(trigger).toBeVisible();
+        await trigger.click();
+
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        const lastName = dialog
+          .getByLabel(sending.order.fields.lastName, { exact: true })
+          .first();
+        await expect(lastName).toHaveValue("Delgado");
+        // The address the provider created is shown, never offered.
+        await expect(
+          dialog.getByLabel(sending.order.fields.localPartLabel, {
+            exact: true,
+          }),
+        ).toHaveCount(0);
+
+        await expectNoAccessibilityViolations({
+          attachmentName: "outreach-edit-mailbox-axe-results",
+          page,
+          testInfo,
+        });
+
+        await lastName.fill("Delgado-Reyes");
+        await dialog
+          .getByRole("button", { name: sending.editMailbox.confirm })
+          .click();
+
+        await expect(dialog).toHaveCount(0);
+        await expandSendingSetup(page);
+        await expect(
+          page.getByText("Mike Delgado-Reyes", { exact: true }).first(),
+        ).toBeVisible();
+        // The address is what the provider ordered, so it is untouched.
+        await expect(
+          page
+            .getByText(fixture.warmingInboxEmail ?? "", { exact: true })
+            .first(),
+        ).toBeVisible();
+      },
+    );
+  });
+
+  // Sent mail is attributed to the mailbox rather than to the name it went out
+  // under, so the correction disappears and the reason takes its place.
+  test("offers no correction on a mailbox that has sent", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await withFixture(
+      "live",
+      syntheticSession.ids.memberId,
+      async (fixture) => {
+        await page.goto(`/roles/${fixture.roleId}/outreach`);
+        await expandSendingSetup(page);
+
+        await expect(
+          page.getByRole("button", {
+            name: sending.editMailbox.trigger.replace(
+              "{mailbox}",
+              fixture.warmedInboxEmail ?? "",
+            ),
+          }),
+        ).toHaveCount(0);
+        await expect(
+          page.getByText(sending.editMailbox.frozenExplanation).first(),
+        ).toBeVisible();
+
+        // The second mailbox on the same domain has not sent, so it keeps its
+        // correction: the freeze is per mailbox, not per domain.
+        await expect(
+          page.getByRole("button", {
+            name: sending.editMailbox.trigger.replace(
+              "{mailbox}",
+              fixture.warmingInboxEmail ?? "",
+            ),
+          }),
+        ).toBeVisible();
+
+        await expectNoAccessibilityViolations({
+          attachmentName: "outreach-frozen-identity-axe-results",
+          page,
+          testInfo,
+        });
+
+        await page.setViewportSize({ height: 900, width: 390 });
+        await expandSendingSetup(page);
+        await expect(
+          page.getByText(sending.editMailbox.frozenExplanation).first(),
+        ).toBeVisible();
+        expect(
+          await page.evaluate(() => document.body.scrollWidth),
+        ).toBeLessThanOrEqual(391);
+        await expectNoAccessibilityViolations({
+          attachmentName: "outreach-frozen-identity-mobile-axe-results",
+          page,
+          testInfo,
+        });
+      },
+    );
+  });
+
+  // PRD V1-OUT-1. A refused order the CPL can fix is fixed by choosing a
+  // different domain: the refused one is retired, its name stays claimed, and
+  // the setup dialog reopens with the same people.
+  test("retires a refused domain and orders a replacement with the same mailboxes", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await withFixture(
+      "order_failed_cpl",
+      syntheticSession.ids.memberId,
+      async (fixture) => {
+        await page.goto(`/roles/${fixture.roleId}/outreach`);
+        expect(await countSetupIntents(fixture.companyId)).toBe(0);
+
+        await page
+          .getByRole("button", { name: sending.retire.trigger })
+          .click();
+
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        const at = (key: string) =>
+          dialog.getByLabel(key, { exact: true }).first();
+        await expect(at(sending.order.fields.localPartLabel)).toHaveValue(
+          "mike",
+        );
+        await expect(at(sending.order.fields.firstName)).toHaveValue("Mike");
+        await expect(at(sending.order.fields.lastName)).toHaveValue("Delgado");
+
+        await expectNoAccessibilityViolations({
+          attachmentName: "outreach-retire-and-retry-axe-results",
+          page,
+          testInfo,
+        });
+
+        const replacement = `replacement-${fixture.companySlug}.example`;
+        const domainField = at(sending.order.fields.domain);
+        await domainField.fill(replacement);
+        // Leaving the field starts the availability check, which disables the
+        // confirm button while it runs. Waiting for the verdict is what the
+        // CPL does too; clicking into the blur would land on a disabled button.
+        await domainField.press("Tab");
+        await expect(
+          dialog.getByRole("status").filter({
+            hasText: sending.order.availability.unverified,
+          }),
+        ).toBeVisible();
+
+        await dialog
+          .getByRole("button", { name: sending.order.confirm })
+          .click();
+
+        await expect(
+          page.getByText(`Sending domain · ${replacement}`),
+        ).toBeVisible();
+        await expectBadgeWithIcon(page, sending.domain.states.ordering);
+        await expandSendingSetup(page);
+        await expect(
+          page.getByText("Mike Delgado", { exact: true }).first(),
+        ).toBeVisible();
+        await expect(
+          page.getByText(`mike@${replacement}`, { exact: true }).first(),
+        ).toBeVisible();
+        // The replacement is one order, and the retirement appended none.
+        expect(await countSetupIntents(fixture.companyId)).toBe(1);
+
+        await page.setViewportSize({ height: 900, width: 390 });
+        await expectBadgeWithIcon(page, sending.domain.states.ordering);
+        expect(
+          await page.evaluate(() => document.body.scrollWidth),
+        ).toBeLessThanOrEqual(391);
+        await expectNoAccessibilityViolations({
+          attachmentName: "outreach-replacement-domain-mobile-axe-results",
+          page,
+          testInfo,
+        });
       },
     );
   });

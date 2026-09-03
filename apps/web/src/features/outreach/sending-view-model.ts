@@ -39,10 +39,18 @@ export const healthSyncStaleAfterMs = 30 * 60_000;
 export type OutreachInboxView = Readonly<{
   /** "First Last": the From name the provider composes from the two names. */
   sendsAs: string;
+  /** The two parts the provider stores, so a correction can edit each one. */
+  firstName: string;
+  lastName: string;
   signatureText: string;
   effectiveDailyCap: number;
   elapsedHours: number | null;
   email: string;
+  /**
+   * True once mail has gone out from this mailbox. The person it sends as is
+   * then a matter of record, so the card offers no correction and says why.
+   */
+  hasSent: boolean;
   healthScore: number | null;
   /** True when the last provider report is older than the staleness window. */
   healthSyncStale: boolean;
@@ -192,10 +200,13 @@ function toInboxView(
   const lastHealthSyncAt = readiness.inbox.lastHealthSyncAt;
   return Object.freeze({
     sendsAs: `${readiness.inbox.firstName} ${readiness.inbox.lastName}`,
+    firstName: readiness.inbox.firstName,
+    lastName: readiness.inbox.lastName,
     signatureText: readiness.inbox.signatureText,
     effectiveDailyCap: readiness.effectiveDailyCap,
     elapsedHours: readiness.gate.elapsedHours,
     email: readiness.inbox.email,
+    hasSent: readiness.inbox.hasSent,
     healthScore: readiness.gate.healthScore,
     // A mailbox never reported on is not stale: there is no report to age.
     healthSyncStale:

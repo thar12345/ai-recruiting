@@ -14,13 +14,20 @@ still render deterministic fixture-backed product states. The database layer
 contains the generic foundation plus a precreated, default-deny V1 relational
 baseline; table existence does not make product persistence or a business
 workflow live. The Role Outreach tab is the first exception: setting up a Role's
-sending, adding a mailbox to a domain the Role already has, and the launch gate
-read and write PostgreSQL through `private.setup_role_sending`,
-`private.add_role_sending_mailbox` and `private.launch_campaign`. A Role owns one
-sending domain and up to three mailboxes on it, each mailbox carrying the person
-it sends as; a second or third mailbox can be added after setup while the domain
-is provisioning, warming or ready, and archiving a Role stops its campaign and
-keeps the domain and mailboxes attached, so un-archiving restores them. The
+sending, adding a mailbox to a domain the Role already has, correcting the
+person an unsent mailbox sends as, retiring a refused domain, and the launch
+gate read and write PostgreSQL through `private.setup_role_sending`,
+`private.add_role_sending_mailbox`, `private.update_sending_inbox_identity`,
+`private.retire_role_sending` and `private.launch_campaign`. A Role owns one
+live sending domain and up to three mailboxes on it, each mailbox carrying the
+person it sends as; a second or third mailbox can be added after setup while the
+domain is provisioning, warming or ready, and archiving a Role stops its
+campaign and keeps the domain and mailboxes attached, so un-archiving restores
+them. A mailbox's person can be corrected until it has sent, after which the
+card says why it cannot; an order the provider refused for a reason a CPL can
+fix is retired — domain and mailboxes together — so a different domain can be
+set up with the same people, while the refused name stays claimed and the draft
+campaign is left alone. The
 warm-up readiness policy and Provena's fifteen-a-day per-mailbox cap are stored
 rows rather than constants, and nothing enforces that cap yet because nothing
 sends yet. That slice appends an outbox row and makes no provider call itself;

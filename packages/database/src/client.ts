@@ -552,6 +552,24 @@ export function createDatabase(
       }
       return outreachSending.addRoleSendingMailbox(...arguments_);
     },
+    retireRoleSending: async (
+      ...arguments_: Parameters<OutreachSendingPort["retireRoleSending"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.retireRoleSending(...arguments_);
+    },
+    updateSendingInboxIdentity: async (
+      ...arguments_: Parameters<
+        OutreachSendingPort["updateSendingInboxIdentity"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.updateSendingInboxIdentity(...arguments_);
+    },
     bindAuthenticatedMember: async (
       ...arguments_: Parameters<MemberAccessPort["bindAuthenticatedMember"]>
     ) => {

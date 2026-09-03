@@ -269,6 +269,7 @@ function OrderFeedback({
 export function SetupSendingDialog({
   defaultOpen = false,
   onOrdered,
+  prefilledMailboxes,
   view,
 }: Readonly<{
   defaultOpen?: boolean;
@@ -278,6 +279,12 @@ export function SetupSendingDialog({
    * is handed to the card rather than shown here.
    */
   onOrdered?: (note: SendingOrderNote | null) => void;
+  /**
+   * The mailboxes a just-retired domain carried. Choosing a different domain
+   * after a refused order should cost the CPL the domain name only, not every
+   * person they had already described.
+   */
+  prefilledMailboxes?: readonly MailboxDraft[];
   view: OutreachSendingView;
 }>) {
   const t = useTranslations("Product.Outreach.sending");
@@ -302,9 +309,11 @@ export function SetupSendingDialog({
   // together. They travel to the action as one JSON value for the same reason:
   // parallel fields can lose their alignment and put one person's name on
   // another's address.
-  const [inboxes, setInboxes] = useState<readonly MailboxDraft[]>(() => [
-    emptyMailboxDraft,
-  ]);
+  const [inboxes, setInboxes] = useState<readonly MailboxDraft[]>(() =>
+    prefilledMailboxes === undefined || prefilledMailboxes.length === 0
+      ? [emptyMailboxDraft]
+      : prefilledMailboxes.map((mailbox) => ({ ...mailbox })),
+  );
   // One key for the life of this dialog. Re-submitting after a failure reaches
   // the same outbox row rather than ordering a second domain, and a successful
   // order replaces the whole card, so the key never needs to rotate.

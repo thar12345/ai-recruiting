@@ -5,9 +5,12 @@ import type {
   SetupRoleSendingPortResult,
   OutreachActor,
   OutreachSendingPort,
+  RetiredSendingMailbox,
+  RetireRoleSendingPortResult,
   RoleOutreachSetupSnapshot,
   SendingDomainAvailability,
   SendingDomainSnapshot,
+  UpdateSendingInboxIdentityPortResult,
 } from "@provena/application";
 import {
   inboxWarmupStatuses,
@@ -67,8 +70,10 @@ const summaryKeys = Object.freeze([
   "companyName",
   "companySlug",
   "currentVersionId",
+  "domainFailureCode",
   "domainName",
   "domainOrderedAt",
+  "domainProvisioningStartedAt",
   "domainStatus",
   "hiringManagerEmail",
   "hiringManagerName",
@@ -85,11 +90,13 @@ const summaryKeys = Object.freeze([
 const inboxKeys = Object.freeze([
   "inboxEmail",
   "inboxFirstName",
+  "inboxHasSent",
   "inboxHealthStatus",
   "inboxId",
   "inboxLastHealthSyncAt",
   "inboxLastName",
   "inboxLocalPart",
+  "inboxProviderReportedDailyCap",
   "inboxSignatureText",
   "inboxRetiredAt",
   "inboxSafeToSendAt",
@@ -114,6 +121,10 @@ const mailboxKeys = Object.freeze([
   "addedSendingInboxId",
   "outcome",
 ] as const);
+
+const identityKeys = Object.freeze(["outcome"] as const);
+
+const retireKeys = Object.freeze(["outcome", "retiredMailboxes"] as const);
 
 const launchKeys = Object.freeze([
   "effectiveDailyCap",
@@ -148,6 +159,20 @@ const mailboxOutcomes: ReadonlySet<string> = new Set([
   "too_many_inboxes",
   "local_part_taken",
   "invalid_request",
+]);
+const identityOutcomes: ReadonlySet<string> = new Set([
+  "updated",
+  "actor_forbidden",
+  "inbox_not_found",
+  "already_sent",
+  "invalid_request",
+]);
+const retireOutcomes: ReadonlySet<string> = new Set([
+  "retired",
+  "actor_forbidden",
+  "role_not_found",
+  "nothing_to_retire",
+  "has_sent",
 ]);
 const launchOutcomes: ReadonlySet<string> = new Set([
   "launched",
@@ -287,15 +312,11 @@ function mapDomain(
   const id = readNullableUuid(row.sendingDomainId);
   if (id === null) return null;
   return Object.freeze({
-    // `private.load_role_outreach_summary` does not yet return `failure_code`
-    // or `provisioning_started_at`, and migrations are serialized behind the
-    // provisioning writers. PRO-31 extends the loader and reads both here;
-    // until then a failed domain is reported without its reason.
-    failureCode: null,
+    failureCode: readNullableText(row.domainFailureCode),
     domainName: readText(row.domainName),
     id,
     orderedAt: readNullableDate(row.domainOrderedAt),
-    provisioningStartedAt: null,
+    provisioningStartedAt: readNullableDate(row.domainProvisioningStartedAt),
     status: readMember<SendingDomainSnapshot["status"]>(
       row.domainStatus,
       domainStatuses,
@@ -331,16 +352,18 @@ function mapInbox(row: unknown): SendingInboxSnapshot {
   return Object.freeze({
     email: readText(row.inboxEmail),
     firstName: readText(row.inboxFirstName),
+    hasSent: readBoolean(row.inboxHasSent),
     healthScore: readNullableSmallInt(row.inboxWarmupHealthScore, 0, 100),
     healthStatus: readHealthStatus(row.inboxHealthStatus),
     id: readUuid(row.inboxId),
     lastHealthSyncAt: readNullableDate(row.inboxLastHealthSyncAt),
     lastName: readText(row.inboxLastName),
     localPart: readText(row.inboxLocalPart),
-    // `private.load_sending_inboxes` does not yet return
-    // `provider_reported_daily_cap`; PRO-31 adds it alongside the domain
-    // columns above.
-    providerReportedDailyCap: null,
+    providerReportedDailyCap: readNullableSmallInt(
+      row.inboxProviderReportedDailyCap,
+      1,
+      32_767,
+    ),
     retiredAt: readNullableDate(row.inboxRetiredAt),
     signatureText: readText(row.inboxSignatureText),
     slowRampEnabled: readBoolean(row.inboxSlowRampEnabled),
@@ -361,6 +384,36 @@ function mapInbox(row: unknown): SendingInboxSnapshot {
       warmupStatuses,
     ),
   });
+}
+
+const retiredMailboxKeys = Object.freeze([
+  "firstName",
+  "lastName",
+  "localPart",
+  "signatureText",
+] as const);
+
+/**
+ * The mailboxes a retirement returned, so the setup dialog can reopen with the
+ * same people. They cross as one JSON value for the same reason the order
+ * carries them that way: an address paired with a different person's name is
+ * worse than no prefill at all.
+ */
+function readRetiredMailboxes(
+  value: unknown,
+): readonly RetiredSendingMailbox[] {
+  if (!Array.isArray(value) || value.length > maximumInboxesPerDomain) fail();
+  return Object.freeze(
+    value.map((entry) => {
+      if (!isRecord(entry) || !hasExactKeys(entry, retiredMailboxKeys)) fail();
+      return Object.freeze({
+        firstName: readText(entry.firstName),
+        lastName: readText(entry.lastName),
+        localPart: readText(entry.localPart),
+        signatureText: readText(entry.signatureText),
+      });
+    }),
+  );
 }
 
 function mapUnmetGates(value: unknown): readonly CampaignLaunchGate[] {
@@ -399,9 +452,12 @@ export function createOutreachSendingRepository(
         loaded.inbox_warmup_sent_count as "inboxWarmupSentCount",
         loaded.inbox_warmup_inbox_count as "inboxWarmupInboxCount",
         loaded.inbox_slow_ramp_enabled as "inboxSlowRampEnabled",
+        loaded.inbox_provider_reported_daily_cap
+          as "inboxProviderReportedDailyCap",
         loaded.inbox_safe_to_send_at as "inboxSafeToSendAt",
         loaded.inbox_health_status as "inboxHealthStatus",
         loaded.inbox_last_health_sync_at as "inboxLastHealthSyncAt",
+        loaded.inbox_has_sent as "inboxHasSent",
         loaded.inbox_retired_at as "inboxRetiredAt"
       from private.load_sending_inboxes(
         ${actorMemberId}::pg_catalog.uuid,
@@ -607,6 +663,9 @@ export function createOutreachSendingRepository(
             loaded.domain_name as "domainName",
             loaded.domain_status as "domainStatus",
             loaded.domain_ordered_at as "domainOrderedAt",
+            loaded.domain_provisioning_started_at
+              as "domainProvisioningStartedAt",
+            loaded.domain_failure_code as "domainFailureCode",
             loaded.campaign_id as "campaignId",
             loaded.campaign_status as "campaignStatus",
             loaded.campaign_lock_version as "campaignLockVersion",
@@ -668,6 +727,50 @@ export function createOutreachSendingRepository(
           publishedMemberCount: Number(readBigInt(row.publishedMemberCount)),
           roleId: readUuid(row.roleId),
           roleTitle: readText(row.roleTitle),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
+    retireRoleSending: async (
+      command,
+    ): Promise<RetireRoleSendingPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          correlationId === null
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select
+            retired.outcome,
+            retired.retired_mailboxes as "retiredMailboxes"
+          from private.retire_role_sending(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${correlationId}::pg_catalog.uuid
+          ) as retired
+        `;
+        const row = readSingleRow(rows, retireKeys);
+        const outcome = readMember<RetireRoleSendingPortResult["outcome"]>(
+          row.outcome,
+          retireOutcomes,
+        );
+        if (outcome !== "retired") return Object.freeze({ outcome });
+
+        return Object.freeze({
+          mailboxes: readRetiredMailboxes(row.retiredMailboxes),
+          outcome,
         });
       } catch {
         throw createError();
@@ -739,6 +842,53 @@ export function createOutreachSendingRepository(
           outboxEventId: readUuid(row.orderedOutboxEventId),
           outcome,
           sendingDomainId: readUuid(row.orderedSendingDomainId),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
+    updateSendingInboxIdentity: async (
+      command,
+    ): Promise<UpdateSendingInboxIdentityPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const sendingInboxId = normalizeUuidInput(command.sendingInboxId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          sendingInboxId === null ||
+          correlationId === null ||
+          command.firstName.trim() === "" ||
+          command.firstName.length > maximumPersonNameLength ||
+          command.lastName.trim() === "" ||
+          command.lastName.length > maximumPersonNameLength ||
+          command.signatureText.trim() === "" ||
+          command.signatureText.length > maximumSignatureLength
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select updated.outcome
+          from private.update_sending_inbox_identity(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${sendingInboxId}::pg_catalog.uuid,
+            ${command.firstName}::pg_catalog.text,
+            ${command.lastName}::pg_catalog.text,
+            ${command.signatureText}::pg_catalog.text,
+            ${correlationId}::pg_catalog.uuid
+          ) as updated
+        `;
+        const row = readSingleRow(rows, identityKeys);
+        return Object.freeze({
+          outcome: readMember<UpdateSendingInboxIdentityPortResult["outcome"]>(
+            row.outcome,
+            identityOutcomes,
+          ),
         });
       } catch {
         throw createError();

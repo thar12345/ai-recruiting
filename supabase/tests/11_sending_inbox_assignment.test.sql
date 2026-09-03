@@ -243,8 +243,10 @@ select throws_ok(
   'the database itself refuses a mailbox with no last name'
 );
 
--- A second domain would make "the Role's domain" a question with two answers,
--- and every reader of the outreach tab picks one of them.
+-- A second live domain would make "the Role's domain" a question with two
+-- answers, and every reader of the outreach tab picks one of them. Retired
+-- rows are outside the index, which is what lets a refused order be retired
+-- and replaced.
 select throws_ok(
   $$insert into app.sending_domains (
       company_id, role_id, domain_name, status, created_by_member_id
@@ -258,7 +260,7 @@ select throws_ok(
     )$$,
   '23505',
   null,
-  'a Role owns exactly one sending domain'
+  'a Role owns exactly one live sending domain'
 );
 
 -- Company ownership is what every data-access scope is drawn on, so a domain

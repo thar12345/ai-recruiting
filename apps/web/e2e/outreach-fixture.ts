@@ -13,10 +13,11 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
  * what the provisioning worker will write once it runs: `requested` until the
  * provider accepts the order, `provisioning` once it has, `failed` with a
  * `failure_code` when it refuses. The two failure states carry a CPL-fixable
- * and a Provena-ops code respectively; until `load_role_outreach_summary`
- * returns `failure_code` (PRO-31) the page renders both as an unrecorded
- * reason, so the specification asserts the shared shape of the failure and
- * leaves the split to the component tests.
+ * and a Provena-ops code respectively, and the page splits them by who can act.
+ *
+ * The `live` state also records one sent message from the warmed mailbox, which
+ * is what a launched campaign produces and what freezes the person that mailbox
+ * sends as.
  *
  * The rows are written directly rather than through the product commands on
  * purpose: publishing candidates and marking a sequence client-reviewed belong
@@ -137,6 +138,12 @@ export async function createOutreachFixture(
   const domainId = randomUUID();
   const warmedInboxId = randomUUID();
   const warmingInboxId = randomUUID();
+  // app.messages reaches a mailbox through (id, company_id,
+  // provider_connection_id), so a mailbox that has sent has to name the
+  // connection its mail went out over.
+  const connectionId = randomUUID();
+  const conversationId = randomUUID();
+  const messageId = randomUUID();
   let minimumHealthScore: number | null = null;
   const campaignId = randomUUID();
   const versionId = randomUUID();
@@ -193,6 +200,20 @@ export async function createOutreachFixture(
          )`,
         [roleId, companyId, `sarah@${domainName}`, memberId],
       );
+
+      if (isLive) {
+        await owner.query(
+          `insert into app.provider_connections (
+             id, provider, scope_type, scope_key, company_id, display_name,
+             config_json, capabilities_json, created_by_member_id
+           )
+           values (
+             $1::uuid, 'instantly', 'company', $2::text, $2::uuid, $3::text,
+             '{}'::jsonb, '{}'::jsonb, $4::uuid
+           )`,
+          [connectionId, companyId, `${companyName} sending`, memberId],
+        );
+      }
 
       if (hasDomain) {
         await owner.query(
@@ -264,14 +285,14 @@ export async function createOutreachFixture(
                first_name, last_name, signature_text,
                warmup_status, warmup_enabled, slow_ramp_enabled,
                warmup_started_at, warmup_health_score, safe_to_send_at,
-               health_status, last_health_sync_at
+               health_status, last_health_sync_at, provider_connection_id
              )
              select
                $1::uuid, $2::uuid, $3::uuid, 'priya', $4::extensions.citext,
                'Priya', 'Nair', 'Priya Nair',
                'ready', true, true, $5::timestamptz, 96,
                private.inbox_safe_to_send_at($5::timestamptz, policy.minimum_warmup_hours),
-               'healthy', $6::timestamptz
+               'healthy', $6::timestamptz, $7::uuid
              from app.sending_policy as policy
              where policy.id`,
             [
@@ -281,6 +302,7 @@ export async function createOutreachFixture(
               warmedInboxEmail,
               hoursAgo(500),
               lastHealthSyncAt,
+              isLive ? connectionId : null,
             ],
           );
         }
@@ -407,6 +429,45 @@ export async function createOutreachFixture(
             hoursAgo(48),
           ],
         );
+
+        // A launched campaign has sent, and messages_sender_actor_check
+        // reserves sender_sending_inbox_id for provider sends, which is the
+        // only way a mailbox is ever recorded as having sent.
+        if (isLive) {
+          await owner.query(
+            `insert into app.conversations (
+               id, company_id, role_id, candidacy_id, channel,
+               provider_connection_id
+             )
+             values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'email', $5::uuid)`,
+            [conversationId, companyId, roleId, candidacyId, connectionId],
+          );
+          await owner.query(
+            `insert into app.messages (
+               id, conversation_id, company_id, role_id, candidacy_id,
+               person_id, channel, direction, sender_actor_kind,
+               sender_sending_inbox_id, sender_provider_connection_id,
+               body_text, provider_connection_id, delivery_status, occurred_at
+             )
+             values (
+               $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
+               'email', 'outbound', 'provider', $7::uuid, $8::uuid,
+               'Opening outreach from the synthetic fixture mailbox',
+               $8::uuid, 'sent', $9::timestamptz
+             )`,
+            [
+              messageId,
+              conversationId,
+              companyId,
+              roleId,
+              candidacyId,
+              personId,
+              warmedInboxId,
+              connectionId,
+              hoursAgo(20),
+            ],
+          );
+        }
       }
 
       const policy = await owner.query<{ minimumHealthScore: number }>(

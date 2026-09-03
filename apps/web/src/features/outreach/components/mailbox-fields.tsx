@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import type { InboxFieldName } from "@/features/outreach/sending-action-state";
 
 /**
@@ -64,8 +65,13 @@ export function mailboxFieldInputId(
  * slot is always present and the refusal replaces the hint. The two names do
  * not: their labels already say what they are, so the slot exists only when
  * there is something wrong, and the input points at it only then.
+ *
+ * An already-ordered mailbox shows its address instead of offering it: the
+ * provider created that account and a recipient may already have replied to
+ * it, so only the person behind it can still be corrected.
  */
 export function MailboxFields({
+  addressFixed = false,
   disabled = false,
   domain,
   draft,
@@ -73,6 +79,8 @@ export function MailboxFields({
   issueFor,
   onChange,
 }: Readonly<{
+  /** True once the address exists at the provider and can only be read. */
+  addressFixed?: boolean;
   disabled?: boolean;
   /** The domain the address will sit on, shown after the @ as a preview. */
   domain: string;
@@ -94,27 +102,48 @@ export function MailboxFields({
   return (
     <>
       <Field>
-        <FieldLabel htmlFor={localId}>
-          {t("order.fields.localPartLabel")}
-        </FieldLabel>
-        <div className="flex items-center gap-2">
-          <Input
-            id={localId}
-            value={draft.localPart}
-            disabled={disabled}
-            maxLength={maximumLocalPartLength}
-            aria-invalid={localPartIssue !== null}
-            aria-describedby={`${localId}-description`}
-            onChange={(event) => onChange({ localPart: event.target.value })}
-            className="min-w-0 flex-1"
-          />
-          <span className="shrink-0 text-sm text-muted-foreground">
-            {t("order.fields.atDomain", { domain })}
-          </span>
-        </div>
-        <FieldDescription id={`${localId}-description`}>
-          {localPartIssue ?? t("order.fields.localPartHint")}
-        </FieldDescription>
+        {addressFixed ? (
+          <>
+            <span className="text-sm font-medium">
+              {t("order.fields.localPartLabel")}
+            </span>
+            <p className="text-sm text-muted-foreground">
+              {t("order.fields.mailboxAddress", {
+                domain,
+                localPart: draft.localPart,
+              })}
+            </p>
+            <FieldDescription>
+              {t("editMailbox.fields.addressFixed")}
+            </FieldDescription>
+          </>
+        ) : (
+          <>
+            <FieldLabel htmlFor={localId}>
+              {t("order.fields.localPartLabel")}
+            </FieldLabel>
+            <div className="flex items-center gap-2">
+              <Input
+                id={localId}
+                value={draft.localPart}
+                disabled={disabled}
+                maxLength={maximumLocalPartLength}
+                aria-invalid={localPartIssue !== null}
+                aria-describedby={`${localId}-description`}
+                onChange={(event) =>
+                  onChange({ localPart: event.target.value })
+                }
+                className="min-w-0 flex-1"
+              />
+              <span className="shrink-0 text-sm text-muted-foreground">
+                {t("order.fields.atDomain", { domain })}
+              </span>
+            </div>
+            <FieldDescription id={`${localId}-description`}>
+              {localPartIssue ?? t("order.fields.localPartHint")}
+            </FieldDescription>
+          </>
+        )}
       </Field>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -167,11 +196,17 @@ export function MailboxFields({
         <FieldLabel htmlFor={signatureId}>
           {t("order.fields.signatureLabel")}
         </FieldLabel>
-        <Input
+        {/*
+          A sign-off runs to more than one line - a name, then a title or a
+          company - so the field is one. A single-line input would drop the
+          line breaks out of a stored signature the moment it was shown.
+        */}
+        <Textarea
           id={signatureId}
           value={draft.signatureText}
           disabled={disabled}
           maxLength={maximumSignatureLength}
+          rows={2}
           aria-invalid={signatureIssue !== null}
           aria-describedby={`${signatureId}-description`}
           onChange={(event) => onChange({ signatureText: event.target.value })}

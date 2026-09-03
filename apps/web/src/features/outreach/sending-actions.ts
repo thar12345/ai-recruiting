@@ -7,7 +7,9 @@ import { randomUUID } from "node:crypto";
 import {
   addRoleSendingMailbox,
   launchCampaign,
+  retireRoleSending,
   setupRoleSending,
+  updateSendingInboxIdentity,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import {
@@ -141,6 +143,23 @@ function mailboxFieldErrors(error: z.ZodError): readonly InboxFieldError[] {
   }
   return Object.freeze(errors);
 }
+
+/**
+ * Correcting the person an unsent mailbox sends as. The address is not here:
+ * it is what the provider ordered and what a reply would come back to, so only
+ * the two names and the signature can move.
+ */
+const editIdentityInputSchema = z
+  .object({
+    firstName: z.string().trim().min(1).max(maximumNameLength),
+    lastName: z.string().trim().min(1).max(maximumNameLength),
+    roleId: z.uuid(),
+    sendingInboxId: z.uuid(),
+    signatureText: z.string().min(1).max(maximumSignatureLength),
+  })
+  .strict();
+
+const retireInputSchema = z.object({ roleId: z.uuid() }).strict();
 
 const launchInputSchema = z
   .object({
@@ -460,6 +479,118 @@ export async function addRoleSendingMailboxAction(
 
   revalidateOutreach(input.data.roleId);
   return state({ code: "mailbox-added", status: "success" });
+}
+
+/**
+ * PRD V1-OUT-3. A name or a signature is a draft until the mailbox has sent,
+ * and correcting it is a database write and nothing else: the warm-up sync
+ * carries the change to the provider the next time it runs, so this action
+ * makes no provider call and orders nothing.
+ */
+export async function updateSendingInboxIdentityAction(
+  _previousState: SendingMutationState,
+  formData: FormData,
+): Promise<SendingMutationState> {
+  const actor = await requireActiveMember();
+  const input = editIdentityInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set([
+        "firstName",
+        "lastName",
+        "roleId",
+        "sendingInboxId",
+        "signatureText",
+      ]),
+    ),
+  );
+  if (!input.success) {
+    const inboxFields = mailboxFieldErrors(input.error);
+    return inboxFields.length === 0
+      ? state({ code: "invalid-order", status: "error" })
+      : state({ code: "invalid-inbox-fields", inboxFields, status: "error" });
+  }
+
+  const result = await executeSendingCommand((database) =>
+    updateSendingInboxIdentity(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      firstName: input.data.firstName,
+      lastName: input.data.lastName,
+      sendingInboxId: input.data.sendingInboxId,
+      signatureText: input.data.signatureText,
+    }),
+  );
+  if (result === null) return state({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (result.error.kind === "forbidden") redirect("/not-authorized");
+    switch (result.error.code) {
+      case "sending_inbox_not_found":
+        return state({ code: "mailbox-not-found", status: "error" });
+      case "sending_inbox_has_sent":
+        // The card hides the control once a mailbox has sent, so reaching this
+        // means the first send landed while the dialog was open. Revalidating
+        // is what replaces the control with the explanation.
+        revalidateOutreach(input.data.roleId);
+        return state({ code: "mailbox-has-sent", status: "error" });
+      case "invalid_order_request":
+        return state({ code: "invalid-order", status: "error" });
+    }
+  }
+
+  revalidateOutreach(input.data.roleId);
+  return state({ code: "identity-updated", status: "success" });
+}
+
+/**
+ * PRD V1-OUT-1. A refused order the CPL can fix is fixed by choosing a
+ * different domain, and this is the half that makes room for it: the refused
+ * domain and its mailboxes are retired, and the mailboxes come back so the
+ * setup dialog can reopen with the same people. No provider is contacted, and
+ * the Role's draft campaign is untouched.
+ */
+export async function retireRoleSendingAction(
+  _previousState: SendingMutationState,
+  formData: FormData,
+): Promise<SendingMutationState> {
+  const actor = await requireActiveMember();
+  const input = retireInputSchema.safeParse(
+    exactFormData(formData, new Set(["roleId"])),
+  );
+  if (!input.success) return state({ code: "invalid-order", status: "error" });
+
+  const result = await executeSendingCommand((database) =>
+    retireRoleSending(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      roleId: input.data.roleId,
+    }),
+  );
+  if (result === null) return state({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (result.error.kind === "forbidden") redirect("/not-authorized");
+    switch (result.error.code) {
+      case "outreach_role_not_found":
+        return state({ code: "not-found", status: "error" });
+      case "nothing_to_retire":
+        revalidateOutreach(input.data.roleId);
+        return state({ code: "nothing-to-retire", status: "error" });
+      case "role_sending_has_sent":
+        revalidateOutreach(input.data.roleId);
+        return state({ code: "sending-has-sent", status: "error" });
+    }
+  }
+
+  revalidateOutreach(input.data.roleId);
+  return state({
+    code: "sending-retired",
+    mailboxes: result.mailboxes,
+    status: "success",
+  });
 }
 
 export async function launchCampaignAction(

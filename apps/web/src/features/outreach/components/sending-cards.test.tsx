@@ -5,14 +5,18 @@ const mocks = vi.hoisted(() => ({
   addRoleSendingMailboxAction: vi.fn(),
   checkSendingDomainAction: vi.fn(),
   launchCampaignAction: vi.fn(),
+  retireRoleSendingAction: vi.fn(),
   setupRoleSendingAction: vi.fn(),
+  updateSendingInboxIdentityAction: vi.fn(),
 }));
 
 vi.mock("@/features/outreach/sending-actions", () => ({
   addRoleSendingMailboxAction: mocks.addRoleSendingMailboxAction,
   checkSendingDomainAction: mocks.checkSendingDomainAction,
   launchCampaignAction: mocks.launchCampaignAction,
+  retireRoleSendingAction: mocks.retireRoleSendingAction,
   setupRoleSendingAction: mocks.setupRoleSendingAction,
+  updateSendingInboxIdentityAction: mocks.updateSendingInboxIdentityAction,
 }));
 
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -41,11 +45,14 @@ function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
     effectiveDailyCap: 15,
     elapsedHours: 500,
     email: "sarah@warpcareers.com",
+    firstName: "Sarah",
+    hasSent: false,
     healthScore: 96,
     healthSyncStale: false,
     id: "11111111-1111-4111-8111-111111111111",
     isCampaignInbox: true,
     lastHealthSyncAt: isoHoursBefore(0.1),
+    lastName: "Chen",
     localPart: "sarah",
     providerReportedDailyCap: null,
     safeToSendAt: isoHoursBefore(404),
@@ -445,8 +452,8 @@ describe("SendingSetupCard", () => {
   });
 
   // Failures are split by who can act. A refused name is the CPL's to change,
-  // and until the retire-and-retry control lands the copy names the fix and
-  // sends them to Provena; nothing is offered to press.
+  // so the copy names the fix and the control that performs it is offered; a
+  // failure only Provena can act on offers nothing to press.
   describe("a failed order", () => {
     function failedView(
       failure: NonNullable<
@@ -485,11 +492,11 @@ describe("SendingSetupCard", () => {
       expect(alert).toHaveTextContent(
         /warpcareers\.com is already registered to someone else/u,
       );
-      expect(alert).toHaveTextContent(/ask provena to retire it/iu);
+      expect(alert).toHaveTextContent(/the mailboxes you named are kept/iu);
       expect(alert.querySelector("svg")).not.toBeNull();
       expect(
-        screen.queryByRole("button", { name: /retire|choose/iu }),
-      ).toBeNull();
+        screen.getByRole("button", { name: "Choose a different domain" }),
+      ).toBeEnabled();
       expect(descriptionText()).toBe("Needs attention · domain unavailable");
       const badge = badgeNamed("Needs attention");
       expect(badge.querySelector("svg")).not.toBeNull();
@@ -505,9 +512,10 @@ describe("SendingSetupCard", () => {
       const alert = screen.getByRole("alert");
       expect(alert).toHaveTextContent("Sending setup is waiting on Provena");
       expect(alert).toHaveTextContent(/provena has been notified/iu);
-      expect(alert).not.toHaveTextContent(/ask provena/iu);
+      // Retiring a domain whose order Provena is still working through would
+      // hide the failure without fixing it, so the control is absent.
       expect(
-        screen.queryByRole("button", { name: /retire|choose/iu }),
+        screen.queryByRole("button", { name: "Choose a different domain" }),
       ).toBeNull();
       expect(descriptionText()).toBe("Needs attention · payment failed");
     });
@@ -1552,5 +1560,231 @@ describe("AddMailboxDialog", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
+  });
+});
+
+describe("correcting who a mailbox sends as", () => {
+  beforeEach(() => {
+    mocks.updateSendingInboxIdentityAction.mockReset();
+  });
+
+  function editTrigger(email: string): HTMLElement | null {
+    return screen.queryByRole("button", { name: `Edit ${email}` });
+  }
+
+  // A warmed domain renders the card collapsed, and the mailbox rows live in
+  // the detail, so every case here opens it first.
+  function renderExpanded(overrides: Partial<OutreachSendingView> = {}): void {
+    renderWithIntl(<SendingSetupCard view={view(overrides)} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle sending setup details" }),
+    );
+  }
+
+  it("offers the correction on a mailbox that has never sent", () => {
+    renderExpanded();
+
+    expect(editTrigger("sarah@warpcareers.com")).toBeVisible();
+    expect(
+      screen.queryByText(/the person it sends as is part of that record/iu),
+    ).toBeNull();
+  });
+
+  // Sent mail is attributed to the mailbox rather than to the name it went out
+  // under, so the control disappears and the reason takes its place.
+  it("replaces the control with an explanation once the mailbox has sent", () => {
+    renderExpanded({ inboxes: Object.freeze([inbox({ hasSent: true })]) });
+
+    expect(editTrigger("sarah@warpcareers.com")).toBeNull();
+    expect(
+      screen.getByText(/the person it sends as is part of that record/iu),
+    ).toBeVisible();
+  });
+
+  it("offers no correction on a retired mailbox", () => {
+    renderExpanded({
+      inboxes: Object.freeze([
+        inbox({
+          sendable: false,
+          unusableReason: "retired",
+          warmupStatus: "retired",
+        }),
+      ]),
+    });
+
+    expect(editTrigger("sarah@warpcareers.com")).toBeNull();
+  });
+
+  it("opens with the stored person and shows the address as fixed", () => {
+    renderExpanded();
+
+    fireEvent.click(editTrigger("sarah@warpcareers.com")!);
+
+    expect(screen.getByLabelText("First name")).toHaveValue("Sarah");
+    expect(screen.getByLabelText("Last name")).toHaveValue("Chen");
+    expect(screen.getByLabelText("Signs off as")).toHaveValue(
+      "Sarah Chen\nWarp",
+    );
+    expect(screen.queryByLabelText("Mailbox address")).toBeNull();
+    expect(
+      within(screen.getByRole("dialog")).getByText("sarah@warpcareers.com"),
+    ).toBeVisible();
+  });
+
+  it("closes once the correction is recorded", async () => {
+    mocks.updateSendingInboxIdentityAction.mockResolvedValue({
+      code: "identity-updated",
+      status: "success",
+    });
+    renderExpanded();
+
+    fireEvent.click(editTrigger("sarah@warpcareers.com")!);
+    fireEvent.change(screen.getByLabelText("Last name"), {
+      target: { value: "Chen-Okafor" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(mocks.updateSendingInboxIdentityAction).toHaveBeenCalledOnce();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+
+  it("reports a mailbox that has sent since the dialog opened", async () => {
+    mocks.updateSendingInboxIdentityAction.mockResolvedValue({
+      code: "mailbox-has-sent",
+      status: "error",
+    });
+    renderExpanded();
+
+    fireEvent.click(editTrigger("sarah@warpcareers.com")!);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /this mailbox has sent since you opened this/iu,
+    );
+  });
+
+  // The same rule the other two dialogs follow: a refusal that names a field is
+  // shown on that field and nowhere else, and focus moves there so it is
+  // announced at all.
+  it("moves focus to the field a refusal names and shows no summary", async () => {
+    mocks.updateSendingInboxIdentityAction.mockResolvedValue({
+      code: "invalid-inbox-fields",
+      inboxFields: [{ field: "lastName", position: 1 }],
+      status: "error",
+    });
+    renderExpanded();
+
+    fireEvent.click(editTrigger("sarah@warpcareers.com")!);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Last name")).toHaveFocus();
+    });
+    expect(screen.getByLabelText("Last name")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("choosing a different domain after a refused order", () => {
+  const retiredMailboxes = Object.freeze([
+    Object.freeze({
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      signatureText: "Sarah Chen, Warp",
+    }),
+  ]);
+
+  function refusedView(): OutreachSendingView {
+    return view({
+      domain: domain({
+        failure: Object.freeze({
+          code: "domain_unavailable",
+          kind: "cpl_fixable",
+        }),
+        failureCode: "domain_unavailable",
+        provisioningStartedAt: null,
+        status: "failed",
+      }),
+      inboxes: Object.freeze([notStartedInbox()]),
+      sendingCapacity: null,
+      state: "order_failed",
+      summaryLine: Object.freeze({
+        kind: "needs_attention",
+        reason: "domain_unavailable",
+      }),
+    });
+  }
+
+  beforeEach(() => {
+    mocks.retireRoleSendingAction.mockReset();
+    mocks.checkSendingDomainAction.mockReset();
+    mocks.checkSendingDomainAction.mockResolvedValue({ outcome: "available" });
+  });
+
+  it("reopens the setup dialog with the mailboxes the retirement returned", async () => {
+    mocks.retireRoleSendingAction.mockResolvedValue({
+      code: "sending-retired",
+      mailboxes: retiredMailboxes,
+      status: "success",
+    });
+    const { rerender } = renderWithIntl(
+      <SendingSetupCard view={refusedView()} />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Choose a different domain" }),
+    );
+    await waitFor(() => {
+      expect(mocks.retireRoleSendingAction).toHaveBeenCalledOnce();
+    });
+
+    // The server action revalidates the tab, which is what re-renders the card
+    // into its no-domain state; the test stands in for that render.
+    rerender(
+      <SendingSetupCard
+        view={view({
+          domain: null,
+          inboxes: Object.freeze([]),
+          sendingCapacity: null,
+          state: "no_domain",
+          summaryLine: null,
+        })}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Mailbox address")).toHaveValue(
+      "sarah",
+    );
+    expect(within(dialog).getByLabelText("First name")).toHaveValue("Sarah");
+    expect(within(dialog).getByLabelText("Last name")).toHaveValue("Chen");
+    expect(within(dialog).getByLabelText("Signs off as")).toHaveValue(
+      "Sarah Chen, Warp",
+    );
+  });
+
+  it("reports a refusal to retire without opening the setup dialog", async () => {
+    mocks.retireRoleSendingAction.mockResolvedValue({
+      code: "sending-has-sent",
+      status: "error",
+    });
+    renderWithIntl(<SendingSetupCard view={refusedView()} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Choose a different domain" }),
+    );
+
+    expect(
+      await screen.findByText(/this domain has already sent mail/iu),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

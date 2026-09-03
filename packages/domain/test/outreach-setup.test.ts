@@ -43,6 +43,7 @@ function inbox(
   return Object.freeze({
     email: "sarah@warpcareers.com",
     healthScore: 96,
+    hasSent: false,
     healthStatus: "healthy",
     id: "11111111-1111-4111-8111-111111111111",
     lastHealthSyncAt: hoursBefore(1),

@@ -178,7 +178,13 @@ function databaseHandle(
     recordSendingDomainFailed: vi.fn().mockResolvedValue(undefined),
     recordSendingInboxOrderFailed: vi.fn().mockResolvedValue(undefined),
     raise: vi.fn().mockResolvedValue(undefined),
+    retireRoleSending: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     setupRoleSending: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    updateSendingInboxIdentity: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     preflightDraftRole: vi.fn().mockResolvedValue({
