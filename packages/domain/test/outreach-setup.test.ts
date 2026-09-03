@@ -40,8 +40,9 @@ function inbox(
     id: "11111111-1111-4111-8111-111111111111",
     localPart: "sarah",
     retiredAt: null,
-    senderDisplayName: "Sarah Chen at Warp",
-    signatureText: "Sarah",
+    firstName: "Sarah",
+    lastName: "Chen",
+    signatureText: "Sarah Chen\nWarp",
     slowRampEnabled: true,
     warmupEnabled: true,
     warmupStartedAt: hoursBefore(500),
@@ -463,38 +464,113 @@ describe("sending names and identity", () => {
     );
   });
 
-  // PRD V1-OUT-3: the identity defaults to the hiring manager.
-  it("defaults the sending identity to the hiring manager", () => {
-    expect(defaultSendingIdentity("Sarah Chen", "Warp")).toEqual({
+  // PRD V1-OUT-3: the identity defaults to the hiring manager. The provider
+  // addresses a person by first and last name, so the proposal is the pair
+  // rather than one display string, split at the last space.
+  it("proposes the hiring manager's first and last name", () => {
+    expect(
+      defaultSendingIdentity({
+        companyName: "Warp",
+        hiringManagerName: "Sarah Chen",
+      }),
+    ).toEqual({
       ok: true,
       value: {
-        senderDisplayName: "Sarah Chen at Warp",
-        signatureText: "Sarah Chen",
+        firstName: "Sarah",
+        lastName: "Chen",
+        signatureText: "Sarah Chen\nWarp",
       },
+    });
+    expect(
+      defaultSendingIdentity({
+        companyName: "Warp",
+        hiringManagerName: "  Mary   Anne  Chen ",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { firstName: "Mary Anne", lastName: "Chen" },
     });
   });
 
-  it("falls back to the company when no hiring manager is recorded", () => {
-    expect(defaultSendingIdentity(null, "Warp")).toEqual({
+  // A single-token name is not split into a name and nothing; the last name
+  // stays empty so the dialog asks for it instead of the order being refused.
+  it("leaves the last name empty when the manager has one name", () => {
+    expect(
+      defaultSendingIdentity({
+        companyName: "Warp",
+        hiringManagerName: "Sarah",
+      }),
+    ).toEqual({
       ok: true,
-      value: { senderDisplayName: "Warp", signatureText: "Warp" },
+      value: { firstName: "Sarah", lastName: "", signatureText: "Sarah\nWarp" },
     });
-    expect(defaultSendingIdentity("Sarah Chen", "   ")).toMatchObject({
+  });
+
+  it("proposes nothing but the company when no hiring manager is recorded", () => {
+    expect(
+      defaultSendingIdentity({ companyName: "Warp", hiringManagerName: null }),
+    ).toEqual({
+      ok: true,
+      value: { firstName: "", lastName: "", signatureText: "Warp" },
+    });
+    expect(
+      defaultSendingIdentity({
+        companyName: "   ",
+        hiringManagerName: "Sarah Chen",
+      }),
+    ).toMatchObject({
       error: { code: "invalid_sending_identity" },
       ok: false,
     });
   });
 
-  it("refuses an empty or oversized edited identity", () => {
-    expect(normalizeSendingIdentity("Sarah at Warp", "Sarah")).toEqual({
+  it("leaves a name the mailbox could not store empty", () => {
+    expect(
+      defaultSendingIdentity({
+        companyName: "Warp",
+        hiringManagerName: `${"S".repeat(61)} Chen`,
+      }),
+    ).toMatchObject({
       ok: true,
-      value: { senderDisplayName: "Sarah at Warp", signatureText: "Sarah" },
+      value: { firstName: "", lastName: "Chen" },
     });
-    expect(normalizeSendingIdentity("  ", "Sarah")).toMatchObject({
-      ok: false,
+  });
+
+  it("trims, collapses and bounds an edited identity", () => {
+    expect(
+      normalizeSendingIdentity({
+        firstName: "  Sarah ",
+        lastName: " Anne \t Chen",
+        signatureText: " Sarah Chen\nHead of Talent, Warp ",
+      }),
+    ).toEqual({
+      ok: true,
+      value: {
+        firstName: "Sarah",
+        lastName: "Anne Chen",
+        signatureText: "Sarah Chen\nHead of Talent, Warp",
+      },
     });
-    expect(normalizeSendingIdentity("Sarah", "x".repeat(2_001))).toMatchObject({
-      ok: false,
-    });
+  });
+
+  it.each([
+    ["a blank first name", { firstName: "  " }],
+    ["a blank last name", { lastName: "" }],
+    ["a blank signature", { signatureText: " " }],
+    ["a first name over sixty characters", { firstName: "S".repeat(61) }],
+    ["a last name over sixty characters", { lastName: "C".repeat(61) }],
+    [
+      "a signature over two thousand characters",
+      { signatureText: "x".repeat(2_001) },
+    ],
+  ])("refuses an edited identity with %s", (_label, overrides) => {
+    expect(
+      normalizeSendingIdentity({
+        firstName: "Sarah",
+        lastName: "Chen",
+        signatureText: "Sarah Chen",
+        ...overrides,
+      }),
+    ).toMatchObject({ error: { code: "invalid_sending_identity" }, ok: false });
   });
 });

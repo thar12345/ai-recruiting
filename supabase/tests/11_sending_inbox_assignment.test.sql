@@ -4,7 +4,7 @@
 -- lend, or reclaim.
 begin;
 
-select plan(21);
+select plan(25);
 
 select ok(
   exists (
@@ -212,7 +212,7 @@ values
 
 insert into app.sending_inboxes (
   id, sending_domain_id, company_id, local_part, email,
-  sender_display_name, signature_text
+  first_name, last_name, signature_text
 )
 values (
   '00000000-0000-4000-8000-000000000b51',
@@ -220,8 +220,27 @@ values (
   '00000000-0000-4000-8000-000000000b21',
   'priya.raman',
   'priya.raman@aecareers.example',
-  'Priya Raman',
+  'Priya', 'Raman',
   'Priya Raman, Ownership Fixture'
+);
+
+-- The provider refuses an order whose last name is blank, and the column check
+-- refuses the row before it can be ordered, so a caller that bypasses the
+-- command is stopped at the same line.
+select throws_ok(
+  $$insert into app.sending_inboxes (
+      sending_domain_id, company_id, local_part, email,
+      first_name, last_name, signature_text
+    )
+    values (
+      '00000000-0000-4000-8000-000000000b42',
+      '00000000-0000-4000-8000-000000000b21',
+      'blank.surname', 'blank.surname@aecareers.example',
+      'Blank', '   ', 'Blank, Ownership Fixture'
+    )$$,
+  '23514',
+  null,
+  'the database itself refuses a mailbox with no last name'
 );
 
 -- A second domain would make "the Role's domain" a question with two answers,
@@ -267,7 +286,7 @@ select throws_ok(
 select lives_ok(
   $$insert into app.sending_inboxes (
       id, sending_domain_id, company_id, local_part, email,
-      sender_display_name, signature_text
+      first_name, last_name, signature_text
     )
     values
       (
@@ -275,21 +294,21 @@ select lives_ok(
         '00000000-0000-4000-8000-000000000b41',
         '00000000-0000-4000-8000-000000000b21',
         'sarah.chen', 'sarah.chen@sdrcareers.example',
-        'Sarah Chen', 'Sarah Chen, Ownership Fixture'
+        'Sarah', 'Chen', 'Sarah Chen, Ownership Fixture'
       ),
       (
         '00000000-0000-4000-8000-000000000b53',
         '00000000-0000-4000-8000-000000000b41',
         '00000000-0000-4000-8000-000000000b21',
         'mike.ross', 'mike.ross@sdrcareers.example',
-        'Mike Ross', 'Mike Ross, Ownership Fixture'
+        'Mike', 'Ross', 'Mike Ross, Ownership Fixture'
       ),
       (
         '00000000-0000-4000-8000-000000000b54',
         '00000000-0000-4000-8000-000000000b41',
         '00000000-0000-4000-8000-000000000b21',
         'rachel.zane', 'rachel.zane@sdrcareers.example',
-        'Rachel Zane', 'Rachel Zane, Ownership Fixture'
+        'Rachel', 'Zane', 'Rachel Zane, Ownership Fixture'
       );
     set constraints app.sending_inboxes_domain_limit_check immediate;$$,
   'a domain may hold three mailboxes'
@@ -298,13 +317,13 @@ select lives_ok(
 select throws_ok(
   $$insert into app.sending_inboxes (
       sending_domain_id, company_id, local_part, email,
-      sender_display_name, signature_text
+      first_name, last_name, signature_text
     )
     values (
       '00000000-0000-4000-8000-000000000b41',
       '00000000-0000-4000-8000-000000000b21',
       'louis.litt', 'louis.litt@sdrcareers.example',
-      'Louis Litt', 'Louis Litt, Ownership Fixture'
+      'Louis', 'Litt', 'Louis Litt, Ownership Fixture'
     )$$,
   '23514',
   null,
@@ -452,7 +471,7 @@ values (
 
 insert into app.sending_inboxes (
   id, sending_domain_id, company_id, local_part, email,
-  sender_display_name, signature_text, provider_connection_id
+  first_name, last_name, signature_text, provider_connection_id
 )
 values (
   '00000000-0000-4000-8000-000000000b55',
@@ -460,7 +479,7 @@ values (
   '00000000-0000-4000-8000-000000000b21',
   'nina.patel',
   'nina.patel@aecareers.example',
-  'Nina Patel',
+  'Nina', 'Patel',
   'Nina Patel, Ownership Fixture',
   '00000000-0000-4000-8000-000000000b81'
 );
@@ -469,7 +488,7 @@ values (
 -- to anybody, so a typo costs a correction rather than a warmed mailbox.
 select lives_ok(
   $$update app.sending_inboxes as inbox_row
-    set sender_display_name = 'Nina Patel-Okafor',
+    set last_name = 'Patel-Okafor',
         signature_text = 'Nina Patel-Okafor, Ownership Fixture'
     where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
   'a mailbox that has not sent can still change who it sends as'
@@ -552,14 +571,34 @@ values (
 );
 
 -- Nothing records the name a sent message went out under, so renaming the
--- mailbox would quietly rewrite who that message claims to be from.
+-- mailbox would quietly rewrite who that message claims to be from. Each of
+-- the three identity columns is guarded on its own, because a trigger declared
+-- `of <columns>` only fires on the columns it names.
 select throws_ok(
   $$update app.sending_inboxes as inbox_row
-    set sender_display_name = 'Someone Else Entirely'
+    set first_name = 'Someone'
     where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
   '23514',
   null,
-  'a mailbox that has sent cannot change who it sends as'
+  'a mailbox that has sent cannot change its first name'
+);
+
+select throws_ok(
+  $$update app.sending_inboxes as inbox_row
+    set last_name = 'Else'
+    where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
+  '23514',
+  null,
+  'a mailbox that has sent cannot change its last name'
+);
+
+select throws_ok(
+  $$update app.sending_inboxes as inbox_row
+    set signature_text = 'Someone Else, Ownership Fixture'
+    where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
+  '23514',
+  null,
+  'a mailbox that has sent cannot change its signature'
 );
 
 -- The warm-up sync writes health onto every live mailbox on a schedule, sent or
@@ -580,11 +619,28 @@ select lives_ok(
 -- early return exists for, and the one that would make every such write fail.
 select lives_ok(
   $$update app.sending_inboxes as inbox_row
-    set sender_display_name = inbox_row.sender_display_name,
+    set first_name = inbox_row.first_name,
+        last_name = inbox_row.last_name,
         signature_text = inbox_row.signature_text,
         daily_cap = 25
     where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
   'a full-row write carrying the identity it already has is not a change'
+);
+
+-- The Company register reads the same two columns, so the person it names is
+-- the one the mailbox stores rather than a display string composed elsewhere.
+select is(
+  (
+    select loaded.inbox_first_name || ' ' || loaded.inbox_last_name
+    from private.load_company_sending_infrastructure(
+      '00000000-0000-4000-8000-000000000b11',
+      '00000000-0000-4000-8000-000000000b01',
+      '00000000-0000-4000-8000-000000000b21'
+    ) as loaded
+    where loaded.inbox_id = '00000000-0000-4000-8000-000000000b55'
+  ),
+  'Nina Patel-Okafor',
+  'the Company loader returns each person as a first and a last name'
 );
 
 select * from finish();

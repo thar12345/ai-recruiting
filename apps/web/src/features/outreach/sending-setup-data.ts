@@ -21,10 +21,10 @@ import { requireActiveMember } from "@/lib/auth/require-member";
 function identityFor(
   snapshot: RoleOutreachSetupSnapshot,
 ): SendingIdentity | null {
-  const identity = defaultSendingIdentity(
-    snapshot.hiringManagerName,
-    snapshot.companyName,
-  );
+  const identity = defaultSendingIdentity({
+    companyName: snapshot.companyName,
+    hiringManagerName: snapshot.hiringManagerName,
+  });
   return identity.ok ? identity.value : null;
 }
 
