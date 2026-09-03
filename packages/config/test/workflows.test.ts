@@ -16,6 +16,8 @@ const workflowsConfigKeys = [
   "inngestEventKey",
   "inngestSigningKey",
   "inngestSigningKeyFallback",
+  "instantlyApiKey",
+  "internalServiceToken",
   "logLevel",
   "otelExporterOtlpTracesEndpoint",
   "otelExporterOtlpHeaders",
@@ -39,6 +41,8 @@ describe("workflows environment", () => {
       appVersion: "0123456789abcdef0123456789abcdef01234567",
       inngestDev: false,
       inngestSigningKeyFallback: "test-only-inngest-fallback-key",
+      instantlyApiKey: "test-only-instantly-api-key",
+      internalServiceToken: "test-only-internal-service-token-long-enough",
       logLevel: "info",
       otelServiceName: "provena-workflows",
       openAiApiKey: "test-only-openai-key",
@@ -60,6 +64,78 @@ describe("workflows environment", () => {
       omitEnvironmentKey(hostedWorkflowsEnv, "OPENAI_API_KEY"),
     );
     expect(config.openAiApiKey).toBeUndefined();
+  });
+
+  it("allows the optional Instantly API key to be absent", () => {
+    const config = parseWorkflowsEnv(
+      omitEnvironmentKey(hostedWorkflowsEnv, "INSTANTLY_API_KEY"),
+    );
+
+    expect(config.instantlyApiKey).toBeUndefined();
+    expect(Object.keys(config)).not.toContain("instantlyApiKey");
+  });
+
+  it("treats an empty Instantly API key as absent", () => {
+    const config = parseWorkflowsEnv({
+      ...localWorkflowsEnv,
+      INSTANTLY_API_KEY: "",
+    });
+
+    expect(config.instantlyApiKey).toBeUndefined();
+  });
+
+  it("rejects a placeholder Instantly API key when hosted", () => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        INSTANTLY_API_KEY: "fake-local-only",
+      }),
+    ).toThrow(/INSTANTLY_API_KEY/);
+  });
+
+  it("names a missing internal service token", () => {
+    expect(() =>
+      parseWorkflowsEnv(
+        omitEnvironmentKey(hostedWorkflowsEnv, "INTERNAL_SERVICE_TOKEN"),
+      ),
+    ).toThrow(/INTERNAL_SERVICE_TOKEN/);
+  });
+
+  it.each(["fake-local-only", "fake-local-only-internal-token"])(
+    "rejects the internal service token placeholder %s when hosted",
+    (token) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          INTERNAL_SERVICE_TOKEN: token,
+        }),
+      ).toThrow(/INTERNAL_SERVICE_TOKEN/);
+    },
+  );
+
+  it("requires a long internal service token when hosted", () => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        INTERNAL_SERVICE_TOKEN: "short-hosted-internal-token",
+      }),
+    ).toThrow(/INTERNAL_SERVICE_TOKEN/);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        INTERNAL_SERVICE_TOKEN:
+          "hosted-test-internal-service-token-long-enough",
+      }).internalServiceToken,
+    ).toBe("hosted-test-internal-service-token-long-enough");
+  });
+
+  it("allows the local internal service token placeholder", () => {
+    expect(
+      parseWorkflowsEnv({
+        ...localWorkflowsEnv,
+        INTERNAL_SERVICE_TOKEN: "fake-local-only-internal-token",
+      }).internalServiceToken,
+    ).toBe("fake-local-only-internal-token");
   });
 
   it("allows telemetry to be absent locally", () => {
@@ -92,6 +168,7 @@ describe("workflows environment", () => {
     "HEALTHCHECK_TOKEN",
     "INNGEST_EVENT_KEY",
     "INNGEST_SIGNING_KEY",
+    "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_EXPORTER_OTLP_HEADERS",

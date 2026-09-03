@@ -545,7 +545,7 @@ Treat any send after a newer suppression, send from a non-warmed inbox, or send 
 1. Revoke/rotate immediately; do not wait for proof of use. Identify whether it is static platform, runtime DB, Inngest, Slack/Vault, or provider credential.
 2. Pause the affected integration/deployable and preserve evidence from audit/platform logs without copying the secret.
 3. Update the source secret store, redeploy/reprovision consumers, validate the replacement, then invalidate overlap/fallback values.
-4. For a database credential, provision the inactive blue/green login slot, deploy and verify consumers on it, then terminate/disable the compromised slot; for Inngest signing keys use fallback rotation; for Vault provider credentials atomically swap then revoke old.
+4. For a database credential, provision the inactive blue/green login slot, deploy and verify consumers on it, then terminate/disable the compromised slot; for Inngest signing keys use fallback rotation; for Vault provider credentials atomically swap then revoke old. For `INTERNAL_SERVICE_TOKEN`, generate a new 32-byte value, replace it in the GitHub environment, and release both deployables from that one run so web and workflows never hold different tokens. For `INSTANTLY_API_KEY`, issue a new key in the Instantly workspace, replace the GitHub environment secret, release workflows, then delete the old key.
 5. Search Git history/build artifacts/logs/issues for exposure. If committed, treat history as permanently compromised even after removal.
 6. Review access/audit/provider actions during the exposure window and follow security notification policy.
 
