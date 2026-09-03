@@ -113,40 +113,19 @@ $function$;
 -- ---------------------------------------------------------------------------
 
 -- Every Provena mailbox lives in one Instantly workspace, so the connection is
--- a single global row rather than one per Company. It is seeded here rather
--- than created by the first probe because the sync needs a row to record its
--- outcome on even when the credential is absent: `provider_not_configured` is
--- a fact about this row, not the absence of one.
+-- a single global row rather than one per Company. It is not seeded here:
+-- `provider_connections` is an exported table, and a row a migration inserts
+-- would collide with the same row restored from a backup. The first probe
+-- creates it instead, and until then the connection reads as absent, which
+-- callers treat as `pending`.
 --
--- A row a migration seeds has no Member who created it. The column stays
+-- A row the probe creates has no Member who created it. The column stays
 -- required for every scope an operator creates; only a global row may lack one.
 alter table app.provider_connections
   alter column created_by_member_id drop not null,
   add constraint provider_connections_created_by_check check (
     created_by_member_id is not null or scope_type = 'global'
   );
-
-insert into app.provider_connections (
-  provider,
-  scope_type,
-  scope_key,
-  display_name,
-  status,
-  credential_secret_ref,
-  config_json,
-  capabilities_json
-)
-values (
-  'instantly',
-  'global',
-  'global',
-  'Instantly',
-  'pending'::app.connection_status,
-  null,
-  '{}'::jsonb,
-  '{}'::jsonb
-)
-on conflict (provider, scope_type, scope_key) do nothing;
 
 -- ---------------------------------------------------------------------------
 -- What the sync reads
@@ -215,6 +194,8 @@ begin
 end
 $function$;
 
+-- Returns no row until the first probe has run; callers read absence as
+-- `pending`.
 create function private.load_provider_connection_status(p_provider text)
 returns table (
   status text,
@@ -471,7 +452,7 @@ begin
 
   if connection_id is null then
     raise exception using errcode = '55000',
-      message = 'The global Instantly connection row is missing.';
+      message = 'The global Instantly connection has not been probed yet.';
   end if;
 
   -- app.messages reaches a mailbox through its connection, so once one is
@@ -528,9 +509,10 @@ begin
 end
 $function$;
 
--- The probe's verdict on the global connection. A probe observes and never
--- revokes, so `revoked` is an operator's state rather than one it can record,
--- and a revoked row is left as the operator left it.
+-- The probe's verdict on the global connection. The first probe creates the
+-- row; every later one updates it. A probe observes and never revokes, so
+-- `revoked` is an operator's state rather than one it can record, and a
+-- revoked row is left as the operator left it.
 create function private.record_provider_connection_probe(
   p_provider text,
   p_status text,
@@ -543,8 +525,8 @@ security definer
 set search_path = ''
 as $function$
 declare
-  connection_record app.provider_connections%rowtype;
   probe_status app.connection_status;
+  probed_id uuid;
 begin
   if p_provider is distinct from 'instantly'
     or p_status is null
@@ -557,32 +539,49 @@ begin
 
   probe_status := p_status::app.connection_status;
 
-  select connection_row.* into connection_record
-  from app.provider_connections as connection_row
-  where connection_row.provider = p_provider
-    and connection_row.scope_type = 'global'
-    and connection_row.scope_key = 'global'
-  for update;
-
-  if connection_record.id is null
-    or connection_record.status = 'revoked'::app.connection_status
-  then
-    raise exception using errcode = '55000',
-      message = 'The global provider connection is missing or revoked.';
-  end if;
-
-  update app.provider_connections as connection_row
-  set
-    status = probe_status,
-    connected_at = case
+  insert into app.provider_connections as connection_row (
+    provider, scope_type, scope_key, company_id, display_name, status,
+    credential_secret_ref, config_json, capabilities_json, connected_at,
+    last_health_check_at, last_error_code, created_by_member_id
+  )
+  values (
+    p_provider,
+    'global',
+    'global',
+    null,
+    'Instantly',
+    probe_status,
+    null,
+    '{}'::jsonb,
+    '{}'::jsonb,
+    case
       when probe_status = 'connected'::app.connection_status
-        then coalesce(connection_row.connected_at, pg_catalog.transaction_timestamp())
+        then pg_catalog.transaction_timestamp()
+      else null
+    end,
+    pg_catalog.transaction_timestamp(),
+    p_error_code,
+    null
+  )
+  on conflict (provider, scope_type, scope_key) do update
+  set
+    status = excluded.status,
+    connected_at = case
+      when excluded.status = 'connected'::app.connection_status
+        then coalesce(connection_row.connected_at, excluded.connected_at)
       else connection_row.connected_at
     end,
-    last_health_check_at = pg_catalog.transaction_timestamp(),
-    last_error_code = p_error_code,
+    last_health_check_at = excluded.last_health_check_at,
+    last_error_code = excluded.last_error_code,
     updated_at = pg_catalog.transaction_timestamp()
-  where connection_row.id = connection_record.id;
+  where connection_row.status <> 'revoked'::app.connection_status
+  returning connection_row.id into probed_id;
+
+  -- The update arm's WHERE leaves a revoked row untouched and unreturned.
+  if probed_id is null then
+    raise exception using errcode = '55000',
+      message = 'The global provider connection has been revoked.';
+  end if;
 end
 $function$;
 
