@@ -58,7 +58,7 @@ No recovery project exists today.
 - Install command: identical root frozen install
 - Build command: `pnpm --workspace-root build:workflows` (including deterministic database client generation)
 - Node version and region: identical to web
-- Routes: `/api/inngest`, `/api/health`, `/api/ready`; no operator pages
+- Routes: `/api/inngest`, `/api/internal/sending-orders`, `/api/health`, `/api/ready`; no operator pages
 - Database login: active `provena_worker_login_blue` or `provena_worker_login_green` slot through Supavisor transaction mode
 - `maxDuration`: initially 300 seconds on the Inngest route; durable functions split longer work into bounded steps/waits
 
@@ -85,19 +85,20 @@ exposing an error.
 
 ### Shared non-secret variables
 
-| Variable                               | Values/purpose                                      | Consumers                         |
-| -------------------------------------- | --------------------------------------------------- | --------------------------------- |
-| `APP_ENV`                              | `local`, `test`, `staging`, or `production`         | both apps                         |
-| `APP_VERSION`                          | immutable Git SHA injected by release               | both apps                         |
-| `APP_ORIGIN`                           | canonical absolute web origin, no trailing slash    | web; workflows for links          |
-| `WORKFLOWS_ORIGIN`                     | canonical absolute workflow origin                  | release/smoke and web diagnostics |
-| `LOG_LEVEL`                            | `debug` local; `info` hosted; `warn` emergency only | both apps                         |
-| `OTEL_SERVICE_NAME`                    | `provena-web` or `provena-workflows`                | matching app                      |
-| `NEXT_PUBLIC_APP_ENV`                  | safe environment label for browser diagnostics      | web                               |
-| `NEXT_PUBLIC_SUPABASE_URL`             | environment Supabase project URL                    | web browser/server                |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publishable Auth/Storage key                        | web browser/server                |
-| `FEATURE_CLAY_FALLBACK`                | `false` until measured activation decision          | workflows                         |
-| `FEATURE_HEYREACH_REPLY_SEND`          | `false` until provider gate passes                  | workflows                         |
+| Variable                               | Values/purpose                                                                                       | Consumers                         |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `APP_ENV`                              | `local`, `test`, `staging`, or `production`                                                          | both apps                         |
+| `APP_VERSION`                          | immutable Git SHA injected by release                                                                | both apps                         |
+| `APP_ORIGIN`                           | canonical absolute web origin, no trailing slash                                                     | web; workflows for links          |
+| `WORKFLOWS_ORIGIN`                     | canonical absolute workflow origin                                                                   | release/smoke and web diagnostics |
+| `WORKFLOWS_INTERNAL_BASE_URL`          | origin the web app calls for internal workflow routes; HTTPS hosted, `http://127.0.0.1:3001` locally | web                               |
+| `LOG_LEVEL`                            | `debug` local; `info` hosted; `warn` emergency only                                                  | both apps                         |
+| `OTEL_SERVICE_NAME`                    | `provena-web` or `provena-workflows`                                                                 | matching app                      |
+| `NEXT_PUBLIC_APP_ENV`                  | safe environment label for browser diagnostics                                                       | web                               |
+| `NEXT_PUBLIC_SUPABASE_URL`             | environment Supabase project URL                                                                     | web browser/server                |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publishable Auth/Storage key                                                                         | web browser/server                |
+| `FEATURE_CLAY_FALLBACK`                | `false` until measured activation decision                                                           | workflows                         |
+| `FEATURE_HEYREACH_REPLY_SEND`          | `false` until provider gate passes                                                                   | workflows                         |
 
 Feature flags default false, are parsed as exact strings, and may never bypass suppression, warmup, publication, Brain approval, Strategy approval, client Pass feedback, or introduction review.
 
@@ -110,6 +111,7 @@ Feature flags default false, are parsed as exact strings, and may never bypass s
 | `SLACK_SIGNING_SECRET`               | raw-body verification for Events API/interactivity                                                                          |
 | `INSTANTLY_WEBHOOK_SECRET`           | raw-body verification if the selected Instantly contract provides one                                                       |
 | `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                                                                       |
+| `INTERNAL_SERVICE_TOKEN`             | shared with workflows; at least 32 characters hosted; bearer token the web app presents to internal workflow routes         |
 | `SENTRY_DSN`                         | server error and structured-log destination                                                                                 |
 | `NEXT_PUBLIC_SENTRY_DSN`             | browser error destination; safe to expose by design                                                                         |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                                                                     |
@@ -119,21 +121,22 @@ The Slack bot token is not a web environment variable. The verified Slack intera
 
 ### `apps/workflows` secrets
 
-| Variable                             | Purpose                                                              |
-| ------------------------------------ | -------------------------------------------------------------------- |
-| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL |
-| `INNGEST_EVENT_KEY`                  | publish typed events                                                 |
-| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                            |
-| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                   |
-| `OPENAI_API_KEY`                     | system OpenAI credential until per-connection credentials exist      |
-| `CRUST_API_KEY`                      | Crust search/enrichment credential                                   |
-| `INSTANTLY_API_KEY`                  | global Instantly API credential where the provider requires one      |
-| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static     |
-| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                          |
-| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                |
-| `SENTRY_DSN`                         | workflow error and structured-log destination                        |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                              |
-| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                               |
+| Variable                             | Purpose                                                                  |
+| ------------------------------------ | ------------------------------------------------------------------------ |
+| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL     |
+| `INNGEST_EVENT_KEY`                  | publish typed events                                                     |
+| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                |
+| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                       |
+| `OPENAI_API_KEY`                     | system OpenAI credential until per-connection credentials exist          |
+| `CRUST_API_KEY`                      | Crust search/enrichment credential                                       |
+| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter        |
+| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static         |
+| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                              |
+| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                    |
+| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes |
+| `SENTRY_DSN`                         | workflow error and structured-log destination                            |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                  |
+| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                   |
 
 Sentry and OTLP export are optional in `local` and `test`; empty local values
 disable export while Pino continues to emit readable logs. In `staging` and
@@ -146,7 +149,7 @@ to the Sentry Next.js plugin. They upload release source maps for the exact
 `APP_VERSION`, and the uploaded maps are deleted from the build artifact. These
 three names are forbidden from runtime projections and Vercel `--env` input.
 
-If a provider issues per-Company/OAuth credentials, remove that credential from static variables and store it in Vault. Config validation rejects `FEATURE_CLAY_FALLBACK=true` without `CLAY_API_KEY` and rejects production with any `FAKE_*` adapter mode.
+`INSTANTLY_API_KEY` is a static, workspace-wide workflows secret held in Vercel under [ADR 0003](./adr/0003-provider-credential-storage.md), not a Vault credential; it is optional, and a `fake-local-only` value is rejected in hosted environments. `INTERNAL_SERVICE_TOKEN` is one shared value forwarded to both deployables; rotate it in both in the same release. If a provider issues per-Company/OAuth credentials, remove that credential from static variables and store it in Vault. Config validation rejects `FEATURE_CLAY_FALLBACK=true` without `CLAY_API_KEY` and rejects production with any `FAKE_*` adapter mode.
 
 ### Local-only variables
 
@@ -213,6 +216,8 @@ enter their output or artifacts.
 | `INNGEST_SIGNING_KEY_FALLBACK`             | optional workflow signing-key rotation overlap                                    |
 | `INNGEST_API_KEY`                          | environment-scoped release-only sync/invoke/read API credential                   |
 | `OPENAI_API_KEY`                           | optional workflows-only Role Brain credential; absence fails extraction safely    |
+| `INSTANTLY_API_KEY`                        | optional workflow runtime Instantly credential; absent until the key is issued    |
+| `INTERNAL_SERVICE_TOKEN`                   | shared web/workflow runtime token; generated, at least 32 characters              |
 | `SMOKE_TEST_MEMBER_EMAIL`                  | synthetic allowlisted staging user; production uses controlled service check      |
 | `HEALTHCHECK_TOKEN`                        | readiness/smoke bearer token                                                      |
 | `SENTRY_AUTH_TOKEN`                        | build-only release/source-map credential; never runtime                           |
@@ -308,7 +313,9 @@ foundation release workflow, including its database URLs, platform access,
 readiness token, Inngest keys, and Sentry/OTLP configuration. Feature-owned
 product/provider values remain absent until their owning features ship. The
 optional `INNGEST_SIGNING_KEY_FALLBACK` is correctly absent outside a
-signing-key rotation.
+signing-key rotation. `INTERNAL_SERVICE_TOKEN` is required by the release
+preflight and must be installed before the next staging release; the optional
+`INSTANTLY_API_KEY` may stay absent until the Instantly key is issued.
 The production release capability is checked, but its GitHub environment and
 hosted resources are not live yet. The private repository's current GitHub Team
 plan cannot enforce required environment reviewers; upgrade to GitHub

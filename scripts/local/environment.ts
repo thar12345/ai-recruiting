@@ -31,6 +31,7 @@ const sharedEnvironment = {
   INNGEST_BASE_URL: "http://127.0.0.1:8288",
   INNGEST_EVENT_KEY: "fake-local-only",
   HEALTHCHECK_TOKEN: "fake-local-only",
+  INTERNAL_SERVICE_TOKEN: "fake-local-only-internal-token",
   SENTRY_DSN: "",
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "",
   OTEL_EXPORTER_OTLP_HEADERS: "",
@@ -43,6 +44,7 @@ export function createLocalEnvironmentBundle(
     ...sharedEnvironment,
     OTEL_SERVICE_NAME: "provena-web",
     WORKFLOWS_ORIGIN: "http://127.0.0.1:3001",
+    WORKFLOWS_INTERNAL_BASE_URL: "http://127.0.0.1:3001",
     NEXT_PUBLIC_APP_ENV: "local",
     NEXT_PUBLIC_SUPABASE_URL: supabase.url,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: supabase.publishableKey,
@@ -56,6 +58,7 @@ export function createLocalEnvironmentBundle(
     INNGEST_SIGNING_KEY: "fake-local-only",
     INNGEST_SIGNING_KEY_FALLBACK: "",
     OPENAI_API_KEY: "",
+    INSTANTLY_API_KEY: "",
   } as const;
 
   parseWebServerEnv(web);
@@ -68,6 +71,7 @@ export function createLocalEnvironmentBundle(
       INNGEST_SIGNING_KEY: "fake-local-only",
       INNGEST_SIGNING_KEY_FALLBACK: "",
       OPENAI_API_KEY: "",
+      INSTANTLY_API_KEY: "",
     },
     web,
     workflows,

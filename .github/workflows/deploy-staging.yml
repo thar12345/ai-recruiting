@@ -242,6 +242,8 @@ jobs:
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
+          INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
           LOG_LEVEL: info
           NEXT_PUBLIC_APP_ENV: staging
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
@@ -263,6 +265,7 @@ jobs:
           SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
           WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
           WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          WORKFLOWS_INTERNAL_BASE_URL: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
           WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
         run: |
           test -n "${SUPABASE_ACCESS_TOKEN}"
@@ -743,6 +746,8 @@ jobs:
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
+          INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
           SENTRY_DSN: ${{ secrets.SENTRY_WORKFLOWS_DSN }}
           OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT }}
           OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.SENTRY_WORKFLOWS_OTLP_HEADERS }}
@@ -769,6 +774,8 @@ jobs:
             --env="INNGEST_SIGNING_KEY=${INNGEST_SIGNING_KEY}" \
             --env="INNGEST_SIGNING_KEY_FALLBACK=${INNGEST_SIGNING_KEY_FALLBACK}" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
+            --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
+            --env="INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}" \
             --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
             --meta="githubCommitSha=${APP_VERSION}" \
             --token="${VERCEL_TOKEN}")"
@@ -1189,6 +1196,7 @@ jobs:
           APP_VERSION: ${{ github.sha }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_EVENT_KEY: ${{ secrets.INNGEST_EVENT_KEY }}
+          INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
@@ -1210,6 +1218,7 @@ jobs:
             --env="APP_VERSION=${APP_VERSION}" \
             --env="APP_ORIGIN=${VERCEL_WEB_ORIGIN%/}" \
             --env="WORKFLOWS_ORIGIN=${VERCEL_WORKFLOWS_ORIGIN%/}" \
+            --env="WORKFLOWS_INTERNAL_BASE_URL=${VERCEL_WORKFLOWS_ORIGIN%/}" \
             --env="LOG_LEVEL=info" \
             --env="OTEL_SERVICE_NAME=provena-web" \
             --env="SENTRY_DSN=${SENTRY_DSN}" \
@@ -1218,6 +1227,7 @@ jobs:
             --env="DATABASE_URL=${WEB_DATABASE_URL}" \
             --env="INNGEST_EVENT_KEY=${INNGEST_EVENT_KEY}" \
             --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
+            --env="INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}" \
             --env="NEXT_PUBLIC_APP_ENV=staging" \
             --env="NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN}" \
             --env="NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}" \

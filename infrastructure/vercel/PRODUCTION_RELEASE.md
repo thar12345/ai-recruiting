@@ -478,9 +478,11 @@ Set these encrypted `production` environment secrets through protected prompts:
   `WORKER_DATABASE_URL`;
 - `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_WEB_PROJECT_ID`, and
   `VERCEL_WORKFLOWS_PROJECT_ID`;
-- `HEALTHCHECK_TOKEN`, `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, and
-  `INNGEST_API_KEY`;
+- `HEALTHCHECK_TOKEN`, `INTERNAL_SERVICE_TOKEN`, `INNGEST_EVENT_KEY`,
+  `INNGEST_SIGNING_KEY`, and `INNGEST_API_KEY`;
 - optional `INNGEST_SIGNING_KEY_FALLBACK` only during rotation;
+- optional `INSTANTLY_API_KEY` once the production Instantly workspace issues
+  it;
 - `SENTRY_AUTH_TOKEN`, both `SENTRY_*_DSN` values, and both
   `SENTRY_*_OTLP_HEADERS` values.
 
@@ -513,6 +515,8 @@ gh secret set WORKER_DATABASE_URL \
 gh secret set VERCEL_TOKEN \
   --env production --repo "${PROVENA_REPOSITORY}"
 openssl rand -hex 32 | gh secret set HEALTHCHECK_TOKEN \
+  --env production --repo "${PROVENA_REPOSITORY}"
+openssl rand -hex 32 | gh secret set INTERNAL_SERVICE_TOKEN \
   --env production --repo "${PROVENA_REPOSITORY}"
 gh secret set INNGEST_EVENT_KEY \
   --env production --repo "${PROVENA_REPOSITORY}"

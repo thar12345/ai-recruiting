@@ -33,6 +33,7 @@
   },
   "devDependencies": {
     "@inngest/test": "1.0.0",
+    "@provena/testkit": "workspace:*",
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",

@@ -22,7 +22,12 @@ mailboxes attached, so un-archiving restores them. The warm-up readiness policy
 and Provena's fifteen-a-day per-mailbox cap are stored rows rather than
 constants, and nothing enforces that cap yet because nothing sends yet. That slice
 appends an outbox row and makes no provider call; the A2-only dispatcher does
-not claim it, so no external side effect exists. The Roles home is a read-only exception: its
+not claim it, so no external side effect exists. The workflows app also exposes
+one authenticated internal route, `POST /api/internal/sending-orders`, that
+checks a sending domain's availability or simulates an order through the
+Instantly adapter when `INSTANTLY_API_KEY` is configured and answers
+`unverified` otherwise; it makes no order, returns no price, and no checked web
+code calls it yet. The Roles home is a read-only exception: its
 lifecycle tabs, event-derived health, and Role route identity load through
 active-Member-pair-checked protected functions. Contacted/In-sequence remains
 explicitly unavailable until Engineer B publishes B-A1-READ; A1 does not inspect

@@ -160,7 +160,11 @@ worker database URL, and the workflow file never receives the web database URL.
 `.env.example` is a reference contract, not input copied by
 the setup command. Existing files are preserved byte-for-byte and are not
 validated or refreshed; intentionally remove the exact ignored file before
-rerunning setup when regeneration is required. Each app's config schema rejects
+rerunning setup when regeneration is required. Checkouts set up before
+`INTERNAL_SERVICE_TOKEN` became required (web also needs
+`WORKFLOWS_INTERNAL_BASE_URL`) must delete all three `.env.local` files and
+rerun `pnpm local:setup`; until then both apps refuse to start with a config
+validation error naming the missing variable. Each app's config schema rejects
 a variable that belongs exclusively to the other deployment when `APP_ENV` is
 hosted; local files may contain shared fake values only when the test harness
 needs them.
