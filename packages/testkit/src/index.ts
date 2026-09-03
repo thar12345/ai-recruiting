@@ -37,6 +37,18 @@ export {
   type SendBehavior,
 } from "./provider-fakes.ts";
 export {
+  InMemoryProvisioningStore,
+  InMemoryProvisioningStoreError,
+  type InMemoryProvisioningStoreOptions,
+  type ProvisioningDomainRow,
+  type ProvisioningDomainSeed,
+  type ProvisioningInboxRow,
+  type ProvisioningInboxSeed,
+  type ProvisioningMappingRow,
+  type ProvisioningRefusal,
+  type ProvisioningStoreErrorCode,
+} from "./provisioning-fakes.ts";
+export {
   FakeSendingInfrastructureProvider,
   type SendingInfrastructureCallResults,
   type SendingInfrastructureLedgerEntry,

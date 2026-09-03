@@ -21,9 +21,13 @@ it sends as; archiving a Role stops its campaign and keeps the domain and
 mailboxes attached, so un-archiving restores them. The warm-up readiness policy
 and Provena's fifteen-a-day per-mailbox cap are stored rows rather than
 constants, and nothing enforces that cap yet because nothing sends yet. That slice
-appends an outbox row and makes no provider call; the generic
-`dispatch-outbox-v1` publishes it to Inngest, where no function consumes it yet,
-so no external side effect exists. The worker-only warm-up sync functions exist
+appends an outbox row and makes no provider call itself; the generic
+`dispatch-outbox-v1` publishes it to Inngest, where `provision-role-sending-v1`
+orders the Google done-for-you domain and its mailboxes at Instantly through a
+provider effect keyed on the event when `INSTANTLY_API_KEY` is configured;
+without one the order fails closed as `provider_not_configured`. Adding a
+mailbox to an ordered domain places an extra-accounts order the same way once a
+producer for its event lands. The worker-only warm-up sync functions exist
 in the database and the worker database handle implements the
 `SendingSyncStore` port over them. `reconcile-provider-v1` observes warm-up
 state from Instantly every fifteen minutes when `INSTANTLY_API_KEY` is
@@ -66,7 +70,8 @@ exhausted retries are controlled visible states. Local and CI tests use syntheti
 transcripts and fake provider responses. The A2 dispatcher publishes exactly
 the two Role Brain events, the A3 dispatcher publishes exactly the Company
 Brain event, and the generic dispatcher publishes registered events outside
-those sets. The role-sending event has no checked consumer yet. An active Member can edit any current
+those sets, including the role-sending events `provision-role-sending-v1`
+consumes. An active Member can edit any current
 Brain section; each save
 creates an immutable human-authored version, preserves item/evidence lineage,
 and requires an explicit exemption for a source-free fact. Exact-current

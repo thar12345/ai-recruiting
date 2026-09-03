@@ -143,6 +143,24 @@ const sendingSyncProbe = Object.freeze({
   status: "connected" as const,
 });
 const sendingSyncConnection = Object.freeze({ provider: "instantly" as const });
+const provisioningIntentQuery = Object.freeze({
+  sendingDomainId: outboxEventId,
+});
+const provisioningMailboxQuery = Object.freeze({
+  sendingInboxId: outboxEventId,
+});
+const provisioningOrder = Object.freeze({
+  externalId: "order-lane.example.invalid",
+  sendingDomainId: outboxEventId,
+});
+const provisioningDomainFailure = Object.freeze({
+  failureCode: "payment_failed" as const,
+  sendingDomainId: outboxEventId,
+});
+const provisioningInboxFailure = Object.freeze({
+  failureCode: "mailbox_invalid" as const,
+  sendingInboxId: outboxEventId,
+});
 
 describe("runtime database client", () => {
   beforeEach(() => {
@@ -612,6 +630,69 @@ describe("runtime database client", () => {
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     await expect(
       database.recordSendingInboxObservation(sendingSyncObservation),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
+  });
+
+  it("refuses the provisioning store on a web handle before querying", async () => {
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    await expect(
+      database.loadRoleSendingIntent(provisioningIntentQuery),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.loadRoleSendingMailboxIntent(provisioningMailboxQuery),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordSendingDomainOrdered(provisioningOrder),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordSendingDomainFailed(provisioningDomainFailure),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordSendingInboxOrderFailed(provisioningInboxFailure),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+    await database.close();
+  });
+
+  it("runs the provisioning store on an open worker handle", async () => {
+    prismaClient.queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { providerMappingId: "99999999-9999-4999-8999-999999999999" },
+      ])
+      .mockResolvedValueOnce([{ recorded: true }])
+      .mockResolvedValueOnce([{ recorded: true }]);
+    const database = createDatabase(connectionString, { runtime: "worker" });
+
+    await expect(
+      database.loadRoleSendingIntent(provisioningIntentQuery),
+    ).resolves.toBeNull();
+    await expect(
+      database.loadRoleSendingMailboxIntent(provisioningMailboxQuery),
+    ).resolves.toBeNull();
+    await expect(
+      database.recordSendingDomainOrdered(provisioningOrder),
+    ).resolves.toEqual({
+      providerMappingId: "99999999-9999-4999-8999-999999999999",
+    });
+    await expect(
+      database.recordSendingDomainFailed(provisioningDomainFailure),
+    ).resolves.toBeUndefined();
+    await expect(
+      database.recordSendingInboxOrderFailed(provisioningInboxFailure),
+    ).resolves.toBeUndefined();
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
+
+    await database.close();
+    await expect(
+      database.loadRoleSendingIntent(provisioningIntentQuery),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.recordSendingDomainOrdered(provisioningOrder),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prismaClient.queryRaw).toHaveBeenCalledTimes(5);
   });

@@ -106,6 +106,13 @@ function databaseHandle(
     recordSendingInboxProvisioned: vi.fn().mockResolvedValue({
       providerMappingId: "00000000-0000-4000-8000-000000000001",
     }),
+    loadRoleSendingIntent: vi.fn().mockResolvedValue(null),
+    loadRoleSendingMailboxIntent: vi.fn().mockResolvedValue(null),
+    recordSendingDomainOrdered: vi.fn().mockResolvedValue({
+      providerMappingId: "00000000-0000-4000-8000-000000000001",
+    }),
+    recordSendingDomainFailed: vi.fn().mockResolvedValue(undefined),
+    recordSendingInboxOrderFailed: vi.fn().mockResolvedValue(undefined),
     raise: vi.fn().mockResolvedValue(undefined),
     recordFailure: vi.fn().mockResolvedValue("claim_lost"),
     requestRoleBrainGeneration: vi.fn().mockResolvedValue({

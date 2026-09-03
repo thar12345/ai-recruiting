@@ -129,9 +129,12 @@ client-review or publication gates are unmet. The readiness thresholds and
 Provena's fifteen-a-day per-mailbox cap are stored rows, so moving either is a
 settings change. Archiving a Role stops its campaign and keeps its domain and
 mailboxes attached, so un-archiving restores them. That slice appends one
-`app.outbox_events` row and makes no provider call; the generic
-`dispatch-outbox-v1` publishes it to Inngest, where no function consumes it yet,
-so no external side effect exists. The database also holds the worker-only
+`app.outbox_events` row and makes no provider call itself; the generic
+`dispatch-outbox-v1` publishes it to Inngest, where `provision-role-sending-v1`
+orders the Google done-for-you domain and its mailboxes at Instantly through a
+provider effect keyed on the event when `INSTANTLY_API_KEY` is configured, so a
+redispatch replays rather than reorders; without a key the order fails closed
+as `provider_not_configured`. The database also holds the worker-only
 warm-up sync functions (list mailboxes to observe, record an observation under
 Provena's readiness gate, record a provisioned mailbox, record and read the
 connection probe), and the worker database handle implements the application's
@@ -158,8 +161,8 @@ and asynchronously extracts a nine-section grounded draft. Three mutually
 exclusive dispatchers drain registered outbox events every minute: the A2 lane
 publishes exactly the two Role Brain events, the A3 lane publishes exactly the
 Company Brain event, and the generic lane publishes the remaining registered
-events. The Role and Company Brain workers consume their respective events; the
-role-sending event has no checked consumer yet. The Role Brain workers reload transcript text inside sensitive
+events. The Role and Company Brain workers consume their respective events, and
+`provision-role-sending-v1` consumes the role-sending events. The Role Brain workers reload transcript text inside sensitive
 steps, use OpenAI Structured Outputs with `store: false`, validate every item or
 proposal against same-Role transcript lines, and persist content-free
 operational summaries. A later transcript can be compared with the exact current

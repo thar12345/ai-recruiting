@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact twelve-function A2/A3/generic/Instantly registry contract, Company Brain static error/retry/refresh pause guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. Hosted Auth/provider activation, deployment of A3, a live Company Brain smoke, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact thirteen-function A2/A3/generic/Instantly registry contract, Company Brain static error/retry/refresh pause guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. Hosted Auth/provider activation, deployment of A3, a live Company Brain smoke, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
 **Last updated:** September 3, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -509,7 +509,7 @@ For every incident:
 2. Leave outbox rows unpublished/leased only until expiry; PostgreSQL retains intent. `dispatch-outbox-v1` classifies an unreachable Inngest as `inngest_unavailable` and schedules a retry rather than dead-lettering, so the backlog survives the outage.
 3. Disable unnecessary immediate wake attempts if they amplify errors; keep the one-minute `dispatch-outbox-v1` cron ready for recovery, or pause the function in the Inngest dashboard if partial availability makes its runs fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the function registry (twelve functions: the mutually exclusive generic, A2, and A3 dispatch lanes, `reconcile-provider-v1`, `infrastructure-canary`, the two Role Brain generators, the Company Brain generator, their `-failure` handlers, and the Company Brain refresh scheduler), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, dispatch, and no-key reconcile checks locally.
+5. When service returns, sync the function registry (thirteen functions: the mutually exclusive generic, A2, and A3 dispatch lanes, `provision-role-sending-v1`, `reconcile-provider-v1`, `infrastructure-canary`, the two Role Brain generators, the Company Brain generator, their `-failure` handlers, and the Company Brain refresh scheduler), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, dispatch, no-key provisioning, and no-key reconcile checks locally.
 
 ## Runbook: provider outage or revoked credential
 
@@ -592,6 +592,16 @@ from the scheduler. To pause refresh, remove only the scheduler registration in
 a forward workflow release. Preserve pending intent and immutable versions;
 resume or terminalize jobs through reviewed recovery commands rather than row
 edits or deletion.
+
+## Runbook: unintended or unsettled domain order
+
+`provision-role-sending-v1` places paid, irreversible Instantly orders: a Google done-for-you domain with its mailboxes on `provena/role-sending.setup.requested.v1`, and one extra mailbox on `provena/role-sending.mailbox.requested.v1`. Each order is one provider effect (`instantly_dfy_order` or `instantly_extra_accounts_order`) keyed on the outbox event, so a redispatch replays the completed effect rather than ordering again; the function itself is the only thing that can place a new one.
+
+1. To stop ordering, pause `provision-role-sending-v1` in the Inngest dashboard for the affected environment (Functions → `provision-role-sending-v1` → Pause). Setup and add-mailbox events keep arriving and queue; domains stay `requested` and mailboxes `not_started` until the function resumes. Removing `INSTANTLY_API_KEY` and releasing also stops orders, but every queued event then fails closed as `provider_not_configured` and has to be retired and retried by hand.
+2. An ambiguous order (a lost response the order list could not settle) is a `provider_failure` operator task with dedupe key `provider_effect:instantly_dfy_order:<outbox event id>` (or `instantly_extra_accounts_order`), and its `app.idempotency_records` row stays `processing` with `response_json ->> 'state' = 'ambiguous'`. The function does not retry it. Reconcile by hand: list the workspace's ordered domains (or the domain's ordered accounts) in Instantly. If the order is there, the next `reconcile-provider-v1` run observes its accounts and moves the domain to `provisioning`; replaying the run from the Inngest dashboard then records the mapping for a `provisioning` domain without ordering again. If it is not there, release the claim as the worker with `private.release_provider_effect(scope, idempotency_key)` from the task's row and replay the run, which performs the order afresh. Resolve the task afterwards.
+3. An unintended order that did go through cannot be undone from Provena: cancel it in the Instantly workspace, then retire the domain (or mailbox) row so the sync stops observing it, and record what was cancelled in an Audit Event. Never edit `app.sending_domains.status` past `failed` by hand for a domain the provider still holds.
+4. A run that ended `blocked` (a mailbox count outside the ceiling, a mailbox added to a domain not yet ordered) placed nothing and raised a task naming the reason; fix the rows, then redispatch the event.
+5. After any manual step, confirm `app.provider_object_mappings` carries one `dfy_domain` row per ordered domain, no open task remains for the event, and the next reconciliation run reports the expected mailboxes.
 
 ## Runbook: suppression or unintended-send incident
 

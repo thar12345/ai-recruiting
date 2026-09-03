@@ -15,6 +15,7 @@ import type {
   OperatorAlertPort,
   OutboxDispatchPort,
   ProviderIdempotencyPort,
+  ProvisioningStore,
   RoleBrainDiffPort,
   RoleBrainPort,
   RoleBrainGenerationPort,
@@ -67,6 +68,10 @@ import {
   createProviderEffectRepository,
   type ProviderEffectStore,
 } from "./provider-effect-repository.ts";
+import {
+  createProvisioningRepository,
+  type ProvisioningDatabaseStore,
+} from "./provisioning-repository.ts";
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
 import {
   createSendingSyncRepository,
@@ -106,6 +111,7 @@ export interface Database
     OperatorAlertPort,
     OutboxDispatchPort,
     ProviderEffectStore,
+    ProvisioningDatabaseStore,
     RoleBrainDiffPort,
     RoleBrainGenerationPort,
     RoleBrainPort,
@@ -318,6 +324,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sendingSync = createSendingSyncRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const provisioning = createProvisioningRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -663,6 +673,43 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingSync.recordSendingInboxProvisioned(...arguments_);
+    },
+    // The provisioning consumer's store, reachable from the worker runtime
+    // only; `provisioningStoreFor(database)` presents these members as the port.
+    loadRoleSendingIntent: async (
+      ...arguments_: Parameters<ProvisioningStore["loadIntent"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return provisioning.loadRoleSendingIntent(...arguments_);
+    },
+    loadRoleSendingMailboxIntent: async (
+      ...arguments_: Parameters<ProvisioningStore["loadMailboxIntent"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return provisioning.loadRoleSendingMailboxIntent(...arguments_);
+    },
+    recordSendingDomainOrdered: async (
+      ...arguments_: Parameters<ProvisioningStore["recordDomainOrdered"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return provisioning.recordSendingDomainOrdered(...arguments_);
+    },
+    recordSendingDomainFailed: async (
+      ...arguments_: Parameters<ProvisioningStore["recordDomainFailed"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return provisioning.recordSendingDomainFailed(...arguments_);
+    },
+    recordSendingInboxOrderFailed: async (
+      ...arguments_: Parameters<ProvisioningStore["recordInboxOrderFailed"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return provisioning.recordSendingInboxOrderFailed(...arguments_);
     },
     loadRoleOutreachSetup: async (
       ...arguments_: Parameters<OutreachSendingPort["loadRoleOutreachSetup"]>
