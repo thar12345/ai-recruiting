@@ -70,6 +70,47 @@ export const roleBrainGenerationRequestedEnvelopeSchema =
 export const roleBrainDiffRequestedEnvelopeSchema =
   roleBrainGenerationRequestedEnvelopeSchema;
 
+/**
+ * `private.setup_role_sending` is the producer for this event. `recordId` is
+ * the sending domain `app.sending_domains.id`; the consumer loads the domain's
+ * mailboxes by that identifier rather than reading them from the payload. Both
+ * role-sending events are consumed by `provision-role-sending-v1`, which does
+ * not exist yet.
+ */
+export const roleSendingSetupRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.uuid(),
+    outboxEventId: z.uuid(),
+    roleId: z.uuid(),
+  })
+  .strict();
+
+export type RoleSendingSetupRequestedEnvelope = z.infer<
+  typeof roleSendingSetupRequestedEnvelopeSchema
+>;
+
+/**
+ * Adding a mailbox to an already-ordered sending domain is the producer for
+ * this event. `recordId` is the new sending inbox `app.sending_inboxes.id`; the
+ * domain it belongs to is reloaded from that row.
+ */
+export const roleSendingMailboxRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type RoleSendingMailboxRequestedEnvelope = z.infer<
+  typeof roleSendingMailboxRequestedEnvelopeSchema
+>;
+
 export type OutboxEventName =
   | "provena/company-brain.generate.requested.v1"
   | "provena/outbox.scan.requested.v1"
@@ -77,6 +118,8 @@ export type OutboxEventName =
   | "provena/provider.reconcile.requested.v1"
   | "provena/role-brain.diff.requested.v1"
   | "provena/role-brain.generate.requested.v1"
+  | "provena/role-sending.mailbox.requested.v1"
+  | "provena/role-sending.setup.requested.v1"
   | "provena/webhook.process.requested.v1";
 
 export type OutboxEventRegistryEntry = Readonly<{
@@ -122,6 +165,16 @@ export const outboxEventRegistry: Readonly<
   "provena/role-brain.generate.requested.v1": Object.freeze({
     lane: "bulk",
     schema: roleBrainGenerationRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/role-sending.mailbox.requested.v1": Object.freeze({
+    lane: "interactive",
+    schema: roleSendingMailboxRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/role-sending.setup.requested.v1": Object.freeze({
+    lane: "interactive",
+    schema: roleSendingSetupRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/webhook.process.requested.v1": Object.freeze({
