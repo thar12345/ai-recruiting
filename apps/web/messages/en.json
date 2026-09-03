@@ -923,7 +923,7 @@
           "states": {
             "not_started": {
               "title": "Research has not started",
-              "description": "The five sections remain unavailable. Research actions arrive with the Company research consumer release."
+              "description": "The five sections remain unavailable until bounded public-web research runs."
             },
             "pending": {
               "title": "Research queued",
@@ -939,11 +939,11 @@
             },
             "failed": {
               "title": "Research failed",
-              "description": "Research could not finish. A retry action becomes available with the Company research consumer release."
+              "description": "Research could not finish. Retry the exact failed initial run when the cause is resolved."
             },
             "dead_lettered": {
               "title": "Automatic retries exhausted",
-              "description": "Research stopped after its bounded retries. A manual retry becomes available with the Company research consumer release."
+              "description": "Research stopped after its bounded retries. Retry the exact failed initial run when the cause is resolved."
             },
             "stale": {
               "title": "Research result not applied",
@@ -964,6 +964,17 @@
             "refused": "The research provider declined this request. Existing content remains unchanged.",
             "unknown": "Research could not finish. Existing content remains unchanged.",
             "validation": "The research result did not meet Provena's grounding rules. Existing content remains unchanged."
+          },
+          "actions": {
+            "start": "Start research",
+            "retry": "Retry research",
+            "pending": "Submitting…",
+            "success": "Research was queued. Reload to see its latest state.",
+            "errors": {
+              "conflict": "The Company Brain changed. Reload before trying again.",
+              "not_found": "This Company is no longer available.",
+              "unavailable": "Research could not be queued. Try again."
+            }
           }
         },
         "save": "Save Brain",

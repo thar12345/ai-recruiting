@@ -1,14 +1,14 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime and the A2 Role Brain generation and weekly-diff slices are implemented. A2 registers and dispatches exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`, then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. A3 now has additive singleton Company-only SQL claims plus fake-backed dispatcher/generator factories with fenced durable execution; neither factory is registered in the production Inngest route yet, so Company Brain and Engineer B events remain queued and unconsumed in production. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime and the A2 Role Brain generation and weekly-diff slices are implemented. A2 registers and dispatches exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`, then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. A3 registers a separate singleton Company-only dispatcher and fenced `generate-company-brain-v1` worker for exactly `provena/company-brain.generate.requested.v1`. Its bounded OpenAI adapter requires web search and strict output; missing configuration selects a controlled no-call result. Neither A2 nor A3 can claim Outreach or Engineer B events. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
 **Last updated:** September 2, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
 This document constrains future feature implementations. The separate workflow
-deployable, signed registry, local Inngest tooling, PII-free canary, and A2 Role
-Brain generation and weekly-diff paths are checked. Inline Company creation owns its request
-envelope and pending intent, but the A2 dispatcher intentionally cannot claim or
-consume it. Every other named business event/function remains owned by the
+deployable, signed registry, local Inngest tooling, PII-free canary, A2 Role
+Brain paths, and A3 Company Brain generation path are checked. Inline Company
+creation owns its request envelope and pending intent; only the separate A3
+dispatcher can claim and consume it. Every other named business event/function remains owned by the
 feature that introduces its database state and user behavior.
 
 This document defines the durable-work and external-provider boundary. Inngest coordinates retries and waits; Supabase PostgreSQL remains the canonical source of truth.
@@ -24,8 +24,8 @@ apps/workflows/src/
     ├── client.ts
     ├── generate-role-brain-diff.ts
     ├── generate-role-brain.ts
-    ├── company-brain-outbox-dispatcher.ts # unregistered factory in P1
-    ├── generate-company-brain.ts          # unregistered factory in P1
+    ├── company-brain-outbox-dispatcher.ts
+    ├── generate-company-brain.ts
     ├── infrastructure-canary.ts
     ├── outbox-dispatcher.ts
     └── outbox-publisher.ts
@@ -34,14 +34,13 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The function list contains the triggerless PII-free canary, the A2-only outbox
-dispatcher, the grounded Role Brain generator and weekly-diff generator, and
-their SDK-registered terminal failure handlers. The process-level smoke test
-verifies that exact
-registry and invokes it through the local Inngest server. The Company Brain
-request is therefore durable but undispatched in production; an explicit
-test-only harness composes the real A3 factories with a deterministic fake
-research port. This deliberately small function
+The nine-function list contains the triggerless PII-free canary, the exact A2
+and A3 dispatchers, the grounded Role Brain generator and weekly-diff generator,
+the Company Brain generator, and their SDK-registered terminal failure
+handlers. The process-level smoke test verifies that exact registry and invokes
+it through the local Inngest server. Deterministic tests compose the real A3
+factories with a fake research port, while production selects the bounded
+OpenAI port only from workflows-only configuration. This deliberately small function
 list needs no separate registry abstraction. A full-stack feature adds its
 consumer function when it introduces the corresponding execution behavior.
 

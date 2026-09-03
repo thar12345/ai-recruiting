@@ -50,7 +50,7 @@ function productionDependencies(): A2OutboxWakeDependencies {
   });
 }
 
-/** Wake the A2 dispatcher after commit; its minute sweep owns recovery. */
+/** Wake registered outbox dispatchers after commit; their sweeps own recovery. */
 export function scheduleCommittedA2OutboxWake(
   wake: CommittedA2OutboxWake,
   dependencies?: A2OutboxWakeDependencies,
@@ -120,3 +120,5 @@ export function scheduleCommittedA2OutboxWake(
     );
   }
 }
+
+export const scheduleCommittedOutboxWake = scheduleCommittedA2OutboxWake;

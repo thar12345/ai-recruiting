@@ -54,6 +54,12 @@ function databaseHandle(
       outcome: "actor_forbidden",
     }),
     claim: vi.fn().mockResolvedValue([]),
+    claimCompanyBrainGeneration: vi.fn().mockResolvedValue({
+      outcome: "not_found",
+      versionId: null,
+      errorCode: null,
+    }),
+    claimCompanyBrainOutboxEvents: vi.fn().mockResolvedValue([]),
     claimRoleBrainDiff: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     claimRoleBrainGeneration: vi
       .fn()
@@ -62,10 +68,29 @@ function databaseHandle(
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
     completeRoleBrainDiff: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    completeCompanyBrainGeneration: vi.fn().mockResolvedValue({
+      contentState: null,
+      itemCount: 0,
+      outcome: "claim_lost",
+      sourceCount: 0,
+      versionId: null,
+    }),
+    deadLetterCompanyBrainGeneration: vi.fn().mockResolvedValue({
+      outcome: "not_eligible",
+    }),
     failRoleBrainGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
+    failCompanyBrainGeneration: vi.fn().mockResolvedValue({
+      jobStatus: null,
+      outcome: "claim_lost",
+    }),
+    failCompanyBrainOutboxEvent: vi.fn().mockResolvedValue("claim_lost"),
+    heartbeatCompanyBrainGeneration: vi.fn().mockResolvedValue({
+      outcome: "claim_lost",
+    }),
     markPublished: vi.fn().mockResolvedValue("claim_lost"),
+    markCompanyBrainOutboxPublished: vi.fn().mockResolvedValue("claim_lost"),
     raise: vi.fn().mockResolvedValue(undefined),
     recordFailure: vi.fn().mockResolvedValue("claim_lost"),
     requestRoleBrainGeneration: vi.fn().mockResolvedValue({
@@ -74,6 +99,14 @@ function databaseHandle(
     requestRoleBrainDiff: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    recoverCompanyBrainGenerations: vi.fn().mockResolvedValue([]),
+    registerCompanyBrainWorkflowRun: vi.fn().mockResolvedValue({
+      jobStatus: null,
+      outcome: "not_found",
+      versionId: null,
+    }),
+    retryCompanyBrainGeneration: vi.fn(),
+    startCompanyBrainGeneration: vi.fn(),
     addAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

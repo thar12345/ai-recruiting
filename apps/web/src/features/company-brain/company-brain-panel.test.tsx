@@ -3,7 +3,12 @@ import type {
   CompanyBrainView,
 } from "@provena/application";
 import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/features/company-brain/company-brain-actions", () => ({
+  retryCompanyBrainGenerationAction: vi.fn(),
+  startCompanyBrainGenerationAction: vi.fn(),
+}));
 
 import { renderWithIntl } from "@/test/render-with-intl";
 
@@ -17,6 +22,7 @@ function research(
   return Object.freeze({
     attemptCount: 0,
     failureKind: null,
+    jobId: null,
     lastAttemptAt: null,
     state: "idle",
     submittedAt: null,
@@ -180,22 +186,30 @@ function emptyView(): CompanyBrainView {
 }
 
 describe("CompanyBrainPanel", () => {
-  it("renders five unavailable sections and no premature action", () => {
+  it("renders five unavailable sections with the bounded start action", () => {
     renderWithIntl(
-      <CompanyBrainPanel state={{ status: "ready", view: absentView() }} />,
+      <CompanyBrainPanel
+        companySlug="stored-company"
+        state={{ status: "ready", view: absentView() }}
+      />,
     );
 
     expect(screen.getByText("Research has not started")).toBeVisible();
     expect(
       screen.getAllByText("Not enough reliable information found."),
     ).toHaveLength(5);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Start research" }),
+    ).toBeVisible();
     expect(screen.queryByText(/Warp/u)).not.toBeInTheDocument();
   });
 
   it("renders persisted facts with safe external source links", () => {
     renderWithIntl(
-      <CompanyBrainPanel state={{ status: "ready", view: fullView() }} />,
+      <CompanyBrainPanel
+        companySlug="stored-company"
+        state={{ status: "ready", view: fullView() }}
+      />,
     );
 
     expect(screen.getByText("Persisted what_they_do fact")).toBeVisible();
@@ -210,7 +224,10 @@ describe("CompanyBrainPanel", () => {
 
   it("marks schema-v1 content as legacy with sources unavailable", () => {
     renderWithIntl(
-      <CompanyBrainPanel state={{ status: "ready", view: fullView(1) }} />,
+      <CompanyBrainPanel
+        companySlug="stored-company"
+        state={{ status: "ready", view: fullView(1) }}
+      />,
     );
 
     expect(screen.getByText("Legacy content")).toBeVisible();
@@ -222,7 +239,10 @@ describe("CompanyBrainPanel", () => {
 
   it("renders partial supported and unknown sections with explicit ownership", () => {
     renderWithIntl(
-      <CompanyBrainPanel state={{ status: "ready", view: partialView() }} />,
+      <CompanyBrainPanel
+        companySlug="stored-company"
+        state={{ status: "ready", view: partialView() }}
+      />,
     );
 
     expect(screen.getAllByText("Machine researched")).toHaveLength(3);
@@ -235,7 +255,10 @@ describe("CompanyBrainPanel", () => {
 
   it("renders an explicit empty research result", () => {
     renderWithIntl(
-      <CompanyBrainPanel state={{ status: "ready", view: emptyView() }} />,
+      <CompanyBrainPanel
+        companySlug="stored-company"
+        state={{ status: "ready", view: emptyView() }}
+      />,
     );
 
     expect(
@@ -254,6 +277,7 @@ describe("CompanyBrainPanel", () => {
   ] as const)("renders the %s research state", (state, title) => {
     renderWithIntl(
       <CompanyBrainPanel
+        companySlug="stored-company"
         state={{
           status: "ready",
           view: absentView(
@@ -271,14 +295,20 @@ describe("CompanyBrainPanel", () => {
   it("renders dead-letter and local unavailable states without internals", () => {
     const { rerender } = renderWithIntl(
       <CompanyBrainPanel
+        companySlug="stored-company"
         state={{
           status: "ready",
-          view: absentView(
-            research({
-              failureKind: "exhausted",
-              state: "dead_lettered",
-            }),
-          ),
+          view: {
+            ...absentView(
+              research({
+                failureKind: "exhausted",
+                jobId: "00000000-0000-4000-8000-000000000801",
+                state: "dead_lettered",
+              }),
+            ),
+            brainId: "00000000-0000-4000-8000-000000000401",
+            lockVersion: 0,
+          },
         }}
       />,
     );
@@ -286,14 +316,23 @@ describe("CompanyBrainPanel", () => {
     expect(
       screen.queryByText(/error_code|claim|provider_/u),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Retry research" }),
+    ).toBeVisible();
 
-    rerender(<CompanyBrainPanel state={{ status: "unavailable" }} />);
+    rerender(
+      <CompanyBrainPanel
+        companySlug="stored-company"
+        state={{ status: "unavailable" }}
+      />,
+    );
     expect(screen.getByText("Company Brain unavailable")).toBeVisible();
   });
 
   it("renders a safe failed-research category and attempt time", () => {
     renderWithIntl(
       <CompanyBrainPanel
+        companySlug="stored-company"
         state={{
           status: "ready",
           view: absentView(

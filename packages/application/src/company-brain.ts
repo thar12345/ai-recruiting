@@ -139,6 +139,7 @@ export type CompanyBrainFailureKind =
 export type CompanyBrainResearchView = Readonly<{
   attemptCount: number;
   failureKind: CompanyBrainFailureKind | null;
+  jobId: string | null;
   lastAttemptAt: Date | null;
   state: CompanyBrainResearchState;
   submittedAt: Date | null;
@@ -223,6 +224,7 @@ function researchView(
     return Object.freeze({
       attemptCount: 0,
       failureKind: null,
+      jobId: null,
       lastAttemptAt: null,
       state: content.state === "absent" ? "not_started" : "idle",
       submittedAt: null,
@@ -259,6 +261,7 @@ function researchView(
       state === "failed" || state === "dead_lettered"
         ? failureKind(job.errorCode)
         : null,
+    jobId: job.jobId,
     lastAttemptAt,
     state,
     submittedAt: job.createdAt,

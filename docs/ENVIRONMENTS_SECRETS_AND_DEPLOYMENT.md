@@ -125,7 +125,7 @@ The Slack bot token is not a web environment variable. The verified Slack intera
 | `INNGEST_EVENT_KEY`                  | publish typed events                                                 |
 | `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                            |
 | `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                   |
-| `OPENAI_API_KEY`                     | system OpenAI credential until per-connection credentials exist      |
+| `OPENAI_API_KEY`                     | workflows-only Role and Company Brain credential                     |
 | `CRUST_API_KEY`                      | Crust search/enrichment credential                                   |
 | `INSTANTLY_API_KEY`                  | global Instantly API credential where the provider requires one      |
 | `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static     |
@@ -140,6 +140,15 @@ disable export while Pino continues to emit readable logs. In `staging` and
 `production`, each server projection requires `SENTRY_DSN` and the paired
 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`/`OTEL_EXPORTER_OTLP_HEADERS`. Hosted web also
 requires `NEXT_PUBLIC_SENTRY_DSN`. Placeholder values are not acceptable.
+
+Company Brain activation additionally requires the OpenAI project to permit the
+pinned `gpt-5.6-luna` Responses model and web-search tool, an environment-owned
+rate/spend cap, and Security/Privacy approval to send only Company name and
+optional normalized domain to public-web research. The adapter is foreground,
+uses strict output, requires web search, caps tool calls at four and output at
+4,000 tokens, sets `store: false`, times out after 30 seconds, and disables SDK
+retry. Absence of `OPENAI_API_KEY` is supported: the worker makes no network
+call and persists the controlled `configuration_unavailable` state.
 
 `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and `SENTRY_PROJECT` are build-only inputs
 to the Sentry Next.js plugin. They upload release source maps for the exact
@@ -212,7 +221,7 @@ enter their output or artifacts.
 | `INNGEST_SIGNING_KEY`                      | workflow invocation signature verification                                        |
 | `INNGEST_SIGNING_KEY_FALLBACK`             | optional workflow signing-key rotation overlap                                    |
 | `INNGEST_API_KEY`                          | environment-scoped release-only sync/invoke/read API credential                   |
-| `OPENAI_API_KEY`                           | optional workflows-only Role Brain credential; absence fails extraction safely    |
+| `OPENAI_API_KEY`                           | optional workflows-only Role/Company Brain credential; absence fails safely       |
 | `SMOKE_TEST_MEMBER_EMAIL`                  | synthetic allowlisted staging user; production uses controlled service check      |
 | `HEALTHCHECK_TOKEN`                        | readiness/smoke bearer token                                                      |
 | `SENTRY_AUTH_TOKEN`                        | build-only release/source-map credential; never runtime                           |

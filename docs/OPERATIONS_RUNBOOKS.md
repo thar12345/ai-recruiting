@@ -520,6 +520,39 @@ For every incident:
 5. Run a no-side-effect capability probe, then one synthetic idempotent action.
 6. Reconcile overlapping time windows before restoring normal concurrency.
 
+## Runbook: separately authorized Company Brain live smoke
+
+This smoke is not part of local/CI validation and must not run from ordinary
+implementation authority. The release owner, OpenAI account owner, and
+Security/Privacy owner must authorize the exact environment, commit, public
+synthetic fixture, and a maximum total spend of US$1.00 before it starts.
+
+1. Confirm the workflows environment alone holds the credential, the project
+   permits the pinned model and web-search tool, `store: false` is still in the
+   reviewed request snapshot, and rate/spend alerts are active.
+2. Prepare one publicly reachable synthetic Company fixture containing no real
+   client, Member, Role, Candidate, contact detail, or personal data. Record only
+   its synthetic label and database identifiers in the restricted evidence log.
+3. Record redacted baseline counts for its Brain, generation jobs, outbox rows,
+   and AI runs. Confirm there is no current version or active job.
+4. As an active synthetic Member, submit **Start research** once. Do not submit
+   Retry during the same authorization. Verify one logical job/outbox, at most
+   one provider execution, no more than four search calls, and a terminal safe
+   state within the bounded workflow window.
+5. On success, reload and verify persisted fixed-section coverage, HTTPS sources
+   from the consulted set, and bounded response/token/tool metadata. On failure,
+   verify only the allowlisted category is visible and no raw refusal, response,
+   prompt, search content, or provider error entered UI/logs/audits.
+6. Retain redacted evidence only: environment, commit, correlation/job/outbox/run
+   IDs, timestamps, state, item/source counts, token-known state/counts, tool-call
+   count, and charged amount. Do not retain prompt/output bodies or page content
+   in release evidence.
+7. Abort immediately if spend reaches US$1.00, a second provider execution
+   begins, tool calls exceed four, another event family is claimed, the request
+   exceeds its timeout, or sensitive/raw content appears in telemetry. Remove
+   the web Start/Retry controls and A3 registrations in a forward release,
+   preserve durable intent/history, and follow the provider incident runbook.
+
 ## Runbook: suppression or unintended-send incident
 
 Treat any send after a newer suppression, send from a non-warmed inbox, or send outside an explicit publication as critical.

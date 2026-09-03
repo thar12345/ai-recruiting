@@ -32,7 +32,10 @@ test.describe("persisted Company page", () => {
       page.getByText(englishMessages.Product.Company.suppression.title).first(),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /^(Start|Retry|Edit|Refresh)/u }),
+      page.getByRole("button", { name: brain.research.actions.start }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^(Retry|Edit|Refresh)/u }),
     ).toHaveCount(0);
     await expectNoAccessibilityViolations({
       attachmentName: "company-live-desktop-axe-results",
@@ -60,6 +63,43 @@ test.describe("persisted Company page", () => {
       body: await page.screenshot({ fullPage: true }),
       contentType: "image/png",
     });
+  });
+
+  test("persists replay-safe initial start and terminal retry across reload", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const startFixture = await createCompanyBrainFixture(
+      syntheticSession.ids.memberId,
+      "rootless",
+    );
+    await page.goto(`/companies/${startFixture.slug}`);
+    await page
+      .getByRole("button", { name: brain.research.actions.start })
+      .click();
+    await expect(
+      page.getByText(brain.research.states.pending.title, { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText(brain.research.states.pending.title, { exact: true }),
+    ).toBeVisible();
+
+    const retryFixture = await createCompanyBrainFixture(
+      syntheticSession.ids.memberId,
+      "failed",
+    );
+    await page.goto(`/companies/${retryFixture.slug}`);
+    await page
+      .getByRole("button", { name: brain.research.actions.retry })
+      .click();
+    await expect(
+      page.getByText(brain.research.states.pending.title, { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText(brain.research.states.pending.title, { exact: true }),
+    ).toBeVisible();
   });
 
   test("renders persisted research and content states after reload", async ({

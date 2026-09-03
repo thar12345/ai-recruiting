@@ -143,6 +143,9 @@ async function insertJob(
     state: "dead_lettered" | "failed" | "pending" | "processing" | "retrying";
   }>,
 ) {
+  const jobId = randomUUID();
+  const outboxEventId = randomUUID();
+  const correlationId = randomUUID();
   const terminal = input.state === "failed" || input.state === "dead_lettered";
   const processing = input.state === "processing" || input.state === "retrying";
   const status = input.state === "retrying" ? "processing" : input.state;
@@ -155,11 +158,41 @@ async function insertJob(
         : null;
 
   await owner.query(
+    `insert into app.outbox_events (
+       id, aggregate_type, aggregate_id, event_type, payload_json,
+       payload_schema_version, idempotency_key, correlation_id, status,
+       published_at
+     ) values (
+       $1::uuid, 'company_brain', $2::uuid,
+       'provena/company-brain.generate.requested.v1', $3::jsonb, 1,
+       $4::text, $5::uuid, 'succeeded'::app.work_status,
+       pg_catalog.transaction_timestamp()
+     )`,
+    [
+      outboxEventId,
+      input.brainId,
+      JSON.stringify({
+        candidacyId: null,
+        causationId: null,
+        companyId: input.companyId,
+        correlationId,
+        outboxEventId,
+        recordId: jobId,
+        roleId: null,
+        schemaVersion: 1,
+      }),
+      `company-brain-browser-outbox:${input.companyId}:${input.state}`,
+      correlationId,
+    ],
+  );
+
+  await owner.query(
     `insert into app.job_runs (
        id, job_type, workload_lane, subject_type, subject_id, status,
        attempt_number, idempotency_key, input_json, started_at, completed_at,
        heartbeat_at, error_code, correlation_id, claim_token,
-       lease_expires_at, execution_attempt_count, trigger_kind
+       lease_expires_at, execution_attempt_count, trigger_kind,
+       workflow_outbox_event_id
      ) values (
        $1::uuid, 'generate-company-brain-v1', 'bulk', 'company_brain',
        $2::uuid, $3::app.work_status, 1, $4::text, $5::jsonb,
@@ -171,10 +204,10 @@ async function insertJob(
        case when $6::boolean then pg_catalog.transaction_timestamp()
          + $11::interval else null end,
        case when $6::boolean or $7::boolean then 1 else 0 end,
-       'initial'
+       'initial', $12::uuid
      )`,
     [
-      randomUUID(),
+      jobId,
       input.brainId,
       status,
       `company-brain-browser:${input.companyId}:${input.state}`,
@@ -185,9 +218,10 @@ async function insertJob(
       processing,
       terminal,
       errorCode,
-      randomUUID(),
+      correlationId,
       randomUUID(),
       leaseInterval,
+      outboxEventId,
     ],
   );
 }

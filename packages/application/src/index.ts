@@ -8,17 +8,23 @@ export {
 } from "./company-brain-outbox.ts";
 export {
   companyBrainGenerationErrorCodes,
+  retryCompanyBrainGeneration,
   runCompanyBrainGeneration,
+  startCompanyBrainGeneration,
   type ClaimCompanyBrainGenerationResult,
   type CompanyBrainGenerationClaim,
   type CompanyBrainGenerationErrorCode,
   type CompanyBrainGenerationPort,
+  type CompanyBrainRecoveryCommandResult,
+  type CompanyBrainRecoveryError,
+  type CompanyBrainRecoveryPort,
   type CompanyBrainInvocationMetadata,
   type CompanyBrainResearchOutcome,
   type CompanyBrainResearchPort,
   type CompleteCompanyBrainGenerationCommand,
   type CompleteCompanyBrainGenerationResult,
   type RegisterCompanyBrainWorkflowResult,
+  type RequestCompanyBrainRecoveryResult,
   type RunCompanyBrainGenerationResult,
 } from "./company-brain-generation.ts";
 export {

@@ -28,7 +28,7 @@ function workerId(runId: string): string {
   return `inngest:a3:${createHash("sha256").update(runId).digest("hex").slice(0, 28)}`;
 }
 
-/** Factory only: P3 owns production registration and provider composition. */
+/** Singleton Company-only dispatcher; its database port accepts no event list. */
 export function createCompanyBrainOutboxDispatcher(
   inngest: Inngest,
   database: CompanyBrainOutboxDispatchPort & OperatorAlertPort,

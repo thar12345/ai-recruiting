@@ -817,7 +817,7 @@ Transactional intent for every provider side effect. Columns: `id`, `aggregate_t
 
 `private.claim_outbox_events(...)` uses `FOR UPDATE SKIP LOCKED`, writes a recoverable lease, and commits before the dispatcher publishes the durable ID to Inngest. A crash before publication leaves an expired lease to reclaim; a crash after Inngest accepts the event but before `published_at` may republish it. Success/failure updates therefore require the claim token, expired leases are reclaimable, and consumers remain idempotent. A scheduled dispatcher/reconciler scans eligible and stale rows so delivery never depends on an in-memory post-commit callback. Provider calls happen later inside idempotent workflow handlers.
 
-A3 additionally owns `private.claim_company_brain_outbox_events`, `private.mark_company_brain_outbox_published`, and `private.fail_company_brain_outbox_event`. That port accepts no event list and hard-pins `provena/company-brain.generate.requested.v1`, so it cannot claim the two A2 Role Brain events or any Engineer B event. In the first A3 slice these functions and workflow factories are exercised only by SQL and an explicitly fake-backed test harness; the production Inngest route remains unchanged.
+A3 additionally owns `private.claim_company_brain_outbox_events`, `private.mark_company_brain_outbox_published`, and `private.fail_company_brain_outbox_event`. That port accepts no event list and hard-pins `provena/company-brain.generate.requested.v1`, so it cannot claim the two A2 Role Brain events or any Engineer B event. The A3 dispatcher and generator are registered separately in the production Inngest route; deterministic tests exercise the same factories through an injected fake research port.
 
 #### `idempotency_records`
 

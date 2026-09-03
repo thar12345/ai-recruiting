@@ -132,7 +132,10 @@ active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
 Role route identity, plus atomic Draft intake for an existing active Company or
 a Company created inline on final submission. Inline creation also stores the
 Company Brain root, pending generation job, and registered PII-free outbox
-request; no checked workflow consumes it. Draft intake can persist pasted text
+request. The registered A3-only dispatcher consumes exactly that request and a
+fenced worker performs bounded, source-grounded OpenAI public-web research when
+the workflows-only key is configured; missing configuration persists a safe
+terminal state. Draft intake can persist pasted text
 or text extracted by the hardened, server-only public-HTTPS JD adapter after a
 read-only idempotency preflight and before its write transaction.
 The checked Role Brain slice accepts pasted text or validated `.txt`, `.md`, and
@@ -248,8 +251,10 @@ inline path requires a Company name, accepts an optional normalized domain, and
 creates the Company, Company Brain root, pending generation job, registered
 PII-free outbox request, initial Role target, Role Brain root, optional pasted or
 public-URL job description, idempotency claim, and redacted audits in one
-transaction. No checked workflow consumes that Company Brain request yet, so
-research remains queued and no AI or provider call occurs. URL mode resolves
+transaction. The registered Company-only workflow consumes that durable request
+after commit and performs at most one foreground OpenAI response per execution
+attempt, with required web search, four tool calls at most, strict output,
+`store: false`, a 30-second timeout, and no SDK retry. URL mode resolves
 public HTTPS Google Docs and generic text/HTML pages through a server-only
 adapter before the database write; private or reserved destinations, unsafe
 redirects, unsupported content, and bounded resource failures leave no Company,
@@ -262,10 +267,12 @@ available.
 loads its current Company Brain, latest generation state, and exact
 Company-scoped Roles through active-Member-pair-checked protected reads. The
 Brain, Roles, and existing sending/suppression operations render independently,
-so one unavailable projection does not invent facts for another. The Brain is
-read-only in this release: legacy content, unknown sections, stalled work, and
-safe failure categories are explicit, while Start, Retry, Edit, and Refresh are
-absent until the A3 consumer release. `/companies` remains a deterministic,
+so one unavailable projection does not invent facts for another. Legacy
+content, unknown sections, stalled work, and safe failure categories are
+explicit. Active Members can start a missing initial run and retry the exact
+terminal initial failure through replay-safe protected commands; completed,
+active, and refresh work fail closed. Edit and Refresh remain absent.
+`/companies` remains a deterministic,
 clearly labelled preview; its sample rows do not navigate into the persisted
 detail route.
 The activity column is explicitly unavailable pending B-A1-READ. The live

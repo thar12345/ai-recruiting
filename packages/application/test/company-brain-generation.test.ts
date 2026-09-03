@@ -2,9 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import type {
   CompanyBrainGenerationPort,
+  CompanyBrainRecoveryPort,
   CompanyBrainResearchPort,
 } from "../src/index.js";
-import { runCompanyBrainGeneration } from "../src/index.js";
+import {
+  retryCompanyBrainGeneration,
+  runCompanyBrainGeneration,
+  startCompanyBrainGeneration,
+} from "../src/index.js";
 
 const ids = {
   aiRun: "00000000-0000-4000-8000-000000000901",
@@ -178,5 +183,123 @@ describe("Company Brain generation", () => {
     expect(db.failCompanyBrainGeneration).toHaveBeenCalledWith(
       expect.objectContaining({ errorCode: "company_brain_sources_invalid" }),
     );
+  });
+});
+
+describe("Company Brain generation recovery", () => {
+  const command = Object.freeze({
+    actorAuthUserId: "00000000-0000-4000-8000-000000000111",
+    actorMemberId: "00000000-0000-4000-8000-000000000112",
+    companyId: ids.company,
+    correlationId: "00000000-0000-4000-8000-000000000113",
+    idempotencyKey: "00000000-0000-4000-8000-000000000114",
+  });
+
+  function recoveryPort(
+    outcome: Awaited<
+      ReturnType<CompanyBrainRecoveryPort["startCompanyBrainGeneration"]>
+    > = {
+      companyBrainId: ids.brain,
+      jobId: ids.job,
+      outcome: "created",
+      outboxEventId: ids.outbox,
+      replayed: false,
+    },
+  ): CompanyBrainRecoveryPort {
+    return {
+      retryCompanyBrainGeneration: vi.fn().mockResolvedValue(outcome),
+      startCompanyBrainGeneration: vi.fn().mockResolvedValue(outcome),
+    };
+  }
+
+  it("returns the original IDs for a replayed legacy start", async () => {
+    const port = recoveryPort({
+      companyBrainId: ids.brain,
+      jobId: ids.job,
+      outcome: "replayed",
+      outboxEventId: ids.outbox,
+      replayed: true,
+    });
+    await expect(startCompanyBrainGeneration(port, command)).resolves.toEqual({
+      ok: true,
+      recovery: {
+        companyBrainId: ids.brain,
+        jobId: ids.job,
+        outboxEventId: ids.outbox,
+        replayed: true,
+      },
+    });
+    expect(port.startCompanyBrainGeneration).toHaveBeenCalledWith(command);
+  });
+
+  it.each([
+    ["actor_forbidden", "company_forbidden", "forbidden"],
+    ["not_found", "company_not_found", "not_found"],
+    ["already_exists", "company_brain_already_exists", "conflict"],
+    ["idempotency_conflict", "company_brain_idempotency_conflict", "conflict"],
+  ] as const)("maps start outcome %s", async (outcome, code, kind) => {
+    const port = recoveryPort({
+      companyBrainId: null,
+      jobId: null,
+      outcome,
+      outboxEventId: null,
+      replayed: false,
+    });
+    await expect(startCompanyBrainGeneration(port, command)).resolves.toEqual({
+      error: { code, kind },
+      ok: false,
+    });
+  });
+
+  it("passes the exact expected lock and terminal job to retry", async () => {
+    const port = recoveryPort();
+    const retry = {
+      ...command,
+      expectedLockVersion: 4,
+      expectedTerminalJobId: ids.job,
+    };
+    await expect(
+      retryCompanyBrainGeneration(port, retry),
+    ).resolves.toMatchObject({
+      ok: true,
+      recovery: { jobId: ids.job },
+    });
+    expect(port.retryCompanyBrainGeneration).toHaveBeenCalledWith(retry);
+  });
+
+  it.each([
+    ["active_job_exists", "company_brain_active_job_exists"],
+    ["conflict", "company_brain_conflict"],
+    ["not_retryable", "company_brain_not_retryable"],
+  ] as const)("fails closed for retry misuse %s", async (outcome, code) => {
+    const port = recoveryPort({
+      companyBrainId: null,
+      jobId: null,
+      outcome,
+      outboxEventId: null,
+      replayed: false,
+    });
+    await expect(
+      retryCompanyBrainGeneration(port, {
+        ...command,
+        expectedLockVersion: 0,
+        expectedTerminalJobId: ids.job,
+      }),
+    ).resolves.toEqual({ error: { code, kind: "conflict" }, ok: false });
+  });
+
+  it("rejects malformed boundary input before a database call", async () => {
+    const port = recoveryPort();
+    await expect(
+      retryCompanyBrainGeneration(port, {
+        ...command,
+        expectedLockVersion: -1,
+        expectedTerminalJobId: ids.job,
+      }),
+    ).resolves.toEqual({
+      error: { code: "company_not_found", kind: "not_found" },
+      ok: false,
+    });
+    expect(port.retryCompanyBrainGeneration).not.toHaveBeenCalled();
   });
 });
