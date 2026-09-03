@@ -166,6 +166,11 @@ describe("outbox event registry", () => {
     });
   });
 
+  it("exposes the registry keys as one frozen list the dispatcher can hand to the database", () => {
+    expect(outboxEventNames).toEqual(Object.keys(outboxEventRegistry).sort());
+    expect(Object.isFrozen(outboxEventNames)).toBe(true);
+  });
+
   it("declares a lane for every entry so the alarms can classify a backlog", () => {
     for (const name of outboxEventNames) {
       expect(outboxEventRegistry[name].lane).toBeTypeOf("string");

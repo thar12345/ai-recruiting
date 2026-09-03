@@ -126,8 +126,9 @@ client-review or publication gates are unmet. The readiness thresholds and
 Provena's fifteen-a-day per-mailbox cap are stored rows, so moving either is a
 settings change. Archiving a Role stops its campaign and keeps its domain and
 mailboxes attached, so un-archiving restores them. That slice appends one
-`app.outbox_events` row and makes no provider call; the A2-only dispatcher does
-not claim it, so no external side effect exists. The checked Roles workspace slice adds
+`app.outbox_events` row and makes no provider call; the generic
+`dispatch-outbox-v1` publishes it to Inngest, where no function consumes it yet,
+so no external side effect exists. The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
 Role route identity, plus atomic Draft intake for an existing active Company or
 a Company created inline on final submission. Inline creation also stores the
@@ -137,10 +138,12 @@ or text extracted by the hardened, server-only public-HTTPS JD adapter after a
 read-only idempotency preflight and before its write transaction.
 The checked Role Brain slice accepts pasted text or validated `.txt`, `.md`, and
 `.vtt` uploads, stores immutable transcript versions and stable source lines,
-and asynchronously extracts a nine-section grounded draft. Its A2-only
-dispatcher claims exactly `provena/role-brain.generate.requested.v1` and
-`provena/role-brain.diff.requested.v1`; Company Brain, Outreach, and Engineer B
-events remain untouched. The workers reload transcript text inside sensitive
+and asynchronously extracts a nine-section grounded draft. The generic
+`dispatch-outbox-v1` drains every registered outbox event every minute;
+`provena/role-brain.generate.requested.v1` and
+`provena/role-brain.diff.requested.v1` are consumed by the Role Brain workers,
+while the Company Brain and role-sending events are published to Inngest but no
+function consumes them yet. The workers reload transcript text inside sensitive
 steps, use OpenAI Structured Outputs with `store: false`, validate every item or
 proposal against same-Role transcript lines, and persist content-free
 operational summaries. A later transcript can be compared with the exact current
@@ -160,9 +163,9 @@ Engineer B command.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression persists through active-Member-pair-checked protected functions for
-apply, revoke, and the matching read. The generic durable dispatcher remains
-inactive; the live A2 dispatcher hard-rejects any non-Role-Brain event
-allowlist. The
+apply, revoke, and the matching read. The generic durable dispatcher is live;
+`pnpm test:integration` proves a registered row goes `pending → succeeded`
+through it against the local Inngest server. The
 web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
 continuing Member authorization, logout, and an authoritative Settings
 allowlist around the remaining fixture-backed surfaces. The hosted Google

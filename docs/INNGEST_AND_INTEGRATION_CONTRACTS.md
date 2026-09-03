@@ -1,15 +1,17 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime and the A2 Role Brain generation and weekly-diff slices are implemented. A2 registers and dispatches exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`, then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. The SQL dispatch functions (`private.claim_outbox_events`, `mark_outbox_published`, `fail_outbox_event`) now accept any registered list of `provena/<name>.vN` event names and the worker-only `private.raise_operator_task` exists, but the Inngest function `dispatch-a2-outbox-v1` still passes only the two A2 names until PRO-16 generalizes it; Company Brain and Engineer B events remain queued and unconsumed. `private.setup_role_sending` writes the registered `provena/role-sending.setup.requested.v1` with its PII-free envelope and the legacy bare-named rows are deleted, but nothing publishes the setup event yet and the `provision-role-sending-v1` consumer does not exist. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the generic outbox dispatcher, and the A2 Role Brain generation and weekly-diff slices are implemented. `dispatch-outbox-v1` runs every minute and on the scan event, claims every event name in the `@provena/contracts` registry through `private.claim_outbox_events`, validates each row, publishes it under its own UUID, and finalizes or dead-letters it with a `provider_failure` operator task. `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1` are consumed by `generate-role-brain-v1` and `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. `provena/company-brain.generate.requested.v1`, `provena/role-sending.setup.requested.v1`, and `provena/role-sending.mailbox.requested.v1` are registered and drained to Inngest but no function consumes them yet; `provision-role-sending-v1` and `generate-company-brain-v1` do not exist. Provider-effect reconciliation, webhook inbox, Slack, outreach, and the remaining business contracts below are still targets.<br>
 **Last updated:** September 2, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
 This document constrains future feature implementations. The separate workflow
-deployable, signed registry, local Inngest tooling, PII-free canary, and A2 Role
-Brain generation and weekly-diff paths are checked. Inline Company creation owns its request
-envelope and pending intent, but the A2 dispatcher intentionally cannot claim or
-consume it. Every other named business event/function remains owned by the
-feature that introduces its database state and user behavior.
+deployable, signed registry, local Inngest tooling, PII-free canary, generic
+outbox dispatcher, and A2 Role Brain generation and weekly-diff paths are
+checked. Inline Company creation and Role sending setup own their request
+envelopes and pending intent; the dispatcher publishes them to Inngest, where
+they wait for a consumer that does not exist yet. Every other named business
+event/function remains owned by the feature that introduces its database state
+and user behavior.
 
 This document defines the durable-work and external-provider boundary. Inngest coordinates retries and waits; Supabase PostgreSQL remains the canonical source of truth.
 
@@ -32,14 +34,16 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The function list contains the triggerless PII-free canary, the A2-only outbox
-dispatcher, the grounded Role Brain generator and weekly-diff generator, and
-their SDK-registered terminal failure handlers. The process-level smoke test
-verifies that exact
-registry and invokes it through the local Inngest server. The Company Brain
-request is therefore durable but undispatched. This deliberately small function
-list needs no separate registry abstraction. A full-stack feature adds its
-consumer function when it introduces the corresponding execution behavior.
+The function list contains the triggerless PII-free canary, the generic outbox
+dispatcher `dispatch-outbox-v1`, the grounded Role Brain generator and
+weekly-diff generator, and their SDK-registered terminal failure handlers: six
+functions. `pnpm test:integration` verifies that exact registry (ids and trigger
+counts) through the local Inngest server, invokes the canary, and proves one
+registered outbox row goes `pending → succeeded` through the real dispatcher;
+the deploy workflows assert the same six ids and trigger counts against the
+hosted registry. This deliberately small function list needs no separate
+registry abstraction. A full-stack feature adds its consumer function when it
+introduces the corresponding execution behavior.
 
 ## Typed event registry
 
@@ -91,7 +95,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 
 | Function ID                   | Trigger                                             | Lane        | Retries | Initial concurrency                            |
 | ----------------------------- | --------------------------------------------------- | ----------- | ------- | ---------------------------------------------- |
-| `dispatch-outbox-v1`          | event plus `*/1 * * * *` cron                       | recovery    | 8       | 1 per environment                              |
+| `dispatch-outbox-v1` (live)   | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
 | `process-webhook-inbox-v1`    | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
 | `generate-company-brain-v1`   | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
 | `generate-role-brain-v1`      | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
@@ -123,9 +127,9 @@ Every provider call has an `AbortSignal` and explicit timeout. Initial HTTP time
 
 Business commands write `app.outbox_events` in the same transaction as projections/events. A web Server Action/Route Handler schedules `inngest.send(provena/outbox.scan.requested.v1)` with Next.js `after()` only after commit; workflow code performs the equivalent post-transaction send in a separate step. This is a latency optimization only and `after()` must never contain the business effect itself.
 
-The dispatcher also runs every minute and:
+The dispatcher `dispatch-outbox-v1` (`apps/workflows/src/inngest/outbox-dispatcher.ts`) also runs every minute with `concurrency: 1` and eight retries. Its scan trigger carries no event schema: the function reads PostgreSQL rather than the wake payload, and a schema there would make a manual invocation (`inngest api invoke-function provena-workflows dispatch-outbox-v1 --data '{}'`) fail validation. Inside its single `dispatch-outbox-batch` step it loops over batches until a claim returns no rows or 200 seconds have elapsed, whichever comes first, so a run finishes inside the client's 240-second checkpoint limit and the lease; the next minute's cron takes whatever remains. Each batch:
 
-1. calls `private.claim_outbox_events(batch_size => 50, lease_seconds => 300, worker_id, claim_token, dispatchable_event_types => the registry names)`; the database validates the list's shape and claims only rows whose `event_type` is on it;
+1. calls `private.claim_outbox_events(batch_size => 50, lease_seconds => 300, worker_id, claim_token, dispatchable_event_types => outboxEventNames)`, the five-argument claim; the caller passes the registry's names from `@provena/contracts`, the database adapter and the function validate the list as a non-empty set of distinct `provena/<name>.vN` names, and only rows whose `event_type` is on it are claimed;
 2. validates each stored `event_type`, `schema_version`, and ID-only payload with the event registry;
 3. sends each event using the Outbox UUID as the external event ID;
 4. calls `private.mark_outbox_published(id, claim_token, inngest_event_id)` only after acceptance;
@@ -133,7 +137,7 @@ The dispatcher also runs every minute and:
 6. releases/reclaims the five-minute lease and schedules failed publication attempts after 5 seconds, 30 seconds, 2 minutes, 10 minutes, 30 minutes, 2 hours, and 6 hours, with deterministic +/-20% jitter derived from the Outbox UUID;
 7. after the eighth failed publication attempt or 24 hours since first eligibility—whichever arrives first—marks the row dead-letter and creates an `operator_tasks` row.
 
-The dispatcher never marks a batch published before all individual sends have succeeded. If Inngest accepted an event but the database acknowledgment failed, the event is sent again; the consumer's idempotency record makes the duplicate harmless. Use the Outbox UUID as the Inngest event ID and benefit from Inngest's 24-hour event-ID deduplication, but never treat that time-bounded platform dedupe as authoritative—database idempotency remains permanent for the effect's required retention.
+The dispatcher marks publication per row, never per batch, and logs one sanitized line per row (`outbox_event_id`, `event_name`, `outcome`, `error_code`) plus a count summary as the step result; payload contents are never logged. A database failure surfaces as `outbox_dispatch_failed` with the cause attached so Inngest retries the step. If Inngest accepted an event but the database acknowledgment failed, the event is sent again; the consumer's idempotency record makes the duplicate harmless. Use the Outbox UUID as the Inngest event ID and benefit from Inngest's 24-hour event-ID deduplication, but never treat that time-bounded platform dedupe as authoritative—database idempotency remains permanent for the effect's required retention.
 
 Alert thresholds: oldest eligible unpublished row over 2 minutes, over 100 eligible rows, any interactive row over 1 minute, or any dead letter.
 
