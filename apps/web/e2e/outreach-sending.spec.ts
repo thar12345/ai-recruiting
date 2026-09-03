@@ -181,6 +181,59 @@ test.describe("outreach sending setup", () => {
     );
   });
 
+  // PRO-38: the CPL who is certain about the name types it and goes straight
+  // for the button, so that press is what leaves the domain field and starts
+  // the availability check. The order has to be recorded on that press: the
+  // sibling case above tabs out first, which is exactly the habit that hid
+  // this. Nothing here waits for a verdict or clicks anywhere in between.
+  test("records an order confirmed straight from the domain field", async ({
+    page,
+    syntheticSession,
+  }) => {
+    await withFixture(
+      "no_domain",
+      syntheticSession.ids.memberId,
+      async (fixture) => {
+        await page.goto(`/roles/${fixture.roleId}/outreach`);
+        expect(await countSetupIntents(fixture.companyId)).toBe(0);
+
+        await page.getByRole("button", { name: sending.order.trigger }).click();
+
+        const dialog = page.getByRole("dialog");
+        const at = (key: string) =>
+          dialog.getByLabel(key, { exact: true }).first();
+
+        // The person is described first so the domain field is the last thing
+        // touched and keeps focus until the confirm press takes it away.
+        await at(sending.order.fields.localPartLabel).fill("sarah");
+        await at(sending.order.fields.firstName).fill("Sarah");
+        await at(sending.order.fields.lastName).fill("Chen");
+        await at(sending.order.fields.signatureLabel).fill(
+          "Sarah Chen, Head of Talent",
+        );
+
+        const domainField = at(sending.order.fields.domain);
+        // A different lookalike from the proposal, kept unique to this fixture
+        // so the order cannot collide with another test's claimed name.
+        const typedDomain = (await domainField.inputValue()).replace(
+          "careers.",
+          "recruiting.",
+        );
+        await domainField.fill(typedDomain);
+        await expect(domainField).toBeFocused();
+
+        await page.getByRole("button", { name: sending.order.confirm }).click();
+
+        // The card re-renders into the ordered state on the name that was
+        // typed, and exactly one order was recorded.
+        await expect(
+          page.getByText(`Sending domain · ${typedDomain}`),
+        ).toBeVisible();
+        expect(await countSetupIntents(fixture.companyId)).toBe(1);
+      },
+    );
+  });
+
   // PRD V1-OUT-26/27: the warming state shows both operands and the projected
   // safe-to-send date, and the launch gate stays shut.
   test("renders the warming state with both readiness operands", async ({

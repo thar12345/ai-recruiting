@@ -328,11 +328,15 @@ export function SetupSendingDialog({
   // The newest check wins: an answer for a name the CPL has since replaced is
   // dropped rather than shown against the current one.
   const checkSequence = useRef(0);
-  // A settled verdict is not asked for again on every blur; only an
-  // unverified one is worth retrying, because the provider may be back.
+  // What the field already knows about a name. A settled verdict is not asked
+  // for again on every blur; only an unverified one is worth retrying, because
+  // the provider may be back. A name already being checked is not asked for
+  // twice either: confirming disables this field, which blurs it a second
+  // time, and the provider allows thirty domain checks a minute across the
+  // account.
   const lastCheck = useRef<Readonly<{
     domain: string;
-    settled: boolean;
+    state: "checking" | "retryable" | "settled";
   }> | null>(null);
 
   // The Server Action re-runs this exact normalizer, so the field refuses what
@@ -352,11 +356,15 @@ export function SetupSendingDialog({
   );
   const domainRefused =
     availability.status === "taken" || availability.status === "restricted";
+  // A check in flight is not a reason to hold the order. Pressing confirm is
+  // what blurs the field, so a control that goes inert while the check it just
+  // started runs swallows the click that started it and says nothing (PRO-38).
+  // Confirming during a check loses nothing: the Server Action simulates the
+  // whole order and reports its refusals per field. A settled `taken` or
+  // `restricted` verdict is a refusal with a message attached, so it still
+  // holds the order.
   const canSubmit =
-    normalizedDomain.ok &&
-    complete.length === inboxes.length &&
-    availability.status !== "checking" &&
-    !domainRefused;
+    normalizedDomain.ok && complete.length === inboxes.length && !domainRefused;
 
   const domainRefusal =
     state.status === "error" &&
@@ -371,11 +379,12 @@ export function SetupSendingDialog({
     if (!normalized.ok) return;
     if (
       lastCheck.current?.domain === normalized.value &&
-      lastCheck.current.settled
+      lastCheck.current.state !== "retryable"
     ) {
       return;
     }
     const sequence = ++checkSequence.current;
+    lastCheck.current = { domain: normalized.value, state: "checking" };
     setAvailability({ status: "checking" });
     let verdict: Awaited<ReturnType<typeof checkSendingDomainAction>>;
     try {
@@ -386,8 +395,10 @@ export function SetupSendingDialog({
     if (sequence !== checkSequence.current) return;
     lastCheck.current = {
       domain: normalized.value,
-      settled:
-        verdict.outcome !== "unverified" && verdict.outcome !== "invalid",
+      state:
+        verdict.outcome === "unverified" || verdict.outcome === "invalid"
+          ? "retryable"
+          : "settled",
     };
     switch (verdict.outcome) {
       case "available":

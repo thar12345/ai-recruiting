@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   addRoleSendingMailboxAction: vi.fn(),
@@ -1020,7 +1020,11 @@ describe("SetupSendingDialog", () => {
     expect(mocks.checkSendingDomainAction).toHaveBeenCalledTimes(1);
   });
 
-  it("announces the check while it runs and holds the order until it answers", async () => {
+  // PRO-38: the check is an early hint, not a gate. Pressing confirm is what
+  // blurs the field, so a confirm that goes inert while its own check runs
+  // swallows the click that started it. The order is still held by a settled
+  // refusal, which the cases below cover.
+  it("announces the check while it runs and leaves the order pressable", async () => {
     let answer: (value: { outcome: "available" }) => void = () => undefined;
     mocks.checkSendingDomainAction.mockImplementation(
       () =>
@@ -1043,7 +1047,7 @@ describe("SetupSendingDialog", () => {
     expect(status).toHaveAttribute("aria-live", "polite");
     expect(
       screen.getByRole("button", { name: "Set up sending" }),
-    ).toBeDisabled();
+    ).toBeEnabled();
 
     answer({ outcome: "available" });
 
@@ -1051,6 +1055,117 @@ describe("SetupSendingDialog", () => {
     expect(
       screen.getByRole("button", { name: "Set up sending" }),
     ).toBeEnabled();
+  });
+
+  /**
+   * A pointer press blurs whatever held focus before the click is dispatched,
+   * and neither a browser nor jsdom submits a form from a control the press
+   * has just disabled. Every other case here leaves the domain field before
+   * pressing anything, which is the habit that hid PRO-38.
+   */
+  function pressWithPointer(control: HTMLElement): void {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused !== control) {
+      fireEvent.blur(focused);
+    }
+    fireEvent.click(control);
+  }
+
+  // PRO-38: the CPL who is certain what they want types it and goes straight
+  // for the button, so the press itself is what leaves the field and starts
+  // the check. The order must go through on that press, and say it is going.
+  it("orders on the first press even though that press starts the check", async () => {
+    let recordOrder: (value: {
+      code: "domain-ordered";
+      note: null;
+      status: "success";
+    }) => void = () => undefined;
+    mocks.setupRoleSendingAction.mockImplementation(
+      () =>
+        new Promise<{
+          code: "domain-ordered";
+          note: null;
+          status: "success";
+        }>((resolve) => {
+          recordOrder = resolve;
+        }),
+    );
+    // React holds an async action open until it settles, and an action left
+    // pending by a failed assertion stalls the commits every later test in
+    // this file waits on. Settle it however this case ends.
+    onTestFinished(() => {
+      recordOrder({ code: "domain-ordered", note: null, status: "success" });
+    });
+    // The check never answers, so the press lands squarely while it is in
+    // flight rather than depending on how fast the provider replies.
+    mocks.checkSendingDomainAction.mockImplementation(
+      () => new Promise<never>(() => undefined),
+    );
+    const onOrdered = vi.fn();
+    openSetupDialog(onOrdered);
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      signatureText: "Sarah Chen",
+    });
+    const domain = screen.getByLabelText("Domain");
+    domain.focus();
+    fireEvent.change(domain, { target: { value: "warprecruiting.com" } });
+
+    pressWithPointer(screen.getByRole("button", { name: "Set up sending" }));
+
+    await waitFor(() => {
+      expect(mocks.setupRoleSendingAction).toHaveBeenCalledTimes(1);
+    });
+    // One press, one check. Confirming disables the domain field, which blurs
+    // it a second time while the first check is still in flight, and that
+    // second blur must not spend another of the account's thirty checks a
+    // minute on a name already being checked.
+    expect(mocks.checkSendingDomainAction).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByRole("button", { name: "Setting up…" }),
+    ).toBeVisible();
+
+    recordOrder({ code: "domain-ordered", note: null, status: "success" });
+
+    await waitFor(() => {
+      expect(onOrdered).toHaveBeenCalledWith(null);
+    });
+    expect(mocks.setupRoleSendingAction).toHaveBeenCalledTimes(1);
+  });
+
+  // A settled verdict is a refusal with a message attached rather than a race,
+  // so it still holds the order however the CPL presses.
+  it("holds the order on a settled taken verdict and says why", async () => {
+    mocks.checkSendingDomainAction.mockResolvedValue({
+      outcome: "taken",
+      suggestions: ["warphiring.com"],
+    });
+    openSetupDialog();
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      signatureText: "Sarah Chen",
+    });
+    const domain = screen.getByLabelText("Domain");
+    domain.focus();
+
+    fireEvent.blur(domain);
+
+    expect(await screen.findByText("Taken")).toBeVisible();
+    const confirm = screen.getByRole("button", { name: "Set up sending" });
+    expect(confirm).toBeDisabled();
+    expect(
+      screen.getByText(
+        "Someone already owns this domain. Pick an alternative below or edit the name.",
+      ),
+    ).toBeVisible();
+
+    pressWithPointer(confirm);
+
+    expect(mocks.setupRoleSendingAction).not.toHaveBeenCalled();
   });
 
   it("offers a taken domain's alternatives and checks the one picked", async () => {
