@@ -1,0 +1,27 @@
+{
+  "email_date_data": {
+    "sarah@example.invalid": {
+      "2026-09-03": {
+        "sent": 10,
+        "landed_inbox": 8,
+        "landed_spam": 2,
+        "received": 10
+      },
+      "2026-09-04": {
+        "sent": 5,
+        "landed_inbox": 5,
+        "received": 5
+      }
+    }
+  },
+  "aggregate_data": {
+    "sarah@example.invalid": {
+      "sent": 15,
+      "landed_inbox": 13,
+      "landed_spam": 2,
+      "received": 15,
+      "health_score_label": "87%",
+      "health_score": 87
+    }
+  }
+}

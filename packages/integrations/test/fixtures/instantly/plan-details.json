@@ -1,0 +1,102 @@
+{
+  "organization_id": "ee7906ba-0e84-47f6-94e7-674c68aac310",
+  "organization_name": "Example Workspace",
+  "subscriptions": {
+    "outreach": {
+      "plan_name": "Hyper Growth",
+      "addons_qty": 0,
+      "total_lead_limit": 25000,
+      "current_lead_count": 0,
+      "base_lead_limit": 25000,
+      "interval": "month",
+      "current_period_end": 1790897527,
+      "cancel_at_time": null,
+      "price_in_dollars": 97,
+      "product_id": "pid_hg_v1"
+    },
+    "credits": {
+      "plan_name": "Free Trial",
+      "total_credits": 100,
+      "available_credits": 1000,
+      "interval": null,
+      "current_period_end": null,
+      "cancel_at_time": null,
+      "price_in_dollars": null,
+      "product_id": "pid_free",
+      "price_option_id": null
+    },
+    "bundle": {
+      "plan_name": null,
+      "total_lead_limit": 0,
+      "current_lead_count": 0,
+      "base_lead_limit": 0,
+      "interval": null,
+      "current_period_end": null,
+      "cancel_at_time": null,
+      "price_in_dollars": null,
+      "product_id": null
+    },
+    "crm": {
+      "plan_name": null,
+      "interval": null,
+      "current_period_end": null,
+      "cancel_at_time": null,
+      "price_in_dollars": null,
+      "product_id": null,
+      "available_credits": null,
+      "plan_limit": null
+    },
+    "website_visitors": {
+      "plan_name": null,
+      "interval": null,
+      "current_period_end": null,
+      "cancel_at_time": null,
+      "price_in_dollars": null,
+      "product_id": null,
+      "available_credits": null,
+      "plan_limit": null
+    },
+    "inbox_placement": {
+      "plan_name": null,
+      "interval": null,
+      "current_period_end": null,
+      "cancel_at_time": null,
+      "price_in_dollars": null,
+      "product_id": null,
+      "available_credits": null,
+      "plan_limit": null
+    }
+  },
+  "addons": {
+    "outreach": {
+      "product_id": "pid_addon_25kl_v1",
+      "unit_lead_limit": 25000,
+      "existing_quantity": 0,
+      "max_quantity": 20,
+      "interval": null,
+      "can_purchase": true,
+      "purchase_blocked_reason": null,
+      "annual_discount_percent": 20,
+      "monthly_pricing_tiers": [
+        {
+          "from_quantity": 1,
+          "to_quantity": 5,
+          "price_in_dollars": 87
+        }
+      ]
+    },
+    "credits": {
+      "product_id": "pid_addon_ic_50k_v1",
+      "annual_product_id": "pid_addon_ic_50k_v1_annual",
+      "unit_credits": 50000,
+      "annual_unit_credits": 600000,
+      "existing_quantity": 0,
+      "max_quantity": 10,
+      "interval": null,
+      "can_purchase": false,
+      "purchase_blocked_reason": "hyper_credits_plan_required",
+      "monthly_price_in_dollars": 425,
+      "annual_price_in_dollars": 5100
+    }
+  }
+}
