@@ -2,13 +2,13 @@
 
 | Field                    | Value                                                                             |
 | ------------------------ | --------------------------------------------------------------------------------- |
-| Status                   | `Draft`                                                                           |
+| Status                   | `Active`                                                                          |
 | Owner                    | Tharsihan (Engineer B)                                                            |
 | Tracking                 | Linear project "Sending infrastructure (Instantly)", 32 tickets in six milestones |
 | Target                   | V1 — PRD §3.4 "Sending infrastructure"                                            |
 | Target branch            | `main`                                                                            |
 | Verified repository base | `eae383ecb20a49720a7e3ee5a6f4f67bab15b038`                                        |
-| Last verified            | `2026-09-02`                                                                      |
+| Last verified            | `2026-09-03`                                                                      |
 | Review cadence           | After each slice merges, and whenever an Instantly observation changes a row      |
 
 ## Outcome
@@ -278,15 +278,15 @@ of them contend for `supabase/migrations` and the local Supabase instance. R1
 is placed as soon as S3 can observe it so the warm-up clock runs while S4 and
 S5 are built.
 
-| ID  | Outcome                                                                  | Branch                             | Base branch/PR | Base SHA                                   | Depends on | Owner     | Status  | PR    |
-| --- | ------------------------------------------------------------------------ | ---------------------------------- | -------------- | ------------------------------------------ | ---------- | --------- | ------- | ----- |
-| S0  | The account's plan, entitlements and shapes are observed and recorded    | `docs/instantly-observations`      | `main`         | `eae383ecb20a49720a7e3ee5a6f4f67bab15b038` | `N/A`      | Tharsihan | Planned | `N/A` |
-| S1  | The outbox is drained and the setup event is registered                  | `feat/drain-the-outbox`            | `main`         | `eae383ecb20a49720a7e3ee5a6f4f67bab15b038` | `N/A`      | Tharsihan | Planned | `N/A` |
-| S2  | A retried dispatch cannot place a second paid order                      | `feat/provider-effect-store`       | `S1`           | `<record at branch time>`                  | `S1`       | Tharsihan | Planned | `N/A` |
-| S3  | Warm-up state on the card is Instantly's, not a fixture's                | `feat/instantly-warmup-sync`       | `S2`           | `<record at branch time>`                  | `S0, S2`   | Tharsihan | Planned | `N/A` |
-| R1  | One pilot Role's domain is really ordered and warming                    | `N/A` (operational act)            | `N/A`          | `N/A`                                      | `S3`       | Tharsihan | Planned | `N/A` |
-| S4  | Setting up sending really orders a domain and its mailboxes              | `feat/instantly-provisioning`      | `S3`           | `<record at branch time>`                  | `S3`       | Tharsihan | Planned | `N/A` |
-| S5  | The card, the register and Settings tell the truth, including on failure | `feat/sending-provisioning-states` | `S4`           | `<record at branch time>`                  | `S4`       | Tharsihan | Planned | `N/A` |
+| ID  | Outcome                                                                  | Branch                             | Base branch/PR | Base SHA                                   | Depends on | Owner     | Status  | PR                     |
+| --- | ------------------------------------------------------------------------ | ---------------------------------- | -------------- | ------------------------------------------ | ---------- | --------- | ------- | ---------------------- |
+| S0  | The account's plan, entitlements and shapes are observed and recorded    | `docs/instantly-observations`      | `main`         | `eae383ecb20a49720a7e3ee5a6f4f67bab15b038` | `N/A`      | Tharsihan | Done    | #181                   |
+| S1  | The outbox is drained and the setup event is registered                  | `feat/generalize-outbox-dispatch*` | `main`         | `6563280`                                  | `N/A`      | Tharsihan | Done    | #182–#190              |
+| S2  | A retried dispatch cannot place a second paid order                      | `feat/provider-effect-store*`      | `S1`           | `5400496`                                  | `S1`       | Tharsihan | Done    | #194, #195             |
+| S3  | Warm-up state on the card is Instantly's, not a fixture's                | `feat/instantly-warmup-sync*`      | `S2`           | `77cc685`                                  | `S0, S2`   | Tharsihan | Active  | #198, #199, #201, #202 |
+| R1  | One pilot Role's domain is really ordered and warming                    | `N/A` (operational act)            | `N/A`          | `N/A`                                      | `S3`       | Tharsihan | Planned | `N/A`                  |
+| S4  | Setting up sending really orders a domain and its mailboxes              | `feat/instantly-provisioning`      | `S3`           | `<record at branch time>`                  | `S3`       | Tharsihan | Planned | `N/A`                  |
+| S5  | The card, the register and Settings tell the truth, including on failure | `feat/sending-provisioning-states` | `S4`           | `<record at branch time>`                  | `S4`       | Tharsihan | Planned | `N/A`                  |
 
 ### Stack rules
 
@@ -923,13 +923,13 @@ fixture-backed.
 
 ## Validation evidence
 
-| Scope      | Command or evidence                 | Result  | SHA/date             | Owner     |
-| ---------- | ----------------------------------- | ------- | -------------------- | --------- |
-| Narrow     | per-slice tests above               | Planned | `eae383e`/2026-09-02 | Tharsihan |
-| Repository | `pnpm check`                        | Planned | `eae383e`/2026-09-02 | Tharsihan |
-| Repository | `pnpm check:foundation`             | Planned | `eae383e`/2026-09-02 | Tharsihan |
-| Repository | `pnpm test:e2e`                     | Planned | `eae383e`/2026-09-02 | Tharsihan |
-| Remote CI  | Verify + Database foundation per PR | Planned | `eae383e`/2026-09-02 | Tharsihan |
+| Scope      | Command or evidence                 | Result                                                                                 | SHA/date             | Owner     |
+| ---------- | ----------------------------------- | -------------------------------------------------------------------------------------- | -------------------- | --------- |
+| Narrow     | per-slice tests above               | Green through S3.6                                                                     | `8a54b11`/2026-09-03 | Tharsihan |
+| Repository | `pnpm check`                        | Green on every PR through #202                                                         | `8a54b11`/2026-09-03 | Tharsihan |
+| Repository | `pnpm check:foundation`             | Green on every database or worker PR through #202                                      | `8a54b11`/2026-09-03 | Tharsihan |
+| Repository | `pnpm test:e2e`                     | Green on #198 (identity split)                                                         | `e00d76c`/2026-09-03 | Tharsihan |
+| Remote CI  | Verify + Database foundation per PR | Green on #180–#201; staging deploy run 33710972263 green with six functions registered | `054cf5b`/2026-09-03 | Tharsihan |
 
 ## Open decisions
 
@@ -955,6 +955,10 @@ fixture-backed.
 | `2026-09-02` | `eae383e` | CPL-experience review of the whole journey. Adopted: add a mailbox after setup via an extra-accounts order and a second event; edit name and signature until first send, carried by the sync; simulation as the submit-time check with no price shown; CPL-fixable versus Provena-ops failure split; collapsed line shows the next actionable fact; mailbox terminology and stale copy fixed. Deferred: overview entry point, cross-Role summary, retire, provisioning-duration copy, prefill, notifications                                                 | Owner declares the plan final                                                   |
 | `2026-09-02` | `0e64231` | Plan declared final. Five independent re-verifications of the surveys at this head; drift recorded beside the notes. Implementation plan written: 32 tickets in six waves on an eight-migration spine. Two sequencing changes, no decision change: the first/last-name split lands before the S3 sync because the sync compares those columns; S5's retire command needs the one-domain-per-Role key replaced by a partial unique index                                                                                                                      | Create the Linear tickets; start wave 0 in parallel and S1.3 on the spine       |
 | `2026-09-02` | `6563280` | Main moved 30 commits under wave 0: the A2 Role Brain slices landed an outbox dispatcher (`dispatch-a2-outbox-v1`), the three claim/publish/fail functions and an adapter, all locked to two role-brain events; wave 0 branches were rebased onto it and opened as PRs #180–#187. S1 is now a generalization of that dispatcher rather than a new one; S1.2 (drop the external event id) is cancelled because the merged adapter verifies that id; pgTAP suites 16–19 are taken so ours start at 20. Survey in the notes folder (`survey_a2_outbox_main.md`) | Merge wave 0 PRs in order; start S1.3 as rewritten in PRO-12                    |
+| `2026-09-03` | `9bfa028` | Wave 0 merged (#180–#187): redacted Instantly fixtures, outbox event names, effect subject identity, `SendingInfrastructurePort` and fake, config lockstep, the Instantly adapter, the internal sending-orders route. CI gitleaks scoped to the PR's own history (#192) after another branch tripped it                                                                                                                                                                                                                                                      | Wave 1: generalize A2's dispatcher                                              |
+| `2026-09-03` | `5400496` | Wave 1 merged (#188–#190): `claim_outbox_events` takes a registry-shaped event list, the worker adapters and live lane (`test:worker-foundation`), `dispatch-outbox-v1` on a one-minute cron plus scan event; A2's `pg_catalog.integer` cast and single-function deploy assertions fixed on the way. B1 done: staging deploy run 33710972263 green; Inngest Cloud shows six functions and `dispatch-outbox-v1` draining with no failures                                                                                                                     | Wave 2: the provider-effect store                                               |
+| `2026-09-03` | `77cc685` | Wave 2 merged (#194, #195): provider-effect functions over `app.idempotency_records` with claim, complete, fail, ambiguous and release; the database adapter and a conformance suite shared with the in-memory fake. B2 evidence recorded in Linear                                                                                                                                                                                                                                                                                                          | Wave 3: identity split, then the warm-up sync                                   |
+| `2026-09-03` | `054cf5b` | Wave 3 so far: `first_name`/`last_name` replace `sender_display_name` (#198, UI reviewed); warm-up sync writers, the global connection row and cap columns (#199; the migration seed was removed after the backup drill duplicated it, so the first probe creates the row); the `SendingSyncStore` port, worker adapters and in-memory store (#201). `reconcile-provider-v1` (#202) open: probe, observe, configure once, identity carry, `provider_not_configured` without a key                                                                            | Merge #202; B3 needs `INSTANTLY_API_KEY` in staging and a deploy; then R1       |
 
 ## Completion and archive
 
