@@ -8,12 +8,16 @@ export {
   outboxEventRegistry,
   roleBrainDiffRequestedEnvelopeSchema,
   roleBrainGenerationRequestedEnvelopeSchema,
+  roleSendingMailboxRequestedEnvelopeSchema,
+  roleSendingSetupRequestedEnvelopeSchema,
   validateOutboxEvent,
   type OutboxEventEnvelope,
   type OutboxEventName,
   type OutboxEventRegistryEntry,
   type OutboxEventValidationError,
   type OutboxEventValidationResult,
+  type RoleSendingMailboxRequestedEnvelope,
+  type RoleSendingSetupRequestedEnvelope,
 } from "./outbox-events.ts";
 export {
   roleBrainDiffJsonSchema,
