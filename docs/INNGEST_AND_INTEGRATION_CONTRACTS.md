@@ -1,7 +1,7 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime and the A2 Role Brain generation and weekly-diff slices are implemented. A2 registers and dispatches exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`, then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. A3 registers a separate singleton Company-only dispatcher and fenced `generate-company-brain-v1` worker for exactly `provena/company-brain.generate.requested.v1`. Its bounded OpenAI adapter requires web search and strict output; missing configuration selects a controlled no-call result. Neither A2 nor A3 can claim Outreach or Engineer B events. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
-**Last updated:** September 2, 2026<br>
+**Status:** Neutral workflow runtime and the A2 Role Brain generation and weekly-diff slices are implemented. A2 registers and dispatches exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`, then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. A3 registers a separate singleton Company-only dispatcher and fenced `generate-company-brain-v1` worker for exactly `provena/company-brain.generate.requested.v1`. Its bounded OpenAI adapter requires web search and strict output; missing configuration selects a controlled no-call result. A daily 02:17 UTC scheduler persists at most 25 due monthly Company refresh intents and makes no provider call itself; the shared generator reloads section ownership and applies only exact-base machine-owned changes. Neither A2 nor A3 can claim Outreach or Engineer B events. The generic dispatcher, provider-effect reconciliation, webhook inbox, Slack, outreach, and remaining business contracts below are still targets.<br>
+**Last updated:** September 3, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
 This document constrains future feature implementations. The separate workflow
@@ -143,8 +143,11 @@ expired two-minute generation leases and ten-minute published-but-unregistered
 starts, then applies the same per-row publication discipline through the
 Company-only functions. A Company row older than 24 hours atomically
 dead-letters the row, fails its exact pending job, and opens a content-free
-operator task. P1 keeps this composition test-only; production registration and
-the real research adapter belong to P3.
+operator task. The checked production composition registers the bounded
+research adapter. `enqueue-due-company-brain-refreshes-v1` runs daily at 02:17 UTC with
+concurrency one and calls only the bounded database enqueue function. The
+ordinary minute dispatcher later publishes those committed IDs-only intents;
+the scheduler never invokes OpenAI directly.
 
 Alert thresholds: oldest eligible unpublished row over 2 minutes, over 100 eligible rows, any interactive row over 1 minute, or any dead letter.
 

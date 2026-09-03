@@ -1,6 +1,7 @@
 import {
   companyBrainSections,
   deriveCompanyBrainContentState,
+  nextCompanyBrainRefreshDueAt,
   type CompanyBrainContentState,
   type CompanyBrainCoverage,
   type CompanyBrainItemOrigin,
@@ -150,7 +151,21 @@ export type CompanyBrainView = Readonly<{
   companyId: string;
   content: CompanyBrainContentView;
   lockVersion: number | null;
+  refresh: CompanyBrainRefreshView;
   research: CompanyBrainResearchView;
+}>;
+
+export type CompanyBrainRefreshView = Readonly<{
+  dueAt: Date | null;
+  state:
+    | "active"
+    | "due"
+    | "human_owned"
+    | "legacy_available"
+    | "not_available"
+    | "not_due"
+    | "retryable";
+  terminalJobId: string | null;
 }>;
 
 export type LoadCompanyBrainStateResult =
@@ -290,6 +305,84 @@ function contentView(
   });
 }
 
+function refreshView(
+  snapshot: CompanyBrainReadSnapshot,
+  content: CompanyBrainContentView,
+  research: CompanyBrainResearchView,
+  asOf: Date,
+): CompanyBrainRefreshView {
+  if (content.state === "absent") {
+    return Object.freeze({
+      dueAt: null,
+      state: "not_available",
+      terminalJobId: null,
+    });
+  }
+  if (
+    research.state === "pending" ||
+    research.state === "processing" ||
+    research.state === "retrying"
+  ) {
+    return Object.freeze({ dueAt: null, state: "active", terminalJobId: null });
+  }
+  const hasMachine = content.sections.some(
+    (section) => section.provenance === "ai_researched",
+  );
+  const hasLegacy = content.sections.some(
+    (section) => section.provenance === "legacy_unverified",
+  );
+  if (!hasMachine && !hasLegacy) {
+    return Object.freeze({
+      dueAt: null,
+      state: "human_owned",
+      terminalJobId: null,
+    });
+  }
+  if (
+    research.state === "failed" ||
+    research.state === "dead_lettered" ||
+    research.state === "stale"
+  ) {
+    return Object.freeze({
+      dueAt: null,
+      state: "retryable",
+      terminalJobId: research.jobId,
+    });
+  }
+  const machineDates = content.sections
+    .filter((section) => section.provenance === "ai_researched")
+    .map((section) => section.researchedAt)
+    .filter((value): value is Date => value !== null);
+  if (!hasMachine) {
+    return Object.freeze({
+      dueAt: null,
+      state: hasLegacy ? "legacy_available" : "human_owned",
+      terminalJobId: null,
+    });
+  }
+  const successfulJobAt =
+    snapshot.latestJob?.status === "succeeded"
+      ? snapshot.latestJob.completedAt
+      : null;
+  const latest = [
+    ...machineDates,
+    ...(successfulJobAt === null ? [] : [successfulJobAt]),
+  ].sort((left, right) => right.getTime() - left.getTime())[0];
+  if (latest === undefined) {
+    return Object.freeze({
+      dueAt: null,
+      state: "not_available",
+      terminalJobId: null,
+    });
+  }
+  const dueAt = nextCompanyBrainRefreshDueAt(latest);
+  return Object.freeze({
+    dueAt,
+    state: dueAt <= asOf ? "due" : "not_due",
+    terminalJobId: null,
+  });
+}
+
 export async function loadCompanyIdentity(
   companies: CompanyBrainReadPort,
   query: CompanyReadActor & Readonly<{ slug: string }>,
@@ -329,6 +422,7 @@ export async function loadCompanyBrainState(
     return Object.freeze({ error: error ?? notFound, ok: false });
   }
   const content = contentView(result.value);
+  const research = researchView(result.value.latestJob, content, query.asOf);
   return Object.freeze({
     ok: true,
     view: Object.freeze({
@@ -336,7 +430,8 @@ export async function loadCompanyBrainState(
       companyId: result.value.companyId,
       content,
       lockVersion: result.value.lockVersion,
-      research: researchView(result.value.latestJob, content, query.asOf),
+      refresh: refreshView(result.value, content, research, query.asOf),
+      research,
     }),
   });
 }

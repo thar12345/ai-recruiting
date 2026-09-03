@@ -100,12 +100,14 @@ function databaseHandle(
       outcome: "actor_forbidden",
     }),
     recoverCompanyBrainGenerations: vi.fn().mockResolvedValue([]),
+    enqueueDueCompanyBrainRefreshes: vi.fn().mockResolvedValue([]),
     registerCompanyBrainWorkflowRun: vi.fn().mockResolvedValue({
       jobStatus: null,
       outcome: "not_found",
       versionId: null,
     }),
     retryCompanyBrainGeneration: vi.fn(),
+    requestCompanyBrainRefresh: vi.fn(),
     startCompanyBrainGeneration: vi.fn(),
     editCompanyBrain: vi.fn(),
     addAllowlistMember: vi.fn().mockResolvedValue({

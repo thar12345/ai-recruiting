@@ -35,6 +35,15 @@ export {
   type RunCompanyBrainGenerationResult,
 } from "./company-brain-generation.ts";
 export {
+  enqueueDueCompanyBrainRefreshes,
+  requestCompanyBrainRefresh,
+  type CompanyBrainRefreshCommandResult,
+  type CompanyBrainRefreshError,
+  type CompanyBrainRefreshPort,
+  type EnqueuedCompanyBrainRefresh,
+  type RequestCompanyBrainRefreshResult,
+} from "./company-brain-refresh.ts";
+export {
   companyBrainReadSections,
   loadCompanyBrainState,
   loadCompanyIdentity,
@@ -46,6 +55,7 @@ export {
   type CompanyBrainReadPort,
   type CompanyBrainReadSnapshot,
   type CompanyBrainResearchView,
+  type CompanyBrainRefreshView,
   type CompanyBrainSectionSnapshot,
   type CompanyBrainSourceSnapshot,
   type CompanyBrainVersionSnapshot,

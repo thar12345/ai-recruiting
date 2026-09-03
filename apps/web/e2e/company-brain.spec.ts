@@ -203,6 +203,33 @@ test.describe("persisted Company page", () => {
     ).toBeVisible();
   });
 
+  test("queues explicit legacy re-research without hiding stored content", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createCompanyBrainFixture(
+      syntheticSession.ids.memberId,
+      "legacy",
+    );
+    await page.goto(`/companies/${fixture.slug}`);
+    await expect(
+      page.getByText("Persisted legacy what_they_do", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: brain.research.actions.refresh })
+      .click();
+    await expect(
+      page.getByText(brain.research.states.pending.title, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Persisted legacy what_they_do", { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText(brain.research.states.pending.title, { exact: true }),
+    ).toBeVisible();
+  });
+
   test("returns not-found and keeps preview identifiers non-navigable", async ({
     page,
   }) => {

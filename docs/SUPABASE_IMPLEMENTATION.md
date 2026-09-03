@@ -635,6 +635,8 @@ High-risk operations use typed wrappers over schema-qualified protected function
 - Web-only `private.start_company_brain_generation(...)` and
   `private.retry_company_brain_generation(...)`
 - Web-only `private.edit_company_brain(...)`
+- Web-only `private.request_company_brain_refresh(...)`
+- Worker-only `private.enqueue_due_company_brain_refreshes(...)`
 - `private.transition_candidacy(...)`
 - `private.record_submission_decision(...)`
 - `private.check_contact_safety(...)`
@@ -668,6 +670,17 @@ source-free and CPL-authored. Every changed, reordered, or cleared section
 requires a bounded private reason and records CPL ownership.
 The idempotency record replays the original version, while no-op and stale
 submissions create no history.
+Refresh intent uses the nullable trigger/base/bucket columns installed with
+generation. Database UTC defines the month bucket and one-calendar-month due
+date. The worker sweep locks and selects at most 25 due active Brains with a
+machine-owned section, no active job, and no current-bucket intent; it appends
+an IDs-only job/outbox pair and makes no provider call. The active-Member
+command requires exact current pointer/lock operands and permits a due request,
+an exact failed/stale successor, or explicit legacy re-research. Claim reloads
+ownership before creating an AI run. Completion preserves CPL/mixed sections
+and their lineage, applies supported machine changes only against the captured
+base, and records stale, skipped, or no-change terminal evidence without moving
+the pointer.
 
 ### Vault credential boundary
 

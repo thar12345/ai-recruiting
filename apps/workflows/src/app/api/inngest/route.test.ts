@@ -103,7 +103,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 9,
+      function_count: 10,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",

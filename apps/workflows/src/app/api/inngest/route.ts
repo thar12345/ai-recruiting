@@ -25,6 +25,7 @@ import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brai
 import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-brain-outbox-dispatcher";
 import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
+import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-brains";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -66,6 +67,7 @@ function createHandlers(config: WorkflowsConfig) {
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createCompanyBrainOutboxDispatcher(client, database),
         createGenerateCompanyBrain(client, database, companyResearch),
+        createRefreshCompanyBrains(client, database),
       ],
     }),
   };

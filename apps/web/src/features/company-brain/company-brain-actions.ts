@@ -7,8 +7,10 @@ import { randomUUID } from "node:crypto";
 import {
   editCompanyBrain,
   retryCompanyBrainGeneration,
+  requestCompanyBrainRefresh,
   startCompanyBrainGeneration,
   type RequestCompanyBrainRecoveryResult,
+  type RequestCompanyBrainRefreshResult,
   type EditCompanyBrainResult,
 } from "@provena/application";
 import { companyBrainSections } from "@provena/domain";
@@ -39,6 +41,12 @@ const editKeys = new Set([
   "expectedLockVersion",
   "idempotencyKey",
   "snapshot",
+]);
+const refreshKeys = new Set([
+  ...baseKeys,
+  "expectedCurrentVersionId",
+  "expectedLockVersion",
+  "expectedTerminalRefreshJobId",
 ]);
 const companySlugSchema = z
   .string()
@@ -71,6 +79,15 @@ const editFormSchema = z
     expectedLockVersion: lockVersionSchema,
     idempotencyKey: z.uuid(),
     snapshot: z.string().max(100_000),
+  })
+  .strict();
+const refreshSchema = startSchema
+  .extend({
+    expectedCurrentVersionId: z.uuid(),
+    expectedLockVersion: lockVersionSchema,
+    expectedTerminalRefreshJobId: z
+      .union([z.uuid(), z.literal("")])
+      .transform((value) => (value === "" ? null : value)),
   })
   .strict();
 const editItemSchema = z
@@ -166,6 +183,52 @@ async function finishRecovery(
   });
   revalidatePath(`/companies/${companySlug}`);
   return Object.freeze({ jobId: result.recovery.jobId, status: "success" });
+}
+
+function refreshFailureState(
+  result: Extract<RequestCompanyBrainRefreshResult, { ok: false }>,
+): CompanyBrainRecoveryActionState {
+  if (result.error.kind === "forbidden") redirect("/not-authorized");
+  if (result.error.kind === "not_found") return failed("not_found");
+  return failed("conflict");
+}
+
+/** Queue a due or exact terminal-successor refresh for the current Brain. */
+export async function requestCompanyBrainRefreshAction(
+  _previousState: CompanyBrainRecoveryActionState,
+  formData: FormData,
+): Promise<CompanyBrainRecoveryActionState> {
+  const actor = await requireActiveMember();
+  const input = refreshSchema.safeParse(exactInput(formData, refreshKeys));
+  if (!input.success) return failed("conflict");
+  const correlationId = randomUUID();
+  const database = createDatabase(loadWebServerConfig().databaseUrl, {
+    runtime: "web",
+  });
+  let result: RequestCompanyBrainRefreshResult;
+  try {
+    result = await requestCompanyBrainRefresh(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      companyId: input.data.companyId,
+      correlationId,
+      expectedCurrentVersionId: input.data.expectedCurrentVersionId,
+      expectedLockVersion: input.data.expectedLockVersion,
+      expectedTerminalRefreshJobId: input.data.expectedTerminalRefreshJobId,
+      idempotencyKey: input.data.idempotencyKey,
+    });
+  } catch {
+    return failed("unavailable");
+  } finally {
+    await database.close().catch(() => undefined);
+  }
+  if (!result.ok) return refreshFailureState(result);
+  scheduleCommittedOutboxWake({
+    correlationId,
+    outboxEventId: result.refresh.outboxEventId,
+  });
+  revalidatePath(`/companies/${input.data.companySlug}`);
+  return Object.freeze({ jobId: result.refresh.jobId, status: "success" });
 }
 
 /** Queue the first bounded Company research run for an exact active Member. */

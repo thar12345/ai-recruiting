@@ -14,6 +14,13 @@ const actor = Object.freeze({
 });
 const companyId = "00000000-0000-4000-8000-000000000301";
 const now = new Date("2026-09-02T17:00:00.000Z");
+const sectionNames = [
+  "what_they_do",
+  "stage_and_funding",
+  "competitor",
+  "talent_source",
+  "selling_point",
+] as const;
 
 function snapshot(
   overrides: Partial<CompanyBrainReadSnapshot> = {},
@@ -62,13 +69,6 @@ describe("Company Brain reads", () => {
   });
 
   it("keeps content state independent from a pending refresh", async () => {
-    const sectionNames = [
-      "what_they_do",
-      "stage_and_funding",
-      "competitor",
-      "talent_source",
-      "selling_point",
-    ] as const;
     const repository = port(
       snapshot({
         currentVersion: Object.freeze({
@@ -135,6 +135,51 @@ describe("Company Brain reads", () => {
     ).resolves.toMatchObject({
       ok: true,
       view: { content: { state: "absent" }, research: { state: "retrying" } },
+    });
+  });
+
+  it("keeps an all-human Brain non-retryable after a stale refresh", async () => {
+    const repository = port(
+      snapshot({
+        currentVersion: Object.freeze({
+          createdAt: now,
+          schemaVersion: 2,
+          sections: Object.freeze(
+            sectionNames.map((section) =>
+              Object.freeze({
+                coverage: "unknown" as const,
+                items: Object.freeze([]),
+                provenance: "cpl_edited" as const,
+                researchedAt: null,
+                section,
+              }),
+            ),
+          ),
+          versionId: "00000000-0000-4000-8000-000000000501",
+          versionNumber: 2,
+        }),
+        latestJob: Object.freeze({
+          completedAt: now,
+          createdAt: now,
+          errorCode: "stale_superseded",
+          executionAttemptCount: 1,
+          heartbeatAt: now,
+          jobId: "00000000-0000-4000-8000-000000000601",
+          leaseExpiresAt: null,
+          startedAt: now,
+          status: "cancelled",
+        }),
+      }),
+    );
+
+    await expect(
+      loadCompanyBrainState(repository, { ...actor, asOf: now, companyId }),
+    ).resolves.toMatchObject({
+      ok: true,
+      view: {
+        refresh: { state: "human_owned", terminalJobId: null },
+        research: { state: "stale" },
+      },
     });
   });
 

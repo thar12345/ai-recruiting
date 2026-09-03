@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   createDatabase: vi.fn(),
   edit: vi.fn(),
   redirect: vi.fn(),
+  refresh: vi.fn(),
   retry: vi.fn(),
   revalidatePath: vi.fn(),
   requireActiveMember: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
   editCompanyBrain: mocks.edit,
   retryCompanyBrainGeneration: mocks.retry,
+  requestCompanyBrainRefresh: mocks.refresh,
   startCompanyBrainGeneration: mocks.start,
 }));
 vi.mock("@provena/config/web-server", () => ({
@@ -40,6 +42,7 @@ import { idleCompanyBrainEditActionState } from "./company-brain-edit-action-sta
 import {
   editCompanyBrainAction,
   retryCompanyBrainGenerationAction,
+  requestCompanyBrainRefreshAction,
   startCompanyBrainGenerationAction,
 } from "./company-brain-actions";
 
@@ -91,6 +94,14 @@ function editForm(): FormData {
   return form;
 }
 
+function refreshForm(terminalJobId = ""): FormData {
+  const form = startForm();
+  form.set("expectedCurrentVersionId", "99999999-9999-4999-8999-999999999999");
+  form.set("expectedLockVersion", "3");
+  form.set("expectedTerminalRefreshJobId", terminalJobId);
+  return form;
+}
+
 describe("Company Brain recovery Server Actions", () => {
   beforeEach(() => {
     mocks.close.mockReset().mockResolvedValue(undefined);
@@ -107,6 +118,7 @@ describe("Company Brain recovery Server Actions", () => {
       throw new Error(`redirect:${destination}`);
     });
     mocks.retry.mockReset();
+    mocks.refresh.mockReset();
     mocks.revalidatePath.mockReset();
     mocks.requireActiveMember.mockReset().mockResolvedValue(actor);
     mocks.scheduleWake.mockReset();
@@ -122,6 +134,10 @@ describe("Company Brain recovery Server Actions", () => {
     };
     mocks.start.mockResolvedValue(success);
     mocks.retry.mockResolvedValue(success);
+    mocks.refresh.mockResolvedValue({
+      ok: true,
+      refresh: success.recovery,
+    });
   });
 
   it("queues an initial run before the best-effort wake", async () => {
@@ -169,9 +185,34 @@ describe("Company Brain recovery Server Actions", () => {
     });
   });
 
+  it("queues a refresh against the exact current version and optional terminal job", async () => {
+    await expect(
+      requestCompanyBrainRefreshAction(
+        idleCompanyBrainRecoveryActionState,
+        refreshForm(failedJobId),
+      ),
+    ).resolves.toEqual({ jobId, status: "success" });
+
+    expect(mocks.refresh).toHaveBeenCalledWith(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      companyId,
+      correlationId: expect.any(String),
+      expectedCurrentVersionId: "99999999-9999-4999-8999-999999999999",
+      expectedLockVersion: 3,
+      expectedTerminalRefreshJobId: failedJobId,
+      idempotencyKey,
+    });
+    expect(mocks.scheduleWake).toHaveBeenCalledWith({
+      correlationId: expect.any(String),
+      outboxEventId,
+    });
+  });
+
   it.each([
     ["start", startCompanyBrainGenerationAction, startForm],
     ["retry", retryCompanyBrainGenerationAction, retryForm],
+    ["refresh", requestCompanyBrainRefreshAction, refreshForm],
   ] as const)(
     "rejects unknown fields for %s before opening a database",
     async (_name, action, createForm) => {

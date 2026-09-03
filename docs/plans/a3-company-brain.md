@@ -1437,8 +1437,8 @@ P0 contract lock
 | P1  | Existing Company intent completes to an immutable, source-grounded Brain through deterministic fake research | `feat/a3-company-brain-generation` | `main` / #191  | `067967f023c2db3abdae2e063818226bdee14be0` | P0                    | Engineer A                     | In review   |
 | P2  | Persisted Company page exposes truthful read-only Brain/job/roles states while preserving B islands          | `feat/a3-company-page`             | P1 / #191      | `2881de9204a846e208c9fecdfb703ebf56cb6752` | P1                    | Engineer A; B seam review      | In review   |
 | P3  | Approved live environments run bounded OpenAI research and expose replay-safe Start/Retry; tests stay fake   | `feat/a3-openai-web-research`      | P2 / #193      | `bae2533a4325cefdc27a02fa382c8353dcbe17b5` | P2 and provider gates | Engineer A + Platform/Security | In review   |
-| P4  | Active Members create immutable CPL-edited versions with lineage and CAS                                     | `feat/a3-company-brain-edits`      | P3 / #196      | `ef8f326f24c092d2fea695f4fdda7f4c03bf4a3b` | P3                    | Engineer A                     | In progress |
-| P5  | Monthly research refreshes only machine-owned sections and cannot overwrite edits                            | `feat/a3-company-brain-refresh`    | P4 branch/PR   | Record exact P4 head before branch cut     | P4                    | Engineer A + Platform          | Planned     |
+| P4  | Active Members create immutable CPL-edited versions with lineage and CAS                                     | `feat/a3-company-brain-edits`      | P3 / #196      | `ef8f326f24c092d2fea695f4fdda7f4c03bf4a3b` | P3                    | Engineer A                     | In review   |
+| P5  | Monthly research refreshes only machine-owned sections and cannot overwrite edits                            | `feat/a3-company-brain-refresh`    | P4 / #197      | `769018edd38ee3d26d21ff72ebad5fccaba59370` | P4                    | Engineer A + Platform          | In progress |
 | P6  | Full synthetic journey, operational docs, and current-boundary statements are evidenced                      | `test/a3-company-brain-journey`    | P5 branch/PR   | Record exact P5 head before branch cut     | P5                    | Engineer A + QA/Platform       | Planned     |
 
 Every PR targets its immediate predecessor. Before cutting a successor, update
@@ -2202,25 +2202,25 @@ the metadata columns.
 
 **Acceptance criteria:**
 
-- [ ] Repeated scheduler delivery for a Company/month creates at most one active
+- [x] Repeated scheduler delivery for a Company/month creates at most one active
       job/outbox; no provider is called by the scheduler.
-- [ ] A due machine-only Brain refreshes through the same bounded,
+- [x] A due machine-only Brain refreshes through the same bounded,
       source-grounded generation path and appends one immutable version.
-- [ ] CPL-edited/mixed sections preserve canonical content, provenance,
+- [x] CPL-edited/mixed sections preserve canonical content, provenance,
       lineage, ordinals, and citation mappings (excluding new row/version/FK
       IDs); a newly unknown result cannot erase an older supported machine
       section.
-- [ ] Edit-during-research produces a stale terminal outcome with no new
+- [x] Edit-during-research produces a stale terminal outcome with no new
       version/pointer and no retry loop.
-- [ ] Identical/unknown-only refresh output that applies no content/source
+- [x] Identical/unknown-only refresh output that applies no content/source
       change succeeds with retained run/usage evidence and no redundant
       version or pointer movement.
-- [ ] All-human, inactive, not-due, active-job, and already-bucketed Brains
+- [x] All-human, inactive, not-due, active-job, and already-bucketed Brains
       perform no provider call.
-- [ ] A failed/stale refresh with an existing current Brain can create one
+- [x] A failed/stale refresh with an existing current Brain can create one
       replay-safe successor against the new exact base; initial-generation
       retry cannot be misused for it.
-- [ ] Automatic scheduling skips legacy-unverified content; an explicit Member
+- [x] Automatic scheduling skips legacy-unverified content; an explicit Member
       re-research can replace only unedited legacy sections.
 
 **Failure-path requirements:** Duplicate cron/wake, month/time-zone boundary,

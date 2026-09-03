@@ -553,6 +553,18 @@ synthetic fixture, and a maximum total spend of US$1.00 before it starts.
    the web Start/Retry controls and A3 registrations in a forward release,
    preserve durable intent/history, and follow the provider incident runbook.
 
+Monthly refreshes use database UTC calendar semantics: due is one calendar
+month after the latest successful machine research, and each intent stores the
+UTC month-start bucket. The daily `enqueue-due-company-brain-refreshes-v1`
+sweep runs at 02:17 UTC with concurrency one and batch size 25. Operators should
+watch due backlog age/count, refresh job terminal categories, no-change/skipped
+counts, stale completions, and per-run token/tool-call limits. A large backlog
+continues on later daily sweeps; do not enlarge the batch or call the provider
+from the scheduler. To pause refresh, remove only the scheduler registration in
+a forward workflow release. Preserve pending intent and immutable versions;
+resume or terminalize jobs through reviewed recovery commands rather than row
+edits or deletion.
+
 ## Runbook: suppression or unintended-send incident
 
 Treat any send after a newer suppression, send from a non-warmed inbox, or send outside an explicit publication as critical.

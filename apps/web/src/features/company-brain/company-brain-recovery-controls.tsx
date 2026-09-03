@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { idleCompanyBrainRecoveryActionState } from "@/features/company-brain/company-brain-action-state";
 import {
   retryCompanyBrainGenerationAction,
+  requestCompanyBrainRefreshAction,
   startCompanyBrainGenerationAction,
 } from "@/features/company-brain/company-brain-actions";
 
@@ -21,6 +22,12 @@ type CompanyBrainRecoveryControlsProps = Readonly<{
         expectedTerminalJobId: string;
         kind: "retry";
       }>
+    | Readonly<{
+        expectedCurrentVersionId: string;
+        expectedLockVersion: number;
+        expectedTerminalRefreshJobId: string | null;
+        kind: "refresh";
+      }>
   );
 
 export function CompanyBrainRecoveryControls(
@@ -31,7 +38,9 @@ export function CompanyBrainRecoveryControls(
   const [state, action, pending] = useActionState(
     props.kind === "start"
       ? startCompanyBrainGenerationAction
-      : retryCompanyBrainGenerationAction,
+      : props.kind === "retry"
+        ? retryCompanyBrainGenerationAction
+        : requestCompanyBrainRefreshAction,
     idleCompanyBrainRecoveryActionState,
   );
 
@@ -54,12 +63,35 @@ export function CompanyBrainRecoveryControls(
           />
         </>
       ) : null}
+      {props.kind === "refresh" ? (
+        <>
+          <input
+            name="expectedCurrentVersionId"
+            type="hidden"
+            value={props.expectedCurrentVersionId}
+          />
+          <input
+            name="expectedLockVersion"
+            type="hidden"
+            value={props.expectedLockVersion}
+          />
+          <input
+            name="expectedTerminalRefreshJobId"
+            type="hidden"
+            value={props.expectedTerminalRefreshJobId ?? ""}
+          />
+        </>
+      ) : null}
       <Button disabled={pending} type="submit">
         {pending
           ? t("pending")
           : props.kind === "start"
             ? t("start")
-            : t("retry")}
+            : props.kind === "retry"
+              ? t("retry")
+              : props.expectedTerminalRefreshJobId === null
+                ? t("refresh")
+                : t("retryRefresh")}
       </Button>
       <p aria-live="polite" className="type-caption text-muted-foreground">
         {state.status === "success"

@@ -3,6 +3,7 @@ import type {
   CandidatePipelinePort,
   CompanyBrainEditPort,
   CompanyBrainGenerationPort,
+  CompanyBrainRefreshPort,
   CompanyBrainOutboxDispatchPort,
   CompanyBrainReadPort,
   CompanyBrainRecoveryPort,
@@ -37,6 +38,7 @@ import { createCandidatePipelineRepository } from "./candidate-pipeline-reposito
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
 import { createCompanyBrainEditRepository } from "./company-brain-edit-repository.ts";
 import { createCompanyBrainGenerationRepository } from "./company-brain-generation-repository.ts";
+import { createCompanyBrainRefreshRepository } from "./company-brain-refresh-repository.ts";
 import { createCompanyBrainOutboxRepository } from "./company-brain-outbox-repository.ts";
 import { createCompanyBrainRecoveryRepository } from "./company-brain-recovery-repository.ts";
 import {
@@ -82,6 +84,7 @@ export interface Database
     CandidatePipelinePort,
     CompanyBrainEditPort,
     CompanyBrainGenerationPort,
+    CompanyBrainRefreshPort,
     CompanyBrainOutboxDispatchPort,
     CompanyBrainReadPort,
     CompanyBrainRecoveryPort,
@@ -250,6 +253,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const companyBrainRefresh = createCompanyBrainRefreshRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const companyBrainOutbox = createCompanyBrainOutboxRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -327,6 +334,16 @@ export function createDatabase(
     return companySuppression;
   }
   const database = Object.freeze({
+    enqueueDueCompanyBrainRefreshes: async (
+      ...arguments_: Parameters<
+        CompanyBrainRefreshPort["enqueueDueCompanyBrainRefreshes"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyBrainRefresh.enqueueDueCompanyBrainRefreshes(...arguments_);
+    },
     editCompanyBrain: async (
       ...arguments_: Parameters<CompanyBrainEditPort["editCompanyBrain"]>
     ) => {
@@ -358,6 +375,16 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return companyBrainRead.loadCompanyBrain(...arguments_);
+    },
+    requestCompanyBrainRefresh: async (
+      ...arguments_: Parameters<
+        CompanyBrainRefreshPort["requestCompanyBrainRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return companyBrainRefresh.requestCompanyBrainRefresh(...arguments_);
     },
     loadCompanyIdentity: async (
       ...arguments_: Parameters<CompanyBrainReadPort["loadCompanyIdentity"]>

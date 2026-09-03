@@ -275,9 +275,16 @@ active, and refresh work fail closed. They can also edit or clear any section
 against the exact current version and lock. A save appends an immutable
 human-authored version, preserves sources on byte-stable facts even within a
 changed list, drops old citations from changed prose, and requires a bounded
-private reason for
-every changed, reordered, or cleared section. Refresh remains absent.
-`/companies` remains a deterministic,
+private reason for every changed, reordered, or cleared section. A daily 02:17
+UTC scheduler now
+persists at most 25 monthly refresh intents per sweep and never calls the
+provider itself. The shared fenced generator reloads ownership before research,
+updates only machine-owned sections, preserves CPL/mixed content and citations,
+keeps supported machine facts when a new result is unknown, and treats an
+intervening edit as stale. Active Members can request due refreshes, retry an
+exact terminal refresh, and explicitly re-research unedited legacy sections.
+All-human and no-change outcomes create no redundant Brain version. `/companies`
+remains a deterministic,
 clearly labelled preview; its sample rows do not navigate into the persisted
 detail route.
 The activity column is explicitly unavailable pending B-A1-READ. The live
