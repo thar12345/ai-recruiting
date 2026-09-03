@@ -24,8 +24,9 @@ constants, and nothing enforces that cap yet because nothing sends yet. That sli
 appends an outbox row and makes no provider call; the generic
 `dispatch-outbox-v1` publishes it to Inngest, where no function consumes it yet,
 so no external side effect exists. The worker-only warm-up sync functions and
-the seeded `pending` global Instantly connection row exist in the database, but
-no workflow calls them yet. The workflows app also exposes
+the seeded `pending` global Instantly connection row exist in the database, and
+the worker database handle implements the `SendingSyncStore` port over them,
+but no workflow calls it yet. The workflows app also exposes
 one authenticated internal route, `POST /api/internal/sending-orders`, that
 checks a sending domain's availability or simulates an order through the
 Instantly adapter when `INSTANTLY_API_KEY` is configured and answers

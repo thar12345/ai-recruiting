@@ -28,6 +28,14 @@ export {
   type ProviderEffectStore,
 } from "./provider-effect-repository.ts";
 export {
+  createSendingSyncRepository,
+  SendingSyncRepositoryError,
+  sendingSyncStoreFor,
+  type SendingSyncDatabaseStore,
+  type SendingSyncQueryExecutor,
+  type SendingSyncRepositoryErrorCode,
+} from "./sending-sync-repository.ts";
+export {
   createDatabase,
   RuntimeDatabaseError,
   type CreateDatabaseOptions,
