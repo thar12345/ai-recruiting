@@ -905,6 +905,29 @@
           "label": "Sources for {section}",
           "named": "{title} — {publisher}"
         },
+        "editor": {
+          "edit": "Edit Company Brain",
+          "save": "Save changes",
+          "saving": "Saving…",
+          "cancel": "Cancel",
+          "empty": "No facts in this section.",
+          "add": "Add fact to {section}",
+          "remove": "Remove fact {item} from {section}",
+          "moveUp": "Move fact {item} up in {section}",
+          "moveDown": "Move fact {item} down in {section}",
+          "itemLabel": "Fact {index} for {section}",
+          "counter": "{count, number} of {max, number} characters",
+          "reasonLabel": "Reason for changing {section}",
+          "reasonHint": "Required for every changed, reordered, or cleared section. This is stored privately with the version.",
+          "success": "Company Brain version {version, number} saved.",
+          "errors": {
+            "conflict": "The Company Brain changed while you were editing. Your draft is preserved; reload before saving it again.",
+            "invalid": "Check every changed section, fact, and edit reason.",
+            "no_op": "No changes were found.",
+            "not_found": "This Company Brain is no longer available.",
+            "unavailable": "The edit could not be saved. Your draft is preserved; try again."
+          }
+        },
         "legacy": {
           "title": "Legacy content",
           "description": "This stored version predates source-grounded research. Sources are unavailable, so its facts are not marked as machine verified."

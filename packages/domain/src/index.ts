@@ -1,4 +1,14 @@
 export {
+  compareCompanyBrainEdit,
+  normalizeCompanyBrainEditSnapshot,
+  type CompanyBrainEditComparison,
+  type CompanyBrainEditItem,
+  type CompanyBrainEditSection,
+  type CompanyBrainEditSnapshot,
+  type CurrentCompanyBrainEditItem,
+  type CurrentCompanyBrainEditSection,
+} from "./company-brain-edit.ts";
+export {
   companyBrainSections,
   deriveCompanyBrainContentState,
   groundCompanyBrainResearch,

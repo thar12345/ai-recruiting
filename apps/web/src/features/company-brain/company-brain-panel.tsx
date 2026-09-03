@@ -24,6 +24,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { CompanyBrainPanelState } from "@/features/company-brain/company-brain-data";
 import { CompanyBrainRecoveryControls } from "@/features/company-brain/company-brain-recovery-controls";
+import { CompanyBrainEditor } from "@/features/company-brain/components/company-brain-editor";
 
 const sectionMessageKeys = Object.freeze({
   competitor: "competitors",
@@ -258,6 +259,16 @@ function CompanyBrainContent({
           <AlertDescription>{t("empty.description")}</AlertDescription>
         </Alert>
       ) : null}
+      {view.content.state === "absent" ? null : (
+        <CompanyBrainEditor
+          companyId={view.companyId}
+          companySlug={companySlug}
+          expectedCurrentVersionId={view.content.versionId}
+          expectedLockVersion={view.lockVersion ?? 0}
+          key={view.content.versionId}
+          sections={view.content.sections}
+        />
+      )}
       <div className="flex flex-col gap-3">
         {sections.map((section, index) => (
           <div className="flex flex-col gap-3" key={section.section}>

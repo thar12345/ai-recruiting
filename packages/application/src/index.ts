@@ -1,4 +1,11 @@
 export {
+  editCompanyBrain,
+  type CompanyBrainEditPort,
+  type EditCompanyBrainCommand,
+  type EditCompanyBrainPortResult,
+  type EditCompanyBrainResult,
+} from "./company-brain-edit.ts";
+export {
   companyBrainOutboxEventType,
   dispatchCompanyBrainOutboxBatch,
   type ClaimedCompanyBrainOutboxEvent,

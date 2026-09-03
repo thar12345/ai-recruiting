@@ -12,6 +12,7 @@ export type CompanyBrainFixtureState =
   | "failed"
   | "full"
   | "legacy"
+  | "machine"
   | "partial"
   | "pending"
   | "processing"
@@ -31,18 +32,21 @@ const sections = Object.freeze([
   "selling_point",
 ]);
 
-function coverageFor(state: "empty" | "full" | "partial") {
+function coverageFor(state: "empty" | "full" | "machine" | "partial") {
   return Object.fromEntries(
     sections.map((section, index) => [
       section,
       {
         coverage:
-          state === "full" || (state === "partial" && index < 2)
+          state === "full" ||
+          state === "machine" ||
+          (state === "partial" && index < 2)
             ? "supported"
             : "unknown",
-        human_edit_reason: "Synthetic browser fixture",
-        provenance: "cpl_edited",
-        researched_at: null,
+        human_edit_reason:
+          state === "machine" ? null : "Synthetic browser fixture",
+        provenance: state === "machine" ? "ai_researched" : "cpl_edited",
+        researched_at: state === "machine" ? "2026-09-01T00:00:00Z" : null,
       },
     ]),
   );
@@ -53,7 +57,7 @@ async function insertVersion(
   input: Readonly<{
     brainId: string;
     memberId: string;
-    state: "empty" | "full" | "legacy" | "partial";
+    state: "empty" | "full" | "legacy" | "machine" | "partial";
   }>,
 ) {
   const versionId = randomUUID();
@@ -112,7 +116,7 @@ async function insertVersion(
            stable_key, origin_kind, created_by_member_id
          ) values (
            $1::uuid, $2::uuid, $3::text, $4::text, 0, $5::text,
-           'human_authored', $6::uuid
+           $6::text, $7::uuid
          )`,
         [
           randomUUID(),
@@ -120,9 +124,31 @@ async function insertVersion(
           section,
           `Persisted ${input.state} ${section}`,
           `${section}:browser`,
-          input.memberId,
+          input.state === "machine" ? "web_researched" : "human_authored",
+          input.state === "machine" ? null : input.memberId,
         ],
       );
+      if (input.state === "machine") {
+        const item = await owner.query<{ id: string }>(
+          `select id::text from app.company_brain_items
+           where company_brain_version_id = $1::uuid and section = $2::text`,
+          [versionId, section],
+        );
+        await owner.query(
+          `insert into app.company_brain_sources (
+             company_brain_version_id, company_brain_item_id, url, title,
+             publisher, retrieved_at, content_checksum
+           ) values ($1::uuid, $2::uuid, $3::text, $4::text, 'example.com',
+             '2026-09-01T00:00:00Z', $5::text)`,
+          [
+            versionId,
+            item.rows[0]?.id,
+            `https://example.com/${section}`,
+            `Source ${section}`,
+            "d".repeat(64),
+          ],
+        );
+      }
     }
   }
 
@@ -262,6 +288,7 @@ export async function createCompanyBrainFixture(
         state === "empty" ||
         state === "full" ||
         state === "legacy" ||
+        state === "machine" ||
         state === "partial"
       ) {
         await insertVersion(owner, {

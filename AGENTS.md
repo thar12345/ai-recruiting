@@ -87,7 +87,11 @@ labelled legacy with sources unavailable; rootless Companies and missing
 sections stay explicitly unavailable. An active Member can start research for a
 legacy rootless/no-job Company or retry the exact terminal initial job through
 replay-safe, active-pair-checked commands; those commands cannot create refresh
-work or overwrite completed content. Edit and Refresh remain inactive. Local
+work or overwrite completed content. An active Member can edit or clear any
+current Company Brain section through an exact version/lock compare-and-swap;
+each save appends one immutable human-authored version, preserves unchanged
+machine evidence, drops citations from changed prose, and records a bounded
+private reason for every changed section. Refresh remains inactive. Local
 and CI tests use synthetic evaluation cases and injected fake provider
 responses, never paid calls. The Companies home remains
 deterministic preview data, but its Warp and Nimbus rows are labelled and

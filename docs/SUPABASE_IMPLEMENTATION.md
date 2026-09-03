@@ -634,6 +634,7 @@ High-risk operations use typed wrappers over schema-qualified protected function
   `private.load_company_roles(...)`
 - Web-only `private.start_company_brain_generation(...)` and
   `private.retry_company_brain_generation(...)`
+- Web-only `private.edit_company_brain(...)`
 - `private.transition_candidacy(...)`
 - `private.record_submission_decision(...)`
 - `private.check_contact_safety(...)`
@@ -658,6 +659,15 @@ idempotency request; they can append only initial recovery work. The A3
 dispatcher and fenced generator are registered separately from A2 in the
 production workflow route, while tests inject fakes and require no provider
 credential or network.
+The web-only edit transaction locks the Company Brain root and current version,
+checks the active Member/Auth pair plus exact version/lock operands, and accepts
+only a complete five-section snapshot with current item references. It appends
+one immutable schema-v2 human edit and a redacted audit. Byte-stable facts copy
+their item and source lineage even within a changed list; changed prose becomes
+source-free and CPL-authored. Every changed, reordered, or cleared section
+requires a bounded private reason and records CPL ownership.
+The idempotency record replays the original version, while no-op and stale
+submissions create no history.
 
 ### Vault credential boundary
 
