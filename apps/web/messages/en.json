@@ -991,12 +991,26 @@
           "actions": {
             "start": "Start research",
             "retry": "Retry research",
+            "refresh": "Refresh research",
+            "retryRefresh": "Retry refresh",
             "pending": "Submitting…",
             "success": "Research was queued. Reload to see its latest state.",
             "errors": {
               "conflict": "The Company Brain changed. Reload before trying again.",
               "not_found": "This Company is no longer available.",
               "unavailable": "Research could not be queued. Try again."
+            }
+          },
+          "refresh": {
+            "notDue": "Next research refresh is due {date}.",
+            "states": {
+              "active": "A research refresh is already in progress.",
+              "due": "Public-web research is due for machine-owned sections.",
+              "human_owned": "Every section is human-owned, so automatic research is paused.",
+              "legacy_available": "Legacy sections can be explicitly re-researched; human-owned sections remain protected.",
+              "not_available": "Refresh status is unavailable.",
+              "not_due": "Research is not due yet.",
+              "retryable": "The last refresh did not apply. Retry against the current version."
             }
           }
         },

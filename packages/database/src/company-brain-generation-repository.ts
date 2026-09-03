@@ -1,5 +1,6 @@
 import type {
   ClaimCompanyBrainGenerationResult,
+  CompanyBrainGenerationClaim,
   CompanyBrainGenerationPort,
   CompleteCompanyBrainGenerationCommand,
   CompleteCompanyBrainGenerationResult,
@@ -142,6 +143,18 @@ function mapClaim(value: unknown): ClaimCompanyBrainGenerationResult {
     const promptTemplate = boundedText(row.promptTemplate, 50_000);
     const schemaHash = boundedText(row.schemaHash, 64);
     const requestedSections = row.requestedSections;
+    const baseVersionId =
+      row.baseVersionId === null ? null : uuid(row.baseVersionId);
+    const baseLockVersion =
+      row.baseLockVersion === null
+        ? null
+        : typeof row.baseLockVersion === "bigint"
+          ? Number(row.baseLockVersion)
+          : row.baseLockVersion;
+    const refreshTrigger =
+      row.triggerKind === "scheduled_refresh" ||
+      row.triggerKind === "manual_refresh" ||
+      row.triggerKind === "manual_legacy_reresearch";
     if (
       jobId === null ||
       companyId === null ||
@@ -174,9 +187,13 @@ function mapClaim(value: unknown): ClaimCompanyBrainGenerationResult {
         boundedText(row.companyDomain, 253) === null) ||
       (row.triggerKind !== "initial" &&
         row.triggerKind !== "legacy_start" &&
-        row.triggerKind !== "manual_initial_retry") ||
-      row.baseVersionId !== null ||
-      row.baseLockVersion !== null ||
+        row.triggerKind !== "manual_initial_retry" &&
+        !refreshTrigger) ||
+      (refreshTrigger
+        ? baseVersionId === null ||
+          !Number.isSafeInteger(baseLockVersion) ||
+          (baseLockVersion as number) < 0
+        : row.baseVersionId !== null || row.baseLockVersion !== null) ||
       row.terminalStatus !== null ||
       row.errorCode !== null ||
       row.versionId !== null
@@ -186,6 +203,8 @@ function mapClaim(value: unknown): ClaimCompanyBrainGenerationResult {
     return Object.freeze({
       claim: Object.freeze({
         aiRunId,
+        baseLockVersion: baseLockVersion as number | null,
+        baseVersionId,
         company: Object.freeze({
           domain: row.companyDomain as string | null,
           id: companyId,
@@ -203,7 +222,8 @@ function mapClaim(value: unknown): ClaimCompanyBrainGenerationResult {
         ),
         schemaHash,
         schemaVersion: 1,
-        triggerKind: row.triggerKind,
+        triggerKind:
+          row.triggerKind as CompanyBrainGenerationClaim["triggerKind"],
       }),
       outcome: "claimed" as const,
     });
@@ -216,7 +236,8 @@ function mapClaim(value: unknown): ClaimCompanyBrainGenerationResult {
     row.outcome !== "configuration_unavailable" &&
     row.outcome !== "no_eligible_sections" &&
     row.outcome !== "not_found" &&
-    row.outcome !== "replayed"
+    row.outcome !== "replayed" &&
+    row.outcome !== "stale_superseded"
   ) {
     throw new Error("Invalid Company Brain claim result.");
   }

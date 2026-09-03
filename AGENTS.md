@@ -108,8 +108,16 @@ work or overwrite completed content. An active Member can edit or clear any
 current Company Brain section through an exact version/lock compare-and-swap;
 each save appends one immutable human-authored version, preserves unchanged
 machine evidence, drops citations from changed prose, and records a bounded
-private reason for every changed section. Refresh remains inactive. Local
-and CI tests use synthetic evaluation cases and injected fake provider
+private reason for every changed section. A daily 02:17 UTC, worker-only sweep
+now queues at most 25 due monthly refreshes without calling a provider. Active
+Members can request a due refresh, retry an exact failed/stale refresh, or
+explicitly re-research untouched legacy sections. Claim reloads section
+ownership; scheduled/ordinary work replaces only `ai_researched` sections,
+preserves CPL/mixed content and citation lineage, keeps an older supported
+machine section when new research is unknown, and loses to any intervening
+edit through exact pointer/lock fencing. All-human work skips without an AI
+run, and no-change results retain usage evidence without a redundant version.
+Local and CI tests use synthetic evaluation cases and injected fake provider
 responses, never paid calls. The Companies home remains
 deterministic preview data, but its Warp and Nimbus rows are labelled and
 non-navigable so they cannot masquerade as persisted Company detail.

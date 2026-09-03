@@ -27,6 +27,14 @@ export {
   type GroundCompanyBrainResult,
 } from "./company-brain.ts";
 export {
+  nextCompanyBrainRefreshDueAt,
+  planCompanyBrainRefreshMerge,
+  refreshableCompanyBrainSections,
+  type CompanyBrainRefreshSectionPlan,
+  type CompanyBrainRefreshTrigger,
+  type RefreshableCompanyBrainSection,
+} from "./company-brain-refresh.ts";
+export {
   applyAcceptedRoleBrainDiff,
   decideRoleBrainDiffProposal,
   groundRoleBrainDiff,

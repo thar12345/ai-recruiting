@@ -227,6 +227,8 @@ export async function retryCompanyBrainGeneration(
 
 export type CompanyBrainGenerationClaim = Readonly<{
   aiRunId: string;
+  baseLockVersion: number | null;
+  baseVersionId: string | null;
   company: Readonly<{ domain: string | null; id: string; name: string }>;
   companyBrainId: string;
   executionAttemptNumber: number;
@@ -238,7 +240,13 @@ export type CompanyBrainGenerationClaim = Readonly<{
   requestedSections: readonly CompanyBrainSection[];
   schemaHash: string;
   schemaVersion: number;
-  triggerKind: "initial" | "legacy_start" | "manual_initial_retry";
+  triggerKind:
+    | "initial"
+    | "legacy_start"
+    | "manual_initial_retry"
+    | "manual_legacy_reresearch"
+    | "manual_refresh"
+    | "scheduled_refresh";
 }>;
 
 export type RegisterCompanyBrainWorkflowResult = Readonly<{
@@ -262,7 +270,8 @@ export type ClaimCompanyBrainGenerationResult =
         | "company_inactive"
         | "configuration_unavailable"
         | "no_eligible_sections"
-        | "not_found";
+        | "not_found"
+        | "stale_superseded";
       versionId: string | null;
     }>
   | Readonly<{
@@ -459,8 +468,9 @@ export async function runCompanyBrainGeneration(
       busy: "busy",
       company_inactive: "cancelled",
       configuration_unavailable: "failed",
-      no_eligible_sections: "cancelled",
+      no_eligible_sections: "completed",
       not_found: "not_found",
+      stale_superseded: "stale",
     } as const;
     return safeResult(command.jobId, mapped[claimed.outcome]);
   }

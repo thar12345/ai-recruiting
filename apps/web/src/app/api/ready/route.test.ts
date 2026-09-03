@@ -189,8 +189,10 @@ function databaseHandle(
       outcome: "actor_forbidden",
     }),
     recoverCompanyBrainGenerations: vi.fn(),
+    enqueueDueCompanyBrainRefreshes: vi.fn(),
     registerCompanyBrainWorkflowRun: vi.fn(),
     retryCompanyBrainGeneration: vi.fn(),
+    requestCompanyBrainRefresh: vi.fn(),
     revokeAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

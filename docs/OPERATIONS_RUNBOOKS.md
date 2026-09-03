@@ -509,7 +509,7 @@ For every incident:
 2. Leave outbox rows unpublished/leased only until expiry; PostgreSQL retains intent. `dispatch-outbox-v1` classifies an unreachable Inngest as `inngest_unavailable` and schedules a retry rather than dead-lettering, so the backlog survives the outage.
 3. Disable unnecessary immediate wake attempts if they amplify errors; keep the one-minute `dispatch-outbox-v1` cron ready for recovery, or pause the function in the Inngest dashboard if partial availability makes its runs fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the function registry (eleven functions: the mutually exclusive generic, A2, and A3 dispatch lanes, `reconcile-provider-v1`, `infrastructure-canary`, the two Role Brain generators, the Company Brain generator, and their `-failure` handlers), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, dispatch, and no-key reconcile checks locally.
+5. When service returns, sync the function registry (twelve functions: the mutually exclusive generic, A2, and A3 dispatch lanes, `reconcile-provider-v1`, `infrastructure-canary`, the two Role Brain generators, the Company Brain generator, their `-failure` handlers, and the Company Brain refresh scheduler), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, dispatch, and no-key reconcile checks locally.
 
 ## Runbook: provider outage or revoked credential
 
@@ -552,6 +552,18 @@ synthetic fixture, and a maximum total spend of US$1.00 before it starts.
    exceeds its timeout, or sensitive/raw content appears in telemetry. Remove
    the web Start/Retry controls and A3 registrations in a forward release,
    preserve durable intent/history, and follow the provider incident runbook.
+
+Monthly refreshes use database UTC calendar semantics: due is one calendar
+month after the latest successful machine research, and each intent stores the
+UTC month-start bucket. The daily `enqueue-due-company-brain-refreshes-v1`
+sweep runs at 02:17 UTC with concurrency one and batch size 25. Operators should
+watch due backlog age/count, refresh job terminal categories, no-change/skipped
+counts, stale completions, and per-run token/tool-call limits. A large backlog
+continues on later daily sweeps; do not enlarge the batch or call the provider
+from the scheduler. To pause refresh, remove only the scheduler registration in
+a forward workflow release. Preserve pending intent and immutable versions;
+resume or terminalize jobs through reviewed recovery commands rather than row
+edits or deletion.
 
 ## Runbook: suppression or unintended-send incident
 

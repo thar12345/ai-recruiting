@@ -26,6 +26,7 @@ import { createInfrastructureCanary } from "../../../inngest/infrastructure-cana
 import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-brain-outbox-dispatcher";
 import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
+import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-brains";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import {
   createSendingInfrastructure,
@@ -77,6 +78,7 @@ function createHandlers(config: WorkflowsConfig) {
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createCompanyBrainOutboxDispatcher(client, database),
         createGenerateCompanyBrain(client, database, companyResearch),
+        createRefreshCompanyBrains(client, database),
         createReconcileProvider(client, database, sendingInfrastructure),
       ],
     }),

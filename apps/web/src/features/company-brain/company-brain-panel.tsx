@@ -215,11 +215,17 @@ function CompanyBrainContent({
   companySlug: string;
   view: CompanyBrainView;
 }) {
+  const format = useFormatter();
   const t = useTranslations("Product.Company.brain");
   const sections =
     view.content.state === "absent"
       ? unavailableSections()
       : view.content.sections;
+  const canRefresh =
+    view.content.state !== "absent" &&
+    (view.refresh.state === "due" ||
+      view.refresh.state === "legacy_available" ||
+      view.refresh.state === "retryable");
   return (
     <>
       <ResearchNotice research={view.research} />
@@ -259,6 +265,29 @@ function CompanyBrainContent({
           <AlertDescription>{t("empty.description")}</AlertDescription>
         </Alert>
       ) : null}
+      {view.content.state === "absent" ? null : (
+        <div className="flex flex-col items-start gap-2">
+          <p className="type-caption text-muted-foreground">
+            {view.refresh.state === "not_due" && view.refresh.dueAt !== null
+              ? t("research.refresh.notDue", {
+                  date: format.dateTime(view.refresh.dueAt, {
+                    dateStyle: "medium",
+                  }),
+                })
+              : t(`research.refresh.states.${view.refresh.state}`)}
+          </p>
+          {canRefresh ? (
+            <CompanyBrainRecoveryControls
+              companyId={view.companyId}
+              companySlug={companySlug}
+              expectedCurrentVersionId={view.content.versionId}
+              expectedLockVersion={view.lockVersion ?? 0}
+              expectedTerminalRefreshJobId={view.refresh.terminalJobId}
+              kind="refresh"
+            />
+          ) : null}
+        </div>
+      )}
       {view.content.state === "absent" ? null : (
         <CompanyBrainEditor
           companyId={view.companyId}

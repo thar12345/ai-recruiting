@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/features/company-brain/company-brain-actions", () => ({
   editCompanyBrainAction: vi.fn(),
+  requestCompanyBrainRefreshAction: vi.fn(),
   retryCompanyBrainGenerationAction: vi.fn(),
   startCompanyBrainGenerationAction: vi.fn(),
 }));
@@ -39,6 +40,11 @@ function absentView(
     companyId,
     content: Object.freeze({ state: "absent" }),
     lockVersion: null,
+    refresh: Object.freeze({
+      dueAt: null,
+      state: "not_available",
+      terminalJobId: null,
+    }),
     research: researchView,
   });
 }
@@ -104,6 +110,11 @@ function fullView(schemaVersion = 2): CompanyBrainView {
       versionNumber: 1,
     }),
     lockVersion: 1,
+    refresh: Object.freeze({
+      dueAt: schemaVersion === 1 ? null : new Date("2026-09-01T00:00:00.000Z"),
+      state: schemaVersion === 1 ? "legacy_available" : "not_due",
+      terminalJobId: null,
+    }),
     research: research(),
   });
 }
@@ -328,6 +339,37 @@ describe("CompanyBrainPanel", () => {
       />,
     );
     expect(screen.getByText("Company Brain unavailable")).toBeVisible();
+  });
+
+  it("shows a due refresh action while keeping current content editable", () => {
+    const view = fullView();
+    renderWithIntl(
+      <CompanyBrainPanel
+        companySlug="stored-company"
+        state={{
+          status: "ready",
+          view: {
+            ...view,
+            refresh: {
+              dueAt: new Date("2026-09-01T00:00:00Z"),
+              state: "due",
+              terminalJobId: null,
+            },
+          },
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Refresh research" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Edit Company Brain" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Public-web research is due for machine-owned sections.",
+      ),
+    ).toBeVisible();
   });
 
   it("renders a safe failed-research category and attempt time", () => {

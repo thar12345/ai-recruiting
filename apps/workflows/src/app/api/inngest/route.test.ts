@@ -110,7 +110,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 11,
+      function_count: 12,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -118,7 +118,7 @@ describe("Inngest serve route", () => {
     expect(createOpenAICompanyBrainResearch).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the eleven function ids the deploy workflows assert", async () => {
+  it("registers exactly the twelve function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -150,6 +150,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],
+        ["provena-workflows-enqueue-due-company-brain-refreshes-v1", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
         ["provena-workflows-generate-company-brain-v1-failure", 1],
         ["provena-workflows-generate-role-brain-diff-v1", 1],

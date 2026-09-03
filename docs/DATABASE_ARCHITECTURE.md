@@ -825,6 +825,16 @@ Transactional intent for every provider side effect. Columns: `id`, `aggregate_t
 
 A3 additionally owns `private.claim_company_brain_outbox_events`, `private.mark_company_brain_outbox_published`, and `private.fail_company_brain_outbox_event`. That port accepts no event list and hard-pins `provena/company-brain.generate.requested.v1`, so it cannot claim the two A2 Role Brain events or any Engineer B event. The A3 dispatcher and generator are registered separately in the production Inngest route; deterministic tests exercise the same factories through an injected fake research port.
 
+The worker-only `private.enqueue_due_company_brain_refreshes` function appends
+at most 25 database-UTC monthly refresh job/outbox pairs per sweep. It selects
+only active Brains with an `ai_researched` section, no active generation job,
+and no intent in the current UTC month. `private.request_company_brain_refresh`
+is the active-Member counterpart for due work, exact terminal successors, and
+explicit legacy re-research. Refresh claim and completion preserve the captured
+base pointer/lock: CPL/mixed sections are copied with their item/source lineage,
+unknown output cannot erase a supported machine section, and stale, all-human,
+or canonical no-change results do not append a version.
+
 #### `idempotency_records`
 
 Application command dedupe for human submits, bulk review, Slack actions, and provider calls. Columns: `id`, `scope`, `idempotency_key`, `request_hash`, `status` (`processing`, `completed`, `failed`), nullable `resource_type`, `resource_id`, replay-safe `response_json`, `started_at`, `completed_at`, `expires_at`. UQ `(scope, idempotency_key)`. A reused key with a different request hash is rejected.
@@ -848,6 +858,9 @@ Application validation improves errors; PostgreSQL constraints protect truth. Th
    Company Brain edits require the exact current pointer and lock, retain
    machine citations only for byte-stable facts, and store changed prose as
    source-free CPL-authored content with a bounded private section reason.
+   Company Brain refreshes replace only machine-owned sections against their
+   captured pointer/lock, preserve CPL/mixed section content and citation
+   mappings, and append no version for stale, all-human, or no-change outcomes.
 7. A Sourcing Run references an approved Role Brain and Strategy, stores immutable input versions, and—after a preceding Crust run—references an accepted latest-Feedback review, even when its result is no change.
 8. Manual Strategy edits require nonblank reasons and create Feedback Events in the same transaction.
 9. Publishing is an explicit Member command, creates Campaign Membership, passes current gates, checks suppression, and transitions `cpl_approved -> published` atomically.

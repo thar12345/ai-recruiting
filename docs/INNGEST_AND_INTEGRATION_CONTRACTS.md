@@ -1,6 +1,6 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane, and the Instantly provider reconciler are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3 set, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, and `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`. A3 registers the fenced `generate-company-brain-v1` worker; its bounded OpenAI adapter requires web search and strict output, while missing configuration selects a controlled no-call result. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, and the Instantly provider reconciler are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3 set, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, and `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. Neither A2 nor A3 can claim Outreach or Engineer B events. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
 **Last updated:** September 3, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
@@ -36,16 +36,18 @@ apps/workflows/src/
     ├── infrastructure-canary.ts
     ├── outbox-dispatcher.ts
     ├── outbox-publisher.ts
-    └── reconcile-provider.ts
+    ├── reconcile-provider.ts
+    └── refresh-company-brains.ts
 ```
 
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The eleven-function list contains the triggerless PII-free canary, the mutually
+The twelve-function list contains the triggerless PII-free canary, the mutually
 exclusive generic, A2, and A3 dispatchers, the grounded Role Brain generator and
-weekly-diff generator, the Company Brain generator, and their SDK-registered
-terminal failure handlers, plus `reconcile-provider-v1`. The route builds the
+weekly-diff generator, the Company Brain generator, their SDK-registered
+terminal failure handlers, the Company Brain refresh scheduler, and
+`reconcile-provider-v1`. The route builds the
 Instantly adapter from `lib/sending-infrastructure.ts` once per request and
 hands the reconciler `null` when `INSTANTLY_API_KEY` is absent. `pnpm
 test:integration` verifies that exact registry through the local Inngest server,
@@ -118,22 +120,23 @@ Outbox event types map one-to-one to a registry entry in checked-in code. Unknow
 
 Every function has a stable ID, explicit trigger, owner lane, retry count, concurrency policy, and idempotency test. Initial limits are conservative and changed only from provider measurements:
 
-| Function ID                    | Trigger                                             | Lane        | Retries | Initial concurrency                            |
-| ------------------------------ | --------------------------------------------------- | ----------- | ------- | ---------------------------------------------- |
-| `dispatch-outbox-v1` (live)    | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
-| `process-webhook-inbox-v1`     | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
-| `generate-company-brain-v1`    | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
-| `generate-role-brain-v1`       | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
-| `generate-role-brain-diff-v1`  | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
-| `generate-strategy-v1`         | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                            |
-| `execute-sourcing-run-v1`      | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
-| `evaluate-candidates-v1`       | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
-| `enrich-publication-v1`        | publication event                                   | integration | 8       | 10 total; 2 per Company/provider               |
-| `execute-provider-command-v1`  | provider command event                              | interactive | 8       | 20 total; 1 per Candidacy and 2 per connection |
-| `classify-reply-v1`            | Reply event                                         | interactive | 5       | 10 total                                       |
-| `generate-message-draft-v1`    | Message Draft event                                 | interactive | 5       | 10 total                                       |
-| `reconcile-provider-v1` (live) | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                              |
-| `recover-stale-work-v1`        | 5-minute cron                                       | recovery    | 5       | 1 per environment                              |
+| Function ID                                     | Trigger                                             | Lane        | Retries | Initial concurrency                            |
+| ----------------------------------------------- | --------------------------------------------------- | ----------- | ------- | ---------------------------------------------- |
+| `dispatch-outbox-v1` (live)                     | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
+| `enqueue-due-company-brain-refreshes-v1` (live) | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                              |
+| `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
+| `generate-company-brain-v1`                     | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
+| `generate-role-brain-v1`                        | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
+| `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
+| `generate-strategy-v1`                          | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                            |
+| `execute-sourcing-run-v1`                       | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
+| `evaluate-candidates-v1`                        | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
+| `enrich-publication-v1`                         | publication event                                   | integration | 8       | 10 total; 2 per Company/provider               |
+| `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 20 total; 1 per Candidacy and 2 per connection |
+| `classify-reply-v1`                             | Reply event                                         | interactive | 5       | 10 total                                       |
+| `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                                       |
+| `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                              |
+| `recover-stale-work-v1`                         | 5-minute cron                                       | recovery    | 5       | 1 per environment                              |
 
 When the SDK supports two concurrency clauses, enforce both the total and keyed value. When a third ordering constraint is needed, use database claims/aggregate versions—not an in-memory mutex. Bulk work never shares a concurrency key with interactive Slack/Triage work.
 
@@ -171,8 +174,11 @@ expired two-minute generation leases and ten-minute published-but-unregistered
 starts, then applies the same per-row publication discipline through the
 Company-only functions. A Company row older than 24 hours atomically
 dead-letters the row, fails its exact pending job, and opens a content-free
-operator task. P1 keeps this composition test-only; production registration and
-the real research adapter belong to P3.
+operator task. The checked production composition registers the bounded
+research adapter. `enqueue-due-company-brain-refreshes-v1` runs daily at 02:17 UTC with
+concurrency one and calls only the bounded database enqueue function. The
+ordinary minute dispatcher later publishes those committed IDs-only intents;
+the scheduler never invokes OpenAI directly.
 
 Alert thresholds: oldest eligible unpublished row over 2 minutes, over 100 eligible rows, any interactive row over 1 minute, or any dead letter.
 

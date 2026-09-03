@@ -1015,6 +1015,7 @@ model job_runs {
   @@index([status, heartbeat_at], map: "job_runs_status_heartbeat_idx")
   @@index([subject_type, subject_id, created_at(sort: Desc)], map: "job_runs_subject_created_idx")
   @@index([lease_expires_at], map: "job_runs_company_brain_lease_idx", where: raw("((job_type = 'generate-company-brain-v1'::text) AND (subject_type = 'company_brain'::text) AND (status = 'processing'::app.work_status))"))
+  @@index([subject_id, refresh_bucket], map: "job_runs_company_brain_refresh_bucket_idx", where: raw("((job_type = 'generate-company-brain-v1'::text) AND (subject_type = 'company_brain'::text) AND (refresh_bucket IS NOT NULL))"))
   @@schema("app")
 }
 
