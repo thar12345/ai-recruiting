@@ -325,14 +325,22 @@ select is(
     select pg_catalog.count(*)::integer
     from app.outbox_events as event_row
     where event_row.idempotency_key = 'sending-fixture-setup-1'
-      and event_row.event_type = 'role_sending.setup_requested'
+      and event_row.event_type = 'provena/role-sending.setup.requested.v1'
       and event_row.status = 'pending'
       and event_row.payload_schema_version = 1
-      and not (event_row.payload_json ? 'domainName')
-      and not (event_row.payload_json ? 'senderDisplayName')
+      and (
+        select pg_catalog.array_agg(key_row.key order by key_row.key)
+        from pg_catalog.jsonb_object_keys(event_row.payload_json) as key_row(key)
+      ) = array[
+        'candidacyId', 'causationId', 'companyId', 'correlationId',
+        'outboxEventId', 'recordId', 'roleId', 'schemaVersion'
+      ]::text[]
+      and event_row.payload_json ->> 'outboxEventId' = event_row.id::text
+      and event_row.payload_json ->> 'recordId'
+        = (select setup_row.sending_domain_id::text from role_sending_setup as setup_row)
   ),
   1,
-  'setup appends one pending outbox row carrying identifiers only'
+  'setup appends one pending registered outbox row carrying the envelope only'
 );
 
 select is(
