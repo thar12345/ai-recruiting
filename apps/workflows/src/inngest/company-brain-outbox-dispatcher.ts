@@ -10,8 +10,11 @@ import {
 } from "@provena/application";
 
 import { workflowsLogger } from "../observability";
-import { outboxScanRequestedEvent } from "./outbox-dispatcher";
 import { createOutboxPublisher } from "./outbox-publisher";
+
+const outboxScanRequestedTrigger = Object.freeze({
+  event: "provena/outbox.scan.requested.v1",
+});
 
 export interface CompanyBrainOutboxDispatcherDependencies {
   readonly claimToken: () => string;
@@ -41,7 +44,7 @@ export function createCompanyBrainOutboxDispatcher(
       id: "dispatch-a3-company-brain-outbox-v1",
       name: "Dispatch A3 Company Brain outbox events",
       retries: 8,
-      triggers: [outboxScanRequestedEvent, cron("*/1 * * * *")],
+      triggers: [outboxScanRequestedTrigger, cron("*/1 * * * *")],
     },
     async ({ runId, step }) => {
       const recovered = await step.run("recover-a3-company-brain-jobs", () =>

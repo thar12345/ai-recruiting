@@ -21,8 +21,18 @@ it sends as; archiving a Role stops its campaign and keeps the domain and
 mailboxes attached, so un-archiving restores them. The warm-up readiness policy
 and Provena's fifteen-a-day per-mailbox cap are stored rows rather than
 constants, and nothing enforces that cap yet because nothing sends yet. That slice
-appends an outbox row and makes no provider call; the A2-only dispatcher does
-not claim it, so no external side effect exists. The Roles home is a read-only exception: its
+appends an outbox row and makes no provider call; the generic
+`dispatch-outbox-v1` publishes it to Inngest, where no function consumes it yet,
+so no external side effect exists. The worker-only warm-up sync functions exist
+in the database and the worker database handle implements the
+`SendingSyncStore` port over them; the global Instantly connection row is
+created by the first probe rather than seeded, and no workflow calls the port
+yet. The workflows app also exposes
+one authenticated internal route, `POST /api/internal/sending-orders`, that
+checks a sending domain's availability or simulates an order through the
+Instantly adapter when `INSTANTLY_API_KEY` is configured and answers
+`unverified` otherwise; it makes no order, returns no price, and no checked web
+code calls it yet. The Roles home is a read-only exception: its
 lifecycle tabs, event-derived health, and Role route identity load through
 active-Member-pair-checked protected functions. Contacted/In-sequence remains
 explicitly unavailable until Engineer B publishes B-A1-READ; A1 does not inspect
@@ -35,9 +45,11 @@ exception: an active Member can paste text or privately upload a validated
 `.txt`, `.md`, or `.vtt` file, and immutable transcript versions and stable
 source lines load from PostgreSQL after reload. Uploaded bytes use the private
 `intake-transcripts` Storage bucket. An active Member can request asynchronous
-Role Brain extraction from the latest transcript. The A2-only dispatcher claims
-exactly `provena/role-brain.generate.requested.v1` and
-`provena/role-brain.diff.requested.v1`; the workers reload transcript text inside
+Role Brain extraction from the latest transcript. The generic
+`dispatch-outbox-v1` drains every registered outbox event every minute;
+`provena/role-brain.generate.requested.v1` and
+`provena/role-brain.diff.requested.v1` are consumed by the Role Brain workers,
+which reload transcript text inside
 sensitive steps, call OpenAI Structured Outputs with `store: false`, and validate
 all output against same-Role source lines. Initial extraction persists one
 immutable nine-section draft. A later transcript can produce a persisted,
@@ -48,8 +60,9 @@ an all-rejected set creates none. Diff generation never changes Brain pointers,
 and application preserves the prior approved pointer and relocks the tabs.
 Missing configuration, provider credits, refusal, timeout, invalid output, and
 exhausted retries are controlled visible states. Local and CI tests use synthetic
-transcripts and fake provider responses. No Company Brain, Outreach, or Engineer
-B event can be claimed by this dispatcher. An active Member can edit any current
+transcripts and fake provider responses. The Company Brain and role-sending
+events are published to Inngest by the same dispatcher, but no function consumes
+them yet. An active Member can edit any current
 Brain section; each save
 creates an immutable human-authored version, preserves item/evidence lineage,
 and requires an explicit exemption for a source-free fact. Exact-current

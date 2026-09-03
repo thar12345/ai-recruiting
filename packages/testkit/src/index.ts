@@ -21,13 +21,47 @@ export {
   type PersonalDataLeak,
 } from "./personal-data-canary.ts";
 export {
+  providerEffectConformanceScope,
+  runProviderEffectConformance,
+  type ProviderEffectConformanceBackend,
+  type ProviderEffectConformanceOptions,
+  type ProviderEffectConformanceResult,
+} from "./provider-effect-conformance.ts";
+export {
   FakeContactEnrichmentProvider,
   FakeOutreachSendProvider,
   FakeReplySyncProvider,
   InMemoryProviderIdempotency,
+  type IdempotencyAmbiguity,
   type ReconcileBehavior,
   type SendBehavior,
 } from "./provider-fakes.ts";
+export {
+  FakeSendingInfrastructureProvider,
+  type SendingInfrastructureCallResults,
+  type SendingInfrastructureLedgerEntry,
+} from "./sending-infrastructure-fakes.ts";
+export {
+  sendingSyncCasePolicy,
+  sendingSyncObservationCases,
+  sendingSyncRejectedWrites,
+  type SendingSyncFixtureMailbox,
+  type SendingSyncObservationCase,
+  type SendingSyncRejectedWrite,
+} from "./sending-sync-cases.ts";
+export {
+  InMemorySendingSyncStore,
+  InMemorySendingSyncStoreError,
+  type InMemorySendingSyncStoreOptions,
+  type ProviderConnectionRow,
+  type ProviderMappingRow,
+  type SendingDomainRow,
+  type SendingDomainSeed,
+  type SendingInboxRow,
+  type SendingInboxSeed,
+  type SendingSyncRefusal,
+  type SendingSyncStoreErrorCode,
+} from "./sending-sync-fakes.ts";
 export {
   FakeWebhookRouter,
   InMemoryWebhookInbox,

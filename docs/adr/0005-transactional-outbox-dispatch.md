@@ -14,11 +14,11 @@ Every external side effect is represented by an `app.outbox_events` row committe
 
 An independent Inngest cron invokes the same dispatcher every minute. The dispatcher:
 
-1. claims up to 50 eligible rows through `private.claim_outbox_events(...)` using `FOR UPDATE SKIP LOCKED` and a five-minute lease;
+1. claims up to 50 eligible rows through `private.claim_outbox_events(...)` using `FOR UPDATE SKIP LOCKED` and a five-minute lease; the claim takes the caller's registry list of event names and validates its shape (a non-empty set of distinct `provena/<name>.vN` names) instead of holding an allowlist of its own, and publication and failure are guarded by the claim token, `processing` status, and live lease rather than by that list;
 2. maps each stored event type and schema version to a runtime-validated Inngest event;
 3. sends with the outbox UUID as the event ID/idempotency identity; Inngest's 24-hour event-ID dedupe is helpful but not authoritative;
 4. marks publication only when the matching claim token is still held;
-5. retries expired claims with database-owned delays of 5 seconds, 30 seconds, 2 minutes, 10 minutes, 30 minutes, 2 hours, and 6 hours, using deterministic +/-20% jitter derived from the Outbox UUID;
+5. retries expired claims with domain-computed, database-enforced delays of 5 seconds, 30 seconds, 2 minutes, 10 minutes, 30 minutes, 2 hours, and 6 hours, using deterministic +/-20% jitter derived from the Outbox UUID;
 6. dead-letters a row after its eighth failed publication attempt or 24 hours since first eligibility, whichever occurs first, and creates an operator task.
 
 Consumers remain idempotent because a send can succeed while the publication update fails. Provider calls use a separate effect idempotency key derived from the outbox UUID and effect name.

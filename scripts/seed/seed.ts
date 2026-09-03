@@ -666,14 +666,14 @@ async function seedSendingInfrastructure(
     await query(
       `insert into app.sending_inboxes (
          id, sending_domain_id, company_id, local_part, email,
-         sender_display_name, signature_text,
+         first_name, last_name, signature_text,
          warmup_status, warmup_enabled, slow_ramp_enabled,
          warmup_started_at, warmup_health_score, safe_to_send_at,
          health_status, last_health_sync_at
        )
        select
          $1::uuid, $2::uuid, $3::uuid, $4::text, $5::extensions.citext,
-         $9::text, $10::text,
+         $9::text, $10::text, $11::text,
          case
            when private.inbox_warmup_is_ready(
              $6::timestamptz,
@@ -704,7 +704,8 @@ async function seedSendingInfrastructure(
         daysAgo(now, inbox.warmupStartedDaysAgo),
         inbox.healthScore,
         hoursAgo(now, 2),
-        inbox.senderDisplayName,
+        inbox.firstName,
+        inbox.lastName,
         inbox.signatureText,
       ],
     );

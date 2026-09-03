@@ -94,7 +94,9 @@ export function CompanySendingRegister({
                     tab; who a mailbox sends as is what differs between them.
                   */}
                   <Badge variant="outline">
-                    {t("sendsAs", { person: inbox.senderDisplayName })}
+                    {t("sendsAs", {
+                      person: `${inbox.firstName} ${inbox.lastName}`,
+                    })}
                   </Badge>
                 </div>
               </div>

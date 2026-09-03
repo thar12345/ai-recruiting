@@ -273,6 +273,8 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "INNGEST_EVENT_KEY",
     "INNGEST_SIGNING_KEY",
     "INNGEST_SIGNING_KEY_FALLBACK",
+    "INSTANTLY_API_KEY",
+    "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
     "OPENAI_API_KEY",
     "OTEL_EXPORTER_OTLP_HEADERS",
@@ -338,6 +340,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "DATABASE_URL",
     "HEALTHCHECK_TOKEN",
     "INNGEST_EVENT_KEY",
+    "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
     "NEXT_PUBLIC_APP_ENV",
     "NEXT_PUBLIC_SENTRY_DSN",
@@ -347,6 +350,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
     "SENTRY_DSN",
+    "WORKFLOWS_INTERNAL_BASE_URL",
     "WORKFLOWS_ORIGIN",
   ]);
   assert.match(deployment, /SENTRY_DSN: \$\{\{ secrets[.]SENTRY_WEB_DSN \}\}/u);
@@ -401,12 +405,28 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 1/u);
+  assert.match(sync, /\.data[.]functionCount == 10/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /\.data\[0\][.]id == "infrastructure-canary"/u);
-  assert.match(sync, /\([.]data\[0\][.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /\([.]data\[0\][.]isPaused \/\/ false\) == false/u);
-  assert.match(sync, /\([.]data\[0\][.]triggers \| length\) == 0/u);
+  assert.match(sync, /functions\?limit=10/u);
+  assert.match(sync, /\([.]data \| length\) == 10/u);
+  assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
+  assert.match(
+    sync,
+    /all\([.]data\[\]; \([.]isArchived \/\/ false\) == false\)/u,
+  );
+  assert.match(
+    sync,
+    /all\([.]data\[\]; \([.]isPaused \/\/ false\) == false\)/u,
+  );
+  assert.match(
+    sync,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary"\s*\]/u,
+  );
+  assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
+  assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
+  assert.match(sync, /\["dispatch-outbox-v1", 2\]/u);
+  assert.match(sync, /\["generate-company-brain-v1", 1\]/u);
+  assert.match(sync, /\["infrastructure-canary", 0\]/u);
   assert.match(sync, /\([.]page[.]hasMore \/\/ false\) == false/u);
 
   const canary = step(

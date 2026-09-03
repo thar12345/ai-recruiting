@@ -304,6 +304,29 @@ export function rejectPlaceholder(
   return undefined;
 }
 
+export function validateInternalServiceToken(
+  appEnv: AppEnv,
+  value: string,
+): ConfigIssue | undefined {
+  if (!isHosted(appEnv)) return undefined;
+
+  if (value.startsWith("fake-local-only")) {
+    return configIssue(
+      "INTERNAL_SERVICE_TOKEN",
+      "cannot use a local placeholder when hosted",
+    );
+  }
+
+  if (value.length < 32) {
+    return configIssue(
+      "INTERNAL_SERVICE_TOKEN",
+      "must contain at least 32 characters when hosted",
+    );
+  }
+
+  return undefined;
+}
+
 export function validateHealthcheckToken(
   appEnv: AppEnv,
   value: string,
