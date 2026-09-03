@@ -288,6 +288,16 @@ export {
   type WarmupEnablement,
 } from "./sending-infrastructure-port.ts";
 export {
+  isSendingConnectionProvider,
+  loadSendingConnectionSummary,
+  sendingConnectionProviders,
+  type ConnectionSummary,
+  type SendingConnectionPort,
+  type SendingConnectionProvider,
+  type SendingConnectionStatus,
+  type SendingMailboxCounts,
+} from "./sending-connection.ts";
+export {
   connectionStatuses,
   describeSyncWrite,
   isValidConnectionProbe,

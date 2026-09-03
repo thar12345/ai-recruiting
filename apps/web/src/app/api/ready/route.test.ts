@@ -153,6 +153,7 @@ function databaseHandle(
       outcome: "not_found",
     }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
+    loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
     markPublished: vi.fn().mockResolvedValue("not_found"),
     markCompanyBrainOutboxPublished: vi.fn(),
     claimProviderEffect: vi.fn().mockResolvedValue({ outcome: "in_flight" }),

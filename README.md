@@ -334,7 +334,10 @@ current-Member reauthorization, real
 shell identity, and logout are implemented; the checked local/CI browser suite
 uses synthetic Supabase identities and never calls Google. The Settings Member
 list and add/reactivate/revoke actions are authoritative PostgreSQL-backed
-behavior, while its provider connection cards remain fixtures. Revocation
+behavior, and the Instantly connection card reads the stored connection row and
+mailbox warm-up counts through `private.load_sending_connection_summary`; a card
+with no probed row reads "Not configured". The HeyReach and Slack cards stay
+explicit placeholders until their slices land. Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
 above still belong to their vertical feature owners. Hosted Google Auth and A3
@@ -354,7 +357,7 @@ provider-account activation remain inactive until separately approved.
 | `/triage`                          | grouped reply list and thread workspace                  |
 | `/companies`                       | non-navigable deterministic Company preview              |
 | `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations     |
-| `/settings`                        | live member allowlist + fixture connection status        |
+| `/settings`                        | live member allowlist + stored Instantly connection      |
 | `/dev/design-system` (development) | colour, typography, and component reference              |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand

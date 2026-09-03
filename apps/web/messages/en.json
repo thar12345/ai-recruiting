@@ -1195,8 +1195,34 @@
         }
       },
       "connections": {
-        "connected": "Connected",
-        "healthy": "Healthy",
+        "statuses": {
+          "pending": "Not configured",
+          "connected": "Connected",
+          "degraded": "Degraded",
+          "disconnected": "Disconnected",
+          "unavailable": "Status unavailable"
+        },
+        "notConfigured": "Provena has not connected this provider yet.",
+        "lastChecked": "Last checked {date}.",
+        "neverChecked": "Provena has not checked this connection yet.",
+        "notified": "Provena has been notified.",
+        "unavailable": "Connection status is temporarily unavailable. Try again.",
+        "reasons": {
+          "rateLimited": "The provider is rate limiting Provena's checks.",
+          "transient": "The provider did not answer the last check.",
+          "unauthorized": "The provider refused Provena's credential.",
+          "notConfigured": "The provider is not configured for this environment.",
+          "unknown": "The provider reported a problem on the last check."
+        },
+        "mailboxes": {
+          "title": "Mailboxes",
+          "none": "No mailboxes yet.",
+          "ready": "Ready",
+          "warming": "Warming",
+          "notStarted": "Not started",
+          "paused": "Paused",
+          "failed": "Failed"
+        },
         "instantly": {
           "name": "Instantly",
           "description": "Sending domains, inbox warmup, campaigns, and email replies."

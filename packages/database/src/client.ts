@@ -22,6 +22,7 @@ import type {
   RoleBrainReviewPort,
   RoleDashboardPort,
   RoleIntakePort,
+  SendingConnectionPort,
   SendingSyncStore,
 } from "@provena/application";
 import type { PoolConfig } from "pg";
@@ -55,6 +56,7 @@ import {
   type CompanySuppressionActorSession,
 } from "./company-suppression-repository.ts";
 import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
+import { createSendingConnectionRepository } from "./sending-connection-repository.ts";
 import { createRoleDashboardRepository } from "./role-dashboard-repository.ts";
 import { createRoleBrainRepository } from "./role-brain-repository.ts";
 import { createRoleBrainDiffRepository } from "./role-brain-diff-repository.ts";
@@ -109,6 +111,7 @@ export interface Database
     MemberAdministrationPort,
     OutreachSendingPort,
     OperatorAlertPort,
+    SendingConnectionPort,
     OutboxDispatchPort,
     ProviderEffectStore,
     ProvisioningDatabaseStore,
@@ -284,6 +287,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const outreachSending = createOutreachSendingRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sendingConnection = createSendingConnectionRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -744,6 +751,16 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return outreachSending.loadRoleOutreachSetup(...arguments_);
+    },
+    loadSendingConnectionSummary: async (
+      ...arguments_: Parameters<
+        SendingConnectionPort["loadSendingConnectionSummary"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingConnection.loadSendingConnectionSummary(...arguments_);
     },
     loadRoleActivity: async (
       ...arguments_: Parameters<RoleDashboardPort["loadRoleActivity"]>

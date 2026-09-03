@@ -157,7 +157,14 @@ database reset without putting their addresses in Git, seeds, arguments, logs,
 or audits.
 Settings now lists active Members from PostgreSQL and provides audited
 add/reactivation and final-Member-safe revocation commands; revocation blocks
-the next guarded request without globally deleting Supabase sessions. Hosted
+the next guarded request without globally deleting Supabase sessions. The
+Settings Instantly connection card is stored truth: it reads the global
+connection row's status, last check time and error code, plus mailbox counts by
+warm-up state across every Role, through
+`private.load_sending_connection_summary`. The first probe creates that row, so
+an environment that has never probed has none and the card reads "Not
+configured" rather than claiming a connection. The HeyReach and Slack cards
+render that same placeholder from a constant until their slices land. Hosted
 Auth, Member bootstrap, and provider-account activation remain environment-owned
 release decisions. The checked A2 Role Brain and A3 Company Brain adapters are
 the only AI execution paths. The no-order Instantly verification/simulation
