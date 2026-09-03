@@ -258,8 +258,20 @@ export {
   type WebhookInspection,
 } from "./webhook-inbox.ts";
 export {
+  mailboxConfigureEffectName,
+  mailboxIdentityEffectName,
+  syncSendingInfrastructure,
+  type SendingSyncCounts,
+  type SendingSyncTelemetryEventName,
+  type SendingSyncTelemetryPort,
+  type SyncSendingInfrastructureCommand,
+  type SyncSendingInfrastructurePorts,
+} from "./sync-sending-infrastructure.ts";
+export {
   outboxDispatchTelemetry,
   providerEffectTelemetry,
+  sendingSyncObservationTelemetry,
+  sendingSyncRunTelemetry,
   webhookDeliveryTelemetry,
   type TelemetryRecord,
 } from "./telemetry.ts";

@@ -5,6 +5,12 @@ import type {
   OutboxDispatchOutcome,
 } from "./outbox-dispatch.ts";
 import type { ExecuteProviderEffectResult } from "./provider-effects.ts";
+import {
+  describeSyncWrite,
+  type InboxWarmupWrite,
+  type ObservationResult,
+} from "./sending-sync-store.ts";
+import type { SendingSyncCounts } from "./sync-sending-infrastructure.ts";
 import type {
   ClaimedWebhookDelivery,
   ProcessWebhookDeliveryResult,
@@ -76,5 +82,44 @@ export function webhookDeliveryTelemetry(
     provider_connection_id: delivery.providerConnectionId,
     reason_code: result.reasonCode,
     webhook_inbox_id: delivery.id,
+  });
+}
+
+export function sendingSyncObservationTelemetry(
+  write: InboxWarmupWrite,
+  result: ObservationResult,
+): TelemetryRecord {
+  const description = describeSyncWrite(write);
+  return Object.freeze({
+    domain_status: result.domainStatus,
+    health_status: description.healthStatus,
+    inbox_status: result.inboxStatus,
+    observed_at: description.observedAt,
+    provider_reported_daily_cap: description.providerReportedDailyCap,
+    sending_inbox_id: description.sendingInboxId,
+    setup_pending: String(description.setupPending),
+    slow_ramp_enabled: String(description.slowRampEnabled),
+    warmup_health_score: description.warmupHealthScore,
+    warmup_inbox_count: description.warmupInboxCount,
+    warmup_sent_count: description.warmupSentCount,
+    warmup_started_at: description.warmupStartedAt,
+    warmup_status: description.warmupStatus,
+  });
+}
+
+export function sendingSyncRunTelemetry(
+  correlationId: string,
+  counts: SendingSyncCounts,
+): TelemetryRecord {
+  return Object.freeze({
+    ambiguous_count: counts.ambiguous,
+    configured_count: counts.configured,
+    correlation_id: correlationId,
+    failed_count: counts.failed,
+    identity_patched_count: counts.identityPatched,
+    listed_count: counts.listed,
+    observed_count: counts.observed,
+    probed_count: counts.probed,
+    skipped_count: counts.skipped,
   });
 }

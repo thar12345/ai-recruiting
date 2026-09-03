@@ -1,0 +1,132 @@
+import { randomUUID } from "node:crypto";
+
+import { cron, type Inngest } from "inngest";
+
+import {
+  syncSendingInfrastructure,
+  type OperatorAlertPort,
+  type SendingInfrastructurePort,
+  type SendingSyncCounts,
+  type SendingSyncTelemetryEventName,
+  type TelemetryRecord,
+} from "@provena/application";
+import {
+  providerIdempotencyFor,
+  sendingSyncStoreFor,
+  type ProviderEffectStore,
+  type SendingSyncDatabaseStore,
+} from "@provena/database";
+
+import { workflowsLogger } from "../observability";
+
+/**
+ * The reconcile wake carries no schema, on the same terms as the outbox scan:
+ * the function reads PostgreSQL and the provider rather than the event, and
+ * the runtime lane invokes it by hand with an empty payload.
+ */
+const providerReconcileRequestedTrigger = Object.freeze({
+  event: "provena/provider.reconcile.requested.v1",
+});
+
+const batchSize = 100;
+
+/**
+ * The run stops between mailboxes once this much wall time has passed. It
+ * sits under the client's 240-second checkpoint limit with room for the last
+ * mailbox's configuration, whose warm-up poll can take ten seconds on its own.
+ */
+const runBudgetMilliseconds = 200_000;
+
+export interface ReconcileProviderDependencies {
+  readonly correlationId: () => string;
+  readonly now: () => Date;
+  readonly wait: (milliseconds: number) => Promise<void>;
+}
+
+export type ReconcileProviderDatabase = OperatorAlertPort &
+  ProviderEffectStore &
+  SendingSyncDatabaseStore;
+
+const productionDependencies: ReconcileProviderDependencies = Object.freeze({
+  correlationId: randomUUID,
+  now: () => new Date(),
+  wait: (milliseconds: number) =>
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, milliseconds);
+    }),
+});
+
+const telemetry = {
+  record: (name: SendingSyncTelemetryEventName, fields: TelemetryRecord) => {
+    workflowsLogger.info(fields, name);
+  },
+};
+
+/**
+ * The provider reconciliation of the sending estate: every fifteen minutes,
+ * and on request, probe Instantly, observe every live mailbox, and bring a
+ * newly set-up mailbox into Provena's configuration once. Without a
+ * configured key the adapter is null and the run records the connection as
+ * not configured and touches nothing, which is how local development and CI
+ * run it.
+ */
+export function createReconcileProvider(
+  inngest: Inngest,
+  database: ReconcileProviderDatabase,
+  provider: SendingInfrastructurePort | null,
+  dependencies: ReconcileProviderDependencies = productionDependencies,
+) {
+  return inngest.createFunction(
+    {
+      concurrency: 1,
+      id: "reconcile-provider-v1",
+      name: "Reconcile provider state",
+      retries: 8,
+      triggers: [providerReconcileRequestedTrigger, cron("*/15 * * * *")],
+    },
+    async ({ step }) => {
+      const summary = await step.run(
+        "sync-sending-infrastructure",
+        async (): Promise<SendingSyncCounts> => {
+          try {
+            return await syncSendingInfrastructure(
+              {
+                alerts: database,
+                idempotency: providerIdempotencyFor(database),
+                provider,
+                store: sendingSyncStoreFor(database),
+                telemetry,
+              },
+              {
+                batchSize,
+                correlationId: dependencies.correlationId(),
+                deadlineMs: runBudgetMilliseconds,
+                now: dependencies.now,
+                wait: dependencies.wait,
+              },
+            );
+          } catch (cause) {
+            // The cause may carry driver detail; Inngest persists the message,
+            // so the wrapper stays opaque while the cause stays on the object
+            // for the process-local logger.
+            throw new Error("provider_reconcile_failed", { cause });
+          }
+        },
+      );
+      workflowsLogger.info(
+        {
+          ambiguous_count: summary.ambiguous,
+          configured_count: summary.configured,
+          failed_count: summary.failed,
+          identity_patched_count: summary.identityPatched,
+          listed_count: summary.listed,
+          observed_count: summary.observed,
+          probed_count: summary.probed,
+          skipped_count: summary.skipped,
+        },
+        "provider_reconcile_completed",
+      );
+      return summary;
+    },
+  );
+}
