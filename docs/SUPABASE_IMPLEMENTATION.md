@@ -625,6 +625,10 @@ High-risk operations use typed wrappers over schema-qualified protected function
 - `private.accept_webhook_event(...)`
 - `private.claim_webhook_inbox(...)` and `private.finish_webhook_inbox(...)`
 - `private.claim_outbox_events(...)`, `private.mark_outbox_published(...)`, and `private.fail_outbox_event(...)`
+- Company-only `private.claim_company_brain_outbox_events(...)`,
+  `private.mark_company_brain_outbox_published(...)`, and
+  `private.fail_company_brain_outbox_event(...)`, plus fenced Company Brain
+  register/claim/heartbeat/complete/fail/dead-letter/recovery functions
 - `private.transition_candidacy(...)`
 - `private.record_submission_decision(...)`
 - `private.check_contact_safety(...)`
@@ -633,6 +637,16 @@ High-risk operations use typed wrappers over schema-qualified protected function
 - `private.current_schema_state()`
 
 Functions use explicit scalar/JSON arguments validated again in SQL, fixed search paths, narrow execute grants, optimistic versions/idempotency keys, and atomic Audit/Event/Outbox writes. They return stable table-shaped results versioned by TypeScript schemas. No route issues free-form raw SQL.
+
+The Company Brain functions are worker-only and additive. They preserve the
+legacy inline-Company job/input/event shape, initialize its new metadata only
+from an exact matching delivered event under lock, and fence each external
+attempt with a database token and lease. The schema-v2 insert/current-pointer
+guards enforce immutable same-Brain lineage, fixed section coverage, and
+same-version machine citations. Historical schema-v1 fixture rows remain
+readable; the deterministic development projection advances to a source-backed
+v2 child without rewriting that history. The P1 workflow composition uses only
+an injected fake and is not present in the production route.
 
 ### Vault credential boundary
 

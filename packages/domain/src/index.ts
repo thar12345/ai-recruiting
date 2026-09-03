@@ -1,4 +1,22 @@
 export {
+  companyBrainSections,
+  deriveCompanyBrainContentState,
+  groundCompanyBrainResearch,
+  normalizeCompanyBrainSourceUrl,
+  type CompanyBrainContentState,
+  type CompanyBrainCoverage,
+  type CompanyBrainItemOrigin,
+  type CompanyBrainResearchState,
+  type CompanyBrainSectionProvenance,
+  type CompanyBrainResearchInput,
+  type CompanyBrainSection,
+  type ConsultedCompanyBrainSource,
+  type GroundedCompanyBrainDraft,
+  type GroundedCompanyBrainItem,
+  type GroundedCompanyBrainSource,
+  type GroundCompanyBrainResult,
+} from "./company-brain.ts";
+export {
   applyAcceptedRoleBrainDiff,
   decideRoleBrainDiffProposal,
   groundRoleBrainDiff,

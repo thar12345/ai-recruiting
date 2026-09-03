@@ -961,11 +961,33 @@ export const roleBrainVersion = Object.freeze({
   number: 2,
 });
 
-export const companyBrainVersion = Object.freeze({
+export const companyBrainLegacyVersion = Object.freeze({
   checksum: checksum(
     company.brain.map((item) => `${item.section}:${item.text}`).join("\n"),
   ),
   number: 1,
+});
+
+export const companyBrainVersion = Object.freeze({
+  checksum: checksum(
+    JSON.stringify({
+      coverage: company.brain.map((item) => ({
+        coverage: "supported",
+        humanEditReason: null,
+        provenance: "ai_researched",
+        section: item.section,
+      })),
+      items: company.brain.map((item) => ({
+        origin: "web_researched",
+        section: item.section,
+        sourceUrls: ["https://warp.example.invalid/company"],
+        stableKey: `${item.section}:primary`,
+        text: item.text,
+      })),
+    }),
+  ),
+  number: 2,
+  sourceChecksum: checksum("https://warp.example.invalid/company"),
 });
 
 /** Sections the Brain covers, so an uncovered field reads as deliberate. */

@@ -9,7 +9,7 @@ import {
   type OutboxDispatchPort,
   type OutboxEventPublisherPort,
 } from "@provena/application";
-import { outboxEventNames } from "@provena/contracts";
+import { genericOutboxEventNames } from "@provena/contracts";
 
 import { workflowsLogger } from "../observability";
 import { createOutboxPublisher } from "./outbox-publisher";
@@ -98,9 +98,9 @@ function logOutcomes(result: DispatchOutboxBatchResult): void {
 }
 
 /**
- * The shared dispatcher of ADR 0005: every registered outbox event is claimed,
- * validated, and published by this one function. Widening dispatch is a
- * registry change in `@provena/contracts`, not a change here or in SQL.
+ * The B-owned dispatcher of ADR 0005: every registered event outside the
+ * capability-owned A2/A3 set is claimed, validated, and published here.
+ * Ownership is partitioned in `@provena/contracts` so callers cannot overlap.
  */
 export function createOutboxDispatcher(
   inngest: Inngest,
@@ -131,7 +131,7 @@ export function createOutboxDispatcher(
             const result = await dispatchOutboxBatch(ports, {
               batchSize,
               claimToken: dependencies.claimToken(),
-              eventTypes: outboxEventNames,
+              eventTypes: genericOutboxEventNames,
               leaseSeconds,
               now,
               workerId,

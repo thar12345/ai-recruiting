@@ -66,13 +66,20 @@ model ai_runs {
   started_at                   DateTime?                      @db.Timestamptz(6)
   completed_at                 DateTime?                      @db.Timestamptz(6)
   created_at                   DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  job_run_id                   String?                        @db.Uuid
+  execution_attempt_number     Int?
+  provider_response_id         String?
+  tool_call_count              Int                            @default(0)
+  usage_measurement_status     String?
+  cost_calculation_status      String?
   ai_run_sources               ai_run_sources[]
+  job_runs                     job_runs?                      @relation(fields: [job_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "ai_runs_job_run_fkey")
   ai_prompt_versions           ai_prompt_versions             @relation(fields: [prompt_version_id, provider], references: [id, provider], onUpdate: NoAction, map: "ai_runs_prompt_version_provider_fkey")
   campaign_memberships         campaign_memberships[]
   campaign_steps               campaign_steps[]
   campaign_versions            campaign_versions[]
   candidate_evaluations        candidate_evaluations[]
-  company_brain_versions       company_brain_versions[]
+  company_brain_versions       company_brain_versions?
   message_drafts               message_drafts[]
   person_highlights            person_highlights[]
   replies                      replies[]
@@ -84,6 +91,7 @@ model ai_runs {
   strategy_versions            strategy_versions[]
 
   @@unique([capability, idempotency_key], map: "ai_runs_capability_idempotency_key")
+  @@unique([job_run_id, execution_attempt_number], map: "ai_runs_job_execution_key", where: raw("(job_run_id IS NOT NULL)"))
   @@index([capability, created_at(sort: Desc)], map: "ai_runs_capability_created_idx")
   @@index([status, created_at], map: "ai_runs_status_created_idx")
   @@schema("app")
@@ -414,17 +422,25 @@ model companies {
 }
 
 model company_brain_items {
-  id                       String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_brain_version_id String                  @db.Uuid
-  section                  String
-  display_text             String
-  structured_value_json    Json?
-  ordinal                  Int
-  company_brain_versions   company_brain_versions  @relation(fields: [company_brain_version_id], references: [id], onUpdate: NoAction, map: "company_brain_items_version_id_fkey")
-  company_brain_sources    company_brain_sources[]
+  id                        String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_brain_version_id  String                  @db.Uuid
+  section                   String
+  display_text              String
+  structured_value_json     Json?
+  ordinal                   Int
+  stable_key                String?
+  origin_kind               String?
+  parent_item_id            String?                 @db.Uuid
+  created_by_member_id      String?                 @db.Uuid
+  members                   members?                @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "company_brain_items_member_fkey")
+  company_brain_items       company_brain_items?    @relation("company_brain_itemsTocompany_brain_items", fields: [parent_item_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "company_brain_items_parent_fkey")
+  other_company_brain_items company_brain_items[]   @relation("company_brain_itemsTocompany_brain_items")
+  company_brain_versions    company_brain_versions  @relation(fields: [company_brain_version_id], references: [id], onUpdate: NoAction, map: "company_brain_items_version_id_fkey")
+  company_brain_sources     company_brain_sources[]
 
   @@unique([id, company_brain_version_id], map: "company_brain_items_id_version_key")
   @@unique([company_brain_version_id, section, ordinal], map: "company_brain_items_version_section_ordinal_key")
+  @@unique([company_brain_version_id, stable_key], map: "company_brain_items_version_stable_key", where: raw("(stable_key IS NOT NULL)"))
   @@schema("app")
 }
 
@@ -443,6 +459,7 @@ model company_brain_sources {
   company_brain_versions   company_brain_versions @relation(fields: [company_brain_version_id], references: [id], onUpdate: NoAction, map: "company_brain_sources_version_id_fkey")
 
   @@unique([company_brain_version_id, url, company_brain_item_id], map: "company_brain_sources_version_url_item_key")
+  @@index([company_brain_item_id, company_brain_version_id], map: "company_brain_sources_item_lookup_idx")
   @@schema("app")
 }
 
@@ -455,7 +472,7 @@ model company_brain_versions {
   schema_version                                                              Int
   content_checksum                                                            String
   section_coverage_json                                                       Json
-  ai_run_id                                                                   String?                  @db.Uuid
+  ai_run_id                                                                   String?                  @unique(map: "company_brain_versions_ai_run_key", where: raw("(ai_run_id IS NOT NULL)")) @db.Uuid
   created_by_member_id                                                        String?                  @db.Uuid
   created_at                                                                  DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   company_brain_items                                                         company_brain_items[]
@@ -466,6 +483,7 @@ model company_brain_versions {
   company_brain_versions                                                      company_brain_versions?  @relation("company_brain_versionsTocompany_brain_versions", fields: [parent_version_id, company_brain_id], references: [id, company_brain_id], onUpdate: NoAction, map: "company_brain_versions_parent_version_fkey")
   other_company_brain_versions                                                company_brain_versions[] @relation("company_brain_versionsTocompany_brain_versions")
   company_brains_company_brains_current_version_id_idTocompany_brain_versions company_brains[]         @relation("company_brains_current_version_id_idTocompany_brain_versions")
+  job_runs                                                                    job_runs[]
   sourcing_runs                                                               sourcing_runs[]
   strategy_versions                                                           strategy_versions[]
 
@@ -962,28 +980,41 @@ model job_description_versions {
 }
 
 model job_runs {
-  id                  String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  job_type            String
-  workload_lane       String
-  subject_type        String
-  subject_id          String      @db.Uuid
-  inngest_run_id      String?
-  status              work_status @default(pending)
-  attempt_number      Int
-  idempotency_key     String
-  input_json          Json
-  output_summary_json Json?
-  started_at          DateTime?   @db.Timestamptz(6)
-  completed_at        DateTime?   @db.Timestamptz(6)
-  heartbeat_at        DateTime?   @db.Timestamptz(6)
-  error_code          String?
-  correlation_id      String      @db.Uuid
-  created_at          DateTime    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  id                              String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  job_type                        String
+  workload_lane                   String
+  subject_type                    String
+  subject_id                      String                  @unique(map: "job_runs_one_active_company_brain_generation", where: raw("((job_type = 'generate-company-brain-v1'::text) AND (subject_type = 'company_brain'::text) AND (status = ANY (ARRAY['pending'::app.work_status, 'processing'::app.work_status])))")) @db.Uuid
+  inngest_run_id                  String?
+  status                          work_status             @default(pending)
+  attempt_number                  Int
+  idempotency_key                 String
+  input_json                      Json
+  output_summary_json             Json?
+  started_at                      DateTime?               @db.Timestamptz(6)
+  completed_at                    DateTime?               @db.Timestamptz(6)
+  heartbeat_at                    DateTime?               @db.Timestamptz(6)
+  error_code                      String?
+  correlation_id                  String                  @db.Uuid
+  created_at                      DateTime                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  claim_token                     String?                 @db.Uuid
+  lease_expires_at                DateTime?               @db.Timestamptz(6)
+  execution_attempt_count         Int                     @default(0)
+  trigger_kind                    String?
+  base_company_brain_version_id   String?                 @db.Uuid
+  base_company_brain_lock_version BigInt?
+  refresh_bucket                  DateTime?               @db.Date
+  workflow_outbox_event_id        String?                 @db.Uuid
+  preclaim_recovery_count         Int                     @default(0)
+  ai_runs                         ai_runs[]
+  company_brain_versions          company_brain_versions? @relation(fields: [base_company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_base_company_brain_version_fkey")
+  outbox_events                   outbox_events?          @relation(fields: [workflow_outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_workflow_outbox_event_fkey")
 
   @@unique([job_type, idempotency_key, attempt_number], map: "job_runs_job_idempotency_attempt_key")
   @@index([workload_lane, status, created_at], map: "job_runs_lane_status_created_idx")
   @@index([status, heartbeat_at], map: "job_runs_status_heartbeat_idx")
   @@index([subject_type, subject_id, created_at(sort: Desc)], map: "job_runs_subject_created_idx")
+  @@index([lease_expires_at], map: "job_runs_company_brain_lease_idx", where: raw("((job_type = 'generate-company-brain-v1'::text) AND (subject_type = 'company_brain'::text) AND (status = 'processing'::app.work_status))"))
   @@schema("app")
 }
 
@@ -1009,6 +1040,7 @@ model members {
   campaigns                                                               campaigns[]
   candidate_state_events                                                  candidate_state_events[]
   companies                                                               companies[]
+  company_brain_items                                                     company_brain_items[]
   company_brain_versions                                                  company_brain_versions[]
   company_profile_facts                                                   company_profile_facts[]
   company_suppressions_company_suppressions_created_by_member_idTomembers company_suppressions[]         @relation("company_suppressions_created_by_member_idTomembers")
@@ -1303,6 +1335,7 @@ model outbox_events {
   lease_expires_at       DateTime?   @db.Timestamptz(6)
   last_error_code        String?
   created_at             DateTime    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  job_runs               job_runs[]
 
   @@index([status, available_at, created_at], map: "outbox_events_dispatch_idx")
   @@index([lease_expires_at], map: "outbox_events_lease_expires_idx")

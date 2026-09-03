@@ -1,7 +1,19 @@
 // Server-side schemas and data contracts are exported from this boundary.
 export {};
 export {
+  companyBrainResearchCoverageSchema,
+  companyBrainResearchJsonSchema,
+  companyBrainResearchOutputSchema,
+  companyBrainResearchSectionNames,
+  type CompanyBrainResearchCoverage,
+  type CompanyBrainResearchOutput,
+  type CompanyBrainResearchSectionName,
+} from "./company-brain-research.ts";
+export {
+  a2OutboxEventNames,
+  a3CompanyBrainOutboxEventNames,
   companyBrainGenerationRequestedEnvelopeSchema,
+  genericOutboxEventNames,
   isOutboxEventName,
   outboxEventEnvelopeSchema,
   outboxEventNames,

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  a2OutboxEventNames,
+  a3CompanyBrainOutboxEventNames,
+  genericOutboxEventNames,
   outboxEventNames,
   outboxEventRegistry,
   validateOutboxEvent,
@@ -169,6 +172,34 @@ describe("outbox event registry", () => {
   it("exposes the registry keys as one frozen list the dispatcher can hand to the database", () => {
     expect(outboxEventNames).toEqual(Object.keys(outboxEventRegistry).sort());
     expect(Object.isFrozen(outboxEventNames)).toBe(true);
+  });
+
+  it("partitions production dispatch ownership without overlap", () => {
+    expect(a2OutboxEventNames).toEqual([
+      "provena/role-brain.diff.requested.v1",
+      "provena/role-brain.generate.requested.v1",
+    ]);
+    expect(a3CompanyBrainOutboxEventNames).toEqual([
+      "provena/company-brain.generate.requested.v1",
+    ]);
+    expect(genericOutboxEventNames).toEqual([
+      "provena/outbox.scan.requested.v1",
+      "provena/provider-command.execute.requested.v1",
+      "provena/provider.reconcile.requested.v1",
+      "provena/role-sending.mailbox.requested.v1",
+      "provena/role-sending.setup.requested.v1",
+      "provena/webhook.process.requested.v1",
+    ]);
+    expect(
+      new Set([
+        ...a2OutboxEventNames,
+        ...a3CompanyBrainOutboxEventNames,
+        ...genericOutboxEventNames,
+      ]),
+    ).toEqual(new Set(outboxEventNames));
+    expect(Object.isFrozen(a2OutboxEventNames)).toBe(true);
+    expect(Object.isFrozen(a3CompanyBrainOutboxEventNames)).toBe(true);
+    expect(Object.isFrozen(genericOutboxEventNames)).toBe(true);
   });
 
   it("declares a lane for every entry so the alarms can classify a backlog", () => {

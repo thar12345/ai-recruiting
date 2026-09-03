@@ -1,6 +1,6 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime, the generic outbox dispatcher, and the A2 Role Brain generation and weekly-diff slices are implemented. `dispatch-outbox-v1` runs every minute and on the scan event, claims every event name in the `@provena/contracts` registry through `private.claim_outbox_events`, validates each row, publishes it under its own UUID, and finalizes or dead-letters it with a `provider_failure` operator task. `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1` are consumed by `generate-role-brain-v1` and `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. `provena/company-brain.generate.requested.v1`, `provena/role-sending.setup.requested.v1`, and `provena/role-sending.mailbox.requested.v1` are registered and drained to Inngest but no function consumes them yet; `provision-role-sending-v1` and `generate-company-brain-v1` do not exist. The provider-effect store exists as five worker-only functions over `app.idempotency_records` (`private.claim_provider_effect`, `complete_provider_effect`, `fail_provider_effect`, `mark_provider_effect_ambiguous`, `release_provider_effect`) with an explicit ambiguous state, and the worker database handle binds them to `ProviderIdempotencyPort`. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1` with `concurrency: 1` and eight retries: it probes Instantly, records the global connection row as `connected`, `degraded`, or `disconnected`, observes every live mailbox by address through `private.record_sending_inbox_observation`, configures a newly set-up mailbox exactly once through the `instantly_mailbox_configure` provider effect, and carries an unsent mailbox's edited identity to the provider through `instantly_mailbox_identity`. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox, which is how local development and CI run it. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, and the Instantly provider reconciler are implemented. The outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3 set, while `dispatch-a2-outbox-v1` claims exactly `provena/role-brain.generate.requested.v1` and `provena/role-brain.diff.requested.v1`. A2 then runs `generate-role-brain-v1` or `generate-role-brain-diff-v1` with five retries, four-total/one-per-Role concurrency, terminal failure handlers, and content-free durable summaries. A3 has additive singleton Company-only SQL claims plus fake-backed dispatcher/generator factories with fenced durable execution; neither A3 factory is registered in the production Inngest route yet, so Company Brain intent remains queued for its owner. The generic dispatcher validates and publishes only its owned registry subset through `private.claim_outbox_events`; it does not claim the A2 pair or the Company event. The provider-effect store and internal sending-order verification route are checked, and `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1` with `concurrency: 1` and eight retries. It probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox, which is how local development and CI run it. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
 **Last updated:** September 3, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
@@ -8,8 +8,9 @@ This document constrains future feature implementations. The separate workflow
 deployable, signed registry, local Inngest tooling, PII-free canary, generic
 outbox dispatcher, and A2 Role Brain generation and weekly-diff paths are
 checked. Inline Company creation and Role sending setup own their request
-envelopes and pending intent; the dispatcher publishes them to Inngest, where
-they wait for a consumer that does not exist yet. Every other named business
+envelopes and pending intent. The generic dispatcher publishes Role sending,
+which waits for a consumer; Company Brain remains excluded and queued until its
+owner registers the singleton A3 lane. Every other named business
 event/function remains owned by the feature that introduces its database state
 and user behavior.
 
@@ -27,9 +28,12 @@ apps/workflows/src/
 │   ├── bearer-token.ts
 │   └── sending-infrastructure.ts
 └── inngest/
+    ├── a2-outbox-dispatcher.ts
     ├── client.ts
     ├── generate-role-brain-diff.ts
     ├── generate-role-brain.ts
+    ├── company-brain-outbox-dispatcher.ts # unregistered factory in P1
+    ├── generate-company-brain.ts          # unregistered factory in P1
     ├── infrastructure-canary.ts
     ├── outbox-dispatcher.ts
     ├── outbox-publisher.ts
@@ -40,19 +44,22 @@ apps/workflows/src/
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
 The function list contains the triggerless PII-free canary, the generic outbox
-dispatcher `dispatch-outbox-v1`, the grounded Role Brain generator and
-weekly-diff generator, their SDK-registered terminal failure handlers, and the
-provider reconciler `reconcile-provider-v1`: seven functions. The route builds
-the Instantly adapter from `lib/sending-infrastructure.ts` once per request and
+dispatcher `dispatch-outbox-v1`, the exact-pair A2 dispatcher
+`dispatch-a2-outbox-v1`, the grounded Role Brain generator and weekly-diff
+generator, their SDK-registered terminal failure handlers, and the provider
+reconciler `reconcile-provider-v1`: eight functions. The route builds the
+Instantly adapter from `lib/sending-infrastructure.ts` once per request and
 hands the reconciler `null` when `INSTANTLY_API_KEY` is absent. `pnpm
-test:integration` verifies that exact registry (ids and trigger counts) through
-the local Inngest server, invokes the canary, proves one registered outbox row
-goes `pending → succeeded` through the real dispatcher, and invokes the
-reconciler without a key to prove it records the global connection as
-`disconnected`/`provider_not_configured`; the deploy workflows assert the same
-seven ids and trigger counts against the hosted registry. This deliberately small function list needs no separate
-registry abstraction. A full-stack feature adds its consumer function when it
-introduces the corresponding execution behavior.
+test:integration` verifies that exact registry through the local Inngest server,
+invokes the canary, proves one registered generic outbox row goes `pending →
+succeeded`, and invokes the reconciler without a key to prove it records the
+global connection as `disconnected`/`provider_not_configured`; deploy workflows
+assert the same ids and trigger counts. The Company Brain request remains
+durable but undispatched in production; an explicit test-only harness composes
+the real A3 factories with a deterministic fake research port. This deliberately
+small function list needs no separate registry abstraction. A full-stack feature
+adds its consumer function when it introduces the corresponding execution
+behavior.
 
 `apps/workflows/src/app/api/internal/sending-orders/route.ts` is the checked
 internal route through which the web app will ask whether a sending domain is
@@ -160,6 +167,16 @@ The dispatcher `dispatch-outbox-v1` (`apps/workflows/src/inngest/outbox-dispatch
 7. after the eighth failed publication attempt or 24 hours since first eligibility—whichever arrives first—marks the row dead-letter and creates an `operator_tasks` row.
 
 The dispatcher marks publication per row, never per batch, and logs one sanitized line per row (`outbox_event_id`, `event_name`, `outcome`, `error_code`) plus a count summary as the step result; payload contents are never logged. A database failure surfaces as `outbox_dispatch_failed` with the cause attached so Inngest retries the step. If Inngest accepted an event but the database acknowledgment failed, the event is sent again; the consumer's idempotency record makes the duplicate harmless. Use the Outbox UUID as the Inngest event ID and benefit from Inngest's 24-hour event-ID deduplication, but never treat that time-bounded platform dedupe as authoritative—database idempotency remains permanent for the effect's required retention.
+
+The A3 Company path is a separate capability-specific dispatcher. Its
+application/database port exposes no event-name argument and its SQL pins the
+single Company event again on claim, mark, and failure. It first recovers
+expired two-minute generation leases and ten-minute published-but-unregistered
+starts, then applies the same per-row publication discipline through the
+Company-only functions. A Company row older than 24 hours atomically
+dead-letters the row, fails its exact pending job, and opens a content-free
+operator task. P1 keeps this composition test-only; production registration and
+the real research adapter belong to P3.
 
 Alert thresholds: oldest eligible unpublished row over 2 minutes, over 100 eligible rows, any interactive row over 1 minute, or any dead letter.
 

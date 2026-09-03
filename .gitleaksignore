@@ -5,3 +5,4 @@ bbc64f68eadf1ecfc2d77b864cafdf54cccc516b:scripts/local/health.test.ts:generic-ap
 bbc64f68eadf1ecfc2d77b864cafdf54cccc516b:scripts/local/health.test.ts:generic-api-key:21
 000d075bcb0adde34f93152db839e29777e43883:packages/config/test/web-public.test.ts:generic-api-key:35
 000d075bcb0adde34f93152db839e29777e43883:packages/config/test/web-server.test.ts:generic-api-key:39
+392e296424292289458c1e85513349aec157da3f:docs/plans/a3-company-brain.md:generic-api-key:2105

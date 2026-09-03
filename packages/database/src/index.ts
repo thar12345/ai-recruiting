@@ -1,6 +1,14 @@
 import "server-only";
 
 export {
+  createCompanyBrainGenerationRepository,
+  type CompanyBrainGenerationQueryExecutor,
+} from "./company-brain-generation-repository.ts";
+export {
+  createCompanyBrainOutboxRepository,
+  type CompanyBrainOutboxQueryExecutor,
+} from "./company-brain-outbox-repository.ts";
+export {
   createRoleBrainDiffRepository,
   type RoleBrainDiffQueryExecutor,
 } from "./role-brain-diff-repository.ts";

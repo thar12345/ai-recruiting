@@ -509,7 +509,7 @@ For every incident:
 2. Leave outbox rows unpublished/leased only until expiry; PostgreSQL retains intent. `dispatch-outbox-v1` classifies an unreachable Inngest as `inngest_unavailable` and schedules a retry rather than dead-lettering, so the backlog survives the outage.
 3. Disable unnecessary immediate wake attempts if they amplify errors; keep the one-minute `dispatch-outbox-v1` cron ready for recovery, or pause the function in the Inngest dashboard if partial availability makes its runs fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the function registry (seven functions: `dispatch-outbox-v1`, `reconcile-provider-v1`, `infrastructure-canary`, the two Role Brain generators, and their `-failure` handlers), unpause and invoke `dispatch-outbox-v1` once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, dispatch, and no-key reconcile checks locally.
+5. When service returns, sync the function registry (eight functions: the mutually exclusive `dispatch-outbox-v1` and `dispatch-a2-outbox-v1` lanes, `reconcile-provider-v1`, `infrastructure-canary`, the two Role Brain generators, and their `-failure` handlers), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, dispatch, and no-key reconcile checks locally.
 
 ## Runbook: provider outage or revoked credential
 

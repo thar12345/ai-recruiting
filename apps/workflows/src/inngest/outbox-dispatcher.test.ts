@@ -95,29 +95,29 @@ describe("outbox dispatcher", () => {
     });
   }
 
-  it("publishes and finalizes a role-sending and a Role Brain row in one run", async () => {
+  it("publishes its owned row while leaving A2 and A3 rows to their dispatchers", async () => {
     const setup = append("provena/role-sending.setup.requested.v1", 11);
     const brain = append("provena/role-brain.generate.requested.v1", 12);
+    const company = append("provena/company-brain.generate.requested.v1", 13);
 
     const result = await run(dispatcher(database));
 
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({
       claimLostCount: 0,
-      claimedCount: 2,
+      claimedCount: 1,
       deadLetteredCount: 0,
-      publishedCount: 2,
+      publishedCount: 1,
       retryScheduledCount: 0,
     });
     expect(setup.status).toBe("succeeded");
-    expect(brain.status).toBe("succeeded");
+    expect(brain.status).toBe("pending");
+    expect(company.status).toBe("pending");
     expect(publisher.published.map(({ eventName }) => eventName)).toEqual([
       "provena/role-sending.setup.requested.v1",
-      "provena/role-brain.generate.requested.v1",
     ]);
     expect(database.alerts.alerts).toEqual([]);
     expect(logged.map(({ message }) => message)).toEqual([
-      "outbox_event_dispatched",
       "outbox_event_dispatched",
       "outbox_dispatch_completed",
     ]);
@@ -193,12 +193,9 @@ describe("outbox dispatcher", () => {
     expect(claim).toHaveBeenCalledWith(
       expect.objectContaining({
         eventTypes: [
-          "provena/company-brain.generate.requested.v1",
           "provena/outbox.scan.requested.v1",
           "provena/provider-command.execute.requested.v1",
           "provena/provider.reconcile.requested.v1",
-          "provena/role-brain.diff.requested.v1",
-          "provena/role-brain.generate.requested.v1",
           "provena/role-sending.mailbox.requested.v1",
           "provena/role-sending.setup.requested.v1",
           "provena/webhook.process.requested.v1",

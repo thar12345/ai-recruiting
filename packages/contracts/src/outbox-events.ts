@@ -188,6 +188,26 @@ export const outboxEventNames: readonly OutboxEventName[] = Object.freeze(
   Object.keys(outboxEventRegistry).sort() as OutboxEventName[],
 );
 
+/** Event ownership stays explicit so production dispatchers cannot overlap. */
+export const a2OutboxEventNames = Object.freeze([
+  "provena/role-brain.diff.requested.v1",
+  "provena/role-brain.generate.requested.v1",
+] as const satisfies readonly OutboxEventName[]);
+
+export const a3CompanyBrainOutboxEventNames = Object.freeze([
+  "provena/company-brain.generate.requested.v1",
+] as const satisfies readonly OutboxEventName[]);
+
+const separatelyOwnedEventNames = new Set<OutboxEventName>([
+  ...a2OutboxEventNames,
+  ...a3CompanyBrainOutboxEventNames,
+]);
+
+export const genericOutboxEventNames: readonly OutboxEventName[] =
+  Object.freeze(
+    outboxEventNames.filter((name) => !separatelyOwnedEventNames.has(name)),
+  );
+
 export function isOutboxEventName(value: string): value is OutboxEventName {
   return Object.hasOwn(outboxEventRegistry, value);
 }

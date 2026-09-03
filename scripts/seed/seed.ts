@@ -8,6 +8,7 @@ import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology
 import {
   candidates,
   company,
+  companyBrainLegacyVersion,
   companyBrainVersion,
   cplMember,
   fixtureId,
@@ -112,7 +113,10 @@ async function seedMemberAndCompany(
   );
 
   const companyBrainId = fixtureId("company-brain:warp");
-  const companyBrainVersionId = fixtureId("company-brain-version:warp:1");
+  const legacyCompanyBrainVersionId = fixtureId("company-brain-version:warp:1");
+  const companyBrainVersionId = fixtureId("company-brain-version:warp:2");
+  const companyBrainJobId = fixtureId("company-brain-job:warp:initial");
+  const companyBrainAiRunId = fixtureId("company-brain-ai-run:warp:initial");
   await query(
     `insert into app.company_brains (id, company_id, current_version_id)
      values ($1::uuid, $2::uuid, null)`,
@@ -128,10 +132,10 @@ async function seedMemberAndCompany(
        $6::uuid, $7::timestamptz
      )`,
     [
-      companyBrainVersionId,
+      legacyCompanyBrainVersionId,
       companyBrainId,
-      companyBrainVersion.number,
-      companyBrainVersion.checksum,
+      companyBrainLegacyVersion.number,
+      companyBrainLegacyVersion.checksum,
       JSON.stringify(
         Object.fromEntries(
           company.brain.map((item) => [item.section, true] as const),
@@ -149,10 +153,150 @@ async function seedMemberAndCompany(
        values ($1::uuid, $2::uuid, $3::text, $4::text, $5::integer)`,
       [
         fixtureId(`company-brain-item:${item.section}`),
+        legacyCompanyBrainVersionId,
+        item.section,
+        item.text,
+        ordinal,
+      ],
+    );
+  }
+  await query(
+    `insert into app.job_runs (
+       id, job_type, workload_lane, subject_type, subject_id, status,
+       attempt_number, idempotency_key, input_json, output_summary_json,
+       started_at, completed_at, heartbeat_at, correlation_id,
+       execution_attempt_count, trigger_kind
+     ) values (
+       $1::uuid, 'generate-company-brain-v1', 'interactive',
+       'company_brain', $2::uuid, 'succeeded', 1, $3::text, $4::jsonb,
+       $5::jsonb, $6::timestamptz, $6::timestamptz, $6::timestamptz,
+       $7::uuid, 1, 'initial'
+     )`,
+    [
+      companyBrainJobId,
+      companyBrainId,
+      `company-brain.generate:seed:${companyId}`,
+      JSON.stringify({ companyId, companyBrainId }),
+      JSON.stringify({
+        coverage: "full",
+        itemCount: company.brain.length,
+        versionId: companyBrainVersionId,
+      }),
+      daysAgo(now, 25),
+      fixtureId("correlation:company-brain:warp:initial"),
+    ],
+  );
+  await query(
+    `insert into app.ai_runs (
+       id, capability, prompt_version_id, provider, model, status,
+       idempotency_key, input_manifest_json, output_json,
+       output_schema_version, input_token_count, output_token_count,
+       total_token_count, cost_minor, started_at, completed_at,
+       job_run_id, execution_attempt_number, provider_response_id,
+       tool_call_count, usage_measurement_status, cost_calculation_status
+     ) values (
+       $1::uuid, 'company_brain_generation',
+       'a3000000-0000-4000-8000-000000000001'::uuid,
+       'openai', 'gpt-5.6-luna', 'succeeded', $2::text, $3::jsonb,
+       $4::jsonb, 1, 0, 0, 0, 0, $5::timestamptz, $5::timestamptz,
+       $6::uuid, 1, 'synthetic-seed', 1, 'reported', 'unknown'
+     )`,
+    [
+      companyBrainAiRunId,
+      `company-brain.generate:seed:${companyId}:1`,
+      JSON.stringify({
+        companyId,
+        companyName: company.name,
+        companyDomain: company.primaryDomain,
+        requestedSections: company.brain.map((item) => item.section),
+      }),
+      JSON.stringify({ fixture: "source-grounded-v2" }),
+      daysAgo(now, 25),
+      companyBrainJobId,
+    ],
+  );
+  await query(
+    `insert into app.ai_run_sources (
+       ai_run_id, ordinal, source_type, source_id, content_checksum, source_label
+     ) values ($1::uuid, 0, 'company', $2::uuid, $3::text, $4::text)`,
+    [
+      companyBrainAiRunId,
+      companyId,
+      companyBrainVersion.checksum,
+      company.name,
+    ],
+  );
+  await query(
+    `insert into app.company_brain_versions (
+       id, company_brain_id, version_number, parent_version_id, source, schema_version,
+       content_checksum, section_coverage_json, ai_run_id, created_at
+     ) values (
+       $1::uuid, $2::uuid, $3::integer, $4::uuid, 'ai', 2, $5::text, $6::jsonb,
+       $7::uuid, $8::timestamptz
+     )`,
+    [
+      companyBrainVersionId,
+      companyBrainId,
+      companyBrainVersion.number,
+      legacyCompanyBrainVersionId,
+      companyBrainVersion.checksum,
+      JSON.stringify(
+        Object.fromEntries(
+          company.brain.map(
+            (item) =>
+              [
+                item.section,
+                {
+                  coverage: "supported",
+                  provenance: "ai_researched",
+                  researched_at: daysAgo(now, 25).toISOString(),
+                  human_edit_reason: null,
+                },
+              ] as const,
+          ),
+        ),
+      ),
+      companyBrainAiRunId,
+      daysAgo(now, 25),
+    ],
+  );
+  for (const [ordinal, item] of company.brain.entries()) {
+    const itemId = fixtureId(`company-brain-item:v2:${item.section}`);
+    await query(
+      `insert into app.company_brain_items (
+         id, company_brain_version_id, section, display_text, ordinal,
+         stable_key, origin_kind, parent_item_id
+       ) values (
+         $1::uuid, $2::uuid, $3::text, $4::text, $5::integer,
+         $6::text, 'web_researched', $7::uuid
+       )`,
+      [
+        itemId,
         companyBrainVersionId,
         item.section,
         item.text,
         ordinal,
+        `${item.section}:primary`,
+        fixtureId(`company-brain-item:${item.section}`),
+      ],
+    );
+    await query(
+      `insert into app.company_brain_sources (
+         id, company_brain_version_id, company_brain_item_id, url, title,
+         publisher, retrieved_at, content_checksum
+       ) values (
+         $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, $6::text,
+         $7::timestamptz, $8::text
+       )`,
+      [
+        fixtureId(`company-brain-source:v2:${item.section}`),
+        companyBrainVersionId,
+        itemId,
+        "https://warp.example.invalid/company",
+        "Warp company overview",
+        company.primaryDomain,
+        daysAgo(now, 25),
+        companyBrainVersion.sourceChecksum,
       ],
     );
   }

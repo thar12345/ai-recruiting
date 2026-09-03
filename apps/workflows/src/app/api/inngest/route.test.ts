@@ -83,7 +83,7 @@ vi.mock("../../../observability", () => {
 import { GET, PUT } from "./route";
 
 describe("Inngest serve route", () => {
-  it("exposes the canary, the generic dispatcher, the A2 jobs, their failure handlers, and the provider reconciler in local mode", async () => {
+  it("exposes the canary, isolated dispatchers, A2 jobs, and provider reconciler in local mode", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
         headers: { Accept: "application/json" },
@@ -94,14 +94,14 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 7,
+      function_count: 8,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
     });
   });
 
-  it("registers exactly the seven function ids the deploy workflows assert", async () => {
+  it("registers exactly the eight function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -130,6 +130,7 @@ describe("Inngest serve route", () => {
           .map(({ id, triggers }) => [id, triggers.length])
           .sort(),
       ).toEqual([
+        ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],
         ["provena-workflows-generate-role-brain-diff-v1", 1],
         ["provena-workflows-generate-role-brain-diff-v1-failure", 1],

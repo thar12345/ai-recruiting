@@ -14,10 +14,11 @@ import {
   unavailableRoleBrainDiffExtractor,
 } from "@provena/integrations/role-brain/openai-diff";
 
+import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
-import { createInfrastructureCanary } from "../../../inngest/infrastructure-canary";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
+import { createInfrastructureCanary } from "../../../inngest/infrastructure-canary";
 import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import {
@@ -61,6 +62,7 @@ function createHandlers(config: WorkflowsConfig) {
       functions: [
         createInfrastructureCanary(client),
         createOutboxDispatcher(client, database),
+        createA2OutboxDispatcher(client, database),
         createGenerateRoleBrain(client, database, extractor),
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createReconcileProvider(client, database, sendingInfrastructure),
