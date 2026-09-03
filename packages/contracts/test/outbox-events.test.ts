@@ -32,6 +32,8 @@ describe("outbox event registry", () => {
       "provena/provider.reconcile.requested.v1",
       "provena/role-brain.diff.requested.v1",
       "provena/role-brain.generate.requested.v1",
+      "provena/role-sending.mailbox.requested.v1",
+      "provena/role-sending.setup.requested.v1",
       "provena/webhook.process.requested.v1",
     ]);
   });
@@ -110,6 +112,58 @@ describe("outbox event registry", () => {
         expect(result.error.code).toBe("invalid_event_payload");
       }
     }
+  });
+
+  describe.each([
+    "provena/role-sending.setup.requested.v1",
+    "provena/role-sending.mailbox.requested.v1",
+  ] as const)("%s", (eventName) => {
+    it("registers the Role's sending work as PII-free interactive work", () => {
+      const result = validateOutboxEvent(
+        eventName,
+        1,
+        envelope({ roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" }),
+      );
+      expect(result).toMatchObject({
+        ok: true,
+        value: { lane: "interactive" },
+      });
+    });
+
+    it("requires the Role and refuses a candidacy or an extra key", () => {
+      const withoutRoleId = Object.fromEntries(
+        Object.entries(envelope()).filter(([key]) => key !== "roleId"),
+      );
+      for (const payload of [
+        envelope({
+          candidacyId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10",
+          roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+        }),
+        withoutRoleId,
+        {
+          ...envelope({ roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" }),
+          sendingInboxId: "9c9b77c4-02ed-49a8-8bbf-a8b2ba0e4f59",
+        },
+      ]) {
+        const result = validateOutboxEvent(eventName, 1, payload);
+        expect(result.ok).toBe(false);
+        if (!result.ok) {
+          expect(result.error.code).toBe("invalid_event_payload");
+        }
+      }
+    });
+
+    it("scans for personal data before the strict parse sees an extra key", () => {
+      const result = validateOutboxEvent(eventName, 1, {
+        ...envelope({ roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" }),
+        mailboxAddress: "synthetic.sender@example.invalid",
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error.code).toBe("event_payload_contains_personal_data");
+        expect(result.error.paths).toEqual(["mailboxAddress"]);
+      }
+    });
   });
 
   it("declares a lane for every entry so the alarms can classify a backlog", () => {
