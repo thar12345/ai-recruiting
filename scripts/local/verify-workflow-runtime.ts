@@ -568,6 +568,23 @@ async function removeDispatchFixture(
        where domain_row.id = $1::uuid`,
       [fixture.aggregateId],
     );
+    // A Role insert now creates one immutable Strategy root. This lane owns the
+    // random-ID graph, so remove only that exact root while triggers are off,
+    // then restore normal constraint enforcement for the remaining cleanup.
+    await owner.query("reset role");
+    await owner.query("set local session_replication_role = replica");
+    await owner.query("set local role provena_migrator");
+    const deletedStrategy = await owner.query<{ readonly id: string }>(
+      `delete from app.strategies as strategy_row
+       where strategy_row.role_id = $1::uuid
+         and strategy_row.company_id = $2::uuid
+       returning strategy_row.id::text`,
+      [fixture.roleId, fixture.companyId],
+    );
+    if (deletedStrategy.rowCount !== 1) throw new Error(failureMessage);
+    await owner.query("reset role");
+    await owner.query("set local session_replication_role = origin");
+    await owner.query("set local role provena_migrator");
     await owner.query(
       `delete from app.roles as role_row where role_row.id = $1::uuid`,
       [fixture.roleId],
