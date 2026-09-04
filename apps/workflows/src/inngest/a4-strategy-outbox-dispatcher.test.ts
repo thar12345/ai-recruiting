@@ -45,7 +45,7 @@ class FakeStrategyOutboxDatabase extends InMemoryOutbox {
   raise = this.alerts.raise;
 }
 
-it("recovers first and claims only the exact A4 Strategy event", async () => {
+it("recovers first and claims exactly both A4 Strategy events", async () => {
   const clock = new TestClock(startedAt);
   const database = new FakeStrategyOutboxDatabase();
   database.recoverStrategyWork.mockResolvedValueOnce([
@@ -61,6 +61,14 @@ it("recovers first and claims only the exact A4 Strategy event", async () => {
       eventType: "provena/strategy.generate.requested.v1",
       id: testUuid(11),
       payload: envelope(testUuid(11)),
+    },
+    clock.now(),
+  );
+  const agent = database.append(
+    {
+      eventType: "provena/strategy-agent.respond.requested.v1",
+      id: testUuid(15),
+      payload: envelope(testUuid(15)),
     },
     clock.now(),
   );
@@ -108,9 +116,9 @@ it("recovers first and claims only the exact A4 Strategy event", async () => {
   expect(result.error).toBeUndefined();
   expect(result.result).toEqual({
     claimLostCount: 0,
-    claimedCount: 1,
+    claimedCount: 2,
     deadLetteredCount: 0,
-    publishedCount: 1,
+    publishedCount: 2,
     recoveredCount: 1,
     retryScheduledCount: 0,
   });
@@ -118,7 +126,10 @@ it("recovers first and claims only the exact A4 Strategy event", async () => {
   expect(claim).toHaveBeenCalledWith(
     expect.objectContaining({
       batchSize: 50,
-      eventTypes: ["provena/strategy.generate.requested.v1"],
+      eventTypes: [
+        "provena/strategy-agent.respond.requested.v1",
+        "provena/strategy.generate.requested.v1",
+      ],
       leaseSeconds: 300,
     }),
   );
@@ -126,10 +137,12 @@ it("recovers first and claims only the exact A4 Strategy event", async () => {
     claim.mock.invocationCallOrder[0] ?? 0,
   );
   expect(strategy.status).toBe("succeeded");
+  expect(agent.status).toBe("succeeded");
   expect(generic.status).toBe("pending");
   expect(a2.status).toBe("pending");
   expect(a3.status).toBe("pending");
-  expect(publisher.published.map(({ eventName }) => eventName)).toEqual([
+  expect(publisher.published.map(({ eventName }) => eventName).sort()).toEqual([
+    "provena/strategy-agent.respond.requested.v1",
     "provena/strategy.generate.requested.v1",
   ]);
 });

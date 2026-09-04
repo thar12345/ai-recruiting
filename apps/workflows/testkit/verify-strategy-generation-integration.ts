@@ -3,10 +3,16 @@ import { pathToFileURL } from "node:url";
 
 import type { OutboxEventPublisherPort } from "@provena/application";
 import {
+  confirmStrategyChangeProposal,
+  loadStrategyConversation,
   loadStrategyWorkspace,
   requestStrategyGeneration,
+  submitStrategyAgentMessage,
 } from "@provena/application";
-import { strategyGenerationRequestedEnvelopeSchema } from "@provena/contracts";
+import {
+  strategyAgentRequestedEnvelopeSchema,
+  strategyGenerationRequestedEnvelopeSchema,
+} from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { Client } from "pg";
 
@@ -23,6 +29,12 @@ const integrationFailureMessage =
   "The local Strategy workflow integration check failed.";
 
 interface StrategyFixture {
+  readonly agentConfirmationCorrelationId: string;
+  readonly agentConfirmationIdempotencyKey: string;
+  readonly agentCorrelationId: string;
+  readonly agentIdempotencyKey: string;
+  readonly agentPromptId: string;
+  readonly agentPromptVersionNumber: number;
   readonly approvalCorrelationId: string;
   readonly authUserId: string;
   readonly companyBrainId: string;
@@ -64,7 +76,15 @@ function requireNotAborted(signal: AbortSignal): void {
 
 function createFixture(): StrategyFixture {
   const promptId = randomUUID();
+  const agentPromptId = randomUUID();
   return Object.freeze({
+    agentConfirmationCorrelationId: randomUUID(),
+    agentConfirmationIdempotencyKey: randomUUID(),
+    agentCorrelationId: randomUUID(),
+    agentIdempotencyKey: randomUUID(),
+    agentPromptId,
+    agentPromptVersionNumber:
+      Number.parseInt(agentPromptId.slice(0, 7), 16) + 1,
     approvalCorrelationId: randomUUID(),
     authUserId: randomUUID(),
     companyBrainId: randomUUID(),
@@ -314,6 +334,22 @@ async function insertFixture(
         promptSchemaHash,
       ],
     );
+    await owner.query(
+      `insert into app.ai_prompt_versions (
+         id, capability, version_number, provider, model_default,
+         prompt_template, output_schema_json, schema_hash, activated_at
+       ) values (
+         $1::uuid, 'strategy_agent_response', $2::integer, 'testkit',
+         'strategy-agent-fake', 'Synthetic local-only Strategy agent prompt.',
+         $3::jsonb, $4::text, pg_catalog.transaction_timestamp()
+       )`,
+      [
+        fixture.agentPromptId,
+        fixture.agentPromptVersionNumber,
+        JSON.stringify(fakePromptOutputSchema),
+        promptSchemaHash,
+      ],
+    );
     await owner.query("commit");
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
@@ -329,6 +365,35 @@ async function removeFixture(
   try {
     await owner.query("set local session_replication_role = replica");
     await owner.query("set local role provena_migrator");
+    await owner.query(
+      `delete from app.strategy_message_sources
+       where strategy_agent_turn_id in (
+         select turn_row.job_run_id
+         from app.strategy_agent_turns as turn_row
+         where turn_row.strategy_id = $1::uuid
+       )`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.strategy_change_proposals
+       where strategy_id = $1::uuid`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.strategy_agent_turns
+       where strategy_id = $1::uuid`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.strategy_messages
+       where strategy_id = $1::uuid`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.strategy_conversations
+       where strategy_id = $1::uuid`,
+      [fixture.strategyId],
+    );
     await owner.query(
       `delete from app.strategy_content_sources
        where strategy_version_id in (
@@ -388,11 +453,32 @@ async function removeFixture(
       [fixture.strategyId],
     );
     await owner.query(
+      `delete from app.ai_run_sources
+       where ai_run_id in (
+         select run_row.id
+         from app.ai_runs as run_row
+         join app.job_runs as job_row on job_row.id = run_row.job_run_id
+         where job_row.job_type = 'respond-to-strategy-message-v1'
+           and job_row.subject_id = $1::uuid
+       )`,
+      [fixture.strategyId],
+    );
+    await owner.query(
       `delete from app.ai_runs
        where job_run_id in (
          select detail_row.job_run_id
          from app.strategy_generation_jobs as detail_row
          where detail_row.strategy_id = $1::uuid
+       )`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.ai_runs
+       where job_run_id in (
+         select job_row.id
+         from app.job_runs as job_row
+         where job_row.job_type = 'respond-to-strategy-message-v1'
+           and job_row.subject_id = $1::uuid
        )`,
       [fixture.strategyId],
     );
@@ -407,16 +493,29 @@ async function removeFixture(
          or correlation_id = any($2::uuid[])`,
       [
         fixture.memberId,
-        [fixture.approvalCorrelationId, fixture.correlationId],
+        [
+          fixture.agentConfirmationCorrelationId,
+          fixture.agentCorrelationId,
+          fixture.approvalCorrelationId,
+          fixture.correlationId,
+        ],
       ],
     );
     await owner.query(
       `delete from app.idempotency_records
-       where idempotency_key = $1::text
-         or scope = $2::text`,
+       where idempotency_key = any($1::text[])
+         or scope = any($2::text[])`,
       [
-        fixture.idempotencyKey,
-        `strategy.generate:${fixture.memberId}:${fixture.strategyId}`,
+        [
+          fixture.agentConfirmationIdempotencyKey,
+          fixture.agentIdempotencyKey,
+          fixture.idempotencyKey,
+        ],
+        [
+          `strategy.agent_message:${fixture.memberId}:${fixture.strategyId}`,
+          `strategy.proposal_confirm:${fixture.memberId}:${fixture.strategyId}`,
+          `strategy.generate:${fixture.memberId}:${fixture.strategyId}`,
+        ],
       ],
     );
     await owner.query(
@@ -437,7 +536,9 @@ async function removeFixture(
     );
     await owner.query(
       `delete from app.job_runs
-       where job_type = 'generate-strategy-v1'
+       where job_type in (
+           'generate-strategy-v1', 'respond-to-strategy-message-v1'
+         )
          and subject_type = 'strategy'
          and subject_id = $1::uuid`,
       [fixture.strategyId],
@@ -501,8 +602,8 @@ async function removeFixture(
       fixture.memberId,
     ]);
     await owner.query(
-      `delete from app.ai_prompt_versions where id = $1::uuid`,
-      [fixture.promptId],
+      `delete from app.ai_prompt_versions where id = any($1::uuid[])`,
+      [[fixture.agentPromptId, fixture.promptId]],
     );
     await owner.query("reset role");
     await owner.query(`delete from auth.users where id = $1::uuid`, [
@@ -605,14 +706,12 @@ async function exerciseStrategyWorkflow(
   if (!requested.ok || requested.generation.wasReplayed) fail();
   requireNotAborted(signal);
 
-  let publication:
-    Parameters<OutboxEventPublisherPort["publish"]>[0] | undefined;
+  const publications: Parameters<OutboxEventPublisherPort["publish"]>[0][] = [];
   const publisher: OutboxEventPublisherPort = Object.freeze({
     publish: async (
       candidate: Parameters<OutboxEventPublisherPort["publish"]>[0],
     ) => {
-      if (publication !== undefined) fail();
-      publication = candidate;
+      publications.push(candidate);
       return Object.freeze({
         externalEventId: candidate.externalEventId,
         outcome: "accepted" as const,
@@ -620,6 +719,7 @@ async function exerciseStrategyWorkflow(
     },
   });
   const harness = createStrategyTestHarness(worker, {
+    agent: { scenario: "proposed_change" },
     claimToken: randomUUID(),
     now: new Date(),
     publisher,
@@ -641,10 +741,12 @@ async function exerciseStrategyWorkflow(
     dispatchResult.publishedCount !== 1 ||
     dispatchResult.recoveredCount !== 0 ||
     dispatchResult.retryScheduledCount !== 0 ||
-    publication === undefined
+    publications.length !== 1
   ) {
     fail();
   }
+
+  const publication = publications[0]!;
 
   const envelope = strategyGenerationRequestedEnvelopeSchema.safeParse(
     publication.envelope,
@@ -727,6 +829,192 @@ async function exerciseStrategyWorkflow(
     persisted.job_status !== "succeeded" ||
     persisted.outbox_status !== "succeeded" ||
     persisted.result_version_id !== generationResult.versionId
+  ) {
+    fail();
+  }
+
+  if (
+    workspace.workspace.currentVersion.contentChecksum === null ||
+    workspace.workspace.strategy === null
+  ) {
+    fail();
+  }
+  const submitted = await submitStrategyAgentMessage(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    conversationId: null,
+    correlationId: fixture.agentCorrelationId,
+    expectedCompanyBrainVersionId: fixture.companyBrainVersionId,
+    expectedContentChecksum: workspace.workspace.currentVersion.contentChecksum,
+    expectedCurrentVersionId: workspace.workspace.currentVersion.id,
+    expectedRoleBrainVersionId: fixture.roleBrainVersionId,
+    expectedRootLockVersion: workspace.workspace.strategy.lockVersion,
+    idempotencyKey: fixture.agentIdempotencyKey,
+    message: "Raise early-stage experience to high for this Strategy.",
+    roleId: fixture.roleId,
+  });
+  if (!submitted.ok || submitted.turn.wasReplayed) fail();
+
+  const agentDispatched = await harness.dispatcherEngine.execute({
+    events: [
+      { data: { cron: "*/1 * * * *" }, name: "inngest/scheduled.timer" },
+    ],
+  });
+  requireNotAborted(signal);
+  const agentDispatchResult = requireRecord(agentDispatched.result);
+  const publicationSnapshot = Array.from(publications);
+  if (
+    agentDispatched.error !== undefined ||
+    agentDispatchResult.claimLostCount !== 0 ||
+    agentDispatchResult.claimedCount !== 1 ||
+    agentDispatchResult.deadLetteredCount !== 0 ||
+    agentDispatchResult.publishedCount !== 1 ||
+    agentDispatchResult.recoveredCount !== 0 ||
+    agentDispatchResult.retryScheduledCount !== 0 ||
+    publicationSnapshot.length !== 2
+  ) {
+    fail();
+  }
+
+  const agentPublication = publicationSnapshot[1]!;
+  const agentEnvelope = strategyAgentRequestedEnvelopeSchema.safeParse(
+    agentPublication.envelope,
+  );
+  if (
+    !agentEnvelope.success ||
+    agentPublication.eventName !==
+      "provena/strategy-agent.respond.requested.v1" ||
+    agentPublication.externalEventId !== submitted.turn.outboxEventId ||
+    agentPublication.lane !== "interactive" ||
+    agentEnvelope.data.recordId !== submitted.turn.jobId ||
+    agentEnvelope.data.causationId !== submitted.turn.memberMessageId ||
+    agentEnvelope.data.roleId !== fixture.roleId ||
+    agentEnvelope.data.companyId !== fixture.companyId ||
+    agentEnvelope.data.correlationId !== fixture.agentCorrelationId
+  ) {
+    fail();
+  }
+
+  const responded = await harness.responderEngine.execute({
+    events: [
+      {
+        data: agentEnvelope.data,
+        name: "provena/strategy-agent.respond.requested.v1",
+      },
+    ],
+  });
+  requireNotAborted(signal);
+  const responseResult = requireRecord(responded.result);
+  if (
+    responded.error !== undefined ||
+    responseResult.jobId !== submitted.turn.jobId ||
+    responseResult.outcome !== "completed" ||
+    typeof responseResult.assistantMessageId !== "string" ||
+    typeof responseResult.proposalId !== "string" ||
+    responseResult.proposalStatus !== "pending" ||
+    typeof responseResult.sourceCount !== "number" ||
+    responseResult.sourceCount < 1 ||
+    harness.strategyAgent.invocationCount() !== 1
+  ) {
+    fail();
+  }
+
+  const conversation = await loadStrategyConversation(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    beforeMessageId: null,
+    beforeSequenceNumber: null,
+    roleId: fixture.roleId,
+  });
+  if (
+    !conversation.ok ||
+    conversation.conversation === null ||
+    conversation.conversation.conversationId !==
+      submitted.turn.conversationId ||
+    conversation.conversation.messages.length !== 2
+  ) {
+    fail();
+  }
+  const assistantMessage = conversation.conversation.messages[1];
+  if (
+    assistantMessage?.id !== responseResult.assistantMessageId ||
+    assistantMessage.messageRole !== "assistant" ||
+    assistantMessage.assistantKind !== "proposed_change" ||
+    assistantMessage.proposal?.id !== responseResult.proposalId ||
+    assistantMessage.proposal.status !== "pending"
+  ) {
+    fail();
+  }
+
+  const confirmed = await confirmStrategyChangeProposal(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    correlationId: fixture.agentConfirmationCorrelationId,
+    expectedContentChecksum: workspace.workspace.currentVersion.contentChecksum,
+    expectedCurrentVersionId: workspace.workspace.currentVersion.id,
+    expectedRootLockVersion: workspace.workspace.strategy.lockVersion,
+    idempotencyKey: fixture.agentConfirmationIdempotencyKey,
+    proposalChecksum: assistantMessage.proposal.proposalChecksum,
+    proposalId: assistantMessage.proposal.id,
+    roleId: fixture.roleId,
+    warningAcknowledged: false,
+  });
+  if (
+    !confirmed.ok ||
+    confirmed.outcome !== "confirmed" ||
+    confirmed.resolution.replayed ||
+    confirmed.resolution.versionNumber !== 2 ||
+    confirmed.resolution.versionId === null
+  ) {
+    fail();
+  }
+
+  const confirmedConversation = await loadStrategyConversation(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    beforeMessageId: null,
+    beforeSequenceNumber: null,
+    roleId: fixture.roleId,
+  });
+  const confirmedProposal = confirmedConversation.ok
+    ? confirmedConversation.conversation?.messages[1]?.proposal
+    : null;
+  if (
+    confirmedProposal?.status !== "confirmed" ||
+    confirmedProposal.appliedStrategyVersionId !==
+      confirmed.resolution.versionId ||
+    confirmedProposal.appliedStrategyVersionNumber !== 2 ||
+    confirmedProposal.resolutionCode !== "member_confirmed"
+  ) {
+    fail();
+  }
+
+  const finalState = await owner.query<{
+    readonly feedback_count: number;
+    readonly message_count: number;
+    readonly proposal_count: number;
+    readonly strategy_version_count: number;
+  }>(
+    `select
+       (select pg_catalog.count(*)::integer
+        from app.strategy_versions where strategy_id = $1::uuid)
+         as strategy_version_count,
+       (select pg_catalog.count(*)::integer
+        from app.strategy_messages where strategy_id = $1::uuid)
+         as message_count,
+       (select pg_catalog.count(*)::integer
+        from app.strategy_change_proposals where strategy_id = $1::uuid
+          and status = 'confirmed') as proposal_count,
+       (select pg_catalog.count(*)::integer
+        from app.feedback_events where role_id = $2::uuid
+          and source_type = 'strategy_agent_confirmation') as feedback_count`,
+    [fixture.strategyId, fixture.roleId],
+  );
+  if (
+    finalState.rows[0]?.strategy_version_count !== 2 ||
+    finalState.rows[0].message_count !== 2 ||
+    finalState.rows[0].proposal_count !== 1 ||
+    finalState.rows[0].feedback_count !== 1
   ) {
     fail();
   }

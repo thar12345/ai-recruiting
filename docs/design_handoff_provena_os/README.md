@@ -95,11 +95,14 @@ PostgreSQL-backed workspace with exact generation/retry state, provenance,
 typed Filters and Criteria editors, exact-current approval, and a visible
 future-A5 readiness result. An ordinary save replaces one block and requires a
 reason; the dedicated hard-exclusion editor is the only bounded two-block save.
-The page starts no Sourcing Run, and Strategy agent chat remains absent until its
-later A4 slice. The run, candidate, expansion, review, and import composition
-below it remains only a static A5 design preview: it is labelled “Sourcing
-preview — sample data, not saved.” and every control is disabled and
-non-submitting.
+The adjacent Strategy agent is a durable private conversation with a keyboard-
+operable log, controlled answer/pushback/refusal states, and explicit proposal
+cards. It never treats chat text as confirmation: applying a proposal requires
+the dedicated current-base confirmation control and a separate contradiction
+acknowledgement when present. The page starts no Sourcing Run. The run,
+candidate, expansion, review, and import composition below it remains only a
+static A5 design preview: it is labelled “Sourcing preview — sample data, not
+saved.” and every control is disabled and non-submitting.
 
 The checked revocation guarantee is application denial on the next guarded
 request. The web runtime has no Auth Admin credential and does not globally

@@ -52,6 +52,8 @@ const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
     ["generate-strategy-v1-failure", 1],
     ["infrastructure-canary", 0],
     ["reconcile-provider-v1", 2],
+    ["respond-to-strategy-message-v1", 1],
+    ["respond-to-strategy-message-v1-failure", 1],
   ],
 );
 
@@ -627,7 +629,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
       "http://127.0.0.1:3001/api/inngest",
       (body, response) =>
         response.status === 200 &&
-        body.function_count === 15 &&
+        body.function_count === 17 &&
         body.mode === "dev",
       workflows,
       { headers: { Accept: "application/json" } },

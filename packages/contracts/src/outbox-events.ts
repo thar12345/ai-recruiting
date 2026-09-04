@@ -91,6 +91,18 @@ export type StrategyGenerationRequestedEnvelope = z.infer<
 >;
 
 /**
+ * A Strategy agent turn carries only the durable job and owning aggregate IDs.
+ * The originating Member message and all private conversation/history content
+ * are reloaded from PostgreSQL inside the claimed sensitive step.
+ */
+export const strategyAgentRequestedEnvelopeSchema =
+  strategyGenerationRequestedEnvelopeSchema;
+
+export type StrategyAgentRequestedEnvelope = z.infer<
+  typeof strategyAgentRequestedEnvelopeSchema
+>;
+
+/**
  * `private.setup_role_sending` is the producer for this event. `recordId` is
  * the sending domain `app.sending_domains.id`; the consumer loads the domain's
  * mailboxes by that identifier rather than reading them from the payload. Both
@@ -140,6 +152,7 @@ export type OutboxEventName =
   | "provena/role-brain.generate.requested.v1"
   | "provena/role-sending.mailbox.requested.v1"
   | "provena/role-sending.setup.requested.v1"
+  | "provena/strategy-agent.respond.requested.v1"
   | "provena/strategy.generate.requested.v1"
   | "provena/webhook.process.requested.v1";
 
@@ -198,6 +211,11 @@ export const outboxEventRegistry: Readonly<
     schema: roleSendingSetupRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  "provena/strategy-agent.respond.requested.v1": Object.freeze({
+    lane: "interactive",
+    schema: strategyAgentRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/strategy.generate.requested.v1": Object.freeze({
     lane: "bulk",
     schema: strategyGenerationRequestedEnvelopeSchema,
@@ -225,6 +243,7 @@ export const a3CompanyBrainOutboxEventNames = Object.freeze([
 ] as const satisfies readonly OutboxEventName[]);
 
 export const a4StrategyOutboxEventNames = Object.freeze([
+  "provena/strategy-agent.respond.requested.v1",
   "provena/strategy.generate.requested.v1",
 ] as const satisfies readonly OutboxEventName[]);
 

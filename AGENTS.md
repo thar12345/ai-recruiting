@@ -66,9 +66,9 @@ exhausted retries are controlled visible states. Local and CI tests use syntheti
 transcripts and fake provider responses. Four mutually exclusive dispatchers
 now drain the registered outbox lanes: A2 publishes exactly the two Role Brain
 events, A3 publishes exactly the Company Brain event, A4 publishes exactly
-`provena/strategy.generate.requested.v1`, and the generic dispatcher publishes
-registered events outside those sets. The role-sending event has no checked
-consumer yet. An active Member can edit any current
+the Strategy generation and Strategy-agent response events, and the generic
+dispatcher publishes registered events outside those sets. The role-sending
+event has no checked consumer yet. An active Member can edit any current
 Brain section; each save
 creates an immutable human-authored version, preserves item/evidence lineage,
 and requires an explicit exemption for a source-free fact. Exact-current
@@ -85,9 +85,9 @@ UTC-day policy, and appends one IDs-only A4 outbox event. The fenced Strategy
 worker can persist one immutable schema-v2 unapproved Strategy and no Feedback
 Event, while duplicate, stale, revoked, retired-prompt, exhausted-publication,
 and late-completion paths converge without changing a newer pointer. Production
-composition deliberately injects an unavailable Strategy generator: only the
-test factory injects a deterministic fake, and no A4 provider call or source run
-exists. The Role Sourcing page is now a live A4 exception. An active Member loads
+composition deliberately injects unavailable Strategy generator and agent
+ports: only test factories inject deterministic fakes, and no A4 provider call
+or source run exists. The Role Sourcing page is now a live A4 exception. An active Member loads
 the exact persisted Strategy workspace, can queue generation from the exact
 approved/current Brain pair, and can retry only the exact eligible terminal job;
 the actions carry no prompt control and wake the already-persisted A4 outbox
@@ -101,11 +101,19 @@ canonical no-op append neither. Exact-current approval is append-only. A
 worker-only readiness read returns the exact approved Strategy content only while
 the Role, Company, supported Strategy, and pinned Brain inputs remain current;
 all non-ready outcomes are content-free. A later edit or Brain change relocks the
-gate. The page displays this future-A5 readiness but starts no Sourcing Run, and
-the internal transactional lock helper is reserved for the future A5 start
-command. Strategy agent chat, Sourcing Runs, candidates, expansion, review, and
-imports remain absent or an unmistakably labelled, disabled sample until their
-own slices; no sample control mutates or navigates.
+gate. A persisted, private Role conversation accepts bounded Member messages and
+queues one fenced agent turn under the stored twenty-five-submissions-per-Member-
+and-Role UTC-day policy. Each worker input pins the exact conversation and
+Strategy history, Brain and Strategy bases, prompt, and policy. Grounded answers,
+pushback, controlled refusals, and full-after-state change proposals survive
+reload. A proposal changes Strategy only after an active Member explicitly
+confirms its exact current base and acknowledges any contradiction warning;
+confirmation appends one immutable version and one Feedback Event, while reject,
+replay, stale, and no-op paths append neither. The page displays future-A5
+readiness but starts no Sourcing Run, and the internal transactional lock helper
+is reserved for the future A5 start command. Sourcing Runs, candidates,
+expansion, review, and imports remain absent or an unmistakably labelled,
+disabled sample until their own slices; no sample control mutates or navigates.
 Create Role can atomically persist a Draft for an existing
 active Company or create a Company inline on final submission. The new-Company
 path requires a name, accepts an optional normalized domain, and creates the

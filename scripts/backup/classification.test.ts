@@ -57,7 +57,7 @@ test("loads the checked production classification", () => {
       name: "app.strategy_ai_submission_policies",
     },
   ]);
-  assert.equal(exported.length, 93);
+  assert.equal(exported.length, 98);
   assert.equal(
     exported.every(({ name }) => name.startsWith("app.")),
     true,

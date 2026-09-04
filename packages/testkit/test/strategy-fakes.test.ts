@@ -9,6 +9,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   createStrategyGeneratorFake,
+  createStrategyAgentFake,
+  createSyntheticStrategyAgentInput,
+  strategyAgentFakeScenarios,
   syntheticStrategyAgentOutcomes,
   syntheticStrategyContent,
   syntheticStrategyGenerationOutput,
@@ -71,6 +74,35 @@ describe("Strategy synthetic fixtures", () => {
       "proposed_change",
       "pushback_warning",
     ]);
+  });
+
+  it("executes every agent scenario from the exact input aliases", async () => {
+    const input = await createSyntheticStrategyAgentInput();
+    const kinds = [];
+    for (const scenario of strategyAgentFakeScenarios) {
+      const fake = createStrategyAgentFake({ scenario });
+      const response = await fake.respond(input);
+      expect(response.outcome).toBe("succeeded");
+      if (response.outcome !== "succeeded") continue;
+      const outcome = strategyAgentOutcomeV1Schema.parse(response.output);
+      kinds.push(outcome.kind);
+      if (outcome.kind !== "out_of_scope_refusal") {
+        expect(outcome.sources[0]).toMatchObject({
+          sourceKey: input.roleBrain.items[0]!.sourceKey,
+        });
+      }
+      expect(fake.invocationCount()).toBe(1);
+    }
+    expect(kinds).toEqual(strategyAgentFakeScenarios);
+  });
+
+  it("returns an exact bounded synthetic agent input without retaining it", async () => {
+    const input = await createSyntheticStrategyAgentInput();
+    expect(input.history.canonicalUtf8ByteCount).toBeGreaterThan(0);
+    expect(input.history.canonicalCodePointCount).toBeGreaterThan(0);
+    const fake = createStrategyAgentFake();
+    await fake.respond(input);
+    expect(Object.keys(fake)).toEqual(["invocationCount", "respond"]);
   });
 
   it("grounds the deterministic generation fake to opaque input aliases", async () => {

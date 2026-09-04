@@ -17,7 +17,10 @@ import {
   createOpenAICompanyBrainResearch,
   unavailableCompanyBrainResearch,
 } from "@provena/integrations/company-brain/openai";
-import { unavailableStrategyGenerator } from "@provena/integrations/strategy";
+import {
+  unavailableStrategyAgent,
+  unavailableStrategyGenerator,
+} from "@provena/integrations/strategy";
 
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-outbox-dispatcher";
@@ -31,6 +34,7 @@ import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-bra
 import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
 import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-brains";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
+import { createRespondToStrategyMessage } from "../../../inngest/respond-to-strategy-message";
 import {
   createSendingInfrastructure,
   instantlyTelemetry,
@@ -83,6 +87,11 @@ function createHandlers(config: WorkflowsConfig) {
         createCompanyBrainOutboxDispatcher(client, database),
         createGenerateCompanyBrain(client, database, companyResearch),
         createGenerateStrategy(client, database, unavailableStrategyGenerator),
+        createRespondToStrategyMessage(
+          client,
+          database,
+          unavailableStrategyAgent,
+        ),
         createRefreshCompanyBrains(client, database),
         createReconcileProvider(client, database, sendingInfrastructure),
       ],

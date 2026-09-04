@@ -70,6 +70,7 @@ function databaseHandle(
       outcome: "not_found",
       versionId: null,
     }),
+    claimStrategyAgentTurn: vi.fn(),
     completeRoleBrainGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
@@ -89,6 +90,9 @@ function databaseHandle(
       versionId: null,
       versionNumber: null,
     }),
+    completeStrategyAgentTurn: vi.fn(),
+    confirm: vi.fn(),
+    deadLetterStrategyAgentTurn: vi.fn(),
     deadLetterStrategyGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "not_eligible" }),
@@ -107,6 +111,8 @@ function databaseHandle(
       jobStatus: null,
       outcome: "claim_lost",
     }),
+    failStrategyAgentTurn: vi.fn(),
+    heartbeatStrategyAgentTurn: vi.fn(),
     heartbeatCompanyBrainGeneration: vi.fn().mockResolvedValue({
       outcome: "claim_lost",
     }),
@@ -240,6 +246,8 @@ function databaseHandle(
     loadStrategyGenerationInput: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
+    loadConversation: vi.fn(),
+    loadStrategyAgentInput: vi.fn(),
     loadWorkspace: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     setupRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
@@ -260,6 +268,9 @@ function databaseHandle(
     searchActiveRoleCompanies: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    reject: vi.fn(),
+    retryTurn: vi.fn(),
+    submitMessage: vi.fn(),
   } satisfies Database;
 }
 

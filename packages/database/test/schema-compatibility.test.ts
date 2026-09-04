@@ -29,11 +29,11 @@ describe("schema compatibility", () => {
     expect(Object.isFrozen(result)).toBe(true);
   });
 
-  it("requires the Strategy review schema for the web runtime", () => {
+  it("requires the Strategy agent schema for the web runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260904050000",
+          currentRevision: "20260904060000",
           minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
         },
         WEB_MIN_SCHEMA_REVISION,
@@ -54,11 +54,11 @@ describe("schema compatibility", () => {
     });
   });
 
-  it("requires the Strategy readiness seam for the worker runtime", () => {
+  it("requires the Strategy agent worker seam for the worker runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260904050000",
+          currentRevision: "20260904060000",
           minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
         },
         WORKER_MIN_SCHEMA_REVISION,

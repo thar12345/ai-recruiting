@@ -1,7 +1,7 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, and A4 Strategy generation, its persisted browser workspace, direct review, exact approval, and the protected readiness seam. Four mutually exclusive dispatchers partition generic, A2, singleton A3, and A4 Strategy events; Strategy agent chat, sourcing execution, and the production AI provider remain inactive.<br>
-**Last updated:** September 3, 2026<br>
+**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, and A4 Strategy generation, persisted review/approval/readiness, and durable confirmation-only agent conversation. Four mutually exclusive dispatchers partition generic, A2, singleton A3, and A4 Strategy events; sourcing execution and the production A4 AI provider remain inactive.<br>
+**Last updated:** September 4, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
 This document defines the canonical Supabase/PostgreSQL model for Provena OS. It covers the full V1 product even when an individual feature is temporarily descoped, so a shortcut in the first pilot does not force a destructive remodel later.
@@ -17,12 +17,14 @@ human-reviewed weekly diffs. A3 owns the Company-only generation lane, immutable
 five-section versions and web citations, active-Member read/recovery/edit/refresh
 commands, fenced worker completion, and the bounded monthly enqueue function.
 A4 owns one Company-scoped Strategy root per Role, strict schema-v2 generated and
-directly edited content with Brain-item or reason provenance, durable generation
-intent, replay-safe Member generation/retry/edit/approval commands, stable
-workspace and worker-only readiness reads, and fenced worker registration,
-claim, completion, failure, dead-letter, and recovery. The internal readiness
-lock is present for a future A5 start transaction, but no Sourcing Run command
-uses it. A4 activates no production prompt or provider. These checked contracts
+human-reviewed content with Brain-item, edit-reason, or exact Member-message
+provenance; durable generation and agent intent; replay-safe Member commands;
+stable workspace/conversation/readiness reads; and fenced worker registration,
+claim, completion, failure, dead-letter, and recovery. Private conversation,
+message, turn, source, and full-after-state proposal records are retained with
+the Role, including while archived. The internal readiness lock is present for
+a future A5 start transaction, but no Sourcing Run command uses it. A4 activates
+no production prompt or provider. These checked contracts
 do not prove hosted Auth or provider activation; other slices continue to make
 forward-only schema changes when implementation reveals a correction.
 
@@ -411,18 +413,22 @@ thresholds remain code-owned; Criteria do not embed executable code.
 Immutable, complete provenance for every schema-v2 Filter leaf and Criterion.
 The PK-level identity is `(strategy_version_id, block_kind, item_key,
 source_ordinal)`. A strict XOR points to an item in the exact pinned Role or
-Company Brain version, stores that item's checksum, and keeps source ordinals
-contiguous. Generated coordinate centers are accepted only when the same leaf
-cites a Brain item carrying the exact range-checked, six-decimal coordinate
-pair. Deferred aggregate validation rebuilds canonical content and grounding,
-checks both hashes, rejects missing/extra/unsorted grounding, and closes the
-version/job/AI-run provenance graph before commit.
+Company Brain version, a normalized direct-edit reason, or the exact originating
+Strategy-agent Member message; it stores the content checksum and keeps source
+ordinals contiguous. Generated coordinate centers are accepted only when the
+same leaf cites a Brain item carrying the exact range-checked, six-decimal
+coordinate pair. Deferred aggregate validation rebuilds canonical content and
+grounding, checks both hashes, rejects missing/extra/unsorted grounding, and
+closes the version/job/AI-run/proposal provenance graph before commit.
 
 Direct edits copy exact provenance for byte-stable items. Each new or changed
 item instead receives one `human_reason` source whose checksum covers the
 normalized edit reason; the public grounding manifest represents it with the
 fixed `strategy_direct_edit_reason` alias rather than exposing a Member or
-Feedback identifier.
+Feedback identifier. A confirmed agent proposal instead attributes each changed
+item to the immutable originating message through the fixed
+`strategy_agent_member_message` alias. The confirming Member is recorded
+separately on the proposal resolution and Feedback Event.
 
 #### `strategy_approvals`
 
@@ -481,6 +487,40 @@ and one nullable result version. An explicit Member retry copies the complete
 input tuple, permits at most three business attempts, and may use a newly active
 reviewed prompt. Only the guarded result pointer can move null to one version.
 The migration deliberately creates no active production Strategy prompt.
+
+#### `strategy_conversations`, `strategy_messages`, `strategy_agent_turns`, and proposals
+
+Each Strategy has at most one private conversation. Its immutable messages use a
+strict per-conversation sequence and distinguish Member text from one of four
+assistant outcomes: grounded explanation, pushback warning, controlled refusal,
+or proposed change. `strategy_message_sources` stores ordered claim-to-source
+grounding against the exact captured Role Brain, Company Brain, Strategy, or
+Member-message content. A Role archive retains this history; P4 adds no delete,
+purge, or ad-hoc redaction command.
+
+`strategy_agent_turns` is the immutable one-to-one detail for a
+`respond-to-strategy-message-v1` job. It pins its requester, originating Member
+message, exact prompt/policy, Role and Company Brain versions, current Strategy
+version/checksums/lock, and the complete message/Strategy-history cutoff and
+checksum. The canonical private business-data envelope is rejected before any
+message, job, or outbox write if it exceeds 900,000 UTF-8 bytes, 250,000 Unicode
+code points, 1,000 messages including the new message, or 1,000 Strategy
+versions; history is never silently truncated or summarized.
+
+`strategy_change_proposals` stores the exact base and complete post-change
+Filters/Criteria state, readable diff/checksums, warning requirement, and
+resolution. Reject is terminal and creates no Strategy version. Confirm locks
+and compares the current Strategy/base, requires explicit warning
+acknowledgement when applicable, and atomically creates at most one immutable
+`agent_confirmed` version plus one schema-tagged Feedback Event. Replays return
+the same result; stale, rejected, and canonical no-op paths create neither.
+
+The release-recreated agent policy has fixed reviewed UUID
+`a4000000-0000-4000-8000-000000000002`, definition hash
+`43c2bea7a63fe7ca1c5b9aba34bc0d94936b0117cb9f7f680b3328e640c6018a`, and a
+limit of 25 Member submissions or explicit retries per active Member, Role, and
+UTC day. Automatic execution retries do not consume this bucket. One partial
+uniqueness rule permits at most one active generation-or-agent job per Strategy.
 
 #### `strategy_expansion_proposals`
 
@@ -919,15 +959,15 @@ Transactional intent for every provider side effect. Columns: `id`, `aggregate_t
 
 A3 additionally owns `private.claim_company_brain_outbox_events`, `private.mark_company_brain_outbox_published`, and `private.fail_company_brain_outbox_event`. That port accepts no event list and hard-pins `provena/company-brain.generate.requested.v1`, so it cannot claim the two A2 Role Brain events or any Engineer B event. The A3 dispatcher and generator are registered separately in the production Inngest route; deterministic tests exercise the same factories through an injected fake research port.
 
-A4 Strategy generation has the same durable handoff boundary through the
-registered event `provena/strategy.generate.requested.v1`. Its dedicated
-dispatcher excludes that event from the generic/A2/A3 claim sets. The event
-carries only the standard envelope and Company, Role, Strategy-job, and outbox
-identifiers. `strategy_generation_jobs.initial_outbox_event_id` never changes;
-`job_runs.workflow_outbox_event_id` advances to a one-shot preclaim or
-per-execution lease-recovery delivery. Exact idempotency replay therefore
-returns the original event while worker fencing accepts only the latest event,
-workflow run, correlation ID, and claim token.
+A4 uses the same durable handoff boundary for the registered Strategy generation
+and Strategy-agent response events. Its dedicated dispatcher excludes both
+events from the generic/A2/A3 claim sets. Each event carries only the standard
+envelope and Company, Role, Strategy-job, and outbox identifiers; conversation
+and message text never enter the event. Each job detail's initial outbox ID never
+changes, while `job_runs.workflow_outbox_event_id` advances to a one-shot
+preclaim or per-execution lease-recovery delivery. Exact idempotency replay
+therefore returns the original event while worker fencing accepts only the
+latest event, workflow run, correlation ID, and claim token.
 
 The worker-only `private.enqueue_due_company_brain_refreshes` function appends
 at most 25 database-UTC monthly refresh job/outbox pairs per sweep. It selects
@@ -961,15 +1001,17 @@ two-minute fenced claim, and one ten-minute preclaim recovery before visible
 dead-letter. Existing A2 jobs keep null legacy metadata.
 
 A4 applies the same six-execution, two-minute-lease, one-preclaim recovery model
-to one active `generate-strategy-v1` job per Strategy. Registration proves the
+to one active generation-or-agent job per Strategy. Registration proves the
 outbox publication, exact workflow run, and correlation envelope. Claim locks
 Member, Company, Role, prompt, Brain roots, and Strategy in canonical order,
-cancels stale or inactive work before provider reach, and creates one AI run
-with exactly two ordered input sources. Sensitive input is loaded only with the
-live claim token; it emits per-request opaque source aliases rather than Brain
-item UUIDs. Completion rechecks every pin and checksum before its single pointer
-CAS. Retryable failure returns the same job to pending; recovery emits at most
-one replacement event per expired execution and dead-letters after the sixth.
+cancels stale or inactive work before provider reach, and creates one AI run.
+Generation records two ordered Brain inputs; agent work additionally records the
+exact conversation-history input. Sensitive input is loaded only with the live
+claim token; it emits per-request opaque source aliases rather than database
+identifiers. Completion rechecks every pin and checksum before its version or
+conversation result CAS. Retryable failure returns the same job to pending;
+recovery emits at most one replacement event per expired execution and
+dead-letters after the sixth.
 Publication exhaustion fails without republishing and opens one deduplicated
 operator task.
 

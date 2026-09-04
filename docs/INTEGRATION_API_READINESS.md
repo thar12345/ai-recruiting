@@ -1,8 +1,9 @@
 # Integration API Readiness and F5 Spike Dossier
 
 - Status: mixed current-boundary and future-provider readiness dossier
-- Last verified: 2026-09-03 for the checked A3 Company Brain and A4 Strategy
-  generation paths; 2026-09-02 for the Instantly observation; 2026-08-30
+- Last verified: 2026-09-04 for the checked A4 Strategy generation, review, and
+  confirmation-only agent paths; 2026-09-03 for A3 Company Brain; 2026-09-02
+  for the Instantly observation; 2026-08-30
   elsewhere
 - Scope: Provena OS V1 sourcing, enrichment, outreach, reply sync, and Slack
   approval integrations
@@ -75,8 +76,9 @@ implementation now includes narrow live slices. Google-only OAuth/SSR,
 continuing active-Member authorization, Settings Member administration, Role
 intake/Role Brain work, Role sending setup, Company suppression, and the stored
 Company detail route use protected PostgreSQL functions. The Role Sourcing page
-now uses protected Strategy generation/retry, workspace, direct-edit, and
-exact-current approval contracts; a separate worker-only read exposes exact
+now uses protected Strategy generation/retry, workspace, direct-edit,
+exact-current approval, private conversation, and proposal-resolution contracts;
+a separate worker-only read exposes exact
 approved content for future sourcing only when every readiness operand remains
 current. Hosted Auth and provider-account activation remain separate release
 decisions.
@@ -94,14 +96,15 @@ uses injected fakes. No hosted A3 rollout or live OpenAI call was performed by
 the implementation stack.
 
 The generic, A2, A3, and A4 dispatchers are mutually exclusive. The complete
-checked Inngest route registers fifteen functions, including the four
+checked Inngest route registers seventeen functions, including the four
 dispatchers, the two Role Brain generators, Company Brain generator, Strategy
-generator, their four SDK failure handlers, the Company refresh scheduler,
-Instantly reconciler, and infrastructure canary. A4 owns exactly the IDs-only
-Strategy generation event. Its worker reloads pinned inputs inside a sensitive
-step and is exercised against the real local database only with an injected
-test fake; production composition always injects an unavailable generator, so
-it cannot call OpenAI. Role-sending events are published by the generic lane but
+generator and Strategy agent, their five SDK failure handlers, the Company
+refresh scheduler, Instantly reconciler, and infrastructure canary. A4 owns
+exactly two IDs-only events: Strategy generation and agent response. Its workers
+reload pinned inputs inside sensitive steps and are exercised against the real
+local database only with injected test fakes; production composition always
+injects unavailable generator and agent ports, so neither can call OpenAI.
+Role-sending events are published by the generic lane but
 still have no checked consumer. Settings provider connection cards remain
 presentation fixtures, and no Crustdata, Clay, Slack, HeyReach, or Crunchbase
 adapter is activated by this slice.
@@ -448,6 +451,15 @@ edit carries a normalized reason and creates one immutable version plus one
 Feedback Event; exact approval and the worker readiness read make no provider
 request. The protected readiness seam does not compile a query or start a
 Sourcing Run.
+
+P4's Strategy agent remains provider-neutral and confirmation-only. Its durable
+conversation can persist a grounded explanation, contradiction pushback,
+server-scoped refusal, or exact full-after-state proposal against a pinned
+Strategy/Brain/history snapshot. It cannot execute a search, mutate a Brain, or
+apply conversational text such as “yes.” Only the protected proposal-confirm
+command can create a version, after current-base CAS and any required warning
+acknowledgement. The checked workflows route injects an unavailable agent; P5
+owns any OpenAI adapter and activation gate.
 
 The supported A4 subset is deliberately closed:
 

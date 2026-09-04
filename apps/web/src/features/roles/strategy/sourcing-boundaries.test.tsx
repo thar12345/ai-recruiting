@@ -15,7 +15,7 @@ vi.mock("next/error", () => ({
   catchError:
     (
       fallback: (
-        props: Readonly<{ kind: "preview" | "strategy" }>,
+        props: Readonly<{ kind: "agent" | "preview" | "strategy" }>,
         errorInfo: Readonly<{
           error: unknown;
           reset: () => void;
@@ -23,7 +23,12 @@ vi.mock("next/error", () => ({
         }>,
       ) => ReactNode,
     ) =>
-    (props: Readonly<{ children?: ReactNode; kind: "preview" | "strategy" }>) =>
+    (
+      props: Readonly<{
+        children?: ReactNode;
+        kind: "agent" | "preview" | "strategy";
+      }>,
+    ) =>
       fallback(props, {
         error: mocks.error,
         reset: mocks.reset,
@@ -49,6 +54,13 @@ describe("SourcingBoundary", () => {
   });
 
   it.each([
+    {
+      description:
+        "The persisted Strategy workspace and sourcing preview remain available.",
+      kind: "agent" as const,
+      retry: "Try again",
+      title: "Strategy conversation couldn't be loaded",
+    },
     {
       description: "The sourcing preview below is unaffected.",
       kind: "strategy" as const,

@@ -120,7 +120,7 @@ select ok(
 select ok(
   (
     select function_row.prosrc
-      like '%(generate|generate_retry|edit|approve)%'
+      like '%generate|generate_retry|edit|approve%'
     from pg_catalog.pg_proc function_row
     where function_row.oid =
       'private.validate_strategy_idempotency_terminal()'::pg_catalog.regprocedure
@@ -135,6 +135,24 @@ insert into auth.users (id)
 values ('00000000-0000-4000-9000-000000002601');
 
 set local role provena_migrator;
+
+-- Keep this P3 regression focused on the review contract that existed at its
+-- migration boundary. The transaction rollback restores P4's stricter agent
+-- confirmation validator, which is covered by 27_strategy_agent.test.sql.
+create or replace function private.validate_strategy_v2_version(
+  p_strategy_version_id uuid
+)
+returns void
+language plpgsql
+stable
+set search_path = ''
+as $function$
+begin
+  perform private.validate_strategy_v2_version_pre_agent(
+    p_strategy_version_id
+  );
+end
+$function$;
 
 select is(
   private.normalize_strategy_reason(

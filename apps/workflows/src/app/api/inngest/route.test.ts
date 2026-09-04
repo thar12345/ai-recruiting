@@ -81,6 +81,7 @@ vi.mock("@provena/integrations/company-brain/openai", () => ({
 }));
 
 vi.mock("@provena/integrations/strategy", () => ({
+  unavailableStrategyAgent: { respond: vi.fn() },
   unavailableStrategyGenerator: { generate: vi.fn() },
 }));
 
@@ -114,7 +115,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 15,
+      function_count: 17,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -122,7 +123,7 @@ describe("Inngest serve route", () => {
     expect(createOpenAICompanyBrainResearch).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the fifteen function ids the deploy workflows assert", async () => {
+  it("registers exactly the seventeen function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -166,6 +167,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-generate-strategy-v1-failure", 1],
         ["provena-workflows-infrastructure-canary", 0],
         ["provena-workflows-reconcile-provider-v1", 2],
+        ["provena-workflows-respond-to-strategy-message-v1", 1],
+        ["provena-workflows-respond-to-strategy-message-v1-failure", 1],
       ]);
     } finally {
       vi.unstubAllGlobals();

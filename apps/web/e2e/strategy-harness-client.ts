@@ -2,7 +2,9 @@ import { fork, type ChildProcess } from "node:child_process";
 import path from "node:path";
 
 import type {
+  SettledStrategyAgentTurn,
   SettledStrategyJob,
+  StrategyAgentHarnessScenario,
   StrategyHarnessScenario,
 } from "./strategy-harness";
 
@@ -22,6 +24,14 @@ const errorStages = new Set([
   "run-result-cancelled",
   "run-result-not_found",
   "run-result-retryable_failure",
+  "agent-publish",
+  "agent-register",
+  "agent-run",
+  "agent-run-result-already_terminal",
+  "agent-run-result-busy",
+  "agent-run-result-cancelled",
+  "agent-run-result-not_found",
+  "agent-run-result-retryable_failure",
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -61,6 +71,37 @@ function isResult(value: unknown): value is SettledStrategyJob & {
       (value.outcome !== "completed" &&
         value.versionId === null &&
         value.versionNumber === null))
+  );
+}
+
+function isNullableUuid(value: unknown): value is string | null {
+  return (
+    value === null || (typeof value === "string" && uuidPattern.test(value))
+  );
+}
+
+function isAgentResult(value: unknown): value is SettledStrategyAgentTurn & {
+  kind: "settled";
+} {
+  return (
+    isRecord(value) &&
+    Object.keys(value).sort().join(",") ===
+      "assistantMessageId,assistantSequenceNumber,correlationId,kind,outcome,proposalId,proposalStatus,providerRequestCount,sourceCount" &&
+    value.kind === "settled" &&
+    typeof value.correlationId === "string" &&
+    uuidPattern.test(value.correlationId) &&
+    (value.outcome === "completed" ||
+      value.outcome === "failed" ||
+      value.outcome === "stale") &&
+    (value.providerRequestCount === 0 || value.providerRequestCount === 1) &&
+    isNullableUuid(value.assistantMessageId) &&
+    (value.assistantSequenceNumber === null ||
+      isPositiveInteger(value.assistantSequenceNumber)) &&
+    isNullableUuid(value.proposalId) &&
+    (value.proposalStatus === null ||
+      value.proposalStatus === "no_change" ||
+      value.proposalStatus === "pending") &&
+    isNonnegativeInteger(value.sourceCount)
   );
 }
 
@@ -131,6 +172,74 @@ export function settleLatestStrategyJob(
     child.once("exit", handleExit);
     child.once("message", handleMessage);
     child.send({ kind: "settle", roleId, scenario }, (error) => {
+      if (error !== null) fail();
+    });
+  });
+}
+
+/** Invoke the server-only fake agent harness without importing it into Playwright. */
+export function settleLatestStrategyAgentTurn(
+  roleId: string,
+  scenario: StrategyAgentHarnessScenario,
+): Promise<SettledStrategyAgentTurn> {
+  return new Promise((resolve, reject) => {
+    const child = fork(
+      path.resolve(process.cwd(), "e2e/strategy-harness.ts"),
+      [],
+      {
+        cwd: path.resolve(process.cwd(), "../.."),
+        execArgv: ["--conditions=react-server", "--import", "tsx"],
+        stdio: ["ignore", "ignore", "ignore", "ipc"],
+      },
+    );
+    const timeout = setTimeout(() => fail(), 30_000);
+    const cleanup = () => {
+      clearTimeout(timeout);
+      child.off("error", fail);
+      child.off("exit", handleExit);
+      child.off("message", handleMessage);
+    };
+    const fail = () => {
+      cleanup();
+      stopChild(child);
+      reject(new Error(harnessFailureMessage));
+    };
+    const handleExit = () => fail();
+    const handleMessage = (message: unknown) => {
+      if (!isAgentResult(message)) {
+        if (
+          isRecord(message) &&
+          message.kind === "error" &&
+          typeof message.stage === "string" &&
+          errorStages.has(message.stage)
+        ) {
+          cleanup();
+          stopChild(child);
+          reject(new Error(`${harnessFailureMessage} (${message.stage})`));
+          return;
+        }
+        fail();
+        return;
+      }
+      cleanup();
+      resolve(
+        Object.freeze({
+          assistantMessageId: message.assistantMessageId,
+          assistantSequenceNumber: message.assistantSequenceNumber,
+          correlationId: message.correlationId,
+          outcome: message.outcome,
+          proposalId: message.proposalId,
+          proposalStatus: message.proposalStatus,
+          providerRequestCount: message.providerRequestCount,
+          sourceCount: message.sourceCount,
+        }),
+      );
+    };
+
+    child.once("error", fail);
+    child.once("exit", handleExit);
+    child.once("message", handleMessage);
+    child.send({ kind: "settle-agent", roleId, scenario }, (error) => {
       if (error !== null) fail();
     });
   });

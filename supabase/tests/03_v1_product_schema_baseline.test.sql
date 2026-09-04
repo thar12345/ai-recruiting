@@ -87,15 +87,20 @@ values
   ('sourcing_run_results'),
   ('sourcing_runs'),
   ('strategies'),
+  ('strategy_agent_turns'),
   ('strategy_ai_submission_buckets'),
   ('strategy_ai_submission_policies'),
   ('strategy_approvals'),
+  ('strategy_change_proposals'),
   ('strategy_content_sources'),
+  ('strategy_conversations'),
   ('strategy_criteria'),
   ('strategy_expansion_proposals'),
   ('strategy_feedback_review_inputs'),
   ('strategy_feedback_reviews'),
   ('strategy_generation_jobs'),
+  ('strategy_message_sources'),
+  ('strategy_messages'),
   ('strategy_versions'),
   ('submission_decisions'),
   ('submissions'),
@@ -125,7 +130,7 @@ select is(
     )
     from expected_v1_product_tables as expected
   ),
-  'the application schema contains exactly the 96 accepted product tables'
+  'the application schema contains exactly the 101 accepted product tables'
 );
 
 select is(
@@ -1499,6 +1504,8 @@ values
   ('private.protect_job_description_version()'),
   ('private.protect_outbox_event_intent()'),
   ('private.protect_role_brain_change_proposal()'),
+  ('private.protect_strategy_agent_turn()'),
+  ('private.protect_strategy_change_proposal()'),
   ('private.reject_immutable_product_row()');
 
 select is(
@@ -1548,7 +1555,7 @@ select is(
     )
   ),
   0,
-  'all six product-row guards are owner-controlled and unavailable to runtime roles'
+  'all eight product-row guards are owner-controlled and unavailable to runtime roles'
 );
 
 create temporary table expected_v1_immutable_tables (
@@ -1584,8 +1591,11 @@ values
   ('role_target_events'),
   ('strategy_approvals'),
   ('strategy_content_sources'),
+  ('strategy_conversations'),
   ('strategy_criteria'),
   ('strategy_feedback_review_inputs'),
+  ('strategy_message_sources'),
+  ('strategy_messages'),
   ('strategy_versions'),
   ('submission_decisions'),
   ('suppression_events'),
@@ -1633,6 +1643,18 @@ values
     'role_brain_change_proposals',
     'role_brain_change_proposals_protected',
     'private.protect_role_brain_change_proposal()',
+    27
+  ),
+  (
+    'strategy_agent_turns',
+    'strategy_agent_turns_guarded',
+    'private.protect_strategy_agent_turn()',
+    27
+  ),
+  (
+    'strategy_change_proposals',
+    'strategy_change_proposals_guarded',
+    'private.protect_strategy_change_proposal()',
     27
   );
 
@@ -1693,7 +1715,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 33 generic immutable guards and the five accepted custom guards are installed'
+  'exactly 36 generic immutable guards and the seven accepted custom guards are installed'
 );
 
 set role provena_migrator;

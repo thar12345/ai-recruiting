@@ -157,8 +157,8 @@ The checked Role Brain slice accepts pasted text or validated `.txt`, `.md`, and
 and asynchronously extracts a nine-section grounded draft. Four mutually
 exclusive dispatchers drain registered outbox events every minute: the A2 lane
 publishes exactly the two Role Brain events, the A3 lane publishes exactly the
-Company Brain event, the A4 lane publishes exactly the Strategy generation
-event, and the generic lane publishes the remaining registered events. The Role
+Company Brain event, the A4 lane publishes exactly the Strategy generation and
+Strategy-agent response events, and the generic lane publishes the remaining registered events. The Role
 and Company Brain workers consume their respective events; the role-sending
 event has no checked consumer yet. The Role Brain workers reload transcript text inside sensitive
 steps, use OpenAI Structured Outputs with `store: false`, validate every item or
@@ -185,8 +185,8 @@ inputs, append one IDs-only outbox row, and use fenced claim, heartbeat,
 completion, failure, dead-letter, and recovery functions. With an explicitly
 injected test fake, the A4 worker persists one immutable schema-v2 unapproved
 Strategy without approval or Feedback. The production workflow route always
-injects the unavailable Strategy generator, so this slice makes no A4 provider
-call. The live Role Sourcing page loads that persisted workspace through an
+injects unavailable Strategy generator and agent ports, so this slice makes no
+A4 provider call. The live Role Sourcing page loads that persisted workspace through an
 active-Member-pair-checked read and submits exact generation or eligible retry
 commands without accepting a prompt. It distinguishes queued, processing,
 retrying, unreviewed, stale, legacy, inactive, failed, dead-lettered, and
@@ -199,18 +199,25 @@ bundle. A material edit appends one immutable human-authored schema-v2 version
 and one schema-tagged Feedback Event, while a replay or canonical no-op adds no
 history. Exact-current approval is append-only and supplies a worker-only
 readiness projection; a later edit or changed Brain input makes it not ready
-again. The page reports that future A5 state but starts no Sourcing Run. Strategy
-chat remains unimplemented. The sourcing-run/candidate/import region is
-explicitly labelled sample data, contains no links or forms, and every control
-is disabled.
+again. A private Role conversation persists bounded Member and assistant
+messages, exact history cutoffs, grounded sources, turns, and full-after-state
+proposals. Submit and explicit retry enforce the stored twenty-five-per-Member-
+and-Role UTC-day policy and append only an IDs-only A4 event. The fenced worker
+can store a grounded answer, pushback, controlled refusal, or proposal. A
+proposal never applies automatically: an active Member must explicitly confirm
+the exact current base and acknowledge any contradiction warning, producing at
+most one immutable Strategy version and one Feedback Event; reject, replay,
+stale, and no-op paths produce neither. The page reports future-A5 readiness but
+starts no Sourcing Run. The sourcing-run/candidate/import region is explicitly
+labelled sample data, contains no links or forms, and every control is disabled.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression persists through active-Member-pair-checked protected functions for
 apply, revoke, and the matching read. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
-server and exercises Strategy generation through the real local database with
-the test-only fake. The
+server and exercises Strategy generation plus the confirmation-only agent path
+through the real local database with test-only fakes. The
 web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
 continuing Member authorization, logout, and an authoritative Settings
 allowlist around the remaining fixture-backed surfaces. The hosted Google
@@ -361,22 +368,22 @@ sessions. Recruiting mutations and provider calls beyond the checked slices
 above still belong to their vertical feature owners. Hosted Google Auth and A3
 provider-account activation remain inactive until separately approved.
 
-| Route                              | Current surface                                          |
-| ---------------------------------- | -------------------------------------------------------- |
-| `/`                                | redirects to the Roles workspace                         |
-| `/login`                           | sole public human product entry                          |
-| `/not-authorized`                  | generic Auth denial transition with logout               |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake   |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review     |
-| `/roles/[roleId]/sourcing`         | live Strategy generation/review + disabled A5 sample     |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                        |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression      |
-| `/triage`                          | grouped reply list and thread workspace                  |
-| `/companies`                       | non-navigable deterministic Company preview              |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations     |
-| `/settings`                        | live member allowlist + fixture connection status        |
-| `/dev/design-system` (development) | colour, typography, and component reference              |
+| Route                              | Current surface                                            |
+| ---------------------------------- | ---------------------------------------------------------- |
+| `/`                                | redirects to the Roles workspace                           |
+| `/login`                           | sole public human product entry                            |
+| `/not-authorized`                  | generic Auth denial transition with logout                 |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake     |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review       |
+| `/roles/[roleId]/sourcing`         | live Strategy generation/review/agent + disabled A5 sample |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue   |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                          |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression        |
+| `/triage`                          | grouped reply list and thread workspace                    |
+| `/companies`                       | non-navigable deterministic Company preview                |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations       |
+| `/settings`                        | live member allowlist + fixture connection status          |
+| `/dev/design-system` (development) | colour, typography, and component reference                |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

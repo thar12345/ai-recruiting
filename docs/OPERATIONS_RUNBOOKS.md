@@ -1,7 +1,7 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact fifteen-function A2/A3/A4/generic/Instantly registry contract, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. The web can persist A4 generation/retry intent and perform synchronous Strategy review/approval, while production generation remains provider-unavailable. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
-**Last updated:** September 3, 2026
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact seventeen-function A2/A3/A4/generic/Instantly registry contract, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. The web can persist A4 generation/agent intent and perform synchronous Strategy review/approval/proposal resolution, while production A4 execution remains provider-unavailable. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Last updated:** September 4, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
 
@@ -522,7 +522,7 @@ For every incident:
    dispatcher in the Inngest dashboard if partial availability makes its runs
    fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the function registry (fifteen functions: the mutually exclusive generic, A2, A3, and A4 dispatch lanes; `reconcile-provider-v1`; `infrastructure-canary`; the two Role Brain generators, Company Brain generator, and Strategy generator with their four `-failure` handlers; and the Company Brain refresh scheduler), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, generic dispatch, no-key reconcile, and real-database A4 path with the test-only fake locally.
+5. When service returns, sync the function registry (seventeen functions: the mutually exclusive generic, A2, A3, and A4 dispatch lanes; `reconcile-provider-v1`; `infrastructure-canary`; the two Role Brain generators, Company Brain generator, Strategy generator, and Strategy agent with their five `-failure` handlers; and the Company Brain refresh scheduler), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, generic dispatch, no-key reconcile, and real-database A4 paths with test-only fakes locally.
 
 ### Strategy generation safe-state triage
 
@@ -647,6 +647,56 @@ outbox row remains authoritative.
    with empty data. Confirm backlog age declines and only content-free outcome
    counts appear in logs. Use the test-only local integration journey to verify
    a code correction; never inject its fake into the production route.
+
+### Strategy agent safe-state triage
+
+The built workflows route also injects `unavailableStrategyAgent`.
+`provider_not_configured` is the expected safe terminal result until the
+separately reviewed P5 provider gate exists. Conversation/message/proposal rows
+are private Role data: never copy their text, JSON, source manifests, prompt
+content, or provider material into logs, alerts, or an incident ticket.
+
+1. Inspect only content-free aggregates:
+
+   ```sql
+   select status, pg_catalog.coalesce(error_code, 'none') as error_code,
+          pg_catalog.count(*) as jobs,
+          pg_catalog.min(created_at) as oldest_created_at,
+          pg_catalog.max(heartbeat_at) as newest_heartbeat_at,
+          pg_catalog.sum(execution_attempt_count) as executions
+   from app.job_runs
+   where job_type = 'respond-to-strategy-message-v1'
+   group by status, pg_catalog.coalesce(error_code, 'none')
+   order by status, error_code;
+
+   select status, pg_catalog.count(*) as proposals
+   from app.strategy_change_proposals
+   group by status
+   order by status;
+   ```
+
+2. To stop paid-capable agent execution, pause
+   `respond-to-strategy-message-v1`, then pause the shared A4 dispatcher only if
+   both generation and agent publication must stop. Clearing a later provider
+   gate alone does not remove already committed intent or daily-bucket usage.
+3. Preserve the exact workflow run, outbox, claim token, and immutable Member
+   message. Automatic recovery is fenced, has six execution attempts, and does
+   not consume another submission; an explicit retry creates a successor,
+   rechecks the active requester and 25-per-Member/Role/UTC-day bucket, and
+   cannot change an older turn.
+4. A pending proposal is not a queued side effect. Reject creates no version.
+   Confirm must use the protected current-base command and explicit warning
+   acknowledgement when required; never update proposal status, Strategy
+   pointers, or Feedback rows manually. A stale or already-resolved response is
+   a controlled no-write outcome.
+5. For an exhausted main run, prove the exact stored run is terminal and rerun
+   only its derived `respond-to-strategy-message-v1-failure` handler. The
+   original failed main run ID carried in `event.data.run_id` remains the fence;
+   the derived handler's own run ID is never a substitute.
+6. Resume the agent before the A4 dispatcher. Invoke the dispatcher once and
+   confirm backlog decline and content-free result codes. Validate repairs only
+   with the checked synthetic fake harness; do not replay private production
+   messages through a developer tool or provider console.
 
 ### Strategy review and readiness safe-state triage
 

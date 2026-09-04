@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  agentSlot: vi.fn(),
   requireMember: vi.fn(),
   strategySlot: vi.fn(),
 }));
@@ -17,6 +18,15 @@ vi.mock("@/features/roles/components/sourcing-screen", () => ({
 vi.mock("@/features/roles/strategy/strategy-panel", () => ({
   StrategyPanelSkeleton: () => <div>strategy loading</div>,
 }));
+vi.mock("@/features/roles/strategy/strategy-agent-panel", () => ({
+  StrategyAgentPanelSkeleton: () => <div>agent loading</div>,
+}));
+vi.mock("@/features/roles/strategy/strategy-agent-slot", () => ({
+  StrategyAgentSlot: (props: Readonly<{ roleId: string }>) => {
+    mocks.agentSlot(props);
+    return <div>persisted strategy conversation</div>;
+  },
+}));
 vi.mock("@/features/roles/strategy/strategy-slot", () => ({
   StrategySlot: (props: Readonly<{ roleId: string }>) => {
     mocks.strategySlot(props);
@@ -29,7 +39,7 @@ vi.mock("@/features/roles/strategy/sourcing-boundaries", () => ({
     kind,
   }: Readonly<{
     children: ReactNode;
-    kind: "preview" | "strategy";
+    kind: "agent" | "preview" | "strategy";
   }>) => <section aria-label={`${kind} boundary`}>{children}</section>,
 }));
 
@@ -38,6 +48,7 @@ import RoleSourcingPage from "./page";
 describe("RoleSourcingPage", () => {
   beforeEach(() => {
     mocks.requireMember.mockReset().mockResolvedValue({});
+    mocks.agentSlot.mockReset();
     mocks.strategySlot.mockReset();
   });
 
@@ -53,6 +64,7 @@ describe("RoleSourcingPage", () => {
 
     expect(mocks.requireMember).toHaveBeenCalledOnce();
     expect(mocks.strategySlot).toHaveBeenCalledWith({ roleId });
+    expect(mocks.agentSlot).toHaveBeenCalledWith({ roleId });
   });
 
   it("keeps persisted Strategy and static sourcing preview in separate seams", async () => {
@@ -66,10 +78,23 @@ describe("RoleSourcingPage", () => {
     );
 
     const strategy = screen.getByRole("region", { name: "strategy boundary" });
+    const agent = screen.getByRole("region", { name: "agent boundary" });
     const preview = screen.getByRole("region", { name: "preview boundary" });
     expect(within(strategy).getByText("persisted strategy")).toBeVisible();
     expect(
       within(strategy).queryByText("static sourcing preview"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(strategy).queryByText("persisted strategy conversation"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(agent).getByText("persisted strategy conversation"),
+    ).toBeVisible();
+    expect(
+      within(agent).queryByText("persisted strategy"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(agent).queryByText("static sourcing preview"),
     ).not.toBeInTheDocument();
     expect(within(preview).getByText("static sourcing preview")).toBeVisible();
     expect(

@@ -16,6 +16,15 @@ export const strategyDirectEditKinds = Object.freeze([
 export const strategyDirectEditReasonSourceKey =
   "strategy_direct_edit_reason" as const;
 
+export const strategyAgentInputMaximumUtf8Bytes = 900_000 as const;
+export const strategyAgentInputMaximumCodePoints = 250_000 as const;
+export const strategyAgentInputMaximumMessageCount = 1_000 as const;
+export const strategyAgentInputMaximumStrategyVersionCount = 1_000 as const;
+export const strategyAgentMemberMessageMaximumCodePoints = 500 as const;
+export const strategyAgentAssistantMessageMaximumCodePoints = 4_000 as const;
+export const strategyAgentMemberMessageSourceKey =
+  "strategy_agent_member_message" as const;
+
 export const strategyContentBlocks = Object.freeze([
   "filters",
   "criteria",
@@ -268,6 +277,7 @@ export type StrategyCreationChannel =
   "agent_confirmed" | "brain_generation" | "direct_edit";
 
 export type StrategyValidationErrorCode =
+  | "strategy_agent_history_invalid"
   | "strategy_content_invalid"
   | "strategy_criteria_invalid"
   | "strategy_depth_exceeded"
@@ -1376,6 +1386,11 @@ function canonicalJsonValue(value: unknown): string {
   throw new TypeError("Unsupported canonical JSON value");
 }
 
+/** Recursively render JSON with UTF-8/C-ordered object keys and compact syntax. */
+export function canonicalStrategyJson(value: unknown): string {
+  return canonicalJsonValue(value);
+}
+
 function normalizeMappingContractId(value: string): string {
   const normalized = normalizeBoundedText(value, 200);
   if (normalized === null || normalized !== value) {
@@ -1439,9 +1454,18 @@ export function normalizeStrategyReason(value: unknown): string | null {
     .normalize("NFC")
     .replace(/\p{White_Space}+/gu, " ");
   const length = codePointLength(normalized);
-  return length >= 1 && length <= 500 && !disallowedTextPattern.test(normalized)
+  return length >= 1 &&
+    length <= strategyAgentMemberMessageMaximumCodePoints &&
+    !disallowedTextPattern.test(normalized)
     ? normalized
     : null;
+}
+
+/** Canonicalize a Member chat message using the exact persisted reason rule. */
+export function normalizeStrategyAgentMemberMessage(
+  value: unknown,
+): string | null {
+  return normalizeStrategyReason(value);
 }
 
 const displayFieldLabels = Object.freeze({
@@ -1985,13 +2009,25 @@ export async function checksumStrategyDirectEditReason(
   return sha256Hex(reason);
 }
 
-/** Copy byte-stable item lineage and attribute every changed/new item to reason. */
-export async function deriveStrategyDirectEditGroundingV1(
+export async function checksumStrategyAgentMemberMessage(
+  messageInput: unknown,
+): Promise<string> {
+  const message = normalizeStrategyAgentMemberMessage(messageInput);
+  if (message === null) throw new TypeError("strategy_reason_invalid");
+  return sha256Hex(message);
+}
+
+async function deriveStrategyHumanGroundingV1(
   input: Readonly<{
     baseContent: StrategyContentV1;
     baseGrounding: StrategyGroundingManifestV1;
     editedContent: StrategyContentV1;
     reason: unknown;
+  }>,
+  source: Readonly<{
+    creationChannel: "agent_confirmed" | "direct_edit";
+    sourceKey: string;
+    sourceKind: "human_reason" | "member_message";
   }>,
 ): Promise<StrategyValidationResult<StrategyGroundingManifestV1>> {
   const base = normalizeStrategyContentV1(input.baseContent);
@@ -2032,8 +2068,8 @@ export async function deriveStrategyDirectEditGroundingV1(
         Object.freeze([
           Object.freeze({
             contentChecksum: reasonChecksum,
-            sourceKey: strategyDirectEditReasonSourceKey,
-            sourceKind: "human_reason" as const,
+            sourceKey: source.sourceKey,
+            sourceKind: source.sourceKind,
           }),
         ]),
     });
@@ -2044,7 +2080,47 @@ export async function deriveStrategyDirectEditGroundingV1(
       schemaVersion: strategyGroundingSchemaVersion,
     }),
     edited.value,
-    "direct_edit",
+    source.creationChannel,
+  );
+}
+
+/** Copy byte-stable item lineage and attribute every changed/new item to reason. */
+export async function deriveStrategyDirectEditGroundingV1(
+  input: Readonly<{
+    baseContent: StrategyContentV1;
+    baseGrounding: StrategyGroundingManifestV1;
+    editedContent: StrategyContentV1;
+    reason: unknown;
+  }>,
+): Promise<StrategyValidationResult<StrategyGroundingManifestV1>> {
+  return deriveStrategyHumanGroundingV1(input, {
+    creationChannel: "direct_edit",
+    sourceKey: strategyDirectEditReasonSourceKey,
+    sourceKind: "human_reason",
+  });
+}
+
+/** Attribute changed proposal items only to the exact originating Member message. */
+export async function deriveStrategyAgentConfirmedGroundingV1(
+  input: Readonly<{
+    baseContent: StrategyContentV1;
+    baseGrounding: StrategyGroundingManifestV1;
+    editedContent: StrategyContentV1;
+    memberMessage: unknown;
+  }>,
+): Promise<StrategyValidationResult<StrategyGroundingManifestV1>> {
+  return deriveStrategyHumanGroundingV1(
+    {
+      baseContent: input.baseContent,
+      baseGrounding: input.baseGrounding,
+      editedContent: input.editedContent,
+      reason: input.memberMessage,
+    },
+    {
+      creationChannel: "agent_confirmed",
+      sourceKey: strategyAgentMemberMessageSourceKey,
+      sourceKind: "member_message",
+    },
   );
 }
 

@@ -92,6 +92,33 @@ const strategyEditCommand = Object.freeze({
     schemaVersion: 1 as const,
   }),
 });
+const strategyAgentBase = Object.freeze({
+  actorAuthUserId: memberIdentity.authUserId,
+  actorMemberId: strategyReviewBase.actorMemberId,
+  correlationId: strategyReviewBase.correlationId,
+  expectedCompanyBrainVersionId: "11111111-1111-4111-8111-111111111111",
+  expectedContentChecksum: strategyReviewBase.expectedContentChecksum,
+  expectedCurrentVersionId: strategyReviewBase.expectedCurrentVersionId,
+  expectedRoleBrainVersionId: "22222222-2222-4222-8222-222222222222",
+  expectedRootLockVersion: 1,
+  idempotencyKey: strategyReviewBase.idempotencyKey,
+  roleId: strategyReviewBase.roleId,
+});
+const strategyAgentWorkflow = Object.freeze({
+  correlationId: strategyAgentBase.correlationId,
+  jobId: "33333333-3333-4333-8333-333333333333",
+  outboxEventId: "44444444-4444-4444-8444-444444444444",
+  workflowRunId: "strategy-agent-synthetic-run",
+});
+const strategyAgentInvocation = Object.freeze({
+  aiRunId: "55555555-5555-4555-8555-555555555555",
+  claimToken: "66666666-6666-4666-8666-666666666666",
+  inputTokenCount: 0,
+  jobId: strategyAgentWorkflow.jobId,
+  outputTokenCount: 0,
+  providerResponseId: null,
+  usageMeasurementStatus: "unknown" as const,
+});
 
 const outboxEventId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const outboxClaimToken = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -232,6 +259,112 @@ describe("runtime database client", () => {
     const web = createDatabase(connectionString, { runtime: "web" });
     await expect(
       web.loadApprovedForSourcing({ roleId: strategyReviewBase.roleId }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await web.close();
+  });
+
+  it("keeps Strategy agent member commands web-only and worker commands worker-only", async () => {
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+    await expect(
+      worker.submitMessage({
+        ...strategyAgentBase,
+        conversationId: null,
+        message: "Explain the current Strategy.",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.retryTurn({
+        ...strategyAgentBase,
+        terminalJobId: strategyAgentWorkflow.jobId,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.reject({
+        actorAuthUserId: strategyAgentBase.actorAuthUserId,
+        actorMemberId: strategyAgentBase.actorMemberId,
+        correlationId: strategyAgentBase.correlationId,
+        idempotencyKey: strategyAgentBase.idempotencyKey,
+        proposalChecksum: "b".repeat(64),
+        proposalId: "77777777-7777-4777-8777-777777777777",
+        roleId: strategyAgentBase.roleId,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.confirm({
+        actorAuthUserId: strategyAgentBase.actorAuthUserId,
+        actorMemberId: strategyAgentBase.actorMemberId,
+        correlationId: strategyAgentBase.correlationId,
+        expectedContentChecksum: strategyAgentBase.expectedContentChecksum,
+        expectedCurrentVersionId: strategyAgentBase.expectedCurrentVersionId,
+        expectedRootLockVersion: strategyAgentBase.expectedRootLockVersion,
+        idempotencyKey: strategyAgentBase.idempotencyKey,
+        proposalChecksum: "b".repeat(64),
+        proposalId: "77777777-7777-4777-8777-777777777777",
+        roleId: strategyAgentBase.roleId,
+        warningAcknowledged: false,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.loadConversation({
+        actorAuthUserId: strategyAgentBase.actorAuthUserId,
+        actorMemberId: strategyAgentBase.actorMemberId,
+        beforeMessageId: null,
+        beforeSequenceNumber: null,
+        roleId: strategyAgentBase.roleId,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await worker.close();
+
+    const web = createDatabase(connectionString, { runtime: "web" });
+    await expect(
+      web.claimStrategyAgentTurn({
+        ...strategyAgentWorkflow,
+        claimToken: strategyAgentInvocation.claimToken,
+        leaseSeconds: 120,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.loadStrategyAgentInput({
+        claimToken: strategyAgentInvocation.claimToken,
+        jobId: strategyAgentWorkflow.jobId,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.heartbeatStrategyAgentTurn({
+        claimToken: strategyAgentInvocation.claimToken,
+        jobId: strategyAgentWorkflow.jobId,
+        leaseSeconds: 120,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.completeStrategyAgentTurn({
+        ...strategyAgentInvocation,
+        diffChecksum: null,
+        output: {
+          kind: "grounded_explanation",
+          message: "The current Strategy is grounded in the approved Brains.",
+          schemaVersion: 1,
+          sources: [
+            {
+              claimKey: "explanation",
+              sourceKey: "role_source_001",
+              sourceKind: "role_brain_item",
+            },
+          ],
+        },
+        proposalChecksum: null,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.failStrategyAgentTurn({
+        ...strategyAgentInvocation,
+        errorCode: "provider_timeout",
+        retryable: true,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.deadLetterStrategyAgentTurn(strategyAgentWorkflow),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prismaClient.queryRaw).not.toHaveBeenCalled();
     await web.close();
@@ -671,7 +804,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260904060000",
+        currentRevision: "20260904070000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -680,7 +813,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260904060000",
+      currentRevision: "20260904070000",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });

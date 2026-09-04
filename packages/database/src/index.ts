@@ -9,6 +9,11 @@ export {
   type CompanyBrainGenerationQueryExecutor,
 } from "./company-brain-generation-repository.ts";
 export {
+  createStrategyAgentRepository,
+  type StrategyAgentQueryExecutor,
+  type StrategyAgentRepository,
+} from "./strategy-agent-repository.ts";
+export {
   createStrategyGenerationCommandRepository,
   type StrategyGenerationCommandQueryExecutor,
 } from "./strategy-generation-command-repository.ts";

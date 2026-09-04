@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/card";
 
 type SourcingBoundaryFallbackProps = Readonly<{
-  kind: "preview" | "strategy";
+  kind: "agent" | "preview" | "strategy";
 }>;
 
 type FailureReference = Readonly<{
@@ -49,33 +49,49 @@ function SourcingFailureCard({
 }: SourcingBoundaryFallbackProps &
   Readonly<{ reference: FailureReference | null; retry: () => void }>) {
   const strategy = useTranslations("Product.Role.sourcing.strategy");
+  const agent = useTranslations("Product.Role.sourcing.strategy.agent");
   const preview = useTranslations("Product.Role.sourcing.preview");
   const headingId = useId();
   const isStrategy = kind === "strategy";
+  const isAgent = kind === "agent";
 
   return (
     <Card aria-labelledby={headingId}>
       <CardHeader>
         <CardTitle>
           <h2 id={headingId}>
-            {isStrategy ? strategy("title") : preview("title")}
+            {isAgent
+              ? agent("title")
+              : isStrategy
+                ? strategy("title")
+                : preview("title")}
           </h2>
         </CardTitle>
         <CardDescription>
-          {isStrategy ? strategy("summary") : preview("description")}
+          {isAgent
+            ? agent("description")
+            : isStrategy
+              ? strategy("summary")
+              : preview("description")}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <Alert variant="destructive">
           <AlertCircleIcon aria-hidden="true" />
           <AlertTitle>
-            {isStrategy ? strategy("boundary.title") : preview("boundaryTitle")}
+            {isAgent
+              ? agent("boundary.title")
+              : isStrategy
+                ? strategy("boundary.title")
+                : preview("boundaryTitle")}
           </AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-3">
             <span>
-              {isStrategy
-                ? strategy("boundary.description")
-                : preview("boundaryDescription")}
+              {isAgent
+                ? agent("boundary.description")
+                : isStrategy
+                  ? strategy("boundary.description")
+                  : preview("boundaryDescription")}
             </span>
             {reference === null ? null : (
               <span className="font-mono type-caption break-all">
@@ -86,9 +102,11 @@ function SourcingFailureCard({
             )}
             <Button onClick={retry} type="button" variant="outline">
               <RefreshCwIcon aria-hidden="true" data-icon="inline-start" />
-              {isStrategy
-                ? strategy("boundary.retry")
-                : preview("boundaryRetry")}
+              {isAgent
+                ? agent("boundary.retry")
+                : isStrategy
+                  ? strategy("boundary.retry")
+                  : preview("boundaryRetry")}
             </Button>
           </AlertDescription>
         </Alert>
@@ -118,7 +136,7 @@ export function SourcingBoundary({
   kind,
 }: Readonly<{
   children: ReactNode;
-  kind: "preview" | "strategy";
+  kind: "agent" | "preview" | "strategy";
 }>) {
   return (
     <CaughtSourcingBoundary kind={kind}>{children}</CaughtSourcingBoundary>

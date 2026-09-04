@@ -7,6 +7,9 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
 const fixtureFailureMessage = "Synthetic Strategy fixture failed.";
 
 export type StrategyFixture = Readonly<{
+  agentPromptModel: string;
+  agentPromptProvider: string;
+  agentPromptVersionId: string;
   companyBrainId: string;
   companyBrainVersionId: string;
   companyName: string;
@@ -80,15 +83,30 @@ type PromptRow = Readonly<{
 const syntheticPromptModel = "strategy-generator-fake";
 const syntheticPromptProvider = "testkit";
 const syntheticPromptTemplate = "Synthetic browser-only Strategy prompt.";
+const syntheticAgentPromptModel = "strategy-agent-fake";
+const syntheticAgentPromptProvider = "testkit";
+const syntheticAgentPromptTemplate =
+  "Synthetic browser-only Strategy agent prompt.";
 
-async function ensureActiveTestPrompt(owner: Client): Promise<PromptRow> {
+type PromptConfiguration = Readonly<{
+  capability: "strategy_agent_response" | "strategy_generation";
+  model: string;
+  provider: string;
+  template: string;
+}>;
+
+async function ensureActiveTestPrompt(
+  owner: Client,
+  configuration: PromptConfiguration,
+): Promise<PromptRow> {
   const schemaHash = createHash("sha256")
     .update(JSON.stringify(fakePromptOutputSchema))
     .digest("hex");
   await owner.query(
     `select pg_catalog.pg_advisory_xact_lock(
-       pg_catalog.hashtext('provena_e2e_strategy_generation_prompt')
+       pg_catalog.hashtext($1::text)
      )`,
+    [`provena_e2e_${configuration.capability}_prompt`],
   );
   const selected = await owner.query<PromptRow>(
     `select prompt_row.id::text,
@@ -97,18 +115,19 @@ async function ensureActiveTestPrompt(owner: Client): Promise<PromptRow> {
        prompt_row.prompt_template,
        prompt_row.schema_hash
      from app.ai_prompt_versions as prompt_row
-     where prompt_row.capability = 'strategy_generation'
+     where prompt_row.capability = $1::text
        and prompt_row.activated_at is not null
        and prompt_row.retired_at is null
      order by prompt_row.activated_at desc, prompt_row.id desc
      limit 1`,
+    [configuration.capability],
   );
   const existing = selected.rows[0];
   if (existing !== undefined) {
     if (
-      existing.provider !== syntheticPromptProvider ||
-      existing.model_default !== syntheticPromptModel ||
-      existing.prompt_template !== syntheticPromptTemplate ||
+      existing.provider !== configuration.provider ||
+      existing.model_default !== configuration.model ||
+      existing.prompt_template !== configuration.template ||
       existing.schema_hash !== schemaHash
     ) {
       throw new Error(fixtureFailureMessage);
@@ -121,7 +140,8 @@ async function ensureActiveTestPrompt(owner: Client): Promise<PromptRow> {
     `select (coalesce(pg_catalog.max(version_number), 0) + 1)::integer
        as version_number
      from app.ai_prompt_versions
-     where capability = 'strategy_generation'`,
+     where capability = $1::text`,
+    [configuration.capability],
   );
   const versionNumber = nextVersion.rows[0]?.version_number;
   if (versionNumber === undefined || versionNumber < 1) {
@@ -132,25 +152,26 @@ async function ensureActiveTestPrompt(owner: Client): Promise<PromptRow> {
        id, capability, version_number, provider, model_default,
        prompt_template, output_schema_json, schema_hash, activated_at
      ) values (
-       $1::uuid, 'strategy_generation', $2::integer, $3::text,
-       $4::text, $5::text, $6::jsonb, $7::text,
+       $1::uuid, $2::text, $3::integer, $4::text,
+       $5::text, $6::text, $7::jsonb, $8::text,
        pg_catalog.transaction_timestamp()
      )`,
     [
       promptVersionId,
+      configuration.capability,
       versionNumber,
-      syntheticPromptProvider,
-      syntheticPromptModel,
-      syntheticPromptTemplate,
+      configuration.provider,
+      configuration.model,
+      configuration.template,
       JSON.stringify(fakePromptOutputSchema),
       schemaHash,
     ],
   );
   return Object.freeze({
     id: promptVersionId,
-    model_default: syntheticPromptModel,
-    prompt_template: syntheticPromptTemplate,
-    provider: syntheticPromptProvider,
+    model_default: configuration.model,
+    prompt_template: configuration.template,
+    provider: configuration.provider,
     schema_hash: schemaHash,
   });
 }
@@ -186,7 +207,18 @@ export async function createStrategyFixture(
     await owner.connect();
     await owner.query("begin");
     await owner.query("set local role provena_migrator");
-    const prompt = await ensureActiveTestPrompt(owner);
+    const prompt = await ensureActiveTestPrompt(owner, {
+      capability: "strategy_generation",
+      model: syntheticPromptModel,
+      provider: syntheticPromptProvider,
+      template: syntheticPromptTemplate,
+    });
+    const agentPrompt = await ensureActiveTestPrompt(owner, {
+      capability: "strategy_agent_response",
+      model: syntheticAgentPromptModel,
+      provider: syntheticAgentPromptProvider,
+      template: syntheticAgentPromptTemplate,
+    });
     await owner.query(
       `insert into app.companies (
          id, name, slug, status, time_zone, created_by_member_id
@@ -334,6 +366,9 @@ export async function createStrategyFixture(
     }
     await owner.query("commit");
     return Object.freeze({
+      agentPromptModel: agentPrompt.model_default,
+      agentPromptProvider: agentPrompt.provider,
+      agentPromptVersionId: agentPrompt.id,
       companyBrainId,
       companyBrainVersionId,
       companyName,
@@ -452,7 +487,7 @@ export async function readStrategyFixtureEvidence(
   }
 }
 
-/** Retire only the browser-owned prompt so later local lanes see no active fake. */
+/** Retire only browser-owned prompts so later local lanes see no active fake. */
 export async function retireStrategyFixturePrompt(): Promise<void> {
   const schemaHash = createHash("sha256")
     .update(JSON.stringify(fakePromptOutputSchema))
@@ -470,17 +505,29 @@ export async function retireStrategyFixturePrompt(): Promise<void> {
     await owner.query(
       `update app.ai_prompt_versions as prompt_row
        set retired_at = pg_catalog.transaction_timestamp()
-       where prompt_row.capability = 'strategy_generation'
-         and prompt_row.provider = $1::text
-         and prompt_row.model_default = $2::text
-         and prompt_row.prompt_template = $3::text
-         and prompt_row.schema_hash = $4::text
+       where (
+         (
+           prompt_row.capability = 'strategy_generation'
+           and prompt_row.provider = $1::text
+           and prompt_row.model_default = $2::text
+           and prompt_row.prompt_template = $3::text
+         ) or (
+           prompt_row.capability = 'strategy_agent_response'
+           and prompt_row.provider = $4::text
+           and prompt_row.model_default = $5::text
+           and prompt_row.prompt_template = $6::text
+         )
+       )
+         and prompt_row.schema_hash = $7::text
          and prompt_row.activated_at is not null
          and prompt_row.retired_at is null`,
       [
         syntheticPromptProvider,
         syntheticPromptModel,
         syntheticPromptTemplate,
+        syntheticAgentPromptProvider,
+        syntheticAgentPromptModel,
+        syntheticAgentPromptTemplate,
         schemaHash,
       ],
     );

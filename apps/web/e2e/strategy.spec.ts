@@ -15,9 +15,13 @@ import {
   readStrategyFixtureEvidence,
   retireStrategyFixturePrompt,
 } from "./strategy-fixture";
-import { settleLatestStrategyJob } from "./strategy-harness-client";
+import {
+  settleLatestStrategyAgentTurn,
+  settleLatestStrategyJob,
+} from "./strategy-harness-client";
 
 const strategy = englishMessages.Product.Role.sourcing.strategy;
+const agent = strategy.agent;
 const preview = englishMessages.Product.Role.sourcing.preview;
 
 async function expectNoHorizontalOverflow(
@@ -534,5 +538,228 @@ test.describe("persisted Strategy workspace", () => {
       outboxCount: 0,
       versionCount: 0,
     });
+  });
+
+  test("persists grounded chat, proposal decisions, warning acknowledgement, and refusal help", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    test.slow();
+    const fixture = await createStrategyFixture(syntheticSession.ids, {
+      prerequisite: "approved",
+    });
+    await page.setViewportSize({ height: 900, width: 1_280 });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page
+      .getByRole("button", { name: strategy.actions.generate, exact: true })
+      .click();
+    await settleLatestStrategyJob(fixture.roleId, "success");
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Strategy v1" }),
+    ).toBeVisible();
+
+    const panel = page.locator('[data-slot="strategy-agent"]');
+    const composer = panel.getByRole("textbox", { name: agent.composer.label });
+    const log = panel.getByRole("log", { name: agent.log.label });
+    await expect(
+      panel.getByRole("heading", { name: agent.title }),
+    ).toBeVisible();
+
+    await composer.fill("Explain how the current Strategy reflects the Brain.");
+    await composer.focus();
+    await composer.press("Control+Enter");
+    await expect(
+      panel.getByText(agent.turn.status.pending.title, { exact: true }),
+    ).toBeVisible();
+    await expect(composer).toBeFocused();
+    const explanation = await settleLatestStrategyAgentTurn(
+      fixture.roleId,
+      "grounded_explanation",
+    );
+    expect(explanation).toMatchObject({
+      outcome: "completed",
+      proposalId: null,
+      providerRequestCount: 1,
+      sourceCount: 1,
+    });
+    await expect(
+      log.getByText("The current Strategy reflects the supplied Role context."),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(composer).toBeFocused();
+    await expect(
+      log.getByRole("button", { name: /Open source Role Brain/u }),
+    ).toBeVisible();
+
+    const rejectedReason = "Raise early-stage experience for this search.";
+    await composer.fill(rejectedReason);
+    await composer.press("Control+Enter");
+    await settleLatestStrategyAgentTurn(fixture.roleId, "proposed_change");
+    await expect(
+      log.getByRole("button", { name: agent.proposal.confirm, exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(log.getByText(rejectedReason, { exact: true })).toBeVisible();
+    await log
+      .getByRole("button", { name: agent.proposal.reject, exact: true })
+      .press("Enter");
+    await expect(
+      log.getByText(agent.proposal.outcomes.rejected, { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      log.getByText(agent.proposal.outcomes.rejected, { exact: true }),
+    ).toBeVisible();
+
+    const warningReason = "Increase the priority despite the Brain conflict.";
+    await composer.fill(warningReason);
+    await composer.press("Control+Enter");
+    await settleLatestStrategyAgentTurn(fixture.roleId, "pushback_warning");
+    const warningApply = log.getByRole("button", {
+      name: agent.proposal.applyDespiteWarning,
+      exact: true,
+    });
+    await expect(warningApply).toBeVisible({ timeout: 10_000 });
+    await expect(warningApply).toBeDisabled();
+    await log
+      .getByRole("checkbox", { name: agent.proposal.warning.acknowledge })
+      .check();
+    await expect(warningApply).toBeEnabled();
+    await warningApply.press("Enter");
+    const versionTwo = page.getByRole("heading", {
+      level: 2,
+      name: "Strategy v2",
+    });
+    await expect(versionTwo).toBeVisible();
+    await expect(versionTwo).toBeFocused();
+    const confirmedOutcome = agent.proposal.outcomes.confirmed.replace(
+      "{version, number}",
+      "2",
+    );
+    await expect(
+      log.getByText(confirmedOutcome, { exact: true }),
+    ).toBeVisible();
+    const confirmedProposal = log
+      .locator('[data-slot="card"]')
+      .filter({ hasText: confirmedOutcome });
+    await expect(confirmedProposal).toHaveCount(1);
+    await expect(
+      confirmedProposal.getByText(
+        /1\. \[positive: high\] Outbound builder — Prioritize operators who built outbound motions\./u,
+      ),
+    ).toBeVisible();
+    await expect(
+      confirmedProposal.getByText(
+        /1\. \[positive: medium\] Outbound builder — Prioritize operators who built outbound motions\./u,
+      ),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Strategy v2" }),
+    ).toBeVisible();
+    await expect(
+      log.getByText(confirmedOutcome, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      confirmedProposal.getByText(
+        /1\. \[positive: high\] Outbound builder — Prioritize operators who built outbound motions\./u,
+      ),
+    ).toBeVisible();
+    await expect(
+      confirmedProposal.getByText(
+        /1\. \[positive: medium\] Outbound builder — Prioritize operators who built outbound motions\./u,
+      ),
+    ).toBeVisible();
+
+    await composer.fill("Diagnose why the last candidate was rejected.");
+    await composer.press("Control+Enter");
+    await settleLatestStrategyAgentTurn(fixture.roleId, "out_of_scope_refusal");
+    await expect(
+      log.getByText(agent.refusal.rejectionDiagnosis.title, { exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(
+      log.getByText(agent.refusal.rejectionDiagnosis.description, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      log.getByRole("link", { name: agent.refusal.rejectionDiagnosis.link }),
+    ).toHaveCount(0);
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "strategy-agent-1280-axe-results",
+      page,
+      testInfo,
+    });
+    await testInfo.attach("strategy-agent-1280", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+    for (const viewport of [
+      { height: 900, label: "768", width: 768 },
+      { height: 800, label: "320", width: 320 },
+    ] as const) {
+      await page.setViewportSize(viewport);
+      await expectNoHorizontalOverflow(page, viewport.width);
+      await expectNoAccessibilityViolations({
+        attachmentName: `strategy-agent-${viewport.label}-axe-results`,
+        page,
+        testInfo,
+      });
+      await testInfo.attach(`strategy-agent-${viewport.label}`, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+    }
+  });
+
+  test("keeps a failed agent request durable and retries only its exact turn", async ({
+    page,
+    syntheticSession,
+  }) => {
+    test.slow();
+    const fixture = await createStrategyFixture(syntheticSession.ids, {
+      prerequisite: "approved",
+    });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page
+      .getByRole("button", { name: strategy.actions.generate, exact: true })
+      .click();
+    await settleLatestStrategyJob(fixture.roleId, "success");
+    await page.reload();
+
+    const panel = page.locator('[data-slot="strategy-agent"]');
+    const composer = panel.getByRole("textbox", { name: agent.composer.label });
+    await composer.fill("Explain the current Filters.");
+    await composer.press("Control+Enter");
+    const failed = await settleLatestStrategyAgentTurn(fixture.roleId, {
+      errorCode: "provider_refused",
+      kind: "failure",
+    });
+    expect(failed).toMatchObject({
+      assistantMessageId: null,
+      outcome: "failed",
+      providerRequestCount: 1,
+      proposalId: null,
+    });
+    await expect(
+      panel.getByText(agent.turn.status.failed.title, { exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(panel.getByText("Error code: provider_refused")).toBeVisible();
+
+    const retry = panel.getByRole("button", {
+      name: agent.actions.retry,
+      exact: true,
+    });
+    await retry.focus();
+    await retry.press("Enter");
+    await expect(
+      panel.getByText(agent.turn.status.pending.title, { exact: true }),
+    ).toBeVisible();
+    await settleLatestStrategyAgentTurn(fixture.roleId, "grounded_explanation");
+    await expect(
+      panel.getByText(
+        "The current Strategy reflects the supplied Role context.",
+      ),
+    ).toBeVisible({ timeout: 10_000 });
   });
 });

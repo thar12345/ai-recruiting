@@ -1067,6 +1067,219 @@
               "noHardCriteria": "No readable hard-exclude Criteria are required."
             }
           },
+          "agent": {
+            "title": "Edit with the Strategy agent",
+            "description": "Ask about the persisted Strategy or request an exact change. Nothing changes until you explicitly confirm a durable proposal.",
+            "boundary": {
+              "title": "Strategy conversation couldn't be loaded",
+              "description": "The persisted Strategy workspace and sourcing preview remain available.",
+              "retry": "Try again"
+            },
+            "loading": "Loading Strategy conversation",
+            "loadingDescription": "The persisted conversation loads independently from the Strategy workspace.",
+            "badges": {
+              "ready": "Ready",
+              "working": "Agent working",
+              "unavailable": "Unavailable"
+            },
+            "unavailable": {
+              "activeWork": "Another Strategy generation or agent turn is active for this Role.",
+              "inactive": "This Role or Company is inactive, so the conversation is read-only.",
+              "noCurrentStrategy": "Generate a supported Strategy before messaging the agent.",
+              "promptUnavailable": "Strategy agent responses are not configured.",
+              "retryRequired": "Resolve the latest retryable agent request with its exact Retry action before starting a new turn.",
+              "stale": "The Strategy or one of its Brain inputs changed. Regenerate before messaging the agent.",
+              "unsupportedStrategy": "This Strategy schema is read-only and cannot be changed by the agent."
+            },
+            "empty": {
+              "title": "No Strategy conversation yet",
+              "description": "Ask a Strategy question or describe a change. A reply may explain, push back, refuse an out-of-scope request, or offer a proposal for review."
+            },
+            "log": {
+              "label": "Strategy agent conversation",
+              "jumpToLatest": "Jump to latest message"
+            },
+            "message": {
+              "member": "Member",
+              "agent": "Strategy agent",
+              "memberLabel": "Member message",
+              "assistantLabel": "Strategy agent response",
+              "kinds": {
+                "groundedExplanation": "Grounded answer",
+                "pushbackWarning": "Brain conflict",
+                "outOfScopeRefusal": "Out of scope",
+                "proposedChange": "Proposed change"
+              }
+            },
+            "sources": {
+              "label": "Sources for this response",
+              "open": "Open source {source}",
+              "citation": "{source} source {number, number}",
+              "sourceKey": "Source key",
+              "contentChecksum": "Captured content checksum",
+              "kinds": {
+                "roleBrain": "Role Brain",
+                "companyBrain": "Company Brain",
+                "strategy": "Strategy",
+                "memberMessage": "Conversation"
+              }
+            },
+            "refusal": {
+              "rejectionDiagnosis": {
+                "title": "Individual review decisions belong in Review queue",
+                "description": "Conversation-based rejection diagnosis is not available here. Review queue is currently a sample surface, so no live-result link is shown.",
+                "link": "Open Review queue"
+              },
+              "feedbackCorpusAnalysis": {
+                "title": "Strategy learning diff is unavailable",
+                "description": "Cross-decision feedback analysis arrives with A8 and is not available in this Strategy conversation.",
+                "link": "Open Strategy learning diff"
+              },
+              "pipelinePerformance": {
+                "title": "Use Role overview for current Role context",
+                "description": "Conversation-based pipeline diagnostics are not available. Role overview shows the persisted Role state without adding a diagnostic claim.",
+                "link": "Open Role overview"
+              },
+              "candidateOrSourcingExecution": {
+                "title": "Sourcing runs are unavailable",
+                "description": "The sourcing area below is labelled sample data and cannot be started by this agent.",
+                "link": "Open Sourcing runs"
+              },
+              "outreachOrMessaging": {
+                "title": "Use the Outreach tab",
+                "description": "Outreach setup and messaging are outside the Strategy agent scope.",
+                "link": "Open Outreach"
+              },
+              "unrelated": {
+                "title": "Ask about Strategy",
+                "description": "This agent can explain Filters and Criteria or propose an exact Strategy change.",
+                "link": "Return to Strategy"
+              }
+            },
+            "proposal": {
+              "title": "Proposal against Strategy v{version, number}",
+              "titleWithId": "Proposal against Strategy version {id}",
+              "changedBlocks": "Changed blocks: {blocks}",
+              "blocks": {
+                "filters": "Filters",
+                "criteria": "Criteria"
+              },
+              "before": "Current",
+              "after": "Proposed",
+              "savedReason": "Saved change reason",
+              "noDiff": "No material block difference remains.",
+              "currentBaseUnavailable": "Reload the current Strategy before resolving this proposal.",
+              "inactiveReadOnly": "This proposal is retained as read-only because the Role or Company is inactive.",
+              "status": {
+                "pending": "Awaiting decision",
+                "confirmed": "Applied",
+                "rejected": "Rejected",
+                "stale": "Stale",
+                "noChange": "No change"
+              },
+              "outcomes": {
+                "pending": "This proposal still needs an explicit decision.",
+                "confirmed": "Applied as immutable Strategy v{version, number}; the originating Member message was saved as the reason.",
+                "rejected": "This proposal was rejected and did not change Strategy.",
+                "stale": "The Strategy or a Brain input changed. This proposal cannot be applied.",
+                "derivedStale": "This proposal remains durably pending, but the current Strategy or a Brain input changed. It is now read-only and cannot be applied.",
+                "noChange": "The normalized proposal matched current Strategy and created no version."
+              },
+              "warning": {
+                "title": "This proposal conflicts with the current Brain",
+                "description": "Review the cited contradiction before choosing whether to apply the exact proposed change.",
+                "acknowledge": "I reviewed the Brain conflict and want to apply this exact proposal."
+              },
+              "confirm": "Confirm exact proposal",
+              "applyDespiteWarning": "Apply despite this Brain conflict",
+              "applying": "Applying…",
+              "reject": "Reject proposal",
+              "rejecting": "Rejecting…"
+            },
+            "turn": {
+              "status": {
+                "pending": {
+                  "title": "Strategy agent request queued",
+                  "description": "The request is durably saved and waiting for the worker."
+                },
+                "processing": {
+                  "title": "Strategy agent is responding",
+                  "description": "The exact persisted Strategy, Brain inputs, and conversation history are being evaluated."
+                },
+                "failed": {
+                  "title": "Strategy agent request failed",
+                  "description": "No assistant response or Strategy change was saved."
+                },
+                "deadLettered": {
+                  "title": "Strategy agent retries exhausted",
+                  "description": "Delivery or execution retries were exhausted. No Strategy change was saved."
+                },
+                "cancelled": {
+                  "title": "Strategy agent request cancelled",
+                  "description": "A prerequisite changed before the response completed. No Strategy change was saved."
+                },
+                "succeeded": {
+                  "title": "Strategy agent request completed",
+                  "description": "The persisted response is available in the conversation."
+                }
+              },
+              "attempts": "Request attempt {business, number} · {executions, number} execution attempts",
+              "businessAttempt": "Request attempt {business, number}",
+              "errorCode": "Error code: {code}"
+            },
+            "composer": {
+              "label": "Message the Strategy agent",
+              "placeholder": "Ask about Filters or Criteria, or describe an exact Strategy change…",
+              "help": "Use 1–{count, number} characters. Press Ctrl+Enter or Command+Enter to send. A chat reply never applies a change by itself.",
+              "error": "Enter a message of 1–{count, number} characters without control characters.",
+              "unavailable": "The Strategy agent is unavailable for this persisted state."
+            },
+            "actions": {
+              "send": "Send message",
+              "sending": "Sending…",
+              "retry": "Retry exact request",
+              "retrying": "Retrying…",
+              "submitError": "Message could not be queued",
+              "retryError": "Agent request could not be retried",
+              "confirmError": "Proposal could not be applied",
+              "rejectError": "Proposal could not be rejected",
+              "correlation": "Correlation ID: {id}",
+              "errors": {
+                "active": "Another Strategy generation or agent request is active. Reload to see its current state.",
+                "brainSchemaUnavailable": "The approved Role Brain schema is not supported for this request.",
+                "companyBrainUnavailable": "The current Company Brain is unavailable for this request.",
+                "conflict": "The persisted conversation or idempotency request changed. Reload before trying again.",
+                "inactive": "This Role or Company is inactive, so Strategy is read-only.",
+                "inputTooLarge": "The bounded Strategy history is too large for another agent request.",
+                "invalid": "The submitted request is incomplete or invalid. Your message remains in the composer.",
+                "invalidContent": "The proposal content no longer satisfies the supported Strategy schema.",
+                "notFound": "This Role or proposal is no longer available.",
+                "notRetryable": "This exact terminal request is not eligible for retry.",
+                "promptUnavailable": "Strategy agent responses are not configured.",
+                "proposalNotPending": "This proposal has already been resolved. Reload to see its persisted outcome.",
+                "rateLimited": "The daily Strategy agent request limit has been reached. Try again after the UTC day changes.",
+                "retryRequired": "Retry the exact failed request before starting a new turn.",
+                "retryExhausted": "The three-attempt manual retry limit has been reached for this request.",
+                "stale": "The Strategy or one of its Brain inputs changed. Reload before continuing.",
+                "strategyMissing": "A current supported Strategy is required for this request.",
+                "unavailable": "The request is temporarily unavailable. Reload and try again.",
+                "unsupportedStrategy": "The current Strategy schema cannot be changed by this agent.",
+                "upstreamStale": "A pinned Brain input changed. Reload the current Strategy before continuing.",
+                "warningAcknowledgementRequired": "Review and acknowledge the Brain conflict before applying this proposal."
+              }
+            },
+            "polling": {
+              "pausedTitle": "Automatic conversation updates paused",
+              "pausedDescription": "Refresh to check the latest persisted agent state.",
+              "refresh": "Refresh conversation"
+            },
+            "history": {
+              "loadOlder": "Load older messages",
+              "loading": "Loading older messages…",
+              "errorTitle": "Older messages could not be loaded",
+              "errorDescription": "The current conversation remains available. Try loading its older page again."
+            }
+          },
           "failureCorrelation": "Correlation ID: {id}",
           "failureReference": "Error reference: {id}",
           "boundary": {

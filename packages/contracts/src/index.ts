@@ -24,6 +24,7 @@ export {
   roleSendingMailboxRequestedEnvelopeSchema,
   roleSendingSetupRequestedEnvelopeSchema,
   strategyGenerationRequestedEnvelopeSchema,
+  strategyAgentRequestedEnvelopeSchema,
   validateOutboxEvent,
   type OutboxEventEnvelope,
   type OutboxEventName,
@@ -33,6 +34,7 @@ export {
   type RoleSendingMailboxRequestedEnvelope,
   type RoleSendingSetupRequestedEnvelope,
   type StrategyGenerationRequestedEnvelope,
+  type StrategyAgentRequestedEnvelope,
 } from "./outbox-events.ts";
 export {
   roleBrainDiffJsonSchema,
