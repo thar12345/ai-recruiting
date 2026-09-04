@@ -1,7 +1,6 @@
 import {
   runStrategyAgent,
   runStrategyGeneration,
-  type CompleteStrategyAgentTurnCommand,
   type ExactStrategyAgentInput,
   type ExactStrategyGenerationInput,
   type StrategyAgentStore,
@@ -94,17 +93,18 @@ function agentStore(
   input: ExactStrategyAgentInput,
   proposalStatus: "no_change" | "pending",
 ) {
-  const completeStrategyAgentTurn = vi.fn(
-    async (_command: CompleteStrategyAgentTurnCommand) =>
-      Object.freeze({
-        assistantMessageId,
-        assistantSequenceNumber: 2,
-        outcome: "created" as const,
-        proposalId:
-          proposalStatus === "pending" ? strategyTestIds.proposal : null,
-        proposalStatus,
-        sourceCount: 1,
-      }),
+  const completeStrategyAgentTurn = vi.fn<
+    StrategyAgentStore["completeStrategyAgentTurn"]
+  >(async () =>
+    Object.freeze({
+      assistantMessageId,
+      assistantSequenceNumber: 2,
+      outcome: "created" as const,
+      proposalId:
+        proposalStatus === "pending" ? strategyTestIds.proposal : null,
+      proposalStatus,
+      sourceCount: 1,
+    }),
   );
   const failStrategyAgentTurn = vi.fn(async () =>
     Object.freeze({
