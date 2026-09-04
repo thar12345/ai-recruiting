@@ -3,7 +3,10 @@ import { pathToFileURL } from "node:url";
 
 import type { OutboxEventPublisherPort } from "@provena/application";
 import {
+  approveStrategy,
   confirmStrategyChangeProposal,
+  editStrategy,
+  loadApprovedStrategyForSourcing,
   loadStrategyConversation,
   loadStrategyWorkspace,
   requestStrategyGeneration,
@@ -12,6 +15,7 @@ import {
 import {
   strategyAgentRequestedEnvelopeSchema,
   strategyGenerationRequestedEnvelopeSchema,
+  type StrategyCriteriaV1,
 } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { Client } from "pg";
@@ -42,6 +46,8 @@ interface StrategyFixture {
   readonly companyBrainVersionId: string;
   readonly companyId: string;
   readonly correlationId: string;
+  readonly directEditCorrelationId: string;
+  readonly directEditIdempotencyKey: string;
   readonly idempotencyKey: string;
   readonly memberId: string;
   readonly promptId: string;
@@ -52,6 +58,8 @@ interface StrategyFixture {
   readonly roleBrainVersionId: string;
   readonly roleId: string;
   readonly strategyId: string;
+  readonly strategyApprovalCorrelationId: string;
+  readonly strategyApprovalIdempotencyKey: string;
 }
 
 interface PersistedStrategyState {
@@ -92,6 +100,8 @@ function createFixture(): StrategyFixture {
     companyBrainVersionId: randomUUID(),
     companyId: randomUUID(),
     correlationId: randomUUID(),
+    directEditCorrelationId: randomUUID(),
+    directEditIdempotencyKey: randomUUID(),
     idempotencyKey: randomUUID(),
     memberId: randomUUID(),
     promptId,
@@ -102,6 +112,8 @@ function createFixture(): StrategyFixture {
     roleBrainVersionId: randomUUID(),
     roleId: randomUUID(),
     strategyId: randomUUID(),
+    strategyApprovalCorrelationId: randomUUID(),
+    strategyApprovalIdempotencyKey: randomUUID(),
   });
 }
 
@@ -197,9 +209,11 @@ async function insertFixture(
     );
     await owner.query(
       `insert into app.roles (
-         id, company_id, title, status, time_zone, created_by_member_id
+         id, company_id, title, status, time_zone, created_by_member_id,
+         activated_at
        ) values (
-         $1::uuid, $2::uuid, $3::text, 'draft', 'UTC', $4::uuid
+         $1::uuid, $2::uuid, $3::text, 'active', 'UTC', $4::uuid,
+         pg_catalog.transaction_timestamp()
        )`,
       [
         fixture.roleId,
@@ -498,6 +512,8 @@ async function removeFixture(
           fixture.agentCorrelationId,
           fixture.approvalCorrelationId,
           fixture.correlationId,
+          fixture.directEditCorrelationId,
+          fixture.strategyApprovalCorrelationId,
         ],
       ],
     );
@@ -509,10 +525,14 @@ async function removeFixture(
         [
           fixture.agentConfirmationIdempotencyKey,
           fixture.agentIdempotencyKey,
+          fixture.directEditIdempotencyKey,
           fixture.idempotencyKey,
+          fixture.strategyApprovalIdempotencyKey,
         ],
         [
           `strategy.agent_message:${fixture.memberId}:${fixture.strategyId}`,
+          `strategy.approve:${fixture.memberId}:${fixture.strategyId}`,
+          `strategy.edit:${fixture.memberId}:${fixture.strategyId}`,
           `strategy.proposal_confirm:${fixture.memberId}:${fixture.strategyId}`,
           `strategy.generate:${fixture.memberId}:${fixture.strategyId}`,
         ],
@@ -833,24 +853,124 @@ async function exerciseStrategyWorkflow(
     fail();
   }
 
+  const generatedVersion = workspace.workspace.currentVersion;
+  const generatedRoot = workspace.workspace.strategy;
   if (
-    workspace.workspace.currentVersion.contentChecksum === null ||
-    workspace.workspace.strategy === null
+    generatedVersion === null ||
+    generatedVersion.content === null ||
+    generatedVersion.contentChecksum === null ||
+    generatedVersion.groundingChecksum === null ||
+    generatedRoot === null
   ) {
     fail();
   }
+
+  const directEditReason = "Clarify the early-stage review criterion.";
+  let changedDirectCriterion = false;
+  const directlyEditedCriteria = Object.freeze({
+    items: Object.freeze(
+      generatedVersion.content.criteria.items.map((criterion) => {
+        if (criterion.id !== "early_stage") return criterion;
+        changedDirectCriterion = true;
+        return Object.freeze({
+          ...criterion,
+          description:
+            "Prioritize hands-on experience in early-stage operating environments.",
+        });
+      }),
+    ),
+    schemaVersion: 1 as const,
+  }) satisfies StrategyCriteriaV1;
+  if (!changedDirectCriterion) fail();
+
+  const edited = await editStrategy(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    correlationId: fixture.directEditCorrelationId,
+    edit: Object.freeze({
+      changeKind: "criteria" as const,
+      criteria: directlyEditedCriteria,
+      schemaVersion: 1 as const,
+    }),
+    expectedContentChecksum: generatedVersion.contentChecksum,
+    expectedCurrentVersionId: generatedVersion.id,
+    expectedRootLockVersion: generatedRoot.lockVersion,
+    idempotencyKey: fixture.directEditIdempotencyKey,
+    reason: directEditReason,
+    roleId: fixture.roleId,
+  });
+  requireNotAborted(signal);
+  if (
+    !edited.ok ||
+    edited.outcome !== "created" ||
+    edited.version.replayed ||
+    edited.version.strategyId !== fixture.strategyId ||
+    edited.version.versionNumber !== 2 ||
+    edited.version.rootLockVersion !== generatedRoot.lockVersion + 1 ||
+    edited.version.contentChecksum === generatedVersion.contentChecksum ||
+    edited.version.groundingChecksum === generatedVersion.groundingChecksum
+  ) {
+    fail();
+  }
+
+  const editedWorkspace = await loadStrategyWorkspace(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    roleId: fixture.roleId,
+  });
+  requireNotAborted(signal);
+  if (!editedWorkspace.ok) fail();
+  const editedVersion = editedWorkspace.workspace.currentVersion;
+  const editedRoot = editedWorkspace.workspace.strategy;
+  if (
+    editedWorkspace.workspace.state !== "changed_unreviewed" ||
+    editedVersion === null ||
+    editedVersion.id !== edited.version.id ||
+    editedVersion.versionNumber !== 2 ||
+    editedVersion.parentVersionId !== generatedVersion.id ||
+    editedVersion.creationChannel !== "direct_edit" ||
+    editedVersion.reason !== directEditReason ||
+    editedVersion.content === null ||
+    editedVersion.contentChecksum !== edited.version.contentChecksum ||
+    editedVersion.groundingChecksum !== edited.version.groundingChecksum ||
+    editedVersion.content.criteria.items.find(
+      (criterion) => criterion.id === "early_stage",
+    )?.description !==
+      "Prioritize hands-on experience in early-stage operating environments." ||
+    editedWorkspace.workspace.latestApproval !== null ||
+    editedRoot === null ||
+    editedRoot.lockVersion !== edited.version.rootLockVersion
+  ) {
+    fail();
+  }
+
+  const preapprovalReadiness = await loadApprovedStrategyForSourcing(worker, {
+    roleId: fixture.roleId,
+  });
+  requireNotAborted(signal);
+  if (
+    !preapprovalReadiness.ok ||
+    preapprovalReadiness.outcome !== "not_ready" ||
+    preapprovalReadiness.reason !== "strategy_unapproved" ||
+    Object.keys(preapprovalReadiness).sort().join(",") !== "ok,outcome,reason"
+  ) {
+    fail();
+  }
+
+  const agentMessage =
+    "Adjust the first positive review criterion for this Strategy.";
   const submitted = await submitStrategyAgentMessage(web, {
     actorAuthUserId: fixture.authUserId,
     actorMemberId: fixture.memberId,
     conversationId: null,
     correlationId: fixture.agentCorrelationId,
     expectedCompanyBrainVersionId: fixture.companyBrainVersionId,
-    expectedContentChecksum: workspace.workspace.currentVersion.contentChecksum,
-    expectedCurrentVersionId: workspace.workspace.currentVersion.id,
+    expectedContentChecksum: editedVersion.contentChecksum,
+    expectedCurrentVersionId: editedVersion.id,
     expectedRoleBrainVersionId: fixture.roleBrainVersionId,
-    expectedRootLockVersion: workspace.workspace.strategy.lockVersion,
+    expectedRootLockVersion: editedRoot.lockVersion,
     idempotencyKey: fixture.agentIdempotencyKey,
-    message: "Raise early-stage experience to high for this Strategy.",
+    message: agentMessage,
     roleId: fixture.roleId,
   });
   if (!submitted.ok || submitted.turn.wasReplayed) fail();
@@ -946,13 +1066,29 @@ async function exerciseStrategyWorkflow(
     fail();
   }
 
+  const pendingProposalWorkspace = await loadStrategyWorkspace(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    roleId: fixture.roleId,
+  });
+  if (
+    !pendingProposalWorkspace.ok ||
+    pendingProposalWorkspace.workspace.currentVersion?.id !==
+      editedVersion.id ||
+    pendingProposalWorkspace.workspace.currentVersion.versionNumber !== 2 ||
+    pendingProposalWorkspace.workspace.strategy?.lockVersion !==
+      editedRoot.lockVersion
+  ) {
+    fail();
+  }
+
   const confirmed = await confirmStrategyChangeProposal(web, {
     actorAuthUserId: fixture.authUserId,
     actorMemberId: fixture.memberId,
     correlationId: fixture.agentConfirmationCorrelationId,
-    expectedContentChecksum: workspace.workspace.currentVersion.contentChecksum,
-    expectedCurrentVersionId: workspace.workspace.currentVersion.id,
-    expectedRootLockVersion: workspace.workspace.strategy.lockVersion,
+    expectedContentChecksum: editedVersion.contentChecksum,
+    expectedCurrentVersionId: editedVersion.id,
+    expectedRootLockVersion: editedRoot.lockVersion,
     idempotencyKey: fixture.agentConfirmationIdempotencyKey,
     proposalChecksum: assistantMessage.proposal.proposalChecksum,
     proposalId: assistantMessage.proposal.id,
@@ -963,8 +1099,9 @@ async function exerciseStrategyWorkflow(
     !confirmed.ok ||
     confirmed.outcome !== "confirmed" ||
     confirmed.resolution.replayed ||
-    confirmed.resolution.versionNumber !== 2 ||
-    confirmed.resolution.versionId === null
+    confirmed.resolution.versionNumber !== 3 ||
+    confirmed.resolution.versionId === null ||
+    confirmed.resolution.rootLockVersion !== editedRoot.lockVersion + 1
   ) {
     fail();
   }
@@ -983,16 +1120,139 @@ async function exerciseStrategyWorkflow(
     confirmedProposal?.status !== "confirmed" ||
     confirmedProposal.appliedStrategyVersionId !==
       confirmed.resolution.versionId ||
-    confirmedProposal.appliedStrategyVersionNumber !== 2 ||
+    confirmedProposal.appliedStrategyVersionNumber !== 3 ||
     confirmedProposal.resolutionCode !== "member_confirmed"
   ) {
     fail();
   }
 
+  const confirmedWorkspace = await loadStrategyWorkspace(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    roleId: fixture.roleId,
+  });
+  requireNotAborted(signal);
+  if (!confirmedWorkspace.ok) fail();
+  const confirmedVersion = confirmedWorkspace.workspace.currentVersion;
+  const confirmedRoot = confirmedWorkspace.workspace.strategy;
+  if (
+    confirmedWorkspace.workspace.state !== "changed_unreviewed" ||
+    confirmedVersion === null ||
+    confirmedVersion.id !== confirmed.resolution.versionId ||
+    confirmedVersion.versionNumber !== 3 ||
+    confirmedVersion.parentVersionId !== editedVersion.id ||
+    confirmedVersion.creationChannel !== "agent_confirmed" ||
+    confirmedVersion.reason !== agentMessage ||
+    confirmedVersion.content === null ||
+    confirmedVersion.grounding === null ||
+    confirmedVersion.contentChecksum !== confirmed.resolution.contentChecksum ||
+    confirmedVersion.groundingChecksum !==
+      confirmed.resolution.groundingChecksum ||
+    confirmedWorkspace.workspace.latestApproval !== null ||
+    confirmedRoot === null ||
+    confirmedRoot.lockVersion !== confirmed.resolution.rootLockVersion
+  ) {
+    fail();
+  }
+
+  const approved = await approveStrategy(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    correlationId: fixture.strategyApprovalCorrelationId,
+    expectedContentChecksum: confirmedVersion.contentChecksum,
+    expectedCurrentVersionId: confirmedVersion.id,
+    expectedRootLockVersion: confirmedRoot.lockVersion,
+    idempotencyKey: fixture.strategyApprovalIdempotencyKey,
+    reviewConfirmed: true,
+    roleId: fixture.roleId,
+  });
+  requireNotAborted(signal);
+  if (
+    !approved.ok ||
+    approved.outcome !== "created" ||
+    approved.approval.replayed ||
+    approved.approval.strategyId !== fixture.strategyId ||
+    approved.approval.versionId !== confirmedVersion.id ||
+    approved.approval.versionNumber !== 3 ||
+    approved.approval.rootLockVersion !== confirmedRoot.lockVersion + 1
+  ) {
+    fail();
+  }
+
+  const approvedWorkspace = await loadStrategyWorkspace(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    roleId: fixture.roleId,
+  });
+  requireNotAborted(signal);
+  if (
+    !approvedWorkspace.ok ||
+    approvedWorkspace.workspace.state !== "approved" ||
+    approvedWorkspace.workspace.currentVersion?.id !== confirmedVersion.id ||
+    approvedWorkspace.workspace.currentVersion.contentChecksum !==
+      confirmedVersion.contentChecksum ||
+    approvedWorkspace.workspace.latestApproval?.id !==
+      approved.approval.approvalId ||
+    approvedWorkspace.workspace.latestApproval.versionId !==
+      confirmedVersion.id ||
+    approvedWorkspace.workspace.latestApproval.contentChecksum !==
+      confirmedVersion.contentChecksum ||
+    approvedWorkspace.workspace.strategy?.lockVersion !==
+      approved.approval.rootLockVersion
+  ) {
+    fail();
+  }
+
+  const finalReadiness = await loadApprovedStrategyForSourcing(worker, {
+    roleId: fixture.roleId,
+  });
+  requireNotAborted(signal);
+  if (
+    !finalReadiness.ok ||
+    finalReadiness.outcome !== "ready" ||
+    finalReadiness.strategy.approvalId !== approved.approval.approvalId ||
+    finalReadiness.strategy.approvedAt !==
+      approved.approval.approvedAt.toISOString() ||
+    finalReadiness.strategy.companyBrainVersionId !==
+      fixture.companyBrainVersionId ||
+    finalReadiness.strategy.companyId !== fixture.companyId ||
+    finalReadiness.strategy.contentChecksum !==
+      confirmedVersion.contentChecksum ||
+    finalReadiness.strategy.criteriaSchemaVersion !== 1 ||
+    finalReadiness.strategy.filtersSchemaVersion !== 1 ||
+    finalReadiness.strategy.groundingChecksum !==
+      confirmedVersion.groundingChecksum ||
+    finalReadiness.strategy.mappingContractId !==
+      "crust-person-search-2025-11-01.strategy-filters-v1" ||
+    finalReadiness.strategy.roleBrainVersionId !== fixture.roleBrainVersionId ||
+    finalReadiness.strategy.roleId !== fixture.roleId ||
+    finalReadiness.strategy.strategyId !== fixture.strategyId ||
+    finalReadiness.strategy.strategyRootLockVersion !==
+      approved.approval.rootLockVersion ||
+    finalReadiness.strategy.strategyVersionId !== confirmedVersion.id ||
+    JSON.stringify(finalReadiness.strategy.content) !==
+      JSON.stringify(confirmedVersion.content) ||
+    JSON.stringify(finalReadiness.strategy.grounding) !==
+      JSON.stringify(confirmedVersion.grounding)
+  ) {
+    fail();
+  }
+
   const finalState = await owner.query<{
+    readonly a4_job_count: number;
+    readonly a4_job_succeeded_count: number;
+    readonly a4_outbox_count: number;
+    readonly a4_outbox_succeeded_count: number;
+    readonly agent_confirmation_feedback_count: number;
+    readonly current_version_id: string | null;
+    readonly direct_edit_feedback_count: number;
     readonly feedback_count: number;
+    readonly latest_approved_version_id: string | null;
     readonly message_count: number;
+    readonly proposal_confirmed_count: number;
     readonly proposal_count: number;
+    readonly strategy_approval_count: number;
+    readonly strategy_feedback_review_count: number;
     readonly strategy_version_count: number;
   }>(
     `select
@@ -1003,18 +1263,77 @@ async function exerciseStrategyWorkflow(
         from app.strategy_messages where strategy_id = $1::uuid)
          as message_count,
        (select pg_catalog.count(*)::integer
+        from app.strategy_change_proposals where strategy_id = $1::uuid)
+         as proposal_count,
+       (select pg_catalog.count(*)::integer
         from app.strategy_change_proposals where strategy_id = $1::uuid
-          and status = 'confirmed') as proposal_count,
+          and status = 'confirmed') as proposal_confirmed_count,
+       (select pg_catalog.count(*)::integer
+        from app.strategy_approvals as approval_row
+        join app.strategy_versions as version_row
+          on version_row.id = approval_row.strategy_version_id
+        where version_row.strategy_id = $1::uuid)
+         as strategy_approval_count,
+       (select pg_catalog.count(*)::integer
+        from app.feedback_events where role_id = $2::uuid)
+         as feedback_count,
        (select pg_catalog.count(*)::integer
         from app.feedback_events where role_id = $2::uuid
-          and source_type = 'strategy_agent_confirmation') as feedback_count`,
+          and source_type = 'strategy_direct_edit')
+         as direct_edit_feedback_count,
+       (select pg_catalog.count(*)::integer
+        from app.feedback_events where role_id = $2::uuid
+          and source_type = 'strategy_agent_confirmation')
+         as agent_confirmation_feedback_count,
+       (select pg_catalog.count(*)::integer
+        from app.strategy_feedback_reviews where role_id = $2::uuid)
+         as strategy_feedback_review_count,
+       (select pg_catalog.count(*)::integer
+        from app.job_runs where subject_id = $1::uuid
+          and job_type in (
+            'generate-strategy-v1', 'respond-to-strategy-message-v1'
+          )) as a4_job_count,
+       (select pg_catalog.count(*)::integer
+        from app.job_runs where subject_id = $1::uuid
+          and job_type in (
+            'generate-strategy-v1', 'respond-to-strategy-message-v1'
+          ) and status = 'succeeded') as a4_job_succeeded_count,
+       (select pg_catalog.count(*)::integer
+        from app.outbox_events where aggregate_id = $1::uuid
+          and aggregate_type = 'strategy'
+          and event_type in (
+            'provena/strategy.generate.requested.v1',
+            'provena/strategy-agent.respond.requested.v1'
+          )) as a4_outbox_count,
+       (select pg_catalog.count(*)::integer
+        from app.outbox_events where aggregate_id = $1::uuid
+          and aggregate_type = 'strategy'
+          and event_type in (
+            'provena/strategy.generate.requested.v1',
+            'provena/strategy-agent.respond.requested.v1'
+          ) and status = 'succeeded') as a4_outbox_succeeded_count,
+       (select current_version_id::text from app.strategies
+        where id = $1::uuid) as current_version_id,
+       (select latest_approved_version_id::text from app.strategies
+        where id = $1::uuid) as latest_approved_version_id`,
     [fixture.strategyId, fixture.roleId],
   );
   if (
-    finalState.rows[0]?.strategy_version_count !== 2 ||
+    finalState.rows[0]?.strategy_version_count !== 3 ||
     finalState.rows[0].message_count !== 2 ||
     finalState.rows[0].proposal_count !== 1 ||
-    finalState.rows[0].feedback_count !== 1
+    finalState.rows[0].proposal_confirmed_count !== 1 ||
+    finalState.rows[0].strategy_approval_count !== 1 ||
+    finalState.rows[0].feedback_count !== 2 ||
+    finalState.rows[0].direct_edit_feedback_count !== 1 ||
+    finalState.rows[0].agent_confirmation_feedback_count !== 1 ||
+    finalState.rows[0].strategy_feedback_review_count !== 0 ||
+    finalState.rows[0].a4_job_count !== 2 ||
+    finalState.rows[0].a4_job_succeeded_count !== 2 ||
+    finalState.rows[0].a4_outbox_count !== 2 ||
+    finalState.rows[0].a4_outbox_succeeded_count !== 2 ||
+    finalState.rows[0].current_version_id !== confirmedVersion.id ||
+    finalState.rows[0].latest_approved_version_id !== confirmedVersion.id
   ) {
     fail();
   }

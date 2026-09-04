@@ -142,3 +142,28 @@ test("runs the real local recovery smoke in pull-request database CI", () => {
   assert.ok(setup < recovery);
   assert.ok(recovery < clean);
 });
+
+test("runs Strategy review concurrency between database contracts and drift", () => {
+  assert.match(
+    databaseWorkflow,
+    /Verify Strategy review concurrency[\s\S]*run: pnpm test:strategy-review-foundation/u,
+  );
+
+  const orderedSteps = [
+    "- name: Reset and provision local infrastructure",
+    "- name: Run database contract tests",
+    "- name: Verify Strategy review concurrency",
+    "- name: Verify database drift",
+    "- name: Smoke-test the local workflow runtime",
+    "- name: Smoke-test isolated backup recovery",
+    "- name: Verify repository stayed clean",
+  ].map((step) => databaseWorkflow.indexOf(step));
+
+  assert.ok(orderedSteps.every((index) => index >= 0));
+  assert.ok(
+    orderedSteps.every(
+      (index, position) =>
+        position === 0 || orderedSteps[position - 1]! < index,
+    ),
+  );
+});
