@@ -168,7 +168,9 @@ describe("SendingSetupCard", () => {
     );
 
     expect(screen.getByRole("button", { name: "Setup Sending" })).toBeEnabled();
-    expect(screen.getByText(/no sending domain yet/iu)).toBeVisible();
+    expect(
+      screen.getByText(/no sending domain for this role yet/iu),
+    ).toBeVisible();
   });
 
   // Every mailbox is a person. One identity for the whole Role would put one
@@ -402,7 +404,7 @@ describe("SendingSetupCard", () => {
     // The card stays open while the CPL is waiting on the provider, and the
     // mailboxes named at order time are listed with no clock running.
     expect(screen.getByText("Sarah Chen · Head of Talent")).toBeVisible();
-    expect(screen.getByText(/warmup has not started/iu)).toBeVisible();
+    expect(screen.getByText(/warm-up has not started/iu)).toBeVisible();
   });
 
   it("reads provisioning once the provider has the order", () => {
@@ -675,7 +677,7 @@ describe("LaunchCard", () => {
   it("shows all three gates and disables launch while any is unmet", () => {
     renderWithIntl(<LaunchCard view={view()} />);
 
-    expect(screen.getByLabelText("Warmed inbox")).toBeChecked();
+    expect(screen.getByLabelText("Warmed mailbox")).toBeChecked();
     expect(screen.getByLabelText("Client reviewed")).not.toBeChecked();
     expect(screen.getByLabelText("Candidates published")).not.toBeChecked();
     expect(
@@ -708,7 +710,7 @@ describe("LaunchCard", () => {
       />,
     );
 
-    expect(screen.getByLabelText("Warmed inbox")).not.toBeChecked();
+    expect(screen.getByLabelText("Warmed mailbox")).not.toBeChecked();
     expect(
       screen.getByRole("button", { name: "Launch campaign" }),
     ).toBeDisabled();
@@ -736,7 +738,7 @@ describe("LaunchCard", () => {
       />,
     );
 
-    expect(screen.getByLabelText("Warmed inbox")).not.toBeChecked();
+    expect(screen.getByLabelText("Warmed mailbox")).not.toBeChecked();
     expect(screen.getByText(detail)).toBeVisible();
   });
 

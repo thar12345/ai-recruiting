@@ -44,7 +44,7 @@ import type { CampaignLaunchGate } from "@provena/domain";
  * rejects a launch that satisfies only this one.
  */
 
-/** The gates the "warmed inbox" row on the card stands for. */
+/** The gates the "warmed mailbox" row on the card stands for. */
 const inboxGates: ReadonlySet<CampaignLaunchGate> = new Set([
   "sending_inbox",
   "warmup_not_started",

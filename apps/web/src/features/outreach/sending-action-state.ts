@@ -121,12 +121,7 @@ export type SendingMutationState =
       status: "success";
     }>
   | Readonly<{
-      code:
-        | "cap-lowered"
-        | "identity-updated"
-        | "inbox-claimed"
-        | "launched"
-        | "mailbox-added";
+      code: "identity-updated" | "launched" | "mailbox-added";
       status: "success";
     }>;
 

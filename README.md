@@ -136,10 +136,12 @@ the sender's name over the title and the Company, through the one
 `composeSenderClosing` function in `packages/domain`. Sequence copy generation
 is not built yet, so that composer has no send path to feed. The readiness thresholds and Provena's
 fifteen-a-day per-mailbox cap are stored rows, so moving either is a settings
-change. Archiving a Role stops its campaign and keeps its domain and
-mailboxes attached, so un-archiving restores them. That slice appends one
-`app.outbox_events` row and makes no provider call itself; the generic
-`dispatch-outbox-v1` publishes it to Inngest, where `provision-role-sending-v1`
+change. The constraint trigger `roles_archive_stops_campaign` stops a Role's
+campaign if the Role is archived and leaves its domain and mailboxes attached,
+so un-archiving would restore them; no command archives a Role yet, so nothing
+reaches that trigger. The setup command itself appends one `app.outbox_events`
+row and contacts no provider; the generic `dispatch-outbox-v1` publishes it to
+Inngest, where `provision-role-sending-v1`
 orders the Google done-for-you domain and its mailboxes at Instantly through a
 provider effect keyed on the event when `INSTANTLY_API_KEY` is configured, so a
 redispatch replays rather than reorders; without a key the order fails closed
@@ -227,8 +229,7 @@ again.
 Company Brain, warmed sending infrastructure, and a Ready pool of approved
 candidates, plus a few carried further down the pipeline. It exists so outreach
 work can be built and demonstrated without waiting for the sourcing half of the
-product, and so the two- to three-week domain warmup is not a prerequisite for
-local work.
+product, and so the domain warm-up is not a prerequisite for local work.
 
 Every seeded candidate is moved through `private.transition_candidate`, so the
 fixture cannot contain a history the product could not have produced. Row
@@ -322,7 +323,7 @@ detail route.
 The activity column is explicitly unavailable pending B-A1-READ. The live
 Overview keeps unread setup facts unavailable rather than treating fixture
 values as stored truth. Its publish checklist contains only JD, Slack channel,
-and warmed inbox; each currently renders unavailable while the A1 setup
+and warmed mailbox; each currently renders unavailable while the A1 setup
 projection and B-A1-READ are absent. Brain approval is a separate live gate. The
 transcript panel persists pasted or privately uploaded `.txt`, `.md`,
 and `.vtt` intake transcripts. The Role Brain panel queues extraction, polls
@@ -346,8 +347,11 @@ with no probed row reads "Not configured". The HeyReach and Slack cards stay
 explicit placeholders until their slices land. Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
-above still belong to their vertical feature owners. Hosted Google Auth and A3
-provider-account activation remain inactive until separately approved.
+above still belong to their vertical feature owners. Nothing sends email: the
+checked Instantly paths order domains and mailboxes, probe the connection, and
+read warm-up state, and no campaign, lead, or send call exists. Hosted Google
+Auth and A3 provider-account activation remain inactive until separately
+approved.
 
 | Route                              | Current surface                                          |
 | ---------------------------------- | -------------------------------------------------------- |
@@ -396,7 +400,10 @@ simulate the whole order before it is recorded. Without `INSTANTLY_API_KEY` it
 answers `{ "outcome": "unverified", "reason": "not_configured" }`, and the web
 app treats an unreachable route the same way: the order is still recorded and
 the card notes that it is confirmed when placed. It never places an order or
-returns a price.
+returns a price. That check asks Instantly, not Provena's own rows:
+`private.check_sending_domain_availability` exists and is adapted through the
+port, but nothing calls it, because a name free in our records can still be
+registered to someone else.
 
 ```sh
 pnpm --filter @provena/workflows test

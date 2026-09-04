@@ -51,7 +51,9 @@ test.describe("outreach sending setup", () => {
         const response = await page.goto(`/roles/${fixture.roleId}/outreach`);
 
         expect(response?.status()).toBe(200);
-        await expect(page.getByText(/no sending domain yet/iu)).toBeVisible();
+        await expect(
+          page.getByText(/no sending domain for this role yet/iu),
+        ).toBeVisible();
 
         // PRD V1-OUT-4: the gate is shut, and the card says which gates are shut.
         await expect(

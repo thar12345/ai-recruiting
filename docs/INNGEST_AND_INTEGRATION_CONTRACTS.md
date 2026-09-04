@@ -83,7 +83,7 @@ This is a checked local/release contract, not evidence that the A3 functions
 were synced to a hosted environment or that OpenAI was called live.
 
 `apps/workflows/src/app/api/internal/sending-orders/route.ts` is the checked
-internal route through which the web app will ask whether a sending domain is
+internal route through which the web app asks whether a sending domain is
 available and whether a whole order would be valid, without holding the
 Instantly key. It accepts `POST` only, authenticates a `Bearer` token against
 `INTERNAL_SERVICE_TOKEN` by comparing SHA-256 digests in constant time, caps the
@@ -92,8 +92,12 @@ body at 8 KiB, and validates the request and its own response against the
 `INSTANTLY_API_KEY` it answers `unverified/not_configured`; a rate limit,
 timeout, or other provider failure answers `unverified` rather than a product
 outcome, and the worker re-checks at order time. The route performs no side
-effect and logs only a correlation ID, mode, outcome, and status. No checked web
-code calls it yet.
+effect and logs only a correlation ID, mode, outcome, and status. The web app
+calls it from one server-only client,
+`apps/web/src/lib/workflows/sending-orders-client.ts`, which the Setup Sending
+dialog's Server Actions use: once when the CPL leaves the domain field, and
+once as a whole-order simulation before `private.setup_role_sending` writes. An
+unreachable route is treated as `unverified`, so the order is still recorded.
 
 ## Typed event registry
 

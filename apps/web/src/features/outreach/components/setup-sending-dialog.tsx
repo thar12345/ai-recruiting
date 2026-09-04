@@ -240,6 +240,15 @@ function OrderFeedback({
       case "not-found":
         message = t("order.feedback.roleMissing");
         break;
+      // Both are races rather than mistakes: the Role was set up in another
+      // tab, or a mailbox was added to it while this dialog was open. Saying
+      // which one happened tells the CPL to reload rather than retype.
+      case "role-already-set-up":
+        message = t("order.feedback.roleAlreadySetUp");
+        break;
+      case "too-many-inboxes":
+        message = t("order.feedback.tooManyInboxes");
+        break;
       case "unavailable":
         message = t("feedback.unavailable");
         break;

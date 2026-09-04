@@ -605,7 +605,7 @@ edits or deletion.
 
 ## Runbook: suppression or unintended-send incident
 
-Treat any send after a newer suppression, send from a non-warmed inbox, or send outside an explicit publication as critical.
+Treat any send after a newer suppression, send from a non-warmed mailbox, or send outside an explicit publication as critical.
 
 1. Pause all outbound provider-command claims for the affected Company; if scope is uncertain, pause all outbound work.
 2. Stop/remove affected provider enrollments using the API; execute the documented HeyReach manual stop if no reliable endpoint exists.

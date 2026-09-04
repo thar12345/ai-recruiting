@@ -3,10 +3,6 @@
     "name": "Provena OS",
     "description": "Provena's internal operations platform."
   },
-  "HomePage": {
-    "status": "Foundation ready",
-    "description": "Application foundation is ready."
-  },
   "AppState": {
     "loading": "Loading page",
     "error": {
@@ -384,8 +380,7 @@
             "targetBackgrounds": "Target backgrounds",
             "sellPoints": "Sell-points",
             "compBand": "Comp band",
-            "location": "Location",
-            "seniority": "Seniority"
+            "location": "Location"
           },
           "compMissingTitle": "Comp band is missing",
           "compMissingDescription": "Add the approved range before outreach copy is finalized.",
@@ -516,7 +511,7 @@
           "items": {
             "jobDescription": "Job description",
             "slackChannel": "Slack channel",
-            "warmedInbox": "Warmed inbox"
+            "warmedInbox": "Warmed mailbox"
           },
           "itemsLabel": "Publish prerequisites",
           "itemState": "{item}: {state}",
@@ -820,7 +815,6 @@
           "inSequence": "In sequence",
           "inSequenceStep": "In sequence · step {step, number}",
           "replied": "Replied",
-          "repliedInterested": "Replied · interested",
           "submitted": "Submitted",
           "clientApproved": "Client-approved",
           "clientPassed": "Client-passed",
@@ -863,7 +857,6 @@
       },
       "table": {
         "title": "Client companies",
-        "description": "Companies with active or historical recruiting work.",
         "columns": {
           "company": "Company",
           "status": "Status",
@@ -871,9 +864,8 @@
           "infrastructure": "Sending infrastructure",
           "actions": "Actions"
         },
-        "infrastructure": "{domains, plural, one {# domain} other {# domains}} · {inboxes, plural, one {# warmed inbox} other {# warmed inboxes}}"
+        "infrastructure": "{domains, plural, one {# domain} other {# domains}} · {inboxes, plural, one {# warmed mailbox} other {# warmed mailboxes}}"
       },
-      "open": "Open company",
       "preview": {
         "label": "Preview data",
         "description": "These deterministic examples preview the Companies workspace. They do not link to persisted Company records."
@@ -1014,8 +1006,6 @@
             }
           }
         },
-        "save": "Save Brain",
-        "editLabel": "Edit {section}",
         "sections": {
           "whatTheyDo": "What they do",
           "stageFunding": "Stage and funding",
@@ -1030,12 +1020,8 @@
         "loading": "Loading Company roles",
         "columns": {
           "role": "Role",
-          "status": "Status",
-          "health": "Health",
-          "actions": "Actions"
+          "status": "Status"
         },
-        "health": "{approved, number} / {target, number} approved this week",
-        "open": "Open role",
         "status": {
           "draft": "Draft",
           "active": "Active",
@@ -1066,11 +1052,7 @@
       },
       "infrastructure": {
         "title": "Sending infrastructure",
-        "description": "Reusable domains and one warmed inbox per active campaign.",
-        "order": "Order new domain",
         "ordered": "Ordered {date}",
-        "warmed": "Warmed",
-        "warming": "Warming",
         "safeDate": "Safe to send {date}",
         "sendsAs": "Sends as {person}",
         "states": {
@@ -1225,7 +1207,7 @@
         },
         "instantly": {
           "name": "Instantly",
-          "description": "Sending domains, inbox warmup, campaigns, and email replies."
+          "description": "Sending domains and mailbox warm-up. Campaign sending and email replies are not connected yet."
         },
         "heyReach": {
           "name": "HeyReach",
@@ -1247,7 +1229,6 @@
     "Outreach": {
       "title": "Outreach",
       "actions": {
-        "addInbox": "Add inbox",
         "addStep": "Add step",
         "addSuppression": "Add suppression",
         "cancel": "Cancel",
@@ -1255,15 +1236,11 @@
         "dismiss": "Dismiss",
         "edit": "Edit",
         "exportHeyReach": "Export LinkedIn-only",
-        "pause": "Pause campaign",
         "publishCandidates": "Publish candidates",
         "publishMore": "Publish more"
       },
       "statuses": {
-        "available": "Available",
-        "copyReviewed": "Copy reviewed",
-        "live": "Live",
-        "sending": "Sending"
+        "copyReviewed": "Copy reviewed"
       },
       "email": {
         "from": "From",
@@ -1330,7 +1307,7 @@
           "enrichmentComplete": "Contact enrichment completed in {duration}",
           "liveReadyPool": "{count, number} more CPL-approved candidates are ready to publish.",
           "readyDescription": "{count, number} CPL-approved candidates are ready for contact enrichment.",
-          "waitingDescription": "{count, number} approved candidates are waiting for a warmed inbox.",
+          "waitingDescription": "{count, number} approved candidates are waiting for a warmed mailbox.",
           "willEnterSequence": "Will enter sequence",
           "verificationFailed": "Email verification failed",
           "linkedinDescription": "{count, number} LinkedIn-only candidates can be exported to HeyReach."
@@ -1341,21 +1318,6 @@
         }
       },
       "dialogs": {
-        "order": {
-          "title": "Order sending domain",
-          "description": "Create dedicated sending infrastructure for {company}.",
-          "fields": {
-            "domain": "Domain",
-            "domainDescription": "Availability is checked before the order is placed.",
-            "inboxes": "Inboxes",
-            "inboxesDescription": "Use one primary inbox and keep one warmed spare.",
-            "sendsAs": "Sends as",
-            "sendsAsDescription": "This name and address appear in every outbound email."
-          },
-          "warmupTitle": "Warmup starts after provisioning",
-          "warmupDescription": "The domain cannot launch until at least one inbox reaches its safe send date.",
-          "confirm": "Order domain and inboxes"
-        },
         "publish": {
           "title": "Publish candidates",
           "description": "{count, number} CPL-approved candidates are ready for contact enrichment.",
@@ -1386,14 +1348,14 @@
       },
       "sending": {
         "title": "Sending setup",
-        "loadingDescription": "Loading the sending domain and its inboxes.",
+        "loadingDescription": "Loading the sending domain and its mailboxes.",
         "unavailableTitle": "Sending setup could not be loaded",
-        "unavailableDescription": "The sending domain and inbox records are temporarily unreadable. Reload the page; nothing has been changed.",
+        "unavailableDescription": "The sending domain and mailbox records are temporarily unreadable. Reload the page; nothing has been changed.",
         "missingRoleTitle": "No sending setup for this role",
         "missingRoleDescription": "This role has no stored record, so there is no sending domain to show or order.",
-        "noDomainDescription": "{company} has no sending domain yet. Outreach sends from a lookalike domain that every {company} campaign reuses.",
-        "leadTimeTitle": "Warmup is the longest lead time in setup",
-        "leadTimeDescription": "An inbox needs at least {days, number} days of warmup and a healthy score before it can send. Order the domain the day the client signs.",
+        "noDomainDescription": "{company} has no sending domain for this role yet. Outreach sends from a lookalike domain that belongs to this role alone.",
+        "leadTimeTitle": "Warm-up is the longest lead time in setup",
+        "leadTimeDescription": "A mailbox needs at least {days, number} days of warm-up and a healthy score before it can send. Order the domain the day the client signs.",
         "domainTitle": "Sending domain · {domain}",
         "orderedDescription": "Ordered {date}",
         "orderedUnknown": "Order date not recorded",
@@ -1453,10 +1415,10 @@
           "unavailable": "The service is temporarily unavailable. Nothing was changed."
         },
         "inbox": {
-          "campaignInbox": "Campaign inbox",
+          "campaignInbox": "Campaign mailbox",
           "sendsAs": "{name} · {title}",
           "gateSeparator": " · ",
-          "progressValue": "{percent, number}% through warmup",
+          "progressValue": "{percent, number}% through warm-up",
           "readyLine": "Ready to send from",
           "readySinceLine": "Ready to send from since {date}",
           "unknownDate": "Not scheduled yet",
@@ -1476,14 +1438,14 @@
             "paused": "Paused",
             "failed": "Failed",
             "retired": "Retired",
-            "warmupOff": "Warmup off"
+            "warmupOff": "Warm-up off"
           },
           "gates": {
-            "notStarted": "warmup has not started",
+            "notStarted": "warm-up has not started",
             "timeFloor": "{elapsed, number} of {required, number} hours warmed · safe {date}",
             "health": "health {score, number}, needs {needs, number}",
             "healthUnknown": "health not reported, needs {needs, number}",
-            "unusable": "this inbox is not available for sending"
+            "unusable": "this mailbox is not available for sending"
           }
         },
         "order": {
@@ -1494,8 +1456,8 @@
           "removeInbox": "Remove mailbox {position, number}",
           "confirm": "Set up sending",
           "confirmPending": "Setting up…",
-          "warmupTitle": "Warmup starts after the domain is provisioned",
-          "warmupDescription": "No campaign can launch until an inbox has warmed for {days, number} days and reports a health score of at least {score, number}.",
+          "warmupTitle": "Warm-up starts after the domain is provisioned",
+          "warmupDescription": "No campaign can launch until a mailbox has warmed for {days, number} days and reports a health score of at least {score, number}.",
           "fields": {
             "domain": "Domain",
             "domainDescription": "Defaults to the client name followed by careers.com. Edit it if the client wants a different lookalike, such as warprecruiting.com. Availability is checked when you leave the field and the whole order is checked when you confirm.",
@@ -1517,13 +1479,13 @@
             "mailboxHeading": "Mailbox {position, number}"
           },
           "feedback": {
-            "ordered": "Order recorded. Provisioning and warmup start next; nothing has been sent.",
+            "ordered": "Order recorded. Provisioning and warm-up start next; nothing has been sent.",
             "domainTaken": "That domain has already been ordered.",
             "localPartInvalid": "Use letters and numbers, separated by dots, hyphens or underscores.",
             "inboxFields": "Check {count, plural, one {mailbox} other {mailboxes}} {positions}.",
-            "inboxRequired": "Order at least one inbox.",
+            "inboxRequired": "Order at least one mailbox.",
             "roleMissing": "This role no longer exists.",
-            "invalid": "Check the domain, inbox names, and each sender's title.",
+            "invalid": "Check the domain, the mailbox names, and each sender's title.",
             "roleAlreadySetUp": "This role already has sending set up.",
             "tooManyInboxes": "A role can have at most three mailboxes."
           },
@@ -1570,9 +1532,7 @@
           "feedback": {
             "added": "Mailbox recorded. It will be ordered as an extra account and then starts warming up; nothing has been sent.",
             "domainNotReady": "This domain cannot take another mailbox yet. Wait until the provider has accepted the order.",
-            "localPartTaken": "A mailbox on this domain already uses that address. Choose another one.",
             "tooManyMailboxes": "A role can have at most three mailboxes.",
-            "checkFields": "Check the address and the person this mailbox sends as.",
             "invalid": "Check the address and the person this mailbox sends as."
           }
         },
@@ -1582,7 +1542,7 @@
           "liveTitle": "The campaign is live",
           "liveDescription": "Sending is under way within the configured daily cap.",
           "liveInbox": "Sending from {inbox}, up to {cap, number} emails a day.",
-          "liveUnknownInbox": "Sending from the campaign's inbox.",
+          "liveUnknownInbox": "Sending from this role's mailboxes.",
           "unavailableTitle": "Launch gates could not be checked",
           "unavailableDescription": "The sending setup is unreadable, so no gate can be confirmed. Launching stays blocked until it can.",
           "gatesLegend": "Campaign launch gates",
@@ -1591,7 +1551,7 @@
           "readyFooter": "All launch gates are complete.",
           "blockedFooter": "{count, plural, one {# gate is} other {# gates are}} not met.",
           "gates": {
-            "warmedInbox": "Warmed inbox",
+            "warmedInbox": "Warmed mailbox",
             "clientReview": "Client reviewed",
             "candidatesPublished": "Candidates published",
             "noDomain": "No domain ordered",
@@ -1599,7 +1559,7 @@
             "provisioning": "Domain being provisioned",
             "orderFailed": "Domain order failed",
             "warming": "Warming · safe {date}",
-            "warmingUnknown": "Warmup has not started",
+            "warmingUnknown": "Warm-up has not started",
             "inboxReady": "Ready · {inbox}",
             "reviewed": "Reviewed",
             "notReviewed": "Not reviewed yet",
@@ -1607,13 +1567,13 @@
             "nonePublished": "None published"
           },
           "reasons": {
-            "notStarted": "Warmup has not started on the campaign's inbox.",
-            "timeFloor": "The inbox is still warming; it is safe to send from {date}.",
+            "notStarted": "The sending mailbox has not started warming up.",
+            "timeFloor": "The sending mailbox is still warming; it is safe to send from {date}.",
             "health": "Warming: health {score, number}, needs {needs, number}.",
-            "healthUnknown": "The inbox has not reported a health score, and {needs, number} is required.",
+            "healthUnknown": "The sending mailbox has not reported a health score, and {needs, number} is required.",
             "unknownDate": "a date that has not been set",
-            "inboxUnusable": "The campaign's inbox is paused, failed, retired, or has warmup switched off.",
-            "noInbox": "The campaign has no sending inbox.",
+            "inboxUnusable": "The sending mailbox is paused, failed, retired, or has warm-up switched off.",
+            "noInbox": "This role has no sending mailbox.",
             "noSequence": "The campaign has no sequence version.",
             "clientReview": "The sequence has not been marked client-reviewed for this version.",
             "noMembers": "No candidates have been published into the campaign."
@@ -1631,7 +1591,7 @@
           "description": "Change the name recipients see on mail from {mailbox}, and the title that closes it. The address does not change.",
           "confirm": "Save changes",
           "confirmPending": "Saving…",
-          "syncDescription": "The change reaches the sending provider at the next warmup sync, usually within fifteen minutes.",
+          "syncDescription": "The change reaches the sending provider at the next warm-up sync, usually within fifteen minutes.",
           "frozenExplanation": "This mailbox has sent, so the person it sends as is part of that record and can no longer be changed.",
           "fields": {
             "addressFixed": "The provider created this address, so it cannot be changed. Retire the mailbox and add a replacement instead."
