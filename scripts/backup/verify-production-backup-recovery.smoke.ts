@@ -605,6 +605,7 @@ async function runSmoke(): Promise<void> {
       );
       if (roleBrainApproval.rows[0]?.outcome !== "approved") fail();
 
+      await source.query("set local role provena_migrator");
       const sourceChecksums = await source.query<{
         readonly company_source_checksum: string;
         readonly member_message_checksum: string;
@@ -666,6 +667,7 @@ async function runSmoke(): Promise<void> {
       const generatedChecksum = generatedChecksums.rows[0];
       if (generatedChecksum === undefined) fail();
 
+      await source.query("set local role provena_web");
       const generationRequest = await source.query<{
         readonly job_id: string | null;
         readonly outbox_event_id: string | null;
@@ -695,6 +697,7 @@ async function runSmoke(): Promise<void> {
       ) {
         fail();
       }
+      await source.query("set local role provena_migrator");
       const generationFingerprint = await source.query<{
         readonly coverage_checksum: string;
         readonly input_manifest_checksum: string;
@@ -862,6 +865,7 @@ async function runSmoke(): Promise<void> {
         [submittedAgent.job_id, agentClaimToken],
       );
       if (agentInput.rows[0]?.outcome !== "loaded") fail();
+      await source.query("set local role provena_migrator");
       const turnFingerprint = await source.query<{
         readonly history_manifest_checksum: string;
         readonly input_code_point_count: number;
@@ -930,6 +934,7 @@ async function runSmoke(): Promise<void> {
       );
       const proposalChecksum = proposalChecksums.rows[0];
       if (proposalChecksum === undefined) fail();
+      await source.query("set local role provena_worker");
       const agentCompletion = await source.query<{
         readonly assistant_message_id: string | null;
         readonly outcome: string;
