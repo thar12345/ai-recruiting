@@ -442,12 +442,21 @@ test.describe("persisted Strategy workspace", () => {
       name: "Approve Strategy v2",
     });
     await expect(approvalDialog).toBeVisible();
+    await expect
+      .poll(() =>
+        approvalDialog.evaluate((dialog) =>
+          dialog.contains(dialog.ownerDocument.activeElement),
+        ),
+      )
+      .toBe(true);
     await page.keyboard.press("Tab");
-    expect(
-      await approvalDialog.evaluate((dialog) =>
-        dialog.contains(dialog.ownerDocument.activeElement),
-      ),
-    ).toBe(true);
+    await expect
+      .poll(() =>
+        approvalDialog.evaluate((dialog) =>
+          dialog.contains(dialog.ownerDocument.activeElement),
+        ),
+      )
+      .toBe(true);
     await page.keyboard.press("Escape");
     await expect(approvalDialog).toHaveCount(0);
     await expect(approvalLauncher).toBeFocused();
