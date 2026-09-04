@@ -566,6 +566,60 @@ timeout, unavailable, invalid output/source, and unknown failures remain finite
 safe codes; do not copy provider text into an incident record or bypass exact
 retry controls.
 
+### A4 Strategy release packet
+
+The checked A4 stack is eligible for code review and merge with both execution
+gates off and both prompts inactive. Hosted provider activation remains on
+**HOLD**. A merge decision is not an activation decision, and neither one
+authorizes deployment or a hosted database change.
+
+The release owner records this exact control manifest before approving a later
+environment change:
+
+| Control           | Reviewed value                                                                                                                                                                                                                          |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Generation gate   | `A4_STRATEGY_GENERATION_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                   |
+| Agent gate        | `A4_STRATEGY_AGENT_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                        |
+| Generation prompt | ID `a4000000-0000-4000-8000-000000000003`, version 1, inactive; template hash `8cd309bbb43ecf09a1bb88ab29e88c5f5e3a4caac4448de0a355ab67fbbdfa51`; stored schema hash `a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf` |
+| Agent prompt      | ID `a4000000-0000-4000-8000-000000000004`, version 1, inactive; template hash `981da1523bd6b18826f322ece04d7397e2226125e2ec06b01fb699413c7f9d4f`; stored schema hash `a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395` |
+| Provider/model    | OpenAI Responses with prompt-pinned `gpt-5.6-terra`; no tools, `store: false`, zero SDK retries, 30-second timeout                                                                                                                      |
+| Output ceilings   | 65,536 tokens for generation; 32,768 for agent response                                                                                                                                                                                 |
+
+Attach the delivery graph and immutable PR heads from
+[`plans/a4-strategy.md`](./plans/a4-strategy.md), both application and database
+CI results for every stacked PR, the P5 offline structural/adversarial report,
+the P6 synthetic integration/browser/accessibility report, and the P6 modern A4
+backup/restore report. The packet must explicitly attest that CI used injected
+fakes and made zero provider calls. A live synthetic smoke is separate,
+spend-limited approval work and is never inferred from offline evidence.
+
+The initial operational recommendation is a warning when the oldest eligible A4
+outbox row reaches five minutes and a critical alert for any A4 dead-lettered
+row. Before activation, the environment owner must also test execution-side
+alerts for both A4 job types: pending-run age, an expired processing lease, and
+dead-lettered or exhausted execution. AI-run dashboards and alerts must cover
+safe terminal error classes, known-versus-unknown token usage, requests, credits,
+and estimated cost without exposing content. Thresholds beyond the initial
+outbox recommendation require Operations/FinOps approval; do not invent an SLO.
+None of these A4 alerts is **wired by the checked repository**. Do not reuse a
+different shared evaluator threshold and claim that this policy is active.
+Environment owners must review and provision the dashboard, notification route,
+runbook ownership, and provider token/cost/credit alerts before activation, then
+record test notifications in this packet. Until that evidence and the model
+quality/entitlement, Security/Legal retention/region, and FinOps approvals exist,
+both gates and prompts remain off.
+
+For containment, pause the affected consumer first (`generate-strategy-v1` or
+`respond-to-strategy-message-v1`) and record any already-running invocation;
+pausing does not cancel an in-flight provider request. Then clear the affected
+capability gate and deploy before resuming the consumer. Pause the shared
+`dispatch-a4-strategy-outbox-v1` only when both event families, or all A4
+publication, must stop. Durable intent and quota use already committed remain
+authoritative. If new submissions must stop, retire the active prompt through a
+separately authorized forward migration. Never delete immutable Strategy,
+conversation, approval, Feedback, AI-run, job, or outbox history and never
+reverse an applied migration; repair with a reviewed forward change.
+
 ### Strategy generation safe-state triage
 
 A4 generation composition selects OpenAI only when
@@ -645,12 +699,14 @@ best-effort and the outbox row remains authoritative.
    order by recovery_kind;
    ```
 
-2. To stop paid-capable generation, clear
-   `A4_STRATEGY_GENERATION_AI_ENABLED` and deploy, then pause
-   `generate-strategy-v1` and `dispatch-a4-strategy-outbox-v1` while containing
-   an active incident. Leave intent, claim tokens, and leases untouched. A lease
-   expires after 120 seconds; the minute dispatcher invokes the protected
-   bounded recovery path when resumed.
+2. To stop paid-capable generation, pause `generate-strategy-v1` first and
+   account for any already-running invocation. Clear
+   `A4_STRATEGY_GENERATION_AI_ENABLED`, deploy, and verify the unavailable
+   composition before resuming the consumer. Pause
+   `dispatch-a4-strategy-outbox-v1` only when all A4 publication must also stop.
+   Leave intent, claim tokens, and leases untouched. A lease expires after 120
+   seconds; the minute dispatcher invokes the protected bounded recovery path
+   when resumed.
 3. Distinguish publication failure from execution failure. The latest outbox row
    is authoritative for delivery; the job remains authoritative for execution.
    Never mark either succeeded, replace its workflow run ID, or edit its payload
@@ -725,9 +781,11 @@ or an incident ticket.
    ```
 
 2. To stop paid-capable agent execution, pause
-   `respond-to-strategy-message-v1`, then pause the shared A4 dispatcher only if
-   both generation and agent publication must stop. Clearing a later provider
-   gate alone does not remove already committed intent or daily-bucket usage.
+   `respond-to-strategy-message-v1`, account for any already-running invocation,
+   clear `A4_STRATEGY_AGENT_AI_ENABLED`, and deploy the unavailable composition
+   before resuming the consumer. Pause the shared A4 dispatcher only if both
+   generation and agent publication must stop. Clearing the provider gate does
+   not remove already committed intent or daily-bucket usage.
 3. Preserve the exact workflow run, outbox, claim token, and immutable Member
    message. Automatic recovery is fenced, has six execution attempts, and does
    not consume another submission; an explicit retry creates a successor,

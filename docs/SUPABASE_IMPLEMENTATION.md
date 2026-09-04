@@ -901,6 +901,7 @@ pnpm local:health
 pnpm test:auth-foundation
 pnpm test:worker-foundation
 pnpm db:test
+pnpm test:strategy-review-foundation
 pnpm db:drift
 pnpm test:integration
 pnpm backup:recovery:smoke
@@ -909,18 +910,25 @@ pnpm backup:recovery:smoke
 Together they start and reset the full local Supabase stack, provision and
 health-check runtime logins, race real web-role Member binds and final-Member
 self-revocations, prove immediate revocation, run pgTAP (including Auth
-hook/grant behavior and legacy-floor and head/floor transition checks), prove
+hook/grant behavior and legacy-floor and head/floor transition checks), run the
+deterministic two-client Strategy edit/approval race, prove
 migration/live-schema/Prisma-projection drift, verify the production-mode
-workflow runtime and canary, and exercise
-classified backup creation plus isolated recovery success/failure cleanup. CI
-also requires a clean tracked/untracked status afterward. The independent
-backup now captures a versioned, checksummed list of bound Auth UUIDs in the
-same exported PostgreSQL snapshot as the app archive. Recovery creates only
-temporary UUID-only Auth placeholders, restores the app archive, clears every
-Member binding, removes those placeholders, and proves that zero Auth users or
-identities remain. No Auth credential, identity payload, session, or provider
-token enters the backup. A reusable previous-release snapshot lane remains
-future work; the checked migrations and pgTAP contract directly exercise the
+workflow runtime and canary, and exercise classified backup creation plus
+isolated recovery success/failure cleanup. CI also requires a clean
+tracked/untracked status afterward. The independent backup captures a
+versioned, checksummed list of bound Auth UUIDs in the same exported PostgreSQL
+snapshot as the app archive. Its recovery proof retains the legacy schema-v1
+Strategy case and also drives a synthetic modern A4 graph through protected
+generation, agent proposal confirmation, exact-current approval, and the
+content-bearing worker readiness read. It then proves exact roots, pointers,
+checksums, prompt/policy foreign keys, job/outbox/AI provenance, daily buckets,
+messages/sources/turn/proposal, Feedback, idempotency, audits, and readiness
+after restore. Recovery creates only temporary UUID-only Auth placeholders,
+restores the app archive, clears every Member binding, removes those
+placeholders, and proves that zero Auth users or identities remain. No Auth
+credential, identity payload, session, provider token, or live provider call
+enters the backup lane. A reusable previous-release snapshot lane remains future
+work; the checked migrations and pgTAP contract directly exercise the
 foundation-to-additive transition during every clean replay.
 
 The A4 suites cover
