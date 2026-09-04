@@ -96,10 +96,11 @@ uses injected fakes. No hosted A3 rollout or live OpenAI call was performed by
 the implementation stack.
 
 The generic, A2, A3, and A4 dispatchers are mutually exclusive. The complete
-checked Inngest route registers seventeen functions, including the four
+checked Inngest route registers eighteen functions, including the four
 dispatchers, the two Role Brain generators, Company Brain generator, Strategy
 generator and Strategy agent, their five SDK failure handlers, the Company
-refresh scheduler, Instantly reconciler, and infrastructure canary. A4 owns
+refresh scheduler, Instantly reconciler and sending provisioner, and
+infrastructure canary. A4 owns
 exactly two IDs-only events: Strategy generation and agent response. Its workers
 reload pinned inputs inside sensitive steps and are exercised against the real
 local database only with injected test fakes. Production composition selects
@@ -107,10 +108,11 @@ each reviewed OpenAI port independently only when that capability's exact-`1`,
 default-off gate and the shared workflows key are both present; otherwise it
 injects the corresponding unavailable port. Both prompt rows remain inactive,
 no hosted gate was enabled, and no A4 provider call was made.
-Role-sending events are published by the generic lane but
-still have no checked consumer. Settings provider connection cards remain
-presentation fixtures, and no Crustdata, Clay, Slack, HeyReach, or Crunchbase
-adapter is activated by this slice.
+Role-sending events are published by the generic lane and consumed by
+`provision-role-sending-v1`. The Settings Instantly connection card reads the
+stored global connection and mailbox warm-up summary; HeyReach and Slack remain
+placeholders. No Crustdata, Clay, Slack, HeyReach, or Crunchbase adapter is
+activated by these slices.
 
 The rest of this dossier remains implementation input for future provider
 slices and must not be read as evidence that a target integration is wired.

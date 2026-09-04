@@ -212,7 +212,7 @@ values
 
 insert into app.sending_inboxes (
   id, sending_domain_id, company_id, local_part, email,
-  first_name, last_name, signature_text
+  first_name, last_name, title
 )
 values (
   '00000000-0000-4000-8000-000000000b51',
@@ -221,7 +221,7 @@ values (
   'priya.raman',
   'priya.raman@aecareers.example',
   'Priya', 'Raman',
-  'Priya Raman, Ownership Fixture'
+  'Recruiting Lead'
 );
 
 -- The provider refuses an order whose last name is blank, and the column check
@@ -230,21 +230,23 @@ values (
 select throws_ok(
   $$insert into app.sending_inboxes (
       sending_domain_id, company_id, local_part, email,
-      first_name, last_name, signature_text
+      first_name, last_name, title
     )
     values (
       '00000000-0000-4000-8000-000000000b42',
       '00000000-0000-4000-8000-000000000b21',
       'blank.surname', 'blank.surname@aecareers.example',
-      'Blank', '   ', 'Blank, Ownership Fixture'
+      'Blank', '   ', 'Recruiting Lead'
     )$$,
   '23514',
   null,
   'the database itself refuses a mailbox with no last name'
 );
 
--- A second domain would make "the Role's domain" a question with two answers,
--- and every reader of the outreach tab picks one of them.
+-- A second live domain would make "the Role's domain" a question with two
+-- answers, and every reader of the outreach tab picks one of them. Retired
+-- rows are outside the index, which is what lets a refused order be retired
+-- and replaced.
 select throws_ok(
   $$insert into app.sending_domains (
       company_id, role_id, domain_name, status, created_by_member_id
@@ -258,7 +260,7 @@ select throws_ok(
     )$$,
   '23505',
   null,
-  'a Role owns exactly one sending domain'
+  'a Role owns exactly one live sending domain'
 );
 
 -- Company ownership is what every data-access scope is drawn on, so a domain
@@ -286,7 +288,7 @@ select throws_ok(
 select lives_ok(
   $$insert into app.sending_inboxes (
       id, sending_domain_id, company_id, local_part, email,
-      first_name, last_name, signature_text
+      first_name, last_name, title
     )
     values
       (
@@ -294,21 +296,21 @@ select lives_ok(
         '00000000-0000-4000-8000-000000000b41',
         '00000000-0000-4000-8000-000000000b21',
         'sarah.chen', 'sarah.chen@sdrcareers.example',
-        'Sarah', 'Chen', 'Sarah Chen, Ownership Fixture'
+        'Sarah', 'Chen', 'Head of Talent'
       ),
       (
         '00000000-0000-4000-8000-000000000b53',
         '00000000-0000-4000-8000-000000000b41',
         '00000000-0000-4000-8000-000000000b21',
         'mike.ross', 'mike.ross@sdrcareers.example',
-        'Mike', 'Ross', 'Mike Ross, Ownership Fixture'
+        'Mike', 'Ross', 'Recruiting Lead'
       ),
       (
         '00000000-0000-4000-8000-000000000b54',
         '00000000-0000-4000-8000-000000000b41',
         '00000000-0000-4000-8000-000000000b21',
         'rachel.zane', 'rachel.zane@sdrcareers.example',
-        'Rachel', 'Zane', 'Rachel Zane, Ownership Fixture'
+        'Rachel', 'Zane', 'Talent Partner'
       );
     set constraints app.sending_inboxes_domain_limit_check immediate;$$,
   'a domain may hold three mailboxes'
@@ -317,13 +319,13 @@ select lives_ok(
 select throws_ok(
   $$insert into app.sending_inboxes (
       sending_domain_id, company_id, local_part, email,
-      first_name, last_name, signature_text
+      first_name, last_name, title
     )
     values (
       '00000000-0000-4000-8000-000000000b41',
       '00000000-0000-4000-8000-000000000b21',
       'louis.litt', 'louis.litt@sdrcareers.example',
-      'Louis', 'Litt', 'Louis Litt, Ownership Fixture'
+      'Louis', 'Litt', 'Sourcer'
     )$$,
   '23514',
   null,
@@ -471,7 +473,7 @@ values (
 
 insert into app.sending_inboxes (
   id, sending_domain_id, company_id, local_part, email,
-  first_name, last_name, signature_text, provider_connection_id
+  first_name, last_name, title, provider_connection_id
 )
 values (
   '00000000-0000-4000-8000-000000000b55',
@@ -480,7 +482,7 @@ values (
   'nina.patel',
   'nina.patel@aecareers.example',
   'Nina', 'Patel',
-  'Nina Patel, Ownership Fixture',
+  'Talent Partner',
   '00000000-0000-4000-8000-000000000b81'
 );
 
@@ -489,7 +491,7 @@ values (
 select lives_ok(
   $$update app.sending_inboxes as inbox_row
     set last_name = 'Patel-Okafor',
-        signature_text = 'Nina Patel-Okafor, Ownership Fixture'
+        title = 'Head of Talent'
     where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
   'a mailbox that has not sent can still change who it sends as'
 );
@@ -594,11 +596,11 @@ select throws_ok(
 
 select throws_ok(
   $$update app.sending_inboxes as inbox_row
-    set signature_text = 'Someone Else, Ownership Fixture'
+    set title = 'Someone Else Entirely'
     where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
   '23514',
   null,
-  'a mailbox that has sent cannot change its signature'
+  'a mailbox that has sent cannot change its title'
 );
 
 -- The warm-up sync writes health onto every live mailbox on a schedule, sent or
@@ -623,7 +625,7 @@ select lives_ok(
   $$update app.sending_inboxes as inbox_row
     set first_name = inbox_row.first_name,
         last_name = inbox_row.last_name,
-        signature_text = inbox_row.signature_text,
+        title = inbox_row.title,
         provider_reported_daily_cap = 25
     where inbox_row.id = '00000000-0000-4000-8000-000000000b55'$$,
   'a full-row write carrying the identity it already has is not a change'

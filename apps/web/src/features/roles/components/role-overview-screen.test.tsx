@@ -61,11 +61,11 @@ describe("RoleOverviewScreen publish checklist", () => {
     expect(items.map((item) => item.getAttribute("aria-label"))).toEqual([
       "Job description: Complete",
       "Slack channel: Incomplete",
-      "Warmed inbox: Unavailable",
+      "Warmed mailbox: Unavailable",
     ]);
     expect(items[0]).toHaveAccessibleName("Job description: Complete");
     expect(items[1]).toHaveAccessibleName("Slack channel: Incomplete");
-    expect(items[2]).toHaveAccessibleName("Warmed inbox: Unavailable");
+    expect(items[2]).toHaveAccessibleName("Warmed mailbox: Unavailable");
     expect(within(items[0]!).getByText("Complete")).toHaveClass("text-success");
     expect(within(items[1]!).getByText("Incomplete")).toHaveClass(
       "text-warning",

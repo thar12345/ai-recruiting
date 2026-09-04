@@ -499,6 +499,7 @@ values
   ('sending_inboxes', 'sending_inboxes_mapping_connection_check'),
   ('sending_inboxes', 'sending_inboxes_first_name_check'),
   ('sending_inboxes', 'sending_inboxes_last_name_check'),
+  ('sending_inboxes', 'sending_inboxes_title_check'),
   ('sequence_enrollments', 'sequence_enrollments_contact_method_check'),
   ('sequence_step_executions', 'sequence_step_executions_message_required_check'),
   ('sequence_step_executions', 'sequence_step_executions_status_timestamps_check'),

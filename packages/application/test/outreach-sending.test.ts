@@ -1,21 +1,25 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  addRoleSendingMailbox,
   launchCampaign,
   loadRoleOutreachSetup,
   maximumRoleInboxes,
+  retireRoleSending,
   setupRoleSending,
+  updateSendingInboxIdentity,
+  type AddRoleSendingMailboxCommand,
+  type AddRoleSendingMailboxPortResult,
   type LaunchCampaignPortResult,
   type OutreachActor,
   type OutreachSendingPort,
+  type RetireRoleSendingPortResult,
   type RoleOutreachSetupSnapshot,
   type SetupRoleSendingCommand,
   type SetupRoleSendingPortResult,
+  type UpdateSendingInboxIdentityPortResult,
 } from "../src/index.js";
-import {
-  defaultSendingIdentity,
-  type SendingInboxSnapshot,
-} from "@provena/domain";
+import { proposeSenderName, type SendingInboxSnapshot } from "@provena/domain";
 
 const actor: OutreachActor = Object.freeze({
   actorAuthUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -35,12 +39,16 @@ function inbox(
   return Object.freeze({
     email: "sarah@warpcareers.com",
     healthScore: 96,
+    hasSent: false,
+    healthStatus: "healthy",
     id: "11111111-1111-4111-8111-111111111111",
+    lastHealthSyncAt: hoursBefore(1),
     localPart: "sarah",
+    providerReportedDailyCap: null,
     retiredAt: null,
     firstName: "Sarah",
     lastName: "Chen",
-    signatureText: "Sarah Chen\nWarp",
+    title: "Head of Talent",
     slowRampEnabled: true,
     warmupInboxCount: 118,
     warmupSentCount: 123,
@@ -68,8 +76,10 @@ function snapshot(
     companySlug: "warp",
     domain: Object.freeze({
       domainName: "warpcareers.com",
+      failureCode: null,
       id: "55555555-5555-4555-8555-555555555555",
       orderedAt: hoursBefore(600),
+      provisioningStartedAt: hoursBefore(590),
       status: "ready",
     }),
     hiringManagerEmail: "sarah@warp.example",
@@ -91,6 +101,13 @@ function port(
   overrides: Partial<OutreachSendingPort> = {},
 ): OutreachSendingPort {
   return Object.freeze({
+    addRoleSendingMailbox: vi.fn(
+      async (): Promise<AddRoleSendingMailboxPortResult> => ({
+        outboxEventId: "88888888-8888-4888-8888-888888888888",
+        outcome: "added",
+        sendingInboxId: "99999999-9999-4999-8999-999999999999",
+      }),
+    ),
     checkSendingDomainAvailability: vi.fn(async () => "unclaimed" as const),
     launchCampaign: vi.fn(async (): Promise<LaunchCampaignPortResult> => ({
       effectiveDailyCap: 15,
@@ -104,24 +121,38 @@ function port(
       warmupStartedAt: hoursBefore(500),
     })),
     loadRoleOutreachSetup: vi.fn(async () => snapshot()),
+    retireRoleSending: vi.fn(
+      async (): Promise<RetireRoleSendingPortResult> => ({
+        mailboxes: Object.freeze([
+          Object.freeze({
+            firstName: "Sarah",
+            lastName: "Chen",
+            localPart: "sarah",
+            title: "Head of Talent",
+          }),
+        ]),
+        outcome: "retired",
+      }),
+    ),
     setupRoleSending: vi.fn(async (): Promise<SetupRoleSendingPortResult> => ({
       campaignId: "33333333-3333-4333-8333-333333333333",
       outboxEventId: "77777777-7777-4777-8777-777777777777",
       outcome: "set_up",
       sendingDomainId: "55555555-5555-4555-8555-555555555555",
     })),
+    updateSendingInboxIdentity: vi.fn(
+      async (): Promise<UpdateSendingInboxIdentityPortResult> => ({
+        outcome: "updated",
+      }),
+    ),
     ...overrides,
   });
 }
 
-function identityFor(
+function senderNameFor(
   input: RoleOutreachSetupSnapshot,
-): { firstName: string; lastName: string; signatureText: string } | null {
-  const identity = defaultSendingIdentity({
-    companyName: input.companyName,
-    hiringManagerName: input.hiringManagerName,
-  });
-  return identity.ok ? identity.value : null;
+): { firstName: string; lastName: string } | null {
+  return proposeSenderName(input.hiringManagerName);
 }
 
 describe("loading the Role outreach setup", () => {
@@ -131,7 +162,7 @@ describe("loading the Role outreach setup", () => {
       actor,
       "66666666-6666-4666-8666-666666666666",
       now,
-      identityFor,
+      senderNameFor,
     );
 
     expect(result.ok).toBe(true);
@@ -143,10 +174,9 @@ describe("loading the Role outreach setup", () => {
       "client_review",
       "published_members",
     ]);
-    expect(result.setup.proposedIdentity).toEqual({
+    expect(result.setup.proposedSenderName).toEqual({
       firstName: "Sarah",
       lastName: "Chen",
-      signatureText: "Sarah Chen\nWarp",
     });
   });
 
@@ -165,7 +195,7 @@ describe("loading the Role outreach setup", () => {
                 localPart: "priya",
                 firstName: "Priya",
                 lastName: "Raman",
-                signatureText: "Priya",
+                title: "Recruiting Lead",
               }),
               inbox({
                 email: "tom@warpcareers.com",
@@ -173,7 +203,7 @@ describe("loading the Role outreach setup", () => {
                 localPart: "tom",
                 firstName: "Tom",
                 lastName: "Alvarez",
-                signatureText: "Tom",
+                title: "Talent Partner",
               }),
             ],
           }),
@@ -182,7 +212,7 @@ describe("loading the Role outreach setup", () => {
       actor,
       "66666666-6666-4666-8666-666666666666",
       now,
-      identityFor,
+      senderNameFor,
     );
 
     expect(result.ok).toBe(true);
@@ -207,7 +237,7 @@ describe("loading the Role outreach setup", () => {
                 localPart: "priya",
                 firstName: "Priya",
                 lastName: "Raman",
-                signatureText: "Priya",
+                title: "Recruiting Lead",
                 warmupStatus: "warming",
               }),
             ],
@@ -217,7 +247,7 @@ describe("loading the Role outreach setup", () => {
       actor,
       "66666666-6666-4666-8666-666666666666",
       now,
-      identityFor,
+      senderNameFor,
     );
 
     expect(result.ok).toBe(true);
@@ -240,7 +270,7 @@ describe("loading the Role outreach setup", () => {
       actor,
       "66666666-6666-4666-8666-666666666666",
       now,
-      identityFor,
+      senderNameFor,
     );
 
     expect(result.ok).toBe(true);
@@ -263,7 +293,7 @@ describe("loading the Role outreach setup", () => {
       actor,
       warming.roleId,
       now,
-      identityFor,
+      senderNameFor,
     );
 
     expect(result.ok).toBe(true);
@@ -285,7 +315,7 @@ describe("loading the Role outreach setup", () => {
       actor,
       "66666666-6666-4666-8666-666666666666",
       now,
-      identityFor,
+      senderNameFor,
     );
 
     expect(result).toEqual({
@@ -303,7 +333,7 @@ describe("setting up a Role's sending", () => {
       localPart: "sarah",
       firstName: "Sarah",
       lastName: "Chen",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
       ...overrides,
     });
   }
@@ -339,7 +369,7 @@ describe("setting up a Role's sending", () => {
             firstName: "Sarah",
             lastName: "Chen",
             localPart: "sarah",
-            signatureText: "Sarah Chen",
+            title: "Head of Talent",
           },
         ],
       }),
@@ -358,7 +388,7 @@ describe("setting up a Role's sending", () => {
           firstName: "Someone",
           lastName: "Else",
           localPart: "Sarah",
-          signatureText: "Someone",
+          title: "Someone Else",
         }),
       ]),
     });
@@ -371,7 +401,7 @@ describe("setting up a Role's sending", () => {
             firstName: "Sarah",
             lastName: "Chen",
             localPart: "sarah",
-            signatureText: "Sarah Chen",
+            title: "Head of Talent",
           },
         ],
       }),
@@ -419,10 +449,7 @@ describe("setting up a Role's sending", () => {
   it.each([
     ["no mailbox", { inboxes: Object.freeze([]) }],
     ["a bare domain", { domainName: "warpcareers" }],
-    [
-      "an empty signature",
-      { inboxes: Object.freeze([draft({ signatureText: "  " })]) },
-    ],
+    ["an empty title", { inboxes: Object.freeze([draft({ title: "  " })]) }],
     [
       "an empty first name",
       { inboxes: Object.freeze([draft({ firstName: "  " })]) },
@@ -482,6 +509,162 @@ describe("setting up a Role's sending", () => {
     );
 
     expect(result).toMatchObject({ error: { code }, ok: false });
+  });
+});
+
+describe("adding a mailbox to an ordered domain", () => {
+  const command: AddRoleSendingMailboxCommand = Object.freeze({
+    ...actor,
+    correlationId: "88888888-8888-4888-8888-888888888888",
+    firstName: "Ana",
+    idempotencyKey: "add-mailbox-1",
+    lastName: "Diaz",
+    localPart: "ana",
+    roleId: "66666666-6666-4666-8666-666666666666",
+    title: "Recruiting Lead",
+  });
+
+  function refusing(
+    outcome: Exclude<
+      AddRoleSendingMailboxPortResult["outcome"],
+      "added" | "already_added"
+    >,
+  ): OutreachSendingPort {
+    return port({
+      addRoleSendingMailbox: vi.fn(
+        async (): Promise<AddRoleSendingMailboxPortResult> => ({ outcome }),
+      ),
+    });
+  }
+
+  it("normalizes the address and the person before writing durable intent", async () => {
+    const sendingPort = port();
+    const result = await addRoleSendingMailbox(sendingPort, {
+      ...command,
+      firstName: "  Ana  ",
+      lastName: "Diaz ",
+      localPart: " Ana ",
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      outcome: "added",
+      sendingInboxId: "99999999-9999-4999-8999-999999999999",
+    });
+    expect(sendingPort.addRoleSendingMailbox).toHaveBeenCalledWith(
+      expect.objectContaining({
+        firstName: "Ana",
+        lastName: "Diaz",
+        localPart: "ana",
+        title: "Recruiting Lead",
+      }),
+    );
+  });
+
+  // The same confirmation twice reaches the first mailbox rather than ordering
+  // a second account, and the caller is told so by name.
+  it("reports a replay as already added and carries the first identifiers", async () => {
+    const sendingPort = port({
+      addRoleSendingMailbox: vi.fn(
+        async (): Promise<AddRoleSendingMailboxPortResult> => ({
+          outboxEventId: "88888888-8888-4888-8888-888888888888",
+          outcome: "already_added",
+          sendingInboxId: "99999999-9999-4999-8999-999999999999",
+        }),
+      ),
+    });
+
+    await expect(
+      addRoleSendingMailbox(sendingPort, command),
+    ).resolves.toMatchObject({
+      ok: true,
+      outboxEventId: "88888888-8888-4888-8888-888888888888",
+      outcome: "already_added",
+    });
+  });
+
+  it("refuses a local part that is not an address without asking the database", async () => {
+    const sendingPort = port();
+    const result = await addRoleSendingMailbox(sendingPort, {
+      ...command,
+      localPart: "ana diaz",
+    });
+
+    expect(result).toMatchObject({
+      error: { code: "inbox_local_part_invalid", kind: "validation" },
+      ok: false,
+    });
+    expect(sendingPort.addRoleSendingMailbox).not.toHaveBeenCalled();
+  });
+
+  it("refuses a mailbox with no last name without asking the database", async () => {
+    const sendingPort = port();
+    const result = await addRoleSendingMailbox(sendingPort, {
+      ...command,
+      lastName: "   ",
+    });
+
+    expect(result).toMatchObject({
+      error: { code: "invalid_order_request", kind: "validation" },
+      ok: false,
+    });
+    expect(sendingPort.addRoleSendingMailbox).not.toHaveBeenCalled();
+  });
+
+  it("reports a refused actor as forbidden", async () => {
+    await expect(
+      addRoleSendingMailbox(refusing("actor_forbidden"), command),
+    ).resolves.toMatchObject({
+      error: { code: "outreach_forbidden", kind: "forbidden" },
+      ok: false,
+    });
+  });
+
+  it("reports an absent or archived Role as not found", async () => {
+    await expect(
+      addRoleSendingMailbox(refusing("role_not_found"), command),
+    ).resolves.toMatchObject({
+      error: { code: "outreach_role_not_found", kind: "not_found" },
+      ok: false,
+    });
+  });
+
+  // The last three describe the world rather than the request, so each is a
+  // conflict the CPL resolves by choosing differently or by waiting.
+  it("reports a domain the provider cannot add an account to as a conflict", async () => {
+    await expect(
+      addRoleSendingMailbox(refusing("domain_not_ready"), command),
+    ).resolves.toMatchObject({
+      error: { code: "domain_not_ready", kind: "conflict" },
+      ok: false,
+    });
+  });
+
+  it("reports a Role already at three mailboxes as a conflict", async () => {
+    await expect(
+      addRoleSendingMailbox(refusing("too_many_inboxes"), command),
+    ).resolves.toMatchObject({
+      error: { code: "too_many_inboxes", kind: "conflict" },
+      ok: false,
+    });
+  });
+
+  it("reports an address another mailbox holds as a conflict", async () => {
+    await expect(
+      addRoleSendingMailbox(refusing("local_part_taken"), command),
+    ).resolves.toMatchObject({
+      error: { code: "local_part_taken", kind: "conflict" },
+      ok: false,
+    });
+  });
+
+  it("reports a request the database refused as invalid", async () => {
+    await expect(
+      addRoleSendingMailbox(refusing("invalid_request"), command),
+    ).resolves.toMatchObject({
+      error: { code: "invalid_order_request", kind: "validation" },
+      ok: false,
+    });
   });
 });
 
@@ -566,6 +749,129 @@ describe("launching a campaign", () => {
       "campaignId",
       "correlationId",
       "expectedLockVersion",
+    ]);
+  });
+});
+
+describe("correcting the person a mailbox sends as", () => {
+  const command = Object.freeze({
+    ...actor,
+    correlationId: "44444444-4444-4444-8444-444444444444",
+    firstName: "Sarah",
+    lastName: "Chen",
+    sendingInboxId: "11111111-1111-4111-8111-111111111111",
+    title: "Head of Talent",
+  });
+
+  it("normalizes the person before the write and never sends the address", async () => {
+    const sendingPort = port();
+    const result = await updateSendingInboxIdentity(sendingPort, {
+      ...command,
+      firstName: "  Sarah  ",
+      lastName: "Chen-Okafor ",
+      title: "  Head  of Recruiting  ",
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(sendingPort.updateSendingInboxIdentity).toHaveBeenCalledWith({
+      ...command,
+      firstName: "Sarah",
+      lastName: "Chen-Okafor",
+      title: "Head of Recruiting",
+    });
+  });
+
+  it("refuses a blank name without reaching the database", async () => {
+    const sendingPort = port();
+    const result = await updateSendingInboxIdentity(sendingPort, {
+      ...command,
+      lastName: "   ",
+    });
+
+    expect(result).toMatchObject({
+      error: { code: "invalid_order_request", kind: "validation" },
+      ok: false,
+    });
+    expect(sendingPort.updateSendingInboxIdentity).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["actor_forbidden", "outreach_forbidden", "forbidden"],
+    ["inbox_not_found", "sending_inbox_not_found", "not_found"],
+    ["already_sent", "sending_inbox_has_sent", "conflict"],
+    ["invalid_request", "invalid_order_request", "validation"],
+  ] as const)("maps %s to %s", async (outcome, code, kind) => {
+    const result = await updateSendingInboxIdentity(
+      port({
+        updateSendingInboxIdentity: vi.fn(
+          async (): Promise<UpdateSendingInboxIdentityPortResult> => ({
+            outcome,
+          }),
+        ),
+      }),
+      command,
+    );
+
+    expect(result).toMatchObject({ error: { code, kind }, ok: false });
+  });
+});
+
+describe("retiring a Role's sending", () => {
+  const command = Object.freeze({
+    ...actor,
+    correlationId: "44444444-4444-4444-8444-444444444444",
+    roleId: "66666666-6666-4666-8666-666666666666",
+  });
+
+  it("returns the retired mailboxes so the dialog can reopen with them", async () => {
+    const sendingPort = port();
+    const result = await retireRoleSending(sendingPort, command);
+
+    expect(result).toEqual({
+      mailboxes: [
+        {
+          firstName: "Sarah",
+          lastName: "Chen",
+          localPart: "sarah",
+          title: "Head of Talent",
+        },
+      ],
+      ok: true,
+    });
+    expect(sendingPort.retireRoleSending).toHaveBeenCalledWith(command);
+  });
+
+  it.each([
+    ["actor_forbidden", "outreach_forbidden", "forbidden"],
+    ["role_not_found", "outreach_role_not_found", "not_found"],
+    ["nothing_to_retire", "nothing_to_retire", "conflict"],
+    ["has_sent", "role_sending_has_sent", "conflict"],
+    // Unreachable through the card, which offers retiring only on a refused
+    // order; the database refuses it for anyone who reaches the action another
+    // way, and the two facts read differently because their fixes differ.
+    ["campaign_live", "role_campaign_live", "conflict"],
+  ] as const)("maps %s to %s", async (outcome, code, kind) => {
+    const result = await retireRoleSending(
+      port({
+        retireRoleSending: vi.fn(
+          async (): Promise<RetireRoleSendingPortResult> => ({ outcome }),
+        ),
+      }),
+      command,
+    );
+
+    expect(result).toMatchObject({ error: { code, kind }, ok: false });
+  });
+
+  // Retiring is a database write and nothing else: the refused order was never
+  // placed, so there is nothing at the provider to cancel and no second intent
+  // to append.
+  it("takes no idempotency key, because it appends no outbox row", () => {
+    expect(Object.keys(command).sort()).toEqual([
+      "actorAuthUserId",
+      "actorMemberId",
+      "correlationId",
+      "roleId",
     ]);
   });
 });

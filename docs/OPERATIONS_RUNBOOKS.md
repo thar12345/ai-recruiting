@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact seventeen-function A2/A3/A4/generic/Instantly registry contract, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. The web can persist A4 generation/agent intent and perform synchronous Strategy review/approval/proposal resolution. Reviewed A4 OpenAI adapters exist behind independent default-off gates, while inactive prompts still block new intent; no hosted A4 provider was activated or called. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact eighteen-function A2/A3/A4/generic/Instantly registry contract including sending provisioning, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. The web can persist A4 generation/agent intent and perform synchronous Strategy review/approval/proposal resolution. Reviewed A4 OpenAI adapters exist behind independent default-off gates, while inactive prompts still block new intent; no hosted A4 provider was activated or called. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
 **Last updated:** September 4, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -522,7 +522,16 @@ For every incident:
    dispatcher in the Inngest dashboard if partial availability makes its runs
    fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the function registry (seventeen functions: the mutually exclusive generic, A2, A3, and A4 dispatch lanes; `reconcile-provider-v1`; `infrastructure-canary`; the two Role Brain generators, Company Brain generator, Strategy generator, and Strategy agent with their five `-failure` handlers; and the Company Brain refresh scheduler), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, generic dispatch, no-key reconcile, and real-database A4 paths with test-only fakes locally.
+5. When service returns, sync the function registry (eighteen functions: the
+   mutually exclusive generic, A2, A3, and A4 dispatch lanes;
+   `provision-role-sending-v1`; `reconcile-provider-v1`;
+   `infrastructure-canary`; the two Role Brain generators, Company Brain
+   generator, Strategy generator, and Strategy agent with their five `-failure`
+   handlers; and the Company Brain refresh scheduler), unpause and invoke the
+   affected dispatcher once, bound concurrency to prevent a provider burst, and
+   watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the
+   registry, generic dispatch, no-key provisioning and reconcile, and
+   real-database A4 paths with test-only fakes locally.
 
 ### A4 provider activation preflight
 
@@ -578,7 +587,7 @@ environment change:
 
 | Control           | Reviewed value                                                                                                                                                                                                                          |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Database window   | Checked head and web minimum `20260904090000`; worker minimum `20260904070000`; database compatibility floor `20260827114317`                                                                                                           |
+| Database window   | Checked head and web minimum `20260904090000`; worker minimum `20260904080000`; database compatibility floor `20260827114317`                                                                                                           |
 | Generation gate   | `A4_STRATEGY_GENERATION_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                   |
 | Agent gate        | `A4_STRATEGY_AGENT_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                        |
 | Generation prompt | ID `a4000000-0000-4000-8000-000000000003`, version 1, inactive; template hash `8cd309bbb43ecf09a1bb88ab29e88c5f5e3a4caac4448de0a355ab67fbbdfa51`; stored schema hash `a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf` |
@@ -911,9 +920,19 @@ a forward workflow release. Preserve pending intent and immutable versions;
 resume or terminalize jobs through reviewed recovery commands rather than row
 edits or deletion.
 
+## Runbook: unintended or unsettled domain order
+
+`provision-role-sending-v1` places paid, irreversible Instantly orders: a Google done-for-you domain with its mailboxes on `provena/role-sending.setup.requested.v1`, and one extra mailbox on `provena/role-sending.mailbox.requested.v1`. Each order is one provider effect (`instantly_dfy_order` or `instantly_extra_accounts_order`) keyed on the outbox event, so a redispatch replays the completed effect rather than ordering again; the function itself is the only thing that can place a new one.
+
+1. To stop ordering, pause `provision-role-sending-v1` in the Inngest dashboard for the affected environment (Functions → `provision-role-sending-v1` → Pause). Setup and add-mailbox events keep arriving and queue; domains stay `requested` and mailboxes `not_started` until the function resumes. Removing `INSTANTLY_API_KEY` and releasing also stops orders, but every queued event then fails closed as `provider_not_configured` and has to be retired and retried by hand.
+2. An ambiguous order (a lost response the order list could not settle) is a `provider_failure` operator task with dedupe key `provider_effect:instantly_dfy_order:<outbox event id>` (or `instantly_extra_accounts_order`), and its `app.idempotency_records` row stays `processing` with `response_json ->> 'state' = 'ambiguous'`. The function does not retry it. Reconcile by hand: list the workspace's ordered domains (or the domain's ordered accounts) in Instantly. If the order is there, the next `reconcile-provider-v1` run observes its accounts and moves the domain to `provisioning`; replaying the run from the Inngest dashboard then records the mapping for a `provisioning` domain without ordering again. If it is not there, release the claim as the worker with `private.release_provider_effect(scope, idempotency_key)` from the task's row and replay the run, which performs the order afresh. Resolve the task afterwards.
+3. An unintended order that did go through cannot be undone from Provena: cancel it in the Instantly workspace, then retire the domain (or mailbox) row so the sync stops observing it, and record what was cancelled in an Audit Event. Never edit `app.sending_domains.status` past `failed` by hand for a domain the provider still holds.
+4. A run that ended `blocked` (a mailbox count outside the ceiling, a mailbox added to a domain not yet ordered) placed nothing and raised a task naming the reason; fix the rows, then redispatch the event.
+5. After any manual step, confirm `app.provider_object_mappings` carries one `dfy_domain` row per ordered domain, no open task remains for the event, and the next reconciliation run reports the expected mailboxes.
+
 ## Runbook: suppression or unintended-send incident
 
-Treat any send after a newer suppression, send from a non-warmed inbox, or send outside an explicit publication as critical.
+Treat any send after a newer suppression, send from a non-warmed mailbox, or send outside an explicit publication as critical.
 
 1. Pause all outbound provider-command claims for the affected Company; if scope is uncertain, pause all outbound work.
 2. Stop/remove affected provider enrollments using the API; execute the documented HeyReach manual stop if no reliable endpoint exists.

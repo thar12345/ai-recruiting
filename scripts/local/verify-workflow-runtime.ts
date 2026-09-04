@@ -12,11 +12,15 @@ import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology
  * Proves the built workflows app against the local Inngest dev server: the
  * registry it serves is exactly the one the deploy workflows assert, the
  * canary completes, one registered outbox row goes `pending → succeeded`
- * through the real `dispatch-outbox-v1` function, and `reconcile-provider-v1`
- * without a provider key records the global connection as disconnected and
- * not configured. It also executes the real A4 dispatcher and generator over
- * synthetic PostgreSQL prerequisites through the test-only Strategy fake. The
- * fixtures are scoped to generated identifiers and removed before the lane
+ * through the real `dispatch-outbox-v1` function and on to
+ * `provision-role-sending-v1`, which without a provider key records the
+ * synthetic sending domain as `failed`/`provider_not_configured`, and
+ * `reconcile-provider-v1` without a key records the global connection as
+ * disconnected and not configured. It also executes the real A4 dispatcher
+ * and generator over synthetic PostgreSQL prerequisites through the test-only
+ * Strategy fake. The outbox rows carry UUIDs only; the fixtures use generated
+ * identifiers and a synthetic Company, Role, domain and mailbox on
+ * `example.invalid`, and every row the lane writes is removed before it
  * exits.
  */
 
@@ -51,6 +55,7 @@ const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
     ["generate-strategy-v1", 1],
     ["generate-strategy-v1-failure", 1],
     ["infrastructure-canary", 0],
+    ["provision-role-sending-v1", 2],
     ["reconcile-provider-v1", 2],
     ["respond-to-strategy-message-v1", 1],
     ["respond-to-strategy-message-v1-failure", 1],
@@ -61,8 +66,16 @@ interface DispatchFixture {
   readonly aggregateId: string;
   readonly companyId: string;
   readonly correlationId: string;
+  readonly domainName: string;
   readonly id: string;
+  readonly memberId: string;
   readonly roleId: string;
+  readonly sendingInboxId: string;
+}
+
+interface SendingDomainRow {
+  readonly failure_code: string | null;
+  readonly status: string;
 }
 
 function delay(milliseconds: number): Promise<void> {
@@ -320,13 +333,20 @@ async function requireReadyTopology(
   }
 }
 
+/**
+ * The setup event names a real sending domain, so the provisioner the
+ * dispatcher hands it to has an intent to load and a row to fail closed.
+ */
 function createDispatchFixture(): DispatchFixture {
   return {
     aggregateId: randomUUID(),
     companyId: randomUUID(),
     correlationId: randomUUID(),
+    domainName: `runtime-lane-${randomUUID().slice(0, 8)}.example.invalid`,
     id: randomUUID(),
+    memberId: randomUUID(),
     roleId: randomUUID(),
+    sendingInboxId: randomUUID(),
   };
 }
 
@@ -337,6 +357,60 @@ async function insertDispatchFixture(
   await owner.query("begin");
   try {
     await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.members (id, email, display_name)
+       values ($1::uuid, $2::text, 'Runtime Lane Member')`,
+      [fixture.memberId, `member@${fixture.domainName}`],
+    );
+    await owner.query(
+      `insert into app.companies (
+         id, name, slug, time_zone, created_by_member_id
+       ) values (
+         $1::uuid, 'Runtime Lane Company', $2::text, 'America/New_York',
+         $3::uuid
+       )`,
+      [fixture.companyId, fixture.domainName, fixture.memberId],
+    );
+    await owner.query(
+      `insert into app.roles (
+         id, company_id, title, status, time_zone, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 'Runtime Lane Role', 'active',
+         'America/New_York', $3::uuid
+       )`,
+      [fixture.roleId, fixture.companyId, fixture.memberId],
+    );
+    await owner.query(
+      `insert into app.sending_domains (
+         id, company_id, role_id, domain_name, status, ordered_at,
+         created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, $3::uuid, $4::text, 'requested',
+         pg_catalog.transaction_timestamp(), $5::uuid
+       )`,
+      [
+        fixture.aggregateId,
+        fixture.companyId,
+        fixture.roleId,
+        fixture.domainName,
+        fixture.memberId,
+      ],
+    );
+    await owner.query(
+      `insert into app.sending_inboxes (
+         id, sending_domain_id, company_id, local_part, email,
+         first_name, last_name, title, warmup_status
+       ) values (
+         $1::uuid, $2::uuid, $3::uuid, 'first', $4::text,
+         'Runtime', 'Mailbox', 'Runtime Title', 'not_started'
+       )`,
+      [
+        fixture.sendingInboxId,
+        fixture.aggregateId,
+        fixture.companyId,
+        `first@${fixture.domainName}`,
+      ],
+    );
     await owner.query(
       `insert into app.outbox_events (
          id, aggregate_type, aggregate_id, event_type, payload_json,
@@ -411,9 +485,55 @@ async function waitForDispatchFixturePublished(
   throw new Error(failureMessage);
 }
 
+async function readSendingDomain(
+  owner: Client,
+  sendingDomainId: string,
+): Promise<SendingDomainRow | undefined> {
+  await owner.query("begin transaction read only");
+  try {
+    await owner.query("set local role provena_migrator");
+    const result = await owner.query<SendingDomainRow>(
+      `select domain_row.status::text, domain_row.failure_code
+       from app.sending_domains as domain_row
+       where domain_row.id = $1::uuid`,
+      [sendingDomainId],
+    );
+    await owner.query("commit");
+    return result.rows[0];
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * The lane runs without `INSTANTLY_API_KEY`, so the provisioner the published
+ * event reaches must fail the domain closed rather than order anything. Any
+ * other terminal status is a definite failure and is reported at once.
+ */
+async function waitForDomainFailedClosed(
+  owner: Client,
+  sendingDomainId: string,
+): Promise<void> {
+  const deadline = Date.now() + dispatchTimeoutMilliseconds;
+  while (Date.now() < deadline) {
+    const domain = await readSendingDomain(owner, sendingDomainId);
+    if (domain === undefined) throw new Error(failureMessage);
+    if (domain.status === "failed") {
+      if (domain.failure_code !== "provider_not_configured") {
+        throw new Error(failureMessage);
+      }
+      return;
+    }
+    if (domain.status !== "requested") throw new Error(failureMessage);
+    await delay(pollIntervalMilliseconds);
+  }
+  throw new Error(failureMessage);
+}
+
 async function removeDispatchFixture(
   owner: Client,
-  fixtureId: string,
+  fixture: DispatchFixture,
 ): Promise<void> {
   await owner.query("begin");
   try {
@@ -423,13 +543,43 @@ async function removeDispatchFixture(
     await owner.query("set local role provena_migrator");
     await owner.query(
       `delete from app.operator_tasks as task_row
-       where task_row.dedupe_key = $1::text`,
-      [`outbox_event:${fixtureId}`],
+       where task_row.dedupe_key = $1::text
+         or task_row.dedupe_key like $2::text`,
+      [`outbox_event:${fixture.id}`, `provider_effect:%:${fixture.id}`],
+    );
+    await owner.query(
+      `delete from app.idempotency_records as effect_row
+       where effect_row.scope like 'provider_effect:%'
+         and pg_catalog.right(effect_row.idempotency_key, 36) = $1::text`,
+      [fixture.id],
     );
     await owner.query(
       `delete from app.outbox_events as event_row
        where event_row.id = $1::uuid`,
-      [fixtureId],
+      [fixture.id],
+    );
+    await owner.query(
+      `delete from app.sending_inboxes as inbox_row
+       where inbox_row.id = $1::uuid`,
+      [fixture.sendingInboxId],
+    );
+    await owner.query(
+      `delete from app.sending_domains as domain_row
+       where domain_row.id = $1::uuid`,
+      [fixture.aggregateId],
+    );
+    await owner.query(
+      `delete from app.roles as role_row where role_row.id = $1::uuid`,
+      [fixture.roleId],
+    );
+    await owner.query(
+      `delete from app.companies as company_row
+       where company_row.id = $1::uuid`,
+      [fixture.companyId],
+    );
+    await owner.query(
+      `delete from app.members as member_row where member_row.id = $1::uuid`,
+      [fixture.memberId],
     );
     await owner.query("commit");
   } catch (error) {
@@ -562,13 +712,12 @@ async function verifyOutboxDispatch(): Promise<void> {
     const runId = await invokeFunction(dispatcherFunctionId);
     await waitForDispatchFixturePublished(owner, fixture.id);
     await verifyDispatchRun(runId);
+    await waitForDomainFailedClosed(owner, fixture.aggregateId);
   } catch {
     failed = true;
   } finally {
     if (ownerConnected && fixtureInserted) {
-      await removeDispatchFixture(owner, fixture.id).catch(
-        () => (failed = true),
-      );
+      await removeDispatchFixture(owner, fixture).catch(() => (failed = true));
     }
     if (ownerConnected) await owner.end().catch(() => (failed = true));
     if (!prepared.session.dispose()) failed = true;
@@ -629,7 +778,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
       "http://127.0.0.1:3001/api/inngest",
       (body, response) =>
         response.status === 200 &&
-        body.function_count === 17 &&
+        body.function_count === 18 &&
         body.mode === "dev",
       workflows,
       { headers: { Accept: "application/json" } },

@@ -6,7 +6,7 @@ select ok(
   exists (
     select 1
     from app.schema_revisions
-    where revision = '20260904080000'
+    where revision = '20260904080001'
       and minimum_runtime_revision = '20260827114317'
   ),
   'the inactive Strategy OpenAI prompt seed records an additive schema revision'

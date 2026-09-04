@@ -1,16 +1,21 @@
 import type {
+  AddRoleSendingMailboxPortResult,
   CampaignSnapshot,
   LaunchCampaignPortResult,
   SetupRoleSendingPortResult,
   OutreachActor,
   OutreachSendingPort,
+  RetiredSendingMailbox,
+  RetireRoleSendingPortResult,
   RoleOutreachSetupSnapshot,
   SendingDomainAvailability,
   SendingDomainSnapshot,
+  UpdateSendingInboxIdentityPortResult,
 } from "@provena/application";
 import {
   inboxWarmupStatuses,
   isCampaignLaunchGate,
+  sendingDomainStatuses,
   type CampaignLaunchGate,
   type InboxWarmupStatus,
   type SendingInboxSnapshot,
@@ -37,19 +42,16 @@ const maximumInboxesPerDomain = 50;
 // PostgreSQL's integer ceiling: the sample counts are `integer` columns.
 const maximumInteger = 2_147_483_647;
 const maximumIdempotencyKeyLength = 200;
+const maximumLocalPartLength = 64;
 const maximumTextLength = 2_000;
 const maximumPersonNameLength = 60;
-const maximumSignatureLength = 2_000;
+const maximumTitleLength = 60;
 const failureMessage = "Invalid outreach sending result.";
 
-const domainStatuses: ReadonlySet<string> = new Set([
-  "requested",
-  "provisioning",
-  "warming",
-  "ready",
-  "failed",
-  "retired",
-]);
+const domainStatuses: ReadonlySet<string> = new Set(sendingDomainStatuses);
+// `private.record_sending_inbox_observation` accepts exactly this shape for a
+// health status, so a row carrying anything else was not written by the sync.
+const healthStatusPattern = /^[a-z][a-z0-9_]{0,63}$/u;
 const campaignStatuses: ReadonlySet<string> = new Set([
   "draft",
   "ready",
@@ -68,8 +70,10 @@ const summaryKeys = Object.freeze([
   "companyName",
   "companySlug",
   "currentVersionId",
+  "domainFailureCode",
   "domainName",
   "domainOrderedAt",
+  "domainProvisioningStartedAt",
   "domainStatus",
   "hiringManagerEmail",
   "hiringManagerName",
@@ -86,12 +90,13 @@ const summaryKeys = Object.freeze([
 const inboxKeys = Object.freeze([
   "inboxEmail",
   "inboxFirstName",
+  "inboxHasSent",
   "inboxHealthStatus",
   "inboxId",
   "inboxLastHealthSyncAt",
   "inboxLastName",
   "inboxLocalPart",
-  "inboxSignatureText",
+  "inboxProviderReportedDailyCap",
   "inboxRetiredAt",
   "inboxSafeToSendAt",
   "inboxSlowRampEnabled",
@@ -99,6 +104,7 @@ const inboxKeys = Object.freeze([
   "inboxWarmupHealthScore",
   "inboxWarmupInboxCount",
   "inboxWarmupSentCount",
+  "inboxTitle",
   "inboxWarmupStartedAt",
   "inboxWarmupStatus",
 ] as const);
@@ -109,6 +115,16 @@ const orderKeys = Object.freeze([
   "orderedSendingDomainId",
   "outcome",
 ] as const);
+
+const mailboxKeys = Object.freeze([
+  "addedOutboxEventId",
+  "addedSendingInboxId",
+  "outcome",
+] as const);
+
+const identityKeys = Object.freeze(["outcome"] as const);
+
+const retireKeys = Object.freeze(["outcome", "retiredMailboxes"] as const);
 
 const launchKeys = Object.freeze([
   "effectiveDailyCap",
@@ -133,6 +149,31 @@ const orderOutcomes: ReadonlySet<string> = new Set([
   "inbox_required",
   "too_many_inboxes",
   "invalid_request",
+]);
+const mailboxOutcomes: ReadonlySet<string> = new Set([
+  "added",
+  "already_added",
+  "actor_forbidden",
+  "role_not_found",
+  "domain_not_ready",
+  "too_many_inboxes",
+  "local_part_taken",
+  "invalid_request",
+]);
+const identityOutcomes: ReadonlySet<string> = new Set([
+  "updated",
+  "actor_forbidden",
+  "inbox_not_found",
+  "already_sent",
+  "invalid_request",
+]);
+const retireOutcomes: ReadonlySet<string> = new Set([
+  "retired",
+  "actor_forbidden",
+  "role_not_found",
+  "nothing_to_retire",
+  "has_sent",
+  "campaign_live",
 ]);
 const launchOutcomes: ReadonlySet<string> = new Set([
   "launched",
@@ -272,14 +313,21 @@ function mapDomain(
   const id = readNullableUuid(row.sendingDomainId);
   if (id === null) return null;
   return Object.freeze({
+    failureCode: readNullableText(row.domainFailureCode),
     domainName: readText(row.domainName),
     id,
     orderedAt: readNullableDate(row.domainOrderedAt),
+    provisioningStartedAt: readNullableDate(row.domainProvisioningStartedAt),
     status: readMember<SendingDomainSnapshot["status"]>(
       row.domainStatus,
       domainStatuses,
     ),
   });
+}
+
+function readHealthStatus(value: unknown): string {
+  if (typeof value !== "string" || !healthStatusPattern.test(value)) fail();
+  return value;
 }
 
 function mapCampaign(
@@ -305,13 +353,21 @@ function mapInbox(row: unknown): SendingInboxSnapshot {
   return Object.freeze({
     email: readText(row.inboxEmail),
     firstName: readText(row.inboxFirstName),
+    hasSent: readBoolean(row.inboxHasSent),
     healthScore: readNullableSmallInt(row.inboxWarmupHealthScore, 0, 100),
+    healthStatus: readHealthStatus(row.inboxHealthStatus),
     id: readUuid(row.inboxId),
+    lastHealthSyncAt: readNullableDate(row.inboxLastHealthSyncAt),
     lastName: readText(row.inboxLastName),
     localPart: readText(row.inboxLocalPart),
+    providerReportedDailyCap: readNullableSmallInt(
+      row.inboxProviderReportedDailyCap,
+      1,
+      32_767,
+    ),
     retiredAt: readNullableDate(row.inboxRetiredAt),
-    signatureText: readText(row.inboxSignatureText),
     slowRampEnabled: readBoolean(row.inboxSlowRampEnabled),
+    title: readText(row.inboxTitle),
     warmupEnabled: readBoolean(row.inboxWarmupEnabled),
     warmupInboxCount: readNullableSmallInt(
       row.inboxWarmupInboxCount,
@@ -329,6 +385,36 @@ function mapInbox(row: unknown): SendingInboxSnapshot {
       warmupStatuses,
     ),
   });
+}
+
+const retiredMailboxKeys = Object.freeze([
+  "firstName",
+  "lastName",
+  "localPart",
+  "title",
+] as const);
+
+/**
+ * The mailboxes a retirement returned, so the setup dialog can reopen with the
+ * same people. They cross as one JSON value for the same reason the order
+ * carries them that way: an address paired with a different person's name is
+ * worse than no prefill at all.
+ */
+function readRetiredMailboxes(
+  value: unknown,
+): readonly RetiredSendingMailbox[] {
+  if (!Array.isArray(value) || value.length > maximumInboxesPerDomain) fail();
+  return Object.freeze(
+    value.map((entry) => {
+      if (!isRecord(entry) || !hasExactKeys(entry, retiredMailboxKeys)) fail();
+      return Object.freeze({
+        firstName: readText(entry.firstName),
+        lastName: readText(entry.lastName),
+        localPart: readText(entry.localPart),
+        title: readText(entry.title),
+      });
+    }),
+  );
 }
 
 function mapUnmetGates(value: unknown): readonly CampaignLaunchGate[] {
@@ -358,7 +444,7 @@ export function createOutreachSendingRepository(
         loaded.inbox_local_part as "inboxLocalPart",
         loaded.inbox_first_name as "inboxFirstName",
         loaded.inbox_last_name as "inboxLastName",
-        loaded.inbox_signature_text as "inboxSignatureText",
+        loaded.inbox_title as "inboxTitle",
         loaded.inbox_email as "inboxEmail",
         loaded.inbox_warmup_status as "inboxWarmupStatus",
         loaded.inbox_warmup_enabled as "inboxWarmupEnabled",
@@ -367,9 +453,12 @@ export function createOutreachSendingRepository(
         loaded.inbox_warmup_sent_count as "inboxWarmupSentCount",
         loaded.inbox_warmup_inbox_count as "inboxWarmupInboxCount",
         loaded.inbox_slow_ramp_enabled as "inboxSlowRampEnabled",
+        loaded.inbox_provider_reported_daily_cap
+          as "inboxProviderReportedDailyCap",
         loaded.inbox_safe_to_send_at as "inboxSafeToSendAt",
         loaded.inbox_health_status as "inboxHealthStatus",
         loaded.inbox_last_health_sync_at as "inboxLastHealthSyncAt",
+        loaded.inbox_has_sent as "inboxHasSent",
         loaded.inbox_retired_at as "inboxRetiredAt"
       from private.load_sending_inboxes(
         ${actorMemberId}::pg_catalog.uuid,
@@ -382,6 +471,69 @@ export function createOutreachSendingRepository(
   }
 
   return Object.freeze({
+    addRoleSendingMailbox: async (
+      command,
+    ): Promise<AddRoleSendingMailboxPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          correlationId === null ||
+          command.idempotencyKey.trim() === "" ||
+          command.idempotencyKey.length > maximumIdempotencyKeyLength ||
+          command.localPart.trim() === "" ||
+          command.localPart.length > maximumLocalPartLength ||
+          command.firstName.trim() === "" ||
+          command.firstName.length > maximumPersonNameLength ||
+          command.lastName.trim() === "" ||
+          command.lastName.length > maximumPersonNameLength ||
+          command.title.trim() === "" ||
+          command.title.length > maximumTitleLength
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select
+            added.outcome,
+            added.sending_inbox_id as "addedSendingInboxId",
+            added.outbox_event_id as "addedOutboxEventId"
+          from private.add_role_sending_mailbox(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${command.localPart}::extensions.citext,
+            ${command.firstName}::pg_catalog.text,
+            ${command.lastName}::pg_catalog.text,
+            ${command.title}::pg_catalog.text,
+            ${command.idempotencyKey}::pg_catalog.text,
+            ${correlationId}::pg_catalog.uuid
+          ) as added
+        `;
+        const row = readSingleRow(rows, mailboxKeys);
+        const outcome = readMember<AddRoleSendingMailboxPortResult["outcome"]>(
+          row.outcome,
+          mailboxOutcomes,
+        );
+        if (outcome !== "added" && outcome !== "already_added") {
+          return Object.freeze({ outcome });
+        }
+
+        return Object.freeze({
+          outboxEventId: readUuid(row.addedOutboxEventId),
+          outcome,
+          sendingInboxId: readUuid(row.addedSendingInboxId),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
     checkSendingDomainAvailability: async (
       actor,
       domainName,
@@ -512,6 +664,9 @@ export function createOutreachSendingRepository(
             loaded.domain_name as "domainName",
             loaded.domain_status as "domainStatus",
             loaded.domain_ordered_at as "domainOrderedAt",
+            loaded.domain_provisioning_started_at
+              as "domainProvisioningStartedAt",
+            loaded.domain_failure_code as "domainFailureCode",
             loaded.campaign_id as "campaignId",
             loaded.campaign_status as "campaignStatus",
             loaded.campaign_lock_version as "campaignLockVersion",
@@ -579,6 +734,50 @@ export function createOutreachSendingRepository(
       }
     },
 
+    retireRoleSending: async (
+      command,
+    ): Promise<RetireRoleSendingPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          roleId === null ||
+          correlationId === null
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select
+            retired.outcome,
+            retired.retired_mailboxes as "retiredMailboxes"
+          from private.retire_role_sending(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid,
+            ${correlationId}::pg_catalog.uuid
+          ) as retired
+        `;
+        const row = readSingleRow(rows, retireKeys);
+        const outcome = readMember<RetireRoleSendingPortResult["outcome"]>(
+          row.outcome,
+          retireOutcomes,
+        );
+        if (outcome !== "retired") return Object.freeze({ outcome });
+
+        return Object.freeze({
+          mailboxes: readRetiredMailboxes(row.retiredMailboxes),
+          outcome,
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
     setupRoleSending: async (command): Promise<SetupRoleSendingPortResult> => {
       try {
         const actorMemberId = normalizeUuidInput(command.actorMemberId);
@@ -605,8 +804,8 @@ export function createOutreachSendingRepository(
               inbox.firstName.length > maximumPersonNameLength ||
               inbox.lastName.trim() === "" ||
               inbox.lastName.length > maximumPersonNameLength ||
-              inbox.signatureText.trim() === "" ||
-              inbox.signatureText.length > maximumSignatureLength,
+              inbox.title.trim() === "" ||
+              inbox.title.length > maximumTitleLength,
           )
         ) {
           fail();
@@ -644,6 +843,53 @@ export function createOutreachSendingRepository(
           outboxEventId: readUuid(row.orderedOutboxEventId),
           outcome,
           sendingDomainId: readUuid(row.orderedSendingDomainId),
+        });
+      } catch {
+        throw createError();
+      }
+    },
+
+    updateSendingInboxIdentity: async (
+      command,
+    ): Promise<UpdateSendingInboxIdentityPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(command.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(command.actorAuthUserId);
+        const sendingInboxId = normalizeUuidInput(command.sendingInboxId);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          sendingInboxId === null ||
+          correlationId === null ||
+          command.firstName.trim() === "" ||
+          command.firstName.length > maximumPersonNameLength ||
+          command.lastName.trim() === "" ||
+          command.lastName.length > maximumPersonNameLength ||
+          command.title.trim() === "" ||
+          command.title.length > maximumTitleLength
+        ) {
+          fail();
+        }
+
+        const rows = await execute`
+          select updated.outcome
+          from private.update_sending_inbox_identity(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${sendingInboxId}::pg_catalog.uuid,
+            ${command.firstName}::pg_catalog.text,
+            ${command.lastName}::pg_catalog.text,
+            ${command.title}::pg_catalog.text,
+            ${correlationId}::pg_catalog.uuid
+          ) as updated
+        `;
+        const row = readSingleRow(rows, identityKeys);
+        return Object.freeze({
+          outcome: readMember<UpdateSendingInboxIdentityPortResult["outcome"]>(
+            row.outcome,
+            identityOutcomes,
+          ),
         });
       } catch {
         throw createError();

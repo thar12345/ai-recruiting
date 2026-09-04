@@ -5,7 +5,7 @@ select plan(138);
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260904040000'
+    where revision = '20260904040001'
       and minimum_runtime_revision = '20260827114317'
   ),
   'Strategy generation records the additive schema revision'
@@ -14,7 +14,7 @@ select ok(
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260904050000'
+    where revision = '20260904050001'
       and minimum_runtime_revision = '20260827114317'
   ),
   'the Strategy workspace readiness fix records an additive schema revision'

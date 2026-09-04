@@ -28,6 +28,7 @@ import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-brain-outbox-dispatcher";
 import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
 import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-brains";
+import { createProvisionRoleSending } from "../../../inngest/provision-role-sending";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import { createRespondToStrategyMessage } from "../../../inngest/respond-to-strategy-message";
 import {
@@ -87,6 +88,7 @@ function createHandlers(config: WorkflowsConfig) {
         createRespondToStrategyMessage(client, database, strategyAi.agent),
         createRefreshCompanyBrains(client, database),
         createReconcileProvider(client, database, sendingInfrastructure),
+        createProvisionRoleSending(client, database, sendingInfrastructure),
       ],
     }),
   };

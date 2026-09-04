@@ -281,7 +281,7 @@ export const sendingDomain = Object.freeze({
 
 /**
  * The Role's three mailboxes on that domain, one human each. Address, the name
- * the recipient sees, and the signature are facts about the same person, so
+ * the recipient sees, and the title are facts about the same person, so
  * they are written together and mail from one person signed by another is not
  * expressible here either.
  *
@@ -298,7 +298,7 @@ export const sendingInboxes = Object.freeze([
     firstName: "Sarah",
     lastName: "Chen",
     localPart: "sarah",
-    signatureText: "Sarah Chen\nHead of Talent, Warp",
+    title: "Head of Talent",
     warmupStartedDaysAgo: 21,
   }),
   Object.freeze({
@@ -307,7 +307,7 @@ export const sendingInboxes = Object.freeze([
     firstName: "Mike",
     lastName: "Delgado",
     localPart: "mike",
-    signatureText: "Mike Delgado\nWarp",
+    title: "Recruiting Lead",
     warmupStartedDaysAgo: 12,
   }),
   Object.freeze({
@@ -316,7 +316,7 @@ export const sendingInboxes = Object.freeze([
     firstName: "Nadia",
     lastName: "Brooks",
     localPart: "nadia",
-    signatureText: "Nadia Brooks\nWarp",
+    title: "Talent Partner",
     warmupStartedDaysAgo: 2,
   }),
 ]);

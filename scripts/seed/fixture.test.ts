@@ -189,9 +189,7 @@ test("every seeded mailbox is one person, and the Role holds at most three", () 
       `${inbox.localPart} does not send as the person it is named for`,
     );
     assert.ok(inbox.lastName.trim() !== "");
-    assert.ok(
-      inbox.signatureText.startsWith(`${inbox.firstName} ${inbox.lastName}`),
-    );
+    assert.ok(inbox.title.trim() !== "");
   }
 });
 

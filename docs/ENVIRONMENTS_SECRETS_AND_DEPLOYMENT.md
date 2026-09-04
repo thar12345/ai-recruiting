@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; local/hosted database tooling, the checked V1 and feature-owned migrations through A4, guarded Auth/Member behavior, the seventeen-function workflow registry, observability, backup/recovery automation, staging Vercel projects, prior foundation/dormant-baseline staging evidence, and protected release paths are available. Hosted Auth/provider activation, deployment of the A3/A4 stack, a live Brain or Strategy provider call, hosted telemetry verification, production/recovery resources, the live AWS backup stack, the first production dispatch/recovery drill, contract migrations, and complete Supabase disaster recovery remain pending.<br>
+**Status:** Accepted target implementation contract; local/hosted database tooling, the checked V1 and feature-owned migrations through A4, guarded Auth/Member behavior, the eighteen-function workflow registry including Instantly sending provisioning, observability, backup/recovery automation, staging Vercel projects, prior foundation/dormant-baseline staging evidence, and protected release paths are available. Hosted Auth/provider activation, deployment of the A3/A4 stack, a live Brain or Strategy provider call, hosted telemetry verification, production/recovery resources, the live AWS backup stack, the first production dispatch/recovery drill, contract migrations, and complete Supabase disaster recovery remain pending.<br>
 **Last updated:** September 4, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -628,10 +628,11 @@ forward-applied. Contract/drop migration automation and authenticated product
 smoke remain deferred to their owning capabilities.
 
 The current release checks require the canonical Inngest route to expose the
-exact twelve-function A2/A3/generic/Instantly registry and expected trigger counts before
-cutover. That static release support does not mean A3 has been synced to a
-hosted Inngest environment: no checked A3 branch in this stack was deployed,
-and no hosted Company Brain research or refresh was invoked.
+exact eighteen-function A2/A3/A4/generic/Instantly registry and expected trigger
+counts before cutover. That static release support does not mean A3 or A4 has
+been synced to a hosted Inngest environment: no checked A3/A4 branch in this
+stack was deployed, and no hosted Company Brain research, refresh, or Strategy
+AI path was invoked.
 
 ## Rollback
 

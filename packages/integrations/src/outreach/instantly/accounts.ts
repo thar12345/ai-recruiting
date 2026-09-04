@@ -33,7 +33,6 @@ function toMailboxObservation(
     firstName: account.first_name,
     lastName: account.last_name,
     setupPending: account.setup_pending,
-    signature: account.signature ?? null,
     slowRampEnabled: account.enable_slow_ramp ?? null,
     warmupScore: account.stat_warmup_score ?? null,
     warmupStartedAt:
@@ -60,14 +59,16 @@ function toWarmupAnalytics(
 
 /**
  * Only the fields the caller set are sent, so an omitted field is left as the
- * provider has it. `daily_limit` has no way in: Provena's cap is a stored
- * policy row, never written to the provider.
+ * provider has it. Two fields have no way in. `daily_limit`, because Provena's
+ * cap is a stored policy row and is never written to the provider. And
+ * `signature`, because Provena composes the closing into the message body: the
+ * account's signature is nullable at Instantly and is left at the null a new
+ * account starts with, so this never writes it either way.
  */
 function toPatchBody(input: MailboxConfiguration) {
   return {
     ...(input.firstName === undefined ? {} : { first_name: input.firstName }),
     ...(input.lastName === undefined ? {} : { last_name: input.lastName }),
-    ...(input.signature === undefined ? {} : { signature: input.signature }),
     ...(input.slowRamp === undefined
       ? {}
       : { enable_slow_ramp: input.slowRamp }),

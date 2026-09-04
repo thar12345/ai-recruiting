@@ -8,12 +8,12 @@ import type { AppMessages } from "@/i18n/messages";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 type LocalizedStatusProps = {
-  message: "status" | "description";
+  message: "description" | "title";
 };
 
 function LocalizedStatus({ message }: LocalizedStatusProps) {
   const locale = useLocale();
-  const t = useTranslations("HomePage");
+  const t = useTranslations("AppState.notFound");
 
   return <p data-locale={locale}>{t(message)}</p>;
 }
@@ -22,21 +22,25 @@ describe("localization test provider", () => {
   it.each(locales)(
     "preserves the %s locale and catalog across rerenders",
     (locale) => {
-      const statusMarker = `[${locale}-status]`;
+      const titleMarker = `[${locale}-title]`;
       const descriptionMarker = `[${locale}-description]`;
       const messages = {
         ...englishMessages,
-        HomePage: {
-          status: statusMarker,
-          description: descriptionMarker,
+        AppState: {
+          ...englishMessages.AppState,
+          notFound: {
+            ...englishMessages.AppState.notFound,
+            title: titleMarker,
+            description: descriptionMarker,
+          },
         },
       } satisfies AppMessages;
-      const view = renderWithIntl(<LocalizedStatus message="status" />, {
+      const view = renderWithIntl(<LocalizedStatus message="title" />, {
         locale,
         messages,
       });
 
-      expect(screen.getByText(statusMarker)).toHaveAttribute(
+      expect(screen.getByText(titleMarker)).toHaveAttribute(
         "data-locale",
         locale,
       );

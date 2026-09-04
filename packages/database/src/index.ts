@@ -78,6 +78,14 @@ export {
   type ProviderEffectStore,
 } from "./provider-effect-repository.ts";
 export {
+  createProvisioningRepository,
+  ProvisioningRepositoryError,
+  provisioningStoreFor,
+  type ProvisioningDatabaseStore,
+  type ProvisioningQueryExecutor,
+  type ProvisioningRepositoryErrorCode,
+} from "./provisioning-repository.ts";
+export {
   createSendingSyncRepository,
   SendingSyncRepositoryError,
   sendingSyncStoreFor,

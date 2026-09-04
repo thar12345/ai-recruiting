@@ -10,47 +10,104 @@ intake, sourcing, CPL review, outreach, reply triage, and client approval throug
 a Slack-native experience.
 
 Keep current behavior distinct from target architecture. Most checked web routes
-still render deterministic fixture-backed product states. The database layer
-contains the generic foundation plus a precreated, default-deny V1 relational
-baseline; table existence does not make product persistence or a business
-workflow live. The Role Outreach tab is the first exception: setting up a Role's
-sending and the launch gate read and write PostgreSQL through
-`private.setup_role_sending` and `private.launch_campaign`. A Role owns one
-sending domain and up to three mailboxes on it, each mailbox carrying the person
-it sends as; archiving a Role stops its campaign and keeps the domain and
-mailboxes attached, so un-archiving restores them. The warm-up readiness policy
-and Provena's fifteen-a-day per-mailbox cap are stored rows rather than
-constants, and nothing enforces that cap yet because nothing sends yet. That slice
-appends an outbox row and makes no provider call; the generic
-`dispatch-outbox-v1` publishes it to Inngest, where no function consumes it yet,
-so no external side effect exists. The worker-only warm-up sync functions exist
-in the database and the worker database handle implements the
-`SendingSyncStore` port over them. `reconcile-provider-v1` observes warm-up
-state from Instantly every fifteen minutes when `INSTANTLY_API_KEY` is
-configured, configures a newly set-up mailbox once, and carries an unsent
-mailbox's edited identity to the provider; without a key the global connection
-row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
-The workflows app also exposes
-one authenticated internal route, `POST /api/internal/sending-orders`, that
-checks a sending domain's availability or simulates an order through the
-Instantly adapter when `INSTANTLY_API_KEY` is configured and answers
-`unverified` otherwise; it makes no order, returns no price, and no checked web
-code calls it yet. The Roles home is a read-only exception: its
-lifecycle tabs, event-derived health, and Role route identity load through
-active-Member-pair-checked protected functions. Contacted/In-sequence remains
-explicitly unavailable until Engineer B publishes B-A1-READ; A1 does not inspect
-B-owned tables as a substitute. A live Role overview shows persisted identity
-but keeps setup facts unavailable or empty instead of presenting fixture facts
-as stored truth. Its publish checklist is exactly JD, Slack channel, and warmed
-inbox; all three currently render unavailable while the A1 setup projection and
-B-A1-READ are absent. The Role Overview transcript panel is now a live A2
-exception: an active Member can paste text or privately upload a validated
-`.txt`, `.md`, or `.vtt` file, and immutable transcript versions and stable
-source lines load from PostgreSQL after reload. Uploaded bytes use the private
-`intake-transcripts` Storage bucket. An active Member can request asynchronous
-Role Brain extraction from the latest transcript. The dedicated
-`dispatch-a2-outbox-v1` drains exactly the two Role Brain events every minute;
-`provena/role-brain.generate.requested.v1` and
+still render deterministic fixture-backed product states, and the database layer
+is the generic foundation plus a precreated, default-deny V1 relational
+baseline: a table existing does not make product persistence or a business
+workflow live. What follows is the list of exceptions: the slices that do read
+and write PostgreSQL, and the few that reach a provider. Everything not named
+here is fixture-backed or inactive.
+
+### Role sending and outreach
+
+The Role Outreach tab is the deepest live slice. Setting up a Role's sending,
+adding a mailbox to a domain the Role already has, correcting the person an
+unsent mailbox sends as, retiring a refused domain, and the launch gate read and
+write PostgreSQL through `private.setup_role_sending`,
+`private.add_role_sending_mailbox`, `private.update_sending_inbox_identity`,
+`private.retire_role_sending` and `private.launch_campaign`.
+
+A Role owns one live sending domain and up to three mailboxes on it, each
+mailbox carrying the person it sends as: a required first name, last name and
+title. Nothing is sent to Instantly as an account signature; Provena composes
+the closing itself, and `composeSenderClosing` in `packages/domain` is the one
+function that produces it: the sender's name, then the title and the Company as
+`Head of Talent @ Warp`, with no closing word. Sequence copy generation is not
+built, so nothing consumes that composer yet apart from the fixture-backed
+candidate preview.
+
+A second or third mailbox can be added after setup while the domain is
+provisioning, warming or ready. A mailbox's person can be corrected until it has
+sent, after which the card says why it cannot. An order the provider refused for
+a reason a CPL can fix is retired — domain and mailboxes together — so a
+different domain can be set up with the same people, while the refused name
+stays claimed and the draft campaign is left alone. Retiring is refused once a
+mailbox has sent, and while the Role's campaign is launched or paused — a state
+no interface can currently reach. Any active Member can retire. The warm-up
+readiness policy and Provena's fifteen-a-day per-mailbox cap are stored rows
+rather than constants. Nothing enforces that cap yet because nothing sends yet,
+and it is deliberately never written to the provider: the Instantly account
+adapter has no path for `daily_limit`, and the figure the provider reports back
+is display-only. The constraint trigger `roles_archive_stops_campaign` stops a
+Role's campaign if the Role is archived and leaves its domain and mailboxes
+attached, so un-archiving would restore them; no command archives a Role yet,
+so nothing reaches that trigger.
+
+The setup command itself writes durable intent, appends an outbox row and
+contacts no provider. The provider is reached on either side of it: by the
+dialog before the write, through the internal route described below, and by the
+worker after it. The generic `dispatch-outbox-v1` publishes that row to Inngest,
+where `provision-role-sending-v1` orders the Google done-for-you domain and its
+mailboxes at Instantly through a provider effect keyed on the event when
+`INSTANTLY_API_KEY` is configured; without one the order fails closed as
+`provider_not_configured`. These are paid, irreversible orders. Adding a mailbox
+to an ordered domain appends its own outbox row, and the same consumer turns it
+into an extra-accounts order on the domain the Role already has. The worker-only
+warm-up sync functions exist in the database and the worker database handle
+implements the `SendingSyncStore` port over them; `reconcile-provider-v1`
+observes warm-up state from Instantly every fifteen minutes when
+`INSTANTLY_API_KEY` is configured, configures a newly set-up mailbox once, and
+carries an unsent mailbox's edited identity to the provider. Without a key the
+global connection row reads `disconnected`/`provider_not_configured` and no
+mailbox is touched.
+
+The workflows app also exposes one authenticated internal route,
+`POST /api/internal/sending-orders`, that checks a sending domain's availability
+or simulates an order through the Instantly adapter when `INSTANTLY_API_KEY` is
+configured and answers `unverified` otherwise; it places no order and returns no
+price. The web app calls it from one server-only client with the shared
+`INTERNAL_SERVICE_TOKEN`: the Setup Sending dialog checks the domain when the
+CPL leaves the field (never per keystroke) and simulates the whole order before
+`setup_role_sending` writes, so a taken or restricted domain and a refused
+mailbox name are reported against the field or row first. An `unverified`
+answer, including the route being unreachable, lets the order through with a
+note that it is confirmed when placed. That check asks the provider, not
+Provena's own rows: `private.check_sending_domain_availability` exists and has
+an adapter, but nothing calls it, and it must not be described as the check the
+dialog performs.
+
+### Roles home and the Role overview
+
+The Roles home is a read-only exception: its lifecycle tabs, event-derived
+health, and Role route identity load through active-Member-pair-checked
+protected functions. Contacted/In-sequence remains explicitly unavailable until
+Engineer B publishes B-A1-READ; A1 does not inspect B-owned tables as a
+substitute. A live Role overview shows persisted identity but keeps setup facts
+unavailable or empty instead of presenting fixture facts as stored truth. Its
+publish checklist is exactly JD, Slack channel, and warmed mailbox; all three
+currently render unavailable while the A1 setup projection and B-A1-READ are
+absent. The remaining Role panels are still fixture-backed until their vertical
+slices land; the Sourcing page's Strategy workspace is the exception described
+below, while its A5 area remains a disabled sample.
+
+### Role Brain (A2)
+
+The Role Overview transcript panel is a live A2 exception: an active Member can
+paste text or privately upload a validated `.txt`, `.md`, or `.vtt` file, and
+immutable transcript versions and stable source lines load from PostgreSQL after
+reload. Uploaded bytes use the private `intake-transcripts` Storage bucket. An
+active Member can request asynchronous Role Brain extraction from the latest
+transcript. The dedicated `dispatch-a2-outbox-v1` drains exactly the two Role
+Brain events every minute; `provena/role-brain.generate.requested.v1` and
 `provena/role-brain.diff.requested.v1` are consumed by the Role Brain workers,
 which reload transcript text inside
 sensitive steps, call OpenAI Structured Outputs with `store: false`, and validate
@@ -62,14 +119,15 @@ accepted proposals creates at most one new unapproved human-edit version, while
 an all-rejected set creates none. Diff generation never changes Brain pointers,
 and application preserves the prior approved pointer and relocks the tabs.
 Missing configuration, provider credits, refusal, timeout, invalid output, and
-exhausted retries are controlled visible states. Local and CI tests use synthetic
-transcripts and fake provider responses. Four mutually exclusive dispatchers
-now drain the registered outbox lanes: A2 publishes exactly the two Role Brain
-events, A3 publishes exactly the Company Brain event, A4 publishes exactly
-the Strategy generation and Strategy-agent response events, and the generic
-dispatcher publishes registered events outside those sets. The role-sending
-event has no checked consumer yet. An active Member can edit any current
-Brain section; each save
+exhausted retries are controlled visible states. Local and CI tests use
+synthetic transcripts and fake provider responses. Four mutually exclusive
+dispatchers now drain the registered outbox lanes: A2 publishes exactly the two
+Role Brain events, A3 publishes exactly the Company Brain event, A4 publishes
+exactly the Strategy generation and Strategy-agent response events, and the
+generic dispatcher publishes registered events outside those sets. The generic
+lane publishes Role-sending events, which `provision-role-sending-v1` consumes.
+The capability-specific dispatchers cannot claim Outreach or Engineer B events.
+An active Member can edit any current Brain section; each save
 creates an immutable human-authored version, preserves item/evidence lineage,
 and requires an explicit exemption for a source-free fact. Exact-current
 approval is append-only and supplies the A2 Brain readiness operand. Draft or
@@ -77,6 +135,9 @@ stale approval locks the existing Sourcing, Candidates, and Outreach tab
 controls; exact current approval unlocks them, and a later edit relocks them.
 Approval does not activate the Draft Role or call a provider or Engineer B
 command. Direct sub-route enforcement is not implemented by this fallback.
+
+### Strategy workspace and agent (A4)
+
 The database now gives every Role a Strategy root and exposes active-pair-checked
 Strategy generation, explicit retry, and stable workspace-read functions. A
 request succeeds only from an exact approved Role Brain plus a supported current
@@ -120,6 +181,9 @@ readiness but starts no Sourcing Run, and the internal transactional lock helper
 is reserved for the future A5 start command. Sourcing Runs, candidates,
 expansion, review, and imports remain absent or an unmistakably labelled,
 disabled sample until their own slices; no sample control mutates or navigates.
+
+### Create Role and Company Brain (A3)
+
 Create Role can atomically persist a Draft for an existing
 active Company or create a Company inline on final submission. The new-Company
 path requires a name, accepts an optional normalized domain, and creates the
@@ -167,34 +231,53 @@ responses, never paid calls. This stack did not deploy A3, activate a hosted
 provider account, call OpenAI live, or add Crunchbase. The Companies home remains
 deterministic preview data, but its Warp and Nimbus rows are labelled and
 non-navigable so they cannot masquerade as persisted Company detail.
-The remaining Role panels are still fixture-backed until their vertical slices
-land; the Sourcing page's Strategy workspace is the exception above, while its
-A5 area remains a disabled sample. The Company page suppression card and its modal persist: adding and
-revoking a person writes through `private.apply_company_suppression` and
+
+### Company suppression, Auth, and Settings
+
+The Company page suppression card and its modal persist: adding and revoking a
+person writes through `private.apply_company_suppression` and
 `private.revoke_company_suppression`, and the matching check reads
-`private.find_active_company_suppressions`. Auth now has checked Google-only
-OAuth initiation, PKCE callback, SSR cookie handling, fail-closed
-admission/binding, continuing active-Member guards, shell identity, and logout;
-local/CI browser tests use only synthetic Supabase identities. Manual local
-Google OAuth can privately configure three operator emails once per worktree;
-the documented development command restores those active Members after a
-database reset without putting their addresses in Git, seeds, arguments, logs,
-or audits.
-Settings now lists active Members from PostgreSQL and provides audited
+`private.find_active_company_suppressions`. The Company page's sending register
+is a read-only projection of the same stored domains and mailboxes the Outreach
+tab sets up; setup belongs to a Role, so the register records and never orders.
+
+Auth has checked Google-only OAuth initiation, PKCE callback, SSR cookie
+handling, fail-closed admission/binding, continuing active-Member guards, shell
+identity, and logout; local/CI browser tests use only synthetic Supabase
+identities. Manual local Google OAuth can privately configure three operator
+emails once per worktree; the documented development command restores those
+active Members after a database reset without putting their addresses in Git,
+seeds, arguments, logs, or audits.
+
+Settings lists active Members from PostgreSQL and provides audited
 add/reactivation and final-Member-safe revocation commands; revocation blocks
-the next guarded request without globally deleting Supabase sessions. Hosted
-Auth, Member bootstrap, and provider-account activation remain environment-owned
-release decisions. The checked A2 Role Brain, A3 Company Brain, and default-off
-A4 Strategy generator/agent adapters are the only AI execution paths that can
-make a provider network request. A4 requires an independent exact-`1` gate per
-capability plus the shared key, and its inactive prompts still block new intent,
-so checked default composition makes no A4 call. The no-order Instantly verification/simulation
-route and the Instantly reconciler described above are the only other checked
-provider network paths. Other product mutations remain inactive
-until their feature-owned vertical slices land. Verify this boundary in the code and `README.md`; update
-this section and the README when it changes. Never invent an API, table,
-provider capability, or deployment merely because a target document describes
-it.
+the next guarded request without globally deleting Supabase sessions. The
+Settings Instantly connection card is stored truth: it reads the global
+connection row's status, last check time and error code, plus mailbox counts by
+warm-up state across every Role, through
+`private.load_sending_connection_summary`. The first probe creates that row, so
+an environment that has never probed has none and the card reads "Not
+configured" rather than claiming a connection. The HeyReach and Slack cards
+render a placeholder from a constant until their slices land.
+
+### What is still inactive
+
+Hosted Auth, Member bootstrap, and provider-account activation remain
+environment-owned release decisions. The checked A2 Role Brain, A3 Company
+Brain, and default-off A4 Strategy generator/agent adapters are the only AI
+execution paths that can make a provider network request. A4 requires an
+independent exact-`1` gate per capability plus the shared key, and its inactive
+prompts still block new intent, so checked default composition makes no A4 call.
+The only other checked provider network paths are the no-order Instantly
+verification/simulation route, `provision-role-sending-v1`'s domain and mailbox
+orders, and the `reconcile-provider-v1` probe and warm-up sync. Nothing sends
+email, and no Slack, HeyReach, webhook, or enrichment integration is wired.
+Other product mutations remain inactive until their feature-owned vertical
+slices land.
+
+Verify this boundary in the code and `README.md`; update this section and the
+README when it changes. Never invent an API, table, provider capability, or
+deployment merely because a target document describes it.
 
 ## Sources of truth
 

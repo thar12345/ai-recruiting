@@ -666,7 +666,7 @@ async function seedSendingInfrastructure(
     await query(
       `insert into app.sending_inboxes (
          id, sending_domain_id, company_id, local_part, email,
-         first_name, last_name, signature_text,
+         first_name, last_name, title,
          warmup_status, warmup_enabled, slow_ramp_enabled,
          warmup_started_at, warmup_health_score, safe_to_send_at,
          health_status, last_health_sync_at
@@ -706,7 +706,7 @@ async function seedSendingInfrastructure(
         hoursAgo(now, 2),
         inbox.firstName,
         inbox.lastName,
-        inbox.signatureText,
+        inbox.title,
       ],
     );
   }

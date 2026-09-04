@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./campaign-copy/ingress": "./src/campaign-copy/ingress.ts",
     "./company-brain/openai": "./src/company-brain/openai-company-brain.ts",
     "./jd-extraction": {
       "types": "./src/jd-extraction/index.ts",
@@ -28,13 +29,13 @@
   "dependencies": {
     "@instantlyai/sdk": "1.0.0-beta.1",
     "@provena/application": "workspace:*",
+    "@provena/domain": "workspace:*",
     "openai": "7.9.0",
     "parse5": "8.0.1",
     "server-only": "0.0.1",
     "zod": "4.4.3"
   },
   "devDependencies": {
-    "@provena/domain": "workspace:*",
     "vitest": "4.1.11"
   }
 }

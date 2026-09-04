@@ -43,6 +43,7 @@ vi.mock("@provena/config/workflows", () => ({
 
 vi.mock("@provena/database", () => ({
   providerIdempotencyFor: vi.fn(),
+  provisioningStoreFor: vi.fn(),
   sendingSyncStoreFor: vi.fn(),
   createDatabase: vi.fn(() => ({
     claim: vi.fn(),
@@ -128,7 +129,7 @@ import { GET, PUT } from "./route";
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 
 describe("Inngest serve route", () => {
-  it("exposes the canary plus the exact isolated A2/A3/A4 jobs and provider reconciler in local mode", async () => {
+  it("exposes the canary plus the exact isolated A2/A3/A4 jobs, provider reconciler, and sending provisioner in local mode", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
         headers: { Accept: "application/json" },
@@ -139,7 +140,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 17,
+      function_count: 18,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -171,7 +172,7 @@ describe("Inngest serve route", () => {
     expect(createOpenAIStrategyAgent).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the seventeen function ids the deploy workflows assert", async () => {
+  it("registers exactly the eighteen function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -214,6 +215,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-generate-strategy-v1", 1],
         ["provena-workflows-generate-strategy-v1-failure", 1],
         ["provena-workflows-infrastructure-canary", 0],
+        ["provena-workflows-provision-role-sending-v1", 2],
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-respond-to-strategy-message-v1", 1],
         ["provena-workflows-respond-to-strategy-message-v1-failure", 1],

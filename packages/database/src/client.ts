@@ -16,12 +16,14 @@ import type {
   OperatorAlertPort,
   OutboxDispatchPort,
   ProviderIdempotencyPort,
+  ProvisioningStore,
   RoleBrainDiffPort,
   RoleBrainPort,
   RoleBrainGenerationPort,
   RoleBrainReviewPort,
   RoleDashboardPort,
   RoleIntakePort,
+  SendingConnectionPort,
   SendingSyncStore,
   StrategyAgentCommandStore,
   StrategyAgentProposalCommandStore,
@@ -64,6 +66,7 @@ import {
   type CompanySuppressionActorSession,
 } from "./company-suppression-repository.ts";
 import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
+import { createSendingConnectionRepository } from "./sending-connection-repository.ts";
 import { createRoleDashboardRepository } from "./role-dashboard-repository.ts";
 import { createRoleBrainRepository } from "./role-brain-repository.ts";
 import { createRoleBrainDiffRepository } from "./role-brain-diff-repository.ts";
@@ -77,6 +80,10 @@ import {
   createProviderEffectRepository,
   type ProviderEffectStore,
 } from "./provider-effect-repository.ts";
+import {
+  createProvisioningRepository,
+  type ProvisioningDatabaseStore,
+} from "./provisioning-repository.ts";
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
 import {
   createSendingSyncRepository,
@@ -121,8 +128,10 @@ export interface Database
     MemberAdministrationPort,
     OutreachSendingPort,
     OperatorAlertPort,
+    SendingConnectionPort,
     OutboxDispatchPort,
     ProviderEffectStore,
+    ProvisioningDatabaseStore,
     RoleBrainDiffPort,
     RoleBrainGenerationPort,
     RoleBrainPort,
@@ -307,6 +316,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const sendingConnection = createSendingConnectionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const roleDashboard = createRoleDashboardRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -344,6 +357,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sendingSync = createSendingSyncRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const provisioning = createProvisioningRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -692,6 +709,32 @@ export function createDatabase(
       }
       return memberAdministration.addAllowlistMember(...arguments_);
     },
+    addRoleSendingMailbox: async (
+      ...arguments_: Parameters<OutreachSendingPort["addRoleSendingMailbox"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.addRoleSendingMailbox(...arguments_);
+    },
+    retireRoleSending: async (
+      ...arguments_: Parameters<OutreachSendingPort["retireRoleSending"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.retireRoleSending(...arguments_);
+    },
+    updateSendingInboxIdentity: async (
+      ...arguments_: Parameters<
+        OutreachSendingPort["updateSendingInboxIdentity"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return outreachSending.updateSendingInboxIdentity(...arguments_);
+    },
     bindAuthenticatedMember: async (
       ...arguments_: Parameters<MemberAccessPort["bindAuthenticatedMember"]>
     ) => {
@@ -822,6 +865,43 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return sendingSync.recordSendingInboxProvisioned(...arguments_);
     },
+    // The provisioning consumer's store, reachable from the worker runtime
+    // only; `provisioningStoreFor(database)` presents these members as the port.
+    loadRoleSendingIntent: async (
+      ...arguments_: Parameters<ProvisioningStore["loadIntent"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return provisioning.loadRoleSendingIntent(...arguments_);
+    },
+    loadRoleSendingMailboxIntent: async (
+      ...arguments_: Parameters<ProvisioningStore["loadMailboxIntent"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return provisioning.loadRoleSendingMailboxIntent(...arguments_);
+    },
+    recordSendingDomainOrdered: async (
+      ...arguments_: Parameters<ProvisioningStore["recordDomainOrdered"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return provisioning.recordSendingDomainOrdered(...arguments_);
+    },
+    recordSendingDomainFailed: async (
+      ...arguments_: Parameters<ProvisioningStore["recordDomainFailed"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return provisioning.recordSendingDomainFailed(...arguments_);
+    },
+    recordSendingInboxOrderFailed: async (
+      ...arguments_: Parameters<ProvisioningStore["recordInboxOrderFailed"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return provisioning.recordSendingInboxOrderFailed(...arguments_);
+    },
     loadRoleOutreachSetup: async (
       ...arguments_: Parameters<OutreachSendingPort["loadRoleOutreachSetup"]>
     ) => {
@@ -829,6 +909,16 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return outreachSending.loadRoleOutreachSetup(...arguments_);
+    },
+    loadSendingConnectionSummary: async (
+      ...arguments_: Parameters<
+        SendingConnectionPort["loadSendingConnectionSummary"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingConnection.loadSendingConnectionSummary(...arguments_);
     },
     loadRoleActivity: async (
       ...arguments_: Parameters<RoleDashboardPort["loadRoleActivity"]>

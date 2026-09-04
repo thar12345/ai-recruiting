@@ -288,12 +288,19 @@ export {
   type RevokeAllowlistMemberResult,
 } from "./member-administration.ts";
 export {
+  addRoleSendingMailbox,
   checkSendingDomainAvailability,
   launchCampaign,
   loadRoleOutreachSetup,
   maximumRoleInboxes,
+  retireRoleSending,
   setupRoleSending,
+  updateSendingInboxIdentity,
   projectRoleOutreachSetup,
+  type AddRoleSendingMailboxCommand,
+  type AddRoleSendingMailboxError,
+  type AddRoleSendingMailboxPortResult,
+  type AddRoleSendingMailboxResult,
   type CampaignLaunchBlocked,
   type CampaignSnapshot,
   type LaunchCampaignCommand,
@@ -309,10 +316,19 @@ export {
   type OutreachForbidden,
   type OutreachRoleNotFound,
   type OutreachSendingPort,
+  type RetiredSendingMailbox,
+  type RetireRoleSendingCommand,
+  type RetireRoleSendingError,
+  type RetireRoleSendingPortResult,
+  type RetireRoleSendingResult,
   type RoleOutreachSetup,
   type RoleOutreachSetupSnapshot,
   type SendingDomainAvailability,
   type SendingDomainSnapshot,
+  type UpdateSendingInboxIdentityCommand,
+  type UpdateSendingInboxIdentityError,
+  type UpdateSendingInboxIdentityPortResult,
+  type UpdateSendingInboxIdentityResult,
 } from "./outreach-sending.ts";
 export {
   type OperatorAlert,
@@ -336,6 +352,12 @@ export {
   type OutboxHealthPort,
   type OutboxHealthReport,
 } from "./outbox-observability.ts";
+export type {
+  CampaignBodyModel,
+  CampaignBodySanitizerPort,
+  CampaignBodySanitizationResult,
+  CampaignCopyRefusal,
+} from "./campaign-copy.ts";
 export {
   describeOutreachSendRequest,
   type ContactEnrichmentOutcome,
@@ -395,6 +417,16 @@ export {
   type WarmupEnablement,
 } from "./sending-infrastructure-port.ts";
 export {
+  isSendingConnectionProvider,
+  loadSendingConnectionSummary,
+  sendingConnectionProviders,
+  type ConnectionSummary,
+  type SendingConnectionPort,
+  type SendingConnectionProvider,
+  type SendingConnectionStatus,
+  type SendingMailboxCounts,
+} from "./sending-connection.ts";
+export {
   connectionStatuses,
   describeSyncWrite,
   isValidConnectionProbe,
@@ -425,6 +457,39 @@ export {
   type SyncMailboxCandidate,
   type SyncWriteDescription,
 } from "./sending-sync-store.ts";
+export {
+  isSendingOrderFailureCode,
+  isValidRoleSendingIntentQuery,
+  isValidRoleSendingMailboxIntentQuery,
+  isValidSendingDomainFailure,
+  isValidSendingDomainOrder,
+  isValidSendingInboxOrderFailure,
+  sendingOrderFailureCodes,
+  type ProvisioningStore,
+  type RoleSendingIntent,
+  type RoleSendingIntentMailbox,
+  type RoleSendingIntentQuery,
+  type RoleSendingMailboxIntent,
+  type RoleSendingMailboxIntentQuery,
+  type SendingDomainFailure,
+  type SendingDomainOrder,
+  type SendingDomainOrderRecord,
+  type SendingInboxOrderFailure,
+  type SendingOrderFailureCode,
+} from "./provisioning-store.ts";
+export {
+  domainOrderEffectName,
+  mailboxCeilingReasonCode,
+  mailboxOrderEffectName,
+  provisionRoleSending,
+  provisionRoleSendingMailbox,
+  type ProvisionRoleSendingCommand,
+  type ProvisionRoleSendingMailboxCommand,
+  type ProvisionRoleSendingPorts,
+  type ProvisionRoleSendingResult,
+  type RoleSendingProvisionTelemetryEventName,
+  type RoleSendingProvisionTelemetryPort,
+} from "./provision-role-sending.ts";
 export {
   executeProviderEffect,
   providerEffectFollowUp,

@@ -5,7 +5,7 @@ select plan(71);
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260904060000'
+    where revision = '20260904060001'
       and minimum_runtime_revision = '20260827114317'
   ),
   'Strategy review records the additive schema revision'

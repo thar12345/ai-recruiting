@@ -5,7 +5,7 @@ select plan(63);
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision='20260904070000'
+    where revision='20260904070001'
       and minimum_runtime_revision='20260827114317'
   ),
   'Strategy agent records the additive schema revision'

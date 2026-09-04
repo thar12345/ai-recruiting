@@ -76,7 +76,7 @@ const candidateKeys = Object.freeze([
   "providerMappingId",
   "sendingDomainId",
   "sendingInboxId",
-  "signatureText",
+  "title",
   "warmupStatus",
 ]);
 const observationKeys = Object.freeze(["domainStatus", "inboxStatus"]);
@@ -215,7 +215,7 @@ function mapCandidate(
     providerMappingId: readNullableUuid(createError, row.providerMappingId),
     sendingDomainId: readUuid(createError, row.sendingDomainId),
     sendingInboxId: readUuid(createError, row.sendingInboxId),
-    signatureText: readText(createError, row.signatureText),
+    title: readText(createError, row.title),
     warmupStatus: readMember<InboxWarmupStatus>(
       createError,
       row.warmupStatus,
@@ -247,7 +247,7 @@ export function createSendingSyncRepository(
             listed.email as "email",
             listed.first_name as "firstName",
             listed.last_name as "lastName",
-            listed.signature_text as "signatureText",
+            listed.title as "title",
             listed.warmup_status as "warmupStatus",
             listed.has_sent as "hasSent",
             listed.provider_mapping_id as "providerMappingId",

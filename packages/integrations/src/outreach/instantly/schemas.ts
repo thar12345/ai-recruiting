@@ -104,7 +104,6 @@ export const accountSchema = z.looseObject({
   first_name: z.string(),
   last_name: z.string(),
   setup_pending: z.boolean(),
-  signature: z.string().nullable().optional(),
   stat_warmup_score: z.number().nullable().optional(),
   status: z.number().int(),
   timestamp_warmup_start: optionalInstant,

@@ -123,15 +123,31 @@ handling. The checked candidate pipeline slice adds the guarded transition
 function that is the only way a candidacy changes state, its legal graph
 mirrored in `packages/domain`, and the append-only event log every transition
 writes. The checked outreach sending slice is the first product persistence:
-guarded functions set up a Role's sending domain and up to three mailboxes, each
-carrying the person it sends as, and refuse a launch whose warm-up,
-client-review or publication gates are unmet. The readiness thresholds and
-Provena's fifteen-a-day per-mailbox cap are stored rows, so moving either is a
-settings change. Archiving a Role stops its campaign and keeps its domain and
-mailboxes attached, so un-archiving restores them. That slice appends one
-`app.outbox_events` row and makes no provider call; the generic
-`dispatch-outbox-v1` publishes it to Inngest, where no function consumes it yet,
-so no external side effect exists. The database also holds the worker-only
+guarded functions set up a Role's one live sending domain and up to three
+mailboxes, each carrying the person it sends as — a required first name, last
+name and title — add a second or third mailbox
+to a domain the Role already has, correct the person an unsent mailbox sends as,
+retire a refused domain and its mailboxes so a different domain can be set up
+with the same people, and refuse a launch whose warm-up, client-review or
+publication gates are unmet. Retiring is refused once a mailbox has sent and
+while the Role's campaign is launched or paused. No mailbox stores a free-text
+signature and none is sent to Instantly: Provena composes the closing itself, as
+the sender's name over the title and the Company, through the one
+`composeSenderClosing` function in `packages/domain`. Sequence copy generation
+is not built yet, so that composer has no send path to feed. The readiness thresholds and Provena's
+fifteen-a-day per-mailbox cap are stored rows, so moving either is a settings
+change. The constraint trigger `roles_archive_stops_campaign` stops a Role's
+campaign if the Role is archived and leaves its domain and mailboxes attached,
+so un-archiving would restore them; no command archives a Role yet, so nothing
+reaches that trigger. The setup command itself appends one `app.outbox_events`
+row and contacts no provider; the generic `dispatch-outbox-v1` publishes it to
+Inngest, where `provision-role-sending-v1`
+orders the Google done-for-you domain and its mailboxes at Instantly through a
+provider effect keyed on the event when `INSTANTLY_API_KEY` is configured, so a
+redispatch replays rather than reorders; without a key the order fails closed
+as `provider_not_configured`. A mailbox added to an ordered domain appends its
+own row, which the same consumer turns into an extra-accounts order rather than
+a second domain order. The database also holds the worker-only
 warm-up sync functions (list mailboxes to observe, record an observation under
 Provena's readiness gate, record a provisioned mailbox, record and read the
 connection probe), and the worker database handle implements the application's
@@ -158,9 +174,10 @@ and asynchronously extracts a nine-section grounded draft. Four mutually
 exclusive dispatchers drain registered outbox events every minute: the A2 lane
 publishes exactly the two Role Brain events, the A3 lane publishes exactly the
 Company Brain event, the A4 lane publishes exactly the Strategy generation and
-Strategy-agent response events, and the generic lane publishes the remaining registered events. The Role
-and Company Brain workers consume their respective events; the role-sending
-event has no checked consumer yet. The Role Brain workers reload transcript text inside sensitive
+Strategy-agent response events, and the generic lane publishes the remaining
+registered events. The Role and Company Brain workers consume their respective
+events, and `provision-role-sending-v1` consumes the role-sending events. The
+Role Brain workers reload transcript text inside sensitive
 steps, use OpenAI Structured Outputs with `store: false`, validate every item or
 proposal against same-Role transcript lines, and persist content-free
 operational summaries. A later transcript can be compared with the exact current
@@ -256,8 +273,7 @@ again.
 Company Brain, warmed sending infrastructure, and a Ready pool of approved
 candidates, plus a few carried further down the pipeline. It exists so outreach
 work can be built and demonstrated without waiting for the sourcing half of the
-product, and so the two- to three-week domain warmup is not a prerequisite for
-local work.
+product, and so the domain warm-up is not a prerequisite for local work.
 
 Every seeded candidate is moved through `private.transition_candidate`, so the
 fixture cannot contain a history the product could not have produced. Row
@@ -351,7 +367,7 @@ detail route.
 The activity column is explicitly unavailable pending B-A1-READ. The live
 Overview keeps unread setup facts unavailable rather than treating fixture
 values as stored truth. Its publish checklist contains only JD, Slack channel,
-and warmed inbox; each currently renders unavailable while the A1 setup
+and warmed mailbox; each currently renders unavailable while the A1 setup
 projection and B-A1-READ are absent. Brain approval is a separate live gate. The
 transcript panel persists pasted or privately uploaded `.txt`, `.md`,
 and `.vtt` intake transcripts. The Role Brain panel queues extraction, polls
@@ -369,11 +385,17 @@ current-Member reauthorization, real
 shell identity, and logout are implemented; the checked local/CI browser suite
 uses synthetic Supabase identities and never calls Google. The Settings Member
 list and add/reactivate/revoke actions are authoritative PostgreSQL-backed
-behavior, while its provider connection cards remain fixtures. Revocation
+behavior, and the Instantly connection card reads the stored connection row and
+mailbox warm-up counts through `private.load_sending_connection_summary`; a card
+with no probed row reads "Not configured". The HeyReach and Slack cards stay
+explicit placeholders until their slices land. Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
-above still belong to their vertical feature owners. Hosted Google Auth and A3
-provider-account activation remain inactive until separately approved.
+above still belong to their vertical feature owners. Nothing sends email: the
+checked Instantly paths order domains and mailboxes, probe the connection, and
+read warm-up state, and no campaign, lead, or send call exists. Hosted Google
+Auth and A3 provider-account activation remain inactive until separately
+approved.
 
 | Route                              | Current surface                                            |
 | ---------------------------------- | ---------------------------------------------------------- |
@@ -389,7 +411,7 @@ provider-account activation remain inactive until separately approved.
 | `/triage`                          | grouped reply list and thread workspace                    |
 | `/companies`                       | non-navigable deterministic Company preview                |
 | `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations       |
-| `/settings`                        | live member allowlist + fixture connection status          |
+| `/settings`                        | live member allowlist + stored Instantly connection        |
 | `/dev/design-system` (development) | colour, typography, and component reference                |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
@@ -415,10 +437,17 @@ Inngest Dev Server shows registered functions, events, runs, retries, steps,
 and output.
 
 The workflows app also serves `POST /api/internal/sending-orders`, which the
-web app will call with the shared `INTERNAL_SERVICE_TOKEN` to check a sending
-domain or simulate an order. Without `INSTANTLY_API_KEY` it answers
-`{ "outcome": "unverified", "reason": "not_configured" }`; it never places an
-order or returns a price.
+web app calls with the shared `INTERNAL_SERVICE_TOKEN` from
+`apps/web/src/lib/workflows/sending-orders-client.ts` to check a sending
+domain when the CPL leaves the Setup Sending dialog's domain field and to
+simulate the whole order before it is recorded. Without `INSTANTLY_API_KEY` it
+answers `{ "outcome": "unverified", "reason": "not_configured" }`, and the web
+app treats an unreachable route the same way: the order is still recorded and
+the card notes that it is confirmed when placed. It never places an order or
+returns a price. That check asks Instantly, not Provena's own rows:
+`private.check_sending_domain_availability` exists and is adapted through the
+port, but nothing calls it, because a name free in our records can still be
+registered to someone else.
 
 ```sh
 pnpm --filter @provena/workflows test

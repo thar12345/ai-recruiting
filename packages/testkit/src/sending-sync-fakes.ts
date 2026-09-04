@@ -79,8 +79,8 @@ export type SendingInboxRow = {
   safeToSendAt: Date | null;
   sendingDomainId: string;
   sendingInboxId: string;
-  signatureText: string;
   slowRampEnabled: boolean;
+  title: string;
   warmupHealthScore: number | null;
   warmupInboxCount: number | null;
   warmupSentCount: number | null;
@@ -118,7 +118,7 @@ export type SendingInboxSeed = Readonly<{
   retiredAt?: Date | null;
   sendingDomainId: string;
   sendingInboxId: string;
-  signatureText?: string;
+  title?: string;
   warmupStartedAt?: Date | null;
   warmupStatus?: InboxWarmupStatus;
 }>;
@@ -209,8 +209,8 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
         safeToSendAt: null,
         sendingDomainId: seed.sendingDomainId,
         sendingInboxId: seed.sendingInboxId,
-        signatureText: seed.signatureText ?? "Sample Mailbox",
         slowRampEnabled: true,
+        title: seed.title ?? "Sample Title",
         warmupHealthScore: null,
         warmupInboxCount: null,
         warmupSentCount: null,
@@ -266,7 +266,7 @@ export class InMemorySendingSyncStore implements SendingSyncStore {
           providerMappingId: inbox.providerMappingId,
           sendingDomainId: inbox.sendingDomainId,
           sendingInboxId: inbox.sendingInboxId,
-          signatureText: inbox.signatureText,
+          title: inbox.title,
           warmupStatus: inbox.warmupStatus,
         }),
       );

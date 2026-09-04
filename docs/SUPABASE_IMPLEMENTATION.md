@@ -39,6 +39,10 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
+The current checked inventory contains 46 uniquely versioned migrations through
+`20260904090000`; the interleaved September 4 sending and A4 migrations retain
+their distinct revision rows.
+
 ```text
 supabase/
 ├── config.toml                       # local Auth, Storage, API, mail, and database configuration
@@ -50,11 +54,16 @@ supabase/
 │   ├── 20260904010000_activate_company_brain_recovery.sql
 │   ├── 20260904020000_activate_company_brain_edits.sql
 │   ├── 20260904030000_activate_company_brain_refresh.sql
-│   ├── 20260904040000_activate_strategy_generation.sql
-│   ├── 20260904050000_fix_strategy_workspace_prerequisites.sql
-│   ├── 20260904060000_activate_strategy_review.sql
-│   ├── 20260904070000_activate_strategy_agent.sql
-│   ├── 20260904080000_seed_strategy_openai_prompts.sql
+│   ├── 20260904040000_add_role_sending_mailbox.sql
+│   ├── 20260904040001_activate_strategy_generation.sql
+│   ├── 20260904050000_sending_card_commands.sql
+│   ├── 20260904050001_fix_strategy_workspace_prerequisites.sql
+│   ├── 20260904060000_sending_connection_summary.sql
+│   ├── 20260904060001_activate_strategy_review.sql
+│   ├── 20260904070000_mailbox_title.sql
+│   ├── 20260904070001_activate_strategy_agent.sql
+│   ├── 20260904080000_launch_gate_requires_sequence.sql
+│   ├── 20260904080001_seed_strategy_openai_prompts.sql
 │   └── 20260904090000_fix_strategy_agent_grounding.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
@@ -69,10 +78,15 @@ supabase/
 │   ├── 22_company_brain_recovery.test.sql
 │   ├── 23_company_brain_edits.test.sql
 │   ├── 24_company_brain_refresh.test.sql
+│   ├── 25_add_role_sending_mailbox.test.sql
 │   ├── 25_strategy_generation.test.sql
+│   ├── 26_sending_card_commands.test.sql
 │   ├── 26_strategy_review.test.sql
+│   ├── 27_sending_connection_summary.test.sql
 │   ├── 27_strategy_agent.test.sql
+│   ├── 28_mailbox_title.test.sql
 │   ├── 28_strategy_openai_prompts.test.sql
+│   ├── 29_launch_gate_requires_sequence.test.sql
 │   └── 29_strategy_agent_grounding.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
@@ -342,9 +356,10 @@ not weaken release verification.
 
 At the A4 P6 stack head, the checked maximum and web minimum revisions are
 `20260904090000`; proposal confirmation needs that revision's corrected
-mixed-source grounding planner. The worker minimum remains `20260904070000`
-because worker execution does not call the corrected helper. The database
-compatibility floor remains the additive foundation revision `20260827114317`.
+mixed-source grounding planner. The worker minimum is `20260904080000` for the
+combined release contract; worker execution does not call the corrected helper.
+The database compatibility floor remains the additive foundation revision
+`20260827114317`.
 These are repository compatibility declarations, not evidence that a migration
 was applied to a hosted project.
 
@@ -1040,18 +1055,21 @@ Create the reusable infrastructure foundation in this order:
     person identity, and the worker-only warm-up sync store.
 19. A3 Company Brain generation, reads, recovery, immutable edits, and monthly
     refresh in five forward migrations ending at `20260904030000`.
-20. A4 Strategy generation roots, canonical schema-v2 content/provenance,
+20. Role-sending add-mailbox, corrective/retirement commands, stored connection
+    summary, required mailbox title, and sequence-complete launch gate in five
+    forward migrations ending at `20260904080000`.
+21. A4 Strategy generation roots, canonical schema-v2 content/provenance,
     protected Member commands, and fenced worker/recovery functions in
-    `20260904040000`, followed by the P2 total workspace-readiness projection in
-    `20260904050000`.
-21. A4 P3 direct review, schema-tagged Feedback, exact-current approval, and the
-    worker-only readiness/internal lock seam in `20260904060000`.
-22. A4 P4 private Strategy conversation, exact-history agent turns, grounded
+    `20260904040001`, followed by the P2 total workspace-readiness projection in
+    `20260904050001`.
+22. A4 P3 direct review, schema-tagged Feedback, exact-current approval, and the
+    worker-only readiness/internal lock seam in `20260904060001`.
+23. A4 P4 private Strategy conversation, exact-history agent turns, grounded
     proposals, confirmation-only mutation, and fenced worker/recovery functions
-    in `20260904070000`.
-23. A4 P5 fixed, reviewed Strategy generation and agent prompt rows, both
-    inactive, in `20260904080000`.
-24. A4 P6 mixed-source Strategy-agent grounding correction in
+    in `20260904070001`.
+24. A4 P5 fixed, reviewed Strategy generation and agent prompt rows, both
+    inactive, in `20260904080001`.
+25. A4 P6 mixed-source Strategy-agent grounding correction in
     `20260904090000`, preserving inherited sources for unchanged items and
     attributing only new or changed items to the originating Member message.
 

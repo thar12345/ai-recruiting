@@ -10,7 +10,8 @@ import {
   type CampaignLaunchGate,
   type SendingPolicy,
   type OutreachSetupState,
-  type SendingIdentity,
+  type SendingDomainStatus,
+  type ProposedSenderName,
   type SendingInboxReadiness,
   type SendingInboxSnapshot,
 } from "@provena/domain";
@@ -33,10 +34,18 @@ export type OutreachActor = Readonly<{
 
 export type SendingDomainSnapshot = Readonly<{
   domainName: string;
+  /**
+   * Why the order failed, as the provisioning worker recorded it. Null while
+   * the domain has not failed, and null for a failed domain the loader cannot
+   * yet describe; the card then hands the failure to Provena rather than
+   * naming a fix it cannot vouch for.
+   */
+  failureCode: string | null;
   id: string;
   orderedAt: Date | null;
-  status:
-    "failed" | "provisioning" | "ready" | "requested" | "retired" | "warming";
+  /** When the provider accepted the order; null until it has. */
+  provisioningStartedAt: Date | null;
+  status: SendingDomainStatus;
 }>;
 
 export type CampaignSnapshot = Readonly<{
@@ -75,7 +84,7 @@ export type SendingInboxDraft = Readonly<{
   firstName: string;
   lastName: string;
   localPart: string;
-  signatureText: string;
+  title: string;
 }>;
 
 export type SetupRoleSendingCommand = OutreachActor &
@@ -103,6 +112,79 @@ export type SetupRoleSendingPortResult =
         | "role_already_set_up"
         | "role_not_found"
         | "too_many_inboxes";
+    }>;
+
+export type AddRoleSendingMailboxCommand = OutreachActor &
+  Readonly<{
+    correlationId: string;
+    firstName: string;
+    idempotencyKey: string;
+    lastName: string;
+    localPart: string;
+    roleId: string;
+    title: string;
+  }>;
+
+export type AddRoleSendingMailboxPortResult =
+  | Readonly<{
+      outboxEventId: string;
+      outcome: "added" | "already_added";
+      sendingInboxId: string;
+    }>
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "domain_not_ready"
+        | "invalid_request"
+        | "local_part_taken"
+        | "role_not_found"
+        | "too_many_inboxes";
+    }>;
+
+export type UpdateSendingInboxIdentityCommand = OutreachActor &
+  Readonly<{
+    correlationId: string;
+    firstName: string;
+    lastName: string;
+    sendingInboxId: string;
+    title: string;
+  }>;
+
+export type UpdateSendingInboxIdentityPortResult = Readonly<{
+  outcome:
+    | "actor_forbidden"
+    | "already_sent"
+    | "inbox_not_found"
+    | "invalid_request"
+    | "updated";
+}>;
+
+export type RetireRoleSendingCommand = OutreachActor &
+  Readonly<{
+    correlationId: string;
+    roleId: string;
+  }>;
+
+/** One mailbox as it was described before its domain was retired. */
+export type RetiredSendingMailbox = Readonly<{
+  firstName: string;
+  lastName: string;
+  localPart: string;
+  title: string;
+}>;
+
+export type RetireRoleSendingPortResult =
+  | Readonly<{
+      mailboxes: readonly RetiredSendingMailbox[];
+      outcome: "retired";
+    }>
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "campaign_live"
+        | "has_sent"
+        | "nothing_to_retire"
+        | "role_not_found";
     }>;
 
 export type LaunchCampaignCommand = OutreachActor &
@@ -135,6 +217,9 @@ export type SendingDomainAvailability =
   "actor_forbidden" | "already_ordered" | "unclaimed";
 
 export interface OutreachSendingPort {
+  readonly addRoleSendingMailbox: (
+    command: AddRoleSendingMailboxCommand,
+  ) => Promise<AddRoleSendingMailboxPortResult>;
   readonly checkSendingDomainAvailability: (
     actor: OutreachActor,
     domainName: string,
@@ -146,9 +231,15 @@ export interface OutreachSendingPort {
     actor: OutreachActor,
     roleId: string,
   ) => Promise<RoleOutreachSetupSnapshot | null>;
+  readonly retireRoleSending: (
+    command: RetireRoleSendingCommand,
+  ) => Promise<RetireRoleSendingPortResult>;
   readonly setupRoleSending: (
     command: SetupRoleSendingCommand,
   ) => Promise<SetupRoleSendingPortResult>;
+  readonly updateSendingInboxIdentity: (
+    command: UpdateSendingInboxIdentityCommand,
+  ) => Promise<UpdateSendingInboxIdentityPortResult>;
 }
 
 export type OutreachForbidden = Readonly<{
@@ -183,7 +274,7 @@ export type RoleOutreachSetup = Readonly<{
   inboxes: readonly SendingInboxReadiness[];
   launchGates: readonly CampaignLaunchGate[];
   policy: SendingPolicy;
-  proposedIdentity: SendingIdentity | null;
+  proposedSenderName: ProposedSenderName | null;
   publishedMemberCount: number;
   roleId: string;
   /** The inboxes this Role holds. Capacity and the gate read these. */
@@ -208,7 +299,7 @@ export type LoadRoleOutreachSetupResult =
 export function projectRoleOutreachSetup(
   snapshot: RoleOutreachSetupSnapshot,
   now: Date,
-  defaultIdentity: SendingIdentity | null,
+  proposedSenderName: ProposedSenderName | null,
 ): RoleOutreachSetup {
   const inboxes = Object.freeze(
     snapshot.inboxes.map((inbox) =>
@@ -223,7 +314,7 @@ export function projectRoleOutreachSetup(
   const sendingCapacity = resolveRoleSendingCapacity(inboxes, snapshot.policy);
   const state = deriveOutreachSetupState({
     campaignStatus: snapshot.campaign?.status ?? null,
-    hasSendingDomain: snapshot.domain !== null,
+    domainStatus: snapshot.domain?.status ?? null,
     inboxes,
     publishedMemberCount: snapshot.publishedMemberCount,
   });
@@ -244,7 +335,7 @@ export function projectRoleOutreachSetup(
     inboxes,
     launchGates: launch.ok ? Object.freeze([]) : launch.unmet,
     policy: snapshot.policy,
-    proposedIdentity: defaultIdentity,
+    proposedSenderName,
     publishedMemberCount: snapshot.publishedMemberCount,
     roleId: snapshot.roleId,
     roleTitle: snapshot.roleTitle,
@@ -258,9 +349,9 @@ export async function loadRoleOutreachSetup(
   actor: OutreachActor,
   roleId: string,
   now: Date,
-  defaultIdentity: (
+  proposeName: (
     snapshot: RoleOutreachSetupSnapshot,
-  ) => SendingIdentity | null,
+  ) => ProposedSenderName | null,
 ): Promise<LoadRoleOutreachSetupResult> {
   const snapshot = await port.loadRoleOutreachSetup(actor, roleId);
   if (snapshot === null) {
@@ -268,7 +359,7 @@ export async function loadRoleOutreachSetup(
   }
   return Object.freeze({
     ok: true,
-    setup: projectRoleOutreachSetup(snapshot, now, defaultIdentity(snapshot)),
+    setup: projectRoleOutreachSetup(snapshot, now, proposeName(snapshot)),
   });
 }
 
@@ -335,7 +426,7 @@ export async function setupRoleSending(
     const identity = normalizeSendingIdentity({
       firstName: requested.firstName,
       lastName: requested.lastName,
-      signatureText: requested.signatureText,
+      title: requested.title,
     });
     if (!identity.ok) {
       return Object.freeze({
@@ -354,7 +445,7 @@ export async function setupRoleSending(
         firstName: identity.value.firstName,
         lastName: identity.value.lastName,
         localPart: localPart.value,
-        signatureText: identity.value.signatureText,
+        title: identity.value.title,
       }),
     );
   }
@@ -418,6 +509,269 @@ export async function setupRoleSending(
     case "too_many_inboxes":
       return Object.freeze({
         error: orderError("too_many_inboxes", "validation"),
+        ok: false,
+      });
+  }
+}
+
+export type AddRoleSendingMailboxError = Readonly<{
+  code:
+    | "domain_not_ready"
+    | "inbox_local_part_invalid"
+    | "invalid_order_request"
+    | "local_part_taken"
+    | "outreach_role_not_found"
+    | "too_many_inboxes";
+  kind: "conflict" | "not_found" | "validation";
+}>;
+
+export type AddRoleSendingMailboxResult =
+  | Readonly<{
+      ok: true;
+      outboxEventId: string;
+      outcome: "added" | "already_added";
+      sendingInboxId: string;
+    }>
+  | Readonly<{
+      error: AddRoleSendingMailboxError | OutreachForbidden;
+      ok: false;
+    }>;
+
+function mailboxError(
+  code: AddRoleSendingMailboxError["code"],
+  kind: AddRoleSendingMailboxError["kind"],
+): AddRoleSendingMailboxError {
+  return Object.freeze({ code, kind });
+}
+
+/**
+ * PRD V1-OUT-1. Setting a Role up orders its domain and its first mailboxes
+ * together; wanting a second or a third one later is a different intent, and
+ * this is it. The domain is already with the provider, so the mailbox is an
+ * extra account on it rather than a new order, and nothing about the domain or
+ * the mailboxes already on it changes.
+ *
+ * The refusals that matter to a CPL — a domain not far enough along, a Role
+ * already at three, an address another mailbox holds — are named rather than
+ * raised, and the database refuses each of them a second time. That second
+ * refusal is the authority: two operators confirming at once are counted one
+ * after the other there, not here.
+ */
+export async function addRoleSendingMailbox(
+  port: OutreachSendingPort,
+  command: AddRoleSendingMailboxCommand,
+): Promise<AddRoleSendingMailboxResult> {
+  const localPart = normalizeInboxLocalPart(command.localPart);
+  if (!localPart.ok) {
+    return Object.freeze({
+      error: mailboxError("inbox_local_part_invalid", "validation"),
+      ok: false,
+    });
+  }
+  const identity = normalizeSendingIdentity({
+    firstName: command.firstName,
+    lastName: command.lastName,
+    title: command.title,
+  });
+  if (!identity.ok) {
+    return Object.freeze({
+      error: mailboxError("invalid_order_request", "validation"),
+      ok: false,
+    });
+  }
+
+  const result = await port.addRoleSendingMailbox({
+    ...command,
+    firstName: identity.value.firstName,
+    lastName: identity.value.lastName,
+    localPart: localPart.value,
+    title: identity.value.title,
+  });
+
+  switch (result.outcome) {
+    case "added":
+    case "already_added":
+      return Object.freeze({
+        ok: true,
+        outboxEventId: result.outboxEventId,
+        outcome: result.outcome,
+        sendingInboxId: result.sendingInboxId,
+      });
+    case "actor_forbidden":
+      return Object.freeze({ error: outreachForbidden, ok: false });
+    case "role_not_found":
+      return Object.freeze({ error: outreachRoleNotFound, ok: false });
+    case "invalid_request":
+      return Object.freeze({
+        error: mailboxError("invalid_order_request", "validation"),
+        ok: false,
+      });
+    // The last three describe the world rather than the request: the domain is
+    // not far enough along, the Role is already at three mailboxes, or another
+    // mailbox holds the address. Each is a conflict the CPL resolves by
+    // choosing differently or waiting, not by correcting a malformed field.
+    case "domain_not_ready":
+      return Object.freeze({
+        error: mailboxError("domain_not_ready", "conflict"),
+        ok: false,
+      });
+    case "too_many_inboxes":
+      return Object.freeze({
+        error: mailboxError("too_many_inboxes", "conflict"),
+        ok: false,
+      });
+    case "local_part_taken":
+      return Object.freeze({
+        error: mailboxError("local_part_taken", "conflict"),
+        ok: false,
+      });
+  }
+}
+
+export type UpdateSendingInboxIdentityError = Readonly<{
+  code:
+    | "invalid_order_request"
+    | "sending_inbox_has_sent"
+    | "sending_inbox_not_found";
+  kind: "conflict" | "not_found" | "validation";
+}>;
+
+export type UpdateSendingInboxIdentityResult =
+  | Readonly<{ ok: true }>
+  | Readonly<{
+      error: OutreachForbidden | UpdateSendingInboxIdentityError;
+      ok: false;
+    }>;
+
+function identityError(
+  code: UpdateSendingInboxIdentityError["code"],
+  kind: UpdateSendingInboxIdentityError["kind"],
+): UpdateSendingInboxIdentityError {
+  return Object.freeze({ code, kind });
+}
+
+/**
+ * PRD V1-OUT-3. Until a mailbox has sent, the person behind it is still a
+ * draft a CPL may correct; afterwards it is a matter of record, because
+ * `app.messages` points at the mailbox rather than storing the name the mail
+ * went out under. The database refuses a sent mailbox twice — by name in the
+ * command and by the freeze trigger behind it — and that refusal is the
+ * authority.
+ *
+ * The address never changes here: it is what the provider ordered and what
+ * recipients replied to. Only who signs the mail moves, and the warm-up sync
+ * carries the change to the provider afterwards.
+ */
+export async function updateSendingInboxIdentity(
+  port: OutreachSendingPort,
+  command: UpdateSendingInboxIdentityCommand,
+): Promise<UpdateSendingInboxIdentityResult> {
+  const identity = normalizeSendingIdentity({
+    firstName: command.firstName,
+    lastName: command.lastName,
+    title: command.title,
+  });
+  if (!identity.ok) {
+    return Object.freeze({
+      error: identityError("invalid_order_request", "validation"),
+      ok: false,
+    });
+  }
+
+  const result = await port.updateSendingInboxIdentity({
+    ...command,
+    firstName: identity.value.firstName,
+    lastName: identity.value.lastName,
+    title: identity.value.title,
+  });
+
+  switch (result.outcome) {
+    case "updated":
+      return Object.freeze({ ok: true });
+    case "actor_forbidden":
+      return Object.freeze({ error: outreachForbidden, ok: false });
+    case "inbox_not_found":
+      return Object.freeze({
+        error: identityError("sending_inbox_not_found", "not_found"),
+        ok: false,
+      });
+    case "already_sent":
+      return Object.freeze({
+        error: identityError("sending_inbox_has_sent", "conflict"),
+        ok: false,
+      });
+    case "invalid_request":
+      return Object.freeze({
+        error: identityError("invalid_order_request", "validation"),
+        ok: false,
+      });
+  }
+}
+
+export type RetireRoleSendingError = Readonly<{
+  code:
+    | "nothing_to_retire"
+    | "outreach_role_not_found"
+    | "role_campaign_live"
+    | "role_sending_has_sent";
+  kind: "conflict" | "not_found";
+}>;
+
+export type RetireRoleSendingResult =
+  | Readonly<{ mailboxes: readonly RetiredSendingMailbox[]; ok: true }>
+  | Readonly<{
+      error: OutreachForbidden | RetireRoleSendingError;
+      ok: false;
+    }>;
+
+/**
+ * PRD V1-OUT-1. An order the provider refused for a reason a CPL can fix — a
+ * domain someone else owns, a name it will not register — is fixed by choosing
+ * a different domain. Retiring is what makes room for the replacement: the
+ * refused domain keeps its row so its name stays claimed, and the mailboxes it
+ * carried come back so the setup dialog can reopen with the same people.
+ *
+ * A domain whose mailboxes have sent is not retired, because sent mail is
+ * attributed to the mailbox rather than to the address it left from. Neither is
+ * one whose Role has a live campaign, which would otherwise be left pointing at
+ * infrastructure that no longer exists. Both refusals are the database's; this
+ * only names them, and the card never offers the control in either position.
+ */
+export async function retireRoleSending(
+  port: OutreachSendingPort,
+  command: RetireRoleSendingCommand,
+): Promise<RetireRoleSendingResult> {
+  const result = await port.retireRoleSending(command);
+
+  switch (result.outcome) {
+    case "retired":
+      return Object.freeze({ mailboxes: result.mailboxes, ok: true });
+    case "actor_forbidden":
+      return Object.freeze({ error: outreachForbidden, ok: false });
+    case "role_not_found":
+      return Object.freeze({ error: outreachRoleNotFound, ok: false });
+    case "nothing_to_retire":
+      return Object.freeze({
+        error: Object.freeze({
+          code: "nothing_to_retire",
+          kind: "conflict",
+        } as const),
+        ok: false,
+      });
+    case "has_sent":
+      return Object.freeze({
+        error: Object.freeze({
+          code: "role_sending_has_sent",
+          kind: "conflict",
+        } as const),
+        ok: false,
+      });
+    case "campaign_live":
+      return Object.freeze({
+        error: Object.freeze({
+          code: "role_campaign_live",
+          kind: "conflict",
+        } as const),
         ok: false,
       });
   }
