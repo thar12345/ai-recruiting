@@ -615,8 +615,7 @@
           "currentRole": "{role} · {company}",
           "tier": "Tier {tier, number}",
           "visibleSummary": "Showing {shown, number} representative candidates of {total, number} results",
-          "showTierThree": "Show {shown, number} of {total, number} Tier 3 candidates",
-          "hideTierThree": "Hide Tier 3 sample"
+          "showTierThree": "Show {shown, number} of {total, number} Tier 3 candidates"
         },
         "runs": {
           "title": "Sourcing runs",
@@ -624,7 +623,6 @@
           "batchOption": "{count, number} candidates",
           "run": "Run sourcing",
           "listTitle": "Run history",
-          "listDescription": "Each run keeps its original strategy and Brain version.",
           "listLabel": "Select a sourcing run",
           "runName": "Run {number, number}",
           "runSummary": "{pulled, number} pulled · {tierOne, number} T1 · {tierTwo, number} T2"
@@ -1043,7 +1041,6 @@
               "hardStructure": "Top-level hard exclusions",
               "incompleteValue": "Incomplete",
               "yes": "Yes",
-              "no": "No",
               "makeHard": "Make hard exclusion",
               "makeFlexible": "Move back to Filters",
               "demoteHardConfirm": "Move this correlated group back to Filters and remove any readable hard-exclude Criterion left without a hard leaf?",
@@ -1153,7 +1150,6 @@
             },
             "proposal": {
               "title": "Proposal against Strategy v{version, number}",
-              "titleWithId": "Proposal against Strategy version {id}",
               "changedBlocks": "Changed blocks: {blocks}",
               "blocks": {
                 "filters": "Filters",
@@ -1219,7 +1215,6 @@
                 }
               },
               "attempts": "Request attempt {business, number} · {executions, number} execution attempts",
-              "businessAttempt": "Request attempt {business, number}",
               "errorCode": "Error code: {code}"
             },
             "composer": {

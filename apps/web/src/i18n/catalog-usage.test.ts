@@ -16,7 +16,8 @@ import { describe, expect, it } from "vitest";
  * An orphaned key survives forever: nothing renders it, no test fails, and the
  * next reader treats stale copy as the product's voice. Keys are resolved from
  * the `useTranslations`/`getTranslations` scope of each source file and the
- * `t(...)` calls in it, so a key no screen can reach is reported.
+ * translator calls bound from those scopes, so a key no screen can reach is
+ * reported.
  */
 
 const catalogUrl = new URL("../../messages/en.json", import.meta.url);
@@ -117,13 +118,46 @@ function keyPatternToRegExp(key: string): RegExp {
 }
 
 const scopePattern = /(?:useTranslations|getTranslations)\(\s*"([^"]*)"\s*\)/gu;
-const keyCallPattern =
-  /(?<![\w$.])t(?:\.(?:has|markup|raw|rich))?\(\s*(?:"([^"]*)"|`([^`]*)`)/gu;
-const computedKeyCallPattern =
-  /(?<![\w$.])t(?:\.(?:has|markup|raw|rich))?\(\s*[A-Za-z_$]/u;
+const translatorBindingPattern =
+  /const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?(?:useTranslations|getTranslations)\(\s*"([^"]*)"\s*\)/gu;
 const stringLiteralPattern = /"([^"\n]*)"/gu;
 
 type Matcher = Readonly<{ scope: string; matches: (key: string) => boolean }>;
+
+function keyMatchersFor(
+  text: string,
+  translator: string,
+  everyLiteral: readonly string[],
+): readonly Pick<Matcher, "matches">[] {
+  const escapedTranslator = translator.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const keyCallPattern = new RegExp(
+    "(?<![\\w$.])" +
+      escapedTranslator +
+      '(?:\\.(?:has|markup|raw|rich))?\\(\\s*(?:"([^"\\n]*)"|`([^`]*)`)',
+    "gu",
+  );
+  const computedKeyCallPattern = new RegExp(
+    "(?<![\\w$.])" +
+      escapedTranslator +
+      "(?:\\.(?:has|markup|raw|rich))?\\(\\s*[A-Za-z_$]",
+    "u",
+  );
+  const keys: Pick<Matcher, "matches">[] = [];
+  for (const match of text.matchAll(keyCallPattern)) {
+    const literal = match[1];
+    if (literal !== undefined) {
+      keys.push({ matches: (key) => key === literal });
+      continue;
+    }
+    const pattern = keyPatternToRegExp(match[2] ?? "");
+    keys.push({ matches: (key) => pattern.test(key) });
+  }
+  if (computedKeyCallPattern.test(text)) {
+    const pool = new Set(everyLiteral);
+    keys.push({ matches: (key) => pool.has(key) });
+  }
+  return keys;
+}
 
 async function readSourceFiles(): Promise<readonly string[]> {
   const sources: string[] = [];
@@ -152,23 +186,23 @@ async function collectMatchers(): Promise<readonly Matcher[]> {
     );
     if (scopes.length === 0) continue;
 
-    const keys: { matches: (key: string) => boolean }[] = [];
-    for (const match of text.matchAll(keyCallPattern)) {
-      const literal = match[1];
-      if (literal !== undefined) {
-        keys.push({ matches: (key) => key === literal });
-        continue;
-      }
-      const pattern = keyPatternToRegExp(match[2] ?? "");
-      keys.push({ matches: (key) => pattern.test(key) });
-    }
-    if (computedKeyCallPattern.test(text)) {
-      const pool = new Set(everyLiteral);
-      keys.push({ matches: (key) => pool.has(key) });
-    }
-
+    const keys = keyMatchersFor(text, "t", everyLiteral);
     for (const scope of scopes) {
       for (const key of keys) matchers.push({ scope, matches: key.matches });
+    }
+    for (const binding of text.matchAll(translatorBindingPattern)) {
+      const translator = binding[1];
+      const scope = binding[2];
+      if (
+        translator === undefined ||
+        scope === undefined ||
+        translator === "t"
+      ) {
+        continue;
+      }
+      for (const key of keyMatchersFor(text, translator, everyLiteral)) {
+        matchers.push({ scope, matches: key.matches });
+      }
     }
   }
   return matchers;
