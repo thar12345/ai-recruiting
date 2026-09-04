@@ -357,7 +357,7 @@ export const strategyAgentFakeScenarios = Object.freeze([
 ] as const);
 
 export type StrategyAgentFakeScenario =
-  (typeof strategyAgentFakeScenarios)[number];
+  (typeof strategyAgentFakeScenarios)[number] | "normalized_no_change";
 
 export type StrategyAgentFake = StrategyAgent &
   Readonly<{ invocationCount: () => number }>;
@@ -461,7 +461,10 @@ function agentOutputFor(
       sources: Object.freeze([source]),
     });
   }
-  const criteria = proposedCriteria(input);
+  const criteria =
+    scenario === "normalized_no_change"
+      ? input.strategy.content.criteria
+      : proposedCriteria(input);
   if (criteria === null) return null;
   const proposal = Object.freeze({
     changedBlocks: Object.freeze(["criteria" as const]),

@@ -11,8 +11,10 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, test } from "./authenticated-test";
 import {
+  advanceStrategyFixtureRoleBrain,
   createStrategyFixture,
   readStrategyFixtureEvidence,
+  readStrategyFixtureReadiness,
   retireStrategyFixturePrompt,
 } from "./strategy-fixture";
 import {
@@ -105,6 +107,20 @@ async function expectNoBoxOverlap(
     (firstBox?.y ?? 0) < (secondBox?.y ?? 0) + (secondBox?.height ?? 0) &&
     (firstBox?.y ?? 0) + (firstBox?.height ?? 0) > (secondBox?.y ?? 0);
   expect(overlaps).toBe(false);
+}
+
+async function tabTo(page: Page, target: Locator): Promise<void> {
+  for (let index = 0; index < 40; index += 1) {
+    await page.keyboard.press("Tab");
+    if (
+      await target.evaluate(
+        (element) => element.ownerDocument.activeElement === element,
+      )
+    ) {
+      return;
+    }
+  }
+  throw new Error("Keyboard focus did not reach the expected control.");
 }
 
 test.describe("persisted Strategy workspace", () => {
@@ -218,13 +234,27 @@ test.describe("persisted Strategy workspace", () => {
     ).toBeVisible();
     await expectPreviewIsStatic(page);
     await expect(readStrategyFixtureEvidence(fixture)).resolves.toEqual({
+      agentAssistantMessageCount: 0,
+      agentJobCount: 0,
+      agentJobSucceededCount: 0,
+      agentMemberMessageCount: 0,
+      agentOutboxCount: 0,
+      agentOutboxSucceededCount: 0,
+      agentProposalConfirmedCount: 0,
+      agentProposalCount: 0,
+      agentProposalNoChangeCount: 0,
+      agentProposalPendingCount: 0,
+      agentProposalRejectedCount: 0,
+      agentProposalStaleCount: 0,
       aiRunCount: 1,
       aiRunSourceCount: 2,
       approvalCount: 0,
       bucketSubmissionCount: 1,
       criterionCount: 3,
+      currentStrategyVersionId: settled.versionId,
       feedbackCount: 0,
       jobCount: 1,
+      latestApprovedStrategyVersionId: null,
       outboxCount: 1,
       sourceCount: 7,
       versionCount: 1,
@@ -402,12 +432,27 @@ test.describe("persisted Strategy workspace", () => {
       versionCount: 2,
     });
 
-    await page
-      .getByRole("button", { name: "Approve Strategy v2", exact: true })
-      .click();
+    const approvalLauncher = page.getByRole("button", {
+      name: "Approve Strategy v2",
+      exact: true,
+    });
+    await tabTo(page, approvalLauncher);
+    await page.keyboard.press("Enter");
     const approvalDialog = page.getByRole("dialog", {
       name: "Approve Strategy v2",
     });
+    await expect(approvalDialog).toBeVisible();
+    await page.keyboard.press("Tab");
+    expect(
+      await approvalDialog.evaluate((dialog) =>
+        dialog.contains(dialog.ownerDocument.activeElement),
+      ),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(approvalDialog).toHaveCount(0);
+    await expect(approvalLauncher).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(approvalDialog).toBeVisible();
     await approvalDialog
       .getByLabel(
         "I reviewed Filters and Criteria and approve exact Strategy v2.",
@@ -423,10 +468,23 @@ test.describe("persisted Strategy workspace", () => {
     await expect(
       page.getByText(strategy.review.a5.readyLabel, { exact: true }),
     ).toBeVisible();
-    await expect(readStrategyFixtureEvidence(fixture)).resolves.toMatchObject({
+    const approvedEvidence = await readStrategyFixtureEvidence(fixture);
+    expect(approvedEvidence).toMatchObject({
       approvalCount: 1,
       feedbackCount: 1,
       versionCount: 2,
+    });
+    expect(approvedEvidence.latestApprovedStrategyVersionId).toBe(
+      approvedEvidence.currentStrategyVersionId,
+    );
+    await expect(readStrategyFixtureReadiness(fixture)).resolves.toMatchObject({
+      companyBrainVersionId: fixture.companyBrainVersionId,
+      outcome: "ready",
+      payloadNonNullFieldCount: 17,
+      roleBrainVersionId: fixture.roleBrainVersionId,
+      roleId: fixture.roleId,
+      strategyId: fixture.strategyId,
+      strategyVersionId: approvedEvidence.currentStrategyVersionId,
     });
 
     await page
@@ -438,16 +496,47 @@ test.describe("persisted Strategy workspace", () => {
     const hardDialog = page.getByRole("dialog", {
       name: strategy.review.edit.hardTitle,
     });
-    page.once("dialog", (dialog) => dialog.accept());
+    const targetHeadcount = hardDialog.getByRole("checkbox", {
+      name: /target_headcount/iu,
+    });
+    const targetTitles = hardDialog.getByRole("checkbox", {
+      name: /target_titles/iu,
+    });
+    await expect(
+      hardDialog.getByText("Current employment: current_target", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(hardDialog.getByRole("checkbox")).toHaveCount(2);
+    for (const structuralId of ["current_target", "current_target_predicate"]) {
+      await expect(
+        hardDialog.getByRole("checkbox", {
+          name: new RegExp(`\\b${structuralId}\\b`, "u"),
+        }),
+      ).toHaveCount(0);
+    }
+    await expect(targetHeadcount).toBeVisible();
+    await expect(targetHeadcount).not.toBeChecked();
+    await expect(targetTitles).toBeVisible();
+    await expect(targetTitles).not.toBeChecked();
+    await targetHeadcount.check();
     await hardDialog
       .getByRole("button", {
-        name: strategy.review.editor.removeHard,
+        name: strategy.review.editor.makeHard,
         exact: true,
       })
       .click();
     await hardDialog
+      .getByLabel(strategy.review.editor.criterionLabel)
+      .last()
+      .fill("Reviewed early-stage company size");
+    await hardDialog
+      .getByLabel(strategy.review.editor.criterionDescription)
+      .last()
+      .fill("Require experience at a company below the reviewed size.");
+    await hardDialog
       .getByLabel(strategy.review.edit.reasonLabel)
-      .fill("Current Account Executive title is no longer disqualifying");
+      .fill("Make the correlated company-size rule mechanically excluding");
     await hardDialog
       .getByRole("button", { name: strategy.review.edit.save })
       .click();
@@ -464,10 +553,63 @@ test.describe("persisted Strategy workspace", () => {
     await expect(
       page.getByRole("button", { name: "Approve Strategy v3", exact: true }),
     ).toBeEnabled();
-    await expect(readStrategyFixtureEvidence(fixture)).resolves.toMatchObject({
+    await expect(
+      page.getByRole("region", { name: strategy.blocks.filters.title }),
+    ).toContainText("same current employment");
+    await expect(
+      page.getByRole("region", { name: strategy.blocks.filters.title }),
+    ).toContainText("[hard: target_headcount]");
+    await expect(
+      page.getByRole("region", { name: strategy.blocks.criteria.title }),
+    ).toContainText("[hard exclude: target_headcount]");
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Strategy v3" }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", {
+        name: strategy.review.edit.hardButton,
+        exact: true,
+      })
+      .click();
+    const savedHardDialog = page.getByRole("dialog", {
+      name: strategy.review.edit.hardTitle,
+    });
+    const savedHeadcount = savedHardDialog.getByRole("checkbox", {
+      name: /target_headcount/iu,
+    });
+    const savedTitles = savedHardDialog.getByRole("checkbox", {
+      name: /target_titles/iu,
+    });
+    await expect(savedHeadcount).toBeVisible();
+    await expect(savedHeadcount).toBeChecked();
+    await expect(savedTitles).toBeVisible();
+    await expect(savedTitles).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(savedHardDialog).toHaveCount(0);
+
+    const relockedEvidence = await readStrategyFixtureEvidence(fixture);
+    expect(relockedEvidence).toMatchObject({
       approvalCount: 1,
       feedbackCount: 2,
       versionCount: 3,
+    });
+    expect(relockedEvidence.currentStrategyVersionId).not.toBe(
+      approvedEvidence.currentStrategyVersionId,
+    );
+    expect(relockedEvidence.latestApprovedStrategyVersionId).toBe(
+      approvedEvidence.currentStrategyVersionId,
+    );
+    await expect(readStrategyFixtureReadiness(fixture)).resolves.toEqual({
+      approvalId: null,
+      companyBrainVersionId: null,
+      contentChecksum: null,
+      outcome: "strategy_unapproved",
+      payloadNonNullFieldCount: 0,
+      roleBrainVersionId: null,
+      roleId: null,
+      strategyId: null,
+      strategyVersionId: null,
     });
   });
 
@@ -547,6 +689,7 @@ test.describe("persisted Strategy workspace", () => {
     test.slow();
     const fixture = await createStrategyFixture(syntheticSession.ids, {
       prerequisite: "approved",
+      roleStatus: "active",
     });
     await page.setViewportSize({ height: 900, width: 1_280 });
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
@@ -675,6 +818,87 @@ test.describe("persisted Strategy workspace", () => {
       ),
     ).toBeVisible();
 
+    const confirmedEvidence = await readStrategyFixtureEvidence(fixture);
+    expect(confirmedEvidence).toMatchObject({
+      agentAssistantMessageCount: 3,
+      agentJobCount: 3,
+      agentJobSucceededCount: 3,
+      agentMemberMessageCount: 3,
+      agentOutboxCount: 3,
+      agentOutboxSucceededCount: 3,
+      agentProposalConfirmedCount: 1,
+      agentProposalCount: 2,
+      agentProposalNoChangeCount: 0,
+      agentProposalPendingCount: 0,
+      agentProposalRejectedCount: 1,
+      agentProposalStaleCount: 0,
+      approvalCount: 0,
+      bucketSubmissionCount: 4,
+      feedbackCount: 1,
+      latestApprovedStrategyVersionId: null,
+      versionCount: 2,
+    });
+    await expect(readStrategyFixtureReadiness(fixture)).resolves.toEqual({
+      approvalId: null,
+      companyBrainVersionId: null,
+      contentChecksum: null,
+      outcome: "strategy_unapproved",
+      payloadNonNullFieldCount: 0,
+      roleBrainVersionId: null,
+      roleId: null,
+      strategyId: null,
+      strategyVersionId: null,
+    });
+
+    await page
+      .getByRole("button", { name: "Approve Strategy v2", exact: true })
+      .click();
+    const approvalDialog = page.getByRole("dialog", {
+      name: "Approve Strategy v2",
+    });
+    await approvalDialog
+      .getByLabel(
+        "I reviewed Filters and Criteria and approve exact Strategy v2.",
+      )
+      .check();
+    await approvalDialog
+      .getByRole("button", { name: strategy.review.approval.approve })
+      .click();
+    await expect(
+      page.getByText(strategy.review.a5.readyLabel, { exact: true }),
+    ).toBeVisible();
+    const approvedEvidence = await readStrategyFixtureEvidence(fixture);
+    expect(approvedEvidence).toMatchObject({
+      agentAssistantMessageCount: 3,
+      agentJobCount: 3,
+      agentJobSucceededCount: 3,
+      agentMemberMessageCount: 3,
+      agentOutboxCount: 3,
+      agentOutboxSucceededCount: 3,
+      agentProposalConfirmedCount: 1,
+      agentProposalCount: 2,
+      agentProposalNoChangeCount: 0,
+      agentProposalPendingCount: 0,
+      agentProposalRejectedCount: 1,
+      agentProposalStaleCount: 0,
+      approvalCount: 1,
+      bucketSubmissionCount: 4,
+      feedbackCount: 1,
+      versionCount: 2,
+    });
+    expect(approvedEvidence.latestApprovedStrategyVersionId).toBe(
+      approvedEvidence.currentStrategyVersionId,
+    );
+    await expect(readStrategyFixtureReadiness(fixture)).resolves.toMatchObject({
+      companyBrainVersionId: fixture.companyBrainVersionId,
+      outcome: "ready",
+      payloadNonNullFieldCount: 17,
+      roleBrainVersionId: fixture.roleBrainVersionId,
+      roleId: fixture.roleId,
+      strategyId: fixture.strategyId,
+      strategyVersionId: approvedEvidence.currentStrategyVersionId,
+    });
+
     await composer.fill("Diagnose why the last candidate was rejected.");
     await composer.press("Control+Enter");
     await settleLatestStrategyAgentTurn(fixture.roleId, "out_of_scope_refusal");
@@ -715,6 +939,198 @@ test.describe("persisted Strategy workspace", () => {
         contentType: "image/png",
       });
     }
+  });
+
+  test("keeps normalized no-change and Brain-stale proposals mutation-free", async ({
+    page,
+    syntheticSession,
+  }) => {
+    test.slow();
+    const fixture = await createStrategyFixture(syntheticSession.ids, {
+      prerequisite: "approved",
+      roleStatus: "active",
+    });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page
+      .getByRole("button", { name: strategy.actions.generate, exact: true })
+      .click();
+    const generated = await settleLatestStrategyJob(fixture.roleId, "success");
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Strategy v1" }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: "Approve Strategy v1", exact: true })
+      .click();
+    const approvalDialog = page.getByRole("dialog", {
+      name: "Approve Strategy v1",
+    });
+    await approvalDialog
+      .getByLabel(
+        "I reviewed Filters and Criteria and approve exact Strategy v1.",
+      )
+      .check();
+    await approvalDialog
+      .getByRole("button", { name: strategy.review.approval.approve })
+      .click();
+    await expect(
+      page.getByText(strategy.review.a5.readyLabel, { exact: true }),
+    ).toBeVisible();
+    const baseline = await readStrategyFixtureEvidence(fixture);
+    expect(baseline).toMatchObject({
+      agentAssistantMessageCount: 0,
+      agentJobCount: 0,
+      agentJobSucceededCount: 0,
+      agentMemberMessageCount: 0,
+      agentOutboxCount: 0,
+      agentOutboxSucceededCount: 0,
+      agentProposalConfirmedCount: 0,
+      agentProposalCount: 0,
+      agentProposalNoChangeCount: 0,
+      agentProposalPendingCount: 0,
+      agentProposalRejectedCount: 0,
+      agentProposalStaleCount: 0,
+      approvalCount: 1,
+      bucketSubmissionCount: 1,
+      currentStrategyVersionId: generated.versionId,
+      feedbackCount: 0,
+      latestApprovedStrategyVersionId: generated.versionId,
+      versionCount: 1,
+    });
+    await expect(readStrategyFixtureReadiness(fixture)).resolves.toMatchObject({
+      outcome: "ready",
+      payloadNonNullFieldCount: 17,
+      strategyVersionId: generated.versionId,
+    });
+
+    const panel = page.locator('[data-slot="strategy-agent"]');
+    const composer = panel.getByRole("textbox", { name: agent.composer.label });
+    const log = panel.getByRole("log", { name: agent.log.label });
+    await composer.fill("Keep the current Criteria after normalization.");
+    await composer.press("Control+Enter");
+    const noChange = await settleLatestStrategyAgentTurn(
+      fixture.roleId,
+      "normalized_no_change",
+    );
+    expect(noChange).toMatchObject({
+      outcome: "completed",
+      proposalStatus: "no_change",
+      providerRequestCount: 1,
+    });
+    expect(noChange.proposalId).not.toBeNull();
+    await expect(
+      log.getByText(agent.proposal.outcomes.noChange, { exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(readStrategyFixtureEvidence(fixture)).resolves.toMatchObject({
+      agentAssistantMessageCount: 1,
+      agentJobCount: 1,
+      agentJobSucceededCount: 1,
+      agentMemberMessageCount: 1,
+      agentOutboxCount: 1,
+      agentOutboxSucceededCount: 1,
+      agentProposalConfirmedCount: 0,
+      agentProposalCount: 1,
+      agentProposalNoChangeCount: 1,
+      agentProposalPendingCount: 0,
+      agentProposalRejectedCount: 0,
+      agentProposalStaleCount: 0,
+      approvalCount: 1,
+      bucketSubmissionCount: 2,
+      currentStrategyVersionId: generated.versionId,
+      feedbackCount: 0,
+      latestApprovedStrategyVersionId: generated.versionId,
+      versionCount: 1,
+    });
+
+    await composer.fill("Raise early-stage experience for review.");
+    await composer.press("Control+Enter");
+    const proposed = await settleLatestStrategyAgentTurn(
+      fixture.roleId,
+      "proposed_change",
+    );
+    expect(proposed).toMatchObject({
+      outcome: "completed",
+      proposalStatus: "pending",
+      providerRequestCount: 1,
+    });
+    await expect(
+      log.getByRole("button", { name: agent.proposal.confirm, exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(readStrategyFixtureEvidence(fixture)).resolves.toMatchObject({
+      agentAssistantMessageCount: 2,
+      agentJobCount: 2,
+      agentJobSucceededCount: 2,
+      agentMemberMessageCount: 2,
+      agentOutboxCount: 2,
+      agentOutboxSucceededCount: 2,
+      agentProposalConfirmedCount: 0,
+      agentProposalCount: 2,
+      agentProposalNoChangeCount: 1,
+      agentProposalPendingCount: 1,
+      agentProposalRejectedCount: 0,
+      agentProposalStaleCount: 0,
+      approvalCount: 1,
+      bucketSubmissionCount: 3,
+      currentStrategyVersionId: generated.versionId,
+      feedbackCount: 0,
+      latestApprovedStrategyVersionId: generated.versionId,
+      versionCount: 1,
+    });
+
+    const advancedRoleBrainVersionId = await advanceStrategyFixtureRoleBrain(
+      fixture,
+      syntheticSession.ids,
+    );
+    expect(advancedRoleBrainVersionId).not.toBe(fixture.roleBrainVersionId);
+    await page.reload();
+    await expect(
+      page.getByText(strategy.states.stale.title, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(strategy.review.a5.notReadyLabel, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      log.getByText(agent.proposal.outcomes.derivedStale, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      log.getByRole("button", { name: agent.proposal.confirm, exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      log.getByRole("button", { name: agent.proposal.reject, exact: true }),
+    ).toHaveCount(0);
+    await expect(composer).toBeDisabled();
+    await expect(readStrategyFixtureEvidence(fixture)).resolves.toMatchObject({
+      agentAssistantMessageCount: 2,
+      agentJobCount: 2,
+      agentJobSucceededCount: 2,
+      agentMemberMessageCount: 2,
+      agentOutboxCount: 2,
+      agentOutboxSucceededCount: 2,
+      agentProposalConfirmedCount: 0,
+      agentProposalCount: 2,
+      agentProposalNoChangeCount: 1,
+      agentProposalPendingCount: 1,
+      agentProposalRejectedCount: 0,
+      agentProposalStaleCount: 0,
+      approvalCount: 1,
+      bucketSubmissionCount: 3,
+      currentStrategyVersionId: generated.versionId,
+      feedbackCount: 0,
+      latestApprovedStrategyVersionId: generated.versionId,
+      versionCount: 1,
+    });
+    await expect(readStrategyFixtureReadiness(fixture)).resolves.toEqual({
+      approvalId: null,
+      companyBrainVersionId: null,
+      contentChecksum: null,
+      outcome: "strategy_upstream_stale",
+      payloadNonNullFieldCount: 0,
+      roleBrainVersionId: null,
+      roleId: null,
+      strategyId: null,
+      strategyVersionId: null,
+    });
   });
 
   test("keeps a failed agent request durable and retries only its exact turn", async ({

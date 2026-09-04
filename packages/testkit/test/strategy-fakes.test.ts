@@ -96,6 +96,19 @@ describe("Strategy synthetic fixtures", () => {
     expect(kinds).toEqual(strategyAgentFakeScenarios);
   });
 
+  it("emits a schema-valid proposal whose normalized Criteria are unchanged", async () => {
+    const input = await createSyntheticStrategyAgentInput();
+    const fake = createStrategyAgentFake({ scenario: "normalized_no_change" });
+    const response = await fake.respond(input);
+    expect(response.outcome).toBe("succeeded");
+    if (response.outcome !== "succeeded") throw new Error("invalid fixture");
+    const output = strategyAgentOutcomeV1Schema.parse(response.output);
+    expect(output.kind).toBe("proposed_change");
+    if (output.kind !== "proposed_change") throw new Error("invalid fixture");
+    expect(output.proposal?.criteria).toEqual(input.strategy.content.criteria);
+    expect(fake.invocationCount()).toBe(1);
+  });
+
   it("returns an exact bounded synthetic agent input without retaining it", async () => {
     const input = await createSyntheticStrategyAgentInput();
     expect(input.history.canonicalUtf8ByteCount).toBeGreaterThan(0);

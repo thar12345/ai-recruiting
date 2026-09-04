@@ -126,6 +126,7 @@ function isAgentScenario(
   return (
     value === "grounded_explanation" ||
     value === "out_of_scope_refusal" ||
+    value === "normalized_no_change" ||
     value === "proposed_change" ||
     value === "pushback_warning" ||
     (isRecord(value) &&

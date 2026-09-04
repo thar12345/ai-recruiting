@@ -1,5 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 
+import {
+  strategyReadinessFailureReasons,
+  type StrategyReadinessFailureReason,
+} from "@provena/domain";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
@@ -24,16 +28,42 @@ export type StrategyFixture = Readonly<{
 }>;
 
 export type StrategyFixtureEvidence = Readonly<{
+  agentAssistantMessageCount: number;
+  agentJobCount: number;
+  agentJobSucceededCount: number;
+  agentMemberMessageCount: number;
+  agentOutboxCount: number;
+  agentOutboxSucceededCount: number;
+  agentProposalConfirmedCount: number;
+  agentProposalCount: number;
+  agentProposalNoChangeCount: number;
+  agentProposalPendingCount: number;
+  agentProposalRejectedCount: number;
+  agentProposalStaleCount: number;
   aiRunCount: number;
   aiRunSourceCount: number;
   approvalCount: number;
   bucketSubmissionCount: number;
   criterionCount: number;
+  currentStrategyVersionId: string | null;
   feedbackCount: number;
   jobCount: number;
+  latestApprovedStrategyVersionId: string | null;
   outboxCount: number;
   sourceCount: number;
   versionCount: number;
+}>;
+
+export type StrategyFixtureReadinessEvidence = Readonly<{
+  approvalId: string | null;
+  companyBrainVersionId: string | null;
+  contentChecksum: string | null;
+  outcome: "ready" | StrategyReadinessFailureReason;
+  payloadNonNullFieldCount: number;
+  roleBrainVersionId: string | null;
+  roleId: string | null;
+  strategyId: string | null;
+  strategyVersionId: string | null;
 }>;
 
 const roleCoverage = Object.freeze({
@@ -407,6 +437,85 @@ export async function readStrategyFixtureEvidence(
          (
            select pg_catalog.count(*)::integer
            from app.job_runs as job_row
+           where job_row.job_type = 'respond-to-strategy-message-v1'
+             and job_row.subject_type = 'strategy'
+             and job_row.subject_id = $1::uuid
+         ) as "agentJobCount",
+         (
+           select pg_catalog.count(*)::integer
+           from app.job_runs as job_row
+           where job_row.job_type = 'respond-to-strategy-message-v1'
+             and job_row.subject_type = 'strategy'
+             and job_row.subject_id = $1::uuid
+             and job_row.status = 'succeeded'::app.work_status
+         ) as "agentJobSucceededCount",
+         (
+           select pg_catalog.count(*)::integer
+           from app.outbox_events as event_row
+           where event_row.aggregate_type = 'strategy'
+             and event_row.aggregate_id = $1::uuid
+             and event_row.event_type =
+               'provena/strategy-agent.respond.requested.v1'
+         ) as "agentOutboxCount",
+         (
+           select pg_catalog.count(*)::integer
+           from app.outbox_events as event_row
+           where event_row.aggregate_type = 'strategy'
+             and event_row.aggregate_id = $1::uuid
+             and event_row.event_type =
+               'provena/strategy-agent.respond.requested.v1'
+             and event_row.status = 'succeeded'::app.work_status
+         ) as "agentOutboxSucceededCount",
+         (
+           select pg_catalog.count(*)::integer
+           from app.strategy_messages as message_row
+           where message_row.strategy_id = $1::uuid
+             and message_row.message_role = 'member'
+         ) as "agentMemberMessageCount",
+         (
+           select pg_catalog.count(*)::integer
+           from app.strategy_messages as message_row
+           where message_row.strategy_id = $1::uuid
+             and message_row.message_role = 'assistant'
+         ) as "agentAssistantMessageCount",
+         (
+           select pg_catalog.count(*)::integer
+           from app.strategy_change_proposals as proposal_row
+           where proposal_row.strategy_id = $1::uuid
+         ) as "agentProposalCount",
+         (
+           select pg_catalog.count(*)::integer
+           from app.strategy_change_proposals as proposal_row
+           where proposal_row.strategy_id = $1::uuid
+             and proposal_row.status = 'confirmed'
+         ) as "agentProposalConfirmedCount",
+         (
+           select pg_catalog.count(*)::integer
+           from app.strategy_change_proposals as proposal_row
+           where proposal_row.strategy_id = $1::uuid
+             and proposal_row.status = 'no_change'
+         ) as "agentProposalNoChangeCount",
+         (
+           select pg_catalog.count(*)::integer
+           from app.strategy_change_proposals as proposal_row
+           where proposal_row.strategy_id = $1::uuid
+             and proposal_row.status = 'pending'
+         ) as "agentProposalPendingCount",
+         (
+           select pg_catalog.count(*)::integer
+           from app.strategy_change_proposals as proposal_row
+           where proposal_row.strategy_id = $1::uuid
+             and proposal_row.status = 'rejected'
+         ) as "agentProposalRejectedCount",
+         (
+           select pg_catalog.count(*)::integer
+           from app.strategy_change_proposals as proposal_row
+           where proposal_row.strategy_id = $1::uuid
+             and proposal_row.status = 'stale'
+         ) as "agentProposalStaleCount",
+         (
+           select pg_catalog.count(*)::integer
+           from app.job_runs as job_row
            where job_row.job_type = 'generate-strategy-v1'
              and job_row.subject_id = $1::uuid
          ) as "jobCount",
@@ -423,6 +532,16 @@ export async function readStrategyFixtureEvidence(
            from app.strategy_versions as version_row
            where version_row.strategy_id = $1::uuid
          ) as "versionCount",
+         (
+           select strategy_row.current_version_id::text
+           from app.strategies as strategy_row
+           where strategy_row.id = $1::uuid
+         ) as "currentStrategyVersionId",
+         (
+           select strategy_row.latest_approved_version_id::text
+           from app.strategies as strategy_row
+           where strategy_row.id = $1::uuid
+         ) as "latestApprovedStrategyVersionId",
          (
            select pg_catalog.count(*)::integer
            from app.strategy_criteria as criterion_row
@@ -479,6 +598,300 @@ export async function readStrategyFixtureEvidence(
       throw new Error(fixtureFailureMessage);
     }
     return Object.freeze(evidence);
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw new Error(fixtureFailureMessage, { cause: error });
+  } finally {
+    await owner.end().catch(() => undefined);
+  }
+}
+
+const readinessOutcomes = new Set<string>([
+  "ready",
+  ...strategyReadinessFailureReasons,
+]);
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const checksumPattern = /^[0-9a-f]{64}$/u;
+
+function optionalUuid(value: unknown): string | null | undefined {
+  return value === null
+    ? null
+    : typeof value === "string" && uuidPattern.test(value)
+      ? value
+      : undefined;
+}
+
+/** Read the worker-only handoff while retaining only bounded leak evidence. */
+export async function readStrategyFixtureReadiness(
+  fixture: Pick<StrategyFixture, "roleId">,
+): Promise<StrategyFixtureReadinessEvidence> {
+  const owner = new Client({
+    application_name: "provena_e2e_strategy_readiness",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await owner.connect();
+    await owner.query("begin transaction read only");
+    await owner.query("set local role provena_worker");
+    const result = await owner.query<{
+      approvalId: string | null;
+      companyBrainVersionId: string | null;
+      contentChecksum: string | null;
+      outcome: string;
+      payloadNonNullFieldCount: number;
+      roleBrainVersionId: string | null;
+      roleId: string | null;
+      strategyId: string | null;
+      strategyVersionId: string | null;
+    }>(
+      `select loaded.outcome,
+         loaded.role_id::text as "roleId",
+         loaded.strategy_id::text as "strategyId",
+         loaded.strategy_version_id::text as "strategyVersionId",
+         loaded.content_checksum as "contentChecksum",
+         loaded.role_brain_version_id::text as "roleBrainVersionId",
+         loaded.company_brain_version_id::text as "companyBrainVersionId",
+         loaded.approval_id::text as "approvalId",
+         (
+           (loaded.role_id is not null)::integer
+           + (loaded.company_id is not null)::integer
+           + (loaded.strategy_id is not null)::integer
+           + (loaded.strategy_version_id is not null)::integer
+           + (loaded.strategy_root_lock_version is not null)::integer
+           + (loaded.content_checksum is not null)::integer
+           + (loaded.grounding_checksum is not null)::integer
+           + (loaded.filters_schema_version is not null)::integer
+           + (loaded.criteria_schema_version is not null)::integer
+           + (loaded.filters_json is not null)::integer
+           + (loaded.criteria_json is not null)::integer
+           + (loaded.grounding_json is not null)::integer
+           + (loaded.mapping_contract_id is not null)::integer
+           + (loaded.role_brain_version_id is not null)::integer
+           + (loaded.company_brain_version_id is not null)::integer
+           + (loaded.approval_id is not null)::integer
+           + (loaded.approved_at is not null)::integer
+         )::integer as "payloadNonNullFieldCount"
+       from private.load_approved_strategy_for_sourcing($1::uuid) as loaded`,
+      [fixture.roleId],
+    );
+    await owner.query("commit");
+    const row = result.rows[0];
+    const roleId = optionalUuid(row?.roleId);
+    const strategyId = optionalUuid(row?.strategyId);
+    const strategyVersionId = optionalUuid(row?.strategyVersionId);
+    const roleBrainVersionId = optionalUuid(row?.roleBrainVersionId);
+    const companyBrainVersionId = optionalUuid(row?.companyBrainVersionId);
+    const approvalId = optionalUuid(row?.approvalId);
+    if (
+      result.rows.length !== 1 ||
+      row === undefined ||
+      !readinessOutcomes.has(row.outcome) ||
+      !Number.isSafeInteger(row.payloadNonNullFieldCount) ||
+      row.payloadNonNullFieldCount < 0 ||
+      row.payloadNonNullFieldCount > 17 ||
+      roleId === undefined ||
+      strategyId === undefined ||
+      strategyVersionId === undefined ||
+      roleBrainVersionId === undefined ||
+      companyBrainVersionId === undefined ||
+      approvalId === undefined ||
+      !(
+        row.contentChecksum === null ||
+        (typeof row.contentChecksum === "string" &&
+          checksumPattern.test(row.contentChecksum))
+      ) ||
+      (row.outcome === "ready"
+        ? row.payloadNonNullFieldCount !== 17 ||
+          roleId === null ||
+          strategyId === null ||
+          strategyVersionId === null ||
+          roleBrainVersionId === null ||
+          companyBrainVersionId === null ||
+          approvalId === null ||
+          row.contentChecksum === null
+        : row.payloadNonNullFieldCount !== 0 ||
+          roleId !== null ||
+          strategyId !== null ||
+          strategyVersionId !== null ||
+          roleBrainVersionId !== null ||
+          companyBrainVersionId !== null ||
+          approvalId !== null ||
+          row.contentChecksum !== null)
+    ) {
+      throw new Error(fixtureFailureMessage);
+    }
+    return Object.freeze({
+      approvalId,
+      companyBrainVersionId,
+      contentChecksum: row.contentChecksum,
+      outcome: row.outcome as "ready" | StrategyReadinessFailureReason,
+      payloadNonNullFieldCount: row.payloadNonNullFieldCount,
+      roleBrainVersionId,
+      roleId,
+      strategyId,
+      strategyVersionId,
+    });
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw new Error(fixtureFailureMessage, { cause: error });
+  } finally {
+    await owner.end().catch(() => undefined);
+  }
+}
+
+/** Advance and approve the Role Brain through its protected review commands. */
+export async function advanceStrategyFixtureRoleBrain(
+  fixture: Pick<StrategyFixture, "roleBrainId" | "roleId">,
+  member: Readonly<{ authUserId: string; memberId: string }>,
+): Promise<string> {
+  const owner = new Client({
+    application_name: "provena_e2e_strategy_advance_role_brain",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await owner.connect();
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    const current = await owner.query<{
+      antiPatternItemId: string;
+      currentVersionId: string;
+      latestApprovedVersionId: string;
+      lockVersion: string;
+      mustHaveItemId: string;
+    }>(
+      `select brain_row.current_version_id::text as "currentVersionId",
+         brain_row.latest_approved_version_id::text as "latestApprovedVersionId",
+         brain_row.lock_version::text as "lockVersion",
+         (
+           select item_row.id::text
+           from app.role_brain_items as item_row
+           where item_row.role_brain_version_id = brain_row.current_version_id
+             and item_row.stable_key = 'must_have:synthetic'
+         ) as "mustHaveItemId",
+         (
+           select item_row.id::text
+           from app.role_brain_items as item_row
+           where item_row.role_brain_version_id = brain_row.current_version_id
+             and item_row.stable_key = 'anti_pattern:synthetic'
+         ) as "antiPatternItemId"
+       from app.role_brains as brain_row
+       where brain_row.id = $1::uuid
+         and brain_row.role_id = $2::uuid`,
+      [fixture.roleBrainId, fixture.roleId],
+    );
+    const base = current.rows[0];
+    const lockVersion = Number(base?.lockVersion);
+    if (
+      current.rows.length !== 1 ||
+      base === undefined ||
+      !uuidPattern.test(base.currentVersionId) ||
+      base.latestApprovedVersionId !== base.currentVersionId ||
+      !uuidPattern.test(base.mustHaveItemId) ||
+      !uuidPattern.test(base.antiPatternItemId) ||
+      !Number.isSafeInteger(lockVersion) ||
+      lockVersion < 0
+    ) {
+      throw new Error(fixtureFailureMessage);
+    }
+    const emptySection = (section: string) =>
+      Object.freeze({
+        coverage: "not_covered",
+        items: Object.freeze([]),
+        section,
+      });
+    const snapshot = Object.freeze([
+      Object.freeze({
+        coverage: "covered",
+        items: Object.freeze([
+          Object.freeze({
+            displayText:
+              "Built outbound pipeline systems with reviewed forecast discipline.",
+            evidenceExemptionReason: "Synthetic browser fixture evidence.",
+            evidenceLineIds: Object.freeze([]),
+            sourceItemId: base.mustHaveItemId,
+          }),
+        ]),
+        section: "must_have",
+      }),
+      emptySection("nice_to_have"),
+      Object.freeze({
+        coverage: "covered",
+        items: Object.freeze([
+          Object.freeze({
+            displayText: "Current Account Executive title.",
+            evidenceExemptionReason: "Synthetic browser fixture evidence.",
+            evidenceLineIds: Object.freeze([]),
+            sourceItemId: base.antiPatternItemId,
+          }),
+        ]),
+        section: "anti_pattern",
+      }),
+      emptySection("target_company"),
+      emptySection("target_background"),
+      emptySection("salary_band"),
+      emptySection("location_rule"),
+      emptySection("seniority"),
+      emptySection("selling_point"),
+    ]);
+    await owner.query("reset role");
+    await owner.query("set local role provena_web");
+    const edited = await owner.query<{
+      outcome: string;
+      version_id: string | null;
+    }>(
+      `select edited.outcome, edited.version_id::text
+       from private.edit_role_brain(
+         $1::uuid, $2::uuid, $3::uuid, $4::bigint, $5::uuid,
+         $6::jsonb, $7::uuid, $8::uuid
+       ) as edited`,
+      [
+        member.memberId,
+        member.authUserId,
+        fixture.roleId,
+        lockVersion,
+        base.currentVersionId,
+        JSON.stringify(snapshot),
+        randomUUID(),
+        randomUUID(),
+      ],
+    );
+    const versionId = edited.rows[0]?.version_id;
+    if (
+      edited.rows.length !== 1 ||
+      edited.rows[0]?.outcome !== "created" ||
+      versionId === null ||
+      versionId === undefined ||
+      !uuidPattern.test(versionId)
+    ) {
+      throw new Error(fixtureFailureMessage);
+    }
+    const approved = await owner.query<{ outcome: string }>(
+      `select approved.outcome
+       from private.approve_role_brain(
+         $1::uuid, $2::uuid, $3::uuid, $4::bigint, $5::uuid, $6::uuid
+       ) as approved`,
+      [
+        member.memberId,
+        member.authUserId,
+        fixture.roleId,
+        lockVersion + 1,
+        versionId,
+        randomUUID(),
+      ],
+    );
+    if (
+      approved.rows.length !== 1 ||
+      approved.rows[0]?.outcome !== "approved"
+    ) {
+      throw new Error(fixtureFailureMessage);
+    }
+    await owner.query("commit");
+    return versionId;
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
     throw new Error(fixtureFailureMessage, { cause: error });
