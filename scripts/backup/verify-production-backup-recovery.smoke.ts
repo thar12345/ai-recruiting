@@ -34,10 +34,130 @@ import {
   writeProductionBackupManifest,
 } from "./manifest.js";
 import { provisionBackupDatabaseLogin } from "./provision-database-login.js";
-import { restoreProductionBackupLocally } from "./verify-production-backup-recovery.js";
+import {
+  readProductionBackupRowCounts,
+  restoreProductionBackupLocally,
+  type ModernStrategyRecoveryFixtureExpectation,
+} from "./verify-production-backup-recovery.js";
 
 const smokeFailure = "Local production backup recovery smoke test failed.";
 const strategySubmissionPolicyId = "a4000000-0000-4000-8000-000000000001";
+const strategyAgentSubmissionPolicyId = "a4000000-0000-4000-8000-000000000002";
+const strategyGenerationPromptId = "a4000000-0000-4000-8000-000000000003";
+const strategyAgentPromptId = "a4000000-0000-4000-8000-000000000004";
+const modernCompanyName = "Modern Strategy Recovery Company";
+const modernRoleTitle = "Modern Strategy Recovery Engineer";
+const roleSourceText = "Strong engineering experience.";
+const companySourceText = "Builds recruiting operations software.";
+const memberMessage = "Use a Principal Engineer title for this search.";
+const assistantMessage =
+  "A Principal Engineer title is grounded in the requested change.";
+const generatedFilters = {
+  schemaVersion: 1,
+  root: {
+    children: [
+      {
+        field: "current_title",
+        id: "title",
+        kind: "text",
+        match: "phrase",
+        polarity: "include",
+        value: "Engineer",
+      },
+    ],
+    id: "root",
+    kind: "all",
+  },
+  hardConstraints: [],
+} as const;
+const appliedFilters = {
+  ...generatedFilters,
+  root: {
+    ...generatedFilters.root,
+    children: [
+      { ...generatedFilters.root.children[0], value: "Principal Engineer" },
+    ],
+  },
+} as const;
+const strategyCriteria = {
+  schemaVersion: 1,
+  items: [
+    {
+      description: roleSourceText,
+      effect: "positive",
+      hardConstraintFilterIds: [],
+      id: "engineering_fit",
+      label: "Engineering fit",
+      magnitude: 3,
+      ordinal: 0,
+      weightLabel: "high",
+    },
+  ],
+} as const;
+const companyBrainCoverage = {
+  what_they_do: {
+    coverage: "supported",
+    provenance: "cpl_edited",
+    researched_at: null,
+    human_edit_reason: "Synthetic recovery evidence.",
+  },
+  stage_and_funding: {
+    coverage: "unknown",
+    provenance: "cpl_edited",
+    researched_at: null,
+    human_edit_reason: "No verified fact.",
+  },
+  competitor: {
+    coverage: "unknown",
+    provenance: "cpl_edited",
+    researched_at: null,
+    human_edit_reason: "No verified fact.",
+  },
+  talent_source: {
+    coverage: "unknown",
+    provenance: "cpl_edited",
+    researched_at: null,
+    human_edit_reason: "No verified fact.",
+  },
+  selling_point: {
+    coverage: "unknown",
+    provenance: "cpl_edited",
+    researched_at: null,
+    human_edit_reason: "No verified fact.",
+  },
+} as const;
+
+const fixtureRowIncrements = Object.freeze({
+  "app.ai_run_sources": 5n,
+  "app.ai_runs": 2n,
+  "app.audit_events": 6n,
+  "app.companies": 2n,
+  "app.company_brain_items": 1n,
+  "app.company_brain_versions": 1n,
+  "app.company_brains": 1n,
+  "app.feedback_events": 1n,
+  "app.idempotency_records": 4n,
+  "app.job_runs": 2n,
+  "app.members": 2n,
+  "app.outbox_events": 2n,
+  "app.role_brain_approvals": 1n,
+  "app.role_brain_items": 1n,
+  "app.role_brain_versions": 2n,
+  "app.role_brains": 2n,
+  "app.roles": 2n,
+  "app.strategies": 2n,
+  "app.strategy_agent_turns": 1n,
+  "app.strategy_ai_submission_buckets": 3n,
+  "app.strategy_approvals": 2n,
+  "app.strategy_change_proposals": 1n,
+  "app.strategy_content_sources": 5n,
+  "app.strategy_conversations": 1n,
+  "app.strategy_criteria": 2n,
+  "app.strategy_generation_jobs": 1n,
+  "app.strategy_message_sources": 1n,
+  "app.strategy_messages": 2n,
+  "app.strategy_versions": 3n,
+});
 
 function fail(): never {
   throw new Error(smokeFailure);
@@ -84,6 +204,55 @@ async function recoveryDatabaseCount(client: Client): Promise<number> {
   return count as number;
 }
 
+async function publishAndRegisterStrategyJob(
+  client: Client,
+  input: {
+    readonly correlationId: string;
+    readonly dispatchToken: string;
+    readonly eventType: string;
+    readonly jobId: string;
+    readonly outboxEventId: string;
+    readonly workflowRunId: string;
+  },
+): Promise<void> {
+  const claimed = await client.query<{ readonly id: string }>(
+    `select claimed.id::text
+     from private.claim_outbox_events(1,300,$1::text,$2::uuid,$3::text[]) claimed`,
+    [
+      `recovery-smoke:${input.eventType}`,
+      input.dispatchToken,
+      [input.eventType],
+    ],
+  );
+  if (
+    claimed.rows.length !== 1 ||
+    claimed.rows[0]?.id !== input.outboxEventId
+  ) {
+    fail();
+  }
+  const published = await client.query<{ readonly outcome: string }>(
+    `select publication.outcome
+     from private.mark_outbox_published(
+       $1::uuid,$2::uuid,$1::uuid,pg_catalog.transaction_timestamp()
+     ) publication`,
+    [input.outboxEventId, input.dispatchToken],
+  );
+  if (published.rows[0]?.outcome !== "finalized") fail();
+  const registered = await client.query<{ readonly outcome: string }>(
+    `select registration.outcome
+     from private.register_strategy_workflow_run(
+       $1::uuid,$2::uuid,$3::text,$4::uuid
+     ) registration`,
+    [
+      input.jobId,
+      input.outboxEventId,
+      input.workflowRunId,
+      input.correlationId,
+    ],
+  );
+  if (registered.rows[0]?.outcome !== "registered") fail();
+}
+
 async function runSmoke(): Promise<void> {
   const root = mkdtempSync(path.join(tmpdir(), "provena-recovery-smoke-"));
   const databaseDirectory = path.join(root, "database");
@@ -107,15 +276,34 @@ async function runSmoke(): Promise<void> {
   const syntheticStrategyVersionId = randomUUID();
   const syntheticStrategyApprovalId = randomUUID();
   const syntheticBucketId = randomUUID();
-  let initialMemberCount = "0";
-  let initialCompanyCount = "0";
-  let initialRoleCount = "0";
-  let initialRoleBrainCount = "0";
-  let initialRoleBrainVersionCount = "0";
-  let initialStrategyCount = "0";
-  let initialStrategyVersionCount = "0";
-  let initialStrategyApprovalCount = "0";
-  let initialStrategyBucketCount = "0";
+  const modernAuthUserId = randomUUID();
+  const modernMemberId = randomUUID();
+  const modernCompanyId = randomUUID();
+  const modernRoleId = randomUUID();
+  const modernRoleBrainId = randomUUID();
+  const modernRoleBrainVersionId = randomUUID();
+  const modernRoleBrainItemId = randomUUID();
+  const modernRoleBrainApprovalCorrelationId = randomUUID();
+  const modernCompanyBrainId = randomUUID();
+  const modernCompanyBrainVersionId = randomUUID();
+  const modernCompanyBrainItemId = randomUUID();
+  const modernStrategyId = randomUUID();
+  const generationIdempotencyKey = randomUUID();
+  const generationCorrelationId = randomUUID();
+  const generationDispatchToken = randomUUID();
+  const generationClaimToken = randomUUID();
+  const generationWorkflowRunId = `recovery-smoke:generation:${modernStrategyId}`;
+  const agentIdempotencyKey = randomUUID();
+  const agentCorrelationId = randomUUID();
+  const agentDispatchToken = randomUUID();
+  const agentClaimToken = randomUUID();
+  const agentWorkflowRunId = `recovery-smoke:agent:${modernStrategyId}`;
+  const confirmIdempotencyKey = randomUUID();
+  const confirmCorrelationId = randomUUID();
+  const approvalIdempotencyKey = randomUUID();
+  const approvalCorrelationId = randomUUID();
+  let initialRows: Readonly<Record<string, string>> = Object.freeze({});
+  let modernExpectation: ModernStrategyRecoveryFixtureExpectation | undefined;
   try {
     await source.connect();
     sourceConnected = true;
@@ -137,69 +325,10 @@ async function runSmoke(): Promise<void> {
       classification,
       await readDatabaseTableInventory(source),
     );
-    const startingMembers = await source.query<{
-      readonly row_count: string;
-    }>("select pg_catalog.count(*)::text as row_count from app.members");
-    initialMemberCount = startingMembers.rows[0]?.row_count ?? "invalid";
-    const startingCompanies = await source.query<{
-      readonly row_count: string;
-    }>("select pg_catalog.count(*)::text as row_count from app.companies");
-    initialCompanyCount = startingCompanies.rows[0]?.row_count ?? "invalid";
-    const startingRoles = await source.query<{
-      readonly row_count: string;
-    }>("select pg_catalog.count(*)::text as row_count from app.roles");
-    initialRoleCount = startingRoles.rows[0]?.row_count ?? "invalid";
-    const startingStrategies = await source.query<{
-      readonly row_count: string;
-    }>("select pg_catalog.count(*)::text as row_count from app.strategies");
-    initialStrategyCount = startingStrategies.rows[0]?.row_count ?? "invalid";
-    const startingRoleBrains = await source.query<{
-      readonly row_count: string;
-    }>("select pg_catalog.count(*)::text as row_count from app.role_brains");
-    initialRoleBrainCount = startingRoleBrains.rows[0]?.row_count ?? "invalid";
-    const startingRoleBrainVersions = await source.query<{
-      readonly row_count: string;
-    }>(
-      "select pg_catalog.count(*)::text as row_count from app.role_brain_versions",
+    initialRows = await readProductionBackupRowCounts(
+      source,
+      Object.keys(fixtureRowIncrements),
     );
-    initialRoleBrainVersionCount =
-      startingRoleBrainVersions.rows[0]?.row_count ?? "invalid";
-    const startingStrategyVersions = await source.query<{
-      readonly row_count: string;
-    }>(
-      "select pg_catalog.count(*)::text as row_count from app.strategy_versions",
-    );
-    initialStrategyVersionCount =
-      startingStrategyVersions.rows[0]?.row_count ?? "invalid";
-    const startingStrategyApprovals = await source.query<{
-      readonly row_count: string;
-    }>(
-      "select pg_catalog.count(*)::text as row_count from app.strategy_approvals",
-    );
-    initialStrategyApprovalCount =
-      startingStrategyApprovals.rows[0]?.row_count ?? "invalid";
-    const startingStrategyBuckets = await source.query<{
-      readonly row_count: string;
-    }>(
-      "select pg_catalog.count(*)::text as row_count from app.strategy_ai_submission_buckets",
-    );
-    initialStrategyBucketCount =
-      startingStrategyBuckets.rows[0]?.row_count ?? "invalid";
-    if (
-      ![
-        initialMemberCount,
-        initialCompanyCount,
-        initialRoleCount,
-        initialRoleBrainCount,
-        initialRoleBrainVersionCount,
-        initialStrategyCount,
-        initialStrategyVersionCount,
-        initialStrategyApprovalCount,
-        initialStrategyBucketCount,
-      ].every((count) => /^(0|[1-9][0-9]*)$/u.test(count))
-    ) {
-      fail();
-    }
 
     await source.query("begin");
     try {
@@ -312,11 +441,765 @@ async function runSmoke(): Promise<void> {
           strategySubmissionPolicyId,
         ],
       );
+
+      await source.query("insert into auth.users (id) values ($1::uuid)", [
+        modernAuthUserId,
+      ]);
+      await source.query("set local role provena_migrator");
+      await source.query(
+        `insert into app.members (
+           id,auth_user_id,email,display_name,status
+         ) values (
+           $1::uuid,$2::uuid,$3::extensions.citext,
+           'Modern Strategy Recovery Member','active'
+         )`,
+        [
+          modernMemberId,
+          modernAuthUserId,
+          `modern-recovery-${modernMemberId}@example.invalid`,
+        ],
+      );
+      await source.query(
+        `insert into app.companies (
+           id,name,slug,status,time_zone,created_by_member_id
+         ) values (
+           $1::uuid,$2::text,$3::extensions.citext,
+           'active','UTC',$4::uuid
+         )`,
+        [
+          modernCompanyId,
+          modernCompanyName,
+          `modern-recovery-${modernCompanyId}`,
+          modernMemberId,
+        ],
+      );
+      await source.query(
+        `insert into app.roles (
+           id,company_id,title,status,weekly_approval_target,time_zone,
+           created_by_member_id
+         ) values (
+           $1::uuid,$2::uuid,$3::text,'draft',3,'UTC',$4::uuid
+         )`,
+        [modernRoleId, modernCompanyId, modernRoleTitle, modernMemberId],
+      );
+      await source.query(
+        `insert into app.strategies (id,role_id,company_id)
+         values ($1::uuid,$2::uuid,$3::uuid)`,
+        [modernStrategyId, modernRoleId, modernCompanyId],
+      );
+      await source.query(
+        `insert into app.role_brains (id,role_id)
+         values ($1::uuid,$2::uuid)`,
+        [modernRoleBrainId, modernRoleId],
+      );
+      await source.query(
+        `insert into app.role_brain_versions (
+           id,role_brain_id,version_number,source,schema_version,
+           content_checksum,section_coverage_json,created_by_member_id
+         ) values (
+           $1::uuid,$2::uuid,1,'human_edit',1,pg_catalog.repeat('a',64),
+           '{
+             "must_have":"covered",
+             "nice_to_have":"not_covered",
+             "anti_pattern":"not_covered",
+             "target_company":"not_covered",
+             "target_background":"not_covered",
+             "salary_band":"not_covered",
+             "location_rule":"not_covered",
+             "seniority":"not_covered",
+             "selling_point":"not_covered"
+           }'::jsonb,$3::uuid
+         )`,
+        [modernRoleBrainVersionId, modernRoleBrainId, modernMemberId],
+      );
+      await source.query(
+        `insert into app.role_brain_items (
+           id,role_brain_version_id,stable_key,section,display_text,
+           structured_value_json,ordinal,origin_kind,created_by_member_id,
+           evidence_exemption_reason
+         ) values (
+           $1::uuid,$2::uuid,'must_have:engineering','must_have',$3::text,
+           null,0,'human_authored',$4::uuid,'Synthetic recovery fact.'
+         )`,
+        [
+          modernRoleBrainItemId,
+          modernRoleBrainVersionId,
+          roleSourceText,
+          modernMemberId,
+        ],
+      );
+      await source.query(
+        `update app.role_brains
+         set current_version_id=$2::uuid,
+           updated_at=pg_catalog.transaction_timestamp()
+         where id=$1::uuid`,
+        [modernRoleBrainId, modernRoleBrainVersionId],
+      );
+      await source.query(
+        `insert into app.company_brains (id,company_id)
+         values ($1::uuid,$2::uuid)`,
+        [modernCompanyBrainId, modernCompanyId],
+      );
+      await source.query(
+        `insert into app.company_brain_versions (
+           id,company_brain_id,version_number,source,schema_version,
+           content_checksum,section_coverage_json,created_by_member_id
+         ) values (
+           $1::uuid,$2::uuid,1,'human_edit',2,pg_catalog.repeat('b',64),
+           $3::jsonb,$4::uuid
+         )`,
+        [
+          modernCompanyBrainVersionId,
+          modernCompanyBrainId,
+          JSON.stringify(companyBrainCoverage),
+          modernMemberId,
+        ],
+      );
+      await source.query(
+        `insert into app.company_brain_items (
+           id,company_brain_version_id,section,display_text,
+           structured_value_json,ordinal,stable_key,origin_kind,
+           created_by_member_id
+         ) values (
+           $1::uuid,$2::uuid,'what_they_do',$3::text,null,0,
+           'what_they_do:product','human_authored',$4::uuid
+         )`,
+        [
+          modernCompanyBrainItemId,
+          modernCompanyBrainVersionId,
+          companySourceText,
+          modernMemberId,
+        ],
+      );
+      await source.query(
+        `update app.company_brains
+         set current_version_id=$2::uuid,lock_version=1,
+           updated_at=pg_catalog.transaction_timestamp()
+         where id=$1::uuid`,
+        [modernCompanyBrainId, modernCompanyBrainVersionId],
+      );
+      const activatedPrompts = await source.query(
+        `update app.ai_prompt_versions
+         set activated_at=pg_catalog.transaction_timestamp()
+         where id=any($1::uuid[])
+           and activated_at is null and retired_at is null`,
+        [[strategyGenerationPromptId, strategyAgentPromptId]],
+      );
+      if (activatedPrompts.rowCount !== 2) fail();
+
+      await source.query("set local role provena_web");
+      const roleBrainApproval = await source.query<{
+        readonly outcome: string;
+      }>(
+        `select approved.outcome
+         from private.approve_role_brain(
+           $1::uuid,$2::uuid,$3::uuid,0,$4::uuid,$5::uuid
+         ) approved`,
+        [
+          modernMemberId,
+          modernAuthUserId,
+          modernRoleId,
+          modernRoleBrainVersionId,
+          modernRoleBrainApprovalCorrelationId,
+        ],
+      );
+      if (roleBrainApproval.rows[0]?.outcome !== "approved") fail();
+
+      const sourceChecksums = await source.query<{
+        readonly company_source_checksum: string;
+        readonly member_message_checksum: string;
+        readonly role_source_checksum: string;
+      }>(
+        `select private.strategy_sha256($1::text) as role_source_checksum,
+           private.strategy_sha256($2::text) as company_source_checksum,
+           private.strategy_sha256($3::text) as member_message_checksum`,
+        [roleSourceText, companySourceText, memberMessage],
+      );
+      const sourceChecksum = sourceChecksums.rows[0];
+      if (sourceChecksum === undefined) fail();
+      const generatedGrounding = {
+        schemaVersion: 1,
+        entries: [
+          {
+            block: "filters",
+            itemKey: "title",
+            sources: [
+              {
+                sourceKind: "role_brain_item",
+                sourceKey: "role_source_001",
+                contentChecksum: sourceChecksum.role_source_checksum,
+              },
+              {
+                sourceKind: "company_brain_item",
+                sourceKey: "company_source_001",
+                contentChecksum: sourceChecksum.company_source_checksum,
+              },
+            ],
+          },
+          {
+            block: "criteria",
+            itemKey: "engineering_fit",
+            sources: [
+              {
+                sourceKind: "role_brain_item",
+                sourceKey: "role_source_001",
+                contentChecksum: sourceChecksum.role_source_checksum,
+              },
+            ],
+          },
+        ],
+      } as const;
+      const generatedChecksums = await source.query<{
+        readonly content_checksum: string;
+        readonly grounding_checksum: string;
+      }>(
+        `select private.strategy_content_checksum($1::jsonb,$2::jsonb)
+             as content_checksum,
+           private.strategy_grounding_checksum($3::jsonb)
+             as grounding_checksum`,
+        [
+          JSON.stringify(generatedFilters),
+          JSON.stringify(strategyCriteria),
+          JSON.stringify(generatedGrounding),
+        ],
+      );
+      const generatedChecksum = generatedChecksums.rows[0];
+      if (generatedChecksum === undefined) fail();
+
+      const generationRequest = await source.query<{
+        readonly job_id: string | null;
+        readonly outbox_event_id: string | null;
+        readonly outcome: string;
+      }>(
+        `select requested.outcome,requested.job_id::text,
+           requested.outbox_event_id::text
+         from private.request_strategy_generation(
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,null::uuid,0,
+           $6::uuid,$7::uuid
+         ) requested`,
+        [
+          modernMemberId,
+          modernAuthUserId,
+          modernRoleId,
+          modernRoleBrainVersionId,
+          modernCompanyBrainVersionId,
+          generationIdempotencyKey,
+          generationCorrelationId,
+        ],
+      );
+      const requestedGeneration = generationRequest.rows[0];
+      if (
+        requestedGeneration?.outcome !== "created" ||
+        requestedGeneration.job_id === null ||
+        requestedGeneration.outbox_event_id === null
+      ) {
+        fail();
+      }
+      const generationFingerprint = await source.query<{
+        readonly coverage_checksum: string;
+        readonly input_manifest_checksum: string;
+      }>(
+        `select detail_row.coverage_checksum,
+           detail_row.input_manifest_checksum
+         from app.strategy_generation_jobs detail_row
+         where detail_row.job_run_id=$1::uuid`,
+        [requestedGeneration.job_id],
+      );
+      const generationInputFingerprint = generationFingerprint.rows[0];
+      if (
+        generationFingerprint.rows.length !== 1 ||
+        generationInputFingerprint === undefined
+      ) {
+        fail();
+      }
+
+      await source.query("set local role provena_worker");
+      await publishAndRegisterStrategyJob(source, {
+        correlationId: generationCorrelationId,
+        dispatchToken: generationDispatchToken,
+        eventType: "provena/strategy.generate.requested.v1",
+        jobId: requestedGeneration.job_id,
+        outboxEventId: requestedGeneration.outbox_event_id,
+        workflowRunId: generationWorkflowRunId,
+      });
+      const generationClaim = await source.query<{
+        readonly ai_run_id: string | null;
+        readonly outcome: string;
+      }>(
+        `select claimed.outcome,claimed.ai_run_id::text
+         from private.claim_strategy_generation(
+           $1::uuid,$2::uuid,$3::text,$4::uuid,$5::uuid,120
+         ) claimed`,
+        [
+          requestedGeneration.job_id,
+          requestedGeneration.outbox_event_id,
+          generationWorkflowRunId,
+          generationCorrelationId,
+          generationClaimToken,
+        ],
+      );
+      const claimedGeneration = generationClaim.rows[0];
+      if (
+        claimedGeneration?.outcome !== "claimed" ||
+        claimedGeneration.ai_run_id === null
+      ) {
+        fail();
+      }
+      const generationInput = await source.query<{ readonly outcome: string }>(
+        `select loaded.outcome
+         from private.load_strategy_generation_input($1::uuid,$2::uuid) loaded`,
+        [requestedGeneration.job_id, generationClaimToken],
+      );
+      if (generationInput.rows[0]?.outcome !== "loaded") fail();
+      const generatedOutput = {
+        schemaVersion: 1,
+        content: { filters: generatedFilters, criteria: strategyCriteria },
+        grounding: generatedGrounding,
+      } as const;
+      const generationCompletion = await source.query<{
+        readonly outcome: string;
+        readonly source_count: number;
+        readonly version_id: string | null;
+      }>(
+        `select completed.outcome,completed.version_id::text,
+           completed.source_count
+         from private.complete_strategy_generation(
+           $1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5::text,$6::text,
+           10,20,'reported','recovery-smoke-generation-response'
+         ) completed`,
+        [
+          requestedGeneration.job_id,
+          claimedGeneration.ai_run_id,
+          generationClaimToken,
+          JSON.stringify(generatedOutput),
+          generatedChecksum.content_checksum,
+          generatedChecksum.grounding_checksum,
+        ],
+      );
+      const completedGeneration = generationCompletion.rows[0];
+      if (
+        completedGeneration?.outcome !== "created" ||
+        completedGeneration.version_id === null ||
+        completedGeneration.source_count !== 3
+      ) {
+        fail();
+      }
+
+      await source.query("set local role provena_web");
+      const agentSubmit = await source.query<{
+        readonly conversation_id: string | null;
+        readonly job_id: string | null;
+        readonly member_message_id: string | null;
+        readonly outbox_event_id: string | null;
+        readonly outcome: string;
+      }>(
+        `select submitted.outcome,submitted.conversation_id::text,
+           submitted.member_message_id::text,submitted.job_id::text,
+           submitted.outbox_event_id::text
+         from private.submit_strategy_agent_message(
+           $1::uuid,$2::uuid,$3::uuid,null::uuid,$4::uuid,$5::text,1,
+           $6::uuid,$7::uuid,$8::text,$9::uuid,$10::uuid
+         ) submitted`,
+        [
+          modernMemberId,
+          modernAuthUserId,
+          modernRoleId,
+          completedGeneration.version_id,
+          generatedChecksum.content_checksum,
+          modernRoleBrainVersionId,
+          modernCompanyBrainVersionId,
+          memberMessage,
+          agentIdempotencyKey,
+          agentCorrelationId,
+        ],
+      );
+      const submittedAgent = agentSubmit.rows[0];
+      if (
+        submittedAgent?.outcome !== "created" ||
+        submittedAgent.conversation_id === null ||
+        submittedAgent.member_message_id === null ||
+        submittedAgent.job_id === null ||
+        submittedAgent.outbox_event_id === null
+      ) {
+        fail();
+      }
+
+      await source.query("set local role provena_worker");
+      await publishAndRegisterStrategyJob(source, {
+        correlationId: agentCorrelationId,
+        dispatchToken: agentDispatchToken,
+        eventType: "provena/strategy-agent.respond.requested.v1",
+        jobId: submittedAgent.job_id,
+        outboxEventId: submittedAgent.outbox_event_id,
+        workflowRunId: agentWorkflowRunId,
+      });
+      const agentClaim = await source.query<{
+        readonly ai_run_id: string | null;
+        readonly outcome: string;
+      }>(
+        `select claimed.outcome,claimed.ai_run_id::text
+         from private.claim_strategy_agent_turn(
+           $1::uuid,$2::uuid,$3::text,$4::uuid,$5::uuid,120
+         ) claimed`,
+        [
+          submittedAgent.job_id,
+          submittedAgent.outbox_event_id,
+          agentWorkflowRunId,
+          agentCorrelationId,
+          agentClaimToken,
+        ],
+      );
+      const claimedAgent = agentClaim.rows[0];
+      if (
+        claimedAgent?.outcome !== "claimed" ||
+        claimedAgent.ai_run_id === null
+      ) {
+        fail();
+      }
+      const agentInput = await source.query<{ readonly outcome: string }>(
+        `select loaded.outcome
+         from private.load_strategy_agent_input($1::uuid,$2::uuid) loaded`,
+        [submittedAgent.job_id, agentClaimToken],
+      );
+      if (agentInput.rows[0]?.outcome !== "loaded") fail();
+      const turnFingerprint = await source.query<{
+        readonly history_manifest_checksum: string;
+        readonly input_code_point_count: number;
+        readonly input_envelope_checksum: string;
+        readonly input_utf8_byte_count: number;
+        readonly message_history_through_sequence_number: number;
+      }>(
+        `select turn_row.history_manifest_checksum,
+           turn_row.input_envelope_checksum,turn_row.input_utf8_byte_count,
+           turn_row.input_code_point_count,
+           turn_row.message_history_through_sequence_number
+         from app.strategy_agent_turns turn_row
+         where turn_row.job_run_id=$1::uuid`,
+        [submittedAgent.job_id],
+      );
+      const fingerprint = turnFingerprint.rows[0];
+      if (fingerprint === undefined) fail();
+      const agentSource = {
+        claimKey: "member_request",
+        sourceKind: "member_message",
+        sequenceNumber: fingerprint.message_history_through_sequence_number,
+      } as const;
+      const proposal = {
+        schemaVersion: 1,
+        changedBlocks: ["filters"],
+        filters: appliedFilters,
+        criteria: null,
+        sources: [agentSource],
+      } as const;
+      const agentOutput = {
+        schemaVersion: 1,
+        kind: "proposed_change",
+        message: assistantMessage,
+        proposal,
+        sources: [agentSource],
+      } as const;
+      const readableDiff = {
+        schemaVersion: 1,
+        changedBlocks: ["filters"],
+      } as const;
+      const proposalChecksums = await source.query<{
+        readonly diff_checksum: string;
+        readonly proposal_checksum: string;
+      }>(
+        `with checksum as (
+           select private.strategy_sha256(
+             private.strategy_canonical_json($1::jsonb)
+           ) as diff_checksum
+         )
+         select checksum.diff_checksum,
+           private.strategy_agent_proposal_checksum(
+             $2::uuid,$3::uuid,$4::text,$5::text,1,$6::uuid,
+             array['filters']::text[],$7::jsonb,'null'::jsonb,
+             checksum.diff_checksum,false
+           ) as proposal_checksum
+         from checksum`,
+        [
+          JSON.stringify(readableDiff),
+          modernStrategyId,
+          completedGeneration.version_id,
+          generatedChecksum.content_checksum,
+          generatedChecksum.grounding_checksum,
+          submittedAgent.member_message_id,
+          JSON.stringify(appliedFilters),
+        ],
+      );
+      const proposalChecksum = proposalChecksums.rows[0];
+      if (proposalChecksum === undefined) fail();
+      const agentCompletion = await source.query<{
+        readonly assistant_message_id: string | null;
+        readonly outcome: string;
+        readonly proposal_id: string | null;
+        readonly proposal_status: string | null;
+        readonly source_count: number;
+      }>(
+        `select completed.outcome,completed.assistant_message_id::text,
+           completed.proposal_id::text,completed.proposal_status,
+           completed.source_count
+         from private.complete_strategy_agent_turn(
+           $1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5::text,$6::text,
+           11,13,'reported','recovery-smoke-agent-response'
+         ) completed`,
+        [
+          submittedAgent.job_id,
+          claimedAgent.ai_run_id,
+          agentClaimToken,
+          JSON.stringify(agentOutput),
+          proposalChecksum.proposal_checksum,
+          proposalChecksum.diff_checksum,
+        ],
+      );
+      const completedAgent = agentCompletion.rows[0];
+      if (
+        completedAgent?.outcome !== "created" ||
+        completedAgent.assistant_message_id === null ||
+        completedAgent.proposal_id === null ||
+        completedAgent.proposal_status !== "pending" ||
+        completedAgent.source_count !== 1
+      ) {
+        fail();
+      }
+
+      await source.query("set local role provena_web");
+      const confirmation = await source.query<{
+        readonly content_checksum: string | null;
+        readonly feedback_event_id: string | null;
+        readonly grounding_checksum: string | null;
+        readonly outcome: string;
+        readonly strategy_root_lock_version: string | null;
+        readonly strategy_version_id: string | null;
+        readonly strategy_version_number: number | null;
+      }>(
+        `select confirmed.outcome,confirmed.strategy_version_id::text,
+           confirmed.strategy_version_number,confirmed.feedback_event_id::text,
+           confirmed.content_checksum,confirmed.grounding_checksum,
+           confirmed.strategy_root_lock_version::text
+         from private.confirm_strategy_change_proposal(
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::uuid,$7::text,1,
+           false,$8::uuid,$9::uuid
+         ) confirmed`,
+        [
+          modernMemberId,
+          modernAuthUserId,
+          modernRoleId,
+          completedAgent.proposal_id,
+          proposalChecksum.proposal_checksum,
+          completedGeneration.version_id,
+          generatedChecksum.content_checksum,
+          confirmIdempotencyKey,
+          confirmCorrelationId,
+        ],
+      );
+      const confirmed = confirmation.rows[0];
+      if (
+        confirmed?.outcome !== "confirmed" ||
+        confirmed.strategy_version_id === null ||
+        confirmed.strategy_version_number !== 2 ||
+        confirmed.feedback_event_id === null ||
+        confirmed.content_checksum === null ||
+        confirmed.grounding_checksum === null ||
+        confirmed.strategy_root_lock_version !== "2"
+      ) {
+        fail();
+      }
+      const approval = await source.query<{
+        readonly approval_id: string | null;
+        readonly outcome: string;
+        readonly strategy_root_lock_version: string | null;
+      }>(
+        `select approved.outcome,approved.approval_id::text,
+           approved.strategy_root_lock_version::text
+         from private.approve_strategy(
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,2,$6::uuid,$7::uuid
+         ) approved`,
+        [
+          modernMemberId,
+          modernAuthUserId,
+          modernRoleId,
+          confirmed.strategy_version_id,
+          confirmed.content_checksum,
+          approvalIdempotencyKey,
+          approvalCorrelationId,
+        ],
+      );
+      const approved = approval.rows[0];
+      if (
+        approved?.outcome !== "created" ||
+        approved.approval_id === null ||
+        approved.strategy_root_lock_version !== "3"
+      ) {
+        fail();
+      }
+
+      await source.query("set local role provena_migrator");
+      const activatedRole = await source.query(
+        `update app.roles
+         set status='active',activated_at=pg_catalog.transaction_timestamp()
+         where id=$1::uuid and status='draft'
+         returning id`,
+        [modernRoleId],
+      );
+      if (activatedRole.rowCount !== 1) fail();
+      const roleBrainApprovalId = await source.query<{
+        readonly id: string;
+      }>(
+        `select approval_row.id::text
+         from app.role_brain_approvals approval_row
+         where approval_row.role_brain_version_id=$1::uuid`,
+        [modernRoleBrainVersionId],
+      );
+      const buckets = await source.query<{
+        readonly bucket_date: string;
+        readonly capability: string;
+        readonly id: string;
+        readonly submission_policy_id: string;
+      }>(
+        `select bucket_row.id::text,bucket_row.capability,
+           bucket_row.bucket_date::text,bucket_row.submission_policy_id::text
+         from app.strategy_ai_submission_buckets bucket_row
+         where bucket_row.member_id=$1::uuid and bucket_row.role_id=$2::uuid
+         order by bucket_row.capability`,
+        [modernMemberId, modernRoleId],
+      );
+      const generationBucket = buckets.rows.find(
+        ({ capability }) => capability === "strategy_generation",
+      );
+      const agentBucket = buckets.rows.find(
+        ({ capability }) => capability === "strategy_agent_response",
+      );
+      if (
+        roleBrainApprovalId.rows.length !== 1 ||
+        generationBucket === undefined ||
+        agentBucket === undefined ||
+        buckets.rows.length !== 2 ||
+        generationBucket.submission_policy_id !== strategySubmissionPolicyId ||
+        agentBucket.submission_policy_id !== strategyAgentSubmissionPolicyId
+      ) {
+        fail();
+      }
+
+      await source.query("set local role provena_worker");
+      const readiness = await source.query<{
+        readonly criteria_json: unknown;
+        readonly filters_json: unknown;
+        readonly grounding_json: unknown;
+        readonly outcome: string;
+      }>(
+        `select ready.outcome,ready.filters_json,ready.criteria_json,
+           ready.grounding_json
+         from private.load_approved_strategy_for_sourcing($1::uuid) ready`,
+        [modernRoleId],
+      );
+      const ready = readiness.rows[0];
+      if (ready?.outcome !== "ready") fail();
+
+      modernExpectation = {
+        actorAuthUserId: modernAuthUserId,
+        actorMemberId: modernMemberId,
+        companyBrain: {
+          contentChecksum: "b".repeat(64),
+          id: modernCompanyBrainId,
+          itemContentChecksum: sourceChecksum.company_source_checksum,
+          itemId: modernCompanyBrainItemId,
+          itemText: companySourceText,
+          lockVersion: "1",
+          versionId: modernCompanyBrainVersionId,
+        },
+        companyId: modernCompanyId,
+        companyName: modernCompanyName,
+        generation: {
+          aiRunId: claimedGeneration.ai_run_id,
+          bucketDate: generationBucket.bucket_date,
+          bucketId: generationBucket.id,
+          correlationId: generationCorrelationId,
+          coverageChecksum: generationInputFingerprint.coverage_checksum,
+          idempotencyKey: generationIdempotencyKey,
+          inputManifestChecksum:
+            generationInputFingerprint.input_manifest_checksum,
+          jobId: requestedGeneration.job_id,
+          outboxEventId: requestedGeneration.outbox_event_id,
+          providerResponseId: "recovery-smoke-generation-response",
+          workflowRunId: generationWorkflowRunId,
+        },
+        roleBrain: {
+          approvalCorrelationId: modernRoleBrainApprovalCorrelationId,
+          approvalId: roleBrainApprovalId.rows[0]?.id ?? "",
+          contentChecksum: "a".repeat(64),
+          id: modernRoleBrainId,
+          itemContentChecksum: sourceChecksum.role_source_checksum,
+          itemId: modernRoleBrainItemId,
+          itemText: roleSourceText,
+          lockVersion: "1",
+          versionId: modernRoleBrainVersionId,
+        },
+        roleId: modernRoleId,
+        roleTitle: modernRoleTitle,
+        strategy: {
+          appliedContentChecksum: confirmed.content_checksum,
+          appliedGroundingChecksum: confirmed.grounding_checksum,
+          appliedVersionId: confirmed.strategy_version_id,
+          approvalId: approved.approval_id,
+          criteriaJson: ready.criteria_json,
+          filtersJson: ready.filters_json,
+          generatedContentChecksum: generatedChecksum.content_checksum,
+          generatedGroundingChecksum: generatedChecksum.grounding_checksum,
+          generatedVersionId: completedGeneration.version_id,
+          groundingJson: ready.grounding_json,
+          id: modernStrategyId,
+          rootLockVersion: approved.strategy_root_lock_version,
+        },
+        agent: {
+          aiRunId: claimedAgent.ai_run_id,
+          approvalCorrelationId,
+          approvalIdempotencyKey,
+          assistantMessage,
+          assistantMessageId: completedAgent.assistant_message_id,
+          bucketDate: agentBucket.bucket_date,
+          bucketId: agentBucket.id,
+          confirmCorrelationId,
+          confirmIdempotencyKey,
+          conversationId: submittedAgent.conversation_id,
+          correlationId: agentCorrelationId,
+          diffChecksum: proposalChecksum.diff_checksum,
+          feedbackEventId: confirmed.feedback_event_id,
+          historyManifestChecksum: fingerprint.history_manifest_checksum,
+          idempotencyKey: agentIdempotencyKey,
+          inputCodePointCount: fingerprint.input_code_point_count,
+          inputEnvelopeChecksum: fingerprint.input_envelope_checksum,
+          inputUtf8ByteCount: fingerprint.input_utf8_byte_count,
+          jobId: submittedAgent.job_id,
+          memberMessage,
+          memberMessageContentChecksum: sourceChecksum.member_message_checksum,
+          memberMessageId: submittedAgent.member_message_id,
+          outboxEventId: submittedAgent.outbox_event_id,
+          proposalChecksum: proposalChecksum.proposal_checksum,
+          proposalId: completedAgent.proposal_id,
+          providerResponseId: "recovery-smoke-agent-response",
+          workflowRunId: agentWorkflowRunId,
+        },
+      };
+
+      await source.query("reset role");
+      await source.query("set local session_replication_role='replica'");
+      const restoredPrompts = await source.query(
+        `update app.ai_prompt_versions
+         set activated_at=null
+         where id=any($1::uuid[]) and activated_at is not null`,
+        [[strategyGenerationPromptId, strategyAgentPromptId]],
+      );
+      if (restoredPrompts.rowCount !== 2) fail();
+      await source.query("set local session_replication_role='origin'");
+      await source.query("set constraints all immediate");
       await source.query("commit");
     } catch (error) {
       await source.query("rollback").catch(() => undefined);
       throw error;
     }
+    if (modernExpectation === undefined) fail();
 
     const owner = statSync(root);
     const environmentPath = path.join(root, "pg-dump.env");
@@ -431,30 +1314,21 @@ async function runSmoke(): Promise<void> {
           submissionCount: 3,
           submissionPolicyId: strategySubmissionPolicyId,
         },
+        modernStrategy: modernExpectation,
       },
+    );
+    const restoredFixtureCountsAreExact = Object.entries(
+      fixtureRowIncrements,
+    ).every(
+      ([table, increment]) =>
+        summary.databaseRows[table] ===
+        (BigInt(initialRows[table] ?? "invalid") + increment).toString(),
     );
     if (
       JSON.stringify(Object.keys(summary.databaseRows)) !==
         JSON.stringify(database.exportedTables) ||
       summary.storageFiles !== 0 ||
-      summary.databaseRows["app.members"] !==
-        (BigInt(initialMemberCount) + 1n).toString() ||
-      summary.databaseRows["app.companies"] !==
-        (BigInt(initialCompanyCount) + 1n).toString() ||
-      summary.databaseRows["app.roles"] !==
-        (BigInt(initialRoleCount) + 1n).toString() ||
-      summary.databaseRows["app.role_brains"] !==
-        (BigInt(initialRoleBrainCount) + 1n).toString() ||
-      summary.databaseRows["app.role_brain_versions"] !==
-        (BigInt(initialRoleBrainVersionCount) + 1n).toString() ||
-      summary.databaseRows["app.strategies"] !==
-        (BigInt(initialStrategyCount) + 1n).toString() ||
-      summary.databaseRows["app.strategy_versions"] !==
-        (BigInt(initialStrategyVersionCount) + 1n).toString() ||
-      summary.databaseRows["app.strategy_approvals"] !==
-        (BigInt(initialStrategyApprovalCount) + 1n).toString() ||
-      summary.databaseRows["app.strategy_ai_submission_buckets"] !==
-        (BigInt(initialStrategyBucketCount) + 1n).toString() ||
+      !restoredFixtureCountsAreExact ||
       (await recoveryDatabaseCount(source)) !== initialRecoveryDatabases
     ) {
       fail();
@@ -483,6 +1357,160 @@ async function runSmoke(): Promise<void> {
               "set local session_replication_role = 'replica'",
             );
             await source.query(
+              `delete from app.strategy_message_sources
+               where strategy_agent_turn_id in (
+                 select turn_row.job_run_id
+                 from app.strategy_agent_turns turn_row
+                 where turn_row.role_id=$1::uuid
+               )`,
+              [modernRoleId],
+            );
+            await source.query(
+              "delete from app.strategy_change_proposals where role_id=$1::uuid",
+              [modernRoleId],
+            );
+            await source.query(
+              "delete from app.strategy_messages where role_id=$1::uuid",
+              [modernRoleId],
+            );
+            await source.query(
+              "delete from app.strategy_agent_turns where role_id=$1::uuid",
+              [modernRoleId],
+            );
+            await source.query(
+              "delete from app.strategy_conversations where role_id=$1::uuid",
+              [modernRoleId],
+            );
+            await source.query(
+              "delete from app.feedback_events where role_id=$1::uuid",
+              [modernRoleId],
+            );
+            await source.query(
+              "delete from app.strategy_approvals where strategy_id=$1::uuid",
+              [modernStrategyId],
+            );
+            await source.query(
+              `delete from app.strategy_content_sources
+               where strategy_version_id in (
+                 select version_row.id from app.strategy_versions version_row
+                 where version_row.strategy_id=$1::uuid
+               )`,
+              [modernStrategyId],
+            );
+            await source.query(
+              `delete from app.strategy_criteria
+               where strategy_version_id in (
+                 select version_row.id from app.strategy_versions version_row
+                 where version_row.strategy_id=$1::uuid
+               )`,
+              [modernStrategyId],
+            );
+            await source.query(
+              "delete from app.strategy_versions where strategy_id=$1::uuid",
+              [modernStrategyId],
+            );
+            await source.query(
+              `delete from app.ai_run_sources
+               where ai_run_id in (
+                 select run_row.id from app.ai_runs run_row
+                 join app.job_runs job_row on job_row.id=run_row.job_run_id
+                 where job_row.subject_type='strategy'
+                   and job_row.subject_id=$1::uuid
+               )`,
+              [modernStrategyId],
+            );
+            await source.query(
+              `delete from app.ai_runs
+               where job_run_id in (
+                 select job_row.id from app.job_runs job_row
+                 where job_row.subject_type='strategy'
+                   and job_row.subject_id=$1::uuid
+               )`,
+              [modernStrategyId],
+            );
+            await source.query(
+              "delete from app.strategy_generation_jobs where strategy_id=$1::uuid",
+              [modernStrategyId],
+            );
+            await source.query(
+              `delete from app.job_runs
+               where subject_type='strategy' and subject_id=$1::uuid`,
+              [modernStrategyId],
+            );
+            await source.query(
+              `delete from app.outbox_events
+               where aggregate_type='strategy' and aggregate_id=$1::uuid`,
+              [modernStrategyId],
+            );
+            await source.query(
+              `delete from app.strategy_ai_submission_buckets
+               where member_id=$1::uuid and role_id=$2::uuid`,
+              [modernMemberId, modernRoleId],
+            );
+            await source.query(
+              `delete from app.idempotency_records
+               where idempotency_key=any($1::text[])`,
+              [
+                [
+                  generationIdempotencyKey,
+                  agentIdempotencyKey,
+                  confirmIdempotencyKey,
+                  approvalIdempotencyKey,
+                ],
+              ],
+            );
+            await source.query(
+              `delete from app.audit_events
+               where member_id=$1::uuid or correlation_id=any($2::uuid[])`,
+              [
+                modernMemberId,
+                [
+                  modernRoleBrainApprovalCorrelationId,
+                  generationCorrelationId,
+                  agentCorrelationId,
+                  confirmCorrelationId,
+                  approvalCorrelationId,
+                ],
+              ],
+            );
+            await source.query("delete from app.strategies where id=$1::uuid", [
+              modernStrategyId,
+            ]);
+            await source.query(
+              `delete from app.role_brain_approvals
+               where role_brain_version_id=$1::uuid`,
+              [modernRoleBrainVersionId],
+            );
+            await source.query(
+              "delete from app.role_brain_items where id=$1::uuid",
+              [modernRoleBrainItemId],
+            );
+            await source.query(
+              "delete from app.role_brain_versions where id=$1::uuid",
+              [modernRoleBrainVersionId],
+            );
+            await source.query(
+              "delete from app.role_brains where id=$1::uuid",
+              [modernRoleBrainId],
+            );
+            await source.query(
+              "delete from app.company_brain_items where id=$1::uuid",
+              [modernCompanyBrainItemId],
+            );
+            await source.query(
+              "delete from app.company_brain_versions where id=$1::uuid",
+              [modernCompanyBrainVersionId],
+            );
+            await source.query(
+              "delete from app.company_brains where id=$1::uuid",
+              [modernCompanyBrainId],
+            );
+            await source.query(
+              `update app.ai_prompt_versions set activated_at=null
+               where id=any($1::uuid[])`,
+              [[strategyGenerationPromptId, strategyAgentPromptId]],
+            );
+            await source.query(
               "delete from app.strategy_ai_submission_buckets where id = $1::uuid",
               [syntheticBucketId],
             );
@@ -507,6 +1535,15 @@ async function runSmoke(): Promise<void> {
               [syntheticRoleBrainId],
             );
             await source.query("set local session_replication_role = 'origin'");
+            await source.query("delete from app.roles where id=$1::uuid", [
+              modernRoleId,
+            ]);
+            await source.query("delete from app.companies where id=$1::uuid", [
+              modernCompanyId,
+            ]);
+            await source.query("delete from app.members where id=$1::uuid", [
+              modernMemberId,
+            ]);
             await source.query("delete from app.roles where id = $1::uuid", [
               syntheticRoleId,
             ]);
@@ -519,6 +1556,9 @@ async function runSmoke(): Promise<void> {
             ]);
             await source.query("delete from auth.users where id = $1::uuid", [
               syntheticAuthUserId,
+            ]);
+            await source.query("delete from auth.users where id=$1::uuid", [
+              modernAuthUserId,
             ]);
             await source.query("commit");
           } catch (error) {
