@@ -35,12 +35,17 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
+  SequencePreview,
+  type CampaignPreviewStep,
+} from "@/features/outreach/components/sequence-preview";
+import {
   SequenceStepFields,
   sequenceStepFieldInputId,
   type SequenceStepField,
 } from "@/features/outreach/components/sequence-step-fields";
 import { resumeCampaignAction } from "@/features/outreach/campaign-review-actions";
 import { idleCampaignReviewState } from "@/features/outreach/campaign-review-action-state";
+import type { CampaignPreviewContext } from "@/features/outreach/sequence-preview-model";
 import {
   idleSequenceMutationState,
   type SequenceMutationState,
@@ -355,9 +360,25 @@ function insertLink(range: Range, href: string): void {
   placeCaretAtEnd(anchor);
 }
 
+/**
+ * One step's copy as the preview can render it. The model is kept beside the
+ * markup rather than derived from it, because deriving it would mean a second
+ * parse and this deployable has no parser; `normalizeCampaignBody` already
+ * produces both from the one walk of the editor's document.
+ */
+type BodyPreview = Readonly<{
+  model: CampaignBodyModel;
+  /** False when the document does not satisfy the policy, so `model` is stale. */
+  renderable: boolean;
+}>;
+
 export function SequenceEditor({
+  preview,
   view,
-}: Readonly<{ view: CampaignSequenceView }>) {
+}: Readonly<{
+  preview: CampaignPreviewContext;
+  view: CampaignSequenceView;
+}>) {
   const t = useTranslations("Product.Outreach.sequence");
   const fieldId = useId();
   const feedbackId = useId();
@@ -384,6 +405,11 @@ export function SequenceEditor({
   );
   const [bodyMarkup, setBodyMarkup] = useState<
     Readonly<Record<string, string>>
+  >({});
+  // Keyed by step, and absent until a CPL types: a body nobody has touched
+  // previews from the copy it was mounted with, which is what was stored.
+  const [bodyPreviews, setBodyPreviews] = useState<
+    Readonly<Record<string, BodyPreview>>
   >({});
   const [dirty, setDirty] = useState(false);
   const [linkStepKey, setLinkStepKey] = useState<string | null>(null);
@@ -413,13 +439,35 @@ export function SequenceEditor({
     return normalized.ok ? normalized.html : serializeEditorMarkup(element);
   }, []);
 
-  const captureBody = useCallback(
-    (step: EditorStep): void => {
-      setBodyMarkup((current) => ({ ...current, [step.key]: readBody(step) }));
-      setDirty(true);
-    },
-    [readBody],
-  );
+  /**
+   * Take one step's copy for the form and for the preview in the same walk.
+   *
+   * A document the policy refuses has no canonical form and no model, so the
+   * preview keeps the last copy that had one and says so; the refusal itself
+   * is the server's to phrase, on save, against the field at fault.
+   */
+  const captureBody = useCallback((step: EditorStep): void => {
+    const element = step.bodyRef.current;
+    if (element === null) return;
+    const normalized = normalizeCampaignBody(element);
+
+    setBodyMarkup((current) => ({
+      ...current,
+      [step.key]: normalized.ok
+        ? normalized.html
+        : serializeEditorMarkup(element),
+    }));
+    setBodyPreviews((current) => ({
+      ...current,
+      [step.key]: Object.freeze({
+        model: normalized.ok
+          ? normalized.model
+          : (current[step.key]?.model ?? step.initialBody),
+        renderable: normalized.ok,
+      }),
+    }));
+    setDirty(true);
+  }, []);
 
   const positioned = positionSteps(steps, dayOffsets);
   const dayOffsetsValid = positioned.every((entry) =>
@@ -441,6 +489,24 @@ export function SequenceEditor({
   }
 
   const stepPayload = stepPayloadFrom((step) => bodyMarkup[step.key] ?? "");
+
+  // The preview reads the copy in front of the CPL, not the copy on disk: F3
+  // is why the browser sanitiser exists, and SC16's marker is what keeps the
+  // difference honest while the editor is dirty.
+  const previewSteps: readonly CampaignPreviewStep[] = positioned.map(
+    (entry) => {
+      const day = Number.parseInt(entry.dayOffset.trim(), 10);
+      const captured = bodyPreviews[entry.step.key];
+      return {
+        body: captured?.model ?? entry.step.initialBody,
+        dayOffset: Number.isNaN(day) ? null : day,
+        key: entry.step.key,
+        position: entry.position,
+        renderable: captured?.renderable ?? true,
+        subject,
+      };
+    },
+  );
 
   const [state, action, pending] = useActionState(
     async (previous: SequenceMutationState, formData: FormData) => {
@@ -670,166 +736,174 @@ export function SequenceEditor({
   }
 
   return (
-    <form
-      action={action}
-      aria-describedby={feedbackId}
-      // A named form is a landmark, so the editor is one thing to jump to
-      // rather than a run of fields inside the card's disclosure.
-      aria-label={t("editor.formLabel")}
-      className="flex flex-col gap-4"
-    >
-      <input name="roleId" type="hidden" value={view.roleId} />
-      <input
-        name="currentVersionId"
-        type="hidden"
-        value={view.currentVersionId ?? ""}
-      />
-      <input
-        name="lockVersion"
-        type="hidden"
-        value={view.campaignLockVersion ?? ""}
-      />
-      <input
-        name="idempotencyKey"
-        readOnly
-        type="hidden"
-        value={idempotencyKey}
-      />
-      <input name="steps" type="hidden" value={JSON.stringify(stepPayload)} />
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p aria-live="polite" className="text-xs text-muted-foreground">
-          {dirty ? t("editor.unsaved") : t("editor.saved")}
-        </p>
-        {view.summaryLine.kind === "paused_for_editing" ? (
-          <ResumeButtons
-            disabled={!dayOffsetsValid}
-            onResume={() => {
-              resumeRequested.current = true;
-            }}
-            onSaveOnly={() => {
-              resumeRequested.current = false;
-            }}
-          />
-        ) : (
-          <SaveButton disabled={!dayOffsetsValid} />
-        )}
-      </div>
-
-      {dayOffsetsValid ? null : (
-        <p className="text-xs text-muted-foreground">
-          {t("editor.dayOffsetIncomplete")}
-        </p>
-      )}
-
-      <div className="flex flex-col gap-3">
-        {positioned.map((entry) => (
-          <SequenceStepFields
-            bodyIssue={stepIssue(entry.position, "body")}
-            bodyRef={entry.step.bodyRef}
-            dayIssue={stepIssue(entry.position, "dayOffset")}
-            dayOffset={entry.dayOffset}
-            idPrefix={`${fieldId}-${entry.step.key}`}
-            initialBody={entry.step.initialBody}
-            key={entry.step.key}
-            onBodyInput={() => captureBody(entry.step)}
-            onDayOffsetChange={(value) => {
-              setDayOffsets((current) => ({
-                ...current,
-                [entry.step.key]: value,
-              }));
-              setDirty(true);
-            }}
-            onInsertLink={() => openLinkDialog(entry.step)}
-            onRemove={() => removeStep(entry.step.key)}
-            onSubjectChange={(value) => {
-              setSubject(value);
-              setDirty(true);
-            }}
-            onToggleBulletList={() => {
-              const element = entry.step.bodyRef.current;
-              if (element === null) return;
-              toggleBulletList(element);
-              captureBody(entry.step);
-            }}
-            position={entry.position}
-            removable={steps.length > campaignMinimumStepCount}
-            subject={subject}
-            subjectIssue={stepIssue(entry.position, "subject")}
-          />
-        ))}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <Button
-          disabled={steps.length >= campaignMaximumStepCount || pending}
-          onClick={addStep}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          <PlusIcon aria-hidden="true" data-icon="inline-start" />
-          {t("editor.addStep")}
-        </Button>
-        {steps.length >= campaignMaximumStepCount ? (
-          <p className="text-xs text-muted-foreground">
-            {t("editor.addStepDisabled", { maximum: campaignMaximumStepCount })}
-          </p>
-        ) : null}
-      </div>
-
-      <SequenceFeedback id={feedbackId} state={state} />
-
-      <Dialog
-        onOpenChange={(open) => {
-          if (!open) setLinkStepKey(null);
-        }}
-        open={linkStepKey !== null}
+    <div className="grid items-start gap-4 lg:grid-cols-2">
+      <form
+        action={action}
+        aria-describedby={feedbackId}
+        // A named form is a landmark, so the editor is one thing to jump to
+        // rather than a run of fields inside the card's disclosure.
+        aria-label={t("editor.formLabel")}
+        className="flex flex-col gap-4"
       >
-        <DialogContent
-          className="sm:max-w-md"
-          closeLabel={t("editor.link.close")}
-        >
-          <DialogHeader>
-            <DialogTitle>{t("editor.link.title")}</DialogTitle>
-            <DialogDescription>
-              {t("editor.link.description")}
-            </DialogDescription>
-          </DialogHeader>
-          <Field>
-            <FieldLabel htmlFor={`${fieldId}-link`}>
-              {t("editor.link.urlLabel")}
-            </FieldLabel>
-            <Input
-              id={`${fieldId}-link`}
-              maxLength={2_000}
-              onChange={(event) => setLinkHref(event.target.value)}
-              type="text"
-              value={linkHref}
-            />
-            <FieldDescription>{t("editor.link.urlHint")}</FieldDescription>
-          </Field>
-          <DialogFooter>
-            <DialogClose render={<Button type="button" variant="outline" />}>
-              {t("editor.link.cancel")}
-            </DialogClose>
-            <Button
-              disabled={linkHref.trim() === ""}
-              onClick={confirmLink}
-              type="button"
-            >
-              {t("editor.link.confirm")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        <input name="roleId" type="hidden" value={view.roleId} />
+        <input
+          name="currentVersionId"
+          type="hidden"
+          value={view.currentVersionId ?? ""}
+        />
+        <input
+          name="lockVersion"
+          type="hidden"
+          value={view.campaignLockVersion ?? ""}
+        />
+        <input
+          name="idempotencyKey"
+          readOnly
+          type="hidden"
+          value={idempotencyKey}
+        />
+        <input name="steps" type="hidden" value={JSON.stringify(stepPayload)} />
 
-      <p className="text-xs text-muted-foreground">
-        {t("editor.limits", {
-          bodyMaximum: campaignBodyMaximumCharacters,
-          subjectMaximum: campaignSubjectMaximumCharacters,
-        })}
-      </p>
-    </form>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p aria-live="polite" className="text-xs text-muted-foreground">
+            {dirty ? t("editor.unsaved") : t("editor.saved")}
+          </p>
+          {view.summaryLine.kind === "paused_for_editing" ? (
+            <ResumeButtons
+              disabled={!dayOffsetsValid}
+              onResume={() => {
+                resumeRequested.current = true;
+              }}
+              onSaveOnly={() => {
+                resumeRequested.current = false;
+              }}
+            />
+          ) : (
+            <SaveButton disabled={!dayOffsetsValid} />
+          )}
+        </div>
+
+        {dayOffsetsValid ? null : (
+          <p className="text-xs text-muted-foreground">
+            {t("editor.dayOffsetIncomplete")}
+          </p>
+        )}
+
+        <div className="flex flex-col gap-3">
+          {positioned.map((entry) => (
+            <SequenceStepFields
+              bodyIssue={stepIssue(entry.position, "body")}
+              bodyRef={entry.step.bodyRef}
+              dayIssue={stepIssue(entry.position, "dayOffset")}
+              dayOffset={entry.dayOffset}
+              idPrefix={`${fieldId}-${entry.step.key}`}
+              initialBody={entry.step.initialBody}
+              key={entry.step.key}
+              onBodyInput={() => captureBody(entry.step)}
+              onDayOffsetChange={(value) => {
+                setDayOffsets((current) => ({
+                  ...current,
+                  [entry.step.key]: value,
+                }));
+                setDirty(true);
+              }}
+              onInsertLink={() => openLinkDialog(entry.step)}
+              onRemove={() => removeStep(entry.step.key)}
+              onSubjectChange={(value) => {
+                setSubject(value);
+                setDirty(true);
+              }}
+              onToggleBulletList={() => {
+                const element = entry.step.bodyRef.current;
+                if (element === null) return;
+                toggleBulletList(element);
+                captureBody(entry.step);
+              }}
+              position={entry.position}
+              removable={steps.length > campaignMinimumStepCount}
+              subject={subject}
+              subjectIssue={stepIssue(entry.position, "subject")}
+            />
+          ))}
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <Button
+            disabled={steps.length >= campaignMaximumStepCount || pending}
+            onClick={addStep}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            <PlusIcon aria-hidden="true" data-icon="inline-start" />
+            {t("editor.addStep")}
+          </Button>
+          {steps.length >= campaignMaximumStepCount ? (
+            <p className="text-xs text-muted-foreground">
+              {t("editor.addStepDisabled", {
+                maximum: campaignMaximumStepCount,
+              })}
+            </p>
+          ) : null}
+        </div>
+
+        <SequenceFeedback id={feedbackId} state={state} />
+
+        <Dialog
+          onOpenChange={(open) => {
+            if (!open) setLinkStepKey(null);
+          }}
+          open={linkStepKey !== null}
+        >
+          <DialogContent
+            className="sm:max-w-md"
+            closeLabel={t("editor.link.close")}
+          >
+            <DialogHeader>
+              <DialogTitle>{t("editor.link.title")}</DialogTitle>
+              <DialogDescription>
+                {t("editor.link.description")}
+              </DialogDescription>
+            </DialogHeader>
+            <Field>
+              <FieldLabel htmlFor={`${fieldId}-link`}>
+                {t("editor.link.urlLabel")}
+              </FieldLabel>
+              <Input
+                id={`${fieldId}-link`}
+                maxLength={2_000}
+                onChange={(event) => setLinkHref(event.target.value)}
+                type="text"
+                value={linkHref}
+              />
+              <FieldDescription>{t("editor.link.urlHint")}</FieldDescription>
+            </Field>
+            <DialogFooter>
+              <DialogClose render={<Button type="button" variant="outline" />}>
+                {t("editor.link.cancel")}
+              </DialogClose>
+              <Button
+                disabled={linkHref.trim() === ""}
+                onClick={confirmLink}
+                type="button"
+              >
+                {t("editor.link.confirm")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <p className="text-xs text-muted-foreground">
+          {t("editor.limits", {
+            bodyMaximum: campaignBodyMaximumCharacters,
+            subjectMaximum: campaignSubjectMaximumCharacters,
+          })}
+        </p>
+      </form>
+
+      {/* Outside the form, because nothing in it is editable: the preview is
+          a second landmark beside the fields rather than more of them. */}
+      <SequencePreview context={preview} steps={previewSteps} unsaved={dirty} />
+    </div>
   );
 }

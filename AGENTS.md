@@ -36,8 +36,8 @@ mailbox carrying the person it sends as: a required first name, last name and
 title. Nothing is sent to Instantly as an account signature; Provena composes
 the closing itself, and `composeSenderClosing` in `packages/domain` is the one
 function that produces it: the sender's name, then the title and the Company as
-`Head of Talent @ Warp`, with no closing word. Nothing consumes that composer
-yet: sequence copy is stored but no send path or preview reads it.
+`Head of Talent @ Warp`, with no closing word. The sequence preview is the one
+thing that consumes that composer; no send path does, because nothing sends.
 
 A Role's campaign sequence persists. A version holds two or three steps, the
 first on day 0, offsets strictly increasing to at most day 14, `position` the
@@ -78,7 +78,7 @@ are, and the client-review pointer is cleared exactly as any other save clears
 it. The confirmation says both before anything is written, and a restore is
 refused on a launched campaign by the same door that refuses a save. Nothing
 drafts a sequence yet, so the drafting and draft-failed states of that card are
-not built, and the preview is a later slice.
+not built.
 `apps/web/e2e/campaign-copy-conformance.spec.ts` is the second executor of the
 copy conformance table: it drives the real editor in Chromium, and skips only
 the markup-budget row, which is spent on a source string the editor never
@@ -104,6 +104,19 @@ three review columns in one update, which is the only ordering that constraint
 permits. Resuming onto copy nobody attested is refused as
 `client_review_required`. Nothing sends, so pausing stops nothing that was
 running.
+
+Beside the editor, the Sequence card previews each step as it will arrive.
+The stored or unsaved body is resolved against the closed variable registry and
+mapped from the sanitiser's document model to elements; a picker across the
+Role's mailboxes changes the From line, `{sender_first_name}` and the composed
+closing and nothing else, because one body serves every mailbox. The closing
+comes from `composeSenderClosing` and renders as two greyed lines labelled as
+composed by Provena, so a signature typed into the body reads as an obvious
+duplicate. A Role with no mailbox yet previews against a labelled placeholder
+sender, the candidate first name is a fixed obviously-sample value, the
+follow-ups show the `Re:` subject they will inherit for display only, and the
+preview is marked as showing unsaved copy while the editor is dirty. Nothing
+here sends, and `Re:` is composed for display rather than implemented.
 
 A second or third mailbox can be added after setup while the domain is
 provisioning, warming or ready. A mailbox's person can be corrected until it has

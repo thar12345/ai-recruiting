@@ -133,9 +133,9 @@ publication gates are unmet. Retiring is refused once a mailbox has sent and
 while the Role's campaign is launched or paused. No mailbox stores a free-text
 signature and none is sent to Instantly: Provena composes the closing itself, as
 the sender's name over the title and the Company, through the one
-`composeSenderClosing` function in `packages/domain`. Nothing consumes that
-composer yet: sequence copy is stored, but no send path or preview reads it.
-The readiness thresholds and Provena's
+`composeSenderClosing` function in `packages/domain`. The sequence preview is
+the one thing that consumes that composer; no send path does, because nothing
+sends. The readiness thresholds and Provena's
 fifteen-a-day per-mailbox cap are stored rows, so moving either is a settings
 change.
 
@@ -162,8 +162,7 @@ readable there, and restorable: restoring appends a version whose origin is
 through the same `save_campaign_sequence`, so the earlier versions stand where
 they are and the client-review pointer is cleared as it is by any other save.
 The confirmation says both before anything is written. Nothing drafts a
-sequence yet, so the drafting states of that card are not built, and the
-preview is a later slice.
+sequence yet, so the drafting states of that card are not built.
 
 The client-review tick is live. An active Member attests an exact version
 through `private.set_campaign_client_review`, and the Launch card's
@@ -180,6 +179,19 @@ paused is an ordinary save; `private.resume_campaign` then moves the status,
 the launched version and the three review columns in one write, which is the
 only ordering the launch/review constraint permits. Nothing sends, so pausing
 stops nothing that was running.
+
+Beside the editor, the Sequence card previews each step as it will arrive.
+The stored or unsaved body is resolved against the closed variable registry and
+mapped from the sanitiser's document model to elements; a picker across the
+Role's mailboxes changes the From line, `{sender_first_name}` and the composed
+closing and nothing else, because one body serves every mailbox. The closing
+comes from `composeSenderClosing` and renders as two greyed lines labelled as
+composed by Provena, so a signature typed into the body reads as an obvious
+duplicate. A Role with no mailbox yet previews against a labelled placeholder
+sender, the candidate first name is a fixed obviously-sample value, the
+follow-ups show the `Re:` subject they will inherit for display only, and the
+preview is marked as showing unsaved copy while the editor is dirty. Nothing
+here sends, and `Re:` is composed for display rather than implemented.
 
 The constraint trigger `roles_archive_stops_campaign` stops a Role's
 campaign if the Role is archived and leaves its domain and mailboxes attached,

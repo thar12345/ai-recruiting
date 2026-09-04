@@ -67,6 +67,10 @@ import {
   SequenceMissingRoleCard,
   SequenceUnavailableCard,
 } from "@/features/outreach/components/sequence-unavailable-card";
+import {
+  toCampaignPreviewSenders,
+  type CampaignPreviewContext,
+} from "@/features/outreach/sequence-preview-model";
 import type { CampaignSequenceData } from "@/features/outreach/sequence-view-model";
 import type { OutreachSendingData } from "@/features/outreach/sending-view-model";
 
@@ -76,7 +80,11 @@ export type OutreachState =
 export type OutreachDialog = "order" | "publish" | "suppression";
 
 export type OutreachScreenProps = {
+  /** The Company the Role belongs to, which the preview's closing names. */
+  companyName: string;
   dialog?: OutreachDialog;
+  /** What `{role_title}` resolves to in the preview. */
+  roleTitle: string;
   sequence: CampaignSequenceData;
   sending: OutreachSendingData;
 };
@@ -135,10 +143,16 @@ function Launch({ sending }: { sending: OutreachSendingData }) {
 // The two halves of the tab are loaded and refused independently: a sequence
 // that cannot be read leaves the sending cards standing, and the other way
 // round.
-function Sequence({ sequence }: { sequence: CampaignSequenceData }) {
+function Sequence({
+  preview,
+  sequence,
+}: {
+  preview: CampaignPreviewContext;
+  sequence: CampaignSequenceData;
+}) {
   if (sequence.status === "unavailable") return <SequenceUnavailableCard />;
   if (sequence.status === "not_found") return <SequenceMissingRoleCard />;
-  return <SequenceCard view={sequence.view} />;
+  return <SequenceCard preview={preview} view={sequence.view} />;
 }
 
 type MemberStatus =
@@ -646,12 +660,26 @@ function SuppressionCard({ dialog }: { dialog: OutreachDialog | undefined }) {
 }
 
 export function OutreachScreen({
+  companyName,
   dialog,
+  roleTitle,
   sequence,
   sending,
 }: OutreachScreenProps) {
   const t = useTranslations("Product.Outreach");
   const state = placeholderStateFor(sending);
+  // The senders come from the sending half rather than the sequence, because a
+  // mailbox belongs to the Role's domain. A sending read that failed leaves the
+  // list empty, which is the same state as a Role with no mailbox yet: the
+  // preview stands a labelled placeholder in and the copy stays reviewable.
+  const preview: CampaignPreviewContext = Object.freeze({
+    companyName,
+    roleTitle,
+    senders:
+      sending.status === "ready"
+        ? toCampaignPreviewSenders(sending.view.inboxes)
+        : Object.freeze([]),
+  });
 
   return (
     <section
@@ -663,7 +691,7 @@ export function OutreachScreen({
       </h2>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
         <SendingSetup dialog={dialog} sending={sending} />
-        <Sequence sequence={sequence} />
+        <Sequence preview={preview} sequence={sequence} />
         <MembersCard dialog={dialog} state={state} />
         <Launch sending={sending} />
         {state === "live" ? <SuppressionCard dialog={dialog} /> : null}

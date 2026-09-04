@@ -526,10 +526,10 @@ closing — for a chosen mailbox, and works before any mailbox exists.
 
 **Acceptance criteria:**
 
-- [ ] Every preview state renders: SC13–SC16, F1, F2, F4.
-- [ ] Switching sender changes the From line and closing and leaves the body byte-identical — asserted, since this is the V1-OUT-37 check a CPL performs by hand.
-- [ ] No `dangerouslySetInnerHTML` anywhere; the colour policy test passes.
-- [ ] Axe clean on the expanded editor with the preview open.
+- [x] Every preview state renders: SC13–SC16, F1, F2, F4.
+- [x] Switching sender changes the From line and closing and leaves the body byte-identical — asserted, since this is the V1-OUT-37 check a CPL performs by hand.
+- [x] No `dangerouslySetInnerHTML` anywhere; the colour policy test passes.
+- [x] Axe clean on the expanded editor with the preview open.
 
 **Validation:** `pnpm --filter @provena/web exec vitest run src/features/outreach/components/sequence-preview.test.tsx`, `pnpm check`, `pnpm test:e2e`.
 

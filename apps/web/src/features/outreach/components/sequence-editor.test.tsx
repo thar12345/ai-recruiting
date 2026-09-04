@@ -40,6 +40,25 @@ const sequence = englishMessages.Product.Outreach.sequence;
 const roleId = "11111111-1111-4111-8111-111111111111";
 const versionId = "33333333-3333-4333-8333-333333333333";
 
+/**
+ * The preview's own states are covered in `sequence-preview.test.tsx`; here it
+ * is a required prop the card forwards, so one Role's worth of senders is
+ * enough to render it.
+ */
+const previewContext = Object.freeze({
+  companyName: "Warp",
+  roleTitle: "Senior SDR",
+  senders: Object.freeze([
+    Object.freeze({
+      email: "priya@warpcareers.example",
+      firstName: "Priya",
+      id: "55555555-5555-4555-8555-555555555551",
+      lastName: "Nair",
+      title: "Talent Partner",
+    }),
+  ]),
+});
+
 function step(
   position: number,
   dayOffset: number,
@@ -133,7 +152,7 @@ describe("the sequence editor", () => {
   // SC7. A follow-up replies on the first email's thread, so its subject is
   // shown and not offered.
   it("offers a subject on the first step alone and shows the inherited one", () => {
-    renderWithIntl(<SequenceEditor view={view()} />);
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
 
     expect(
       within(stepCard(1)).getByLabelText(sequence.editor.subjectLabel),
@@ -150,7 +169,7 @@ describe("the sequence editor", () => {
   });
 
   it("renders the stored copy into each step's document", () => {
-    renderWithIntl(<SequenceEditor view={view()} />);
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
     const body = within(stepCard(1)).getByRole("textbox", {
       name: sequence.editor.bodyLabel,
     });
@@ -161,7 +180,7 @@ describe("the sequence editor", () => {
   // SC8. Three is the ceiling, and the reason is shown rather than left to a
   // greyed-out control.
   it("stops offering a fourth step and says why", () => {
-    renderWithIntl(<SequenceEditor view={view()} />);
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
     const addStep = screen.getByRole("button", {
       name: sequence.editor.addStep,
     });
@@ -176,14 +195,22 @@ describe("the sequence editor", () => {
   it("adds a third step to a two-step sequence", () => {
     renderWithIntl(
       <SequenceEditor
+        preview={previewContext}
         view={view([step(1, 0, "quick one"), step(2, 3, null)])}
       />,
     );
-    expect(screen.getAllByRole("region")).toHaveLength(2);
+    // Scoped to the form and named: the preview beside it is a region too, so
+    // a page-wide count would report it and every email inside it as a step.
+    const stepCards = () =>
+      within(
+        screen.getByRole("form", { name: sequence.editor.formLabel }),
+      ).getAllByRole("region", { name: /^Step \d+$/u });
+
+    expect(stepCards()).toHaveLength(2);
     fireEvent.click(
       screen.getByRole("button", { name: sequence.editor.addStep }),
     );
-    expect(screen.getAllByRole("region")).toHaveLength(3);
+    expect(stepCards()).toHaveLength(3);
     expect(
       within(stepCard(3)).getByLabelText(sequence.editor.dayLabel),
     ).toHaveValue(6);
@@ -192,7 +219,7 @@ describe("the sequence editor", () => {
   // SC11. A CPL who navigates away mid-edit is warned, and the marker says so
   // before they get that far.
   it("marks the sequence unsaved as soon as anything is typed", () => {
-    renderWithIntl(<SequenceEditor view={view()} />);
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
     expect(screen.getByText(sequence.editor.saved)).toBeVisible();
     fireEvent.change(
       within(stepCard(1)).getByLabelText(sequence.editor.subjectLabel),
@@ -202,7 +229,9 @@ describe("the sequence editor", () => {
   });
 
   it("posts the campaign lock version back as the decimal string it arrived as", () => {
-    const { container } = renderWithIntl(<SequenceEditor view={view()} />);
+    const { container } = renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view()} />,
+    );
     expect(
       container.querySelector<HTMLInputElement>('input[name="lockVersion"]')
         ?.value,
@@ -216,7 +245,7 @@ describe("the sequence editor", () => {
 
   // `screens.md` C, refusal one.
   it("names the step and the token when a variable does not exist", async () => {
-    renderWithIntl(<SequenceEditor view={view()} />);
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
     await save({
       bodyRefusals: [
         {
@@ -256,7 +285,7 @@ describe("the sequence editor", () => {
 
   // Refusal two.
   it("names the step and the link when a link is not https", async () => {
-    renderWithIntl(<SequenceEditor view={view()} />);
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
     await save({
       bodyRefusals: [
         {
@@ -287,6 +316,7 @@ describe("the sequence editor", () => {
   it("names the step that needs a subject, on the subject field", async () => {
     renderWithIntl(
       <SequenceEditor
+        preview={previewContext}
         view={view([step(1, 0, ""), step(2, 3, null), step(3, 7, null)])}
       />,
     );
@@ -314,7 +344,7 @@ describe("the sequence editor", () => {
   // Refusal four. It names both steps, because a CPL cannot fix a collision
   // knowing only one side of it.
   it("names both steps when two of them go out on the same day", async () => {
-    renderWithIntl(<SequenceEditor view={view()} />);
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
     fireEvent.change(
       within(stepCard(3)).getByLabelText(sequence.editor.dayLabel),
       { target: { value: "3" } },
@@ -344,7 +374,7 @@ describe("the sequence editor", () => {
 
   // Refusal five. SC12: it says who, and that nothing was overwritten.
   it("names whose save landed first and says nothing was overwritten", async () => {
-    renderWithIntl(<SequenceEditor view={view()} />);
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
     await save({ authorName: "Sarah Chen", code: "conflict", status: "error" });
 
     await waitFor(() =>
@@ -355,7 +385,7 @@ describe("the sequence editor", () => {
   });
 
   it("still reports a conflict when the other author cannot be named", async () => {
-    renderWithIntl(<SequenceEditor view={view()} />);
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
     await save({ authorName: null, code: "conflict", status: "error" });
 
     await waitFor(() =>
@@ -366,7 +396,7 @@ describe("the sequence editor", () => {
   });
 
   it("reports a saved version and clears the unsaved marker", async () => {
-    renderWithIntl(<SequenceEditor view={view()} />);
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
     fireEvent.change(
       within(stepCard(1)).getByLabelText(sequence.editor.subjectLabel),
       { target: { value: "a different subject" } },
@@ -390,7 +420,7 @@ describe("the sequence editor", () => {
   });
 
   it("reports a no-op save as leaving the client review untouched", async () => {
-    renderWithIntl(<SequenceEditor view={view()} />);
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
     await save({
       campaignId: "22222222-2222-4222-8222-222222222222",
       code: "unchanged",
@@ -426,7 +456,9 @@ describe("the paused card's resume", () => {
       code: "resumed",
       status: "success",
     });
-    renderWithIntl(<SequenceEditor view={view(undefined, true)} />);
+    renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: sequence.resume.saveAndResume }),
@@ -448,7 +480,9 @@ describe("the paused card's resume", () => {
 
   it("saves without resuming when Save only is pressed", async () => {
     actions.saveCampaignSequenceAction.mockResolvedValue(savedState);
-    renderWithIntl(<SequenceEditor view={view(undefined, true)} />);
+    renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: sequence.resume.saveOnly }),
@@ -465,7 +499,9 @@ describe("the paused card's resume", () => {
       code: "conflict",
       status: "error",
     });
-    renderWithIntl(<SequenceEditor view={view(undefined, true)} />);
+    renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: sequence.resume.saveAndResume }),
@@ -482,7 +518,9 @@ describe("the paused card's resume", () => {
       code: "campaign-locked",
       status: "error",
     });
-    renderWithIntl(<SequenceEditor view={view(undefined, true)} />);
+    renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: sequence.resume.saveAndResume }),

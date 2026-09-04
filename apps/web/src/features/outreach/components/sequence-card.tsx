@@ -38,6 +38,7 @@ import { ClientReviewSection } from "@/features/outreach/components/client-revie
 import { PauseCampaignForm } from "@/features/outreach/components/pause-campaign-form";
 import { SequenceEditor } from "@/features/outreach/components/sequence-editor";
 import { SequenceHistorySheet } from "@/features/outreach/components/sequence-history-sheet";
+import type { CampaignPreviewContext } from "@/features/outreach/sequence-preview-model";
 import type {
   CampaignSequenceStepView,
   CampaignSequenceSummaryLine,
@@ -179,8 +180,13 @@ function StepRow({ step }: Readonly<{ step: CampaignSequenceStepView }>) {
 }
 
 export function SequenceCard({
+  preview,
   view,
-}: Readonly<{ view: CampaignSequenceView }>) {
+}: Readonly<{
+  /** The senders and the facts the preview resolves a body against. */
+  preview: CampaignPreviewContext;
+  view: CampaignSequenceView;
+}>) {
   const t = useTranslations("Product.Outreach.sequence");
   const format = useFormatter();
   const summaryText = useSummaryText();
@@ -286,7 +292,7 @@ export function SequenceCard({
             ) : null}
 
             {editable ? (
-              <SequenceEditor view={view} />
+              <SequenceEditor preview={preview} view={view} />
             ) : hasSteps ? (
               <ul className="flex list-none flex-col gap-2 p-0">
                 {version.steps.map((step) => (

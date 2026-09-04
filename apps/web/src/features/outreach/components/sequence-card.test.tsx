@@ -34,6 +34,25 @@ const campaignId = "22222222-2222-4222-8222-222222222222";
 const versionId = "33333333-3333-4333-8333-333333333333";
 const now = new Date("2026-09-04T12:00:00.000Z");
 
+/**
+ * The preview's own states are covered in `sequence-preview.test.tsx`; here it
+ * is a required prop the card forwards, so one Role's worth of senders is
+ * enough to render it.
+ */
+const previewContext = Object.freeze({
+  companyName: "Warp",
+  roleTitle: "Senior SDR",
+  senders: Object.freeze([
+    Object.freeze({
+      email: "priya@warpcareers.example",
+      firstName: "Priya",
+      id: "55555555-5555-4555-8555-555555555551",
+      lastName: "Nair",
+      title: "Talent Partner",
+    }),
+  ]),
+});
+
 function step(position: number, dayOffset: number, subject: string | null) {
   return Object.freeze({
     body: Object.freeze([
@@ -95,6 +114,7 @@ describe("the collapsed sequence line", () => {
   it("says nothing has been written, and shows no status pill", () => {
     renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view(
           { kind: "not_written" },
           { currentVersion: null, currentVersionId: null },
@@ -110,6 +130,7 @@ describe("the collapsed sequence line", () => {
   it("names the steps, their days and that no client has seen them", () => {
     renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view({
           dayOffsets: [0, 3, 7],
           kind: "unreviewed",
@@ -126,6 +147,7 @@ describe("the collapsed sequence line", () => {
   it("names the reviewer and the day they signed off", () => {
     renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view({
           kind: "reviewed",
           reviewedAt: "2026-09-02T16:10:00.000Z",
@@ -143,6 +165,7 @@ describe("the collapsed sequence line", () => {
   it("falls back to an unattributed review when the reviewer cannot be named", () => {
     renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view({
           kind: "reviewed",
           reviewedAt: "2026-09-02T16:10:00.000Z",
@@ -159,6 +182,7 @@ describe("the collapsed sequence line", () => {
   it("says since when a live campaign has been sending, and which version", () => {
     renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view({
           kind: "live",
           launchedAt: "2026-09-04T09:00:00.000Z",
@@ -177,7 +201,10 @@ describe("the collapsed sequence line", () => {
   // line has to say that rather than merely "paused".
   it("says nothing is sending while the campaign is paused", () => {
     renderWithIntl(
-      <SequenceCard view={view({ kind: "paused_for_editing" })} />,
+      <SequenceCard
+        preview={previewContext}
+        view={view({ kind: "paused_for_editing" })}
+      />,
     );
     expect(screen.getByText(sequence.summary.pausedForEditing)).toBeVisible();
     expect(screen.getByText(sequence.statuses.paused)).toBeVisible();
@@ -190,6 +217,7 @@ describe("the collapsed sequence line", () => {
   it("offers a live campaign the pause and no tick", () => {
     renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view({
           kind: "live",
           launchedAt: "2026-09-04T09:00:00.000Z",
@@ -213,7 +241,10 @@ describe("the collapsed sequence line", () => {
   // offered beside it: it would be refused while the campaign is paused.
   it("offers a paused campaign the resume rather than the tick", () => {
     renderWithIntl(
-      <SequenceCard view={view({ kind: "paused_for_editing" })} />,
+      <SequenceCard
+        preview={previewContext}
+        view={view({ kind: "paused_for_editing" })}
+      />,
     );
     expect(
       screen.getByRole("button", { name: sequence.resume.saveAndResume }),
@@ -237,6 +268,7 @@ describe("the expanded sequence card", () => {
   it("shows the version, who wrote it and each step's day and subject", () => {
     renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view(
           { dayOffsets: [0, 3, 7], kind: "unreviewed", stepCount: 3 },
           { roleBrainApproved: false },
@@ -267,6 +299,7 @@ describe("the expanded sequence card", () => {
   it("drops the author from the provenance line when it has no name", () => {
     renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view(
           { dayOffsets: [0, 3, 7], kind: "unreviewed", stepCount: 3 },
           { currentVersion: version({ authorName: null }) },
@@ -281,6 +314,7 @@ describe("the expanded sequence card", () => {
   it("offers an empty state when no copy has been written", () => {
     renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view(
           { kind: "not_written" },
           {
@@ -301,6 +335,7 @@ describe("the expanded sequence card", () => {
   it("says why nothing can be written while the Role Brain is a draft", () => {
     renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view({ kind: "not_written" }, { roleBrainApproved: false })}
       />,
     );
@@ -309,7 +344,12 @@ describe("the expanded sequence card", () => {
   });
 
   it("does not mention the Brain once it is approved", () => {
-    renderWithIntl(<SequenceCard view={view({ kind: "not_written" })} />);
+    renderWithIntl(
+      <SequenceCard
+        preview={previewContext}
+        view={view({ kind: "not_written" })}
+      />,
+    );
     expect(
       screen.queryByText(sequence.brainLocked.title),
     ).not.toBeInTheDocument();
@@ -320,6 +360,7 @@ describe("the expanded sequence card", () => {
   it("becomes the editor once the Brain is approved, and not before", () => {
     const { unmount } = renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view(
           { dayOffsets: [0, 3, 7], kind: "unreviewed", stepCount: 3 },
           { roleBrainApproved: false },
@@ -333,6 +374,7 @@ describe("the expanded sequence card", () => {
 
     renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view({
           dayOffsets: [0, 3, 7],
           kind: "unreviewed",
@@ -349,6 +391,7 @@ describe("the expanded sequence card", () => {
   it("opens on the states a CPL came to act on and stays shut on the others", () => {
     const { unmount } = renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view(
           { dayOffsets: [0, 3, 7], kind: "unreviewed", stepCount: 3 },
           { roleBrainApproved: false },
@@ -360,6 +403,7 @@ describe("the expanded sequence card", () => {
 
     renderWithIntl(
       <SequenceCard
+        preview={previewContext}
         view={view(
           {
             kind: "reviewed",
