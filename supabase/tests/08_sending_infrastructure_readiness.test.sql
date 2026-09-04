@@ -412,8 +412,8 @@ select is(
     where campaign_row.id
       = (select setup_row.campaign_id from role_sending_setup as setup_row)
   ),
-  'draft:true',
-  'setup opens the Role a draft campaign on its first sequence version'
+  'draft:false',
+  'setup opens the Role a draft campaign with no sequence written yet'
 );
 
 select is(
@@ -705,7 +705,8 @@ select ok(
 
 -- PRD V1-OUT-4: the hard block lives at the database door too. The gate reads
 -- every mailbox the Role owns, so the two mailboxes still at not_started leave
--- it shut for the same reason the warming one does.
+-- it shut for the same reason the warming one does. Setup wrote no sequence, so
+-- the copy gate is unmet as well and is named first.
 select is(
   (
     select launched.unmet_gates
@@ -717,7 +718,9 @@ select is(
       '00000000-0000-4000-8000-000000000841'
     ) as launched
   ),
-  array['warmup_health', 'client_review', 'published_members'],
+  array[
+    'sequence_version', 'warmup_health', 'client_review', 'published_members'
+  ],
   'no sendable mailbox blocks launch and every unmet gate is named'
 );
 
@@ -747,7 +750,7 @@ where local_part = 'sarah.chen'
 
 select is(
   (
-    select launched.unmet_gates[1]
+    select launched.unmet_gates
     from private.launch_campaign(
       '00000000-0000-4000-8000-000000000811',
       '00000000-0000-4000-8000-000000000801',
@@ -756,7 +759,10 @@ select is(
       '00000000-0000-4000-8000-000000000841'
     ) as launched
   ),
-  'warmup_time_floor',
+  array[
+    'sequence_version', 'warmup_time_floor', 'client_review',
+    'published_members'
+  ],
   'a healthy inbox still inside the time floor keeps the gate shut'
 );
 
