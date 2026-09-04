@@ -37,6 +37,8 @@ const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
 const strategyIntegrationScript =
   "apps/workflows/testkit/verify-strategy-generation-integration.ts";
+const companyBrainRetryIntegrationModule =
+  "./apps/workflows/testkit/verify-company-brain-retry-dispatch-integration.ts";
 
 /** Function id and trigger count, as the deploy workflows assert them. */
 const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
@@ -768,11 +770,39 @@ async function verifyStrategyGeneration(): Promise<void> {
   if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
 }
 
+/** Run the protected Company retry through its real SQL producer and A3 port. */
+async function verifyCompanyBrainRetryDispatch(): Promise<void> {
+  const child = spawn(
+    process.execPath,
+    [
+      "--conditions=react-server",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "--eval",
+      `const check = await import("${companyBrainRetryIntegrationModule}"); await check.verifyCompanyBrainRetryDispatchIntegration();`,
+    ],
+    {
+      cwd: repositoryRoot,
+      detached: process.platform !== "win32",
+      stdio: "ignore",
+    },
+  );
+  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
+  if (result === null) {
+    await stopChild(child);
+    throw new Error(failureMessage);
+  }
+  const [exitCode, signal] = result;
+  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
+}
+
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
   const children: ChildProcess[] = [];
   try {
-    // Run the direct function engines before the dev server can schedule A4's
-    // minute trigger against the same synthetic outbox row.
+    // Run direct database/function checks before the dev server's minute
+    // triggers can claim either synthetic outbox row.
+    await verifyCompanyBrainRetryDispatch();
     await verifyStrategyGeneration();
     const workflows = startPnpm(["--filter", "@provena/workflows", "start"]);
     children.push(workflows);

@@ -872,6 +872,13 @@ release. Resume only after the exact registry intended by the corrected release
 is synced and a separately authorized synthetic check passes.
 The monthly scheduler has the narrower pause procedure below.
 
+Manual initial/refresh retries and automatic execution/start recovery create a
+new outbox row whose `causation_id` and payload `causationId` both name the prior
+outbox UUID. Preserve that lineage when diagnosing or rolling back a dispatcher
+change. Existing failed/dead-lettered rows remain historical evidence; recover
+through the exact protected Retry or recovery command and let the A3 dispatcher
+publish the new intent.
+
 ## Runbook: separately authorized Company Brain live smoke
 
 This smoke is not part of local/CI validation and must not run from ordinary

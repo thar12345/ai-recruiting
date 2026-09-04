@@ -247,11 +247,15 @@ expired two-minute generation leases and ten-minute published-but-unregistered
 starts, then applies the same per-row publication discipline through the
 Company-only functions. A Company row older than 24 hours atomically
 dead-letters the row, fails its exact pending job, and opens a content-free
-operator task. The checked production composition registers the bounded
-research adapter. `enqueue-due-company-brain-refreshes-v1` runs daily at 02:17 UTC with
-concurrency one and calls only the bounded database enqueue function. The
-ordinary minute dispatcher later publishes those committed IDs-only intents;
-the scheduler never invokes OpenAI directly.
+operator task. New Company work carries a null `causationId`; manual initial or
+refresh retries and both execution/start recovery paths carry the preceding
+outbox UUID. The shared Company envelope accepts exactly those UUID-or-null
+values while keeping Role/Candidacy IDs null and rejecting extra payload keys.
+The checked production composition registers the bounded research adapter.
+`enqueue-due-company-brain-refreshes-v1` runs daily at 02:17 UTC with concurrency
+one and calls only the bounded database enqueue function. The ordinary minute
+dispatcher later publishes those committed IDs-only intents; the scheduler
+never invokes OpenAI directly.
 
 The A4 Strategy path is likewise isolated behind an exact two-event registry for
 generation and agent responses. Before each dispatch pass it recovers only
