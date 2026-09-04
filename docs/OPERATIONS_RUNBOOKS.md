@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact seventeen-function A2/A3/A4/generic/Instantly registry contract, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. The web can persist A4 generation/agent intent and perform synchronous Strategy review/approval/proposal resolution, while production A4 execution remains provider-unavailable. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact seventeen-function A2/A3/A4/generic/Instantly registry contract, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. The web can persist A4 generation/agent intent and perform synchronous Strategy review/approval/proposal resolution. Reviewed A4 OpenAI adapters exist behind independent default-off gates, while inactive prompts still block new intent; no hosted A4 provider was activated or called. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
 **Last updated:** September 4, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -524,13 +524,57 @@ For every incident:
 4. Do not call providers directly from web as a workaround.
 5. When service returns, sync the function registry (seventeen functions: the mutually exclusive generic, A2, A3, and A4 dispatch lanes; `reconcile-provider-v1`; `infrastructure-canary`; the two Role Brain generators, Company Brain generator, Strategy generator, and Strategy agent with their five `-failure` handlers; and the Company Brain refresh scheduler), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, generic dispatch, no-key reconcile, and real-database A4 paths with test-only fakes locally.
 
+### A4 provider activation preflight
+
+This is a future, separately authorized release procedure. The checked default
+has `A4_STRATEGY_GENERATION_AI_ENABLED` and
+`A4_STRATEGY_AGENT_AI_ENABLED` absent or blank and both reviewed prompt rows
+inactive. A gate is an execution/spend switch, not a submission switch; clearing
+it does not undo committed intent or restore a consumed daily bucket.
+
+Before enabling either capability, the release owner must record all of the
+following against the exact commit and environment:
+
+1. The OpenAI project permits `gpt-5.6-terra` and strict Responses structured
+   output. The reviewed request uses no tools, `store: false`, a 30-second
+   timeout, zero SDK retries, and output ceilings of 65,536 tokens for generation
+   and 32,768 for agent response.
+2. Offline adversarial fixtures have 100% contract/source validity, zero
+   automatic proposal application, and 100% controlled outcomes for the refusal
+   suite. A separately approved live synthetic smoke, if required, has its own
+   hard spend limit; ordinary implementation and CI never make it.
+3. Security and Legal approved the provider account's actual retention,
+   regional, access, and incident controls for private Brain, Strategy, and chat
+   data. `store: false` is necessary but does not prove zero retention.
+4. FinOps approved an account/project ceiling plus alerts on input/output tokens,
+   requests, errors, credits, and estimated cost. Provena telemetry stores only
+   provider/model, known-or-unknown token counts, response ID, safe error code,
+   and correlation identities—never prompt, input, output, refusal, or provider
+   error text.
+5. The exact inactive prompt IDs, model, template digest, schema digest, and
+   lifecycle state match the checked migration. A forward migration, never an
+   ad-hoc row edit, performs any later activation.
+
+Enable one capability at a time. First set only its GitHub environment variable
+to exact `1`, deploy with its prompt still inactive, and prove a synthetic
+request remains `prompt_unavailable` with zero provider calls. Only then may a
+separately approved forward migration activate that exact prompt. Monitor the
+first bounded synthetic requests and stop by clearing the capability gate at
+the first unexpected call, schema/source failure, sensitive log, or spend
+signal. Authentication, permission, credits, refusal, incomplete, rate limit,
+timeout, unavailable, invalid output/source, and unknown failures remain finite
+safe codes; do not copy provider text into an incident record or bypass exact
+retry controls.
+
 ### Strategy generation safe-state triage
 
-A4 production composition intentionally has no Strategy AI provider. A
-`provider_not_configured` terminal result is therefore the expected safe state,
-not evidence of a credential incident. A live web action can persist generation
-or exact eligible-retry intent, but its post-commit wake is best-effort and the
-outbox row remains authoritative.
+A4 generation composition selects OpenAI only when
+`A4_STRATEGY_GENERATION_AI_ENABLED=1` and the shared key are both present. A
+`provider_not_configured` terminal result is the expected safe state when either
+operand is absent, not evidence by itself of a credential incident. With the
+reviewed prompt inactive, a new live action instead returns
+`prompt_unavailable` before it creates intent. A post-commit wake remains
+best-effort and the outbox row remains authoritative.
 
 1. Inspect only content-free aggregates; do not select prompt text, Brain items,
    Strategy JSON, or outbox payloads into logs or an incident ticket.
@@ -601,10 +645,12 @@ outbox row remains authoritative.
    order by recovery_kind;
    ```
 
-2. To stop new A4 execution, pause `generate-strategy-v1` first and then
-   `dispatch-a4-strategy-outbox-v1`. Leave intent, claim tokens, and leases
-   untouched. A lease expires after 120 seconds; the minute dispatcher invokes
-   the protected bounded recovery path when resumed.
+2. To stop paid-capable generation, clear
+   `A4_STRATEGY_GENERATION_AI_ENABLED` and deploy, then pause
+   `generate-strategy-v1` and `dispatch-a4-strategy-outbox-v1` while containing
+   an active incident. Leave intent, claim tokens, and leases untouched. A lease
+   expires after 120 seconds; the minute dispatcher invokes the protected
+   bounded recovery path when resumed.
 3. Distinguish publication failure from execution failure. The latest outbox row
    is authoritative for delivery; the job remains authoritative for execution.
    Never mark either succeeded, replace its workflow run ID, or edit its payload
@@ -650,11 +696,14 @@ outbox row remains authoritative.
 
 ### Strategy agent safe-state triage
 
-The built workflows route also injects `unavailableStrategyAgent`.
-`provider_not_configured` is the expected safe terminal result until the
-separately reviewed P5 provider gate exists. Conversation/message/proposal rows
-are private Role data: never copy their text, JSON, source manifests, prompt
-content, or provider material into logs, alerts, or an incident ticket.
+The built workflows route selects OpenAI for this capability only when
+`A4_STRATEGY_AGENT_AI_ENABLED=1` and the shared key are both present; otherwise
+it injects `unavailableStrategyAgent`. `provider_not_configured` is the expected
+safe terminal result for that missing execution configuration, while an
+inactive prompt blocks new intent earlier as `prompt_unavailable`.
+Conversation/message/proposal rows are private Role data: never copy their text,
+JSON, source manifests, prompt content, or provider material into logs, alerts,
+or an incident ticket.
 
 1. Inspect only content-free aggregates:
 

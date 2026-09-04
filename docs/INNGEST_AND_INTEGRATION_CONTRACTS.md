@@ -1,6 +1,6 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, the A4 Strategy generation/agent lane, and the Instantly provider reconciler are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3/A4 sets, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`, and `dispatch-a4-strategy-outbox-v1` claims exactly the Strategy generation and agent-response events. A4 registers fenced generation and agent workers, but production composition deliberately injects unavailable ports; only test factories inject deterministic fakes, while live web actions can persist exact generation or agent intent. Synchronous Strategy edit, approval, readiness, proposal reject, and proposal confirmation make no provider call. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. The capability-specific dispatchers cannot claim Outreach or Engineer B events. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, the A4 Strategy generation/agent lane, and the Instantly provider reconciler are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3/A4 sets, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`, and `dispatch-a4-strategy-outbox-v1` claims exactly the Strategy generation and agent-response events. A4 registers fenced generation and agent workers plus reviewed OpenAI adapters selected independently by default-off capability gates and the shared workflows key; missing either operand keeps the unavailable port. Its reviewed prompts remain inactive, only test factories inject deterministic fakes, and no hosted A4 provider was activated or called. Synchronous Strategy edit, approval, readiness, proposal reject, and proposal confirmation make no provider call. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. The capability-specific dispatchers cannot claim Outreach or Engineer B events. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
 **Last updated:** September 4, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
@@ -29,7 +29,8 @@ apps/workflows/src/
 ├── app/api/internal/sending-orders/route.ts
 ├── lib/
 │   ├── bearer-token.ts
-│   └── sending-infrastructure.ts
+│   ├── sending-infrastructure.ts
+│   └── strategy-ai.ts
 └── inngest/
     ├── a2-outbox-dispatcher.ts
     ├── a4-strategy-outbox-dispatcher.ts
@@ -68,7 +69,9 @@ conversation outcome/proposal path. Deploy workflows
 assert the same IDs and trigger counts. Deterministic tests compose the real A3
 factories with a fake research port and the real A4 factories with fake Strategy
 generator/agent ports. Production selects the bounded A3 OpenAI port from
-workflows-only configuration but always supplies A4's unavailable sentinels.
+workflows-only configuration. It selects each A4 OpenAI port only when that
+capability's exact-`1` gate and the shared key are both present; independent
+default-off gates otherwise keep the unavailable sentinel.
 This deliberately small function list needs no separate registry abstraction.
 
 The exact registered function IDs are:
@@ -88,7 +91,8 @@ The exact registered function IDs are:
 - `reconcile-provider-v1`
 
 This is a checked local/release contract, not evidence that the A3/A4 functions
-were synced to a hosted environment or that an A4 provider exists or was called.
+were synced to a hosted environment, that either A4 gate was enabled, or that a
+provider was called.
 
 `apps/workflows/src/app/api/internal/sending-orders/route.ts` is the checked
 internal route through which the web app will ask whether a sending domain is
@@ -152,27 +156,27 @@ Outbox event types map one-to-one to a registry entry in checked-in code. Unknow
 
 Every function has a stable ID, explicit trigger, owner lane, retry count, concurrency policy, and idempotency test. Initial limits are conservative and changed only from provider measurements:
 
-| Function ID                                             | Trigger                                             | Lane        | Retries | Initial concurrency                            |
-| ------------------------------------------------------- | --------------------------------------------------- | ----------- | ------- | ---------------------------------------------- |
-| `dispatch-outbox-v1` (live)                             | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
-| `dispatch-a2-outbox-v1` (live)                          | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
-| `dispatch-a3-company-brain-outbox-v1` (live)            | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
-| `dispatch-a4-strategy-outbox-v1` (live)                 | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
-| `enqueue-due-company-brain-refreshes-v1` (live)         | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                              |
-| `process-webhook-inbox-v1`                              | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
-| `generate-company-brain-v1`                             | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
-| `generate-role-brain-v1`                                | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
-| `generate-role-brain-diff-v1`                           | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
-| `generate-strategy-v1` (unavailable provider)           | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                            |
-| `respond-to-strategy-message-v1` (unavailable provider) | Strategy-agent event                                | interactive | 5       | 10 total; 1 per Role                           |
-| `execute-sourcing-run-v1`                               | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
-| `evaluate-candidates-v1`                                | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
-| `enrich-publication-v1`                                 | publication event                                   | integration | 8       | 10 total; 2 per Company/provider               |
-| `execute-provider-command-v1`                           | provider command event                              | interactive | 8       | 20 total; 1 per Candidacy and 2 per connection |
-| `classify-reply-v1`                                     | Reply event                                         | interactive | 5       | 10 total                                       |
-| `generate-message-draft-v1`                             | Message Draft event                                 | interactive | 5       | 10 total                                       |
-| `reconcile-provider-v1` (live)                          | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                              |
-| `recover-stale-work-v1`                                 | 5-minute cron                                       | recovery    | 5       | 1 per environment                              |
+| Function ID                                     | Trigger                                             | Lane        | Retries | Initial concurrency                            |
+| ----------------------------------------------- | --------------------------------------------------- | ----------- | ------- | ---------------------------------------------- |
+| `dispatch-outbox-v1` (live)                     | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
+| `dispatch-a2-outbox-v1` (live)                  | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
+| `dispatch-a3-company-brain-outbox-v1` (live)    | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
+| `dispatch-a4-strategy-outbox-v1` (live)         | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
+| `enqueue-due-company-brain-refreshes-v1` (live) | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                              |
+| `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
+| `generate-company-brain-v1`                     | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
+| `generate-role-brain-v1`                        | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
+| `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
+| `generate-strategy-v1`                          | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                            |
+| `respond-to-strategy-message-v1`                | Strategy-agent event                                | interactive | 5       | 10 total; 1 per Role                           |
+| `execute-sourcing-run-v1`                       | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
+| `evaluate-candidates-v1`                        | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
+| `enrich-publication-v1`                         | publication event                                   | integration | 8       | 10 total; 2 per Company/provider               |
+| `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 20 total; 1 per Candidacy and 2 per connection |
+| `classify-reply-v1`                             | Reply event                                         | interactive | 5       | 10 total                                       |
+| `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                                       |
+| `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                              |
+| `recover-stale-work-v1`                         | 5-minute cron                                       | recovery    | 5       | 1 per environment                              |
 
 When the SDK supports two concurrency clauses, enforce both the total and keyed value. When a third ordering constraint is needed, use database claims/aggregate versions—not an in-memory mutex. Bulk work never shares a concurrency key with interactive Slack/Triage work.
 
@@ -228,10 +232,15 @@ original failed run ID fence completion and terminal handling.
 interactive concurrency 10 and per-Role concurrency one. Its sensitive step
 reloads the exact private conversation and Strategy history plus every pinned
 base; message text never crosses the event or durable workflow-step boundary.
-The built route uses `unavailableStrategyGenerator` and
-`unavailableStrategyAgent`, so checked production composition records controlled
-unavailable results and never calls an A4 AI provider. Local integration
-harnesses alone inject deterministic fakes and assert both one unapproved
+The built route selects each reviewed OpenAI adapter independently only when
+`A4_STRATEGY_GENERATION_AI_ENABLED` or
+`A4_STRATEGY_AGENT_AI_ENABLED`, respectively, is exactly `1` and
+`OPENAI_API_KEY` is present. Every other branch uses the corresponding
+unavailable sentinel. Both adapters make one bounded, non-streaming Responses
+request, disable tools and SDK retries, set `store: false`, and return only safe
+error and usage metadata. The reviewed prompt catalog rows are inactive, so the
+default checked state rejects new intent before provider execution. Local
+integration harnesses inject deterministic fakes and assert both one unapproved
 schema-v2 generation and the durable four-outcome/proposal path.
 
 Alert thresholds: oldest eligible unpublished row over 2 minutes, over 100 eligible rows, any interactive row over 1 minute, or any dead letter.

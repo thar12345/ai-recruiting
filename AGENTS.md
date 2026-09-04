@@ -85,9 +85,13 @@ UTC-day policy, and appends one IDs-only A4 outbox event. The fenced Strategy
 worker can persist one immutable schema-v2 unapproved Strategy and no Feedback
 Event, while duplicate, stale, revoked, retired-prompt, exhausted-publication,
 and late-completion paths converge without changing a newer pointer. Production
-composition deliberately injects unavailable Strategy generator and agent
-ports: only test factories inject deterministic fakes, and no A4 provider call
-or source run exists. The Role Sourcing page is now a live A4 exception. An active Member loads
+composition selects the reviewed OpenAI Strategy generator and agent ports
+independently only when that capability's exact-`1`, default-off gate and the
+shared workflows-only key are both present; every other branch injects the same
+unavailable port. The reviewed prompt rows remain inactive, no hosted gate or
+provider account was activated, and this stack made no A4 provider call. Only
+test factories inject deterministic fakes. The Role Sourcing page is now a live
+A4 exception. An active Member loads
 the exact persisted Strategy workspace, can queue generation from the exact
 approved/current Brain pair, and can retry only the exact eligible terminal job;
 the actions carry no prompt control and wake the already-persisted A4 outbox
@@ -178,10 +182,11 @@ Settings now lists active Members from PostgreSQL and provides audited
 add/reactivation and final-Member-safe revocation commands; revocation blocks
 the next guarded request without globally deleting Supabase sessions. Hosted
 Auth, Member bootstrap, and provider-account activation remain environment-owned
-release decisions. The checked A2 Role Brain and A3 Company Brain adapters are
-the only AI execution paths that can make a provider network request. A4 has
-checked durable generation orchestration but an always-unavailable production
-adapter. The no-order Instantly verification/simulation
+release decisions. The checked A2 Role Brain, A3 Company Brain, and default-off
+A4 Strategy generator/agent adapters are the only AI execution paths that can
+make a provider network request. A4 requires an independent exact-`1` gate per
+capability plus the shared key, and its inactive prompts still block new intent,
+so checked default composition makes no A4 call. The no-order Instantly verification/simulation
 route and the Instantly reconciler described above are the only other checked
 provider network paths. Other product mutations remain inactive
 until their feature-owned vertical slices land. Verify this boundary in the code and `README.md`; update

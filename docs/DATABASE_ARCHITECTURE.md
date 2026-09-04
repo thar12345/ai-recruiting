@@ -1,6 +1,6 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, and A4 Strategy generation, persisted review/approval/readiness, and durable confirmation-only agent conversation. Four mutually exclusive dispatchers partition generic, A2, singleton A3, and A4 Strategy events; sourcing execution and the production A4 AI provider remain inactive.<br>
+**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, and A4 Strategy generation, persisted review/approval/readiness, durable confirmation-only agent conversation, and reviewed inactive provider prompts. Four mutually exclusive dispatchers partition generic, A2, singleton A3, and A4 Strategy events; sourcing execution and production A4 provider activation remain inactive.<br>
 **Last updated:** September 4, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
@@ -23,10 +23,11 @@ stable workspace/conversation/readiness reads; and fenced worker registration,
 claim, completion, failure, dead-letter, and recovery. Private conversation,
 message, turn, source, and full-after-state proposal records are retained with
 the Role, including while archived. The internal readiness lock is present for
-a future A5 start transaction, but no Sourcing Run command uses it. A4 activates
-no production prompt or provider. These checked contracts
-do not prove hosted Auth or provider activation; other slices continue to make
-forward-only schema changes when implementation reveals a correction.
+a future A5 start transaction, but no Sourcing Run command uses it. A4 stores
+fixed reviewed production prompt provenance but activates no prompt or provider.
+These checked contracts do not prove hosted Auth or provider activation; other
+slices continue to make forward-only schema changes when implementation reveals
+a correction.
 
 ## Decisions at a glance
 
@@ -486,7 +487,22 @@ initial outbox ID; coverage/input-manifest hashes; optional terminal predecessor
 and one nullable result version. An explicit Member retry copies the complete
 input tuple, permits at most three business attempts, and may use a newly active
 reviewed prompt. Only the guarded result pointer can move null to one version.
-The migration deliberately creates no active production Strategy prompt.
+The reviewed production Strategy prompt rows remain inactive.
+
+Migration `20260904080000` reserves inactive OpenAI prompt version 1 for both
+A4 capabilities. Strategy generation uses fixed ID
+`a4000000-0000-4000-8000-000000000003`, prompt SHA-256
+`8cd309bbb43ecf09a1bb88ab29e88c5f5e3a4caac4448de0a355ab67fbbdfa51`,
+and PostgreSQL-canonical schema SHA-256
+`a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf`.
+The agent uses fixed ID `a4000000-0000-4000-8000-000000000004`, prompt
+SHA-256 `981da1523bd6b18826f322ece04d7397e2226125e2ec06b01fb699413c7f9d4f`,
+and PostgreSQL-canonical schema SHA-256
+`a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395`.
+Both rows pin the reviewed `gpt-5.6-terra` model alias and leave
+`activated_at` and `retired_at` null. Alias drift, account entitlement, and
+quality evaluation remain explicit blockers before a later migration may
+activate either row.
 
 #### `strategy_conversations`, `strategy_messages`, `strategy_agent_turns`, and proposals
 

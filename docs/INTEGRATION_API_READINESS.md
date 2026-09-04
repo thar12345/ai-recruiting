@@ -1,9 +1,9 @@
 # Integration API Readiness and F5 Spike Dossier
 
 - Status: mixed current-boundary and future-provider readiness dossier
-- Last verified: 2026-09-04 for the checked A4 Strategy generation, review, and
-  confirmation-only agent paths; 2026-09-03 for A3 Company Brain; 2026-09-02
-  for the Instantly observation; 2026-08-30
+- Last verified: 2026-09-04 for the checked A4 Strategy generation, review,
+  confirmation-only agent, and default-off OpenAI adapter paths; 2026-09-03 for
+  A3 Company Brain; 2026-09-02 for the Instantly observation; 2026-08-30
   elsewhere
 - Scope: Provena OS V1 sourcing, enrichment, outreach, reply sync, and Slack
   approval integrations
@@ -102,8 +102,11 @@ generator and Strategy agent, their five SDK failure handlers, the Company
 refresh scheduler, Instantly reconciler, and infrastructure canary. A4 owns
 exactly two IDs-only events: Strategy generation and agent response. Its workers
 reload pinned inputs inside sensitive steps and are exercised against the real
-local database only with injected test fakes; production composition always
-injects unavailable generator and agent ports, so neither can call OpenAI.
+local database only with injected test fakes. Production composition selects
+each reviewed OpenAI port independently only when that capability's exact-`1`,
+default-off gate and the shared workflows key are both present; otherwise it
+injects the corresponding unavailable port. Both prompt rows remain inactive,
+no hosted gate was enabled, and no A4 provider call was made.
 Role-sending events are published by the generic lane but
 still have no checked consumer. Settings provider connection cards remain
 presentation fixtures, and no Crustdata, Clay, Slack, HeyReach, or Crunchbase
@@ -458,8 +461,11 @@ server-scoped refusal, or exact full-after-state proposal against a pinned
 Strategy/Brain/history snapshot. It cannot execute a search, mutate a Brain, or
 apply conversational text such as “yes.” Only the protected proposal-confirm
 command can create a version, after current-base CAS and any required warning
-acknowledgement. The checked workflows route injects an unavailable agent; P5
-owns any OpenAI adapter and activation gate.
+acknowledgement. The checked workflows route now selects the reviewed OpenAI
+agent only when `A4_STRATEGY_AGENT_AI_ENABLED=1` and the shared key are both
+present; the generation port has the independent
+`A4_STRATEGY_GENERATION_AI_ENABLED` gate. The reviewed prompts remain inactive,
+so checked default behavior still makes no A4 provider request.
 
 The supported A4 subset is deliberately closed:
 
@@ -1688,17 +1694,23 @@ integration decisions and current blockers relevant to feature work.
 
 ### OpenAI: structured extraction, triage, Company Brain, and Strategy
 
-The checked Role and Company Brain adapters are the repository's only AI paths
-that can make provider network requests. The Company adapter implements the
-bounded Responses/web-search contract described below; tests inject fake
-responses and the missing-key path makes no network call. A4 has a checked
-provider-neutral Strategy port, unavailable production sentinel, durable worker,
-and deterministic fake used only by tests; it has no production OpenAI adapter,
-active production prompt, or provider request. Web generation/retry actions
-persist database intent only, and P3 edit/approval/readiness stays entirely
-inside the database/application boundary. The repository change did not activate
-a hosted key, approve a provider account, or execute a live research request.
-Triage and other proposed OpenAI workloads in this section remain targets.
+The checked Role Brain, Company Brain, and default-off A4 Strategy adapters are
+the repository's AI paths that can make provider network requests. The Company
+adapter implements the bounded Responses/web-search contract described below;
+tests inject fake responses and the missing-key path makes no network call. A4
+has reviewed generator and agent adapters behind independent exact-`1` gates
+plus the shared key. Each makes one non-streaming, tool-free Responses request
+with `store: false`, a 30-second timeout, zero SDK retries, and a strict schema;
+the prompt-pinned `gpt-5.6-terra` candidate has output ceilings of 65,536 tokens
+for generation and 32,768 for an agent response. Its prompt rows are inactive,
+the gates default off, and deterministic fakes remain test-only. Web
+generation/retry and agent actions persist database intent only, while direct
+edit, proposal resolution, approval, and readiness stay inside the
+database/application boundary. This repository change did not activate a hosted
+gate or provider account or execute a live request. Model entitlement and
+quality, account retention/region controls, and approved spend limits remain
+activation blockers. Triage and other proposed OpenAI workloads in this section
+remain targets.
 
 Use the Responses API with Structured Outputs for runtime-validated drafts.
 Current strict-schema limits and behaviors matter:

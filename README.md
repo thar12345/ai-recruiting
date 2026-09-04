@@ -184,9 +184,12 @@ content. They pin immutable Brain, Strategy, prompt, and daily submission-policy
 inputs, append one IDs-only outbox row, and use fenced claim, heartbeat,
 completion, failure, dead-letter, and recovery functions. With an explicitly
 injected test fake, the A4 worker persists one immutable schema-v2 unapproved
-Strategy without approval or Feedback. The production workflow route always
-injects unavailable Strategy generator and agent ports, so this slice makes no
-A4 provider call. The live Role Sourcing page loads that persisted workspace through an
+Strategy without approval or Feedback. The production workflow route selects
+the reviewed OpenAI generator or agent independently only when that
+capability's exact-`1`, default-off gate and the shared workflows-only key are
+both present; otherwise it injects the same unavailable port. Both reviewed
+prompt rows remain inactive, no hosted gate or provider account was activated,
+and this stack made no A4 provider call. The live Role Sourcing page loads that persisted workspace through an
 active-Member-pair-checked read and submits exact generation or eligible retry
 commands without accepting a prompt. It distinguishes queued, processing,
 retrying, unreviewed, stale, legacy, inactive, failed, dead-lettered, and
