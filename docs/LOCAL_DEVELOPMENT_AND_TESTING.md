@@ -96,6 +96,24 @@ Database arrays contain only prompt metadata and aggregate counts/ages.
 | `database_incompatible`                    | replay the checked local migration stack     |
 | `*_unreachable`, `local_ownership_unknown` | repair the named service or ownership proof  |
 
+Configure a separately approved OpenAI development credential only from a TTY:
+
+1. Run `pnpm local:ai:status`, record aggregate eligible job/outbox counts, and
+   define the approved job IDs or empty-backlog boundary. Pending A2/A3 work can
+   run as soon as a credentialed worker starts; never clear or rewrite it.
+2. Stop only the local workflows process you own. Confirm H2/H3 account, cohort,
+   cost, retention, and stop approvals before any credentialed restart.
+3. Run `pnpm local:ai:configure`. It reads without terminal echo, writes only
+   `apps/workflows/.env.local`, preserves comments and unrelated settings, and
+   refuses unsafe files. It does not restart a process or test the provider.
+4. Keep both A4 switches blank until their separate prompt/switch approval.
+   Restart only the owned workflows process, then rerun `pnpm local:ai:status`.
+
+The command returns `0` after an atomic private-file update, `1` without a
+change for invalid input or an unsafe/interrupted write, and `2` for arguments.
+If rollback is required, stop workflows, restore only the prior private
+`OPENAI_API_KEY` assignment through the same procedure, and retain all jobs.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt
@@ -136,6 +154,7 @@ Auth, and business-integration commands only when those capabilities exist.
 | `pnpm local:setup`                                              | initialize/reset generic local services and deployable environment files                       |
 | `pnpm local:health`                                             | verify topology and actual web/worker database access without mutation                         |
 | `pnpm local:ai:status`                                          | inspect content-free local AI readiness and aggregate backlog without mutation                 |
+| `pnpm local:ai:configure`                                       | privately update only the workflows OpenAI credential without starting work                    |
 | `pnpm local:members:configure`                                  | privately record exactly three local Google operator emails once per worktree                  |
 | `pnpm local:members:require-empty`                              | fail closed unless the local database has zero active Members                                  |
 | `pnpm local:members:sync`                                       | ensure the three configured emails are active local Members                                    |

@@ -190,6 +190,15 @@ three names are forbidden from runtime projections and Vercel `--env` input.
 
 Real provider credentials belong in the developer's password manager and uncommitted `.env.local`; `.env.example` contains names and safe fake values only.
 
+For local AI work, `OPENAI_API_KEY` belongs only in
+`apps/workflows/.env.local`. `pnpm local:ai:configure` accepts it through hidden
+TTY input and atomically preserves that file's other settings; it never copies
+the value to the root or web projections. The root file is insufficient for the
+workflows process. Configuration alone does not prove the running process
+loaded the value or authorize queued work, so follow the local backlog and
+restart procedure before execution. The two A4 switches remain independent,
+exact-`1` controls and stay blank until their prompt lifecycle is approved.
+
 `pnpm local:setup` validates both web and worker projections, writes
 `.env.local`, `apps/web/.env.local`, and `apps/workflows/.env.local` with mode
 `0600` when absent, and preserves existing files. The root file supports
