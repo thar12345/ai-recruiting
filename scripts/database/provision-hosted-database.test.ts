@@ -281,28 +281,64 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260904040000",
   }),
   Object.freeze({
+    filename: "20260904040001_activate_strategy_generation.sql",
+    name: "activate_strategy_generation",
+    statements: Object.freeze(["select 37"]),
+    version: "20260904040001",
+  }),
+  Object.freeze({
     filename: "20260904050000_sending_card_commands.sql",
     name: "sending_card_commands",
-    statements: Object.freeze(["select 37"]),
+    statements: Object.freeze(["select 38"]),
     version: "20260904050000",
+  }),
+  Object.freeze({
+    filename: "20260904050001_fix_strategy_workspace_prerequisites.sql",
+    name: "fix_strategy_workspace_prerequisites",
+    statements: Object.freeze(["select 39"]),
+    version: "20260904050001",
   }),
   Object.freeze({
     filename: "20260904060000_sending_connection_summary.sql",
     name: "sending_connection_summary",
-    statements: Object.freeze(["select 38"]),
+    statements: Object.freeze(["select 40"]),
     version: "20260904060000",
+  }),
+  Object.freeze({
+    filename: "20260904060001_activate_strategy_review.sql",
+    name: "activate_strategy_review",
+    statements: Object.freeze(["select 41"]),
+    version: "20260904060001",
   }),
   Object.freeze({
     filename: "20260904070000_mailbox_title.sql",
     name: "mailbox_title",
-    statements: Object.freeze(["select 39"]),
+    statements: Object.freeze(["select 42"]),
     version: "20260904070000",
+  }),
+  Object.freeze({
+    filename: "20260904070001_activate_strategy_agent.sql",
+    name: "activate_strategy_agent",
+    statements: Object.freeze(["select 43"]),
+    version: "20260904070001",
   }),
   Object.freeze({
     filename: "20260904080000_launch_gate_requires_sequence.sql",
     name: "launch_gate_requires_sequence",
-    statements: Object.freeze(["select 40"]),
+    statements: Object.freeze(["select 44"]),
     version: "20260904080000",
+  }),
+  Object.freeze({
+    filename: "20260904080001_seed_strategy_openai_prompts.sql",
+    name: "seed_strategy_openai_prompts",
+    statements: Object.freeze(["select 45"]),
+    version: "20260904080001",
+  }),
+  Object.freeze({
+    filename: "20260904090000_fix_strategy_agent_grounding.sql",
+    name: "fix_strategy_agent_grounding",
+    statements: Object.freeze(["select 46"]),
+    version: "20260904090000",
   }),
 ]);
 

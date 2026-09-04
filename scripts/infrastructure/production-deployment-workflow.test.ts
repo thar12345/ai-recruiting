@@ -326,6 +326,8 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     (match) => match[1],
   );
   assert.deepEqual(runtimeNames.sort(), [
+    "A4_STRATEGY_AGENT_AI_ENABLED",
+    "A4_STRATEGY_GENERATION_AI_ENABLED",
     "APP_ENV",
     "APP_ORIGIN",
     "APP_VERSION",
@@ -359,6 +361,18 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
   assert.match(
     deployment,
     /OPENAI_API_KEY: \$\{\{ secrets[.]OPENAI_API_KEY \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /A4_STRATEGY_GENERATION_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_GENERATION_AI_ENABLED \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /A4_STRATEGY_AGENT_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_AGENT_AI_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(
+    deployment,
+    /A4_STRATEGY_(?:GENERATION|AGENT)_AI_ENABLED: \$\{\{ secrets[.]/u,
   );
   assert.doesNotMatch(
     deployment,
@@ -471,10 +485,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "production"/u);
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 13/u);
+  assert.match(sync, /\.data[.]functionCount == 18/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
   assert.match(sync, /functions\?limit=20/u);
-  assert.match(sync, /\([.]data \| length\) == 13/u);
+  assert.match(sync, /\([.]data \| length\) == 18/u);
   assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
   assert.match(
     sync,
@@ -486,16 +500,21 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   );
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-outbox-v1",\s*"enqueue-due-company-brain-refreshes-v1",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"infrastructure-canary",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-a4-strategy-outbox-v1",\s*"dispatch-outbox-v1",\s*"enqueue-due-company-brain-refreshes-v1",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"generate-strategy-v1",\s*"generate-strategy-v1-failure",\s*"infrastructure-canary",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"respond-to-strategy-message-v1",\s*"respond-to-strategy-message-v1-failure"\s*\]/u,
   );
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
+  assert.match(sync, /\["dispatch-a4-strategy-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-outbox-v1", 2\]/u);
   assert.match(sync, /\["enqueue-due-company-brain-refreshes-v1", 1\]/u);
   assert.match(sync, /\["generate-company-brain-v1", 1\]/u);
+  assert.match(sync, /\["generate-strategy-v1", 1\]/u);
+  assert.match(sync, /\["generate-strategy-v1-failure", 1\]/u);
   assert.match(sync, /\["infrastructure-canary", 0\]/u);
   assert.match(sync, /\["provision-role-sending-v1", 2\]/u);
   assert.match(sync, /\["reconcile-provider-v1", 2\]/u);
+  assert.match(sync, /\["respond-to-strategy-message-v1", 1\]/u);
+  assert.match(sync, /\["respond-to-strategy-message-v1-failure", 1\]/u);
   assert.match(sync, /\([.]page[.]hasMore \/\/ false\) == false/u);
 
   const canary = step(
@@ -527,6 +546,18 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   );
   assert.match(preflight, /parseWebServerEnv/u);
   assert.match(preflight, /parseWorkflowsEnv/u);
+  assert.match(
+    preflight,
+    /A4_STRATEGY_GENERATION_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_GENERATION_AI_ENABLED \}\}/u,
+  );
+  assert.match(
+    preflight,
+    /A4_STRATEGY_AGENT_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_AGENT_AI_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(
+    preflight,
+    /test -n "\$\{A4_STRATEGY_(?:GENERATION|AGENT)_AI_ENABLED\}"/u,
+  );
   for (const requiredName of [
     "NEXT_PUBLIC_SENTRY_DSN",
     "SENTRY_AUTH_TOKEN",
@@ -616,7 +647,7 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   );
   assert.match(verification, /REGISTRY_RESYNCED/u);
   assert.match(verification, /200\|201\|202\|409/u);
-  assert.match(verification, /\([.]data \| length\) == 13/u);
+  assert.match(verification, /\([.]data \| length\) == 18/u);
   assert.match(
     verification,
     /all\([.]data\[\]; \([.]isArchived \/\/ false\) == false\)/u,
@@ -628,10 +659,18 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(verification, /\["dispatch-outbox-v1", 2\]/u);
   assert.match(verification, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(verification, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
+  assert.match(verification, /\["dispatch-a4-strategy-outbox-v1", 2\]/u);
   assert.match(verification, /\["generate-company-brain-v1", 1\]/u);
+  assert.match(verification, /\["generate-strategy-v1", 1\]/u);
+  assert.match(verification, /\["generate-strategy-v1-failure", 1\]/u);
   assert.match(verification, /\["infrastructure-canary", 0\]/u);
   assert.match(verification, /\["provision-role-sending-v1", 2\]/u);
   assert.match(verification, /\["reconcile-provider-v1", 2\]/u);
+  assert.match(verification, /\["respond-to-strategy-message-v1", 1\]/u);
+  assert.match(
+    verification,
+    /\["respond-to-strategy-message-v1-failure", 1\]/u,
+  );
   assert.match(verification, /\([.]page[.]hasMore \/\/ false\) == false/u);
   assert.match(verification, /functions\/infrastructure-canary\/invoke/u);
   assert.match(verification, /[.]data[.]output == \{"status":"ok"\}/u);

@@ -142,6 +142,39 @@ describe("loadRoleWorkspaceData", () => {
     });
   });
 
+  it("keeps an inactive persisted Role shell available with downstream tabs locked", async () => {
+    mocks.loadRoleIdentity.mockResolvedValueOnce({
+      identity: {
+        company: {
+          companyId: "00000000-0000-4000-8000-000000000401",
+          name: "Acme",
+          slug: "acme",
+        },
+        roleId,
+        status: "archived",
+        title: "Account Executive",
+      },
+      ok: true,
+    });
+    mocks.loadRoleBrainApproval.mockResolvedValueOnce({
+      error: {
+        code: "role_brain_approval_role_not_found",
+        kind: "not_found",
+      },
+      ok: false,
+    });
+
+    await expect(loadRoleWorkspaceData(roleId)).resolves.toMatchObject({
+      status: "ready",
+      view: {
+        readiness: {
+          tabGate: { reason: "brain_unavailable", state: "locked" },
+        },
+        status: "archived",
+      },
+    });
+  });
+
   it("preserves not-found and redirects a forbidden actor only after close", async () => {
     mocks.loadRoleIdentity.mockResolvedValueOnce({
       error: { code: "role_not_found", kind: "not_found" },

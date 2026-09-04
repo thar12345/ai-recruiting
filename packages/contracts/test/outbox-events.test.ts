@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
+  a4StrategyOutboxEventNames,
   genericOutboxEventNames,
   outboxEventNames,
   outboxEventRegistry,
@@ -37,6 +38,8 @@ describe("outbox event registry", () => {
       "provena/role-brain.generate.requested.v1",
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
+      "provena/strategy-agent.respond.requested.v1",
+      "provena/strategy.generate.requested.v1",
       "provena/webhook.process.requested.v1",
     ]);
   });
@@ -117,6 +120,62 @@ describe("outbox event registry", () => {
     }
   });
 
+  it("registers Strategy generation as exact PII-free bulk work", () => {
+    const payload = envelope({
+      causationId: "9c9b77c4-02ed-49a8-8bbf-a8b2ba0e4f59",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(
+      validateOutboxEvent("provena/strategy.generate.requested.v1", 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, strategyContent: { criteria: "private" } },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          "provena/strategy.generate.requested.v1",
+          1,
+          invalid,
+        ).ok,
+      ).toBe(false);
+    }
+  });
+
+  it("registers a Strategy agent turn as exact PII-free interactive work", () => {
+    const payload = envelope({
+      causationId: "9c9b77c4-02ed-49a8-8bbf-a8b2ba0e4f59",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(
+      validateOutboxEvent(
+        "provena/strategy-agent.respond.requested.v1",
+        1,
+        payload,
+      ),
+    ).toMatchObject({ ok: true, value: { lane: "interactive" } });
+
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, message: "private conversation text" },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          "provena/strategy-agent.respond.requested.v1",
+          1,
+          invalid,
+        ).ok,
+      ).toBe(false);
+    }
+  });
+
   describe.each([
     "provena/role-sending.setup.requested.v1",
     "provena/role-sending.mailbox.requested.v1",
@@ -182,6 +241,10 @@ describe("outbox event registry", () => {
     expect(a3CompanyBrainOutboxEventNames).toEqual([
       "provena/company-brain.generate.requested.v1",
     ]);
+    expect(a4StrategyOutboxEventNames).toEqual([
+      "provena/strategy-agent.respond.requested.v1",
+      "provena/strategy.generate.requested.v1",
+    ]);
     expect(genericOutboxEventNames).toEqual([
       "provena/outbox.scan.requested.v1",
       "provena/provider-command.execute.requested.v1",
@@ -194,11 +257,13 @@ describe("outbox event registry", () => {
       new Set([
         ...a2OutboxEventNames,
         ...a3CompanyBrainOutboxEventNames,
+        ...a4StrategyOutboxEventNames,
         ...genericOutboxEventNames,
       ]),
     ).toEqual(new Set(outboxEventNames));
     expect(Object.isFrozen(a2OutboxEventNames)).toBe(true);
     expect(Object.isFrozen(a3CompanyBrainOutboxEventNames)).toBe(true);
+    expect(Object.isFrozen(a4StrategyOutboxEventNames)).toBe(true);
     expect(Object.isFrozen(genericOutboxEventNames)).toBe(true);
   });
 

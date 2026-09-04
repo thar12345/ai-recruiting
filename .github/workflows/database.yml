@@ -70,6 +70,9 @@ jobs:
       - name: Run database contract tests
         run: pnpm db:test
 
+      - name: Verify Strategy review concurrency
+        run: pnpm test:strategy-review-foundation
+
       - name: Verify database drift
         run: pnpm db:drift
 

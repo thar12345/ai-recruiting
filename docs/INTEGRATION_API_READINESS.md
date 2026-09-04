@@ -1,8 +1,10 @@
 # Integration API Readiness and F5 Spike Dossier
 
 - Status: mixed current-boundary and future-provider readiness dossier
-- Last verified: 2026-09-03 for the checked A3 Company Brain path; 2026-09-02
-  for the Instantly observation; 2026-08-30 elsewhere
+- Last verified: 2026-09-04 for the checked A4 Strategy generation, review,
+  confirmation-only agent, and default-off OpenAI adapter paths; 2026-09-03 for
+  A3 Company Brain; 2026-09-02 for the Instantly observation; 2026-08-30
+  elsewhere
 - Scope: Provena OS V1 sourcing, enrichment, outreach, reply sync, and Slack
   approval integrations
 
@@ -73,8 +75,13 @@ Most recruiting routes remain deterministic fixtures, but the checked
 implementation now includes narrow live slices. Google-only OAuth/SSR,
 continuing active-Member authorization, Settings Member administration, Role
 intake/Role Brain work, Role sending setup, Company suppression, and the stored
-Company detail route use protected PostgreSQL functions. Hosted Auth and
-provider-account activation remain separate release decisions.
+Company detail route use protected PostgreSQL functions. The Role Sourcing page
+now uses protected Strategy generation/retry, workspace, direct-edit,
+exact-current approval, private conversation, and proposal-resolution contracts;
+a separate worker-only read exposes exact
+approved content for future sourcing only when every readiness operand remains
+current. Hosted Auth and provider-account activation remain separate release
+decisions.
 
 For A3 specifically, inline Company creation persists one IDs-only Company
 Brain request. The singleton A3 dispatcher claims only that event; the fenced
@@ -88,14 +95,24 @@ CPL-owned sections through exact pointer/lock fencing. Local and CI coverage
 uses injected fakes. No hosted A3 rollout or live OpenAI call was performed by
 the implementation stack.
 
-The generic, A2, and A3 dispatchers are mutually exclusive. The complete
-checked Inngest route registers thirteen functions, including the three
-dispatchers, three Brain generators, their three SDK failure handlers, the
-Company refresh scheduler, the infrastructure canary, the Instantly reconciler,
-and the sending provisioner. Role-sending events are published by the generic
-lane and consumed by `provision-role-sending-v1`. Settings
-provider connection cards remain presentation fixtures, and no Crustdata,
-Clay, Slack, HeyReach, or Crunchbase adapter is activated by A3.
+The generic, A2, A3, and A4 dispatchers are mutually exclusive. The complete
+checked Inngest route registers eighteen functions, including the four
+dispatchers, the two Role Brain generators, Company Brain generator, Strategy
+generator and Strategy agent, their five SDK failure handlers, the Company
+refresh scheduler, Instantly reconciler and sending provisioner, and
+infrastructure canary. A4 owns
+exactly two IDs-only events: Strategy generation and agent response. Its workers
+reload pinned inputs inside sensitive steps and are exercised against the real
+local database only with injected test fakes. Production composition selects
+each reviewed OpenAI port independently only when that capability's exact-`1`,
+default-off gate and the shared workflows key are both present; otherwise it
+injects the corresponding unavailable port. Both prompt rows remain inactive,
+no hosted gate was enabled, and no A4 provider call was made.
+Role-sending events are published by the generic lane and consumed by
+`provision-role-sending-v1`. The Settings Instantly connection card reads the
+stored global connection and mailbox warm-up summary; HeyReach and Slack remain
+placeholders. No Crustdata, Clay, Slack, HeyReach, or Crunchbase adapter is
+activated by these slices.
 
 The rest of this dossier remains implementation input for future provider
 slices and must not be read as evidence that a target integration is wired.
@@ -430,6 +447,27 @@ stores Provena fields and operations, never Crustdata paths or request syntax.
 The data-only mapping manifest and complete full-wire conformance vectors live
 in `packages/contracts/src/strategy-crustdata.ts`; A5 owns any executable
 compiler and network client.
+
+P3 review remains provider-independent. An ordinary direct edit replaces one
+Filters or Criteria block, while the bounded hard-exclusion bundle is the sole
+two-block shape and preserves every non-hard Criterion's relative order and
+semantic fields. Each material
+edit carries a normalized reason and creates one immutable version plus one
+Feedback Event; exact approval and the worker readiness read make no provider
+request. The protected readiness seam does not compile a query or start a
+Sourcing Run.
+
+P4's Strategy agent remains provider-neutral and confirmation-only. Its durable
+conversation can persist a grounded explanation, contradiction pushback,
+server-scoped refusal, or exact full-after-state proposal against a pinned
+Strategy/Brain/history snapshot. It cannot execute a search, mutate a Brain, or
+apply conversational text such as “yes.” Only the protected proposal-confirm
+command can create a version, after current-base CAS and any required warning
+acknowledgement. The checked workflows route now selects the reviewed OpenAI
+agent only when `A4_STRATEGY_AGENT_AI_ENABLED=1` and the shared key are both
+present; the generation port has the independent
+`A4_STRATEGY_GENERATION_AI_ENABLED` gate. The reviewed prompts remain inactive,
+so checked default behavior still makes no A4 provider request.
 
 The supported A4 subset is deliberately closed:
 
@@ -1656,14 +1694,25 @@ in [Environments, Secrets, and Deployment](ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.m
 [Operations Runbooks](OPERATIONS_RUNBOOKS.md); the sections below surface the
 integration decisions and current blockers relevant to feature work.
 
-### OpenAI: structured extraction, triage, and Company Brain
+### OpenAI: structured extraction, triage, Company Brain, and Strategy
 
-The checked Role and Company Brain adapters are the repository's only AI
-execution paths. The Company adapter implements the bounded Responses/web-search
-contract described below; tests inject fake responses and the missing-key path
-makes no network call. The repository change did not activate a hosted key,
-approve a provider account, or execute a live research request. Triage and
-other proposed OpenAI workloads in this section remain targets.
+The checked Role Brain, Company Brain, and default-off A4 Strategy adapters are
+the repository's AI paths that can make provider network requests. The Company
+adapter implements the bounded Responses/web-search contract described below;
+tests inject fake responses and the missing-key path makes no network call. A4
+has reviewed generator and agent adapters behind independent exact-`1` gates
+plus the shared key. Each makes one non-streaming, tool-free Responses request
+with `store: false`, a 30-second timeout, zero SDK retries, and a strict schema;
+the prompt-pinned `gpt-5.6-terra` candidate has output ceilings of 65,536 tokens
+for generation and 32,768 for an agent response. Its prompt rows are inactive,
+the gates default off, and deterministic fakes remain test-only. Web
+generation/retry and agent actions persist database intent only, while direct
+edit, proposal resolution, approval, and readiness stay inside the
+database/application boundary. This repository change did not activate a hosted
+gate or provider account or execute a live request. Model entitlement and
+quality, account retention/region controls, and approved spend limits remain
+activation blockers. Triage and other proposed OpenAI workloads in this section
+remain targets.
 
 Use the Responses API with Structured Outputs for runtime-validated drafts.
 Current strict-schema limits and behaviors matter:

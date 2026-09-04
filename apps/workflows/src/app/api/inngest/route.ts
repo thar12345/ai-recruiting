@@ -17,11 +17,12 @@ import {
   createOpenAICompanyBrainResearch,
   unavailableCompanyBrainResearch,
 } from "@provena/integrations/company-brain/openai";
-
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
+import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
+import { createGenerateStrategy } from "../../../inngest/generate-strategy";
 import { createInfrastructureCanary } from "../../../inngest/infrastructure-canary";
 import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-brain-outbox-dispatcher";
@@ -29,10 +30,12 @@ import { createGenerateCompanyBrain } from "../../../inngest/generate-company-br
 import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-brains";
 import { createProvisionRoleSending } from "../../../inngest/provision-role-sending";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
+import { createRespondToStrategyMessage } from "../../../inngest/respond-to-strategy-message";
 import {
   createSendingInfrastructure,
   instantlyTelemetry,
 } from "../../../lib/sending-infrastructure";
+import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -67,6 +70,7 @@ function createHandlers(config: WorkflowsConfig) {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
   });
+  const strategyAi = createStrategyAiPorts(config);
   return {
     database,
     handlers: serve({
@@ -75,10 +79,13 @@ function createHandlers(config: WorkflowsConfig) {
         createInfrastructureCanary(client),
         createOutboxDispatcher(client, database),
         createA2OutboxDispatcher(client, database),
+        createA4StrategyOutboxDispatcher(client, database),
         createGenerateRoleBrain(client, database, extractor),
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createCompanyBrainOutboxDispatcher(client, database),
         createGenerateCompanyBrain(client, database, companyResearch),
+        createGenerateStrategy(client, database, strategyAi.generator),
+        createRespondToStrategyMessage(client, database, strategyAi.agent),
         createRefreshCompanyBrains(client, database),
         createReconcileProvider(client, database, sendingInfrastructure),
         createProvisionRoleSending(client, database, sendingInfrastructure),

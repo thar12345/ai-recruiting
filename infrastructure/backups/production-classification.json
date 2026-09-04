@@ -322,7 +322,31 @@
       "disposition": "exported"
     },
     {
+      "name": "app.strategy_agent_turns",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_ai_submission_buckets",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_ai_submission_policies",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.strategy_approvals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_change_proposals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_content_sources",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_conversations",
       "disposition": "exported"
     },
     {
@@ -339,6 +363,18 @@
     },
     {
       "name": "app.strategy_feedback_reviews",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_generation_jobs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_message_sources",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_messages",
       "disposition": "exported"
     },
     {

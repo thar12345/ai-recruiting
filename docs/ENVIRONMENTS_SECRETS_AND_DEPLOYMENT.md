@@ -1,7 +1,7 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; local/hosted database tooling, the checked V1 and feature-owned migrations through A3, guarded Auth/Member behavior, the thirteen-function workflow registry, observability, backup/recovery automation, staging Vercel projects, prior foundation/dormant-baseline staging evidence, and protected release paths are available. Hosted Auth/provider activation, deployment of the A3 stack, a live Company Brain provider call, hosted telemetry verification, production/recovery resources, the live AWS backup stack, the first production dispatch/recovery drill, contract migrations, and complete Supabase disaster recovery remain pending.<br>
-**Last updated:** September 3, 2026<br>
+**Status:** Accepted target implementation contract; local/hosted database tooling, the checked V1 and feature-owned migrations through A4, guarded Auth/Member behavior, the eighteen-function workflow registry including Instantly sending provisioning, observability, backup/recovery automation, staging Vercel projects, prior foundation/dormant-baseline staging evidence, and protected release paths are available. Hosted Auth/provider activation, deployment of the A3/A4 stack, a live Brain or Strategy provider call, hosted telemetry verification, production/recovery resources, the live AWS backup stack, the first production dispatch/recovery drill, contract migrations, and complete Supabase disaster recovery remain pending.<br>
+**Last updated:** September 4, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
 This document defines environment isolation, every boot-time variable, and the release order. It complements [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) and [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md).
@@ -85,20 +85,22 @@ exposing an error.
 
 ### Shared non-secret variables
 
-| Variable                               | Values/purpose                                                                                       | Consumers                         |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `APP_ENV`                              | `local`, `test`, `staging`, or `production`                                                          | both apps                         |
-| `APP_VERSION`                          | immutable Git SHA injected by release                                                                | both apps                         |
-| `APP_ORIGIN`                           | canonical absolute web origin, no trailing slash                                                     | web; workflows for links          |
-| `WORKFLOWS_ORIGIN`                     | canonical absolute workflow origin                                                                   | release/smoke and web diagnostics |
-| `WORKFLOWS_INTERNAL_BASE_URL`          | origin the web app calls for internal workflow routes; HTTPS hosted, `http://127.0.0.1:3001` locally | web                               |
-| `LOG_LEVEL`                            | `debug` local; `info` hosted; `warn` emergency only                                                  | both apps                         |
-| `OTEL_SERVICE_NAME`                    | `provena-web` or `provena-workflows`                                                                 | matching app                      |
-| `NEXT_PUBLIC_APP_ENV`                  | safe environment label for browser diagnostics                                                       | web                               |
-| `NEXT_PUBLIC_SUPABASE_URL`             | environment Supabase project URL                                                                     | web browser/server                |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publishable Auth/Storage key                                                                         | web browser/server                |
-| `FEATURE_CLAY_FALLBACK`                | `false` until measured activation decision                                                           | workflows                         |
-| `FEATURE_HEYREACH_REPLY_SEND`          | `false` until provider gate passes                                                                   | workflows                         |
+| Variable                               | Values/purpose                                                                                         | Consumers                         |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------- |
+| `APP_ENV`                              | `local`, `test`, `staging`, or `production`                                                            | both apps                         |
+| `APP_VERSION`                          | immutable Git SHA injected by release                                                                  | both apps                         |
+| `APP_ORIGIN`                           | canonical absolute web origin, no trailing slash                                                       | web; workflows for links          |
+| `WORKFLOWS_ORIGIN`                     | canonical absolute workflow origin                                                                     | release/smoke and web diagnostics |
+| `WORKFLOWS_INTERNAL_BASE_URL`          | origin the web app calls for internal workflow routes; HTTPS hosted, `http://127.0.0.1:3001` locally   | web                               |
+| `LOG_LEVEL`                            | `debug` local; `info` hosted; `warn` emergency only                                                    | both apps                         |
+| `OTEL_SERVICE_NAME`                    | `provena-web` or `provena-workflows`                                                                   | matching app                      |
+| `NEXT_PUBLIC_APP_ENV`                  | safe environment label for browser diagnostics                                                         | web                               |
+| `NEXT_PUBLIC_SUPABASE_URL`             | environment Supabase project URL                                                                       | web browser/server                |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publishable Auth/Storage key                                                                           | web browser/server                |
+| `A4_STRATEGY_GENERATION_AI_ENABLED`    | exact `1` selects the A4 generator only when the shared key is also present; absent/blank defaults off | workflows                         |
+| `A4_STRATEGY_AGENT_AI_ENABLED`         | exact `1` selects the A4 agent only when the shared key is also present; absent/blank defaults off     | workflows                         |
+| `FEATURE_CLAY_FALLBACK`                | `false` until measured activation decision                                                             | workflows                         |
+| `FEATURE_HEYREACH_REPLY_SEND`          | `false` until provider gate passes                                                                     | workflows                         |
 
 Feature flags default false, are parsed as exact strings, and may never bypass suppression, warmup, publication, Brain approval, Strategy approval, client Pass feedback, or introduction review.
 
@@ -127,7 +129,7 @@ The Slack bot token is not a web environment variable. The verified Slack intera
 | `INNGEST_EVENT_KEY`                  | publish typed events                                                     |
 | `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                |
 | `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                       |
-| `OPENAI_API_KEY`                     | workflows-only Role and Company Brain credential                         |
+| `OPENAI_API_KEY`                     | shared workflows-only Brain and independently gated Strategy credential  |
 | `CRUST_API_KEY`                      | Crust search/enrichment credential                                       |
 | `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter        |
 | `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static         |
@@ -152,6 +154,21 @@ uses strict output, requires web search, caps tool calls at four and output at
 4,000 tokens, sets `store: false`, times out after 30 seconds, and disables SDK
 retry. Absence of `OPENAI_API_KEY` is supported: the worker makes no network
 call and persists the controlled `configuration_unavailable` state.
+
+A4 Strategy includes separate reviewed generator and agent adapters. Each is
+selected only when its own exact-`1` capability gate and `OPENAI_API_KEY` are
+both present; a key alone, a gate alone, or the other capability's gate keeps
+the corresponding unavailable port. The adapters use the Responses API with
+the prompt-pinned `gpt-5.6-terra` candidate, strict structured output, no tools,
+`store: false`, one 30-second request, no SDK retry, and output ceilings of
+65,536 generation tokens and 32,768 agent tokens. Those request limits are
+code-reviewed bounds, not authorization to spend them. The prompt rows remain
+inactive and both gates remain unset by default. Before any hosted activation,
+the release owner must record model entitlement and synthetic quality evidence,
+Security/Legal approval for the account's retention and regional controls, and
+FinOps approval for provider budget alerts and a spend ceiling. `store: false`
+alone is not evidence of zero retention. This repository change sets no hosted
+value and makes no live request.
 
 `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and `SENTRY_PROJECT` are build-only inputs
 to the Sentry Next.js plugin. They upload release source maps for the exact
@@ -611,10 +628,11 @@ forward-applied. Contract/drop migration automation and authenticated product
 smoke remain deferred to their owning capabilities.
 
 The current release checks require the canonical Inngest route to expose the
-exact thirteen-function A2/A3/generic/Instantly registry and expected trigger counts before
-cutover. That static release support does not mean A3 has been synced to a
-hosted Inngest environment: no checked A3 branch in this stack was deployed,
-and no hosted Company Brain research or refresh was invoked.
+exact eighteen-function A2/A3/A4/generic/Instantly registry and expected trigger
+counts before cutover. That static release support does not mean A3 or A4 has
+been synced to a hosted Inngest environment: no checked A3/A4 branch in this
+stack was deployed, and no hosted Company Brain research, refresh, or Strategy
+AI path was invoked.
 
 ## Rollback
 

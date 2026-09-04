@@ -8,6 +8,8 @@ import {
 } from "./fixtures.js";
 
 const workflowsConfigKeys = [
+  "a4StrategyAgentAiEnabled",
+  "a4StrategyGenerationAiEnabled",
   "appEnv",
   "appOrigin",
   "appVersion",
@@ -36,6 +38,8 @@ describe("workflows environment", () => {
 
     expect(Object.keys(config).sort()).toEqual(workflowsConfigKeys);
     expect(config).toMatchObject({
+      a4StrategyAgentAiEnabled: false,
+      a4StrategyGenerationAiEnabled: false,
       appEnv: "staging",
       appOrigin: "https://staging.provena.example",
       appVersion: "0123456789abcdef0123456789abcdef01234567",
@@ -64,6 +68,85 @@ describe("workflows environment", () => {
       omitEnvironmentKey(hostedWorkflowsEnv, "OPENAI_API_KEY"),
     );
     expect(config.openAiApiKey).toBeUndefined();
+  });
+
+  it("treats an empty OpenAI API key as absent", () => {
+    const config = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      OPENAI_API_KEY: "",
+    });
+
+    expect(config.openAiApiKey).toBeUndefined();
+    expect(Object.keys(config)).not.toContain("openAiApiKey");
+  });
+
+  it("rejects a placeholder OpenAI API key when hosted", () => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        OPENAI_API_KEY: "fake-local-only",
+      }),
+    ).toThrow(/OPENAI_API_KEY/);
+  });
+
+  it("defaults absent or empty A4 capability gates off", () => {
+    const absent = parseWorkflowsEnv(hostedWorkflowsEnv);
+    const empty = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A4_STRATEGY_AGENT_AI_ENABLED: "",
+      A4_STRATEGY_GENERATION_AI_ENABLED: "",
+    });
+
+    expect(absent.a4StrategyAgentAiEnabled).toBe(false);
+    expect(absent.a4StrategyGenerationAiEnabled).toBe(false);
+    expect(empty.a4StrategyAgentAiEnabled).toBe(false);
+    expect(empty.a4StrategyGenerationAiEnabled).toBe(false);
+  });
+
+  it("enables the A4 capability gates independently", () => {
+    const generation = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A4_STRATEGY_GENERATION_AI_ENABLED: "1",
+    });
+    const agent = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A4_STRATEGY_AGENT_AI_ENABLED: "1",
+    });
+
+    expect(generation.a4StrategyGenerationAiEnabled).toBe(true);
+    expect(generation.a4StrategyAgentAiEnabled).toBe(false);
+    expect(agent.a4StrategyGenerationAiEnabled).toBe(false);
+    expect(agent.a4StrategyAgentAiEnabled).toBe(true);
+  });
+
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects the non-literal A4 capability gate value %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          A4_STRATEGY_GENERATION_AI_ENABLED: value,
+        }),
+      ).toThrow(/A4_STRATEGY_GENERATION_AI_ENABLED/);
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          A4_STRATEGY_AGENT_AI_ENABLED: value,
+        }),
+      ).toThrow(/A4_STRATEGY_AGENT_AI_ENABLED/);
+    },
+  );
+
+  it("allows an A4 capability gate without the shared key", () => {
+    const config = parseWorkflowsEnv({
+      ...omitEnvironmentKey(hostedWorkflowsEnv, "OPENAI_API_KEY"),
+      A4_STRATEGY_AGENT_AI_ENABLED: "1",
+      A4_STRATEGY_GENERATION_AI_ENABLED: "1",
+    });
+
+    expect(config.openAiApiKey).toBeUndefined();
+    expect(config.a4StrategyAgentAiEnabled).toBe(true);
+    expect(config.a4StrategyGenerationAiEnabled).toBe(true);
   });
 
   it("allows the optional Instantly API key to be absent", () => {

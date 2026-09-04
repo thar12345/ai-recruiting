@@ -24,6 +24,8 @@ const internalServiceToken = "fake-local-only-internal-token";
 const instantlyApiKey = "fake-local-only-instantly-key";
 
 const baseConfig = Object.freeze({
+  a4StrategyAgentAiEnabled: false,
+  a4StrategyGenerationAiEnabled: false,
   appEnv: "local",
   appOrigin: "http://127.0.0.1:3000",
   appVersion: "local-development",

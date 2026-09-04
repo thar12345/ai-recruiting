@@ -75,10 +75,19 @@ export {
   type SendingSyncStoreErrorCode,
 } from "./sending-sync-fakes.ts";
 export {
+  createStrategyAgentFake,
+  createSyntheticStrategyAgentInput,
+  createStrategyGeneratorFake,
+  strategyAgentFakeScenarios,
   syntheticStrategyAgentOutcomes,
   syntheticStrategyContent,
   syntheticStrategyGenerationOutput,
   syntheticStrategyGrounding,
+  type StrategyGeneratorFake,
+  type StrategyGeneratorFakeOptions,
+  type StrategyAgentFake,
+  type StrategyAgentFakeOptions,
+  type StrategyAgentFakeScenario,
 } from "./strategy-fakes.ts";
 export {
   FakeWebhookRouter,

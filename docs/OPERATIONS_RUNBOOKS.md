@@ -1,7 +1,7 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact thirteen-function A2/A3/generic/Instantly registry contract, Company Brain static error/retry/refresh pause guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. Hosted Auth/provider activation, deployment of A3, a live Company Brain smoke, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
-**Last updated:** September 3, 2026
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact eighteen-function A2/A3/A4/generic/Instantly registry contract including sending provisioning, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. The web can persist A4 generation/agent intent and perform synchronous Strategy review/approval/proposal resolution. Reviewed A4 OpenAI adapters exist behind independent default-off gates, while inactive prompts still block new intent; no hosted A4 provider was activated or called. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Last updated:** September 4, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
 
@@ -495,9 +495,16 @@ For every incident:
 
 ## Runbook: outbox/inbox backlog
 
-1. Identify lane, oldest row, counts, lease state, schema version, recent deployment, and Inngest/provider health. The outbox is drained by `dispatch-outbox-v1` (one-minute cron plus `provena/outbox.scan.requested.v1`, `concurrency: 1`, batches of 50 under a 300-second lease, 200-second run budget); its `outbox_event_dispatched` log lines carry `outbox_event_id`, `event_name`, `outcome`, and `error_code`.
-2. Pause bulk functions first; preserve interactive and recovery capacity. To stop dispatch itself, pause `dispatch-outbox-v1` in the Inngest dashboard for the affected environment (Functions → `dispatch-outbox-v1` → Pause); rows stay `pending` and existing leases expire on their own. Resume from the same place.
-3. If wakes are failing, invoke `dispatch-outbox-v1` once (`inngest api invoke-function provena-workflows dispatch-outbox-v1 --data '{}'` against the environment's API)—do not mark rows published. The run's output counts what it claimed, published, retried, and dead-lettered.
+1. Identify lane, oldest row, counts, lease state, schema version, recent deployment, and Inngest/provider health. Four mutually exclusive one-minute dispatchers own generic, A2 Role Brain, A3 Company Brain, and A4 Strategy rows. Each uses `concurrency: 1`, batches of 50 under a 300-second lease, and a 200-second run budget; sanitized dispatch logs carry only the outbox ID, event name, outcome, and error code.
+2. Pause bulk functions first; preserve interactive and recovery capacity. To stop one lane, pause only its dispatcher in the Inngest dashboard (`dispatch-outbox-v1`, `dispatch-a2-outbox-v1`, `dispatch-a3-company-brain-outbox-v1`, or `dispatch-a4-strategy-outbox-v1`); rows stay pending and existing leases expire on their own. Resume from the same place.
+3. If wakes are failing, invoke the affected lane's dispatcher once against the
+   environment's API: `dispatch-outbox-v1` for generic rows,
+   `dispatch-a2-outbox-v1` for Role Brain rows,
+   `dispatch-a3-company-brain-outbox-v1` for Company Brain rows, or
+   `dispatch-a4-strategy-outbox-v1` for Strategy rows. For example, run
+   `inngest api invoke-function provena-workflows dispatch-a4-strategy-outbox-v1 --data '{}'`.
+   Do not mark rows published. The run's output counts what it claimed,
+   published, retried, and dead-lettered.
 4. Reclaim only expired leases through protected functions. Never clear another live claim token. Locally, `pnpm test:worker-foundation` proves the claim/publish/fail path against the real roles and `pnpm test:integration` proves a row goes `pending → succeeded` through the real function; run them before trusting a code fix.
 5. Correct unknown schema/event mapping by deploying compatible code; do not mutate payloads in place. A reviewed repair command may emit a replacement event while preserving the original dead letter.
 6. For provider outage/rate limits, lower concurrency and honor reset time. Preserve ordering/idempotency.
@@ -506,10 +513,330 @@ For every incident:
 ## Runbook: Inngest outage
 
 1. Confirm Inngest status and workflow endpoint readiness/signing-key validity.
-2. Leave outbox rows unpublished/leased only until expiry; PostgreSQL retains intent. `dispatch-outbox-v1` classifies an unreachable Inngest as `inngest_unavailable` and schedules a retry rather than dead-lettering, so the backlog survives the outage.
-3. Disable unnecessary immediate wake attempts if they amplify errors; keep the one-minute `dispatch-outbox-v1` cron ready for recovery, or pause the function in the Inngest dashboard if partial availability makes its runs fail noisily.
+2. Leave outbox rows unpublished/leased only until expiry; PostgreSQL retains
+   intent. Each lane dispatcher classifies an unreachable Inngest as
+   `inngest_unavailable` and schedules a retry rather than dead-lettering, so the
+   backlog survives the outage.
+3. Disable unnecessary immediate wake attempts if they amplify errors; keep the
+   affected dispatcher's one-minute cron ready for recovery, or pause only that
+   dispatcher in the Inngest dashboard if partial availability makes its runs
+   fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the function registry (thirteen functions: the mutually exclusive generic, A2, and A3 dispatch lanes, `provision-role-sending-v1`, `reconcile-provider-v1`, `infrastructure-canary`, the two Role Brain generators, the Company Brain generator, their `-failure` handlers, and the Company Brain refresh scheduler), unpause and invoke the affected dispatcher once, bound concurrency to prevent a provider burst, and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the registry, dispatch, no-key provisioning, and no-key reconcile checks locally.
+5. When service returns, sync the function registry (eighteen functions: the
+   mutually exclusive generic, A2, A3, and A4 dispatch lanes;
+   `provision-role-sending-v1`; `reconcile-provider-v1`;
+   `infrastructure-canary`; the two Role Brain generators, Company Brain
+   generator, Strategy generator, and Strategy agent with their five `-failure`
+   handlers; and the Company Brain refresh scheduler), unpause and invoke the
+   affected dispatcher once, bound concurrency to prevent a provider burst, and
+   watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the
+   registry, generic dispatch, no-key provisioning and reconcile, and
+   real-database A4 paths with test-only fakes locally.
+
+### A4 provider activation preflight
+
+This is a future, separately authorized release procedure. The checked default
+has `A4_STRATEGY_GENERATION_AI_ENABLED` and
+`A4_STRATEGY_AGENT_AI_ENABLED` absent or blank and both reviewed prompt rows
+inactive. A gate is an execution/spend switch, not a submission switch; clearing
+it does not undo committed intent or restore a consumed daily bucket.
+
+Before enabling either capability, the release owner must record all of the
+following against the exact commit and environment:
+
+1. The OpenAI project permits `gpt-5.6-terra` and strict Responses structured
+   output. The reviewed request uses no tools, `store: false`, a 30-second
+   timeout, zero SDK retries, and output ceilings of 65,536 tokens for generation
+   and 32,768 for agent response.
+2. Offline adversarial fixtures have 100% contract/source validity, zero
+   automatic proposal application, and 100% controlled outcomes for the refusal
+   suite. A separately approved live synthetic smoke, if required, has its own
+   hard spend limit; ordinary implementation and CI never make it.
+3. Security and Legal approved the provider account's actual retention,
+   regional, access, and incident controls for private Brain, Strategy, and chat
+   data. `store: false` is necessary but does not prove zero retention.
+4. FinOps approved an account/project ceiling plus alerts on input/output tokens,
+   requests, errors, credits, and estimated cost. Provena telemetry stores only
+   provider/model, known-or-unknown token counts, response ID, safe error code,
+   and correlation identities—never prompt, input, output, refusal, or provider
+   error text.
+5. The exact inactive prompt IDs, model, template digest, schema digest, and
+   lifecycle state match the checked migration. A forward migration, never an
+   ad-hoc row edit, performs any later activation.
+
+Enable one capability at a time. First set only its GitHub environment variable
+to exact `1`, deploy with its prompt still inactive, and prove a synthetic
+request remains `prompt_unavailable` with zero provider calls. Only then may a
+separately approved forward migration activate that exact prompt. Monitor the
+first bounded synthetic requests and stop by clearing the capability gate at
+the first unexpected call, schema/source failure, sensitive log, or spend
+signal. Authentication, permission, credits, refusal, incomplete, rate limit,
+timeout, unavailable, invalid output/source, and unknown failures remain finite
+safe codes; do not copy provider text into an incident record or bypass exact
+retry controls.
+
+### A4 Strategy release packet
+
+The checked A4 stack is eligible for code review and merge with both execution
+gates off and both prompts inactive. Hosted provider activation remains on
+**HOLD**. A merge decision is not an activation decision, and neither one
+authorizes deployment or a hosted database change.
+
+The release owner records this exact control manifest before approving a later
+environment change:
+
+| Control           | Reviewed value                                                                                                                                                                                                                          |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database window   | Checked head and web minimum `20260904090000`; worker minimum `20260904080000`; database compatibility floor `20260827114317`                                                                                                           |
+| Generation gate   | `A4_STRATEGY_GENERATION_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                   |
+| Agent gate        | `A4_STRATEGY_AGENT_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                        |
+| Generation prompt | ID `a4000000-0000-4000-8000-000000000003`, version 1, inactive; template hash `8cd309bbb43ecf09a1bb88ab29e88c5f5e3a4caac4448de0a355ab67fbbdfa51`; stored schema hash `a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf` |
+| Agent prompt      | ID `a4000000-0000-4000-8000-000000000004`, version 1, inactive; template hash `981da1523bd6b18826f322ece04d7397e2226125e2ec06b01fb699413c7f9d4f`; stored schema hash `a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395` |
+| Provider/model    | OpenAI Responses with prompt-pinned `gpt-5.6-terra`; no tools, `store: false`, zero SDK retries, 30-second timeout                                                                                                                      |
+| Output ceilings   | 65,536 tokens for generation; 32,768 for agent response                                                                                                                                                                                 |
+
+Attach the delivery graph and immutable PR heads from
+[`plans/a4-strategy.md`](./plans/a4-strategy.md), both application and database
+CI results for every stacked PR, the P5 offline structural/adversarial report,
+the P6 synthetic integration/browser/accessibility report, and the P6 modern A4
+backup/restore report. The packet must explicitly attest that CI used injected
+fakes and made zero provider calls. A live synthetic smoke is separate,
+spend-limited approval work and is never inferred from offline evidence.
+
+The initial operational recommendation is a warning when the oldest eligible A4
+outbox row reaches five minutes and a critical alert for any A4 dead-lettered
+row. Before activation, the environment owner must also test execution-side
+alerts for both A4 job types: pending-run age, an expired processing lease, and
+dead-lettered or exhausted execution. AI-run dashboards and alerts must cover
+safe terminal error classes, known-versus-unknown token usage, requests, credits,
+and estimated cost without exposing content. Thresholds beyond the initial
+outbox recommendation require Operations/FinOps approval; do not invent an SLO.
+None of these A4 alerts is **wired by the checked repository**. Do not reuse a
+different shared evaluator threshold and claim that this policy is active.
+Environment owners must review and provision the dashboard, notification route,
+runbook ownership, and provider token/cost/credit alerts before activation, then
+record test notifications in this packet. Until that evidence and the model
+quality/entitlement, Security/Legal retention/region, and FinOps approvals exist,
+both gates and prompts remain off.
+
+For containment, pause the affected consumer first (`generate-strategy-v1` or
+`respond-to-strategy-message-v1`) and record any already-running invocation;
+pausing does not cancel an in-flight provider request. Then clear the affected
+capability gate and deploy before resuming the consumer. Pause the shared
+`dispatch-a4-strategy-outbox-v1` only when both event families, or all A4
+publication, must stop. Durable intent and quota use already committed remain
+authoritative. If new submissions must stop, retire the active prompt through a
+separately authorized forward migration. Never delete immutable Strategy,
+conversation, approval, Feedback, AI-run, job, or outbox history and never
+reverse an applied migration; repair with a reviewed forward change.
+
+### Strategy generation safe-state triage
+
+A4 generation composition selects OpenAI only when
+`A4_STRATEGY_GENERATION_AI_ENABLED=1` and the shared key are both present. A
+`provider_not_configured` terminal result is the expected safe state when either
+operand is absent, not evidence by itself of a credential incident. With the
+reviewed prompt inactive, a new live action instead returns
+`prompt_unavailable` before it creates intent. A post-commit wake remains
+best-effort and the outbox row remains authoritative.
+
+1. Inspect only content-free aggregates; do not select prompt text, Brain items,
+   Strategy JSON, or outbox payloads into logs or an incident ticket.
+
+   ```sql
+   select status, pg_catalog.coalesce(error_code, 'none') as error_code,
+          pg_catalog.count(*) as jobs,
+          pg_catalog.min(created_at) as oldest_created_at,
+          pg_catalog.max(heartbeat_at) as newest_heartbeat_at,
+          pg_catalog.sum(execution_attempt_count) as executions
+   from app.job_runs
+   where job_type = 'generate-strategy-v1'
+   group by status, pg_catalog.coalesce(error_code, 'none')
+   order by status, error_code;
+
+   select status, pg_catalog.coalesce(last_error_code, 'none') as error_code,
+          pg_catalog.count(*) as events,
+          pg_catalog.min(first_eligible_at) as oldest_eligible_at,
+          pg_catalog.max(attempt_count) as maximum_attempts
+   from app.outbox_events
+   where event_type = 'provena/strategy.generate.requested.v1'
+   group by status, pg_catalog.coalesce(last_error_code, 'none')
+   order by status, error_code;
+
+   select status, pg_catalog.coalesce(error_code, 'none') as error_code,
+          usage_measurement_status,
+          pg_catalog.count(*) as runs,
+          pg_catalog.sum(input_token_count) as input_tokens,
+          pg_catalog.sum(output_token_count) as output_tokens,
+          pg_catalog.min(started_at) as oldest_started_at,
+          pg_catalog.max(completed_at) as newest_completed_at
+   from app.ai_runs
+   where capability = 'strategy_generation'
+   group by status, pg_catalog.coalesce(error_code, 'none'),
+            usage_measurement_status
+   order by status, error_code, usage_measurement_status;
+
+   select recovery_kind, pg_catalog.count(*) as jobs,
+          pg_catalog.min(created_at) as oldest_created_at
+   from (
+     select job_row.created_at,
+            case
+              when job_row.status = 'processing'
+                and job_row.lease_expires_at
+                  <= pg_catalog.transaction_timestamp()
+                then 'expired_execution_lease'
+              when job_row.status = 'pending'
+                and event_row.status = 'dead_lettered'
+                then 'dispatch_dead_lettered'
+              when job_row.status = 'pending'
+                and job_row.inngest_run_id is null
+                and event_row.status = 'succeeded'
+                and event_row.published_at
+                  <= pg_catalog.transaction_timestamp() - interval '10 minutes'
+                then 'published_without_registered_run'
+              when job_row.status = 'pending'
+                and job_row.inngest_run_id is not null
+                then 'registered_run_requires_operator_verification'
+            end as recovery_kind
+     from app.job_runs as job_row
+     join app.outbox_events as event_row
+       on event_row.id = job_row.workflow_outbox_event_id
+     where job_row.job_type = 'generate-strategy-v1'
+       and job_row.status in ('pending', 'processing')
+   ) classified
+   where recovery_kind is not null
+   group by recovery_kind
+   order by recovery_kind;
+   ```
+
+2. To stop paid-capable generation, pause `generate-strategy-v1` first and
+   account for any already-running invocation. Clear
+   `A4_STRATEGY_GENERATION_AI_ENABLED`, deploy, and verify the unavailable
+   composition before resuming the consumer. Pause
+   `dispatch-a4-strategy-outbox-v1` only when all A4 publication must also stop.
+   Leave intent, claim tokens, and leases untouched. A lease expires after 120
+   seconds; the minute dispatcher invokes the protected bounded recovery path
+   when resumed.
+3. Distinguish publication failure from execution failure. The latest outbox row
+   is authoritative for delivery; the job remains authoritative for execution.
+   Never mark either succeeded, replace its workflow run ID, or edit its payload
+   manually. A superseded delivery or late token must remain a no-op.
+4. Automatic recovery never consumes the Member's daily submission quota and
+   performs at most six execution attempts. A same-input terminal business job
+   requires the protected explicit-retry command, which creates a successor and
+   rechecks the current actor, Brains, Strategy pointer, prompt, and quota. The
+   live Role Sourcing control invokes it only for the exact eligible terminal
+   job; do not manufacture a successor in SQL.
+5. A `pending` job with a non-null `inngest_run_id` is deliberately excluded
+   from age-based SQL recovery because its registered main run may still be
+   live or retrying. Alert on the aggregate category above. Under hosted
+   operations approval, obtain the exact content-free identities with:
+
+   ```sql
+   select id as job_id, workflow_outbox_event_id, correlation_id,
+          inngest_run_id, created_at, heartbeat_at,
+          execution_attempt_count
+   from app.job_runs
+   where job_type = 'generate-strategy-v1'
+     and status = 'pending'
+     and inngest_run_id is not null
+   order by created_at, id
+   limit 25;
+   ```
+
+   In Inngest, first prove that the exact stored `inngest_run_id` for the main
+   `generate-strategy-v1` run is terminal. Locate its exact derived
+   `generate-strategy-v1-failure` run and use Inngest's supported single-run
+   **Rerun** action on that derived handler only. The rerun receives a new
+   handler run ID, but its replayed event retains the original failed main run
+   ID in `event.data.run_id`; that original identity, plus the exact job,
+   latest outbox, and correlation IDs, is what passes the fenced dead-letter
+   command. Never rerun the main generator, pass the new handler run ID as the
+   failed main ID, clear the stored run ID, or edit job/outbox status. A stale,
+   live, or superseded identity remains a no-op.
+
+6. Resume the generator, then the A4 dispatcher, and invoke the dispatcher once
+   with empty data. Confirm backlog age declines and only content-free outcome
+   counts appear in logs. Use the test-only local integration journey to verify
+   a code correction; never inject its fake into the production route.
+
+### Strategy agent safe-state triage
+
+The built workflows route selects OpenAI for this capability only when
+`A4_STRATEGY_AGENT_AI_ENABLED=1` and the shared key are both present; otherwise
+it injects `unavailableStrategyAgent`. `provider_not_configured` is the expected
+safe terminal result for that missing execution configuration, while an
+inactive prompt blocks new intent earlier as `prompt_unavailable`.
+Conversation/message/proposal rows are private Role data: never copy their text,
+JSON, source manifests, prompt content, or provider material into logs, alerts,
+or an incident ticket.
+
+1. Inspect only content-free aggregates:
+
+   ```sql
+   select status, pg_catalog.coalesce(error_code, 'none') as error_code,
+          pg_catalog.count(*) as jobs,
+          pg_catalog.min(created_at) as oldest_created_at,
+          pg_catalog.max(heartbeat_at) as newest_heartbeat_at,
+          pg_catalog.sum(execution_attempt_count) as executions
+   from app.job_runs
+   where job_type = 'respond-to-strategy-message-v1'
+   group by status, pg_catalog.coalesce(error_code, 'none')
+   order by status, error_code;
+
+   select status, pg_catalog.count(*) as proposals
+   from app.strategy_change_proposals
+   group by status
+   order by status;
+   ```
+
+2. To stop paid-capable agent execution, pause
+   `respond-to-strategy-message-v1`, account for any already-running invocation,
+   clear `A4_STRATEGY_AGENT_AI_ENABLED`, and deploy the unavailable composition
+   before resuming the consumer. Pause the shared A4 dispatcher only if both
+   generation and agent publication must stop. Clearing the provider gate does
+   not remove already committed intent or daily-bucket usage.
+3. Preserve the exact workflow run, outbox, claim token, and immutable Member
+   message. Automatic recovery is fenced, has six execution attempts, and does
+   not consume another submission; an explicit retry creates a successor,
+   rechecks the active requester and 25-per-Member/Role/UTC-day bucket, and
+   cannot change an older turn.
+4. A pending proposal is not a queued side effect. Reject creates no version.
+   Confirm must use the protected current-base command and explicit warning
+   acknowledgement when required; never update proposal status, Strategy
+   pointers, or Feedback rows manually. A stale or already-resolved response is
+   a controlled no-write outcome.
+5. For an exhausted main run, prove the exact stored run is terminal and rerun
+   only its derived `respond-to-strategy-message-v1-failure` handler. The
+   original failed main run ID carried in `event.data.run_id` remains the fence;
+   the derived handler's own run ID is never a substitute.
+6. Resume the agent before the A4 dispatcher. Invoke the dispatcher once and
+   confirm backlog decline and content-free result codes. Validate repairs only
+   with the checked synthetic fake harness; do not replay private production
+   messages through a developer tool or provider console.
+
+### Strategy review and readiness safe-state triage
+
+Strategy edit and approval are protected PostgreSQL transactions. They append no
+outbox event, invoke no workflow or provider, and start no Sourcing Run.
+
+1. For a stale, upstream-stale, inactive, unsupported, or idempotency-conflict
+   response, reload the persisted workspace and let the Member review the new
+   base. Do not replay a stale hidden form or weaken exact version/checksum/lock
+   checks.
+2. A canonical edit no-op and an exact command replay add no version or Feedback
+   Event. Do not infer a missing write from those controlled outcomes. A material
+   edit creates one version plus one schema-tagged Feedback Event and leaves any
+   older approval as history; approval must target the new exact current version.
+3. The worker readiness read returns full Strategy content only for `ready`.
+   Non-ready outcomes are intentionally content-free and distinguish inactive
+   scope, Role Brain approval/schema, Company Brain missing/schema/legacy,
+   Strategy missing/schema/approval, and stale upstream inputs. Use the reason
+   code and normal product remediation; do not select raw Strategy or Brain JSON
+   into logs or tickets.
+4. Never update Strategy pointers, approvals, Feedback Events, checksums, or
+   readiness results manually. The ungranted lock helper exists for the future
+   protected A5 start transaction and is not an operator override.
 
 ## Runbook: provider outage or revoked credential
 

@@ -6,6 +6,7 @@ import {
   MINIMUM_RUNTIME_SCHEMA_REVISION,
   MIN_SCHEMA_REVISION,
   WEB_MIN_SCHEMA_REVISION,
+  WORKER_MIN_SCHEMA_REVISION,
 } from "../src/schema-compatibility.js";
 
 /** One revision past what this build knows how to talk to. */
@@ -28,11 +29,11 @@ describe("schema compatibility", () => {
     expect(Object.isFrozen(result)).toBe(true);
   });
 
-  it("requires the inline-Company Role-intake schema head for the web runtime", () => {
+  it("requires the corrected Strategy agent grounding for the web runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260830020852",
+          currentRevision: "20260904080001",
           minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
         },
         WEB_MIN_SCHEMA_REVISION,
@@ -48,6 +49,31 @@ describe("schema compatibility", () => {
       ),
     ).toEqual({
       currentRevision: WEB_MIN_SCHEMA_REVISION,
+      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+      status: "compatible",
+    });
+  });
+
+  it("requires the combined worker database seam for the worker runtime", () => {
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: "20260904070001",
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WORKER_MIN_SCHEMA_REVISION,
+      ),
+    ).toEqual({ status: "incompatible" });
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: WORKER_MIN_SCHEMA_REVISION,
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WORKER_MIN_SCHEMA_REVISION,
+      ),
+    ).toEqual({
+      currentRevision: WORKER_MIN_SCHEMA_REVISION,
       minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
       status: "compatible",
     });

@@ -58,6 +58,8 @@ export function createLocalEnvironmentBundle(
     INNGEST_SIGNING_KEY: "fake-local-only",
     INNGEST_SIGNING_KEY_FALLBACK: "",
     OPENAI_API_KEY: "",
+    A4_STRATEGY_GENERATION_AI_ENABLED: "",
+    A4_STRATEGY_AGENT_AI_ENABLED: "",
     INSTANTLY_API_KEY: "",
   } as const;
 
@@ -71,6 +73,8 @@ export function createLocalEnvironmentBundle(
       INNGEST_SIGNING_KEY: "fake-local-only",
       INNGEST_SIGNING_KEY_FALLBACK: "",
       OPENAI_API_KEY: "",
+      A4_STRATEGY_GENERATION_AI_ENABLED: "",
+      A4_STRATEGY_AGENT_AI_ENABLED: "",
       INSTANTLY_API_KEY: "",
     },
     web,

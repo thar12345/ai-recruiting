@@ -16,7 +16,10 @@
       "default": "./src/outreach/instantly/index.ts"
     },
     "./role-brain/openai": "./src/role-brain/openai-role-brain.ts",
-    "./role-brain/openai-diff": "./src/role-brain/openai-role-brain-diff.ts"
+    "./role-brain/openai-diff": "./src/role-brain/openai-role-brain-diff.ts",
+    "./strategy": "./src/strategy/unavailable-strategy-generator.ts",
+    "./strategy/openai": "./src/strategy/openai-strategy.ts",
+    "./strategy/openai-agent": "./src/strategy/openai-strategy-agent.ts"
   },
   "scripts": {
     "test": "vitest run",

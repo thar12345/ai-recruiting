@@ -173,6 +173,12 @@ model message_drafts {
   submissions_submissions_source_draft_id_company_id_role_id_candidacy_idTomessage_drafts submissions?
 
   @@schema("app")
+}
+
+model strategy_messages {
+  strategy_agent_turns_strategy_agent_turns_member_message_id_conversation_id_strategy_id_role_id_company_idTostrategy_messages strategy_agent_turns?
+
+  @@schema("app")
 }`;
 
 function schema(...blocks: readonly string[]): string {
@@ -251,10 +257,14 @@ test("normalizes every reviewed many-side relation including historical sourcing
   const sanitized = sanitizePrismaMultiSchemaIntrospection(raw);
 
   assert.match(sanitized, /sourcing_runs\s+sourcing_runs\[\]/u);
+  assert.match(
+    sanitized,
+    /strategy_agent_turns_strategy_agent_turns_member_message_id_conversation_id_strategy_id_role_id_company_idTostrategy_messages\s+strategy_agent_turns\[\]/u,
+  );
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    18,
+    19,
   );
 });
 

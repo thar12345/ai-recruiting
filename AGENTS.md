@@ -96,7 +96,8 @@ unavailable or empty instead of presenting fixture facts as stored truth. Its
 publish checklist is exactly JD, Slack channel, and warmed mailbox; all three
 currently render unavailable while the A1 setup projection and B-A1-READ are
 absent. The remaining Role panels are still fixture-backed until their vertical
-slices land.
+slices land; the Sourcing page's Strategy workspace is the exception described
+below, while its A5 area remains a disabled sample.
 
 ### Role Brain (A2)
 
@@ -108,87 +109,128 @@ active Member can request asynchronous Role Brain extraction from the latest
 transcript. The dedicated `dispatch-a2-outbox-v1` drains exactly the two Role
 Brain events every minute; `provena/role-brain.generate.requested.v1` and
 `provena/role-brain.diff.requested.v1` are consumed by the Role Brain workers,
-which reload transcript text inside sensitive steps, call OpenAI Structured
-Outputs with `store: false`, and validate all output against same-Role source
-lines. The three outbox dispatchers are mutually exclusive: this one claims
-exactly those two events, the A3 lane claims exactly the Company Brain event,
-and the generic lane claims every other registered event, including the
-role-sending ones. Neither A2 nor A3 can claim an Outreach or Engineer B event.
+which reload transcript text inside
+sensitive steps, call OpenAI Structured Outputs with `store: false`, and validate
+all output against same-Role source lines. Initial extraction persists one
+immutable nine-section draft. A later transcript can produce a persisted,
+reviewable change set against the exact current Brain; an active Member accepts
+or rejects each grounded add/change/remove proposal before applying it. Applying
+accepted proposals creates at most one new unapproved human-edit version, while
+an all-rejected set creates none. Diff generation never changes Brain pointers,
+and application preserves the prior approved pointer and relocks the tabs.
+Missing configuration, provider credits, refusal, timeout, invalid output, and
+exhausted retries are controlled visible states. Local and CI tests use
+synthetic transcripts and fake provider responses. Four mutually exclusive
+dispatchers now drain the registered outbox lanes: A2 publishes exactly the two
+Role Brain events, A3 publishes exactly the Company Brain event, A4 publishes
+exactly the Strategy generation and Strategy-agent response events, and the
+generic dispatcher publishes registered events outside those sets. The generic
+lane publishes Role-sending events, which `provision-role-sending-v1` consumes.
+The capability-specific dispatchers cannot claim Outreach or Engineer B events.
+An active Member can edit any current Brain section; each save
+creates an immutable human-authored version, preserves item/evidence lineage,
+and requires an explicit exemption for a source-free fact. Exact-current
+approval is append-only and supplies the A2 Brain readiness operand. Draft or
+stale approval locks the existing Sourcing, Candidates, and Outreach tab
+controls; exact current approval unlocks them, and a later edit relocks them.
+Approval does not activate the Draft Role or call a provider or Engineer B
+command. Direct sub-route enforcement is not implemented by this fallback.
 
-Initial extraction persists one immutable nine-section draft. A later transcript
-can produce a persisted, reviewable change set against the exact current Brain;
-an active Member accepts or rejects each grounded add/change/remove proposal
-before applying it. Applying accepted proposals creates at most one new
-unapproved human-edit version, while an all-rejected set creates none. Diff
-generation never changes Brain pointers, and application preserves the prior
-approved pointer and relocks the tabs. Missing configuration, provider credits,
-refusal, timeout, invalid output, and exhausted retries are controlled visible
-states. Local and CI tests use synthetic transcripts and fake provider
-responses.
+### Strategy workspace and agent (A4)
 
-An active Member can edit any current Brain section; each save creates an
-immutable human-authored version, preserves item/evidence lineage, and requires
-an explicit exemption for a source-free fact. Exact-current approval is
-append-only and supplies the A2 Brain readiness operand. Draft or stale approval
-locks the existing Sourcing, Candidates, and Outreach tab controls; exact
-current approval unlocks them, and a later edit relocks them. Approval does not
-activate the Draft Role or call a provider or Engineer B command. Direct
-sub-route enforcement is not implemented by this fallback.
+The database now gives every Role a Strategy root and exposes active-pair-checked
+Strategy generation, explicit retry, and stable workspace-read functions. A
+request succeeds only from an exact approved Role Brain plus a supported current
+Company Brain, pins its prompt and stored five-submissions-per-Member-and-Role
+UTC-day policy, and appends one IDs-only A4 outbox event. The fenced Strategy
+worker can persist one immutable schema-v2 unapproved Strategy and no Feedback
+Event, while duplicate, stale, revoked, retired-prompt, exhausted-publication,
+and late-completion paths converge without changing a newer pointer. Production
+composition selects the reviewed OpenAI Strategy generator and agent ports
+independently only when that capability's exact-`1`, default-off gate and the
+shared workflows-only key are both present; every other branch injects the same
+unavailable port. The reviewed prompt rows remain inactive, no hosted gate or
+provider account was activated, and this stack made no A4 provider call. Only
+test factories inject deterministic fakes. The Role Sourcing page is now a live
+A4 exception. An active Member loads
+the exact persisted Strategy workspace, can queue generation from the exact
+approved/current Brain pair, and can retry only the exact eligible terminal job;
+the actions carry no prompt control and wake the already-persisted A4 outbox
+best-effort after commit. The page renders supported content, provenance,
+generation, stale, legacy, inactive, and controlled failure states without
+inventing friendly identities. An active Member can directly edit one Filters or
+Criteria block with a normalized reason; the bounded hard-exclusion bundle is the
+only two-block exception. A material edit appends one immutable human-authored
+schema-v2 version and exactly one schema-tagged Feedback Event, while replay and
+canonical no-op append neither. Exact-current approval is append-only. A
+worker-only readiness read returns the exact approved Strategy content only while
+the Role, Company, supported Strategy, and pinned Brain inputs remain current;
+all non-ready outcomes are content-free. A later edit or Brain change relocks the
+gate. A persisted, private Role conversation accepts bounded Member messages and
+queues one fenced agent turn under the stored twenty-five-submissions-per-Member-
+and-Role UTC-day policy. Each worker input pins the exact conversation and
+Strategy history, Brain and Strategy bases, prompt, and policy. Grounded answers,
+pushback, controlled refusals, and full-after-state change proposals survive
+reload. A proposal changes Strategy only after an active Member explicitly
+confirms its exact current base and acknowledges any contradiction warning;
+confirmation appends one immutable version and one Feedback Event, while reject,
+replay, stale, and no-op paths append neither. Confirmation preserves unchanged
+item provenance, including prior direct-edit reasons, and attributes only new or
+changed items to the originating Member message. The page displays future-A5
+readiness but starts no Sourcing Run, and the internal transactional lock helper
+is reserved for the future A5 start command. Sourcing Runs, candidates,
+expansion, review, and imports remain absent or an unmistakably labelled,
+disabled sample until their own slices; no sample control mutates or navigates.
 
 ### Create Role and Company Brain (A3)
 
-Create Role can atomically persist a Draft for an existing active Company or
-create a Company inline on final submission. The new-Company path requires a
-name, accepts an optional normalized domain, and creates the Company, Company
-Brain root, pending generation job, registered PII-free outbox request, initial
-Role target event, Role Brain root, optional pasted or public-URL JD version,
-idempotency record, and redacted audits in one protected transaction. URL mode
-performs a hardened server-side HTTPS fetch after authorization and idempotency
-preflight but before the write transaction; it blocks private/reserved
-destinations and bounds redirects, time, MIME, bytes, and extracted text.
-Failure writes nothing and returns the operator to the preserved paste fallback.
-Slack selection and intake suppression CSV imports remain inactive until their
-feature-owned contracts land: Create Role shows the CSV as a disabled,
-non-submitting fallback, and a handcrafted upload field fails closed before the
-Role creation database command runs. Existing-Company submissions append no
-outbox row; inline Company creation appends only the queued Company Brain
-request and makes no provider call inside the transaction.
-
-The registered A3-only dispatcher claims exactly that Company Brain event, and
-its fenced worker performs one bounded OpenAI Responses request with required
-public-web search, strict output, at most four tool calls, `store: false`, and
-no SDK retry. Missing configuration and provider failures become safe persisted
-states rather than alternate content.
-
-The stored Company detail route is a live A3 exception: an active Member loads
-persisted active Company identity, the current Company Brain and latest
-generation state, and exact Company-scoped Roles through protected functions.
-Brain, Roles, and the existing B-owned sending/suppression projection fail
-independently. Schema-v1 Brain content is labelled legacy with sources
-unavailable; rootless Companies and missing sections stay explicitly
-unavailable. An active Member can start research for a legacy rootless/no-job
-Company or retry the exact terminal initial job through replay-safe,
-active-pair-checked commands; those commands cannot create refresh work or
-overwrite completed content. An active Member can edit or clear any current
-Company Brain section through an exact version/lock compare-and-swap; each save
-appends one immutable human-authored version, preserves unchanged machine
-evidence, drops citations from changed prose, and records a bounded private
-reason for every changed section.
-
-A daily 02:17 UTC, worker-only sweep queues at most 25 due monthly refreshes
-without calling a provider. Active Members can request a due refresh, retry an
-exact failed/stale refresh, or explicitly re-research untouched legacy sections.
-Claim reloads section ownership; scheduled/ordinary work replaces only
-`ai_researched` sections, preserves CPL/mixed content and citation lineage,
-keeps an older supported machine section when new research is unknown, and loses
-to any intervening edit through exact pointer/lock fencing. All-human work skips
-without an AI run, and no-change results retain usage evidence without a
-redundant version. Local and CI tests use synthetic evaluation cases and
-injected fake provider responses, never paid calls. This stack did not deploy
-A3, activate a hosted provider account, call OpenAI live, or add Crunchbase. The
-Companies home remains deterministic preview data, but its Warp and Nimbus rows
-are labelled and non-navigable so they cannot masquerade as persisted Company
-detail.
+Create Role can atomically persist a Draft for an existing
+active Company or create a Company inline on final submission. The new-Company
+path requires a name, accepts an optional normalized domain, and creates the
+Company, Company Brain root, pending generation job, registered PII-free outbox
+request, initial Role target event, Role Brain root, optional pasted or
+public-URL JD version, idempotency record, and redacted audits in one protected
+transaction. The registered A3-only dispatcher now claims exactly that Company
+Brain event, and its fenced worker performs one bounded OpenAI Responses request
+with required public-web search, strict output, at most four tool calls,
+`store: false`, and no SDK retry. Missing configuration and provider failures
+become safe persisted states rather than alternate content. URL mode performs a hardened
+server-side HTTPS fetch after authorization and idempotency preflight but before
+the write transaction; it blocks private/reserved destinations and bounds
+redirects, time, MIME, bytes, and extracted text. Failure writes nothing and
+returns the operator to the preserved paste fallback. Slack selection and intake
+suppression CSV imports remain inactive until their feature-owned contracts
+land. Create Role shows the CSV as a disabled, non-submitting fallback; a
+handcrafted upload field fails closed before the Role creation database command
+runs. Existing-Company submissions append no outbox row; inline Company creation
+appends only the queued Company Brain request and makes no provider call inside
+the transaction. The stored Company detail route is a live A3 exception:
+an active Member loads persisted active Company identity, the current Company
+Brain and latest generation state, and exact Company-scoped Roles through
+protected functions. Brain, Roles, and the existing B-owned
+sending/suppression projection fail independently. Schema-v1 Brain content is
+labelled legacy with sources unavailable; rootless Companies and missing
+sections stay explicitly unavailable. An active Member can start research for a
+legacy rootless/no-job Company or retry the exact terminal initial job through
+replay-safe, active-pair-checked commands; those commands cannot create refresh
+work or overwrite completed content. An active Member can edit or clear any
+current Company Brain section through an exact version/lock compare-and-swap;
+each save appends one immutable human-authored version, preserves unchanged
+machine evidence, drops citations from changed prose, and records a bounded
+private reason for every changed section. A daily 02:17 UTC, worker-only sweep
+now queues at most 25 due monthly refreshes without calling a provider. Active
+Members can request a due refresh, retry an exact failed/stale refresh, or
+explicitly re-research untouched legacy sections. Claim reloads section
+ownership; scheduled/ordinary work replaces only `ai_researched` sections,
+preserves CPL/mixed content and citation lineage, keeps an older supported
+machine section when new research is unknown, and loses to any intervening
+edit through exact pointer/lock fencing. All-human work skips without an AI
+run, and no-change results retain usage evidence without a redundant version.
+Local and CI tests use synthetic evaluation cases and injected fake provider
+responses, never paid calls. This stack did not deploy A3, activate a hosted
+provider account, call OpenAI live, or add Crunchbase. The Companies home remains
+deterministic preview data, but its Warp and Nimbus rows are labelled and
+non-navigable so they cannot masquerade as persisted Company detail.
 
 ### Company suppression, Auth, and Settings
 
@@ -221,13 +263,17 @@ render a placeholder from a constant until their slices land.
 ### What is still inactive
 
 Hosted Auth, Member bootstrap, and provider-account activation remain
-environment-owned release decisions. The checked A2 Role Brain and A3 Company
-Brain adapters are the only AI execution paths. The only checked provider
-network paths are the no-order Instantly verification/simulation route,
-`provision-role-sending-v1`'s domain and mailbox orders, and the
-`reconcile-provider-v1` probe and warm-up sync. Nothing sends email, and no
-Slack, HeyReach, webhook, or enrichment integration is wired. Other product
-mutations remain inactive until their feature-owned vertical slices land.
+environment-owned release decisions. The checked A2 Role Brain, A3 Company
+Brain, and default-off A4 Strategy generator/agent adapters are the only AI
+execution paths that can make a provider network request. A4 requires an
+independent exact-`1` gate per capability plus the shared key, and its inactive
+prompts still block new intent, so checked default composition makes no A4 call.
+The only other checked provider network paths are the no-order Instantly
+verification/simulation route, `provision-role-sending-v1`'s domain and mailbox
+orders, and the `reconcile-provider-v1` probe and warm-up sync. Nothing sends
+email, and no Slack, HeyReach, webhook, or enrichment integration is wired.
+Other product mutations remain inactive until their feature-owned vertical
+slices land.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

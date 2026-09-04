@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 const PUBLIC_CANARY = "sb_publishable_0123456789publicbundlecanary";
 const SERVER_CANARY = "do-not-emit-server-database-canary";
 const SERVER_IDENTIFIERS = [
+  "A4_STRATEGY_AGENT_AI_ENABLED",
+  "A4_STRATEGY_GENERATION_AI_ENABLED",
   "AWS_BACKUP_ROLE_ARN",
   "BACKUP_DATABASE_URL",
   "DATABASE_URL",

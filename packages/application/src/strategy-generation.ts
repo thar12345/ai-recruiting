@@ -1,0 +1,1080 @@
+import {
+  strategyCrustdataGeneratedConformanceInputSchema,
+  strategyCrustdataMappingContractId,
+  strategyGenerationOutputV1Schema,
+  type StrategyGenerationOutputV1,
+} from "@provena/contracts";
+import {
+  checksumStrategyContentV1,
+  checksumStrategyGroundingV1,
+  normalizeStrategyContentV1,
+  normalizeStrategyGroundingManifestV1,
+  type CompanyBrainCoverage,
+  type CompanyBrainSection,
+  type RoleBrainCoverage,
+  type RoleBrainSection,
+  type StrategyBooleanGroupV1,
+  type StrategyEmploymentFilterLeafV1,
+  type StrategyEmploymentPredicateGroupV1,
+  type StrategyFilterLeafV1,
+  type StrategyFiltersV1,
+  type StrategyHardConstraintV1,
+  type StrategyRadiusFilterLeafV1,
+  type StrategySameEmploymentGroupV1,
+  type StrategySameEmploymentHardConstraintV1,
+} from "@provena/domain";
+
+export const strategyGenerationErrorCodes = Object.freeze([
+  "input_too_large",
+  "provider_not_configured",
+  "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_incomplete",
+  "provider_permission_denied",
+  "provider_rate_limited",
+  "provider_refused",
+  "provider_timeout",
+  "provider_unavailable",
+  "provider_unknown_failure",
+  "strategy_checksum_mismatch",
+  "strategy_output_invalid",
+  "strategy_sources_invalid",
+] as const);
+
+export type StrategyGenerationErrorCode =
+  (typeof strategyGenerationErrorCodes)[number];
+
+export const strategyGenerationMappingContractId =
+  strategyCrustdataMappingContractId;
+
+export type StrategyGenerationInvocationMetadata = Readonly<{
+  inputTokenCount: number;
+  outputTokenCount: number;
+  providerResponseId: string | null;
+  usageMeasurementStatus: "reported" | "unknown";
+}>;
+
+export type StrategyGenerationEvidenceItem = Readonly<{
+  contentChecksum: string;
+  coordinates: Readonly<{ latitude: number; longitude: number }> | null;
+  ordinal: number;
+  section: string;
+  /** Per-request opaque alias. This must never be a database identifier. */
+  sourceKey: string;
+  text: string;
+}>;
+
+export type ExactStrategyGenerationInput = Readonly<{
+  asOfDate: string;
+  company: Readonly<{ id: string; name: string }>;
+  companyBrain: Readonly<{
+    coverage: Readonly<Record<CompanyBrainSection, CompanyBrainCoverage>>;
+    id: string;
+    items: readonly (StrategyGenerationEvidenceItem &
+      Readonly<{ section: CompanyBrainSection }>)[];
+    versionId: string;
+    versionNumber: number;
+  }>;
+  prompt: Readonly<{
+    id: string;
+    model: string;
+    outputSchema: unknown;
+    schemaHash: string;
+    schemaVersion: 1;
+    template: string;
+  }>;
+  role: Readonly<{ id: string; title: string }>;
+  roleBrain: Readonly<{
+    coverage: Readonly<Record<RoleBrainSection, RoleBrainCoverage>>;
+    id: string;
+    items: readonly (StrategyGenerationEvidenceItem &
+      Readonly<{ section: RoleBrainSection }>)[];
+    versionId: string;
+    versionNumber: number;
+  }>;
+  schemaVersion: 1;
+  strategy: Readonly<{
+    id: string;
+    mappingContractId: typeof strategyCrustdataMappingContractId;
+  }>;
+}>;
+
+export type StrategyGeneratorOutcome =
+  | (StrategyGenerationInvocationMetadata &
+      Readonly<{ outcome: "succeeded"; output: unknown }>)
+  | (StrategyGenerationInvocationMetadata &
+      Readonly<{
+        errorCode: StrategyGenerationErrorCode;
+        outcome: "failed";
+      }>);
+
+export interface StrategyGenerator {
+  readonly generate: (
+    input: ExactStrategyGenerationInput,
+  ) => Promise<StrategyGeneratorOutcome>;
+}
+
+export type StrategyGenerationRequestCommand = Readonly<{
+  actorAuthUserId: string;
+  actorMemberId: string;
+  correlationId: string;
+  expectedCompanyBrainVersionId: string;
+  expectedRoleBrainVersionId: string;
+  expectedStrategyLockVersion: number;
+  expectedStrategyVersionId: string | null;
+  idempotencyKey: string;
+  roleId: string;
+}>;
+
+export type RetryStrategyGenerationCommand = StrategyGenerationRequestCommand &
+  Readonly<{
+    expectedStrategySnapshotChecksum: string | null;
+    terminalJobId: string;
+  }>;
+
+export type StrategyGenerationCommandResult =
+  | Readonly<{
+      attemptNumber: number;
+      companyId: string;
+      correlationId: string;
+      jobId: string;
+      outcome: "created" | "replayed";
+      outboxEventId: string;
+      replayed: boolean;
+      roleId: string;
+      strategyId: string;
+    }>
+  | Readonly<{
+      attemptNumber: null;
+      companyId: null;
+      correlationId: null;
+      jobId: null;
+      outcome:
+        | "actor_forbidden"
+        | "already_active"
+        | "brain_schema_unavailable"
+        | "company_brain_unavailable"
+        | "idempotency_conflict"
+        | "not_retryable"
+        | "prompt_unavailable"
+        | "rate_limited"
+        | "retry_exhausted"
+        | "retry_required"
+        | "role_brain_not_approved"
+        | "role_not_found"
+        | "stale"
+        | "strategy_current"
+        | "strategy_root_missing";
+      outboxEventId: null;
+      replayed: false;
+      roleId: null;
+      strategyId: null;
+    }>;
+
+export interface StrategyGenerationCommandStore {
+  readonly requestStrategyGeneration: (
+    command: StrategyGenerationRequestCommand,
+  ) => Promise<StrategyGenerationCommandResult>;
+  readonly retryStrategyGeneration: (
+    command: RetryStrategyGenerationCommand,
+  ) => Promise<StrategyGenerationCommandResult>;
+}
+
+export type StrategyGenerationRequestError = Readonly<{
+  code:
+    | "strategy_generation_active"
+    | "strategy_generation_brain_schema_unavailable"
+    | "strategy_generation_company_brain_unavailable"
+    | "strategy_generation_conflict"
+    | "strategy_generation_forbidden"
+    | "strategy_generation_not_retryable"
+    | "strategy_generation_prompt_unavailable"
+    | "strategy_generation_rate_limited"
+    | "strategy_generation_retry_exhausted"
+    | "strategy_generation_retry_required"
+    | "strategy_generation_role_brain_not_approved"
+    | "strategy_generation_role_not_found"
+    | "strategy_generation_root_missing"
+    | "strategy_generation_stale"
+    | "strategy_generation_strategy_current";
+  kind: "conflict" | "forbidden" | "not_found" | "rate_limited" | "unavailable";
+}>;
+
+export type RequestedStrategyGeneration = Readonly<{
+  attemptNumber: number;
+  companyId: string;
+  correlationId: string;
+  jobId: string;
+  outboxEventId: string;
+  roleId: string;
+  strategyId: string;
+  wasReplayed: boolean;
+}>;
+
+export type RequestStrategyGenerationResult =
+  | Readonly<{ generation: RequestedStrategyGeneration; ok: true }>
+  | Readonly<{ error: StrategyGenerationRequestError; ok: false }>;
+
+export type RegisterStrategyWorkflowResult = Readonly<{
+  jobStatus:
+    | "cancelled"
+    | "dead_lettered"
+    | "failed"
+    | "pending"
+    | "processing"
+    | "succeeded"
+    | null;
+  outcome:
+    | "already_terminal"
+    | "duplicate_delivery"
+    | "not_found"
+    | "registered"
+    | "replayed";
+  versionId: string | null;
+}>;
+
+export type StrategyGenerationClaim = Readonly<{
+  aiRunId: string;
+  executionAttemptNumber: number;
+  jobId: string;
+}>;
+
+export type ClaimStrategyGenerationResult =
+  | Readonly<{ claim: StrategyGenerationClaim; outcome: "claimed" }>
+  | Readonly<{
+      errorCode: string | null;
+      outcome:
+        | "already_terminal"
+        | "busy"
+        | "cancelled"
+        | "not_found"
+        | "prompt_retired"
+        | "stale_input";
+      versionId: string | null;
+    }>
+  | Readonly<{
+      errorCode: null;
+      outcome: "replayed";
+      versionId: string;
+    }>;
+
+export type LoadStrategyGenerationInputResult =
+  | Readonly<{ input: ExactStrategyGenerationInput; outcome: "loaded" }>
+  | Readonly<{
+      outcome: "claim_lost" | "not_found" | "not_processing";
+    }>;
+
+export type CompleteStrategyGenerationCommand =
+  StrategyGenerationInvocationMetadata &
+    Readonly<{
+      aiRunId: string;
+      claimToken: string;
+      contentChecksum: string;
+      groundingChecksum: string;
+      jobId: string;
+      output: StrategyGenerationOutputV1;
+    }>;
+
+export type CompleteStrategyGenerationResult = Readonly<{
+  criterionCount: number;
+  filterCount: number;
+  outcome:
+    | "claim_lost"
+    | "created"
+    | "invalid_content"
+    | "prompt_retired"
+    | "replayed"
+    | "requester_revoked"
+    | "role_or_company_inactive"
+    | "stale_input";
+  sourceCount: number;
+  versionId: string | null;
+  versionNumber: number | null;
+}>;
+
+export interface StrategyGenerationStore {
+  readonly claimStrategyGeneration: (
+    command: Readonly<{
+      claimToken: string;
+      correlationId: string;
+      jobId: string;
+      leaseSeconds: 120;
+      outboxEventId: string;
+      workflowRunId: string;
+    }>,
+  ) => Promise<ClaimStrategyGenerationResult>;
+  readonly completeStrategyGeneration: (
+    command: CompleteStrategyGenerationCommand,
+  ) => Promise<CompleteStrategyGenerationResult>;
+  readonly deadLetterStrategyGeneration: (
+    command: Readonly<{
+      correlationId: string;
+      jobId: string;
+      outboxEventId: string;
+      workflowRunId: string;
+    }>,
+  ) => Promise<
+    Readonly<{
+      outcome: "claim_lost" | "finalized" | "not_eligible" | "replayed";
+    }>
+  >;
+  readonly failStrategyGeneration: (
+    command: StrategyGenerationInvocationMetadata &
+      Readonly<{
+        aiRunId: string;
+        claimToken: string;
+        errorCode: StrategyGenerationErrorCode;
+        jobId: string;
+        retryable: boolean;
+      }>,
+  ) => Promise<
+    Readonly<{
+      jobStatus: "dead_lettered" | "failed" | "pending" | null;
+      outcome: "claim_lost" | "dead_lettered" | "failed" | "retry_scheduled";
+    }>
+  >;
+  readonly heartbeatStrategyGeneration: (
+    command: Readonly<{
+      claimToken: string;
+      jobId: string;
+      leaseSeconds: 120;
+    }>,
+  ) => Promise<
+    Readonly<{ outcome: "claim_lost" | "extended" | "not_processing" }>
+  >;
+  readonly loadStrategyGenerationInput: (
+    command: Readonly<{ claimToken: string; jobId: string }>,
+  ) => Promise<LoadStrategyGenerationInputResult>;
+  readonly registerStrategyWorkflowRun: (
+    command: Readonly<{
+      correlationId: string;
+      jobId: string;
+      outboxEventId: string;
+      workflowRunId: string;
+    }>,
+  ) => Promise<RegisterStrategyWorkflowResult>;
+}
+
+export type RecoveredStrategyWork = Readonly<{
+  jobId: string;
+  outboxEventId: string | null;
+  outcome:
+    | "dead_lettered"
+    | "dispatch_dead_lettered"
+    | "requeued_expired"
+    | "requeued_missing"
+    | "requeued_preclaim";
+}>;
+
+export interface StrategyRecoveryStore {
+  readonly recoverStrategyWork: (
+    limit: number,
+  ) => Promise<readonly RecoveredStrategyWork[]>;
+}
+
+export type RunStrategyGenerationResult = Readonly<{
+  criterionCount: number;
+  filterCount: number;
+  jobId: string;
+  outcome:
+    | "already_terminal"
+    | "busy"
+    | "cancelled"
+    | "completed"
+    | "failed"
+    | "not_found"
+    | "retryable_failure"
+    | "stale";
+  sourceCount: number;
+  versionId: string | null;
+  versionNumber: number | null;
+}>;
+
+const canonicalUuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const lowercaseSha256Pattern = /^[0-9a-f]{64}$/u;
+
+function validGenerationRequest(command: StrategyGenerationRequestCommand) {
+  return (
+    canonicalUuidPattern.test(command.actorAuthUserId) &&
+    canonicalUuidPattern.test(command.actorMemberId) &&
+    canonicalUuidPattern.test(command.correlationId) &&
+    canonicalUuidPattern.test(command.expectedCompanyBrainVersionId) &&
+    canonicalUuidPattern.test(command.expectedRoleBrainVersionId) &&
+    canonicalUuidPattern.test(command.idempotencyKey) &&
+    canonicalUuidPattern.test(command.roleId) &&
+    Number.isSafeInteger(command.expectedStrategyLockVersion) &&
+    command.expectedStrategyLockVersion >= 0 &&
+    (command.expectedStrategyVersionId === null ||
+      canonicalUuidPattern.test(command.expectedStrategyVersionId))
+  );
+}
+
+const requestErrors = Object.freeze({
+  actor_forbidden: {
+    code: "strategy_generation_forbidden",
+    kind: "forbidden",
+  },
+  already_active: {
+    code: "strategy_generation_active",
+    kind: "conflict",
+  },
+  brain_schema_unavailable: {
+    code: "strategy_generation_brain_schema_unavailable",
+    kind: "unavailable",
+  },
+  company_brain_unavailable: {
+    code: "strategy_generation_company_brain_unavailable",
+    kind: "unavailable",
+  },
+  idempotency_conflict: {
+    code: "strategy_generation_conflict",
+    kind: "conflict",
+  },
+  not_retryable: {
+    code: "strategy_generation_not_retryable",
+    kind: "conflict",
+  },
+  prompt_unavailable: {
+    code: "strategy_generation_prompt_unavailable",
+    kind: "unavailable",
+  },
+  rate_limited: {
+    code: "strategy_generation_rate_limited",
+    kind: "rate_limited",
+  },
+  retry_exhausted: {
+    code: "strategy_generation_retry_exhausted",
+    kind: "conflict",
+  },
+  retry_required: {
+    code: "strategy_generation_retry_required",
+    kind: "conflict",
+  },
+  role_brain_not_approved: {
+    code: "strategy_generation_role_brain_not_approved",
+    kind: "unavailable",
+  },
+  role_not_found: {
+    code: "strategy_generation_role_not_found",
+    kind: "not_found",
+  },
+  stale: {
+    code: "strategy_generation_stale",
+    kind: "conflict",
+  },
+  strategy_current: {
+    code: "strategy_generation_strategy_current",
+    kind: "conflict",
+  },
+  strategy_root_missing: {
+    code: "strategy_generation_root_missing",
+    kind: "unavailable",
+  },
+} as const satisfies Record<
+  Exclude<StrategyGenerationCommandResult["outcome"], "created" | "replayed">,
+  StrategyGenerationRequestError
+>);
+
+function invalidRequestResult(): RequestStrategyGenerationResult {
+  return Object.freeze({
+    error: requestErrors.idempotency_conflict,
+    ok: false,
+  });
+}
+
+function mapGenerationRequest(
+  result: StrategyGenerationCommandResult,
+): RequestStrategyGenerationResult {
+  if (result.outcome !== "created" && result.outcome !== "replayed") {
+    return Object.freeze({ error: requestErrors[result.outcome], ok: false });
+  }
+  return Object.freeze({
+    generation: Object.freeze({
+      attemptNumber: result.attemptNumber,
+      companyId: result.companyId,
+      correlationId: result.correlationId,
+      jobId: result.jobId,
+      outboxEventId: result.outboxEventId,
+      roleId: result.roleId,
+      strategyId: result.strategyId,
+      wasReplayed: result.replayed,
+    }),
+    ok: true,
+  });
+}
+
+export async function requestStrategyGeneration(
+  store: StrategyGenerationCommandStore,
+  command: StrategyGenerationRequestCommand,
+): Promise<RequestStrategyGenerationResult> {
+  if (!validGenerationRequest(command)) return invalidRequestResult();
+  return mapGenerationRequest(await store.requestStrategyGeneration(command));
+}
+
+export async function retryStrategyGeneration(
+  store: StrategyGenerationCommandStore,
+  command: RetryStrategyGenerationCommand,
+): Promise<RequestStrategyGenerationResult> {
+  if (
+    !validGenerationRequest(command) ||
+    (command.expectedStrategySnapshotChecksum === null) !==
+      (command.expectedStrategyVersionId === null) ||
+    (command.expectedStrategySnapshotChecksum !== null &&
+      !lowercaseSha256Pattern.test(command.expectedStrategySnapshotChecksum)) ||
+    !canonicalUuidPattern.test(command.terminalJobId)
+  ) {
+    return invalidRequestResult();
+  }
+  return mapGenerationRequest(await store.retryStrategyGeneration(command));
+}
+
+const unknownInvocationMetadata: StrategyGenerationInvocationMetadata =
+  Object.freeze({
+    inputTokenCount: 0,
+    outputTokenCount: 0,
+    providerResponseId: null,
+    usageMeasurementStatus: "unknown",
+  });
+
+// Keep provider-reported usage inside the checked PostgreSQL/workspace ABI.
+// This is deliberately much larger than any approved model budget; P5 owns the
+// tighter execution cap.
+const maximumPersistedTokenCount = 100_000_000;
+const maximumPostgresInteger = 2_147_483_647;
+
+function validInvocationMetadata(
+  metadata: StrategyGenerationInvocationMetadata,
+): boolean {
+  return (
+    Number.isSafeInteger(metadata.inputTokenCount) &&
+    metadata.inputTokenCount >= 0 &&
+    metadata.inputTokenCount <= maximumPersistedTokenCount &&
+    Number.isSafeInteger(metadata.outputTokenCount) &&
+    metadata.outputTokenCount >= 0 &&
+    metadata.outputTokenCount <= maximumPersistedTokenCount &&
+    metadata.inputTokenCount + metadata.outputTokenCount <=
+      maximumPostgresInteger &&
+    (metadata.providerResponseId === null ||
+      (metadata.providerResponseId.trim() === metadata.providerResponseId &&
+        metadata.providerResponseId.length >= 1 &&
+        metadata.providerResponseId.length <= 255)) &&
+    (metadata.usageMeasurementStatus === "reported" ||
+      (metadata.usageMeasurementStatus === "unknown" &&
+        metadata.inputTokenCount === 0 &&
+        metadata.outputTokenCount === 0))
+  );
+}
+
+const strategyGenerationErrorCodeSet = new Set<string>(
+  strategyGenerationErrorCodes,
+);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasExactKeys(
+  value: Record<string, unknown>,
+  expected: readonly string[],
+): boolean {
+  const actual = Object.keys(value).sort();
+  const sorted = [...expected].sort();
+  return (
+    actual.length === sorted.length &&
+    actual.every((key, index) => key === sorted[index])
+  );
+}
+
+/** Retry policy is application-owned and cannot be changed by an adapter. */
+export function strategyGenerationErrorIsRetryable(
+  errorCode: StrategyGenerationErrorCode,
+): boolean {
+  return (
+    errorCode === "provider_rate_limited" ||
+    errorCode === "provider_timeout" ||
+    errorCode === "provider_unavailable"
+  );
+}
+
+function normalizeGeneratorOutcome(value: unknown): StrategyGeneratorOutcome {
+  if (
+    !isRecord(value) ||
+    (value.outcome !== "succeeded" && value.outcome !== "failed")
+  ) {
+    return Object.freeze({
+      ...unknownInvocationMetadata,
+      errorCode: "provider_unknown_failure",
+      outcome: "failed",
+    });
+  }
+  const metadata = {
+    inputTokenCount: value.inputTokenCount,
+    outputTokenCount: value.outputTokenCount,
+    providerResponseId: value.providerResponseId,
+    usageMeasurementStatus: value.usageMeasurementStatus,
+  } as StrategyGenerationInvocationMetadata;
+  if (!validInvocationMetadata(metadata)) {
+    return Object.freeze({
+      ...unknownInvocationMetadata,
+      errorCode: "provider_unknown_failure",
+      outcome: "failed",
+    });
+  }
+  if (
+    value.outcome === "succeeded" &&
+    hasExactKeys(value, [
+      "inputTokenCount",
+      "outcome",
+      "output",
+      "outputTokenCount",
+      "providerResponseId",
+      "usageMeasurementStatus",
+    ])
+  ) {
+    return Object.freeze({
+      ...metadata,
+      outcome: "succeeded",
+      output: value.output,
+    });
+  }
+  if (
+    value.outcome === "failed" &&
+    hasExactKeys(value, [
+      "errorCode",
+      "inputTokenCount",
+      "outcome",
+      "outputTokenCount",
+      "providerResponseId",
+      "usageMeasurementStatus",
+    ]) &&
+    typeof value.errorCode === "string" &&
+    strategyGenerationErrorCodeSet.has(value.errorCode)
+  ) {
+    return Object.freeze({
+      ...metadata,
+      errorCode: value.errorCode as StrategyGenerationErrorCode,
+      outcome: "failed",
+    });
+  }
+  return Object.freeze({
+    ...unknownInvocationMetadata,
+    errorCode: "provider_unknown_failure",
+    outcome: "failed",
+  });
+}
+
+function safeRunResult(
+  jobId: string,
+  outcome: RunStrategyGenerationResult["outcome"],
+  details: Partial<Omit<RunStrategyGenerationResult, "jobId" | "outcome">> = {},
+): RunStrategyGenerationResult {
+  return Object.freeze({
+    criterionCount: details.criterionCount ?? 0,
+    filterCount: details.filterCount ?? 0,
+    jobId,
+    outcome,
+    sourceCount: details.sourceCount ?? 0,
+    versionId: details.versionId ?? null,
+    versionNumber: details.versionNumber ?? null,
+  });
+}
+
+function sourceManifestIsExact(
+  input: ExactStrategyGenerationInput,
+  output: StrategyGenerationOutputV1,
+): boolean {
+  const expected = new Map<
+    string,
+    Readonly<{ contentChecksum: string; sourceKind: string }>
+  >();
+  for (const [sourceKind, items] of [
+    ["role_brain_item", input.roleBrain.items],
+    ["company_brain_item", input.companyBrain.items],
+  ] as const) {
+    for (const item of items) {
+      if (
+        expected.has(item.sourceKey) ||
+        canonicalUuidPattern.test(item.sourceKey)
+      ) {
+        return false;
+      }
+      expected.set(
+        item.sourceKey,
+        Object.freeze({ contentChecksum: item.contentChecksum, sourceKind }),
+      );
+    }
+  }
+  return output.grounding.entries.every((entry) =>
+    entry.sources.every((source) => {
+      const match = expected.get(source.sourceKey);
+      return (
+        match !== undefined &&
+        match.sourceKind === source.sourceKind &&
+        match.contentChecksum === source.contentChecksum
+      );
+    }),
+  );
+}
+
+function generatedAntiPatternsAreCovered(
+  input: ExactStrategyGenerationInput,
+  output: StrategyGenerationOutputV1,
+): boolean {
+  const required = input.roleBrain.items.filter(
+    (item) => item.section === "anti_pattern",
+  );
+  if (required.length === 0) return true;
+
+  const criteriaById = new Map(
+    output.content.criteria.items.map((item) => [item.id, item] as const),
+  );
+  const covered = new Set<string>();
+  for (const entry of output.grounding.entries) {
+    if (entry.block !== "criteria") continue;
+    const criterion = criteriaById.get(entry.itemKey);
+    if (criterion === undefined || criterion.effect === "positive") continue;
+    for (const source of entry.sources) {
+      if (source.sourceKind !== "role_brain_item") continue;
+      const antiPattern = required.find(
+        (item) =>
+          item.sourceKey === source.sourceKey &&
+          item.contentChecksum === source.contentChecksum,
+      );
+      if (antiPattern !== undefined) covered.add(antiPattern.sourceKey);
+    }
+  }
+  return required.every((item) => covered.has(item.sourceKey));
+}
+
+type StrategyFilterTreeNode =
+  | StrategyBooleanGroupV1
+  | StrategyEmploymentFilterLeafV1
+  | StrategyEmploymentPredicateGroupV1
+  | StrategyFilterLeafV1
+  | StrategySameEmploymentGroupV1
+  | StrategySameEmploymentHardConstraintV1;
+
+type StrategyCoordinateRadiusLeafV1 = StrategyRadiusFilterLeafV1 &
+  Readonly<{
+    center: Readonly<{
+      kind: "coordinates";
+      latitude: number;
+      longitude: number;
+    }>;
+  }>;
+
+function isCoordinateRadiusLeaf(
+  node: StrategyFilterTreeNode,
+): node is StrategyCoordinateRadiusLeafV1 {
+  return node.kind === "radius" && node.center.kind === "coordinates";
+}
+
+function coordinateLeaves(filters: StrategyFiltersV1) {
+  const leaves: StrategyCoordinateRadiusLeafV1[] = [];
+  const visit = (node: StrategyFilterTreeNode): void => {
+    if (node.kind === "all" || node.kind === "any") {
+      node.children.forEach(visit);
+      return;
+    }
+    if (
+      node.kind === "same_employment" ||
+      node.kind === "same_employment_hard"
+    ) {
+      visit(node.predicate);
+      return;
+    }
+    if (isCoordinateRadiusLeaf(node)) {
+      leaves.push(node);
+    }
+  };
+  visit(filters.root);
+  filters.hardConstraints.forEach((constraint: StrategyHardConstraintV1) =>
+    visit(constraint),
+  );
+  return Object.freeze(leaves);
+}
+
+function groundedCoordinateEvidence(
+  input: ExactStrategyGenerationInput,
+  output: StrategyGenerationOutputV1,
+) {
+  const evidence = new Map<
+    string,
+    Readonly<{
+      contentChecksum: string;
+      latitude: number;
+      longitude: number;
+      sourceKey: string;
+      sourceKind: "company_brain_item" | "role_brain_item";
+    }>
+  >();
+  for (const leaf of coordinateLeaves(output.content.filters)) {
+    const grounding = output.grounding.entries.find(
+      (entry) => entry.block === "filters" && entry.itemKey === leaf.id,
+    );
+    let leafIsGrounded = false;
+    for (const source of grounding?.sources ?? []) {
+      if (
+        source.sourceKind !== "company_brain_item" &&
+        source.sourceKind !== "role_brain_item"
+      ) {
+        continue;
+      }
+      const items =
+        source.sourceKind === "company_brain_item"
+          ? input.companyBrain.items
+          : input.roleBrain.items;
+      const item = items.find(
+        (candidate) =>
+          candidate.sourceKey === source.sourceKey &&
+          candidate.contentChecksum === source.contentChecksum,
+      );
+      const itemCoordinates = item?.coordinates;
+      if (
+        itemCoordinates == null ||
+        itemCoordinates.latitude !== leaf.center.latitude ||
+        itemCoordinates.longitude !== leaf.center.longitude
+      ) {
+        continue;
+      }
+      leafIsGrounded = true;
+      const row = Object.freeze({
+        contentChecksum: source.contentChecksum,
+        latitude: itemCoordinates.latitude,
+        longitude: itemCoordinates.longitude,
+        sourceKey: source.sourceKey,
+        sourceKind: source.sourceKind,
+      });
+      evidence.set(
+        `${row.latitude}\u0000${row.longitude}\u0000${row.sourceKind}\u0000${row.sourceKey}`,
+        row,
+      );
+    }
+    if (!leafIsGrounded) return null;
+  }
+  return Object.freeze([...evidence.values()]);
+}
+
+async function persistFailure(
+  store: StrategyGenerationStore,
+  claim: StrategyGenerationClaim,
+  claimToken: string,
+  failure: StrategyGenerationInvocationMetadata &
+    Readonly<{
+      errorCode: StrategyGenerationErrorCode;
+    }>,
+): Promise<RunStrategyGenerationResult> {
+  const failed = await store.failStrategyGeneration({
+    aiRunId: claim.aiRunId,
+    claimToken,
+    errorCode: failure.errorCode,
+    inputTokenCount: failure.inputTokenCount,
+    jobId: claim.jobId,
+    outputTokenCount: failure.outputTokenCount,
+    providerResponseId: failure.providerResponseId,
+    retryable: strategyGenerationErrorIsRetryable(failure.errorCode),
+    usageMeasurementStatus: failure.usageMeasurementStatus,
+  });
+  if (failed.outcome === "claim_lost") {
+    return safeRunResult(claim.jobId, "stale");
+  }
+  return safeRunResult(
+    claim.jobId,
+    failed.outcome === "retry_scheduled" ? "retryable_failure" : "failed",
+  );
+}
+
+/** Execute one fenced generation attempt without exposing its sensitive input. */
+export async function runStrategyGeneration(
+  store: StrategyGenerationStore,
+  generator: StrategyGenerator,
+  command: Readonly<{
+    claimToken: string;
+    companyId: string;
+    correlationId: string;
+    jobId: string;
+    outboxEventId: string;
+    roleId: string;
+    workflowRunId: string;
+  }>,
+): Promise<RunStrategyGenerationResult> {
+  if (
+    !canonicalUuidPattern.test(command.claimToken) ||
+    !canonicalUuidPattern.test(command.companyId) ||
+    !canonicalUuidPattern.test(command.correlationId) ||
+    !canonicalUuidPattern.test(command.jobId) ||
+    !canonicalUuidPattern.test(command.outboxEventId) ||
+    !canonicalUuidPattern.test(command.roleId) ||
+    command.workflowRunId.trim() !== command.workflowRunId ||
+    command.workflowRunId.length < 1 ||
+    command.workflowRunId.length > 255
+  ) {
+    return safeRunResult(command.jobId, "not_found");
+  }
+
+  const claimed = await store.claimStrategyGeneration({
+    claimToken: command.claimToken,
+    correlationId: command.correlationId,
+    jobId: command.jobId,
+    leaseSeconds: 120,
+    outboxEventId: command.outboxEventId,
+    workflowRunId: command.workflowRunId,
+  });
+  if (claimed.outcome === "replayed") {
+    return safeRunResult(command.jobId, "completed", {
+      versionId: claimed.versionId,
+    });
+  }
+  if (claimed.outcome !== "claimed") {
+    const mapped = {
+      already_terminal: "already_terminal",
+      busy: "busy",
+      cancelled: "cancelled",
+      not_found: "not_found",
+      prompt_retired: "failed",
+      stale_input: "stale",
+    } as const;
+    return safeRunResult(command.jobId, mapped[claimed.outcome]);
+  }
+  const { claim } = claimed;
+  const loaded = await store.loadStrategyGenerationInput({
+    claimToken: command.claimToken,
+    jobId: command.jobId,
+  });
+  if (loaded.outcome !== "loaded") {
+    return safeRunResult(
+      command.jobId,
+      loaded.outcome === "not_found" ? "not_found" : "stale",
+    );
+  }
+  if (
+    loaded.input.company.id !== command.companyId ||
+    loaded.input.role.id !== command.roleId
+  ) {
+    return persistFailure(store, claim, command.claimToken, {
+      ...unknownInvocationMetadata,
+      errorCode: "strategy_sources_invalid",
+    });
+  }
+
+  let generated: StrategyGeneratorOutcome;
+  try {
+    generated = await generator.generate(loaded.input);
+  } catch {
+    generated = Object.freeze({
+      ...unknownInvocationMetadata,
+      errorCode: "provider_unknown_failure" as const,
+      outcome: "failed" as const,
+    });
+  }
+  generated = normalizeGeneratorOutcome(generated);
+  if (generated.outcome === "failed") {
+    return persistFailure(store, claim, command.claimToken, generated);
+  }
+
+  const parsed = strategyGenerationOutputV1Schema.safeParse(generated.output);
+  if (!parsed.success) {
+    return persistFailure(store, claim, command.claimToken, {
+      ...generated,
+      errorCode: "strategy_output_invalid",
+    });
+  }
+  const normalizedContent = normalizeStrategyContentV1(parsed.data.content);
+  if (!normalizedContent.ok) {
+    return persistFailure(store, claim, command.claimToken, {
+      ...generated,
+      errorCode: "strategy_output_invalid",
+    });
+  }
+  const normalizedGrounding = normalizeStrategyGroundingManifestV1(
+    parsed.data.grounding,
+    normalizedContent.value,
+    "brain_generation",
+  );
+  if (
+    !normalizedGrounding.ok ||
+    !sourceManifestIsExact(loaded.input, parsed.data)
+  ) {
+    return persistFailure(store, claim, command.claimToken, {
+      ...generated,
+      errorCode: "strategy_sources_invalid",
+    });
+  }
+  const output = Object.freeze({
+    content: normalizedContent.value,
+    grounding: normalizedGrounding.value,
+    schemaVersion: 1 as const,
+  });
+  if (!generatedAntiPatternsAreCovered(loaded.input, output)) {
+    return persistFailure(store, claim, command.claimToken, {
+      ...generated,
+      errorCode: "strategy_sources_invalid",
+    });
+  }
+  const brainCoordinateEvidence = groundedCoordinateEvidence(
+    loaded.input,
+    output,
+  );
+  if (brainCoordinateEvidence === null) {
+    return persistFailure(store, claim, command.claimToken, {
+      ...generated,
+      errorCode: "strategy_sources_invalid",
+    });
+  }
+  const mapping = strategyCrustdataGeneratedConformanceInputSchema.safeParse({
+    asOfDate: loaded.input.asOfDate,
+    filters: normalizedContent.value.filters,
+    generationContext: {
+      brainCoordinateEvidence,
+      kind: "brain_generation",
+    },
+  });
+  if (!mapping.success) {
+    return persistFailure(store, claim, command.claimToken, {
+      ...generated,
+      errorCode: "strategy_output_invalid",
+    });
+  }
+
+  const [contentChecksum, groundingChecksum] = await Promise.all([
+    checksumStrategyContentV1(
+      output.content,
+      loaded.input.strategy.mappingContractId,
+    ),
+    checksumStrategyGroundingV1(output.grounding),
+  ]);
+  const heartbeat = await store.heartbeatStrategyGeneration({
+    claimToken: command.claimToken,
+    jobId: command.jobId,
+    leaseSeconds: 120,
+  });
+  if (heartbeat.outcome !== "extended") {
+    return safeRunResult(command.jobId, "stale");
+  }
+  const completed = await store.completeStrategyGeneration({
+    ...generated,
+    aiRunId: claim.aiRunId,
+    claimToken: command.claimToken,
+    contentChecksum,
+    groundingChecksum,
+    jobId: command.jobId,
+    output,
+  });
+  if (completed.outcome === "created" || completed.outcome === "replayed") {
+    return safeRunResult(command.jobId, "completed", completed);
+  }
+  if (
+    completed.outcome === "claim_lost" ||
+    completed.outcome === "stale_input"
+  ) {
+    return safeRunResult(command.jobId, "stale");
+  }
+  if (
+    completed.outcome === "requester_revoked" ||
+    completed.outcome === "role_or_company_inactive"
+  ) {
+    return safeRunResult(command.jobId, "cancelled");
+  }
+  return safeRunResult(command.jobId, "failed");
+}

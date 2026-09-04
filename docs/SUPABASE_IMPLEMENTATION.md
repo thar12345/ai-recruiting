@@ -1,7 +1,7 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through A3 Company Brain refresh, drift verification, runtime access/readiness, bootstrap/health, CI, hosted staging provisioning, production backup boundary, and recovery automation are checked. Hosted Auth/provider activation, A3 rollout/live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
-**Last updated:** September 3, 2026<br>
+**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through A4 Strategy generation, persisted review/approval/readiness, durable confirmation-only agent conversation, and reviewed inactive Strategy prompt catalog, drift verification, runtime access/readiness, bootstrap/health, CI, hosted staging provisioning, production backup boundary, and recovery automation are checked. A5 sourcing execution, hosted Auth/provider activation, A3/A4 rollout or live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
+**Last updated:** September 4, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
@@ -13,12 +13,35 @@ bootstrap, guarded browser flow, editable Settings allowlist, typed
 repositories, and recovery behavior. A2 owns transcript intake, grounded Role
 Brain generation, immutable edit, exact-current approval, and weekly diffs. A3
 owns Company Brain generation/read/recovery/edit/refresh functions and adapters.
-The generic, A2, and singleton A3 outbox claims are disjoint. The hosted Google
-provider and A3 OpenAI account are not activated by these migrations. Other
+A4 P1 owns scoped Strategy roots, strict generated schema-v2 content and source
+invariants, protected request/retry/workspace functions, and fenced worker
+registration/claim/load/heartbeat/complete/fail/dead-letter/recovery. P2 makes
+the workspace's prerequisite eligibility a total boolean for its live web read.
+P3 adds strict direct-edit lineage, schema-tagged Feedback, exact-current
+approval, a content-safe worker readiness read, and an ungranted transactional
+lock helper for future A5 composition. The generic, A2, singleton A3, and A4
+Strategy outbox claims remain disjoint. P4 adds the private conversation,
+messages, captured sources, exact-history turns, durable proposals, Member
+submit/retry/reject/confirm commands, and fenced agent worker path. P5 adds
+fixed, reviewed generation and agent prompt rows but leaves both inactive; the
+hosted Google or OpenAI providers are not activated by these migrations. Other
 protected recruiting commands, providers, workflows, and mutations still ship
 with their owning full-stack feature.
 
+The P5 seed fixes generation ID `a4000000-0000-4000-8000-000000000003`
+and agent ID `a4000000-0000-4000-8000-000000000004`, both at version 1 with
+provider `openai` and model alias `gpt-5.6-terra`. It defensively checks the
+reviewed prompt bytes, exact JSON schemas, and PostgreSQL `jsonb::text` schema
+hashes before inserting, and it rejects conflicting existing version or ID
+ownership. Neither row is active or retired. A future activation requires
+separate review of model-alias drift, hosted account entitlement, and evaluated
+output quality; applying this migration does not make a provider request.
+
 ## Checked-in layout
+
+The current checked inventory contains 46 uniquely versioned migrations through
+`20260904090000`; the interleaved September 4 sending and A4 migrations retain
+their distinct revision rows.
 
 ```text
 supabase/
@@ -30,7 +53,18 @@ supabase/
 │   ├── 20260904000000_activate_company_brain_reads.sql
 │   ├── 20260904010000_activate_company_brain_recovery.sql
 │   ├── 20260904020000_activate_company_brain_edits.sql
-│   └── 20260904030000_activate_company_brain_refresh.sql
+│   ├── 20260904030000_activate_company_brain_refresh.sql
+│   ├── 20260904040000_add_role_sending_mailbox.sql
+│   ├── 20260904040001_activate_strategy_generation.sql
+│   ├── 20260904050000_sending_card_commands.sql
+│   ├── 20260904050001_fix_strategy_workspace_prerequisites.sql
+│   ├── 20260904060000_sending_connection_summary.sql
+│   ├── 20260904060001_activate_strategy_review.sql
+│   ├── 20260904070000_mailbox_title.sql
+│   ├── 20260904070001_activate_strategy_agent.sql
+│   ├── 20260904080000_launch_gate_requires_sequence.sql
+│   ├── 20260904080001_seed_strategy_openai_prompts.sql
+│   └── 20260904090000_fix_strategy_agent_grounding.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -44,7 +78,16 @@ supabase/
 │   ├── 22_company_brain_recovery.test.sql
 │   ├── 23_company_brain_edits.test.sql
 │   ├── 24_company_brain_refresh.test.sql
-│   └── 25_add_role_sending_mailbox.test.sql
+│   ├── 25_add_role_sending_mailbox.test.sql
+│   ├── 25_strategy_generation.test.sql
+│   ├── 26_sending_card_commands.test.sql
+│   ├── 26_strategy_review.test.sql
+│   ├── 27_sending_connection_summary.test.sql
+│   ├── 27_strategy_agent.test.sql
+│   ├── 28_mailbox_title.test.sql
+│   ├── 28_strategy_openai_prompts.test.sql
+│   ├── 29_launch_gate_requires_sequence.test.sql
+│   └── 29_strategy_agent_grounding.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
@@ -67,6 +110,13 @@ packages/database/
     ├── index.ts                       # server-only opaque runtime API
     ├── member-access-repository.ts    # protected Auth Member function adapter
     ├── member-administration-repository.ts # protected list/add/revoke adapter
+    ├── strategy-generation-command-repository.ts # Member request/retry adapter
+    ├── strategy-generation-repository.ts # fenced Strategy worker/recovery adapter
+    ├── strategy-agent-command-repository.ts # conversation and Member proposal commands
+    ├── strategy-agent-repository.ts # fenced Strategy agent worker adapter
+    ├── strategy-readiness-repository.ts # worker-only exact approved read
+    ├── strategy-review-repository.ts # Member edit/approval adapter
+    ├── strategy-workspace-repository.ts # protected Strategy workspace read
     ├── schema-compatibility.ts        # compiled inclusive revision range
     └── transport-security.ts          # validated TLS PostgreSQL URL projection
 
@@ -304,11 +354,14 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-At the A3 refresh stack head, the checked maximum plus both web and worker
-minimum revisions are `20260904030000`; the database compatibility floor remains
-the additive foundation revision `20260827114317`. These are repository
-compatibility declarations, not evidence that the migration was applied to a
-hosted project.
+At the A4 P6 stack head, the checked maximum and web minimum revisions are
+`20260904090000`; proposal confirmation needs that revision's corrected
+mixed-source grounding planner. The worker minimum is `20260904080000` for the
+combined release contract; worker execution does not call the corrected helper.
+The database compatibility floor remains the additive foundation revision
+`20260827114317`.
+These are repository compatibility declarations, not evidence that a migration
+was applied to a hosted project.
 
 The first window-aware runtime starts at the compatibility-protocol migration,
 because that migration creates `current_schema_state()`. The immutable legacy
@@ -420,11 +473,21 @@ login provisioning, and capture reject an unclassified `app` table; capture
 also lists the live Storage buckets and requires their names to match the
 checked inventory exactly, even when it is empty. An exported RLS table must
 explicitly grant `SELECT` to `provena_backup` and provide that group a read-all
-`SELECT` policy. The current inventory classifies `app.schema_revisions` as
-migration-recreated, every V1 product table as exported, and the private
-`intake-transcripts` bucket as exported. Later migrations update this inventory,
-grants, policies, and restore rules whenever they add or change a physical table
-or bucket.
+`SELECT` policy. The current inventory classifies `app.schema_revisions`, the
+immutable prompt catalog, `sending_policy`, and
+`strategy_ai_submission_policies` as migration-recreated; durable product
+state—including Strategy content sources, generation details, direct-edit
+Feedback Events, approvals, and per-day submission buckets—is exported. P3 adds
+one nullable column to the already exported `feedback_events` table, so it needs
+no new table or bucket disposition. The private `intake-transcripts` bucket is
+exported separately. The local recovery smoke inserts a synthetic Strategy
+bucket with a nonzero counter plus a grandfathered schema-1 Strategy version and
+approval. It replays migrations so the fixed policy exists before data restore,
+then performs a triggers-enabled data-only restore and verifies the exact policy
+reference and counter as well as the legacy approval discriminator, null copied
+provenance, linked schema-1 version, and current/approved pointers. Later
+migrations update this inventory, grants, policies, and restore rules whenever
+they add or change a physical table or bucket.
 
 ### Hosted production backup recovery boundary
 
@@ -653,6 +716,22 @@ High-risk operations use typed wrappers over schema-qualified protected function
 - Web-only `private.edit_company_brain(...)`
 - Web-only `private.request_company_brain_refresh(...)`
 - Worker-only `private.enqueue_due_company_brain_refreshes(...)`
+- Web-only `private.request_strategy_generation(...)`,
+  `private.retry_strategy_generation(...)`, and
+  `private.load_role_strategy_workspace(...)`
+- Web-only `private.edit_strategy(...)` and
+  `private.approve_strategy(...)`
+- Worker-only `private.load_approved_strategy_for_sourcing(...)`; the companion
+  `private.lock_current_approved_strategy_for_sourcing(...)` has no direct
+  runtime grant and is reserved for a future protected A5 transaction
+- Worker-only `private.register_strategy_workflow_run(...)`,
+  `private.claim_strategy_generation(...)`,
+  `private.load_strategy_generation_input(...)`,
+  `private.heartbeat_strategy_generation(...)`,
+  `private.complete_strategy_generation(...)`,
+  `private.fail_strategy_generation(...)`,
+  `private.dead_letter_strategy_generation(...)`, and
+  `private.recover_strategy_work(...)`
 - `private.transition_candidacy(...)`
 - `private.record_submission_decision(...)`
 - `private.check_contact_safety(...)`
@@ -697,6 +776,73 @@ ownership before creating an AI run. Completion preserves CPL/mixed sections
 and their lineage, applies supported machine changes only against the captured
 base, and records stale, skipped, or no-change terminal evidence without moving
 the pointer.
+
+The A4 Strategy generation surface rechecks the active Member/Auth pair and Role/
+Company lifecycle under lock, requires the exact approved Role Brain schema 1
+and a Company Brain schema 2 without legacy-unverified sections or items, and
+pins the current Strategy base. One fixed migration-recreated policy permits
+five created submissions per Member, Role, and UTC day; a replay or controlled
+no-write outcome consumes nothing. Idempotency expires after 24 hours, but
+authorization is locked before an expired terminal claim is reclaimed. A retry
+requires the latest exact failed/dead-lettered predecessor, copies its complete
+base tuple, and stops after three business attempts. Workspace loading derives
+not-started, unavailable, queued, processing, retrying, failed, stale,
+generated-unreviewed, changed-unreviewed, and approved state without exposing
+direct table access.
+
+P3 direct review takes the exact current version, content checksum, and Strategy
+root lock. An ordinary edit replaces either Filters or Criteria; the bounded
+hard-exclusion bundle alone can replace both, and must preserve every non-hard
+Criterion's relative order and semantic fields; ordinals may only reindex around
+an added or removed hard Criterion. A normalized 1–500-code-point reason
+grounds every changed item. One material edit appends exactly one immutable
+human-authored schema-v2 version, one schema-tagged `strategy_edit` Feedback
+Event, advances the current pointer/lock, and leaves the older approval
+historical. Replay and canonical no-op append neither. Approval rechecks the
+supported current Strategy and exact current Brains, appends or replays one
+schema-2 approval, and advances the approved pointer/lock without an outbox row.
+
+The worker readiness read returns the complete immutable Strategy and provenance
+only for `ready`. All non-ready outcomes are content-free and distinguish
+inactive scope, Role Brain approval/schema, Company Brain missing/schema/legacy,
+Strategy missing/schema/approval, and stale upstream inputs. The ungranted lock
+helper repeats those checks under aggregate locks and also verifies the expected
+Strategy identity, root lock, checksums, mapping, and block schema versions.
+Neither function starts a Sourcing Run.
+
+The P4 Strategy-agent surface stores one private conversation per Strategy with
+immutable, strictly ordered Member/assistant messages and captured claim sources.
+Member submission normalizes the 1–500-code-point message, rechecks the active
+Member/Auth pair and exact Role/Company/Brain/Strategy state, and rejects the
+entire command before conversation, message, job, or outbox intent when the
+canonical business-data envelope exceeds 900,000 UTF-8 bytes, 250,000 Unicode
+code points, 1,000 messages, or 1,000 Strategy versions. Nothing silently
+truncates hidden history. A second fixed migration-recreated policy permits 25
+new or explicitly retried agent jobs per Member, Role, and UTC day; automatic
+execution retries consume no additional submission.
+
+Each turn pins the exact message and Strategy-history cutoffs/checksum plus the
+current Brains, Strategy version/checksums/lock, prompt, requester, and policy.
+The worker can persist exactly one grounded explanation, controlled refusal,
+pushback warning, or complete post-change proposal. Reject only resolves the
+proposal. Confirm rechecks the exact current base, requires an explicit warning
+acknowledgement when flagged, and atomically appends at most one immutable
+`agent_confirmed` Strategy version and one Feedback Event grounded in the
+originating Member message. Replay returns the original result; stale, rejected,
+and no-op outcomes create no version or Feedback. Revoking original author A
+does not rewrite the immutable message: active Member B may explicitly retry and
+is charged as the new job requester, while A remains the exact proposal reason
+and initiator.
+
+The worker reloads sensitive Brain text only after exact delivery and claim
+fencing. Its JSON uses deterministic `role_source_NNN` and
+`company_source_NNN` aliases; item UUIDs remain database-private. Completion
+accepts only schema version 1 wire content that satisfies canonical ordering,
+employment-scope and hard-exclusion closure, exact checksums, complete
+same-version grounding, six-decimal coordinate evidence, and generated
+anti-pattern coverage. It writes one immutable schema-v2 version, two ordered
+AI-run input sources, and one Strategy pointer CAS. No protected function calls
+a provider inside its transaction.
 
 ### Vault credential boundary
 
@@ -773,6 +919,7 @@ pnpm local:health
 pnpm test:auth-foundation
 pnpm test:worker-foundation
 pnpm db:test
+pnpm test:strategy-review-foundation
 pnpm db:drift
 pnpm test:integration
 pnpm backup:recovery:smoke
@@ -781,19 +928,38 @@ pnpm backup:recovery:smoke
 Together they start and reset the full local Supabase stack, provision and
 health-check runtime logins, race real web-role Member binds and final-Member
 self-revocations, prove immediate revocation, run pgTAP (including Auth
-hook/grant behavior and legacy-floor and head/floor transition checks), prove
+hook/grant behavior and legacy-floor and head/floor transition checks), run the
+deterministic two-client Strategy edit/approval race, prove
 migration/live-schema/Prisma-projection drift, verify the production-mode
-workflow runtime and canary, and exercise
-classified backup creation plus isolated recovery success/failure cleanup. CI
-also requires a clean tracked/untracked status afterward. The independent
-backup now captures a versioned, checksummed list of bound Auth UUIDs in the
-same exported PostgreSQL snapshot as the app archive. Recovery creates only
-temporary UUID-only Auth placeholders, restores the app archive, clears every
-Member binding, removes those placeholders, and proves that zero Auth users or
-identities remain. No Auth credential, identity payload, session, or provider
-token enters the backup. A reusable previous-release snapshot lane remains
-future work; the checked migrations and pgTAP contract directly exercise the
+workflow runtime and canary, and exercise classified backup creation plus
+isolated recovery success/failure cleanup. CI also requires a clean
+tracked/untracked status afterward. The independent backup captures a
+versioned, checksummed list of bound Auth UUIDs in the same exported PostgreSQL
+snapshot as the app archive. Its recovery proof retains the legacy schema-v1
+Strategy case and also drives a synthetic modern A4 graph through protected
+generation, agent proposal confirmation, exact-current approval, and the
+content-bearing worker readiness read. It then proves exact roots, pointers,
+checksums, prompt/policy foreign keys, job/outbox/AI provenance, daily buckets,
+messages/sources/turn/proposal, Feedback, idempotency, audits, and readiness
+after restore. Recovery creates only temporary UUID-only Auth placeholders,
+restores the app archive, clears every Member binding, removes those
+placeholders, and proves that zero Auth users or identities remain. No Auth
+credential, identity payload, session, provider token, or live provider call
+enters the backup lane. A reusable previous-release snapshot lane remains future
+work; the checked migrations and pgTAP contract directly exercise the
 foundation-to-additive transition during every clean replay.
+
+The A4 suites cover
+migration/revision and least-privilege shape; deferred Role-root compatibility;
+strict unavailable-state booleans; schema-v2
+Filters/Criteria/grounding checksums; coordinate and anti-pattern provenance;
+Member authorization, idempotency, daily policy buckets, and bounded business
+retry lineage; worker delivery/claim/lease/completion/failure fencing; preclaim,
+expired-execution, publication-dead-letter, and max-six recovery; lifecycle and
+Brain drift; private message order/immutability and exact-history integrity;
+cross-generation/agent activity; proposal CAS/reason/Feedback behavior; and
+backup-visible durable classification. They use only synthetic facts and
+test-inserted prompts, never a provider call.
 
 The hosted operator command accepts one explicit protected target:
 
@@ -889,13 +1055,37 @@ Create the reusable infrastructure foundation in this order:
     person identity, and the worker-only warm-up sync store.
 19. A3 Company Brain generation, reads, recovery, immutable edits, and monthly
     refresh in five forward migrations ending at `20260904030000`.
+20. Role-sending add-mailbox, corrective/retirement commands, stored connection
+    summary, required mailbox title, and sequence-complete launch gate in five
+    forward migrations ending at `20260904080000`.
+21. A4 Strategy generation roots, canonical schema-v2 content/provenance,
+    protected Member commands, and fenced worker/recovery functions in
+    `20260904040001`, followed by the P2 total workspace-readiness projection in
+    `20260904050001`.
+22. A4 P3 direct review, schema-tagged Feedback, exact-current approval, and the
+    worker-only readiness/internal lock seam in `20260904060001`.
+23. A4 P4 private Strategy conversation, exact-history agent turns, grounded
+    proposals, confirmation-only mutation, and fenced worker/recovery functions
+    in `20260904070001`.
+24. A4 P5 fixed, reviewed Strategy generation and agent prompt rows, both
+    inactive, in `20260904080001`.
+25. A4 P6 mixed-source Strategy-agent grounding correction in
+    `20260904090000`, preserving inherited sources for unchanged items and
+    attributing only new or changed items to the originating Member message.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
 Settings allowlist management are the first feature-owned activations over that
 baseline. Subsequent feature migrations now activate the checked Role/Company,
 sending, suppression, A2, and A3 contracts described above without making them
-part of the reusable foundation. Unowned provider integrations, live
+part of the reusable foundation. A4 P1 activates Strategy generation
+persistence and the unavailable-provider-safe worker boundary; P2 consumes its
+protected workspace read; P3 adds review/edit/approval and a future-A5 readiness
+seam; P4 adds durable confirmation-only agent chat without sourcing execution;
+P5 adds reviewed prompt provenance without activating either row or a hosted
+provider; P6 corrects confirmation grounding without changing the worker or
+provider boundary. Unowned provider
+integrations, live
 credential-store use, and the remaining protected commands/workflows still ship
 only with their owning slices.
 

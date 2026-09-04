@@ -7,6 +7,7 @@ import {
   strategyAgentOutcomeV1Schema,
   strategyContentV1Schema,
   strategyCriteriaV1Schema,
+  strategyDirectEditV1Schema,
   strategyEmploymentPredicateGroupV1Schema,
   strategyFilterLeafV1Schema,
   strategyFiltersV1Schema,
@@ -231,6 +232,20 @@ describe("Strategy content contracts", () => {
         relation: "within",
       }).success,
     ).toBe(true);
+    expect(
+      strategyFilterLeafV1Schema.safeParse({
+        center: {
+          kind: "coordinates",
+          latitude: 0.0000001,
+          longitude: -79.38,
+        },
+        field: "person_location",
+        id: "over_precise_radius",
+        kind: "radius",
+        radiusKm: 25.5,
+        relation: "within",
+      }).success,
+    ).toBe(false);
     expect(
       strategyFilterLeafV1Schema.safeParse({
         field: "current_company_domain",
@@ -563,6 +578,50 @@ describe("Strategy agent and read DTO contracts", () => {
         sources: [agentSource],
       }).success,
     ).toBe(false);
+  });
+
+  it("accepts only strict discriminated direct-edit block shapes", () => {
+    const content = validContent();
+    expect(
+      strategyDirectEditV1Schema.parse({
+        changeKind: "filters",
+        filters: content.filters,
+        schemaVersion: 1,
+      }),
+    ).toEqual({
+      changeKind: "filters",
+      filters: content.filters,
+      schemaVersion: 1,
+    });
+    expect(
+      strategyDirectEditV1Schema.safeParse({
+        changeKind: "criteria",
+        criteria: content.criteria,
+        filters: content.filters,
+        schemaVersion: 1,
+      }).success,
+    ).toBe(false);
+    expect(
+      strategyDirectEditV1Schema.safeParse({
+        changeKind: "hard_exclusion_bundle",
+        criteria: {
+          ...content.criteria,
+          items: content.criteria.items.filter(
+            (item) => item.effect !== "hard_exclude",
+          ),
+        },
+        filters: content.filters,
+        schemaVersion: 1,
+      }).success,
+    ).toBe(false);
+    expect(
+      strategyDirectEditV1Schema.safeParse({
+        changeKind: "hard_exclusion_bundle",
+        criteria: content.criteria,
+        filters: content.filters,
+        schemaVersion: 1,
+      }).success,
+    ).toBe(true);
   });
 
   it("accepts every derived workspace state and fails readiness closed", () => {

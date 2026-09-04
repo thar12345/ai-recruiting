@@ -5,11 +5,26 @@ import { describe, expect, it, vi } from "vitest";
 
 import { loadWorkflowsConfig } from "@provena/config/workflows";
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
+import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
+import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
+import {
+  unavailableStrategyAgent,
+  unavailableStrategyGenerator,
+} from "@provena/integrations/strategy";
+import { createOpenAIStrategyGenerator } from "@provena/integrations/strategy/openai";
+import { createOpenAIStrategyAgent } from "@provena/integrations/strategy/openai-agent";
+
+const strategyAdapterMocks = vi.hoisted(() => ({
+  agent: { respond: vi.fn() },
+  generator: { generate: vi.fn() },
+}));
 
 vi.mock("@provena/config/workflows", () => ({
   loadWorkflowsConfig: vi.fn(() =>
     Object.freeze({
       appEnv: "local",
+      a4StrategyAgentAiEnabled: false,
+      a4StrategyGenerationAiEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
       healthcheckToken: "fake-local-only",
@@ -81,6 +96,19 @@ vi.mock("@provena/integrations/company-brain/openai", () => ({
   unavailableCompanyBrainResearch: { research: vi.fn() },
 }));
 
+vi.mock("@provena/integrations/strategy", () => ({
+  unavailableStrategyAgent: { respond: vi.fn() },
+  unavailableStrategyGenerator: { generate: vi.fn() },
+}));
+
+vi.mock("@provena/integrations/strategy/openai", () => ({
+  createOpenAIStrategyGenerator: vi.fn(() => strategyAdapterMocks.generator),
+}));
+
+vi.mock("@provena/integrations/strategy/openai-agent", () => ({
+  createOpenAIStrategyAgent: vi.fn(() => strategyAdapterMocks.agent),
+}));
+
 vi.mock("../../../observability", () => {
   const logger = {
     debug: vi.fn(),
@@ -98,9 +126,10 @@ vi.mock("../../../observability", () => {
 });
 
 import { GET, PUT } from "./route";
+import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 
 describe("Inngest serve route", () => {
-  it("exposes the canary plus the exact isolated A2/A3 jobs, the provider reconciler, and the sending provisioner in local mode", async () => {
+  it("exposes the canary plus the exact isolated A2/A3/A4 jobs, provider reconciler, and sending provisioner in local mode", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
         headers: { Accept: "application/json" },
@@ -111,7 +140,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 13,
+      function_count: 18,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -119,7 +148,31 @@ describe("Inngest serve route", () => {
     expect(createOpenAICompanyBrainResearch).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the thirteen function ids the deploy workflows assert", async () => {
+  it("keeps the shared key active for A2/A3 without activating A4", async () => {
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        openAiApiKey: sharedKey,
+      }),
+    );
+
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+
+    expect(response.status).toBe(200);
+    expect(createOpenAIRoleBrainExtractor).toHaveBeenCalledWith(sharedKey);
+    expect(createOpenAIRoleBrainDiffExtractor).toHaveBeenCalledWith(sharedKey);
+    expect(createOpenAICompanyBrainResearch).toHaveBeenCalledWith(sharedKey);
+    expect(createOpenAIStrategyGenerator).not.toHaveBeenCalled();
+    expect(createOpenAIStrategyAgent).not.toHaveBeenCalled();
+  });
+
+  it("registers exactly the eighteen function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -150,6 +203,7 @@ describe("Inngest serve route", () => {
       ).toEqual([
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
+        ["provena-workflows-dispatch-a4-strategy-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],
         ["provena-workflows-enqueue-due-company-brain-refreshes-v1", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
@@ -158,9 +212,13 @@ describe("Inngest serve route", () => {
         ["provena-workflows-generate-role-brain-diff-v1-failure", 1],
         ["provena-workflows-generate-role-brain-v1", 1],
         ["provena-workflows-generate-role-brain-v1-failure", 1],
+        ["provena-workflows-generate-strategy-v1", 1],
+        ["provena-workflows-generate-strategy-v1-failure", 1],
         ["provena-workflows-infrastructure-canary", 0],
         ["provena-workflows-provision-role-sending-v1", 2],
         ["provena-workflows-reconcile-provider-v1", 2],
+        ["provena-workflows-respond-to-strategy-message-v1", 1],
+        ["provena-workflows-respond-to-strategy-message-v1-failure", 1],
       ]);
     } finally {
       vi.unstubAllGlobals();
@@ -180,4 +238,98 @@ describe("Inngest serve route", () => {
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({ status: "unavailable" });
   });
+});
+
+describe("Strategy AI composition", () => {
+  it.each([
+    {
+      agentEnabled: false,
+      expectedAgent: false,
+      expectedGenerator: false,
+      generationEnabled: false,
+      name: "defaults both ports unavailable without a key",
+      openAiApiKey: undefined,
+    },
+    {
+      agentEnabled: true,
+      expectedAgent: false,
+      expectedGenerator: false,
+      generationEnabled: true,
+      name: "keeps both ports unavailable when gates are on without a key",
+      openAiApiKey: undefined,
+    },
+    {
+      agentEnabled: false,
+      expectedAgent: false,
+      expectedGenerator: false,
+      generationEnabled: false,
+      name: "keeps both ports unavailable for a key alone",
+      openAiApiKey: "test-only-shared-key",
+    },
+    {
+      agentEnabled: false,
+      expectedAgent: false,
+      expectedGenerator: true,
+      generationEnabled: true,
+      name: "enables only generation",
+      openAiApiKey: "test-only-shared-key",
+    },
+    {
+      agentEnabled: true,
+      expectedAgent: true,
+      expectedGenerator: false,
+      generationEnabled: false,
+      name: "enables only the agent",
+      openAiApiKey: "test-only-shared-key",
+    },
+    {
+      agentEnabled: true,
+      expectedAgent: true,
+      expectedGenerator: true,
+      generationEnabled: true,
+      name: "enables both ports with the same shared key",
+      openAiApiKey: "test-only-shared-key",
+    },
+  ])(
+    "$name",
+    ({
+      agentEnabled,
+      expectedAgent,
+      expectedGenerator,
+      generationEnabled,
+      openAiApiKey,
+    }) => {
+      vi.mocked(createOpenAIStrategyGenerator).mockClear();
+      vi.mocked(createOpenAIStrategyAgent).mockClear();
+
+      const ports = createStrategyAiPorts({
+        a4StrategyAgentAiEnabled: agentEnabled,
+        a4StrategyGenerationAiEnabled: generationEnabled,
+        ...(openAiApiKey === undefined ? {} : { openAiApiKey }),
+      });
+
+      expect(createOpenAIStrategyGenerator).toHaveBeenCalledTimes(
+        expectedGenerator ? 1 : 0,
+      );
+      expect(createOpenAIStrategyAgent).toHaveBeenCalledTimes(
+        expectedAgent ? 1 : 0,
+      );
+
+      if (expectedGenerator) {
+        expect(createOpenAIStrategyGenerator).toHaveBeenCalledWith(
+          openAiApiKey,
+        );
+        expect(ports.generator).toBe(strategyAdapterMocks.generator);
+      } else {
+        expect(ports.generator).toBe(unavailableStrategyGenerator);
+      }
+
+      if (expectedAgent) {
+        expect(createOpenAIStrategyAgent).toHaveBeenCalledWith(openAiApiKey);
+        expect(ports.agent).toBe(strategyAdapterMocks.agent);
+      } else {
+        expect(ports.agent).toBe(unavailableStrategyAgent);
+      }
+    },
+  );
 });

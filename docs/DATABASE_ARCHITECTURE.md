@@ -1,7 +1,7 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs and A3 Company Brain generation, protected reads/recovery, immutable edits, and monthly machine-only refresh. Three mutually exclusive dispatchers partition generic, A2, and singleton A3 events; remaining target capabilities stay inactive.<br>
-**Last updated:** September 3, 2026<br>
+**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, and A4 Strategy generation, persisted review/approval/readiness, durable confirmation-only agent conversation, and reviewed inactive provider prompts. Four mutually exclusive dispatchers partition generic, A2, singleton A3, and A4 Strategy events; sourcing execution and production A4 provider activation remain inactive.<br>
+**Last updated:** September 4, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
 This document defines the canonical Supabase/PostgreSQL model for Provena OS. It covers the full V1 product even when an individual feature is temporarily descoped, so a shortcut in the first pilot does not force a destructive remodel later.
@@ -16,9 +16,18 @@ edit lineage/exemptions, exact-version approvals, prompt/AI provenance, and
 human-reviewed weekly diffs. A3 owns the Company-only generation lane, immutable
 five-section versions and web citations, active-Member read/recovery/edit/refresh
 commands, fenced worker completion, and the bounded monthly enqueue function.
-These checked contracts do not prove hosted Auth or A3 provider activation;
-other slices continue to make forward-only schema changes when implementation
-reveals a correction.
+A4 owns one Company-scoped Strategy root per Role, strict schema-v2 generated and
+human-reviewed content with Brain-item, edit-reason, or exact Member-message
+provenance; durable generation and agent intent; replay-safe Member commands;
+stable workspace/conversation/readiness reads; and fenced worker registration,
+claim, completion, failure, dead-letter, and recovery. Private conversation,
+message, turn, source, and full-after-state proposal records are retained with
+the Role, including while archived. The internal readiness lock is present for
+a future A5 start transaction, but no Sourcing Run command uses it. A4 stores
+fixed reviewed production prompt provenance but activates no prompt or provider.
+These checked contracts do not prove hosted Auth or provider activation; other
+slices continue to make forward-only schema changes when implementation reveals
+a correction.
 
 ## Decisions at a glance
 
@@ -132,17 +141,17 @@ All tables below live in `app` unless explicitly marked otherwise. `PK` means pr
 
 The catalog is intentionally normalized and represents the full PRD-capable V1. ADR 0006 precreates its dormant relational skeleton in one reviewed baseline migration so feature developers share the same table and enum vocabulary. Owning features activate behavior through protected commands, narrow grants, repositories, provider/workflow adapters, and focused forward migrations while preserving these boundaries. The inventory is:
 
-| Domain                         | Tables                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Access and operations          | `members`, `external_actors`, `audit_events`, `operator_activity_intervals`, `operator_tasks`                                                                                                                                                                                                                                                                                                                                                                    |
-| Companies and intake           | `role_requests`, `companies`, `company_profile_facts`, `roles`, `role_target_events`, `job_description_versions`, `intake_transcripts`, `transcript_lines`, `file_artifacts`, `imports`, `import_rows`, `exports`, `export_rows`                                                                                                                                                                                                                                 |
-| Brains and AI                  | `company_brains`, `company_brain_versions`, `company_brain_items`, `company_brain_sources`, `role_brains`, `role_brain_versions`, `role_brain_items`, `role_brain_item_evidence`, `role_brain_approvals`, `ai_prompt_versions`, `ai_runs`, `ai_run_sources`                                                                                                                                                                                                      |
-| Sourcing and review            | `strategies`, `strategy_versions`, `strategy_criteria`, `strategy_approvals`, `strategy_expansion_proposals`, `strategy_feedback_reviews`, `strategy_feedback_review_inputs`, `sourcing_runs`, `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights`, `candidacies`, `sourcing_run_results`, `candidate_evaluations`, `criterion_evaluations`, `review_actions`, `review_bulk_operations`, `candidate_state_events`, `feedback_events` |
-| Contact safety                 | `contact_methods`, `enrichment_attempts`, `company_suppressions`, `company_suppression_identifiers`, `suppression_events`, `contact_safety_subjects`, `contact_safety_checks`                                                                                                                                                                                                                                                                                    |
-| Outreach                       | `sending_policy`, `sending_domains`, `sending_inboxes`, `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_publication_batches`, `campaign_memberships`, `sequence_enrollments`, `sequence_step_executions`                                                                                                                                                                                                                                           |
-| Messaging and client decisions | `conversations`, `messages`, `message_participants`, `message_delivery_events`, `replies`, `reply_label_events`, `triage_edge_cases`, `message_drafts`, `message_draft_sources`, `submissions`, `submission_decisions`                                                                                                                                                                                                                                           |
-| Integrations                   | `provider_connections`, `slack_installations`, `slack_channels`, `provider_object_mappings`, `integration_sync_cursors`, `oauth_states`                                                                                                                                                                                                                                                                                                                          |
-| Reliability                    | `webhook_dedupe_keys`, `webhook_inbox`, `outbox_events`, `idempotency_records`, `job_runs`                                                                                                                                                                                                                                                                                                                                                                       |
+| Domain                         | Tables                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Access and operations          | `members`, `external_actors`, `audit_events`, `operator_activity_intervals`, `operator_tasks`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Companies and intake           | `role_requests`, `companies`, `company_profile_facts`, `roles`, `role_target_events`, `job_description_versions`, `intake_transcripts`, `transcript_lines`, `file_artifacts`, `imports`, `import_rows`, `exports`, `export_rows`                                                                                                                                                                                                                                                                                                                                                              |
+| Brains and AI                  | `company_brains`, `company_brain_versions`, `company_brain_items`, `company_brain_sources`, `role_brains`, `role_brain_versions`, `role_brain_items`, `role_brain_item_evidence`, `role_brain_approvals`, `ai_prompt_versions`, `ai_runs`, `ai_run_sources`                                                                                                                                                                                                                                                                                                                                   |
+| Sourcing and review            | `strategies`, `strategy_versions`, `strategy_criteria`, `strategy_content_sources`, `strategy_approvals`, `strategy_ai_submission_policies`, `strategy_ai_submission_buckets`, `strategy_generation_jobs`, `strategy_expansion_proposals`, `strategy_feedback_reviews`, `strategy_feedback_review_inputs`, `sourcing_runs`, `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights`, `candidacies`, `sourcing_run_results`, `candidate_evaluations`, `criterion_evaluations`, `review_actions`, `review_bulk_operations`, `candidate_state_events`, `feedback_events` |
+| Contact safety                 | `contact_methods`, `enrichment_attempts`, `company_suppressions`, `company_suppression_identifiers`, `suppression_events`, `contact_safety_subjects`, `contact_safety_checks`                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Outreach                       | `sending_policy`, `sending_domains`, `sending_inboxes`, `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_publication_batches`, `campaign_memberships`, `sequence_enrollments`, `sequence_step_executions`                                                                                                                                                                                                                                                                                                                                                                        |
+| Messaging and client decisions | `conversations`, `messages`, `message_participants`, `message_delivery_events`, `replies`, `reply_label_events`, `triage_edge_cases`, `message_drafts`, `message_draft_sources`, `submissions`, `submission_decisions`                                                                                                                                                                                                                                                                                                                                                                        |
+| Integrations                   | `provider_connections`, `slack_installations`, `slack_channels`, `provider_object_mappings`, `integration_sync_cursors`, `oauth_states`                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Reliability                    | `webhook_dedupe_keys`, `webhook_inbox`, `outbox_events`, `idempotency_records`, `job_runs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ### 1. Identity, access, activity, and audit
 
@@ -357,38 +366,182 @@ Grounding manifest for an AI run: `ai_run_id`, `ordinal`, `source_type`, `source
 
 #### `strategies` and `strategy_versions`
 
-`strategies` is one stable strategy aggregate per Role: `id`, UQ `role_id`, nullable `current_version_id`, nullable `latest_approved_version_id`, `lock_version`, `created_at`, `updated_at`.
+`strategies` is one stable Strategy aggregate per Role: `id`, UQ `role_id`,
+copied `company_id`, nullable `current_version_id`, nullable
+`latest_approved_version_id`, `lock_version`, `created_at`, and `updated_at`.
+Composite keys keep the root, Role, Company, and versions in one scope. The A4
+migration backfills every existing Role and a deferred compatibility trigger
+creates the root for both legacy Role-create commands before commit.
 
 `strategy_versions` is immutable and keeps Filters distinct from Criteria:
 
-| Column                     | Type          | Rules                                                             |
-| -------------------------- | ------------- | ----------------------------------------------------------------- |
-| `id`                       | `uuid`        | PK                                                                |
-| `strategy_id`              | `uuid`        | FK                                                                |
-| `version_number`           | `integer`     | UQ with `strategy_id`                                             |
-| `parent_version_id`        | `uuid?`       | FK prior version in the same Strategy                             |
-| `source`                   | enum          | Brain, prompt, feedback, human edit, or expansion                 |
-| `role_brain_version_id`    | `uuid`        | Must be an approved version when this Strategy is approved or run |
-| `company_brain_version_id` | `uuid?`       | Exact Company Brain input                                         |
-| `filters_json`             | `jsonb`       | Provider-neutral typed filter AST, not raw Crust parameters       |
-| `filters_display_text`     | `text`        | Hiring-manager-readable Filters block                             |
-| `criteria_display_text`    | `text`        | Hiring-manager-readable Criteria block                            |
-| `generation_prompt`        | `text?`       | CPL prompt when source is prompt-generated                        |
-| `change_reason`            | `text?`       | Required for `human_edit`; one-line minimum enforced after trim   |
-| `readable_diff_json`       | `jsonb?`      | Feedback adjustment or expansion diff                             |
-| `ai_run_id`                | `uuid?`       | Generation provenance                                             |
-| `created_by_member_id`     | `uuid?`       | Required for human edits                                          |
-| `created_at`               | `timestamptz` | Required                                                          |
+| Column                                                        | Type               | Rules                                                                                                               |
+| ------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `id`                                                          | `uuid`             | PK                                                                                                                  |
+| `strategy_id`, `role_id`, `company_id`                        | `uuid`             | Exact copied aggregate scope                                                                                        |
+| `version_number`                                              | `integer`          | UQ with `strategy_id`; parent must be the immediately preceding version                                             |
+| `parent_version_id`                                           | `uuid?`            | FK prior version in the same Strategy                                                                               |
+| `schema_version`                                              | `integer`          | Existing rows are `1`; all new A4 writers explicitly write strict schema `2`                                        |
+| `source`, `creation_channel`                                  | enum / `text`      | Schema-v2 generation is `brain_generated` / `brain_generation`; direct review is `human_edit` / `direct_edit`       |
+| `role_brain_id`, `role_brain_version_id`                      | `uuid`             | Exact approved Role Brain root/version input                                                                        |
+| `company_brain_id`, `company_brain_version_id`                | `uuid`             | Exact supported, non-legacy Company Brain root/version input                                                        |
+| `filters_schema_version`, `criteria_schema_version`           | `integer?`         | Both exactly `1` for schema 2                                                                                       |
+| `mapping_contract_id`                                         | `text?`            | Exact supported Crust mapping contract for schema 2                                                                 |
+| `filters_json`                                                | `jsonb`            | Strict provider-neutral typed filter AST, never raw Crust parameters                                                |
+| `content_checksum`, `grounding_checksum`                      | `text?`            | Lowercase SHA-256 over database-built canonical content and ordered provenance manifests                            |
+| `filters_display_text`, `criteria_display_text`               | `text`             | Deterministically rendered from canonical blocks                                                                    |
+| `generation_prompt`                                           | `text?`            | Legacy-only prompt text; schema 2 keeps prompt content in immutable prompt provenance                               |
+| `change_reason`, `readable_diff_json`                         | `text?` / `jsonb?` | Direct edits require the normalized reason and schema-1 changed-block manifest; both are absent from generated rows |
+| `ai_run_id`, `initiated_by_member_id`, `created_by_member_id` | `uuid?`            | Exact machine run/requester or direct human-author attribution according to channel                                 |
+| `created_at`                                                  | `timestamptz`      | Required                                                                                                            |
 
 The filter AST translates inside the Crust adapter. Do not store Crust's request shape as the canonical Strategy. A separate provider query snapshot belongs to the Sourcing Run.
 
 #### `strategy_criteria`
 
-Immutable criteria within a version. Columns: `id`, `strategy_version_id`, `criterion_key`, `label`, `description`, `effect` (`positive`, `penalty`, `hard_exclude`), `weight_label` (`low`, `medium`, `high`), numeric `weight`, `ordinal`, optional `source_role_brain_item_key`. UQ `(strategy_version_id, criterion_key)` and `(strategy_version_id, ordinal)`. Scores and tier thresholds remain code-owned; Criteria do not embed executable code.
+Immutable criteria within a version. Columns: `id`, `strategy_version_id`,
+`criterion_key`, `label`, `description`, `effect` (`positive`, `penalty`,
+`hard_exclude`), nullable `weight_label`, nullable numeric `weight`, ordered
+`hard_constraint_filter_ids`, `ordinal`, and grandfathered optional
+`source_role_brain_item_key`. Schema 2 permits magnitudes `1..3`, derives the
+effect-sensitive label, and requires every logical hard Filter exactly once in
+readable hard-exclude Criteria. Generated content also cites every pinned Role
+Brain anti-pattern from a penalty or hard-exclude Criterion. Scores and tier
+thresholds remain code-owned; Criteria do not embed executable code.
+
+#### `strategy_content_sources`
+
+Immutable, complete provenance for every schema-v2 Filter leaf and Criterion.
+The PK-level identity is `(strategy_version_id, block_kind, item_key,
+source_ordinal)`. A strict XOR points to an item in the exact pinned Role or
+Company Brain version, a normalized direct-edit reason, or the exact originating
+Strategy-agent Member message; it stores the content checksum and keeps source
+ordinals contiguous. Generated coordinate centers are accepted only when the
+same leaf cites a Brain item carrying the exact range-checked, six-decimal
+coordinate pair. Deferred aggregate validation rebuilds canonical content and
+grounding, checks both hashes, rejects missing/extra/unsorted grounding, and
+closes the version/job/AI-run/proposal provenance graph before commit.
+
+Direct edits copy exact provenance for byte-stable items. Each new or changed
+item instead receives one `human_reason` source whose checksum covers the
+normalized edit reason; the public grounding manifest represents it with the
+fixed `strategy_direct_edit_reason` alias rather than exposing a Member or
+Feedback identifier. A confirmed agent proposal instead attributes each changed
+item to the immutable originating message through the fixed
+`strategy_agent_member_message` alias. The confirming Member is recorded
+separately on the proposal resolution and Feedback Event.
 
 #### `strategy_approvals`
 
-Append-only gate: `id`, UQ `strategy_version_id`, `approved_by_member_id`, `approved_at`. The transaction updates the Strategy's approved pointer. Only an approved Strategy whose Role Brain input remains approved can start a Sourcing Run.
+Append-only gate: `id`, UQ `strategy_version_id`, explicit
+`approval_schema_version`, copied `strategy_id`, `role_id`, `company_id`,
+`strategy_content_checksum`, `approved_by_member_id`, and `approved_at`.
+Migration-backfilled schema-1 approvals keep the copied fields null and remain
+loadable by a triggers-enabled data-only restore. Schema-2 approvals require all
+copied fields and exact version scope/checksum. The discriminator is non-null
+and has no runtime default: `private.approve_strategy` explicitly writes version
+2, while only trusted migration/restore paths can reproduce a version-1 row. The
+same transaction advances the latest-approved pointer and root lock; an exact
+repeat replays the existing approval rather than appending another. Only an
+approved Strategy whose exact Brain inputs and supported schema/mapping remain
+current can become ready for a future Sourcing Run.
+
+`private.edit_strategy` requires the active Member/Auth pair and exact current
+version, checksum, and root lock. An ordinary command replaces either Filters or
+Criteria. The sole two-block `hard_exclusion_bundle` may change the hard Filter
+set and matching `hard_exclude` Criteria, plus only the bounded root movement
+needed for one correlated same-employment group; every non-hard Criterion,
+including its relative order and semantic fields, remains exact. Its stored
+ordinal may only compress around an added or removed hard Criterion. A material edit atomically
+appends one immutable version and one Feedback Event; replay and canonical no-op
+append neither. The prior approval remains historical, so the new current
+version is not ready until separately approved.
+
+`private.load_approved_strategy_for_sourcing` is worker-only. It returns content
+only for `ready`; every failure is content-free and uses exactly one of
+`role_or_company_inactive`, `role_brain_not_approved`,
+`role_brain_schema_unsupported`, `company_brain_missing`,
+`company_brain_schema_unsupported`, `company_brain_legacy_unverified`,
+`strategy_missing`, `strategy_schema_unsupported`, `strategy_unapproved`, or
+`strategy_upstream_stale`. The internal, ungranted
+`private.lock_current_approved_strategy_for_sourcing` takes the Role and exact
+Strategy ID/version/lock/checksum/mapping/schema expectations, repeats the same
+readiness check under aggregate locks, and returns
+`expected_snapshot_mismatch` when those caller expectations no longer match.
+
+#### `strategy_ai_submission_policies`, `strategy_ai_submission_buckets`, and `strategy_generation_jobs`
+
+The release-recreated Strategy policy has fixed reviewed UUID
+`a4000000-0000-4000-8000-000000000001`, definition hash
+`f9bcf68aad03bcbd45f6d6c1b0f2f12130b6616929e344808b773a89ebfa4402`,
+and a limit of five generation submissions per active Member, Role, and UTC
+day. A bucket pins the policy active when that day was first used, so a same-day
+policy rotation cannot reinterpret an existing counter. Policies are immutable
+and migration-recreated; buckets are exported durable state.
+
+`strategy_generation_jobs` is the immutable one-to-one detail for a
+`generate-strategy-v1` `job_runs` row. It pins exact Strategy base
+version/snapshot checksum/root lock; Role and Company Brain
+root/version/checksum/lock; requester; prompt ID/schema hash; bucket policy;
+initial outbox ID; coverage/input-manifest hashes; optional terminal predecessor;
+and one nullable result version. An explicit Member retry copies the complete
+input tuple, permits at most three business attempts, and may use a newly active
+reviewed prompt. Only the guarded result pointer can move null to one version.
+The reviewed production Strategy prompt rows remain inactive.
+
+Migration `20260904080001` reserves inactive OpenAI prompt version 1 for both
+A4 capabilities. Strategy generation uses fixed ID
+`a4000000-0000-4000-8000-000000000003`, prompt SHA-256
+`8cd309bbb43ecf09a1bb88ab29e88c5f5e3a4caac4448de0a355ab67fbbdfa51`,
+and PostgreSQL-canonical schema SHA-256
+`a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf`.
+The agent uses fixed ID `a4000000-0000-4000-8000-000000000004`, prompt
+SHA-256 `981da1523bd6b18826f322ece04d7397e2226125e2ec06b01fb699413c7f9d4f`,
+and PostgreSQL-canonical schema SHA-256
+`a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395`.
+Both rows pin the reviewed `gpt-5.6-terra` model alias and leave
+`activated_at` and `retired_at` null. Alias drift, account entitlement, and
+quality evaluation remain explicit blockers before a later migration may
+activate either row.
+
+#### `strategy_conversations`, `strategy_messages`, `strategy_agent_turns`, and proposals
+
+Each Strategy has at most one private conversation. Its immutable messages use a
+strict per-conversation sequence and distinguish Member text from one of four
+assistant outcomes: grounded explanation, pushback warning, controlled refusal,
+or proposed change. `strategy_message_sources` stores ordered claim-to-source
+grounding against the exact captured Role Brain, Company Brain, Strategy, or
+Member-message content. A Role archive retains this history; P4 adds no delete,
+purge, or ad-hoc redaction command.
+
+`strategy_agent_turns` is the immutable one-to-one detail for a
+`respond-to-strategy-message-v1` job. It pins its requester, originating Member
+message, exact prompt/policy, Role and Company Brain versions, current Strategy
+version/checksums/lock, and the complete message/Strategy-history cutoff and
+checksum. The canonical private business-data envelope is rejected before any
+message, job, or outbox write if it exceeds 900,000 UTF-8 bytes, 250,000 Unicode
+code points, 1,000 messages including the new message, or 1,000 Strategy
+versions; history is never silently truncated or summarized.
+
+`strategy_change_proposals` stores the exact base and complete post-change
+Filters/Criteria state, readable diff/checksums, warning requirement, and
+resolution. Reject is terminal and creates no Strategy version. Confirm locks
+and compares the current Strategy/base, requires explicit warning
+acknowledgement when applicable, and atomically creates at most one immutable
+`agent_confirmed` version plus one schema-tagged Feedback Event. Replays return
+the same result; stale, rejected, and canonical no-op paths create neither.
+Migration `20260904090000` makes the confirmation checksum planner match those
+durable rows: unchanged items retain their exact inherited sources, including a
+prior direct-edit reason, while only new or value-changed items receive the
+originating Member-message source. Provenance is classified by item identity
+and value, never by coincidentally equal content hashes.
+
+The release-recreated agent policy has fixed reviewed UUID
+`a4000000-0000-4000-8000-000000000002`, definition hash
+`43c2bea7a63fe7ca1c5b9aba34bc0d94936b0117cb9f7f680b3328e640c6018a`, and a
+limit of 25 Member submissions or explicit retries per active Member, Role, and
+UTC day. Automatic execution retries do not consume this bucket. One partial
+uniqueness rule permits at most one active generation-or-agent job per Strategy.
 
 #### `strategy_expansion_proposals`
 
@@ -526,7 +679,7 @@ All transitions go through `private.transition_candidacy(...)`, which locks the 
 
 #### `feedback_events`
 
-The append-only learning corpus. Columns: `id`, `company_id`, `role_id`, nullable `candidacy_id`, nullable `submission_id`, nullable `strategy_version_id`, `kind`, `reason_code`, `reason_text`, `structured_feedback_json`, `actor_kind`, nullable actor FKs, `occurred_at`, `recorded_at`, `source_type`, `source_id`. Composite FKs bind Candidacy feedback to the copied Role and Submission feedback to the copied Company/Role; actor-kind checks bind the sole actor reference. At least one of reason code or trimmed reason text is required for `cpl_rejection`, `client_pass`, and `strategy_edit`. Index `(role_id, occurred_at DESC)` supports the most recent ~50 events. Slack thread comments are Messages, never Feedback Events in V1.
+The append-only learning corpus. Columns: `id`, `company_id`, `role_id`, nullable `candidacy_id`, nullable `submission_id`, nullable `strategy_version_id`, `kind`, `reason_code`, `reason_text`, `structured_feedback_json`, `actor_kind`, nullable actor FKs, `occurred_at`, `recorded_at`, `source_type`, `source_id`, and nullable `strategy_edit_schema_version`. Composite FKs bind Candidacy feedback to the copied Role and Submission feedback to the copied Company/Role; actor-kind checks bind the sole actor reference. At least one of reason code or trimmed reason text is required for `cpl_rejection`, `client_pass`, and `strategy_edit`. New direct Strategy edits require discriminator `1`, a Member actor, `strategy_direct_edit` source, the exact created Strategy version as both source and subject, and the strict schema-1 change manifest. Older feedback remains nullable-compatible. Index `(role_id, occurred_at DESC)` supports the most recent ~50 events, with a partial Strategy-edit index for future learning reads. Slack thread comments are Messages, never Feedback Events in V1.
 
 ### 5. Contact data, enrichment, dedupe, and suppression
 
@@ -827,6 +980,16 @@ Transactional intent for every provider side effect. Columns: `id`, `aggregate_t
 
 A3 additionally owns `private.claim_company_brain_outbox_events`, `private.mark_company_brain_outbox_published`, and `private.fail_company_brain_outbox_event`. That port accepts no event list and hard-pins `provena/company-brain.generate.requested.v1`, so it cannot claim the two A2 Role Brain events or any Engineer B event. The A3 dispatcher and generator are registered separately in the production Inngest route; deterministic tests exercise the same factories through an injected fake research port.
 
+A4 uses the same durable handoff boundary for the registered Strategy generation
+and Strategy-agent response events. Its dedicated dispatcher excludes both
+events from the generic/A2/A3 claim sets. Each event carries only the standard
+envelope and Company, Role, Strategy-job, and outbox identifiers; conversation
+and message text never enter the event. Each job detail's initial outbox ID never
+changes, while `job_runs.workflow_outbox_event_id` advances to a one-shot
+preclaim or per-execution lease-recovery delivery. Exact idempotency replay
+therefore returns the original event while worker fencing accepts only the
+latest event, workflow run, correlation ID, and claim token.
+
 The worker-only `private.enqueue_due_company_brain_refreshes` function appends
 at most 25 database-UTC monthly refresh job/outbox pairs per sweep. It selects
 only active Brains with an `ai_researched` section, no active generation job,
@@ -845,7 +1008,41 @@ Provider effects live in the same table under scope `provider_effect:<provider>`
 
 #### `job_runs`
 
-Provena-side workflow observability independent of Inngest retention. Columns: `id`, `job_type`, `workload_lane`, `subject_type`, `subject_id`, `inngest_run_id`, `status`, `attempt_number`, `idempotency_key`, `input_json`, redacted `output_summary_json`, `started_at`, `completed_at`, `heartbeat_at`, `error_code`, `correlation_id`, `created_at`. A3 adds nullable-compatible fencing and refresh metadata: `claim_token`, `lease_expires_at`, `execution_attempt_count`, `trigger_kind`, `base_company_brain_version_id`, `base_company_brain_lock_version`, `refresh_bucket`, `workflow_outbox_event_id`, and `preclaim_recovery_count`. Exact Company jobs have at most one pending/processing row per Brain, six provider executions, a two-minute fenced claim, and one ten-minute preclaim recovery before visible dead-letter. Existing A2 jobs keep null legacy metadata. UQ `(job_type, idempotency_key, attempt_number)`; index `(status, heartbeat_at)`, `(workload_lane, status, created_at)`, `(subject_type, subject_id, created_at DESC)`, and an A3 lease index. `input_json` contains durable IDs and schema/routing metadata rather than copied PII. Job types map in code to `interactive`, `bulk`, `integration`, or `recovery`; Inngest owns their separate concurrency limits. Do not reproduce every Inngest step log in PostgreSQL; retain the business-relevant outcome.
+Provena-side workflow observability independent of Inngest retention. Columns:
+`id`, `job_type`, `workload_lane`, `subject_type`, `subject_id`,
+`inngest_run_id`, `status`, `attempt_number`, `idempotency_key`, `input_json`,
+redacted `output_summary_json`, `started_at`, `completed_at`, `heartbeat_at`,
+`error_code`, `correlation_id`, and `created_at`. A3 adds nullable-compatible
+fencing and refresh metadata: `claim_token`, `lease_expires_at`,
+`execution_attempt_count`, `trigger_kind`, `base_company_brain_version_id`,
+`base_company_brain_lock_version`, `refresh_bucket`,
+`workflow_outbox_event_id`, and `preclaim_recovery_count`. Exact Company jobs
+have at most one pending/processing row per Brain, six provider executions, a
+two-minute fenced claim, and one ten-minute preclaim recovery before visible
+dead-letter. Existing A2 jobs keep null legacy metadata.
+
+A4 applies the same six-execution, two-minute-lease, one-preclaim recovery model
+to one active generation-or-agent job per Strategy. Registration proves the
+outbox publication, exact workflow run, and correlation envelope. Claim locks
+Member, Company, Role, prompt, Brain roots, and Strategy in canonical order,
+cancels stale or inactive work before provider reach, and creates one AI run.
+Generation records two ordered Brain inputs; agent work additionally records the
+exact conversation-history input. Sensitive input is loaded only with the live
+claim token; it emits per-request opaque source aliases rather than database
+identifiers. Completion rechecks every pin and checksum before its version or
+conversation result CAS. Retryable failure returns the same job to pending;
+recovery emits at most one replacement event per expired execution and
+dead-letters after the sixth.
+Publication exhaustion fails without republishing and opens one deduplicated
+operator task.
+
+UQ `(job_type, idempotency_key, attempt_number)`; indexes `(status,
+heartbeat_at)`, `(workload_lane, status, created_at)`, `(subject_type,
+subject_id, created_at DESC)`, plus capability-specific lease indexes.
+`input_json` contains durable IDs and schema/routing metadata rather than copied
+PII. Job types map in code to `interactive`, `bulk`, `integration`, or
+`recovery`; Inngest owns their separate concurrency limits. Do not reproduce
+every Inngest step log in PostgreSQL; retain the business-relevant outcome.
 
 ## Database-enforced invariants
 
@@ -863,6 +1060,13 @@ Application validation improves errors; PostgreSQL constraints protect truth. Th
    Company Brain refreshes replace only machine-owned sections against their
    captured pointer/lock, preserve CPL/mixed section content and citation
    mappings, and append no version for stale, all-human, or no-change outcomes.
+   Every generated or directly edited Strategy schema 2 requires canonical
+   Filters/Criteria, complete exact-version grounding, anti-pattern closure,
+   matching content and grounding hashes, and a single guarded current-pointer
+   compare-and-swap. Generated versions additionally require exact two-source AI
+   provenance. Direct edits preserve exact unchanged-item lineage, ground each
+   changed item in the normalized human reason, and create exactly one
+   schema-tagged Feedback Event. New approvals cannot target schema 1.
 7. A Sourcing Run references an approved Role Brain and Strategy, stores immutable input versions, and—after a preceding Crust run—references an accepted latest-Feedback review, even when its result is no change.
 8. Manual Strategy edits require nonblank reasons and create Feedback Events in the same transaction.
 9. Publishing is an explicit Member command, creates Campaign Membership, passes current gates, checks suppression, and transitions `cpl_approved -> published` atomically.
@@ -912,8 +1116,23 @@ As owning features activate behavior, the protected function surface in `private
 - `private.fail_provider_effect`
 - `private.mark_provider_effect_ambiguous`
 - `private.release_provider_effect`
+- `private.request_strategy_generation`
+- `private.retry_strategy_generation`
+- `private.load_role_strategy_workspace`
+- `private.edit_strategy`
+- `private.approve_strategy`
+- `private.load_approved_strategy_for_sourcing`
+- `private.lock_current_approved_strategy_for_sourcing`
+- `private.register_strategy_workflow_run`
+- `private.claim_strategy_generation`
+- `private.load_strategy_generation_input`
+- `private.heartbeat_strategy_generation`
+- `private.complete_strategy_generation`
+- `private.fail_strategy_generation`
+- `private.dead_letter_strategy_generation`
+- `private.recover_strategy_work`
 
-These functions accept expected versions/states for optimistic concurrency and write Audit or state events. `set_member_status` also prevents removal of the final active Member.
+These functions accept expected versions/states for optimistic concurrency and write Audit or state events. `set_member_status` also prevents removal of the final active Member. The web role receives only the Strategy edit and approval commands; the worker role receives only the readiness read. The lock helper has no runtime grant and is reserved for invocation inside the future protected A5 start command.
 
 `setup_role_sending(actor_member_id, actor_auth_user_id, role_id, domain_name, inboxes jsonb, idempotency_key, correlation_id)` performs the whole of a Role's sending setup in one transaction and replaced `private.order_sending_domain` on 2026-09-01. A domain with no mailbox cannot send and a mailbox needs a domain to exist on, so the two are ordered together rather than in two commands with a broken state between them. `inboxes` is an array of one to three `{localPart, firstName, lastName, title}` entries; every field must be nonblank and each name and the title at most 60 characters, because a mailbox with no person is exactly the state the model exists to prevent. Outcomes are `set_up`, `already_set_up`, `role_already_set_up`, `role_not_found`, `domain_already_ordered`, `inbox_required`, `too_many_inboxes`, `invalid_request`, and `actor_forbidden` — named rather than raised, so a caller can distinguish “this Role is already done” from “this domain is someone else’s” without decoding a constraint violation. It also attaches the Role to the Campaign that exists, or opens a draft one with a null `current_version_id` if none does (V1-OUT-7); since `20260904080000` it writes no `campaign_versions` row, because ordering a domain is not writing copy and the empty version 1 it used to create satisfied the `sequence_version` launch gate on every Role. It writes durable intent, one `provena/role-sending.setup.requested.v1` outbox row carrying the registry envelope (`schemaVersion`, `correlationId`, `causationId`, `outboxEventId` equal to the row's own id, `companyId`, `roleId`, `candidacyId`, and `recordId` naming the sending domain; the mailbox ids are loaded by domain, not carried), and one Audit row, and contacts no provider; re-running the same idempotency key returns the first result rather than ordering a second domain.
 

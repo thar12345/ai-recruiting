@@ -250,7 +250,7 @@ test.describe("application shell", () => {
     ).toBeHidden();
   });
 
-  test("exposes state seams for review decisions and sourcing runs", async ({
+  test("exposes state seams for review decisions and the sourcing preview", async ({
     page,
     syntheticSession,
   }) => {
@@ -297,19 +297,28 @@ test.describe("application shell", () => {
       .click();
 
     await page.goto(`/roles/${storedRole.roleId}/sourcing`);
-    await page.getByRole("button", { name: /^Run 2/ }).click();
     await expect(
-      page.locator(`a[href="/roles/${storedRole.roleId}/review?run=2"]`),
+      page.getByRole("heading", {
+        name: role.sourcing.preview.title,
+        exact: true,
+      }),
     ).toBeVisible();
-    await expect(page.getByText("Quinn Davis", { exact: true })).toBeHidden();
-    await page
-      .getByRole("button", { name: /Show .* Tier 3 candidates/ })
-      .click();
-    await expect(page.getByText("Quinn Davis", { exact: true })).toBeVisible();
-    await page
-      .getByRole("button", { name: role.sourcing.results.hideTierThree })
-      .click();
-    await expect(page.getByText("Quinn Davis", { exact: true })).toBeHidden();
+    await expect(
+      page.getByText(role.sourcing.preview.disabledReason, { exact: true }),
+    ).toBeVisible();
+    const preview = page.locator('[data-slot="sourcing-preview"]');
+    await expect(preview.locator("form, a[href]")).toHaveCount(0);
+    const previewControls = preview.locator(
+      'button, input:not([aria-hidden="true"]), textarea, select',
+    );
+    expect(await previewControls.count()).toBeGreaterThan(0);
+    const controlDescription = `${role.sourcing.preview.description} ${role.sourcing.preview.disabledReason}`;
+    for (let index = 0; index < (await previewControls.count()); index += 1) {
+      await expect(previewControls.nth(index)).toBeDisabled();
+      await expect(previewControls.nth(index)).toHaveAccessibleDescription(
+        controlDescription,
+      );
+    }
   });
 
   test("keeps triage contained and accessible at the narrow mobile breakpoint", async ({

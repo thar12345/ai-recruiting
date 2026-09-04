@@ -578,41 +578,32 @@
           "dismiss": "Dismiss",
           "edit": "Edit"
         },
-        "agent": {
-          "title": "Sourcing agent",
-          "confirmationHint": "Material changes always require confirmation.",
-          "messageLabel": "Message the sourcing agent",
-          "messagePlaceholder": "Ask for a strategy adjustment…",
-          "send": "Send",
-          "messages": {
-            "request": "Prioritize early-stage fintech SDRs with strong outbound ownership.",
-            "proposal": "I can raise early-stage growth and outbound-heavy experience to High, while keeping fintech at Medium. Apply this to Strategy v3?",
-            "confirm": "Yes, apply it.",
-            "applied": "Applied to Strategy v3. Your feedback was saved for future runs."
-          }
-        },
-        "expand": {
-          "title": "The agent found a possible search expansion",
-          "description": "{count, number} CPL rejections point to strong candidates being excluded by the current tenure filter."
+        "preview": {
+          "title": "Sourcing preview — sample data, not saved.",
+          "description": "Runs, candidates, expansion, review, and imports below are static examples until A5 is implemented.",
+          "badge": "Sample data",
+          "disabledReason": "This sample control is disabled because sourcing is not implemented yet.",
+          "expansionTitle": "Sample expansion suggestion",
+          "expansionDescription": "This sample shows how an expansion could appear after a run returns {count, number} net-new qualified profiles.",
+          "boundaryTitle": "Sourcing preview unavailable",
+          "boundaryDescription": "The persisted Strategy remains unaffected.",
+          "boundaryRetry": "Try again"
         },
         "import": {
           "title": "Import candidates",
-          "description": "Add externally sourced profiles to the same scoring and suppression workflow.",
-          "scoringBadge": "Scored with Brain v2",
+          "description": "This sample shows how externally sourced profiles could enter a future scoring and suppression workflow.",
           "csvLabel": "Candidate CSV",
-          "csvHelp": "Upload names, companies, roles, and LinkedIn URLs.",
+          "csvHelp": "A future CSV import would accept names, companies, roles, and LinkedIn URLs.",
           "linkedinLabel": "LinkedIn URLs",
           "linkedinPlaceholder": "Paste one LinkedIn URL per line",
-          "linkedinHelp": "Every imported profile is checked against company suppression.",
-          "queueHint": "Imports are queued as a new sourcing run.",
+          "linkedinHelp": "A future import would check every profile against company suppression.",
+          "queueHint": "A future import would queue a new sourcing run.",
           "action": "Import and score"
         },
         "results": {
           "title": "Run {number, number} · {date}",
           "summary": "{pulled, number} pulled · {suppressed, number} suppressed · {tierOne, number} Tier 1 · {tierTwo, number} Tier 2 · {tierThree, number} Tier 3",
           "reviewBatch": "Review {count, number}",
-          "adjustmentTitle": "Rejection pattern detected",
-          "adjustmentDescription": "After {rejections, number} similar rejections, the agent recommends widening the tenure midpoint.",
           "tableCaption": "Candidates from the selected sourcing run",
           "columns": {
             "candidate": "Candidate",
@@ -624,8 +615,7 @@
           "currentRole": "{role} · {company}",
           "tier": "Tier {tier, number}",
           "visibleSummary": "Showing {shown, number} representative candidates of {total, number} results",
-          "showTierThree": "Show {shown, number} of {total, number} Tier 3 candidates",
-          "hideTierThree": "Hide Tier 3 sample"
+          "showTierThree": "Show {shown, number} of {total, number} Tier 3 candidates"
         },
         "runs": {
           "title": "Sourcing runs",
@@ -633,41 +623,660 @@
           "batchOption": "{count, number} candidates",
           "run": "Run sourcing",
           "listTitle": "Run history",
-          "listDescription": "Each run keeps its original strategy and Brain version.",
           "listLabel": "Select a sourcing run",
           "runName": "Run {number, number}",
-          "runSummary": "{pulled, number} pulled · {tierOne, number} T1 · {tierTwo, number} T2",
-          "brainVersion": "Role Brain v{version, number}"
+          "runSummary": "{pulled, number} pulled · {tierOne, number} T1 · {tierTwo, number} T2"
         },
         "strategy": {
-          "title": "Sourcing strategy",
-          "description": "Strategy v{strategyVersion, number} · Brain v{brainVersion, number} · reviewed by {reviewer}",
-          "generate": "Generate strategy",
-          "filtersTitle": "Search filters",
-          "filtersHelp": "Filters define the pool; criteria determine how each profile is ranked.",
-          "filters": {
-            "title": "SDR OR BDR",
-            "location": "US · ET/CT",
-            "industry": "Fintech or B2B SaaS",
-            "tenure": "1–4 years in seat",
-            "companySize": "20–500 employees"
+          "title": "Strategy",
+          "versionTitle": "Strategy v{version, number}",
+          "loading": "Loading Strategy",
+          "summary": "Persisted Filters, Criteria, generation state, and provenance for this Role.",
+          "actions": {
+            "generate": "Generate from Brain",
+            "regenerate": "Regenerate",
+            "retry": "Retry generation",
+            "queued": "Generation queued",
+            "generating": "Generating…",
+            "retrying": "Retrying…",
+            "reload": "Reload Strategy"
           },
-          "criteriaTitle": "Scoring criteria",
-          "criteria": {
-            "earlyStageGrowth": "Early-stage growth experience",
-            "outboundHeavy": "Outbound-heavy motion",
-            "fintechDomain": "Fintech domain knowledge",
-            "promotedInSeat": "Promoted within the seat",
-            "currentAe": "Currently an AE"
+          "states": {
+            "notStarted": {
+              "label": "Not started",
+              "title": "Strategy not generated",
+              "description": "Generate from the exact approved Role Brain and current Company Brain."
+            },
+            "queued": {
+              "label": "Queued",
+              "title": "Strategy generation queued",
+              "description": "This page will update when generation starts."
+            },
+            "processing": {
+              "label": "Generating",
+              "title": "Generating Filters and Criteria",
+              "description": "Both blocks will appear together when generation succeeds."
+            },
+            "retrying": {
+              "label": "Retrying",
+              "title": "Retrying Strategy generation",
+              "description": "A temporary failure is being retried. No partial Strategy is shown."
+            },
+            "generatedUnreviewed": {
+              "label": "Unreviewed",
+              "title": "Strategy review required",
+              "description": "This generated version is unreviewed. Sourcing remains unavailable."
+            },
+            "changedUnreviewed": {
+              "label": "Changed · unreviewed",
+              "title": "Strategy review required",
+              "description": "This changed version is unreviewed. Sourcing remains unavailable."
+            },
+            "approved": {
+              "label": "Approved",
+              "title": "Strategy approved",
+              "description": "This exact Strategy version is approved. Sourcing runs remain unavailable until A5."
+            },
+            "stale": {
+              "label": "Stale",
+              "title": "Strategy needs regeneration",
+              "description": "The current Strategy no longer matches the supported, approved Brain inputs."
+            },
+            "failed": {
+              "label": "Failed",
+              "title": "Strategy generation failed",
+              "description": "No replacement Strategy was saved."
+            },
+            "deadLettered": {
+              "label": "Retries exhausted",
+              "title": "Strategy generation needs attention",
+              "description": "Automatic delivery or execution retries were exhausted. No replacement Strategy was saved."
+            },
+            "unavailable": {
+              "label": "Unavailable",
+              "title": "Strategy unavailable",
+              "description": "Strategy state is not available for this Role."
+            },
+            "conflict": {
+              "label": "Reload required",
+              "title": "Strategy changed",
+              "description": "The Strategy or one of its inputs changed. Reload before trying again."
+            }
           },
-          "weights": {
-            "high": "High",
-            "medium": "Medium",
-            "heavyPenalty": "Heavy penalty"
+          "blocks": {
+            "filters": {
+              "title": "Filters — who is in the pool",
+              "description": "These rules define which profiles enter the pool."
+            },
+            "criteria": {
+              "title": "Criteria — how the pool ranks",
+              "description": "This readable rubric ranks profiles that pass the Filters."
+            },
+            "unavailable": "No persisted display text is available."
           },
-          "reviewed": "CPL reviewed",
-          "version": "Strategy v{version, number}",
-          "feedbackSaved": "Feedback saved for the next run"
+          "inputs": {
+            "title": "Current Brain inputs",
+            "roleBrainVersion": "Role Brain version",
+            "roleBrainApproval": "Role Brain approval",
+            "companyBrainVersion": "Company Brain version",
+            "companyBrainCoverage": "Company Brain coverage",
+            "approved": "Exact current version approved",
+            "notApproved": "Not approved",
+            "unavailable": "Unavailable",
+            "coverage": {
+              "allSupported": "All sections supported",
+              "partial": "Partial supported coverage",
+              "allUnknown": "All sections unknown",
+              "unavailable": "Unavailable"
+            }
+          },
+          "coverage": {
+            "partialTitle": "Company Brain coverage is partial",
+            "partialDescription": "This Strategy uses only supported Company Brain facts.",
+            "unknownTitle": "Company Brain facts are unknown",
+            "unknownDescription": "Review carefully; generation cannot use unsupported Company claims."
+          },
+          "legacy": {
+            "label": "Legacy",
+            "title": "Legacy Strategy",
+            "description": "This persisted version is available for history but cannot be treated as a supported Strategy."
+          },
+          "unavailable": {
+            "inactiveTitle": "Strategy is read-only",
+            "inactiveDescription": "This Role or Company is inactive. Existing Strategy history is preserved.",
+            "roleBrainTitle": "Approve the Role Brain first",
+            "roleBrainDescription": "The exact current Role Brain must be approved before generation.",
+            "brainSchemaTitle": "Role Brain version unsupported",
+            "brainSchemaDescription": "This Role Brain schema cannot be used for Strategy generation.",
+            "companyBrainTitle": "Company Brain unavailable",
+            "companyBrainDescription": "The current Company Brain is not ready for Strategy generation.",
+            "promptTitle": "Strategy generation unavailable",
+            "promptDescription": "Strategy generation is not configured.",
+            "rootTitle": "Strategy data needs repair",
+            "rootDescription": "The Strategy workspace could not be initialized. Contact support.",
+            "genericTitle": "Strategy unavailable",
+            "genericDescription": "Strategy state is not available for this Role."
+          },
+          "empty": {
+            "title": "No Strategy version yet",
+            "description": "Filters and Criteria will appear together after generation succeeds."
+          },
+          "metadata": {
+            "title": "Strategy provenance",
+            "strategyId": "Strategy ID",
+            "versionId": "Version ID",
+            "roleBrainVersion": "Generated from Role Brain version",
+            "companyBrainVersion": "Generated from Company Brain version",
+            "createdAt": "Created",
+            "createdBy": "Initiated by Member",
+            "creationChannel": "Creation channel",
+            "promptVersion": "Prompt version",
+            "provider": "Provider",
+            "model": "Model",
+            "tokenUsageLabel": "Token usage",
+            "tokenUsage": "{input, number} input · {output, number} output tokens",
+            "tokenUsageUnknown": "Token usage unavailable",
+            "grounding": "Grounding",
+            "groundingReferences": "{count, plural, one {# evidence reference} other {# evidence references}}",
+            "changeReason": "Change reason",
+            "approvedVersion": "Approved version",
+            "approvedBy": "Approved by Member",
+            "approvedAt": "Approved",
+            "channels": {
+              "brainGeneration": "Brain generation",
+              "directEdit": "Direct edit",
+              "agentConfirmed": "Confirmed agent change"
+            }
+          },
+          "generation": {
+            "title": "Latest generation",
+            "jobId": "Job ID",
+            "correlationId": "Correlation ID",
+            "status": "Status",
+            "requestedAt": "Requested",
+            "startedAt": "Started",
+            "completedAt": "Completed",
+            "requestAttempt": "Request attempt",
+            "requestAttemptValue": "Attempt {attempt, number}",
+            "executionAttempts": "Execution attempts",
+            "executionAttemptsValue": "{count, number}",
+            "errorCode": "Error code",
+            "retryUnavailable": "This exact generation is not eligible for retry.",
+            "statuses": {
+              "cancelled": "Cancelled",
+              "deadLettered": "Retries exhausted",
+              "failed": "Failed",
+              "pending": "Pending",
+              "processing": "Processing",
+              "succeeded": "Succeeded"
+            }
+          },
+          "polling": {
+            "pausedDescription": "Automatic updates paused after two minutes. Refresh Strategy to check the latest persisted state.",
+            "refresh": "Refresh Strategy"
+          },
+          "actionResult": {
+            "queued": "Strategy generation was queued.",
+            "errorTitle": "Strategy request couldn't be completed",
+            "errors": {
+              "active": "Strategy generation is already active. Reload to see its current state.",
+              "brainSchemaUnavailable": "The current Role Brain schema cannot be used for Strategy generation.",
+              "companyBrainUnavailable": "The current Company Brain is not ready for Strategy generation.",
+              "conflict": "The Strategy or one of its inputs changed. Reload before trying again.",
+              "notFound": "This Role is no longer available.",
+              "notRetryable": "This exact generation is not eligible for retry.",
+              "promptUnavailable": "Strategy generation is not configured.",
+              "rateLimited": "The daily Strategy request limit has been reached. Try again after the UTC day changes.",
+              "retryExhausted": "The manual retry limit has been reached for this generation.",
+              "retryRequired": "Retry the exact failed generation before requesting new work.",
+              "roleBrainNotApproved": "Approve the exact current Role Brain before generating a Strategy.",
+              "stale": "The Strategy or one of its Brain inputs changed. Reload before trying again.",
+              "strategyCurrent": "The current Strategy already matches the approved Brain inputs.",
+              "strategyRootMissing": "The Strategy workspace could not be initialized. Contact support.",
+              "unavailable": "Strategy generation could not be queued. Reload and try again."
+            }
+          },
+          "review": {
+            "title": "Review and approval",
+            "approvedDescription": "Strategy v{version, number} is the exact approved version.",
+            "unreviewedDescription": "Review Strategy v{version, number} before approving it for future sourcing.",
+            "legacyDescription": "This legacy Strategy version is read-only history and cannot be approved for sourcing.",
+            "unavailable": "Editing and approval are unavailable until this Strategy and its Brain inputs are current and supported.",
+            "a5": {
+              "readyLabel": "Ready for future sourcing",
+              "notReadyLabel": "Not ready for sourcing",
+              "readyDescription": "The future A5 worker read can access this exact immutable Strategy. No sourcing run is started here.",
+              "notReadyDescription": "Future sourcing receives no Strategy content until the exact current version is approved.",
+              "activationRequired": "This exact Strategy is approved, but the Role must be active before future sourcing can read it.",
+              "legacyDescription": "Future sourcing receives no legacy Strategy content. Generate a supported Strategy before review.",
+              "staleDescription": "A Brain input or supported contract changed. Regenerate and review the replacement before future sourcing can read any Strategy content.",
+              "lifecycleDescription": "This exact Strategy is approved, but the Role or Company is inactive. Future sourcing receives no Strategy content.",
+              "inactiveUnapprovedDescription": "This Strategy is not approved, and the Role or Company is inactive. Future sourcing receives no Strategy content.",
+              "blockedDescription": "This exact Strategy is approved, but another readiness prerequisite is unavailable. Future sourcing receives no Strategy content."
+            },
+            "edit": {
+              "button": "Edit",
+              "buttonFor": "Edit {block}",
+              "hardButton": "Edit hard exclusions",
+              "filtersTitle": "Edit Filters",
+              "criteriaTitle": "Edit Criteria",
+              "hardTitle": "Edit hard exclusions",
+              "description": "Changes are checked against the exact current Strategy v{version, number}.",
+              "reasonLabel": "Reason for this change",
+              "reasonHelp": "Required. Use one line of 1–500 characters; this reason is saved with the immutable version and Feedback Event.",
+              "reasonError": "Enter one line of 1–500 characters without control characters.",
+              "incompleteTitle": "Finish the mechanical fields",
+              "incompleteDescription": "Resolve empty, conflicting, or unsupported fields before saving. Hard Filters and their readable Criteria must match exactly.",
+              "close": "Close Strategy editor",
+              "cancel": "Cancel",
+              "save": "Save new version",
+              "saving": "Saving…"
+            },
+            "approval": {
+              "open": "Approve Strategy v{version, number}",
+              "title": "Approve Strategy v{version, number}",
+              "description": "Approval applies only to this exact immutable version and does not activate the Role or start sourcing.",
+              "confirm": "I reviewed Filters and Criteria and approve exact Strategy v{version, number}.",
+              "close": "Close Strategy approval dialog",
+              "cancel": "Cancel",
+              "approve": "Approve exact version",
+              "approving": "Approving…"
+            },
+            "result": {
+              "editErrorTitle": "Strategy edit couldn't be saved",
+              "approvalErrorTitle": "Strategy approval couldn't be saved",
+              "correlation": "Correlation ID: {id}",
+              "errors": {
+                "conflict": "The Strategy changed while this form was open. Your entries remain here; reload before trying again.",
+                "inactive": "This Role or Company is inactive, so the Strategy is read-only.",
+                "invalid": "The submitted change is incomplete or invalid.",
+                "notFound": "This Role is no longer available.",
+                "unavailable": "The request is temporarily unavailable. Your entries remain here.",
+                "unsupported": "This Strategy schema cannot be edited or approved.",
+                "upstreamStale": "A Brain input changed. Reload and regenerate before continuing."
+              }
+            },
+            "editor": {
+              "filterGroup": "Boolean filter group",
+              "filterGroupError": "This group must keep 1–20 valid children, supported nesting, unique keys, and unambiguous employment scope.",
+              "predicateGroup": "Same-employment predicate group",
+              "predicateGroupError": "This predicate must keep valid same-scope conditions within the supported depth and size.",
+              "operator": "Group rule",
+              "all": "Match all",
+              "any": "Match any",
+              "group": "Group",
+              "condition": "Condition",
+              "sameEmployment": "Same employment",
+              "conditionType": "Condition type",
+              "conditionTypes": {
+                "text": "Text",
+                "set": "List",
+                "integer_bound": "Company headcount",
+                "tenure_months": "Role tenure",
+                "radius": "Location radius",
+                "boolean": "Primary role"
+              },
+              "field": "Profile field",
+              "fields": {
+                "anyCompanyDomain": "Any company domain",
+                "anyCompanyIndustry": "Any company industry",
+                "anyCompanyName": "Any company name",
+                "anyTitle": "Any title",
+                "currentCompanyDomain": "Current company domain",
+                "currentCompanyHeadcount": "Current company headcount",
+                "currentCompanyIndustry": "Current company industry",
+                "currentCompanyName": "Current company name",
+                "currentCompanyType": "Current company type",
+                "currentRoleDescription": "Current role description",
+                "currentRoleIsPrimary": "Current role is primary",
+                "currentRoleTenure": "Current role tenure",
+                "currentTitle": "Current title",
+                "headline": "Headline",
+                "pastCompanyDomain": "Past company domain",
+                "pastCompanyIndustry": "Past company industry",
+                "pastCompanyName": "Past company name",
+                "pastTitle": "Past title",
+                "personCity": "City",
+                "personCountry": "Country",
+                "personLocation": "Location",
+                "personRegion": "Region",
+                "profileSummary": "Profile summary",
+                "skill": "Skill"
+              },
+              "polarity": "Rule behavior",
+              "include": "Include",
+              "exclude": "Exclude",
+              "match": "Text match",
+              "allWords": "All words",
+              "phrase": "Exact phrase",
+              "value": "Value",
+              "values": "Values",
+              "valuesHelp": "Enter each exact value separately. Commas inside a value are preserved.",
+              "setValueLabel": "Value {number, number}",
+              "addSetValue": "Add value",
+              "removeSetValue": "Remove value {number, number}",
+              "comparison": "Comparison",
+              "comparisons": {
+                "gt": "Greater than",
+                "gte": "At least",
+                "lt": "Less than",
+                "lte": "At most"
+              },
+              "people": "People",
+              "months": "Months",
+              "requiredValue": "Required value",
+              "primaryRoleTrueOnly": "This supported condition requires the employment record to be the primary current role.",
+              "relation": "Radius behavior",
+              "within": "Within",
+              "outside": "Outside",
+              "radiusKm": "Radius in kilometres",
+              "centerKind": "Location input",
+              "centerKinds": {
+                "label": "Location label",
+                "coordinates": "Coordinates"
+              },
+              "replaceCenterConfirm": "Change the location input and clear its current value?",
+              "location": "Location",
+              "latitude": "Latitude",
+              "longitude": "Longitude",
+              "stableKey": "Stable key: {key}",
+              "conditionError": "Complete this condition with a supported field, value, and range.",
+              "employmentScope": "Employment scope",
+              "newEmploymentScope": "New same-employment scope",
+              "scopes": {
+                "current": "Current employment",
+                "past": "Past employment",
+                "any": "Any employment"
+              },
+              "scopeChangeHelp": "To change employment scope without splitting its predicates, remove and recreate this group.",
+              "addCondition": "Add condition",
+              "addGroup": "Add group",
+              "addEmploymentGroup": "Add same-employment group",
+              "moveUp": "Move up",
+              "moveDown": "Move down",
+              "remove": "Remove",
+              "removeConfirm": "Remove this item and its existing evidence lineage from the new version?",
+              "replaceConditionConfirm": "Change this condition type and replace its existing mechanical values in the new version?",
+              "addCriterion": "Add criterion",
+              "criterionNumber": "Criterion {number, number}",
+              "criterionLabel": "Readable label",
+              "criterionDescription": "Description",
+              "criterionLabelError": "Enter a readable label of 1–120 characters without executable filter syntax.",
+              "criterionDescriptionError": "Enter a readable description of 1–500 characters without executable filter syntax.",
+              "effect": "Scoring effect",
+              "effects": {
+                "positive": "Positive",
+                "penalty": "Penalty",
+                "hard_exclude": "Hard exclude"
+              },
+              "magnitude": "Magnitude",
+              "magnitudes": {
+                "1": "1 — Low",
+                "2": "2 — Medium",
+                "positive3": "3 — High",
+                "penalty3": "3 — Heavy"
+              },
+              "hardReferences": "Hard Filter references: {ids}",
+              "hardBundleTitle": "Filters and Criteria change together",
+              "hardBundleDescription": "This explicit bundle shows every hard Filter and readable hard-exclude Criterion before one atomic save.",
+              "beforeStructure": "Before — exact Filter structure",
+              "afterStructure": "Draft after — exact Filter structure",
+              "addHardExclusion": "Add hard exclusion",
+              "correlatedCandidates": "Correlated groups eligible to become hard",
+              "correlatedCandidate": "{scope}: {key}",
+              "promotionBefore": "Before: this complete {scope} predicate is part of the flexible Filters block.",
+              "promotionAfter": "After: this complete predicate moves to top-level Hard Filters. Only the {count, number} checked leaves become mechanical exclusions; every unchecked leaf remains visible context.",
+              "selectHardLeaf": "Make {field}, key {key}, a mechanical exclusion",
+              "eligibleHardLeaf": "Eligible mechanical exclusion because every ancestor requires it.",
+              "contextOnlyLeaf": "Context only because an Any group makes this leaf optional.",
+              "correlatedLeaf": "{field}: {detail} · Key {key}",
+              "structureTextDetail": "{polarity}; {match}; value: {value}",
+              "structureSetLeaf": "{field}: {polarity} these exact values · Key {key}",
+              "correlatedNumberDetail": "{comparison} {value}",
+              "correlatedTenureDetail": "{comparison} {months} months",
+              "correlatedBooleanDetail": "Required value: {value}",
+              "structureRadiusDetail": "{relation} {radius} km of {center}",
+              "structureCoordinates": "{latitude}, {longitude}",
+              "targetingStructure": "Targeting Boolean tree",
+              "hardStructure": "Top-level hard exclusions",
+              "incompleteValue": "Incomplete",
+              "yes": "Yes",
+              "makeHard": "Make hard exclusion",
+              "makeFlexible": "Move back to Filters",
+              "demoteHardConfirm": "Move this correlated group back to Filters and remove any readable hard-exclude Criterion left without a hard leaf?",
+              "demotionUnavailable": "This group cannot move back until the target Boolean group has capacity and remains valid.",
+              "hardList": "Hard Filters",
+              "noHardExclusions": "No hard exclusions are currently configured.",
+              "hardCondition": "Hard condition",
+              "correlatedHard": "Correlated hard exclusion",
+              "hardLeafIds": "Hard leaf IDs: {ids}",
+              "correlatedMovePreview": "All {scope} predicates shown by this group move together; selected hard leaves remain explicit.",
+              "hardLeafCriterionHelp": "Selecting a new hard leaf adds a required readable hard-exclude Criterion below. Removing a leaf preserves every unaffected Criterion and asks before deleting an empty row.",
+              "removeHard": "Remove hard exclusion",
+              "removeHardConfirm": "Remove this hard Filter and its readable hard-exclude Criterion from the new version?",
+              "removeHardLeafConfirm": "Stop treating this leaf as a hard exclusion and remove its now-empty readable hard-exclude Criterion from the new version?",
+              "hardCriteria": "Readable hard-exclude Criteria",
+              "noHardCriteria": "No readable hard-exclude Criteria are required."
+            }
+          },
+          "agent": {
+            "title": "Edit with the Strategy agent",
+            "description": "Ask about the persisted Strategy or request an exact change. Nothing changes until you explicitly confirm a durable proposal.",
+            "boundary": {
+              "title": "Strategy conversation couldn't be loaded",
+              "description": "The persisted Strategy workspace and sourcing preview remain available.",
+              "retry": "Try again"
+            },
+            "loading": "Loading Strategy conversation",
+            "loadingDescription": "The persisted conversation loads independently from the Strategy workspace.",
+            "badges": {
+              "ready": "Ready",
+              "working": "Agent working",
+              "unavailable": "Unavailable"
+            },
+            "unavailable": {
+              "activeWork": "Another Strategy generation or agent turn is active for this Role.",
+              "inactive": "This Role or Company is inactive, so the conversation is read-only.",
+              "noCurrentStrategy": "Generate a supported Strategy before messaging the agent.",
+              "promptUnavailable": "Strategy agent responses are not configured.",
+              "retryRequired": "Resolve the latest retryable agent request with its exact Retry action before starting a new turn.",
+              "stale": "The Strategy or one of its Brain inputs changed. Regenerate before messaging the agent.",
+              "unsupportedStrategy": "This Strategy schema is read-only and cannot be changed by the agent."
+            },
+            "empty": {
+              "title": "No Strategy conversation yet",
+              "description": "Ask a Strategy question or describe a change. A reply may explain, push back, refuse an out-of-scope request, or offer a proposal for review."
+            },
+            "log": {
+              "label": "Strategy agent conversation",
+              "jumpToLatest": "Jump to latest message"
+            },
+            "message": {
+              "member": "Member",
+              "agent": "Strategy agent",
+              "memberLabel": "Member message",
+              "assistantLabel": "Strategy agent response",
+              "kinds": {
+                "groundedExplanation": "Grounded answer",
+                "pushbackWarning": "Brain conflict",
+                "outOfScopeRefusal": "Out of scope",
+                "proposedChange": "Proposed change"
+              }
+            },
+            "sources": {
+              "label": "Sources for this response",
+              "open": "Open source {source}",
+              "citation": "{source} source {number, number}",
+              "sourceKey": "Source key",
+              "contentChecksum": "Captured content checksum",
+              "kinds": {
+                "roleBrain": "Role Brain",
+                "companyBrain": "Company Brain",
+                "strategy": "Strategy",
+                "memberMessage": "Conversation"
+              }
+            },
+            "refusal": {
+              "rejectionDiagnosis": {
+                "title": "Individual review decisions belong in Review queue",
+                "description": "Conversation-based rejection diagnosis is not available here. Review queue is currently a sample surface, so no live-result link is shown.",
+                "link": "Open Review queue"
+              },
+              "feedbackCorpusAnalysis": {
+                "title": "Strategy learning diff is unavailable",
+                "description": "Cross-decision feedback analysis arrives with A8 and is not available in this Strategy conversation.",
+                "link": "Open Strategy learning diff"
+              },
+              "pipelinePerformance": {
+                "title": "Use Role overview for current Role context",
+                "description": "Conversation-based pipeline diagnostics are not available. Role overview shows the persisted Role state without adding a diagnostic claim.",
+                "link": "Open Role overview"
+              },
+              "candidateOrSourcingExecution": {
+                "title": "Sourcing runs are unavailable",
+                "description": "The sourcing area below is labelled sample data and cannot be started by this agent.",
+                "link": "Open Sourcing runs"
+              },
+              "outreachOrMessaging": {
+                "title": "Use the Outreach tab",
+                "description": "Outreach setup and messaging are outside the Strategy agent scope.",
+                "link": "Open Outreach"
+              },
+              "unrelated": {
+                "title": "Ask about Strategy",
+                "description": "This agent can explain Filters and Criteria or propose an exact Strategy change.",
+                "link": "Return to Strategy"
+              }
+            },
+            "proposal": {
+              "title": "Proposal against Strategy v{version, number}",
+              "changedBlocks": "Changed blocks: {blocks}",
+              "blocks": {
+                "filters": "Filters",
+                "criteria": "Criteria"
+              },
+              "before": "Current",
+              "after": "Proposed",
+              "savedReason": "Saved change reason",
+              "noDiff": "No material block difference remains.",
+              "currentBaseUnavailable": "Reload the current Strategy before resolving this proposal.",
+              "inactiveReadOnly": "This proposal is retained as read-only because the Role or Company is inactive.",
+              "status": {
+                "pending": "Awaiting decision",
+                "confirmed": "Applied",
+                "rejected": "Rejected",
+                "stale": "Stale",
+                "noChange": "No change"
+              },
+              "outcomes": {
+                "pending": "This proposal still needs an explicit decision.",
+                "confirmed": "Applied as immutable Strategy v{version, number}; the originating Member message was saved as the reason.",
+                "rejected": "This proposal was rejected and did not change Strategy.",
+                "stale": "The Strategy or a Brain input changed. This proposal cannot be applied.",
+                "derivedStale": "This proposal remains durably pending, but the current Strategy or a Brain input changed. It is now read-only and cannot be applied.",
+                "noChange": "The normalized proposal matched current Strategy and created no version."
+              },
+              "warning": {
+                "title": "This proposal conflicts with the current Brain",
+                "description": "Review the cited contradiction before choosing whether to apply the exact proposed change.",
+                "acknowledge": "I reviewed the Brain conflict and want to apply this exact proposal."
+              },
+              "confirm": "Confirm exact proposal",
+              "applyDespiteWarning": "Apply despite this Brain conflict",
+              "applying": "Applying…",
+              "reject": "Reject proposal",
+              "rejecting": "Rejecting…"
+            },
+            "turn": {
+              "status": {
+                "pending": {
+                  "title": "Strategy agent request queued",
+                  "description": "The request is durably saved and waiting for the worker."
+                },
+                "processing": {
+                  "title": "Strategy agent is responding",
+                  "description": "The exact persisted Strategy, Brain inputs, and conversation history are being evaluated."
+                },
+                "failed": {
+                  "title": "Strategy agent request failed",
+                  "description": "No assistant response or Strategy change was saved."
+                },
+                "deadLettered": {
+                  "title": "Strategy agent retries exhausted",
+                  "description": "Delivery or execution retries were exhausted. No Strategy change was saved."
+                },
+                "cancelled": {
+                  "title": "Strategy agent request cancelled",
+                  "description": "A prerequisite changed before the response completed. No Strategy change was saved."
+                },
+                "succeeded": {
+                  "title": "Strategy agent request completed",
+                  "description": "The persisted response is available in the conversation."
+                }
+              },
+              "attempts": "Request attempt {business, number} · {executions, number} execution attempts",
+              "errorCode": "Error code: {code}"
+            },
+            "composer": {
+              "label": "Message the Strategy agent",
+              "placeholder": "Ask about Filters or Criteria, or describe an exact Strategy change…",
+              "help": "Use 1–{count, number} characters. Press Ctrl+Enter or Command+Enter to send. A chat reply never applies a change by itself.",
+              "error": "Enter a message of 1–{count, number} characters without control characters.",
+              "unavailable": "The Strategy agent is unavailable for this persisted state."
+            },
+            "actions": {
+              "send": "Send message",
+              "sending": "Sending…",
+              "retry": "Retry exact request",
+              "retrying": "Retrying…",
+              "submitError": "Message could not be queued",
+              "retryError": "Agent request could not be retried",
+              "confirmError": "Proposal could not be applied",
+              "rejectError": "Proposal could not be rejected",
+              "correlation": "Correlation ID: {id}",
+              "errors": {
+                "active": "Another Strategy generation or agent request is active. Reload to see its current state.",
+                "brainSchemaUnavailable": "The approved Role Brain schema is not supported for this request.",
+                "companyBrainUnavailable": "The current Company Brain is unavailable for this request.",
+                "conflict": "The persisted conversation or idempotency request changed. Reload before trying again.",
+                "inactive": "This Role or Company is inactive, so Strategy is read-only.",
+                "inputTooLarge": "The bounded Strategy history is too large for another agent request.",
+                "invalid": "The submitted request is incomplete or invalid. Your message remains in the composer.",
+                "invalidContent": "The proposal content no longer satisfies the supported Strategy schema.",
+                "notFound": "This Role or proposal is no longer available.",
+                "notRetryable": "This exact terminal request is not eligible for retry.",
+                "promptUnavailable": "Strategy agent responses are not configured.",
+                "proposalNotPending": "This proposal has already been resolved. Reload to see its persisted outcome.",
+                "rateLimited": "The daily Strategy agent request limit has been reached. Try again after the UTC day changes.",
+                "retryRequired": "Retry the exact failed request before starting a new turn.",
+                "retryExhausted": "The three-attempt manual retry limit has been reached for this request.",
+                "stale": "The Strategy or one of its Brain inputs changed. Reload before continuing.",
+                "strategyMissing": "A current supported Strategy is required for this request.",
+                "unavailable": "The request is temporarily unavailable. Reload and try again.",
+                "unsupportedStrategy": "The current Strategy schema cannot be changed by this agent.",
+                "upstreamStale": "A pinned Brain input changed. Reload the current Strategy before continuing.",
+                "warningAcknowledgementRequired": "Review and acknowledge the Brain conflict before applying this proposal."
+              }
+            },
+            "polling": {
+              "pausedTitle": "Automatic conversation updates paused",
+              "pausedDescription": "Refresh to check the latest persisted agent state.",
+              "refresh": "Refresh conversation"
+            },
+            "history": {
+              "loadOlder": "Load older messages",
+              "loading": "Loading older messages…",
+              "errorTitle": "Older messages could not be loaded",
+              "errorDescription": "The current conversation remains available. Try loading its older page again."
+            }
+          },
+          "failureCorrelation": "Correlation ID: {id}",
+          "failureReference": "Error reference: {id}",
+          "boundary": {
+            "title": "Strategy couldn't be loaded",
+            "description": "The persisted Strategy is temporarily unavailable. The sourcing preview below is unaffected.",
+            "retry": "Try again"
+          }
         }
       },
       "review": {

@@ -170,12 +170,14 @@ or text extracted by the hardened, server-only public-HTTPS JD adapter after a
 read-only idempotency preflight and before its write transaction.
 The checked Role Brain slice accepts pasted text or validated `.txt`, `.md`, and
 `.vtt` uploads, stores immutable transcript versions and stable source lines,
-and asynchronously extracts a nine-section grounded draft. Three mutually
+and asynchronously extracts a nine-section grounded draft. Four mutually
 exclusive dispatchers drain registered outbox events every minute: the A2 lane
 publishes exactly the two Role Brain events, the A3 lane publishes exactly the
-Company Brain event, and the generic lane publishes the remaining registered
-events. The Role and Company Brain workers consume their respective events, and
-`provision-role-sending-v1` consumes the role-sending events. The Role Brain workers reload transcript text inside sensitive
+Company Brain event, the A4 lane publishes exactly the Strategy generation and
+Strategy-agent response events, and the generic lane publishes the remaining
+registered events. The Role and Company Brain workers consume their respective
+events, and `provision-role-sending-v1` consumes the role-sending events. The
+Role Brain workers reload transcript text inside sensitive
 steps, use OpenAI Structured Outputs with `store: false`, validate every item or
 proposal against same-Role transcript lines, and persist content-free
 operational summaries. A later transcript can be compared with the exact current
@@ -192,12 +194,54 @@ the exact current version. Approval supplies the live A2 readiness operand; a
 later edit makes the current version unapproved and relocks the existing tab
 gate. Approval does not activate the Draft Role or invoke any provider or
 Engineer B command.
+Every existing and newly created Role now has a Strategy root. Protected
+commands can persist generation or explicit-retry intent only when the Role
+Brain is exactly approved and the current Company Brain has supported schema-v2
+content. They pin immutable Brain, Strategy, prompt, and daily submission-policy
+inputs, append one IDs-only outbox row, and use fenced claim, heartbeat,
+completion, failure, dead-letter, and recovery functions. With an explicitly
+injected test fake, the A4 worker persists one immutable schema-v2 unapproved
+Strategy without approval or Feedback. The production workflow route selects
+the reviewed OpenAI generator or agent independently only when that
+capability's exact-`1`, default-off gate and the shared workflows-only key are
+both present; otherwise it injects the same unavailable port. Both reviewed
+prompt rows remain inactive, no hosted gate or provider account was activated,
+and this stack made no A4 provider call. The live Role Sourcing page loads that persisted workspace through an
+active-Member-pair-checked read and submits exact generation or eligible retry
+commands without accepting a prompt. It distinguishes queued, processing,
+retrying, unreviewed, stale, legacy, inactive, failed, dead-lettered, and
+transport-unavailable states and shows stored version, Brain, prompt, model,
+usage, and grounding-reference provenance without invented names. Its
+post-commit outbox wake is best-effort; durable intent remains canonical. An
+active Member can directly replace exactly one Filters or Criteria block with a
+normalized reason; the sole two-block operation is the bounded hard-exclusion
+bundle. A material edit appends one immutable human-authored schema-v2 version
+and one schema-tagged Feedback Event, while a replay or canonical no-op adds no
+history. Exact-current approval is append-only and supplies a worker-only
+readiness projection; a later edit or changed Brain input makes it not ready
+again. A private Role conversation persists bounded Member and assistant
+messages, exact history cutoffs, grounded sources, turns, and full-after-state
+proposals. Submit and explicit retry enforce the stored twenty-five-per-Member-
+and-Role UTC-day policy and append only an IDs-only A4 event. The fenced worker
+can store a grounded answer, pushback, controlled refusal, or proposal. A
+proposal never applies automatically: an active Member must explicitly confirm
+the exact current base and acknowledge any contradiction warning, producing at
+most one immutable Strategy version and one Feedback Event; reject, replay,
+stale, and no-op paths produce neither. Confirmation preserves every unchanged
+item's inherited provenance and attributes only new or changed items to the
+originating Member message. The page reports future-A5 readiness but
+starts no Sourcing Run. The sourcing-run/candidate/import region is explicitly
+labelled sample data, contains no links or forms, and every control is disabled.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression persists through active-Member-pair-checked protected functions for
-apply, revoke, and the matching read. The mutually exclusive generic and A2
-durable dispatchers are live; `pnpm test:integration` proves a registered
-generic row goes `pending → succeeded` through the local Inngest server. The
+apply, revoke, and the matching read. The mutually exclusive generic, A2, A3,
+and A4 durable dispatchers are checked; `pnpm test:integration` proves a
+registered generic row goes `pending → succeeded` through the local Inngest
+server and exercises Strategy generation, direct edit, confirmation-only agent
+application, exact-current approval, and content-bearing readiness through the
+real local database with test-only fakes. The non-ready integration assertion is
+content-free. The
 web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
 continuing Member authorization, logout, and an authoritative Settings
 allowlist around the remaining fixture-backed surfaces. The hosted Google
@@ -353,22 +397,22 @@ read warm-up state, and no campaign, lead, or send call exists. Hosted Google
 Auth and A3 provider-account activation remain inactive until separately
 approved.
 
-| Route                              | Current surface                                          |
-| ---------------------------------- | -------------------------------------------------------- |
-| `/`                                | redirects to the Roles workspace                         |
-| `/login`                           | sole public human product entry                          |
-| `/not-authorized`                  | generic Auth denial transition with logout               |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake   |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review     |
-| `/roles/[roleId]/sourcing`         | strategy, sourcing runs, results, and imports            |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                        |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression      |
-| `/triage`                          | grouped reply list and thread workspace                  |
-| `/companies`                       | non-navigable deterministic Company preview              |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations     |
-| `/settings`                        | live member allowlist + stored Instantly connection      |
-| `/dev/design-system` (development) | colour, typography, and component reference              |
+| Route                              | Current surface                                            |
+| ---------------------------------- | ---------------------------------------------------------- |
+| `/`                                | redirects to the Roles workspace                           |
+| `/login`                           | sole public human product entry                            |
+| `/not-authorized`                  | generic Auth denial transition with logout                 |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake     |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review       |
+| `/roles/[roleId]/sourcing`         | live Strategy generation/review/agent + disabled A5 sample |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue   |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                          |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression        |
+| `/triage`                          | grouped reply list and thread workspace                    |
+| `/companies`                       | non-navigable deterministic Company preview                |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations       |
+| `/settings`                        | live member allowlist + stored Instantly connection        |
+| `/dev/design-system` (development) | colour, typography, and component reference                |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

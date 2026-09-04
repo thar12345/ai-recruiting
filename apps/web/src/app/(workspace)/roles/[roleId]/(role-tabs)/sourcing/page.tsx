@@ -1,8 +1,36 @@
+import { Suspense } from "react";
+
 import { SourcingScreen } from "@/features/roles/components/sourcing-screen";
+import { SourcingBoundary } from "@/features/roles/strategy/sourcing-boundaries";
+import { StrategyAgentPanelSkeleton } from "@/features/roles/strategy/strategy-agent-panel";
+import { StrategyAgentSlot } from "@/features/roles/strategy/strategy-agent-slot";
+import { StrategyPanelSkeleton } from "@/features/roles/strategy/strategy-panel";
+import { StrategySlot } from "@/features/roles/strategy/strategy-slot";
 import { requireMember } from "@/lib/auth/require-member";
 
-export default async function RoleSourcingPage() {
+export default async function RoleSourcingPage(
+  props: PageProps<"/roles/[roleId]/sourcing">,
+) {
   await requireMember();
+  const { roleId } = await props.params;
 
-  return <SourcingScreen />;
+  return (
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-4 md:p-6">
+      <SourcingBoundary kind="strategy">
+        <Suspense fallback={<StrategyPanelSkeleton />}>
+          <StrategySlot roleId={roleId} />
+        </Suspense>
+      </SourcingBoundary>
+      <SourcingBoundary kind="agent">
+        <Suspense fallback={<StrategyAgentPanelSkeleton />}>
+          <StrategyAgentSlot roleId={roleId} />
+        </Suspense>
+      </SourcingBoundary>
+      <SourcingBoundary kind="preview">
+        <Suspense fallback={null}>
+          <SourcingScreen />
+        </Suspense>
+      </SourcingBoundary>
+    </div>
+  );
 }

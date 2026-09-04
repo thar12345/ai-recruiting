@@ -66,15 +66,17 @@ export async function loadRoleWorkspaceData(
   }
   if (!brainApproval.ok) {
     if (brainApproval.error.kind === "forbidden") redirect("/not-authorized");
-    return Object.freeze({ status: "not_found" });
   }
 
   const readiness = projectRoleReadiness({
-    brainApproval: {
-      availability: "available",
-      currentVersionId: brainApproval.approval.currentVersionId,
-      latestApprovedVersionId: brainApproval.approval.latestApprovedVersionId,
-    },
+    brainApproval: brainApproval.ok
+      ? {
+          availability: "available",
+          currentVersionId: brainApproval.approval.currentVersionId,
+          latestApprovedVersionId:
+            brainApproval.approval.latestApprovedVersionId,
+        }
+      : unavailable,
     jobDescription: unavailable,
     slackChannel: unavailable,
     warmedInbox: unavailable,
