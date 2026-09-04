@@ -98,6 +98,10 @@ interface FixtureIds {
   readonly companyBrainId: string;
   readonly companyBrainVersionId: string;
   readonly companyId: string;
+  readonly generationCorrelationId: string;
+  readonly generationExecutionClaimToken: string;
+  readonly generationPromptId: string;
+  readonly generationRequestIdempotencyKey: string;
   readonly editLoserCorrelationId: string;
   readonly editLoserIdempotencyKey: string;
   readonly editWinnerCorrelationId: string;
@@ -227,6 +231,10 @@ function fixtureIds(): FixtureIds {
     companyBrainId: randomUUID(),
     companyBrainVersionId: randomUUID(),
     companyId: randomUUID(),
+    generationCorrelationId: randomUUID(),
+    generationExecutionClaimToken: randomUUID(),
+    generationPromptId: randomUUID(),
+    generationRequestIdempotencyKey: randomUUID(),
     editLoserCorrelationId: randomUUID(),
     editLoserIdempotencyKey: randomUUID(),
     editWinnerCorrelationId: randomUUID(),
@@ -318,6 +326,24 @@ async function requireFixtureAbsent(
          )
          or exists (
            select 1 from app.audit_events where member_id = $1::uuid
+             or (
+               correlation_id = $10::uuid
+               and action = 'strategy.generation_completed'
+             )
+         )
+         or exists (
+           select 1 from app.job_runs
+           where subject_type = 'strategy' and subject_id = $6::uuid
+         )
+         or exists (
+           select 1 from app.outbox_events
+           where aggregate_type = 'strategy' and aggregate_id = $6::uuid
+         )
+         or exists (
+           select 1 from app.ai_prompt_versions where id = $8::uuid
+         )
+         or exists (
+           select 1 from app.idempotency_records where scope = $9::text
          ) as is_present`,
       [
         ids.memberId,
@@ -327,6 +353,9 @@ async function requireFixtureAbsent(
         ids.companyBrainId,
         ids.strategyId,
         commandScopes(ids),
+        ids.generationPromptId,
+        `strategy.generate:${ids.memberId}:${ids.strategyId}`,
+        ids.generationCorrelationId,
       ],
     );
     if (
@@ -475,9 +504,24 @@ async function createFixture(
       [ids.companyBrainId, ids.companyBrainVersionId],
     );
 
+    await owner.query(
+      `insert into app.ai_prompt_versions (
+         id, capability, version_number, provider, model_default,
+         prompt_template, output_schema_json, schema_hash, activated_at
+       ) values (
+         $1::uuid, 'strategy_generation', 900000001, 'local-fixture',
+         'local-strategy-concurrency-model',
+         'Use only the supplied synthetic Brain facts.',
+         '{"type":"object"}'::jsonb, pg_catalog.repeat('c', 64),
+         pg_catalog.transaction_timestamp()
+       )`,
+      [ids.generationPromptId],
+    );
+
     const checksumResult = await owner.query<{
       readonly content_checksum: string;
       readonly grounding_checksum: string;
+      readonly source_checksum: string;
     }>(
       `select
          private.strategy_content_checksum(
@@ -511,91 +555,152 @@ async function createFixture(
                )
              )
            )
-         ) as grounding_checksum`,
+         ) as grounding_checksum,
+         private.strategy_sha256($3::text) as source_checksum`,
       [JSON.stringify(baseFilters), JSON.stringify(criteria), sourceText],
     );
     const checksums = checksumResult.rows[0];
     if (checksums === undefined) fail();
 
-    await owner.query(
-      `insert into app.strategy_versions (
-         id, strategy_id, version_number, parent_version_id, source,
-         role_brain_version_id, company_brain_version_id, filters_json,
-         filters_display_text, criteria_display_text, generation_prompt,
-         change_reason, readable_diff_json, ai_run_id, created_by_member_id,
-         schema_version, filters_schema_version, criteria_schema_version,
-         mapping_contract_id, role_id, company_id, role_brain_id,
-         company_brain_id, content_checksum, grounding_checksum,
-         creation_channel, initiated_by_member_id
-       ) values (
-         $1::uuid, $2::uuid, 1, null, 'human_edit', $3::uuid, $4::uuid,
-         $5::jsonb, private.render_strategy_filters_v1($5::jsonb),
-         private.render_strategy_criteria_v1($6::jsonb), null,
-         'Synthetic confirmed base.', null, null, $7::uuid,
-         2, 1, 1, 'crust-person-search-2025-11-01.strategy-filters-v1',
-         $8::uuid, $9::uuid, $10::uuid, $11::uuid, $12::text, $13::text,
-         'agent_confirmed', $7::uuid
-       )`,
+    const requestResult = await owner.query<{
+      readonly correlation_id: string | null;
+      readonly job_id: string | null;
+      readonly outbox_event_id: string | null;
+      readonly outcome: string;
+    }>(
+      `select command_result.outcome,
+         command_result.job_id::text,
+         command_result.outbox_event_id::text,
+         command_result.correlation_id::text
+       from private.request_strategy_generation(
+         $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
+         null::uuid, 0, $6::uuid, $7::uuid
+       ) command_result`,
       [
-        ids.strategyVersionId,
-        ids.strategyId,
+        ids.memberId,
+        ids.authUserId,
+        ids.roleId,
         ids.roleBrainVersionId,
         ids.companyBrainVersionId,
-        JSON.stringify(baseFilters),
-        JSON.stringify(criteria),
-        ids.memberId,
-        ids.roleId,
-        ids.companyId,
-        ids.roleBrainId,
-        ids.companyBrainId,
+        ids.generationRequestIdempotencyKey,
+        ids.generationCorrelationId,
+      ],
+    );
+    const request = requestResult.rows[0];
+    if (
+      request?.outcome !== "created" ||
+      request.job_id === null ||
+      request.outbox_event_id === null ||
+      request.correlation_id !== ids.generationCorrelationId
+    ) {
+      fail();
+    }
+
+    const publicationResult = await owner.query<{ readonly id: string }>(
+      `update app.outbox_events
+       set status = 'succeeded',
+         published_at = pg_catalog.transaction_timestamp(),
+         last_attempt_at = pg_catalog.transaction_timestamp()
+       where id = $1::uuid and status = 'pending'
+       returning id::text`,
+      [request.outbox_event_id],
+    );
+    if (publicationResult.rows[0]?.id !== request.outbox_event_id) fail();
+
+    const workflowRunId = `strategy-review-concurrency:${request.job_id}`;
+    const registrationResult = await owner.query<{ readonly outcome: string }>(
+      `select registration.outcome
+       from private.register_strategy_workflow_run(
+         $1::uuid, $2::uuid, $3::text, $4::uuid
+       ) registration`,
+      [
+        request.job_id,
+        request.outbox_event_id,
+        workflowRunId,
+        ids.generationCorrelationId,
+      ],
+    );
+    if (registrationResult.rows[0]?.outcome !== "registered") fail();
+
+    const claimResult = await owner.query<{
+      readonly ai_run_id: string | null;
+      readonly outcome: string;
+    }>(
+      `select claim.outcome, claim.ai_run_id::text
+       from private.claim_strategy_generation(
+         $1::uuid, $2::uuid, $3::text, $4::uuid, $5::uuid, 120
+       ) claim`,
+      [
+        request.job_id,
+        request.outbox_event_id,
+        workflowRunId,
+        ids.generationCorrelationId,
+        ids.generationExecutionClaimToken,
+      ],
+    );
+    const claim = claimResult.rows[0];
+    if (claim?.outcome !== "claimed" || claim.ai_run_id === null) fail();
+
+    const generatedOutput = {
+      schemaVersion: 1,
+      content: { filters: baseFilters, criteria },
+      grounding: {
+        schemaVersion: 1,
+        entries: [
+          {
+            block: "filters",
+            itemKey: "title",
+            sources: [
+              {
+                sourceKind: "role_brain_item",
+                sourceKey: "role_source_001",
+                contentChecksum: checksums.source_checksum,
+              },
+            ],
+          },
+          {
+            block: "criteria",
+            itemKey: "engineering_fit",
+            sources: [
+              {
+                sourceKind: "role_brain_item",
+                sourceKey: "role_source_001",
+                contentChecksum: checksums.source_checksum,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const completionResult = await owner.query<{
+      readonly outcome: string;
+      readonly version_id: string | null;
+    }>(
+      `select completed.outcome, completed.version_id::text
+       from private.complete_strategy_generation(
+         $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::text, $6::text,
+         10, 20, 'reported', 'local-strategy-concurrency-response'
+       ) completed`,
+      [
+        request.job_id,
+        claim.ai_run_id,
+        ids.generationExecutionClaimToken,
+        JSON.stringify(generatedOutput),
         checksums.content_checksum,
         checksums.grounding_checksum,
       ],
     );
-    await owner.query(
-      `insert into app.strategy_criteria (
-         strategy_version_id, criterion_key, label, description, effect,
-         weight_label, weight, ordinal, source_role_brain_item_key,
-         hard_constraint_filter_ids
-       ) values (
-         $1::uuid, 'engineering_fit', 'Engineering fit', $2::text,
-         'positive', 'high', 3, 0, null, array[]::text[]
-       )`,
-      [ids.strategyVersionId, sourceText],
-    );
-    await owner.query(
-      `insert into app.strategy_content_sources (
-         strategy_version_id, block_kind, item_key, source_ordinal,
-         source_kind, role_brain_version_id, role_brain_item_id,
-         company_brain_version_id, company_brain_item_id, content_checksum
-       ) values
-         (
-           $1::uuid, 'filter', 'title', 0, 'role_brain_item', $2::uuid,
-           $3::uuid, null, null, private.strategy_sha256($4::text)
-         ),
-         (
-           $1::uuid, 'criterion', 'engineering_fit', 0,
-           'role_brain_item', $2::uuid, $3::uuid, null, null,
-           private.strategy_sha256($4::text)
-         )`,
-      [
-        ids.strategyVersionId,
-        ids.roleBrainVersionId,
-        ids.roleBrainItemId,
-        sourceText,
-      ],
-    );
-    await owner.query(
-      `update app.strategies
-       set current_version_id = $2::uuid,
-         lock_version = 1,
-         updated_at = pg_catalog.transaction_timestamp()
-       where id = $1::uuid`,
-      [ids.strategyId, ids.strategyVersionId],
-    );
+    const completion = completionResult.rows[0];
+    if (completion?.outcome !== "created" || completion.version_id === null) {
+      fail();
+    }
+
     await owner.query("set constraints all immediate");
     await owner.query("commit");
-    return { contentChecksum: checksums.content_checksum, ids };
+    return {
+      contentChecksum: checksums.content_checksum,
+      ids: { ...ids, strategyVersionId: completion.version_id },
+    };
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
     throw error;
@@ -609,12 +714,20 @@ async function removeFixture(owner: Client, ids: FixtureIds): Promise<void> {
     await owner.query("set local role provena_migrator");
     await owner.query(
       `delete from app.idempotency_records
-       where scope = any($1::text[])`,
-      [commandScopes(ids)],
+       where scope = any($1::text[]) or scope = $2::text`,
+      [
+        commandScopes(ids),
+        `strategy.generate:${ids.memberId}:${ids.strategyId}`,
+      ],
     );
     await owner.query(
-      "delete from app.audit_events where member_id = $1::uuid",
-      [ids.memberId],
+      `delete from app.audit_events
+       where member_id = $1::uuid
+         or (
+           correlation_id = $2::uuid
+           and action = 'strategy.generation_completed'
+         )`,
+      [ids.memberId, ids.generationCorrelationId],
     );
     await owner.query(
       "delete from app.feedback_events where role_id = $1::uuid",
@@ -641,6 +754,47 @@ async function removeFixture(owner: Client, ids: FixtureIds): Promise<void> {
     await owner.query(
       "delete from app.strategy_versions where strategy_id = $1::uuid",
       [ids.strategyId],
+    );
+    await owner.query(
+      `delete from app.ai_run_sources
+       where ai_run_id in (
+         select run_row.id from app.ai_runs run_row
+         join app.job_runs job_row on job_row.id = run_row.job_run_id
+         where job_row.subject_type = 'strategy'
+           and job_row.subject_id = $1::uuid
+       )`,
+      [ids.strategyId],
+    );
+    await owner.query(
+      `delete from app.ai_runs
+       where job_run_id in (
+         select id from app.job_runs
+         where subject_type = 'strategy' and subject_id = $1::uuid
+       )`,
+      [ids.strategyId],
+    );
+    await owner.query(
+      "delete from app.strategy_generation_jobs where strategy_id = $1::uuid",
+      [ids.strategyId],
+    );
+    await owner.query(
+      `delete from app.job_runs
+       where subject_type = 'strategy' and subject_id = $1::uuid`,
+      [ids.strategyId],
+    );
+    await owner.query(
+      `delete from app.outbox_events
+       where aggregate_type = 'strategy' and aggregate_id = $1::uuid`,
+      [ids.strategyId],
+    );
+    await owner.query(
+      `delete from app.strategy_ai_submission_buckets
+       where member_id = $1::uuid and role_id = $2::uuid`,
+      [ids.memberId, ids.roleId],
+    );
+    await owner.query(
+      "delete from app.ai_prompt_versions where id = $1::uuid",
+      [ids.generationPromptId],
     );
     await owner.query("delete from app.strategies where id = $1::uuid", [
       ids.strategyId,
