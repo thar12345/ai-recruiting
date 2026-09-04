@@ -42,7 +42,8 @@ export type OutreachInboxView = Readonly<{
   /** The two parts the provider stores, so a correction can edit each one. */
   firstName: string;
   lastName: string;
-  signatureText: string;
+  /** What the sender does, which the composed closing puts beside the Company. */
+  title: string;
   effectiveDailyCap: number;
   elapsedHours: number | null;
   email: string;
@@ -125,7 +126,6 @@ export type OutreachSendingView = Readonly<{
   proposedInboxLocalParts: readonly string[];
   proposedFirstName: string;
   proposedLastName: string;
-  proposedSignatureText: string;
   publishedMemberCount: number;
   roleId: string;
   /**
@@ -202,7 +202,7 @@ function toInboxView(
     sendsAs: `${readiness.inbox.firstName} ${readiness.inbox.lastName}`,
     firstName: readiness.inbox.firstName,
     lastName: readiness.inbox.lastName,
-    signatureText: readiness.inbox.signatureText,
+    title: readiness.inbox.title,
     effectiveDailyCap: readiness.effectiveDailyCap,
     elapsedHours: readiness.gate.elapsedHours,
     email: readiness.inbox.email,
@@ -347,9 +347,8 @@ export function toOutreachSendingView(
     minimumWarmupHours: setup.policy.minimumWarmupHours,
     proposedDomainName,
     proposedInboxLocalParts: defaultProposedInboxLocalParts,
-    proposedFirstName: setup.proposedIdentity?.firstName ?? "",
-    proposedLastName: setup.proposedIdentity?.lastName ?? "",
-    proposedSignatureText: setup.proposedIdentity?.signatureText ?? "",
+    proposedFirstName: setup.proposedSenderName?.firstName ?? "",
+    proposedLastName: setup.proposedSenderName?.lastName ?? "",
     publishedMemberCount: setup.publishedMemberCount,
     roleId: setup.roleId,
     sendingCapacity: setup.sendingCapacity,

@@ -151,7 +151,7 @@ export async function createOutreachFixture(
   const companySlug = `outreach-${suffix}`;
   const domainName = `${companySlug.replaceAll("-", "")}careers.example`;
   // Each mailbox is a person, so each carries its own address, the name the
-  // recipient sees and the signature that closes the mail.
+  // recipient sees, and the title the composed closing puts beside it.
   const warmedInboxEmail = `priya@${domainName}`;
   const warmingInboxEmail = `mike@${domainName}`;
   const hasDomain = state !== "no_domain";
@@ -248,14 +248,14 @@ export async function createOutreachFixture(
         await owner.query(
           `insert into app.sending_inboxes (
              id, sending_domain_id, company_id, local_part, email,
-             first_name, last_name, signature_text,
+             first_name, last_name, title,
              warmup_status, warmup_enabled, slow_ramp_enabled,
              warmup_started_at, warmup_health_score, safe_to_send_at,
              health_status, last_health_sync_at
            )
            select
              $1::uuid, $2::uuid, $3::uuid, 'mike', $4::extensions.citext,
-             'Mike', 'Delgado', 'Mike Delgado',
+             'Mike', 'Delgado', 'Recruiting Lead',
              $5::app.inbox_warmup_status, true, true, $6::timestamptz,
              $7::smallint,
              case
@@ -282,14 +282,14 @@ export async function createOutreachFixture(
           await owner.query(
             `insert into app.sending_inboxes (
                id, sending_domain_id, company_id, local_part, email,
-               first_name, last_name, signature_text,
+               first_name, last_name, title,
                warmup_status, warmup_enabled, slow_ramp_enabled,
                warmup_started_at, warmup_health_score, safe_to_send_at,
                health_status, last_health_sync_at, provider_connection_id
              )
              select
                $1::uuid, $2::uuid, $3::uuid, 'priya', $4::extensions.citext,
-               'Priya', 'Nair', 'Priya Nair',
+               'Priya', 'Nair', 'Talent Partner',
                'ready', true, true, $5::timestamptz, 96,
                private.inbox_safe_to_send_at($5::timestamptz, policy.minimum_warmup_hours),
                'healthy', $6::timestamptz, $7::uuid

@@ -153,10 +153,10 @@ export type SendingInboxSnapshot = Readonly<{
    */
   providerReportedDailyCap: number | null;
   retiredAt: Date | null;
-  /** The person this mailbox is. */
+  /** The person this mailbox is, and what they do. */
   firstName: string;
   lastName: string;
-  signatureText: string;
+  title: string;
   slowRampEnabled: boolean;
   warmupEnabled: boolean;
   /**

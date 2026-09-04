@@ -74,7 +74,6 @@ export type ProvisioningInboxRow = {
   retiredAt: Date | null;
   sendingDomainId: string;
   sendingInboxId: string;
-  signatureText: string;
   warmupStatus: InboxWarmupStatus;
 };
 
@@ -100,7 +99,6 @@ export type ProvisioningInboxSeed = Readonly<{
   retiredAt?: Date | null;
   sendingDomainId: string;
   sendingInboxId: string;
-  signatureText?: string;
   warmupStatus?: InboxWarmupStatus;
 }>;
 
@@ -179,7 +177,6 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
         retiredAt: seed.retiredAt ?? null,
         sendingDomainId: seed.sendingDomainId,
         sendingInboxId: seed.sendingInboxId,
-        signatureText: seed.signatureText ?? "Sample Mailbox",
         warmupStatus: seed.warmupStatus ?? "not_started",
       });
     }
@@ -205,7 +202,6 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
       lastName: inbox.lastName,
       localPart: inbox.localPart,
       sendingInboxId: inbox.sendingInboxId,
-      signatureText: inbox.signatureText,
       warmupStatus: inbox.warmupStatus,
     });
   }

@@ -11,7 +11,7 @@ import {
   type SendingPolicy,
   type OutreachSetupState,
   type SendingDomainStatus,
-  type SendingIdentity,
+  type ProposedSenderName,
   type SendingInboxReadiness,
   type SendingInboxSnapshot,
 } from "@provena/domain";
@@ -84,7 +84,7 @@ export type SendingInboxDraft = Readonly<{
   firstName: string;
   lastName: string;
   localPart: string;
-  signatureText: string;
+  title: string;
 }>;
 
 export type SetupRoleSendingCommand = OutreachActor &
@@ -122,7 +122,7 @@ export type AddRoleSendingMailboxCommand = OutreachActor &
     lastName: string;
     localPart: string;
     roleId: string;
-    signatureText: string;
+    title: string;
   }>;
 
 export type AddRoleSendingMailboxPortResult =
@@ -147,7 +147,7 @@ export type UpdateSendingInboxIdentityCommand = OutreachActor &
     firstName: string;
     lastName: string;
     sendingInboxId: string;
-    signatureText: string;
+    title: string;
   }>;
 
 export type UpdateSendingInboxIdentityPortResult = Readonly<{
@@ -170,7 +170,7 @@ export type RetiredSendingMailbox = Readonly<{
   firstName: string;
   lastName: string;
   localPart: string;
-  signatureText: string;
+  title: string;
 }>;
 
 export type RetireRoleSendingPortResult =
@@ -180,7 +180,11 @@ export type RetireRoleSendingPortResult =
     }>
   | Readonly<{
       outcome:
-        "actor_forbidden" | "has_sent" | "nothing_to_retire" | "role_not_found";
+        | "actor_forbidden"
+        | "campaign_live"
+        | "has_sent"
+        | "nothing_to_retire"
+        | "role_not_found";
     }>;
 
 export type LaunchCampaignCommand = OutreachActor &
@@ -270,7 +274,7 @@ export type RoleOutreachSetup = Readonly<{
   inboxes: readonly SendingInboxReadiness[];
   launchGates: readonly CampaignLaunchGate[];
   policy: SendingPolicy;
-  proposedIdentity: SendingIdentity | null;
+  proposedSenderName: ProposedSenderName | null;
   publishedMemberCount: number;
   roleId: string;
   /** The inboxes this Role holds. Capacity and the gate read these. */
@@ -295,7 +299,7 @@ export type LoadRoleOutreachSetupResult =
 export function projectRoleOutreachSetup(
   snapshot: RoleOutreachSetupSnapshot,
   now: Date,
-  defaultIdentity: SendingIdentity | null,
+  proposedSenderName: ProposedSenderName | null,
 ): RoleOutreachSetup {
   const inboxes = Object.freeze(
     snapshot.inboxes.map((inbox) =>
@@ -331,7 +335,7 @@ export function projectRoleOutreachSetup(
     inboxes,
     launchGates: launch.ok ? Object.freeze([]) : launch.unmet,
     policy: snapshot.policy,
-    proposedIdentity: defaultIdentity,
+    proposedSenderName,
     publishedMemberCount: snapshot.publishedMemberCount,
     roleId: snapshot.roleId,
     roleTitle: snapshot.roleTitle,
@@ -345,9 +349,9 @@ export async function loadRoleOutreachSetup(
   actor: OutreachActor,
   roleId: string,
   now: Date,
-  defaultIdentity: (
+  proposeName: (
     snapshot: RoleOutreachSetupSnapshot,
-  ) => SendingIdentity | null,
+  ) => ProposedSenderName | null,
 ): Promise<LoadRoleOutreachSetupResult> {
   const snapshot = await port.loadRoleOutreachSetup(actor, roleId);
   if (snapshot === null) {
@@ -355,7 +359,7 @@ export async function loadRoleOutreachSetup(
   }
   return Object.freeze({
     ok: true,
-    setup: projectRoleOutreachSetup(snapshot, now, defaultIdentity(snapshot)),
+    setup: projectRoleOutreachSetup(snapshot, now, proposeName(snapshot)),
   });
 }
 
@@ -422,7 +426,7 @@ export async function setupRoleSending(
     const identity = normalizeSendingIdentity({
       firstName: requested.firstName,
       lastName: requested.lastName,
-      signatureText: requested.signatureText,
+      title: requested.title,
     });
     if (!identity.ok) {
       return Object.freeze({
@@ -441,7 +445,7 @@ export async function setupRoleSending(
         firstName: identity.value.firstName,
         lastName: identity.value.lastName,
         localPart: localPart.value,
-        signatureText: identity.value.signatureText,
+        title: identity.value.title,
       }),
     );
   }
@@ -567,7 +571,7 @@ export async function addRoleSendingMailbox(
   const identity = normalizeSendingIdentity({
     firstName: command.firstName,
     lastName: command.lastName,
-    signatureText: command.signatureText,
+    title: command.title,
   });
   if (!identity.ok) {
     return Object.freeze({
@@ -581,7 +585,7 @@ export async function addRoleSendingMailbox(
     firstName: identity.value.firstName,
     lastName: identity.value.lastName,
     localPart: localPart.value,
-    signatureText: identity.value.signatureText,
+    title: identity.value.title,
   });
 
   switch (result.outcome) {
@@ -665,7 +669,7 @@ export async function updateSendingInboxIdentity(
   const identity = normalizeSendingIdentity({
     firstName: command.firstName,
     lastName: command.lastName,
-    signatureText: command.signatureText,
+    title: command.title,
   });
   if (!identity.ok) {
     return Object.freeze({
@@ -678,7 +682,7 @@ export async function updateSendingInboxIdentity(
     ...command,
     firstName: identity.value.firstName,
     lastName: identity.value.lastName,
-    signatureText: identity.value.signatureText,
+    title: identity.value.title,
   });
 
   switch (result.outcome) {
@@ -706,7 +710,10 @@ export async function updateSendingInboxIdentity(
 
 export type RetireRoleSendingError = Readonly<{
   code:
-    "outreach_role_not_found" | "role_sending_has_sent" | "nothing_to_retire";
+    | "nothing_to_retire"
+    | "outreach_role_not_found"
+    | "role_campaign_live"
+    | "role_sending_has_sent";
   kind: "conflict" | "not_found";
 }>;
 
@@ -725,7 +732,10 @@ export type RetireRoleSendingResult =
  * carried come back so the setup dialog can reopen with the same people.
  *
  * A domain whose mailboxes have sent is not retired, because sent mail is
- * attributed to the mailbox rather than to the address it left from.
+ * attributed to the mailbox rather than to the address it left from. Neither is
+ * one whose Role has a live campaign, which would otherwise be left pointing at
+ * infrastructure that no longer exists. Both refusals are the database's; this
+ * only names them, and the card never offers the control in either position.
  */
 export async function retireRoleSending(
   port: OutreachSendingPort,
@@ -752,6 +762,14 @@ export async function retireRoleSending(
       return Object.freeze({
         error: Object.freeze({
           code: "role_sending_has_sent",
+          kind: "conflict",
+        } as const),
+        ok: false,
+      });
+    case "campaign_live":
+      return Object.freeze({
+        error: Object.freeze({
+          code: "role_campaign_live",
           kind: "conflict",
         } as const),
         ok: false,

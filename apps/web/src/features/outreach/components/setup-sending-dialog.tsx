@@ -352,7 +352,7 @@ export function SetupSendingDialog({
       inbox.localPart.trim() !== "" &&
       inbox.firstName.trim() !== "" &&
       inbox.lastName.trim() !== "" &&
-      inbox.signatureText.trim() !== "",
+      inbox.title.trim() !== "",
   );
   const domainRefused =
     availability.status === "taken" || availability.status === "restricted";
@@ -480,8 +480,8 @@ export function SetupSendingDialog({
           return t("order.fields.lastNameInvalid");
         case "localPart":
           return t("order.fields.localPartInvalid");
-        case "signatureText":
-          return t("order.fields.signatureInvalid");
+        case "title":
+          return t("order.fields.titleInvalid");
       }
     }
     if (state.code === "order-refused") {

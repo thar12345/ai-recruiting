@@ -56,7 +56,7 @@ const fieldOrder: readonly InboxFieldName[] = Object.freeze([
   "localPart",
   "firstName",
   "lastName",
-  "signatureText",
+  "title",
 ]);
 
 function ConfirmButton({ disabled }: Readonly<{ disabled: boolean }>) {
@@ -185,8 +185,8 @@ export function AddMailboxDialog({
         return t("order.fields.lastNameInvalid");
       case "localPart":
         return t("order.fields.localPartInvalid");
-      case "signatureText":
-        return t("order.fields.signatureInvalid");
+      case "title":
+        return t("order.fields.titleInvalid");
     }
   }
 
@@ -253,11 +253,7 @@ export function AddMailboxDialog({
           <input type="hidden" name="localPart" value={draft.localPart} />
           <input type="hidden" name="firstName" value={draft.firstName} />
           <input type="hidden" name="lastName" value={draft.lastName} />
-          <input
-            type="hidden"
-            name="signatureText"
-            value={draft.signatureText}
-          />
+          <input type="hidden" name="title" value={draft.title} />
 
           <div className="mt-4">
             <AddMailboxFeedback id={feedbackId} state={state} />

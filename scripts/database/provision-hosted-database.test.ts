@@ -292,6 +292,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 38"]),
     version: "20260904060000",
   }),
+  Object.freeze({
+    filename: "20260904070000_mailbox_title.sql",
+    name: "mailbox_title",
+    statements: Object.freeze(["select 39"]),
+    version: "20260904070000",
+  }),
 ]);
 
 test("accepts a pristine hosted project without querying an absent migration ledger", async () => {

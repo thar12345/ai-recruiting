@@ -25,7 +25,6 @@ function observation(
     firstName: "Sample",
     lastName: "Mailbox",
     setupPending: false,
-    signature: "Sample Mailbox\nSample Company",
     slowRampEnabled: true,
     warmupStartedAt: startedAt,
     warmupStatus: "active",
@@ -235,41 +234,33 @@ describe("identityDiffers", () => {
   const stored = Object.freeze({
     firstName: "Sample",
     lastName: "Mailbox",
-    signatureText: "Sample Mailbox\nSample Company",
+    title: "Sample Title",
   });
 
-  it("ignores surrounding whitespace and line-ending differences", () => {
+  it("ignores surrounding whitespace", () => {
     expect(
-      identityDiffers(stored, {
-        firstName: " Sample ",
-        lastName: "Mailbox",
-        signature: "Sample Mailbox\r\nSample Company\r\n",
-      }),
+      identityDiffers(stored, { firstName: " Sample ", lastName: "Mailbox" }),
     ).toBe(false);
   });
 
-  it("treats a changed name, a changed case, or a missing signature as a difference", () => {
+  it("treats a changed name or a changed case as a difference", () => {
     expect(
-      identityDiffers(stored, {
-        firstName: "Sample",
-        lastName: "Inbox",
-        signature: stored.signatureText,
-      }),
+      identityDiffers(stored, { firstName: "Sample", lastName: "Inbox" }),
     ).toBe(true);
     expect(
-      identityDiffers(stored, {
-        firstName: "sample",
-        lastName: "Mailbox",
-        signature: stored.signatureText,
-      }),
+      identityDiffers(stored, { firstName: "sample", lastName: "Mailbox" }),
     ).toBe(true);
+  });
+
+  // The provider holds no title, so a corrected one is nothing to carry there.
+  // The effect subject still changes, which is what identityHash is for.
+  it("does not report a difference the provider could not be holding", () => {
     expect(
-      identityDiffers(stored, {
-        firstName: "Sample",
-        lastName: "Mailbox",
-        signature: null,
-      }),
-    ).toBe(true);
+      identityDiffers(
+        { firstName: "Sample", lastName: "Mailbox", title: "Different Title" },
+        { firstName: "Sample", lastName: "Mailbox" },
+      ),
+    ).toBe(false);
   });
 });
 
@@ -278,7 +269,7 @@ describe("identityHash", () => {
     const base = identityHash({
       firstName: "Sample",
       lastName: "Mailbox",
-      signatureText: "Sample Mailbox\nSample Company",
+      title: "Sample Title",
     });
 
     expect(base).toMatch(/^[0-9a-f]{32}$/u);
@@ -286,21 +277,21 @@ describe("identityHash", () => {
       identityHash({
         firstName: " Sample",
         lastName: "Mailbox ",
-        signatureText: "Sample Mailbox\r\nSample Company",
+        title: " Sample Title ",
       }),
     ).toBe(base);
     expect(
       identityHash({
         firstName: "Sample",
         lastName: "Inbox",
-        signatureText: "Sample Mailbox\nSample Company",
+        title: "Sample Title",
       }),
     ).not.toBe(base);
     expect(
       identityHash({
         firstName: "Sample",
         lastName: "Mailbox",
-        signatureText: "Sample Mailbox",
+        title: "Different Title",
       }),
     ).not.toBe(base);
   });

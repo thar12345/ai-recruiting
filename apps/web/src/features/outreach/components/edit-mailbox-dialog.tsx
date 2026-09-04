@@ -34,7 +34,7 @@ import {
 import type { OutreachInboxView } from "@/features/outreach/sending-view-model";
 
 /**
- * PRD V1-OUT-3. A misspelled name or a signature that reads wrong is worth
+ * PRD V1-OUT-3. A misspelled name or a title that reads wrong is worth
  * correcting while the mailbox has never sent; afterwards it is a matter of
  * record and this dialog is not offered at all. The address is shown rather
  * than asked for, because the provider created that account.
@@ -66,7 +66,7 @@ const fieldRefusalCodes: ReadonlySet<string> = new Set([
 const fieldOrder: readonly InboxFieldName[] = Object.freeze([
   "firstName",
   "lastName",
-  "signatureText",
+  "title",
 ]);
 
 /**
@@ -134,7 +134,7 @@ export function EditMailboxDialog({
     firstName: inbox.firstName,
     lastName: inbox.lastName,
     localPart: inbox.localPart,
-    signatureText: inbox.signatureText,
+    title: inbox.title,
   }));
 
   function fieldIssue(field: InboxFieldName): string | null {
@@ -152,8 +152,8 @@ export function EditMailboxDialog({
         return t("order.fields.lastNameInvalid");
       case "localPart":
         return t("order.fields.localPartInvalid");
-      case "signatureText":
-        return t("order.fields.signatureInvalid");
+      case "title":
+        return t("order.fields.titleInvalid");
     }
   }
 
@@ -215,11 +215,7 @@ export function EditMailboxDialog({
 
           <input type="hidden" name="firstName" value={draft.firstName} />
           <input type="hidden" name="lastName" value={draft.lastName} />
-          <input
-            type="hidden"
-            name="signatureText"
-            value={draft.signatureText}
-          />
+          <input type="hidden" name="title" value={draft.title} />
 
           <div className="mt-4">
             <EditMailboxFeedback id={feedbackId} state={state} />

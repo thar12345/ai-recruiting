@@ -364,10 +364,10 @@ async function insertDispatchFixture(
     await owner.query(
       `insert into app.sending_inboxes (
          id, sending_domain_id, company_id, local_part, email,
-         first_name, last_name, signature_text, warmup_status
+         first_name, last_name, title, warmup_status
        ) values (
          $1::uuid, $2::uuid, $3::uuid, 'first', $4::text,
-         'Runtime', 'Mailbox', 'Runtime Mailbox', 'not_started'
+         'Runtime', 'Mailbox', 'Runtime Title', 'not_started'
        )`,
       [
         fixture.sendingInboxId,

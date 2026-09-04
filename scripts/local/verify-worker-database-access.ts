@@ -642,7 +642,7 @@ async function createSendingSyncRows(
       await owner.query(
         `insert into app.sending_inboxes (
            id, sending_domain_id, company_id, local_part, email,
-           first_name, last_name, signature_text, warmup_status
+           first_name, last_name, title, warmup_status
          ) values (
            $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text,
            $6::text, 'Mailbox', $7::text, 'not_started'
@@ -654,7 +654,7 @@ async function createSendingSyncRows(
           mailbox,
           fixture.mailboxes[mailbox].email,
           mailbox,
-          `${mailbox} Mailbox`,
+          `${mailbox} Title`,
         ],
       );
     }
@@ -1048,7 +1048,6 @@ async function verifyProvisioning(
       mailbox.email !== fixture.mailboxes[label].email ||
       mailbox.firstName !== label ||
       mailbox.lastName !== "Mailbox" ||
-      mailbox.signatureText !== `${label} Mailbox` ||
       mailbox.warmupStatus !== "not_started"
     ) {
       fail();

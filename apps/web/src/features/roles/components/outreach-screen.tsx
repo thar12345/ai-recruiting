@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { composeSenderClosing } from "@provena/domain";
 import {
   CheckCircle2Icon,
   ChevronDownIcon,
@@ -182,8 +183,16 @@ const SEQUENCE_STEPS = [
 const PREVIEW = {
   body: "Alex — saw you built the outbound motion at Mercury from scratch. Sarah (Warp's founder) is hiring one senior SDR to own outbound end-to-end. Worth a look?",
   candidate: "Alex Rivera",
+  // The closing is composed rather than written into this fixture, so the
+  // preview shows the exact shape the send path will use once copy generation
+  // lands: the sender's name, then their title beside the Company.
+  closing: composeSenderClosing({
+    companyName: CAMPAIGN.company,
+    firstName: "Sarah",
+    lastName: "Chen",
+    title: "Head of Talent",
+  }),
   email: "alex.rivera@gmail.com",
-  signature: "Sarah",
 } as const;
 
 const READY_CANDIDATES = [
@@ -618,7 +627,7 @@ function SequenceCard({ state }: { state: OutreachState }) {
                   </div>
                 </dl>
                 <p className="text-sm leading-relaxed">{PREVIEW.body}</p>
-                <p className="text-sm">{PREVIEW.signature}</p>
+                <p className="text-sm whitespace-pre-line">{PREVIEW.closing}</p>
               </CardContent>
               <CardFooter>
                 <p className="text-xs text-muted-foreground">

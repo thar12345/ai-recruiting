@@ -100,7 +100,6 @@ describe("InMemoryProvisioningStore", () => {
           lastName: "Mailbox",
           localPart: "first",
           sendingInboxId: firstId,
-          signatureText: "Sample Mailbox",
           warmupStatus: "not_started",
         },
         expect.objectContaining({

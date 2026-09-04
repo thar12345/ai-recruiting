@@ -32,14 +32,18 @@ export type ObservedMailboxWarmupStatus =
 export type StoredMailboxIdentity = Readonly<{
   firstName: string;
   lastName: string;
-  signatureText: string;
+  title: string;
 }>;
 
-/** The identity the provider reports; a provider may hold no signature at all. */
+/**
+ * The identity the provider reports. Only the two names: the provider composes
+ * the From name from them and holds nothing else about the person. The title
+ * lives on Provena's side alone, because the closing that uses it is composed
+ * into the message rather than appended by the provider.
+ */
 export type ObservedMailboxIdentity = Readonly<{
   firstName: string;
   lastName: string;
-  signature: string | null;
 }>;
 
 export type ObservedMailbox = ObservedMailboxIdentity &
@@ -248,18 +252,11 @@ function normalizeName(value: string): string {
 }
 
 /**
- * A signature is compared and hashed with its line endings normalized: the
- * provider may store it with CRLF where Provena stored LF, and that
- * difference is not an edit.
- */
-function normalizeSignature(value: string | null): string {
-  return (value ?? "").replaceAll("\r\n", "\n").replaceAll("\r", "\n").trim();
-}
-
-/**
- * Whether the provider's copy of the identity differs from Provena's. Names
- * are compared case-sensitively after trimming, because a changed
- * capitalization is a change the person asked for.
+ * Whether the provider's copy of the identity differs from Provena's. Only the
+ * two names, because they are all the provider holds: a corrected title changes
+ * nothing there and so is nothing to carry. Names are compared case-sensitively
+ * after trimming, because a changed capitalization is a change the person asked
+ * for.
  */
 export function identityDiffers(
   stored: StoredMailboxIdentity,
@@ -267,9 +264,7 @@ export function identityDiffers(
 ): boolean {
   return (
     normalizeName(stored.firstName) !== normalizeName(observed.firstName) ||
-    normalizeName(stored.lastName) !== normalizeName(observed.lastName) ||
-    normalizeSignature(stored.signatureText) !==
-      normalizeSignature(observed.signature)
+    normalizeName(stored.lastName) !== normalizeName(observed.lastName)
   );
 }
 
@@ -279,12 +274,16 @@ export function identityDiffers(
  * hashes the same on every run, and an edit produces a new effect. It is the
  * hex of the version-5 UUID the effect-subject derivation produces, so the
  * domain has one digest and the hash contains no name.
+ *
+ * The title is part of the identity Provena stores even though only the names
+ * reach the provider, so it is part of the digest: an effect subject says which
+ * identity was carried, and two identities that differ are not the same one.
  */
 export function identityHash(identity: StoredMailboxIdentity): string {
   return deriveEffectSubject(provenaEffectSubjectNamespace, [
-    "mailbox-identity-v1",
+    "mailbox-identity-v2",
     normalizeName(identity.firstName),
     normalizeName(identity.lastName),
-    normalizeSignature(identity.signatureText),
+    normalizeName(identity.title),
   ]).replaceAll("-", "");
 }

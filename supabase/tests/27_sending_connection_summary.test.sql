@@ -171,7 +171,7 @@ set local role provena_migrator;
 -- required by every position past `not_started`.
 insert into app.sending_inboxes (
   id, sending_domain_id, company_id, local_part, email,
-  first_name, last_name, signature_text, warmup_status, warmup_started_at,
+  first_name, last_name, title, warmup_status, warmup_started_at,
   retired_at
 )
 values
@@ -180,14 +180,14 @@ values
     '00000000-0000-4000-8000-000000002741',
     '00000000-0000-4000-8000-000000002721',
     'ava', 'ava@connectionsummarycareers.example',
-    'Ava', 'Fixture', 'Ava Fixture', 'not_started', null, null
+    'Ava', 'Fixture', 'Ava Title', 'not_started', null, null
   ),
   (
     '00000000-0000-4000-8000-000000002752',
     '00000000-0000-4000-8000-000000002741',
     '00000000-0000-4000-8000-000000002721',
     'ben', 'ben@connectionsummarycareers.example',
-    'Ben', 'Fixture', 'Ben Fixture', 'warming',
+    'Ben', 'Fixture', 'Ben Title', 'warming',
     '2026-09-01T06:00:00Z'::timestamptz, null
   ),
   (
@@ -195,7 +195,7 @@ values
     '00000000-0000-4000-8000-000000002741',
     '00000000-0000-4000-8000-000000002721',
     'cal', 'cal@connectionsummarycareers.example',
-    'Cal', 'Fixture', 'Cal Fixture', 'warming',
+    'Cal', 'Fixture', 'Cal Title', 'warming',
     '2026-09-01T06:00:00Z'::timestamptz, null
   ),
   (
@@ -203,7 +203,7 @@ values
     '00000000-0000-4000-8000-000000002741',
     '00000000-0000-4000-8000-000000002721',
     'dee', 'dee@connectionsummarycareers.example',
-    'Dee', 'Fixture', 'Dee Fixture', 'ready',
+    'Dee', 'Fixture', 'Dee Title', 'ready',
     '2026-08-01T06:00:00Z'::timestamptz, null
   ),
   (
@@ -211,7 +211,7 @@ values
     '00000000-0000-4000-8000-000000002741',
     '00000000-0000-4000-8000-000000002721',
     'eve', 'eve@connectionsummarycareers.example',
-    'Eve', 'Fixture', 'Eve Fixture', 'paused',
+    'Eve', 'Fixture', 'Eve Title', 'paused',
     '2026-08-01T06:00:00Z'::timestamptz, null
   ),
   (
@@ -219,14 +219,14 @@ values
     '00000000-0000-4000-8000-000000002741',
     '00000000-0000-4000-8000-000000002721',
     'fay', 'fay@connectionsummarycareers.example',
-    'Fay', 'Fixture', 'Fay Fixture', 'failed', null, null
+    'Fay', 'Fixture', 'Fay Title', 'failed', null, null
   ),
   (
     '00000000-0000-4000-8000-000000002757',
     '00000000-0000-4000-8000-000000002741',
     '00000000-0000-4000-8000-000000002721',
     'gil', 'gil@connectionsummarycareers.example',
-    'Gil', 'Fixture', 'Gil Fixture', 'retired', null,
+    'Gil', 'Fixture', 'Gil Title', 'retired', null,
     pg_catalog.transaction_timestamp()
   ),
   -- Retired while still labelled `ready`: the constraint ties the `retired`
@@ -237,7 +237,7 @@ values
     '00000000-0000-4000-8000-000000002741',
     '00000000-0000-4000-8000-000000002721',
     'hal', 'hal@connectionsummarycareers.example',
-    'Hal', 'Fixture', 'Hal Fixture', 'ready',
+    'Hal', 'Fixture', 'Hal Title', 'ready',
     '2026-08-01T06:00:00Z'::timestamptz,
     pg_catalog.transaction_timestamp()
   );

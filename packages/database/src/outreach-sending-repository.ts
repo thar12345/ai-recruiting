@@ -45,7 +45,7 @@ const maximumIdempotencyKeyLength = 200;
 const maximumLocalPartLength = 64;
 const maximumTextLength = 2_000;
 const maximumPersonNameLength = 60;
-const maximumSignatureLength = 2_000;
+const maximumTitleLength = 60;
 const failureMessage = "Invalid outreach sending result.";
 
 const domainStatuses: ReadonlySet<string> = new Set(sendingDomainStatuses);
@@ -97,7 +97,6 @@ const inboxKeys = Object.freeze([
   "inboxLastName",
   "inboxLocalPart",
   "inboxProviderReportedDailyCap",
-  "inboxSignatureText",
   "inboxRetiredAt",
   "inboxSafeToSendAt",
   "inboxSlowRampEnabled",
@@ -105,6 +104,7 @@ const inboxKeys = Object.freeze([
   "inboxWarmupHealthScore",
   "inboxWarmupInboxCount",
   "inboxWarmupSentCount",
+  "inboxTitle",
   "inboxWarmupStartedAt",
   "inboxWarmupStatus",
 ] as const);
@@ -173,6 +173,7 @@ const retireOutcomes: ReadonlySet<string> = new Set([
   "role_not_found",
   "nothing_to_retire",
   "has_sent",
+  "campaign_live",
 ]);
 const launchOutcomes: ReadonlySet<string> = new Set([
   "launched",
@@ -365,8 +366,8 @@ function mapInbox(row: unknown): SendingInboxSnapshot {
       32_767,
     ),
     retiredAt: readNullableDate(row.inboxRetiredAt),
-    signatureText: readText(row.inboxSignatureText),
     slowRampEnabled: readBoolean(row.inboxSlowRampEnabled),
+    title: readText(row.inboxTitle),
     warmupEnabled: readBoolean(row.inboxWarmupEnabled),
     warmupInboxCount: readNullableSmallInt(
       row.inboxWarmupInboxCount,
@@ -390,7 +391,7 @@ const retiredMailboxKeys = Object.freeze([
   "firstName",
   "lastName",
   "localPart",
-  "signatureText",
+  "title",
 ] as const);
 
 /**
@@ -410,7 +411,7 @@ function readRetiredMailboxes(
         firstName: readText(entry.firstName),
         lastName: readText(entry.lastName),
         localPart: readText(entry.localPart),
-        signatureText: readText(entry.signatureText),
+        title: readText(entry.title),
       });
     }),
   );
@@ -443,7 +444,7 @@ export function createOutreachSendingRepository(
         loaded.inbox_local_part as "inboxLocalPart",
         loaded.inbox_first_name as "inboxFirstName",
         loaded.inbox_last_name as "inboxLastName",
-        loaded.inbox_signature_text as "inboxSignatureText",
+        loaded.inbox_title as "inboxTitle",
         loaded.inbox_email as "inboxEmail",
         loaded.inbox_warmup_status as "inboxWarmupStatus",
         loaded.inbox_warmup_enabled as "inboxWarmupEnabled",
@@ -491,8 +492,8 @@ export function createOutreachSendingRepository(
           command.firstName.length > maximumPersonNameLength ||
           command.lastName.trim() === "" ||
           command.lastName.length > maximumPersonNameLength ||
-          command.signatureText.trim() === "" ||
-          command.signatureText.length > maximumSignatureLength
+          command.title.trim() === "" ||
+          command.title.length > maximumTitleLength
         ) {
           fail();
         }
@@ -509,7 +510,7 @@ export function createOutreachSendingRepository(
             ${command.localPart}::extensions.citext,
             ${command.firstName}::pg_catalog.text,
             ${command.lastName}::pg_catalog.text,
-            ${command.signatureText}::pg_catalog.text,
+            ${command.title}::pg_catalog.text,
             ${command.idempotencyKey}::pg_catalog.text,
             ${correlationId}::pg_catalog.uuid
           ) as added
@@ -803,8 +804,8 @@ export function createOutreachSendingRepository(
               inbox.firstName.length > maximumPersonNameLength ||
               inbox.lastName.trim() === "" ||
               inbox.lastName.length > maximumPersonNameLength ||
-              inbox.signatureText.trim() === "" ||
-              inbox.signatureText.length > maximumSignatureLength,
+              inbox.title.trim() === "" ||
+              inbox.title.length > maximumTitleLength,
           )
         ) {
           fail();
@@ -865,8 +866,8 @@ export function createOutreachSendingRepository(
           command.firstName.length > maximumPersonNameLength ||
           command.lastName.trim() === "" ||
           command.lastName.length > maximumPersonNameLength ||
-          command.signatureText.trim() === "" ||
-          command.signatureText.length > maximumSignatureLength
+          command.title.trim() === "" ||
+          command.title.length > maximumTitleLength
         ) {
           fail();
         }
@@ -879,7 +880,7 @@ export function createOutreachSendingRepository(
             ${sendingInboxId}::pg_catalog.uuid,
             ${command.firstName}::pg_catalog.text,
             ${command.lastName}::pg_catalog.text,
-            ${command.signatureText}::pg_catalog.text,
+            ${command.title}::pg_catalog.text,
             ${correlationId}::pg_catalog.uuid
           ) as updated
         `;

@@ -72,7 +72,7 @@ const inboxRow = Object.freeze({
   inboxProviderReportedDailyCap: 12,
   inboxRetiredAt: null,
   inboxSafeToSendAt: orderedAt,
-  inboxSignatureText: "Sarah",
+  inboxTitle: "Head of Talent",
   inboxSlowRampEnabled: true,
   inboxWarmupEnabled: true,
   inboxWarmupHealthScore: 96,
@@ -113,7 +113,7 @@ function setupCommand(
         firstName: "Sarah",
         lastName: "Chen",
         localPart: "sarah",
-        signatureText: "Sarah",
+        title: "Head of Talent",
       },
     ]),
     roleId,
@@ -132,7 +132,7 @@ function mailboxCommand(
     lastName: "Diaz",
     localPart: "ana",
     roleId,
-    signatureText: "Ana Diaz",
+    title: "Recruiting Lead",
     ...overrides,
   });
 }
@@ -181,7 +181,7 @@ describe("loading the Role outreach setup", () => {
         localPart: "sarah",
         providerReportedDailyCap: 12,
         retiredAt: null,
-        signatureText: "Sarah",
+        title: "Head of Talent",
         slowRampEnabled: true,
         warmupEnabled: true,
         warmupInboxCount: 118,
@@ -424,13 +424,13 @@ describe("setting up a Role's sending", () => {
             firstName: "Sarah",
             lastName: "Chen",
             localPart: "sarah",
-            signatureText: "Sarah",
+            title: "Head of Talent",
           },
           {
             firstName: "Priya",
             lastName: "Raman",
             localPart: "priya",
-            signatureText: "Priya",
+            title: "Recruiting Lead",
           },
         ]),
       }),
@@ -444,13 +444,13 @@ describe("setting up a Role's sending", () => {
           firstName: "Sarah",
           lastName: "Chen",
           localPart: "sarah",
-          signatureText: "Sarah",
+          title: "Head of Talent",
         },
         {
           firstName: "Priya",
           lastName: "Raman",
           localPart: "priya",
-          signatureText: "Priya",
+          title: "Recruiting Lead",
         },
       ]),
     );
@@ -483,14 +483,14 @@ describe("setting up a Role's sending", () => {
     ["a blank idempotency key", { idempotencyKey: "   " }],
     ["an unusable correlation identifier", { correlationId: "not-a-uuid" }],
     [
-      "a blank signature",
+      "a blank title",
       {
         inboxes: Object.freeze([
           {
             firstName: "Sarah",
             lastName: "Chen",
             localPart: "sarah",
-            signatureText: "",
+            title: "",
           },
         ]),
       },
@@ -503,7 +503,7 @@ describe("setting up a Role's sending", () => {
             firstName: "  ",
             lastName: "Chen",
             localPart: "sarah",
-            signatureText: "Sarah",
+            title: "Head of Talent",
           },
         ]),
       },
@@ -516,7 +516,7 @@ describe("setting up a Role's sending", () => {
             firstName: "Sarah",
             lastName: "",
             localPart: "sarah",
-            signatureText: "Sarah",
+            title: "Head of Talent",
           },
         ]),
       },
@@ -529,7 +529,7 @@ describe("setting up a Role's sending", () => {
             firstName: "Sarah",
             lastName: "C".repeat(61),
             localPart: "sarah",
-            signatureText: "Sarah",
+            title: "Head of Talent",
           },
         ]),
       },
@@ -615,7 +615,7 @@ describe("adding a mailbox to an ordered domain", () => {
     ["no first name", { firstName: " " }],
     ["no last name", { lastName: "" }],
     ["a last name the column would refuse", { lastName: "D".repeat(61) }],
-    ["a blank signature", { signatureText: "" }],
+    ["a blank title", { title: "" }],
   ])("refuses to send a command with %s", async (_label, overrides) => {
     const execute = executorReturning([addedRow]);
 
@@ -739,7 +739,7 @@ describe("correcting a mailbox identity", () => {
     firstName: "Sarah",
     lastName: "Chen-Okafor",
     sendingInboxId: inboxId,
-    signatureText: "Sarah Chen-Okafor, Warp",
+    title: "Head of Recruiting",
   });
 
   it("sends the identity to the guarded door and maps the outcome", async () => {
@@ -759,7 +759,7 @@ describe("correcting a mailbox identity", () => {
       inboxId,
       "Sarah",
       "Chen-Okafor",
-      "Sarah Chen-Okafor, Warp",
+      "Head of Recruiting",
       correlationId,
     ]);
   });
@@ -780,9 +780,9 @@ describe("correcting a mailbox identity", () => {
   it.each([
     ["a blank first name", { firstName: "   " }],
     ["a blank last name", { lastName: "" }],
-    ["a blank signature", { signatureText: " " }],
+    ["a blank title", { title: " " }],
     ["an over-long first name", { firstName: "S".repeat(61) }],
-    ["an over-long signature", { signatureText: "S".repeat(2_001) }],
+    ["an over-long title", { title: "T".repeat(61) }],
     ["a mailbox identifier that is not a UUID", { sendingInboxId: "sarah" }],
   ])("refuses %s before querying", async (_label, overrides) => {
     const execute = executorReturning([{ outcome: "updated" }]);
@@ -816,7 +816,7 @@ describe("retiring a Role's sending", () => {
     firstName: "Sarah",
     lastName: "Chen",
     localPart: "sarah",
-    signatureText: "Sarah Chen, Warp",
+    title: "Head of Talent",
   });
 
   it("maps the retired mailboxes the dialog reopens with", async () => {
@@ -849,6 +849,7 @@ describe("retiring a Role's sending", () => {
 
   it.each([
     "actor_forbidden",
+    "campaign_live",
     "has_sent",
     "nothing_to_retire",
     "role_not_found",

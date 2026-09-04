@@ -275,7 +275,7 @@ values
 
 insert into app.sending_inboxes (
   id, sending_domain_id, company_id, local_part, email,
-  first_name, last_name, signature_text,
+  first_name, last_name, title,
   warmup_status, warmup_started_at, warmup_health_score,
   provider_reported_daily_cap, health_status, provider_connection_id,
   retired_at
@@ -286,7 +286,7 @@ values
     '00000000-0000-4000-8000-000000002641',
     '00000000-0000-4000-8000-000000002621',
     'ana', 'ana@refusedcardcareers.example',
-    'Ana', 'Fixture', 'Ana Fixture',
+    'Ana', 'Fixture', 'Ana Title',
     'not_started', null, null, null, 'unknown', null, null
   ),
   (
@@ -294,7 +294,7 @@ values
     '00000000-0000-4000-8000-000000002641',
     '00000000-0000-4000-8000-000000002621',
     'bea', 'bea@refusedcardcareers.example',
-    'Bea', 'Fixture', 'Bea Fixture',
+    'Bea', 'Fixture', 'Bea Title',
     'not_started', null, null, null, 'unknown', null, null
   ),
   (
@@ -302,7 +302,7 @@ values
     '00000000-0000-4000-8000-000000002642',
     '00000000-0000-4000-8000-000000002621',
     'carl', 'carl@sentcardcareers.example',
-    'Carl', 'Fixture', 'Carl Fixture',
+    'Carl', 'Fixture', 'Carl Title',
     'warming', '2026-09-01T08:00:00Z'::timestamptz, 61, 12, 'warming',
     '00000000-0000-4000-8000-000000002681', null
   ),
@@ -311,7 +311,7 @@ values
     '00000000-0000-4000-8000-000000002643',
     '00000000-0000-4000-8000-000000002621',
     'dee', 'dee@archivedcardcareers.example',
-    'Dee', 'Fixture', 'Dee Fixture',
+    'Dee', 'Fixture', 'Dee Title',
     'not_started', null, null, null, 'unknown', null, null
   ),
   (
@@ -319,7 +319,7 @@ values
     '00000000-0000-4000-8000-000000002644',
     '00000000-0000-4000-8000-000000002621',
     'eve', 'eve@retiredcardcareers.example',
-    'Eve', 'Fixture', 'Eve Fixture',
+    'Eve', 'Fixture', 'Eve Title',
     'retired', null, null, null, 'unknown', null,
     pg_catalog.transaction_timestamp()
   );
@@ -450,7 +450,7 @@ select is(
       attempt.member_id,
       attempt.auth_user_id,
       '00000000-0000-4000-8000-000000002651',
-      'Anna', 'Fixture', 'Anna Fixture',
+      'Anna', 'Fixture', 'Head of Talent',
       '00000000-0000-4000-8000-000000002691'
     ) as refused
   ),
@@ -463,18 +463,18 @@ select is(
     select pg_catalog.array_agg(refused.outcome order by attempt.ordinal)
     from (
       values
-        (1, '  ', 'Fixture', 'Anna Fixture'),
-        (2, 'Anna', '', 'Anna Fixture'),
+        (1, '  ', 'Fixture', 'Head of Talent'),
+        (2, 'Anna', '', 'Head of Talent'),
         (3, 'Anna', 'Fixture', '   '),
-        (4, pg_catalog.repeat('A', 61), 'Fixture', 'Anna Fixture'),
-        (5, 'Anna', pg_catalog.repeat('F', 61), 'Anna Fixture'),
-        (6, 'Anna', 'Fixture', pg_catalog.repeat('S', 2001))
-    ) as attempt(ordinal, first_name, last_name, signature_text)
+        (4, pg_catalog.repeat('A', 61), 'Fixture', 'Head of Talent'),
+        (5, 'Anna', pg_catalog.repeat('F', 61), 'Head of Talent'),
+        (6, 'Anna', 'Fixture', pg_catalog.repeat('T', 61))
+    ) as attempt(ordinal, first_name, last_name, title)
     cross join lateral private.update_sending_inbox_identity(
       '00000000-0000-4000-8000-000000002611',
       '00000000-0000-4000-8000-000000002601',
       '00000000-0000-4000-8000-000000002651',
-      attempt.first_name, attempt.last_name, attempt.signature_text,
+      attempt.first_name, attempt.last_name, attempt.title,
       '00000000-0000-4000-8000-000000002691'
     ) as refused
   ),
@@ -482,7 +482,7 @@ select is(
     'invalid_request', 'invalid_request', 'invalid_request',
     'invalid_request', 'invalid_request', 'invalid_request'
   ]::text[],
-  'a blank or over-long name or signature is refused as invalid'
+  'a blank or over-long name or title is refused as invalid'
 );
 
 select is(
@@ -492,7 +492,7 @@ select is(
       '00000000-0000-4000-8000-000000002611',
       '00000000-0000-4000-8000-000000002601',
       '00000000-0000-4000-8000-000000002651',
-      'Anna', 'Fixture', 'Anna Fixture',
+      'Anna', 'Fixture', 'Head of Talent',
       null
     ) as refused
   ),
@@ -513,7 +513,7 @@ select is(
       '00000000-0000-4000-8000-000000002611',
       '00000000-0000-4000-8000-000000002601',
       attempt.inbox_id,
-      'Anna', 'Fixture', 'Anna Fixture',
+      'Anna', 'Fixture', 'Head of Talent',
       '00000000-0000-4000-8000-000000002691'
     ) as refused
   ),
@@ -528,7 +528,7 @@ select is(
       '00000000-0000-4000-8000-000000002611',
       '00000000-0000-4000-8000-000000002601',
       '00000000-0000-4000-8000-000000002653',
-      'Carla', 'Fixture', 'Carla Fixture',
+      'Carla', 'Fixture', 'Head of Talent',
       '00000000-0000-4000-8000-000000002691'
     ) as refused
   ),
@@ -552,7 +552,7 @@ select is(
     select pg_catalog.jsonb_build_object(
       'firstName', inbox_row.first_name,
       'lastName', inbox_row.last_name,
-      'signature', inbox_row.signature_text
+      'title', inbox_row.title
     )
     from app.sending_inboxes as inbox_row
     where inbox_row.id = '00000000-0000-4000-8000-000000002651'
@@ -560,7 +560,7 @@ select is(
   pg_catalog.jsonb_build_object(
     'firstName', 'Ana',
     'lastName', 'Fixture',
-    'signature', 'Ana Fixture'
+    'title', 'Ana Title'
   ),
   'no refusal changed the mailbox it was refused for'
 );
@@ -575,7 +575,7 @@ from private.update_sending_inbox_identity(
   '00000000-0000-4000-8000-000000002611',
   '00000000-0000-4000-8000-000000002601',
   '00000000-0000-4000-8000-000000002651',
-  '  Anna  ', '  Fixture-Okafor  ', '  Anna Fixture-Okafor, Card Commands  ',
+  '  Anna  ', '  Fixture-Okafor  ', '  Head of Recruiting  ',
   '00000000-0000-4000-8000-000000002691'
 ) as updated
 \gset
@@ -594,7 +594,7 @@ select is(
     select pg_catalog.jsonb_build_object(
       'firstName', inbox_row.first_name,
       'lastName', inbox_row.last_name,
-      'signature', inbox_row.signature_text,
+      'title', inbox_row.title,
       'email', inbox_row.email::text,
       'localPart', inbox_row.local_part
     )
@@ -604,7 +604,7 @@ select is(
   pg_catalog.jsonb_build_object(
     'firstName', 'Anna',
     'lastName', 'Fixture-Okafor',
-    'signature', 'Anna Fixture-Okafor, Card Commands',
+    'title', 'Head of Recruiting',
     'email', 'ana@refusedcardcareers.example',
     'localPart', 'ana'
   ),
@@ -621,7 +621,7 @@ select is(
   pg_catalog.jsonb_build_object(
     'sendingDomainId', '00000000-0000-4000-8000-000000002641',
     'changedFields',
-      pg_catalog.to_jsonb(array['firstName', 'lastName', 'signatureText'])
+      pg_catalog.to_jsonb(array['firstName', 'lastName', 'title'])
   ),
   'the audit names which parts of the identity moved and carries neither name'
 );
@@ -633,7 +633,7 @@ select is(
       '00000000-0000-4000-8000-000000002611',
       '00000000-0000-4000-8000-000000002601',
       '00000000-0000-4000-8000-000000002651',
-      'Anna', 'Fixture-Okafor', 'Anna Fixture-Okafor, Card Commands',
+      'Anna', 'Fixture-Okafor', 'Head of Recruiting',
       '00000000-0000-4000-8000-000000002691'
     ) as refused
   ),
@@ -792,13 +792,13 @@ select is(
       'localPart', 'ana',
       'firstName', 'Anna',
       'lastName', 'Fixture-Okafor',
-      'signatureText', 'Anna Fixture-Okafor, Card Commands'
+      'title', 'Head of Recruiting'
     ),
     pg_catalog.jsonb_build_object(
       'localPart', 'bea',
       'firstName', 'Bea',
       'lastName', 'Fixture',
-      'signatureText', 'Bea Fixture'
+      'title', 'Bea Title'
     )
   ),
   'the retired mailboxes come back in address order so the dialog can reopen with them'
@@ -880,7 +880,7 @@ select is(
           'localPart', 'ana',
           'firstName', 'Anna',
           'lastName', 'Fixture-Okafor',
-          'signatureText', 'Anna Fixture-Okafor, Card Commands'
+          'title', 'Head of Recruiting'
         )
       ),
       'card-commands-reuse',
@@ -904,13 +904,13 @@ from private.setup_role_sending(
       'localPart', 'ana',
       'firstName', 'Anna',
       'lastName', 'Fixture-Okafor',
-      'signatureText', 'Anna Fixture-Okafor, Card Commands'
+      'title', 'Head of Recruiting'
     ),
     pg_catalog.jsonb_build_object(
       'localPart', 'bea',
       'firstName', 'Bea',
       'lastName', 'Fixture',
-      'signatureText', 'Bea Fixture'
+      'title', 'Bea Title'
     )
   ),
   'card-commands-replacement',
@@ -965,7 +965,7 @@ select is(
           'localPart', 'ana',
           'firstName', 'Anna',
           'lastName', 'Fixture-Okafor',
-          'signatureText', 'Anna Fixture-Okafor, Card Commands'
+          'title', 'Head of Recruiting'
         )
       ),
       'card-commands-third',

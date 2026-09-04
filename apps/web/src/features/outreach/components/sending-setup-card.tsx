@@ -220,7 +220,14 @@ function InboxRow({
     <li className="flex flex-col gap-3 rounded-lg bg-muted/50 p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-medium">{inbox.sendsAs}</span>
+          {/*
+            The title sits with the name because the two are what the composed
+            closing puts in front of a candidate; on a narrow row it truncates
+            rather than pushing the address off.
+          */}
+          <span className="truncate font-medium">
+            {t("inbox.sendsAs", { name: inbox.sendsAs, title: inbox.title })}
+          </span>
           <span className="truncate text-xs text-muted-foreground">
             {inbox.email}
           </span>
@@ -472,6 +479,11 @@ function DomainFailureAlert({
     switch (state.code) {
       case "sending-has-sent":
         return t("retire.feedback.hasSent");
+      // Unreachable through this card: it renders only on a refused order, and
+      // a refused order never passed the launch gate. The database refuses it
+      // anyway, so the refusal has somewhere to be said.
+      case "sending-campaign-live":
+        return t("retire.feedback.campaignLive");
       case "nothing-to-retire":
         return t("retire.feedback.nothingToRetire");
       case "not-found":

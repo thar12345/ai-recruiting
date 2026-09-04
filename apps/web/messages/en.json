@@ -1454,6 +1454,7 @@
         },
         "inbox": {
           "campaignInbox": "Campaign inbox",
+          "sendsAs": "{name} · {title}",
           "gateSeparator": " · ",
           "progressValue": "{percent, number}% through warmup",
           "readyLine": "Ready to send from",
@@ -1500,19 +1501,19 @@
             "domainDescription": "Defaults to the client name followed by careers.com. Edit it if the client wants a different lookalike, such as warprecruiting.com. Availability is checked when you leave the field and the whole order is checked when you confirm.",
             "domainInvalid": "Enter a domain name such as warprecruiting.com — lowercase letters, numbers and hyphens, with at least one dot and no scheme.",
             "inboxes": "Mailboxes",
-            "inboxesDescription": "Each mailbox is one person, and mail from it is signed by them. Up to three, at fifteen emails a day each.",
+            "inboxesDescription": "Each mailbox is one person, and every email closes with their name and title. Up to three, at fifteen emails a day each.",
             "localPartLabel": "Mailbox address",
             "firstName": "First name",
             "firstNameInvalid": "Enter a first name of up to 60 characters.",
             "lastName": "Last name",
             "lastNameInvalid": "Enter a last name of up to 60 characters.",
-            "signatureLabel": "Signs off as",
-            "signatureInvalid": "Enter a signature of up to 2,000 characters.",
+            "titleLabel": "Title",
+            "titleInvalid": "Enter a title of up to 60 characters.",
             "atDomain": "@{domain}",
             "mailboxAddress": "{localPart}@{domain}",
             "localPartHint": "The part before the @.",
             "localPartInvalid": "Use letters and numbers, separated by dots, hyphens or underscores.",
-            "signatureHint": "How the email ends, under the last line.",
+            "titleHint": "What this person does, such as Head of Talent. Every email closes with their name and this.",
             "mailboxHeading": "Mailbox {position, number}"
           },
           "feedback": {
@@ -1522,7 +1523,7 @@
             "inboxFields": "Check {count, plural, one {mailbox} other {mailboxes}} {positions}.",
             "inboxRequired": "Order at least one inbox.",
             "roleMissing": "This role no longer exists.",
-            "invalid": "Check the domain, inbox names, and sender identity.",
+            "invalid": "Check the domain, inbox names, and each sender's title.",
             "roleAlreadySetUp": "This role already has sending set up.",
             "tooManyInboxes": "A role can have at most three mailboxes."
           },
@@ -1627,7 +1628,7 @@
         "editMailbox": {
           "trigger": "Edit {mailbox}",
           "title": "Edit who this mailbox sends as",
-          "description": "Change the name recipients see on mail from {mailbox}, and the signature that closes it. The address does not change.",
+          "description": "Change the name recipients see on mail from {mailbox}, and the title that closes it. The address does not change.",
           "confirm": "Save changes",
           "confirmPending": "Saving…",
           "syncDescription": "The change reaches the sending provider at the next warmup sync, usually within fifteen minutes.",
@@ -1646,6 +1647,7 @@
           "confirmPending": "Retiring…",
           "feedback": {
             "hasSent": "This domain has already sent mail, so it cannot be retired. Ask Provena what to do next.",
+            "campaignLive": "This role's campaign has launched on this domain, so it cannot be retired. Ask Provena what to do next.",
             "nothingToRetire": "This role has no sending domain to retire. Reload the page.",
             "invalid": "The domain could not be retired. Reload the page and try again."
           }

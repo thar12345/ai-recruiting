@@ -177,7 +177,6 @@ export type MailboxObservation = Readonly<{
   firstName: string;
   lastName: string;
   setupPending: boolean;
-  signature: string | null;
   /** Null when the provider has not recorded the setting either way. */
   slowRampEnabled: boolean | null;
   warmupScore: number | null;
@@ -197,13 +196,14 @@ export type WarmupAnalytics = Readonly<{
 
 /**
  * A partial update. An omitted field is left as the provider has it; the daily
- * limit is not settable here by design.
+ * limit is not settable here by design, and neither is the account signature:
+ * Provena composes the closing into the message, so the provider's signature is
+ * left at the null it starts as.
  */
 export type MailboxConfiguration = Readonly<{
   email: string;
   firstName?: string;
   lastName?: string;
-  signature?: string;
   slowRamp?: boolean;
 }>;
 
@@ -337,15 +337,14 @@ type SendingInfrastructureCall = {
 }[SendingInfrastructureMethod];
 
 /**
- * The loggable projection of a call. Contains no address, name, signature, or
- * domain name: a domain name identifies the client it was bought for, so only
- * its length crosses, on the same terms as an outreach body.
+ * The loggable projection of a call. Contains no address, name, or domain
+ * name: a domain name identifies the client it was bought for, so only its
+ * length crosses, on the same terms as an outreach body.
  */
 export type SendingInfrastructureCallDescription = Readonly<{
   call: SendingInfrastructureCallName;
   domainNameLength: number | null;
   mailboxCount: number | null;
-  signatureLength: number | null;
 }>;
 
 function describeCall(
@@ -359,7 +358,6 @@ function describeCall(
         call: sendingInfrastructureCallNames[call.method],
         domainNameLength: null,
         mailboxCount: null,
-        signatureLength: null,
       });
     case "checkDomainAvailability":
     case "suggestSimilarDomains":
@@ -368,7 +366,6 @@ function describeCall(
         call: sendingInfrastructureCallNames[call.method],
         domainNameLength: call.input.domainName.length,
         mailboxCount: null,
-        signatureLength: null,
       });
     case "simulateDomainOrder":
     case "placeDomainOrder":
@@ -376,7 +373,6 @@ function describeCall(
         call: sendingInfrastructureCallNames[call.method],
         domainNameLength: call.input.domainName.length,
         mailboxCount: call.input.mailboxes.length,
-        signatureLength: null,
       });
     case "readMailboxes":
     case "readWarmupAnalytics":
@@ -385,14 +381,12 @@ function describeCall(
         call: sendingInfrastructureCallNames[call.method],
         domainNameLength: null,
         mailboxCount: call.input.emails.length,
-        signatureLength: null,
       });
     case "configureMailbox":
       return Object.freeze({
         call: sendingInfrastructureCallNames[call.method],
         domainNameLength: null,
         mailboxCount: 1,
-        signatureLength: call.input.signature?.length ?? null,
       });
   }
 }

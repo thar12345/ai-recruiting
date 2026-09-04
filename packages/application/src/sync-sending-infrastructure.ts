@@ -65,7 +65,7 @@ export type SendingSyncTelemetryEventName =
 
 /**
  * Where the run's projections go. Every record is counts, control tokens,
- * identifiers, and instants; an address, a name, a signature, or a key never
+ * identifiers, and instants; an address, a name, a title, or a key never
  * reaches this port because nothing here builds a record from one.
  */
 export interface SendingSyncTelemetryPort {
@@ -263,10 +263,11 @@ async function readBack(
 }
 
 /**
- * Configure a mailbox the provider has finished setting up: slow ramp on,
- * the stored signature and names, and warm-up enabled and seen to succeed.
- * The whole sequence is one effect because a mailbox that has half of it is
- * not one Provena will send from.
+ * Configure a mailbox the provider has finished setting up: slow ramp on, the
+ * stored names, and warm-up enabled and seen to succeed. The whole sequence is
+ * one effect because a mailbox that has half of it is not one Provena will send
+ * from. No signature is written: Provena composes the closing into the message,
+ * so the provider's account signature stays as it starts.
  */
 async function performConfigure(
   run: Run,
@@ -279,7 +280,6 @@ async function performConfigure(
       email: candidate.email,
       firstName: candidate.firstName,
       lastName: candidate.lastName,
-      signature: candidate.signatureText,
       slowRamp: true,
     },
     context,
@@ -358,7 +358,6 @@ async function performIdentity(
       email: candidate.email,
       firstName: candidate.firstName,
       lastName: candidate.lastName,
-      signature: candidate.signatureText,
     },
     effectContext(run.command, identity),
   );

@@ -39,7 +39,6 @@ export type RoleSendingIntentMailbox = Readonly<{
   lastName: string;
   localPart: string;
   sendingInboxId: string;
-  signatureText: string;
   warmupStatus: InboxWarmupStatus;
 }>;
 

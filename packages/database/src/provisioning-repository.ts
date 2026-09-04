@@ -77,7 +77,6 @@ const intentKeys = Object.freeze([
   "mailboxWarmupStatus",
   "roleId",
   "sendingDomainId",
-  "signatureText",
 ]);
 const orderKeys = Object.freeze(["providerMappingId"]);
 const recordedKeys = Object.freeze(["recorded"]);
@@ -224,7 +223,6 @@ const mailboxColumns = Object.freeze([
   "localPart",
   "mailboxId",
   "mailboxWarmupStatus",
-  "signatureText",
 ]);
 
 /** Null when the row carries no mailbox: every mailbox column is null together. */
@@ -241,7 +239,6 @@ function mapMailbox(
     lastName: readName(createError, row.lastName),
     localPart: readText(createError, row.localPart),
     sendingInboxId: readUuid(createError, row.mailboxId),
-    signatureText: readText(createError, row.signatureText),
     warmupStatus: readMember<InboxWarmupStatus>(
       createError,
       row.mailboxWarmupStatus,
@@ -317,7 +314,6 @@ export function createProvisioningRepository(
             loaded.email as "email",
             loaded.first_name as "firstName",
             loaded.last_name as "lastName",
-            loaded.signature_text as "signatureText",
             loaded.mailbox_warmup_status as "mailboxWarmupStatus"
           from private.load_role_sending_intent(
             ${query.sendingDomainId}::pg_catalog.uuid
@@ -347,7 +343,6 @@ export function createProvisioningRepository(
             loaded.email as "email",
             loaded.first_name as "firstName",
             loaded.last_name as "lastName",
-            loaded.signature_text as "signatureText",
             loaded.mailbox_warmup_status as "mailboxWarmupStatus"
           from private.load_role_sending_mailbox_intent(
             ${query.sendingInboxId}::pg_catalog.uuid

@@ -19,10 +19,7 @@ import {
   type SetupRoleSendingPortResult,
   type UpdateSendingInboxIdentityPortResult,
 } from "../src/index.js";
-import {
-  defaultSendingIdentity,
-  type SendingInboxSnapshot,
-} from "@provena/domain";
+import { proposeSenderName, type SendingInboxSnapshot } from "@provena/domain";
 
 const actor: OutreachActor = Object.freeze({
   actorAuthUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -51,7 +48,7 @@ function inbox(
     retiredAt: null,
     firstName: "Sarah",
     lastName: "Chen",
-    signatureText: "Sarah Chen\nWarp",
+    title: "Head of Talent",
     slowRampEnabled: true,
     warmupInboxCount: 118,
     warmupSentCount: 123,
@@ -131,7 +128,7 @@ function port(
             firstName: "Sarah",
             lastName: "Chen",
             localPart: "sarah",
-            signatureText: "Sarah Chen\nWarp",
+            title: "Head of Talent",
           }),
         ]),
         outcome: "retired",
@@ -152,14 +149,10 @@ function port(
   });
 }
 
-function identityFor(
+function senderNameFor(
   input: RoleOutreachSetupSnapshot,
-): { firstName: string; lastName: string; signatureText: string } | null {
-  const identity = defaultSendingIdentity({
-    companyName: input.companyName,
-    hiringManagerName: input.hiringManagerName,
-  });
-  return identity.ok ? identity.value : null;
+): { firstName: string; lastName: string } | null {
+  return proposeSenderName(input.hiringManagerName);
 }
 
 describe("loading the Role outreach setup", () => {
@@ -169,7 +162,7 @@ describe("loading the Role outreach setup", () => {
       actor,
       "66666666-6666-4666-8666-666666666666",
       now,
-      identityFor,
+      senderNameFor,
     );
 
     expect(result.ok).toBe(true);
@@ -181,10 +174,9 @@ describe("loading the Role outreach setup", () => {
       "client_review",
       "published_members",
     ]);
-    expect(result.setup.proposedIdentity).toEqual({
+    expect(result.setup.proposedSenderName).toEqual({
       firstName: "Sarah",
       lastName: "Chen",
-      signatureText: "Sarah Chen\nWarp",
     });
   });
 
@@ -203,7 +195,7 @@ describe("loading the Role outreach setup", () => {
                 localPart: "priya",
                 firstName: "Priya",
                 lastName: "Raman",
-                signatureText: "Priya",
+                title: "Recruiting Lead",
               }),
               inbox({
                 email: "tom@warpcareers.com",
@@ -211,7 +203,7 @@ describe("loading the Role outreach setup", () => {
                 localPart: "tom",
                 firstName: "Tom",
                 lastName: "Alvarez",
-                signatureText: "Tom",
+                title: "Talent Partner",
               }),
             ],
           }),
@@ -220,7 +212,7 @@ describe("loading the Role outreach setup", () => {
       actor,
       "66666666-6666-4666-8666-666666666666",
       now,
-      identityFor,
+      senderNameFor,
     );
 
     expect(result.ok).toBe(true);
@@ -245,7 +237,7 @@ describe("loading the Role outreach setup", () => {
                 localPart: "priya",
                 firstName: "Priya",
                 lastName: "Raman",
-                signatureText: "Priya",
+                title: "Recruiting Lead",
                 warmupStatus: "warming",
               }),
             ],
@@ -255,7 +247,7 @@ describe("loading the Role outreach setup", () => {
       actor,
       "66666666-6666-4666-8666-666666666666",
       now,
-      identityFor,
+      senderNameFor,
     );
 
     expect(result.ok).toBe(true);
@@ -278,7 +270,7 @@ describe("loading the Role outreach setup", () => {
       actor,
       "66666666-6666-4666-8666-666666666666",
       now,
-      identityFor,
+      senderNameFor,
     );
 
     expect(result.ok).toBe(true);
@@ -301,7 +293,7 @@ describe("loading the Role outreach setup", () => {
       actor,
       warming.roleId,
       now,
-      identityFor,
+      senderNameFor,
     );
 
     expect(result.ok).toBe(true);
@@ -323,7 +315,7 @@ describe("loading the Role outreach setup", () => {
       actor,
       "66666666-6666-4666-8666-666666666666",
       now,
-      identityFor,
+      senderNameFor,
     );
 
     expect(result).toEqual({
@@ -341,7 +333,7 @@ describe("setting up a Role's sending", () => {
       localPart: "sarah",
       firstName: "Sarah",
       lastName: "Chen",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
       ...overrides,
     });
   }
@@ -377,7 +369,7 @@ describe("setting up a Role's sending", () => {
             firstName: "Sarah",
             lastName: "Chen",
             localPart: "sarah",
-            signatureText: "Sarah Chen",
+            title: "Head of Talent",
           },
         ],
       }),
@@ -396,7 +388,7 @@ describe("setting up a Role's sending", () => {
           firstName: "Someone",
           lastName: "Else",
           localPart: "Sarah",
-          signatureText: "Someone",
+          title: "Someone Else",
         }),
       ]),
     });
@@ -409,7 +401,7 @@ describe("setting up a Role's sending", () => {
             firstName: "Sarah",
             lastName: "Chen",
             localPart: "sarah",
-            signatureText: "Sarah Chen",
+            title: "Head of Talent",
           },
         ],
       }),
@@ -457,10 +449,7 @@ describe("setting up a Role's sending", () => {
   it.each([
     ["no mailbox", { inboxes: Object.freeze([]) }],
     ["a bare domain", { domainName: "warpcareers" }],
-    [
-      "an empty signature",
-      { inboxes: Object.freeze([draft({ signatureText: "  " })]) },
-    ],
+    ["an empty title", { inboxes: Object.freeze([draft({ title: "  " })]) }],
     [
       "an empty first name",
       { inboxes: Object.freeze([draft({ firstName: "  " })]) },
@@ -532,7 +521,7 @@ describe("adding a mailbox to an ordered domain", () => {
     lastName: "Diaz",
     localPart: "ana",
     roleId: "66666666-6666-4666-8666-666666666666",
-    signatureText: "Ana Diaz\nWarp",
+    title: "Recruiting Lead",
   });
 
   function refusing(
@@ -567,7 +556,7 @@ describe("adding a mailbox to an ordered domain", () => {
         firstName: "Ana",
         lastName: "Diaz",
         localPart: "ana",
-        signatureText: "Ana Diaz\nWarp",
+        title: "Recruiting Lead",
       }),
     );
   });
@@ -771,7 +760,7 @@ describe("correcting the person a mailbox sends as", () => {
     firstName: "Sarah",
     lastName: "Chen",
     sendingInboxId: "11111111-1111-4111-8111-111111111111",
-    signatureText: "Sarah Chen\nWarp",
+    title: "Head of Talent",
   });
 
   it("normalizes the person before the write and never sends the address", async () => {
@@ -780,7 +769,7 @@ describe("correcting the person a mailbox sends as", () => {
       ...command,
       firstName: "  Sarah  ",
       lastName: "Chen-Okafor ",
-      signatureText: "  Sarah Chen-Okafor, Warp  ",
+      title: "  Head  of Recruiting  ",
     });
 
     expect(result).toEqual({ ok: true });
@@ -788,7 +777,7 @@ describe("correcting the person a mailbox sends as", () => {
       ...command,
       firstName: "Sarah",
       lastName: "Chen-Okafor",
-      signatureText: "Sarah Chen-Okafor, Warp",
+      title: "Head of Recruiting",
     });
   });
 
@@ -844,7 +833,7 @@ describe("retiring a Role's sending", () => {
           firstName: "Sarah",
           lastName: "Chen",
           localPart: "sarah",
-          signatureText: "Sarah Chen\nWarp",
+          title: "Head of Talent",
         },
       ],
       ok: true,
@@ -857,6 +846,10 @@ describe("retiring a Role's sending", () => {
     ["role_not_found", "outreach_role_not_found", "not_found"],
     ["nothing_to_retire", "nothing_to_retire", "conflict"],
     ["has_sent", "role_sending_has_sent", "conflict"],
+    // Unreachable through the card, which offers retiring only on a refused
+    // order; the database refuses it for anyone who reaches the action another
+    // way, and the two facts read differently because their fixes differ.
+    ["campaign_live", "role_campaign_live", "conflict"],
   ] as const)("maps %s to %s", async (outcome, code, kind) => {
     const result = await retireRoleSending(
       port({

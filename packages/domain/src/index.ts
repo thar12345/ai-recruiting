@@ -212,17 +212,22 @@ export {
 } from "./outreach-setup.ts";
 export {
   composeInboxEmail,
-  defaultSendingIdentity,
   lookalikeDomainSuffix,
   normalizeInboxLocalPart,
   normalizeSendingDomainName,
   normalizeSendingIdentity,
   proposeLookalikeDomain,
+  proposeSenderName,
+  type ProposedSenderName,
   type SendingDomainName,
   type SendingIdentity,
   type SendingIdentityError,
   type SendingIdentityResult,
 } from "./sending-identity.ts";
+export {
+  composeSenderClosing,
+  type SenderClosingInput,
+} from "./sender-closing.ts";
 export {
   checkOutboxFinalization,
   isTerminalOutboxStatus,

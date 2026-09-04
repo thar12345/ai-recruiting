@@ -4,7 +4,6 @@ import { useTranslations } from "next-intl";
 
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import type { InboxFieldName } from "@/features/outreach/sending-action-state";
 
 /**
@@ -16,26 +15,26 @@ export type MailboxDraft = {
   firstName: string;
   lastName: string;
   localPart: string;
-  signatureText: string;
+  title: string;
 };
 
 export const emptyMailboxDraft: MailboxDraft = {
   firstName: "",
   lastName: "",
   localPart: "",
-  signatureText: "",
+  title: "",
 };
 
 const maximumNameLength = 60;
 const maximumLocalPartLength = 64;
-const maximumSignatureLength = 2_000;
+const maximumTitleLength = 60;
 
 const fieldInputSuffixes: Readonly<Record<InboxFieldName, string>> =
   Object.freeze({
     firstName: "first",
     lastName: "last",
     localPart: "local",
-    signatureText: "signature",
+    title: "title",
   });
 
 /**
@@ -61,7 +60,7 @@ export function mailboxFieldInputId(
  * the domain already holds the address. This component decides only where a
  * refusal appears, never what it says.
  *
- * The address and the signature carry a standing hint, so their description
+ * The address and the title carry a standing hint, so their description
  * slot is always present and the refusal replaces the hint. The two names do
  * not: their labels already say what they are, so the slot exists only when
  * there is something wrong, and the input points at it only then.
@@ -93,11 +92,11 @@ export function MailboxFields({
   const localPartIssue = issueFor("localPart");
   const firstNameIssue = issueFor("firstName");
   const lastNameIssue = issueFor("lastName");
-  const signatureIssue = issueFor("signatureText");
+  const titleIssue = issueFor("title");
   const localId = mailboxFieldInputId(idPrefix, "localPart");
   const firstId = mailboxFieldInputId(idPrefix, "firstName");
   const lastId = mailboxFieldInputId(idPrefix, "lastName");
-  const signatureId = mailboxFieldInputId(idPrefix, "signatureText");
+  const titleId = mailboxFieldInputId(idPrefix, "title");
 
   return (
     <>
@@ -193,26 +192,21 @@ export function MailboxFields({
       </div>
 
       <Field>
-        <FieldLabel htmlFor={signatureId}>
-          {t("order.fields.signatureLabel")}
+        <FieldLabel htmlFor={titleId}>
+          {t("order.fields.titleLabel")}
         </FieldLabel>
-        {/*
-          A sign-off runs to more than one line - a name, then a title or a
-          company - so the field is one. A single-line input would drop the
-          line breaks out of a stored signature the moment it was shown.
-        */}
-        <Textarea
-          id={signatureId}
-          value={draft.signatureText}
+        <Input
+          id={titleId}
+          value={draft.title}
           disabled={disabled}
-          maxLength={maximumSignatureLength}
-          rows={2}
-          aria-invalid={signatureIssue !== null}
-          aria-describedby={`${signatureId}-description`}
-          onChange={(event) => onChange({ signatureText: event.target.value })}
+          maxLength={maximumTitleLength}
+          autoComplete="off"
+          aria-invalid={titleIssue !== null}
+          aria-describedby={`${titleId}-description`}
+          onChange={(event) => onChange({ title: event.target.value })}
         />
-        <FieldDescription id={`${signatureId}-description`}>
-          {signatureIssue ?? t("order.fields.signatureHint")}
+        <FieldDescription id={`${titleId}-description`}>
+          {titleIssue ?? t("order.fields.titleHint")}
         </FieldDescription>
       </Field>
     </>
@@ -225,6 +219,6 @@ export function mailboxDraftComplete(draft: MailboxDraft): boolean {
     draft.localPart.trim() !== "" &&
     draft.firstName.trim() !== "" &&
     draft.lastName.trim() !== "" &&
-    draft.signatureText.trim() !== ""
+    draft.title.trim() !== ""
   );
 }

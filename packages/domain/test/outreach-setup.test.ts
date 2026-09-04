@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   classifySendingFailure,
   composeInboxEmail,
-  defaultSendingIdentity,
   deriveOutreachSetupState,
   deriveSendingDomainState,
   evaluateCampaignLaunch,
@@ -13,6 +12,7 @@ import {
   normalizeSendingIdentity,
   outreachSetupStates,
   proposeLookalikeDomain,
+  proposeSenderName,
   resolveRoleSendingCapacity,
   selectCampaignInbox,
   sendingDomainStatuses,
@@ -52,7 +52,7 @@ function inbox(
     retiredAt: null,
     firstName: "Sarah",
     lastName: "Chen",
-    signatureText: "Sarah Chen\nWarp",
+    title: "Head of Talent",
     slowRampEnabled: true,
     warmupEnabled: true,
     warmupInboxCount: 118,
@@ -611,75 +611,38 @@ describe("sending names and identity", () => {
     );
   });
 
-  // PRD V1-OUT-3: the identity defaults to the hiring manager. The provider
-  // addresses a person by first and last name, so the proposal is the pair
-  // rather than one display string, split at the last space.
+  // PRD V1-OUT-3: the mailbox's name defaults to the hiring manager. The
+  // provider addresses a person by first and last name, so the proposal is the
+  // pair rather than one display string, split at the last space.
   it("proposes the hiring manager's first and last name", () => {
-    expect(
-      defaultSendingIdentity({
-        companyName: "Warp",
-        hiringManagerName: "Sarah Chen",
-      }),
-    ).toEqual({
-      ok: true,
-      value: {
-        firstName: "Sarah",
-        lastName: "Chen",
-        signatureText: "Sarah Chen\nWarp",
-      },
+    expect(proposeSenderName("Sarah Chen")).toEqual({
+      firstName: "Sarah",
+      lastName: "Chen",
     });
-    expect(
-      defaultSendingIdentity({
-        companyName: "Warp",
-        hiringManagerName: "  Mary   Anne  Chen ",
-      }),
-    ).toMatchObject({
-      ok: true,
-      value: { firstName: "Mary Anne", lastName: "Chen" },
+    expect(proposeSenderName("  Mary   Anne  Chen ")).toEqual({
+      firstName: "Mary Anne",
+      lastName: "Chen",
     });
   });
 
   // A single-token name is not split into a name and nothing; the last name
   // stays empty so the dialog asks for it instead of the order being refused.
   it("leaves the last name empty when the manager has one name", () => {
-    expect(
-      defaultSendingIdentity({
-        companyName: "Warp",
-        hiringManagerName: "Sarah",
-      }),
-    ).toEqual({
-      ok: true,
-      value: { firstName: "Sarah", lastName: "", signatureText: "Sarah\nWarp" },
+    expect(proposeSenderName("Sarah")).toEqual({
+      firstName: "Sarah",
+      lastName: "",
     });
   });
 
-  it("proposes nothing but the company when no hiring manager is recorded", () => {
-    expect(
-      defaultSendingIdentity({ companyName: "Warp", hiringManagerName: null }),
-    ).toEqual({
-      ok: true,
-      value: { firstName: "", lastName: "", signatureText: "Warp" },
-    });
-    expect(
-      defaultSendingIdentity({
-        companyName: "   ",
-        hiringManagerName: "Sarah Chen",
-      }),
-    ).toMatchObject({
-      error: { code: "invalid_sending_identity" },
-      ok: false,
-    });
+  it("proposes nothing when no hiring manager is recorded", () => {
+    expect(proposeSenderName(null)).toBeNull();
+    expect(proposeSenderName("   ")).toBeNull();
   });
 
   it("leaves a name the mailbox could not store empty", () => {
-    expect(
-      defaultSendingIdentity({
-        companyName: "Warp",
-        hiringManagerName: `${"S".repeat(61)} Chen`,
-      }),
-    ).toMatchObject({
-      ok: true,
-      value: { firstName: "", lastName: "Chen" },
+    expect(proposeSenderName(`${"S".repeat(61)} Chen`)).toEqual({
+      firstName: "",
+      lastName: "Chen",
     });
   });
 
@@ -688,14 +651,14 @@ describe("sending names and identity", () => {
       normalizeSendingIdentity({
         firstName: "  Sarah ",
         lastName: " Anne \t Chen",
-        signatureText: " Sarah Chen\nHead of Talent, Warp ",
+        title: " Head  of \t Talent ",
       }),
     ).toEqual({
       ok: true,
       value: {
         firstName: "Sarah",
         lastName: "Anne Chen",
-        signatureText: "Sarah Chen\nHead of Talent, Warp",
+        title: "Head of Talent",
       },
     });
   });
@@ -703,19 +666,16 @@ describe("sending names and identity", () => {
   it.each([
     ["a blank first name", { firstName: "  " }],
     ["a blank last name", { lastName: "" }],
-    ["a blank signature", { signatureText: " " }],
+    ["a blank title", { title: " " }],
     ["a first name over sixty characters", { firstName: "S".repeat(61) }],
     ["a last name over sixty characters", { lastName: "C".repeat(61) }],
-    [
-      "a signature over two thousand characters",
-      { signatureText: "x".repeat(2_001) },
-    ],
+    ["a title over sixty characters", { title: "T".repeat(61) }],
   ])("refuses an edited identity with %s", (_label, overrides) => {
     expect(
       normalizeSendingIdentity({
         firstName: "Sarah",
         lastName: "Chen",
-        signatureText: "Sarah Chen",
+        title: "Head of Talent",
         ...overrides,
       }),
     ).toMatchObject({ error: { code: "invalid_sending_identity" }, ok: false });

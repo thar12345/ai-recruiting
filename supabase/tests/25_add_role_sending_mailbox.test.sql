@@ -219,7 +219,7 @@ values
 -- owns its address. The full domain holds three live mailboxes.
 insert into app.sending_inboxes (
   id, sending_domain_id, company_id, local_part, email,
-  first_name, last_name, signature_text,
+  first_name, last_name, title,
   warmup_status, warmup_started_at, warmup_health_score, health_status,
   retired_at
 )
@@ -229,7 +229,7 @@ values
     '00000000-0000-4000-8000-000000002441',
     '00000000-0000-4000-8000-000000002421',
     'mike', 'mike@warmingaddcareers.example',
-    'Mike', 'Fixture', 'Mike Fixture',
+    'Mike', 'Fixture', 'Mike Title',
     'warming', '2026-09-01T08:00:00Z'::timestamptz, 61, 'warming', null
   ),
   (
@@ -237,7 +237,7 @@ values
     '00000000-0000-4000-8000-000000002441',
     '00000000-0000-4000-8000-000000002421',
     'gone', 'gone@warmingaddcareers.example',
-    'Gone', 'Fixture', 'Gone Fixture',
+    'Gone', 'Fixture', 'Gone Title',
     'retired', null, null, 'unknown', pg_catalog.transaction_timestamp()
   ),
   (
@@ -245,7 +245,7 @@ values
     '00000000-0000-4000-8000-000000002446',
     '00000000-0000-4000-8000-000000002421',
     'one', 'one@fulladdcareers.example',
-    'One', 'Fixture', 'One Fixture',
+    'One', 'Fixture', 'One Title',
     'not_started', null, null, 'unknown', null
   ),
   (
@@ -253,7 +253,7 @@ values
     '00000000-0000-4000-8000-000000002446',
     '00000000-0000-4000-8000-000000002421',
     'two', 'two@fulladdcareers.example',
-    'Two', 'Fixture', 'Two Fixture',
+    'Two', 'Fixture', 'Two Title',
     'not_started', null, null, 'unknown', null
   ),
   (
@@ -261,7 +261,7 @@ values
     '00000000-0000-4000-8000-000000002446',
     '00000000-0000-4000-8000-000000002421',
     'three', 'three@fulladdcareers.example',
-    'Three', 'Fixture', 'Three Fixture',
+    'Three', 'Fixture', 'Three Title',
     'not_started', null, null, 'unknown', null
   );
 
@@ -286,7 +286,7 @@ select is(
       '00000000-0000-4000-8000-000000002412',
       '00000000-0000-4000-8000-000000002402',
       '00000000-0000-4000-8000-000000002431',
-      'ana'::extensions.citext, 'Ana', 'Fixture', 'Ana Fixture',
+      'ana'::extensions.citext, 'Ana', 'Fixture', 'Head of Talent',
       'add-mailbox-fixture-revoked',
       '00000000-0000-4000-8000-000000002491'
     ) as refused
@@ -302,7 +302,7 @@ select is(
       '00000000-0000-4000-8000-000000002411',
       '00000000-0000-4000-8000-000000002402',
       '00000000-0000-4000-8000-000000002431',
-      'ana'::extensions.citext, 'Ana', 'Fixture', 'Ana Fixture',
+      'ana'::extensions.citext, 'Ana', 'Fixture', 'Head of Talent',
       'add-mailbox-fixture-mismatch',
       '00000000-0000-4000-8000-000000002491'
     ) as refused
@@ -318,32 +318,35 @@ select is(
     select pg_catalog.array_agg(refused.outcome order by attempt.ordinal)
     from (
       values
-        (1, '   '::extensions.citext, 'Ana', 'Fixture', 'Ana Fixture'),
-        (2, 'ana fixture'::extensions.citext, 'Ana', 'Fixture', 'Ana Fixture'),
-        (3, 'ana+tag'::extensions.citext, 'Ana', 'Fixture', 'Ana Fixture'),
-        (4, 'ana'::extensions.citext, '  ', 'Fixture', 'Ana Fixture'),
-        (5, 'ana'::extensions.citext, 'Ana', '', 'Ana Fixture'),
+        (1, '   '::extensions.citext, 'Ana', 'Fixture', 'Head of Talent'),
+        (2, 'ana fixture'::extensions.citext, 'Ana', 'Fixture', 'Head of Talent'),
+        (3, 'ana+tag'::extensions.citext, 'Ana', 'Fixture', 'Head of Talent'),
+        (4, 'ana'::extensions.citext, '  ', 'Fixture', 'Head of Talent'),
+        (5, 'ana'::extensions.citext, 'Ana', '', 'Head of Talent'),
         (6, 'ana'::extensions.citext, pg_catalog.repeat('A', 61), 'Fixture',
-          'Ana Fixture'),
+          'Head of Talent'),
         (7, 'ana'::extensions.citext, 'Ana', pg_catalog.repeat('F', 61),
-          'Ana Fixture'),
-        (8, 'ana'::extensions.citext, 'Ana', 'Fixture', '   ')
-    ) as attempt(ordinal, local_part, first_name, last_name, signature_text)
+          'Head of Talent'),
+        (8, 'ana'::extensions.citext, 'Ana', 'Fixture', '   '),
+        (9, 'ana'::extensions.citext, 'Ana', 'Fixture',
+          pg_catalog.repeat('T', 61))
+    ) as attempt(ordinal, local_part, first_name, last_name, title)
     cross join lateral private.add_role_sending_mailbox(
       '00000000-0000-4000-8000-000000002411',
       '00000000-0000-4000-8000-000000002401',
       '00000000-0000-4000-8000-000000002431',
       attempt.local_part, attempt.first_name, attempt.last_name,
-      attempt.signature_text,
+      attempt.title,
       'add-mailbox-fixture-invalid-' || attempt.ordinal::text,
       '00000000-0000-4000-8000-000000002491'
     ) as refused
   ),
   array[
     'invalid_request', 'invalid_request', 'invalid_request', 'invalid_request',
-    'invalid_request', 'invalid_request', 'invalid_request', 'invalid_request'
+    'invalid_request', 'invalid_request', 'invalid_request', 'invalid_request',
+    'invalid_request'
   ]::text[],
-  'a blank or malformed local part, a blank or over-long name, and a blank signature are refused as invalid'
+  'a blank or malformed local part, a blank or over-long name, and a blank or over-long title are refused as invalid'
 );
 
 select is(
@@ -353,7 +356,7 @@ select is(
       '00000000-0000-4000-8000-000000002411',
       '00000000-0000-4000-8000-000000002401',
       '00000000-0000-4000-8000-000000002431',
-      'ana'::extensions.citext, 'Ana', 'Fixture', 'Ana Fixture',
+      'ana'::extensions.citext, 'Ana', 'Fixture', 'Head of Talent',
       '   ',
       '00000000-0000-4000-8000-000000002491'
     ) as refused
@@ -369,7 +372,7 @@ select is(
       '00000000-0000-4000-8000-000000002411',
       '00000000-0000-4000-8000-000000002401',
       '00000000-0000-4000-8000-000000002499',
-      'ana'::extensions.citext, 'Ana', 'Fixture', 'Ana Fixture',
+      'ana'::extensions.citext, 'Ana', 'Fixture', 'Head of Talent',
       'add-mailbox-fixture-missing-role',
       '00000000-0000-4000-8000-000000002491'
     ) as refused
@@ -385,7 +388,7 @@ select is(
       '00000000-0000-4000-8000-000000002411',
       '00000000-0000-4000-8000-000000002401',
       '00000000-0000-4000-8000-000000002435',
-      'ana'::extensions.citext, 'Ana', 'Fixture', 'Ana Fixture',
+      'ana'::extensions.citext, 'Ana', 'Fixture', 'Head of Talent',
       'add-mailbox-fixture-archived-role',
       '00000000-0000-4000-8000-000000002491'
     ) as refused
@@ -408,7 +411,7 @@ select is(
       '00000000-0000-4000-8000-000000002411',
       '00000000-0000-4000-8000-000000002401',
       attempt.role_id,
-      'ana'::extensions.citext, 'Ana', 'Fixture', 'Ana Fixture',
+      'ana'::extensions.citext, 'Ana', 'Fixture', 'Head of Talent',
       'add-mailbox-fixture-not-ready-' || attempt.position,
       '00000000-0000-4000-8000-000000002491'
     ) as refused
@@ -427,7 +430,7 @@ select is(
       '00000000-0000-4000-8000-000000002411',
       '00000000-0000-4000-8000-000000002401',
       '00000000-0000-4000-8000-000000002436',
-      'four'::extensions.citext, 'Four', 'Fixture', 'Four Fixture',
+      'four'::extensions.citext, 'Four', 'Fixture', 'Four Title',
       'add-mailbox-fixture-full',
       '00000000-0000-4000-8000-000000002491'
     ) as refused
@@ -450,7 +453,7 @@ select is(
       '00000000-0000-4000-8000-000000002411',
       '00000000-0000-4000-8000-000000002401',
       '00000000-0000-4000-8000-000000002431',
-      attempt.local_part, 'Ana', 'Fixture', 'Ana Fixture',
+      attempt.local_part, 'Ana', 'Fixture', 'Head of Talent',
       'add-mailbox-fixture-taken-' || attempt.ordinal::text,
       '00000000-0000-4000-8000-000000002491'
     ) as refused
@@ -495,7 +498,7 @@ from private.add_role_sending_mailbox(
   '00000000-0000-4000-8000-000000002401',
   '00000000-0000-4000-8000-000000002431',
   ' Ana.Fixture '::extensions.citext, ' Ana ', ' Fixture ',
-  ' Ana Fixture, Add Mailbox Fixture ',
+  ' Head of Talent ',
   'add-mailbox-fixture-1',
   '00000000-0000-4000-8000-000000002491'
 ) as added
@@ -519,7 +522,7 @@ select is(
       'email', inbox_row.email::text,
       'firstName', inbox_row.first_name,
       'lastName', inbox_row.last_name,
-      'signature', inbox_row.signature_text,
+      'title', inbox_row.title,
       'status', inbox_row.warmup_status,
       'warmupEnabled', inbox_row.warmup_enabled,
       'slowRamp', inbox_row.slow_ramp_enabled,
@@ -539,7 +542,7 @@ select is(
     'email', 'ana.fixture@warmingaddcareers.example',
     'firstName', 'Ana',
     'lastName', 'Fixture',
-    'signature', 'Ana Fixture, Add Mailbox Fixture',
+    'title', 'Head of Talent',
     'status', 'not_started',
     'warmupEnabled', true,
     'slowRamp', true,
@@ -637,9 +640,9 @@ select is(
 select is(
   pg_catalog.pg_get_triggerdef(trigger_row.oid),
   'CREATE TRIGGER sending_inboxes_freeze_sent_identity BEFORE UPDATE OF '
-  || 'first_name, last_name, signature_text ON app.sending_inboxes FOR EACH '
+  || 'first_name, last_name, title ON app.sending_inboxes FOR EACH '
   || 'ROW EXECUTE FUNCTION private.freeze_sent_sender_identity()',
-  'the identity freeze trigger is unchanged'
+  'the identity freeze trigger now covers the title in place of the signature'
 )
 from pg_catalog.pg_trigger as trigger_row
 where trigger_row.tgrelid = pg_catalog.to_regclass('app.sending_inboxes')
@@ -649,8 +652,8 @@ where trigger_row.tgrelid = pg_catalog.to_regclass('app.sending_inboxes')
 -- not bind it: the guard is about what has been claimed to somebody.
 select lives_ok(
   pg_catalog.format(
-    'update app.sending_inboxes set signature_text = %L where id = %L::uuid',
-    'Ana Fixture, Head of Talent',
+    'update app.sending_inboxes set title = %L where id = %L::uuid',
+    'Head of Recruiting',
     :'added_inbox_id'::text
   ),
   'the new mailbox has not sent, so its identity can still be corrected'
@@ -729,7 +732,7 @@ select is(
       '00000000-0000-4000-8000-000000002411',
       '00000000-0000-4000-8000-000000002401',
       '00000000-0000-4000-8000-000000002431',
-      'ben'::extensions.citext, 'Ben', 'Fixture', 'Ben Fixture',
+      'ben'::extensions.citext, 'Ben', 'Fixture', 'Ben Title',
       'add-mailbox-fixture-setup-key',
       '00000000-0000-4000-8000-000000002491'
     ) as refused
@@ -748,7 +751,7 @@ select is(
       '00000000-0000-4000-8000-000000002411',
       '00000000-0000-4000-8000-000000002401',
       '00000000-0000-4000-8000-000000002431',
-      'ben'::extensions.citext, 'Ben', 'Fixture', 'Ben Fixture',
+      'ben'::extensions.citext, 'Ben', 'Fixture', 'Ben Title',
       'add-mailbox-fixture-2',
       '00000000-0000-4000-8000-000000002494'
     ) as added_third
@@ -764,7 +767,7 @@ select is(
       '00000000-0000-4000-8000-000000002411',
       '00000000-0000-4000-8000-000000002401',
       '00000000-0000-4000-8000-000000002431',
-      'cal'::extensions.citext, 'Cal', 'Fixture', 'Cal Fixture',
+      'cal'::extensions.citext, 'Cal', 'Fixture', 'Cal Title',
       'add-mailbox-fixture-3',
       '00000000-0000-4000-8000-000000002495'
     ) as refused
@@ -778,13 +781,13 @@ set constraints app.sending_inboxes_domain_limit_check immediate;
 select throws_ok(
   $$insert into app.sending_inboxes (
       sending_domain_id, company_id, local_part, email,
-      first_name, last_name, signature_text
+      first_name, last_name, title
     )
     values (
       '00000000-0000-4000-8000-000000002441',
       '00000000-0000-4000-8000-000000002421',
       'cal', 'cal@warmingaddcareers.example',
-      'Cal', 'Fixture', 'Cal Fixture'
+      'Cal', 'Fixture', 'Cal Title'
     )$$,
   '23514',
   null,

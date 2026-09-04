@@ -306,19 +306,19 @@ from private.setup_role_sending(
       "localPart": "sarah.chen",
       "firstName": "Sarah",
       "lastName": "Chen",
-      "signatureText": "Sarah Chen, Sending Fixture"
+      "title": "Head of Talent"
     },
     {
       "localPart": "mike.ross",
       "firstName": "Mike",
       "lastName": "Ross",
-      "signatureText": "Mike Ross, Sending Fixture"
+      "title": "Recruiting Lead"
     },
     {
       "localPart": "rachel.zane",
       "firstName": "Rachel",
       "lastName": "Zane",
-      "signatureText": "Rachel Zane, Sending Fixture"
+      "title": "Talent Partner"
     }
   ]'::jsonb,
   'sending-fixture-setup-1',
@@ -425,7 +425,7 @@ select is(
       '00000000-0000-4000-8000-000000000822',
       'sendingfixturecareers.example'::extensions.citext,
       '[{"localPart": "sarah.chen", "firstName": "Sarah", "lastName": "Chen",
-         "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
+         "title": "Head of Talent"}]'::jsonb,
       'sending-fixture-setup-1',
       '00000000-0000-4000-8000-000000000831'
     ) as repeated
@@ -455,7 +455,7 @@ select is(
       '00000000-0000-4000-8000-000000000822',
       'secondfixturecareers.example'::extensions.citext,
       '[{"localPart": "sarah.chen", "firstName": "Sarah", "lastName": "Chen",
-         "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
+         "title": "Head of Talent"}]'::jsonb,
       'sending-fixture-setup-2',
       '00000000-0000-4000-8000-000000000832'
     ) as second_setup
@@ -473,13 +473,13 @@ select is(
       '00000000-0000-4000-8000-000000000823',
       'crowdedfixturecareers.example'::extensions.citext,
       '[{"localPart": "one", "firstName": "One", "lastName": "Mailbox",
-         "signatureText": "One"},
+         "title": "One Title"},
         {"localPart": "two", "firstName": "Two", "lastName": "Mailbox",
-         "signatureText": "Two"},
+         "title": "Two Title"},
         {"localPart": "three", "firstName": "Three", "lastName": "Mailbox",
-         "signatureText": "Three"},
+         "title": "Three Title"},
         {"localPart": "four", "firstName": "Four", "lastName": "Mailbox",
-         "signatureText": "Four"}]'::jsonb,
+         "title": "Four Title"}]'::jsonb,
       'sending-fixture-setup-3',
       '00000000-0000-4000-8000-000000000833'
     ) as crowded
@@ -499,7 +499,7 @@ select is(
       '00000000-0000-4000-8000-000000000823',
       'namelessfixturecareers.example'::extensions.citext,
       '[{"localPart": "sarah.chen", "firstName": "   ", "lastName": "Chen",
-         "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
+         "title": "Head of Talent"}]'::jsonb,
       'sending-fixture-setup-4',
       '00000000-0000-4000-8000-000000000834'
     ) as nameless
@@ -509,7 +509,7 @@ select is(
 );
 
 -- The provider refuses the whole order on a blank last name, so the command
--- refuses it first. A title belongs in the signature, not in place of a name.
+-- refuses it first. A title has its own field and never stands in for a name.
 select is(
   (
     select surnameless.outcome
@@ -519,7 +519,7 @@ select is(
       '00000000-0000-4000-8000-000000000823',
       'surnamelesscareers.example'::extensions.citext,
       '[{"localPart": "sarah.chen", "firstName": "Sarah", "lastName": "  ",
-         "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
+         "title": "Head of Talent"}]'::jsonb,
       'sending-fixture-setup-6',
       '00000000-0000-4000-8000-000000000836'
     ) as surnameless
@@ -541,7 +541,7 @@ select is(
           'localPart', 'sarah.chen',
           'firstName', pg_catalog.repeat('S', 61),
           'lastName', 'Chen',
-          'signatureText', 'Sarah Chen, Sending Fixture'
+          'title', 'Head of Talent'
         )
       ),
       'sending-fixture-setup-7',
@@ -565,7 +565,7 @@ select is(
           'localPart', 'sarah.chen',
           'firstName', 'Sarah',
           'lastName', pg_catalog.repeat('C', 61),
-          'signatureText', 'Sarah Chen, Sending Fixture'
+          'title', 'Head of Talent'
         )
       ),
       'sending-fixture-setup-8',
@@ -585,7 +585,7 @@ select is(
       '00000000-0000-4000-8000-000000000823',
       'revokedcareers.example'::extensions.citext,
       '[{"localPart": "sarah.chen", "firstName": "Sarah", "lastName": "Chen",
-         "signatureText": "Sarah Chen, Sending Fixture"}]'::jsonb,
+         "title": "Head of Talent"}]'::jsonb,
       'sending-fixture-setup-5',
       '00000000-0000-4000-8000-000000000835'
     ) as revoked
@@ -599,7 +599,7 @@ select is(
 select throws_ok(
   $$insert into app.sending_inboxes (
       sending_domain_id, company_id, local_part, email,
-      first_name, last_name, signature_text
+      first_name, last_name, title
     )
     select
       domain_row.id,
@@ -607,7 +607,7 @@ select throws_ok(
       'sarah chen',
       'sarah chen@sendingfixturecareers.example'::extensions.citext,
       'Sarah', 'Chen',
-      'Sarah Chen, Sending Fixture'
+      'Head of Talent'
     from app.sending_domains as domain_row
     where domain_row.domain_name
       = 'sendingfixturecareers.example'::extensions.citext$$,
@@ -619,7 +619,7 @@ select throws_ok(
 select throws_ok(
   $$insert into app.sending_inboxes (
       sending_domain_id, company_id, local_part, email,
-      first_name, last_name, signature_text
+      first_name, last_name, title
     )
     select
       domain_row.id,
@@ -627,7 +627,7 @@ select throws_ok(
       'sarah+chen',
       'sarah+chen@sendingfixturecareers.example'::extensions.citext,
       'Sarah', 'Chen',
-      'Sarah Chen, Sending Fixture'
+      'Head of Talent'
     from app.sending_domains as domain_row
     where domain_row.domain_name
       = 'sendingfixturecareers.example'::extensions.citext$$,

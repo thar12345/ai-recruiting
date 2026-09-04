@@ -30,8 +30,8 @@ const context: ProviderCallContext = Object.freeze({
 
 /**
  * Every input seeded with values that would match a personal-data detector if
- * a description carried them: addresses, a person's names, a signature with a
- * phone number and a profile link, and a domain that names a client.
+ * a description carried them: addresses, a person's names, and a domain that
+ * names a client.
  */
 const orderRequest: DomainOrderRequest = Object.freeze({
   domainName: "northwindcareers.com",
@@ -62,7 +62,6 @@ const configuration: MailboxConfiguration = Object.freeze({
   email: syntheticPersonalData.emailAddress,
   firstName: "Dana",
   lastName: "Synthetic",
-  signature: `Dana Synthetic, Head of Talent\n${syntheticPersonalData.phoneNumber}\n${syntheticPersonalData.linkedInUrl}`,
   slowRamp: true,
 });
 
@@ -90,7 +89,6 @@ const observation: MailboxObservation = Object.freeze({
   firstName: "Dana",
   lastName: "Synthetic",
   setupPending: false,
-  signature: null,
   slowRampEnabled: true,
   warmupScore: 88,
   warmupStartedAt: new Date("2026-08-28T09:00:00.000Z"),
@@ -126,7 +124,6 @@ describe("describeSendingInfrastructureCall", () => {
       domainNameLength: "northwindcareers.com".length,
       mailboxCount: 2,
       call: "place_domain_order",
-      signatureLength: null,
     });
     expect(
       describeSendingInfrastructureCall("configureMailbox", configuration),
@@ -134,13 +131,11 @@ describe("describeSendingInfrastructureCall", () => {
       domainNameLength: null,
       mailboxCount: 1,
       call: "configure_mailbox",
-      signatureLength: configuration.signature?.length ?? null,
     });
     expect(describeSendingInfrastructureCall("probe", null)).toEqual({
       domainNameLength: null,
       mailboxCount: null,
       call: "probe",
-      signatureLength: null,
     });
   });
 });
@@ -256,7 +251,6 @@ describe("FakeSendingInfrastructureProvider", () => {
       domainNameLength: null,
       mailboxCount: 2,
       call: "read_mailboxes",
-      signatureLength: null,
     });
   });
 });

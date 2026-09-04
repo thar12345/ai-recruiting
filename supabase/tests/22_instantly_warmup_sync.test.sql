@@ -50,7 +50,7 @@ select is(
     )
   ),
   'TABLE(sending_inbox_id uuid, sending_domain_id uuid, email text, '
-  || 'first_name text, last_name text, signature_text text, '
+  || 'first_name text, last_name text, title text, '
   || 'warmup_status text, has_sent boolean, provider_mapping_id uuid, '
   || 'last_health_sync_at timestamp with time zone)',
   'the list returns each mailbox with its person, status, and sync facts'
@@ -317,7 +317,7 @@ values
 
 insert into app.sending_inboxes (
   id, sending_domain_id, company_id, local_part, email,
-  first_name, last_name, signature_text,
+  first_name, last_name, title,
   warmup_status, warmup_started_at, last_health_sync_at, retired_at
 )
 values
@@ -326,7 +326,7 @@ values
     '00000000-0000-4000-8000-000000002241',
     '00000000-0000-4000-8000-000000002221',
     'ava', 'ava@syncfixturecareers.example',
-    'Ava', 'Fixture', 'Ava Fixture',
+    'Ava', 'Fixture', 'Ava Title',
     'not_started', null, null, null
   ),
   (
@@ -334,7 +334,7 @@ values
     '00000000-0000-4000-8000-000000002241',
     '00000000-0000-4000-8000-000000002221',
     'gone', 'gone@syncfixturecareers.example',
-    'Gone', 'Fixture', 'Gone Fixture',
+    'Gone', 'Fixture', 'Gone Title',
     'retired', null, null, pg_catalog.transaction_timestamp()
   ),
   (
@@ -342,7 +342,7 @@ values
     '00000000-0000-4000-8000-000000002242',
     '00000000-0000-4000-8000-000000002221',
     'ben', 'ben@retiredfixturecareers.example',
-    'Ben', 'Fixture', 'Ben Fixture',
+    'Ben', 'Fixture', 'Ben Title',
     'not_started', null, null, null
   ),
   (
@@ -350,7 +350,7 @@ values
     '00000000-0000-4000-8000-000000002243',
     '00000000-0000-4000-8000-000000002221',
     'cal', 'cal@failedfixturecareers.example',
-    'Cal', 'Fixture', 'Cal Fixture',
+    'Cal', 'Fixture', 'Cal Title',
     'not_started', null, null, null
   ),
   (
@@ -358,7 +358,7 @@ values
     '00000000-0000-4000-8000-000000002244',
     '00000000-0000-4000-8000-000000002221',
     'dee', 'dee@warmingfixturecareers.example',
-    'Dee', 'Fixture', 'Dee Fixture',
+    'Dee', 'Fixture', 'Dee Title',
     'warming',
     '2026-09-09T06:00:00Z'::timestamptz,
     '2026-09-10T11:00:00Z'::timestamptz,
@@ -369,7 +369,7 @@ values
     '00000000-0000-4000-8000-000000002244',
     '00000000-0000-4000-8000-000000002221',
     'dan', 'dan@warmingfixturecareers.example',
-    'Dan', 'Fixture', 'Dan Fixture',
+    'Dan', 'Fixture', 'Dan Title',
     'warming',
     '2026-09-09T06:00:00Z'::timestamptz,
     null,
@@ -380,7 +380,7 @@ values
     '00000000-0000-4000-8000-000000002245',
     '00000000-0000-4000-8000-000000002221',
     'eve', 'eve@pendingfixturecareers.example',
-    'Eve', 'Fixture', 'Eve Fixture',
+    'Eve', 'Fixture', 'Eve Title',
     'not_started', null, null, null
   );
 
@@ -454,7 +454,7 @@ select ok(
       and listed.provider_mapping_id is null
       and listed.first_name <> ''
       and listed.last_name <> ''
-      and listed.signature_text <> ''
+      and listed.title <> ''
     )
     from private.list_sending_inboxes_for_provider_sync(10) as listed
   ),

@@ -2,10 +2,7 @@
 
 import { projectRoleOutreachSetup } from "@provena/application";
 import type { RoleOutreachSetupSnapshot } from "@provena/application";
-import {
-  defaultSendingIdentity,
-  type SendingInboxSnapshot,
-} from "@provena/domain";
+import { proposeSenderName, type SendingInboxSnapshot } from "@provena/domain";
 import { describe, expect, it } from "vitest";
 
 import { toOutreachSendingView } from "@/features/outreach/sending-view-model";
@@ -36,7 +33,7 @@ function inbox(
     retiredAt: null,
     firstName: "Sarah",
     lastName: "Chen",
-    signatureText: "Sarah Chen\nWarp",
+    title: "Head of Talent",
     slowRampEnabled: true,
     warmupEnabled: true,
     warmupInboxCount: 118,
@@ -57,7 +54,7 @@ function warmingInbox(
     localPart: "priya",
     firstName: "Priya",
     lastName: "Raman",
-    signatureText: "Priya Raman\nWarp",
+    title: "Recruiting Lead",
     warmupStartedAt: hoursBefore(36),
     warmupStatus: "warming",
     ...overrides,
@@ -110,12 +107,12 @@ function snapshot(
 }
 
 function viewFor(input: RoleOutreachSetupSnapshot) {
-  const identity = defaultSendingIdentity({
-    companyName: input.companyName,
-    hiringManagerName: input.hiringManagerName,
-  });
   return toOutreachSendingView(
-    projectRoleOutreachSetup(input, now, identity.ok ? identity.value : null),
+    projectRoleOutreachSetup(
+      input,
+      now,
+      proposeSenderName(input.hiringManagerName),
+    ),
     "warpcareers.com",
     now,
   );
@@ -160,17 +157,15 @@ describe("the Outreach sending view model", () => {
             localPart: "priya",
             firstName: "Priya",
             lastName: "Raman",
-            signatureText: "Priya Raman\nWarp",
+            title: "Recruiting Lead",
           }),
         ]),
       }),
     );
 
-    expect(
-      view.inboxes.map((entry) => [entry.sendsAs, entry.signatureText]),
-    ).toEqual([
-      ["Sarah Chen", "Sarah Chen\nWarp"],
-      ["Priya Raman", "Priya Raman\nWarp"],
+    expect(view.inboxes.map((entry) => [entry.sendsAs, entry.title])).toEqual([
+      ["Sarah Chen", "Head of Talent"],
+      ["Priya Raman", "Recruiting Lead"],
     ]);
   });
 
@@ -188,7 +183,7 @@ describe("the Outreach sending view model", () => {
             localPart: "priya",
             firstName: "Priya",
             lastName: "Raman",
-            signatureText: "Priya Raman\nWarp",
+            title: "Recruiting Lead",
           }),
           inbox({
             email: "tom@warpcareers.com",
@@ -196,7 +191,7 @@ describe("the Outreach sending view model", () => {
             localPart: "tom",
             firstName: "Tom",
             lastName: "Alvarez",
-            signatureText: "Tom Alvarez\nWarp",
+            title: "Talent Partner",
           }),
         ]),
       }),
@@ -219,7 +214,7 @@ describe("the Outreach sending view model", () => {
             localPart: "priya",
             firstName: "Priya",
             lastName: "Raman",
-            signatureText: "Priya Raman\nWarp",
+            title: "Recruiting Lead",
             warmupStatus: "warming",
           }),
         ]),

@@ -208,7 +208,6 @@ describe("provisionRoleSending", () => {
       call: "place_domain_order",
       domainNameLength: domainName.length,
       mailboxCount: 3,
-      signatureLength: null,
     });
     expect(store.domains.get(domainId)).toMatchObject({
       providerConnectionId: expect.any(String),
@@ -606,7 +605,6 @@ describe("provisionRoleSending", () => {
       retiredAt: null,
       sendingDomainId: domainId,
       sendingInboxId: fourthId,
-      signatureText: "Sample Mailbox",
       warmupStatus: "not_started",
     });
 

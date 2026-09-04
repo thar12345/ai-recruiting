@@ -344,7 +344,6 @@ describe("POST /api/internal/sending-orders", () => {
         call: "simulate_domain_order",
         domainNameLength: domainName.length,
         mailboxCount: 2,
-        signatureLength: null,
       });
       expectSanitizedLogs();
     });

@@ -20,14 +20,21 @@ gate read and write PostgreSQL through `private.setup_role_sending`,
 `private.add_role_sending_mailbox`, `private.update_sending_inbox_identity`,
 `private.retire_role_sending` and `private.launch_campaign`. A Role owns one
 live sending domain and up to three mailboxes on it, each mailbox carrying the
-person it sends as; a second or third mailbox can be added after setup while the
+person it sends as: a required first name, last name and title. Nothing is sent
+to Instantly as an account signature; Provena composes the closing itself, and
+`composeSenderClosing` in `packages/domain` is the one function that produces
+it — the sender's name, then the title and the Company as `Head of Talent @
+Warp`, with no closing word. Sequence copy generation is not built, so nothing
+consumes that composer yet apart from the fixture-backed candidate preview. A
+second or third mailbox can be added after setup while the
 domain is provisioning, warming or ready, and archiving a Role stops its
 campaign and keeps the domain and mailboxes attached, so un-archiving restores
 them. A mailbox's person can be corrected until it has sent, after which the
 card says why it cannot; an order the provider refused for a reason a CPL can
 fix is retired — domain and mailboxes together — so a different domain can be
 set up with the same people, while the refused name stays claimed and the draft
-campaign is left alone. The
+campaign is left alone. Retiring is also refused while the Role's campaign is
+launched or paused, which no interface can reach and every active Member can. The
 warm-up readiness policy and Provena's fifteen-a-day per-mailbox cap are stored
 rows rather than constants, and nothing enforces that cap yet because nothing
 sends yet. That slice appends an outbox row and makes no provider call itself;

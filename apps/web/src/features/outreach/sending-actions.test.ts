@@ -72,7 +72,7 @@ function inbox(overrides: Record<string, unknown> = {}) {
     firstName: "Sarah",
     lastName: "Chen",
     localPart: "sarah",
-    signatureText: "Sarah Chen, Head of Talent",
+    title: "Head of Talent",
     ...overrides,
   };
 }
@@ -119,7 +119,7 @@ describe("the setup sending action", () => {
             firstName: "Sarah",
             lastName: "Chen",
             localPart: "sarah",
-            signatureText: "Sarah Chen, Head of Talent",
+            title: "Head of Talent",
           },
         ],
       }),
@@ -288,7 +288,7 @@ describe("the setup sending action", () => {
         {
           localPart: "sarah",
           senderDisplayName: "Sarah Chen",
-          signatureText: "Sarah",
+          title: "Head of Talent",
         },
       ]),
     );
@@ -367,7 +367,7 @@ describe("the add mailbox action", () => {
       lastName: "Diaz",
       localPart: "ana",
       roleId,
-      signatureText: "Ana Diaz, Talent",
+      title: "Recruiting Lead",
       ...overrides,
     };
     const form = new FormData();
@@ -431,7 +431,7 @@ describe("the add mailbox action", () => {
   it.each([
     ["a blank last name", { lastName: "   " }, "lastName"],
     ["a blank first name", { firstName: "" }, "firstName"],
-    ["a blank signature", { signatureText: "" }, "signatureText"],
+    ["a blank title", { title: "" }, "title"],
     ["a blank address", { localPart: "" }, "localPart"],
   ])(
     "refuses %s as a field error before reaching the database",
@@ -511,7 +511,7 @@ function editForm(overrides: Record<string, string> = {}): FormData {
     lastName: "Chen",
     roleId,
     sendingInboxId,
-    signatureText: "Sarah Chen, Head of Talent",
+    title: "Head of Talent",
     ...overrides,
   };
   for (const [name, value] of Object.entries(fields)) {
@@ -549,7 +549,7 @@ describe("the edit mailbox identity action", () => {
       firstName: "Sarah",
       lastName: "Chen-Okafor",
       sendingInboxId,
-      signatureText: "Sarah Chen, Head of Talent",
+      title: "Head of Talent",
     });
     expect(mocks.revalidatePath).toHaveBeenCalledWith(
       `/roles/${roleId}/outreach`,
@@ -573,7 +573,7 @@ describe("the edit mailbox identity action", () => {
   it.each([
     ["a blank first name", { firstName: "  " }, "firstName"],
     ["a blank last name", { lastName: "" }, "lastName"],
-    ["a blank signature", { signatureText: "" }, "signatureText"],
+    ["a blank title", { title: "" }, "title"],
   ])(
     "refuses %s as a field error before reaching the database",
     async (_label, overrides, field) => {
@@ -683,7 +683,7 @@ describe("the retire sending action", () => {
           firstName: "Sarah",
           lastName: "Chen",
           localPart: "sarah",
-          signatureText: "Sarah Chen, Head of Talent",
+          title: "Head of Talent",
         },
       ],
       ok: true,
@@ -703,7 +703,7 @@ describe("the retire sending action", () => {
           firstName: "Sarah",
           lastName: "Chen",
           localPart: "sarah",
-          signatureText: "Sarah Chen, Head of Talent",
+          title: "Head of Talent",
         },
       ],
       status: "success",

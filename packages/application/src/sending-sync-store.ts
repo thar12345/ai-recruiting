@@ -35,7 +35,7 @@ export type SyncMailboxCandidate = Readonly<{
   providerMappingId: string | null;
   sendingDomainId: string;
   sendingInboxId: string;
-  signatureText: string;
+  title: string;
   warmupStatus: InboxWarmupStatus;
 }>;
 

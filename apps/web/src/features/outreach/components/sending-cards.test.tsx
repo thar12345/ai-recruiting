@@ -58,7 +58,7 @@ function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
     safeToSendAt: isoHoursBefore(404),
     sendable: true,
     sendsAs: "Sarah Chen",
-    signatureText: "Sarah Chen\nWarp",
+    title: "Head of Talent",
     slowRampEnabled: true,
     timeProgress: 1,
     unmet: [],
@@ -125,7 +125,6 @@ function view(
     proposedInboxLocalParts: Object.freeze([] as const),
     proposedFirstName: "Sarah",
     proposedLastName: "Chen",
-    proposedSignatureText: "Sarah Chen\nWarp",
     publishedMemberCount: 0,
     roleId: "66666666-6666-4666-8666-666666666666",
     sendingCapacity: 15,
@@ -187,7 +186,7 @@ describe("SendingSetupCard", () => {
               localPart: "priya",
               sendable: false,
               sendsAs: "Priya Raman",
-              signatureText: "Priya",
+              title: "Recruiting Lead",
               warmupStatus: "warming",
             }),
           ]),
@@ -198,9 +197,11 @@ describe("SendingSetupCard", () => {
       />,
     );
 
-    expect(screen.getByText("Sarah Chen")).toBeVisible();
+    // The title reads beside the name, because the two together are what the
+    // composed closing puts in front of a candidate.
+    expect(screen.getByText("Sarah Chen · Head of Talent")).toBeVisible();
     expect(screen.getByText("sarah@warpcareers.com")).toBeVisible();
-    expect(screen.getByText("Priya Raman")).toBeVisible();
+    expect(screen.getByText("Priya Raman · Recruiting Lead")).toBeVisible();
     expect(screen.getByText("priya@warpcareers.com")).toBeVisible();
   });
 
@@ -244,7 +245,7 @@ describe("SendingSetupCard", () => {
               isCampaignInbox: false,
               localPart: "priya",
               sendsAs: "Priya Raman",
-              signatureText: "Priya",
+              title: "Recruiting Lead",
             }),
             inbox({
               email: "tom@warpcareers.com",
@@ -252,7 +253,7 @@ describe("SendingSetupCard", () => {
               isCampaignInbox: false,
               localPart: "tom",
               sendsAs: "Tom Alvarez",
-              signatureText: "Tom",
+              title: "Talent Partner",
             }),
           ]),
           sendingCapacity: 45,
@@ -400,7 +401,7 @@ describe("SendingSetupCard", () => {
     );
     // The card stays open while the CPL is waiting on the provider, and the
     // mailboxes named at order time are listed with no clock running.
-    expect(screen.getByText("Sarah Chen")).toBeVisible();
+    expect(screen.getByText("Sarah Chen · Head of Talent")).toBeVisible();
     expect(screen.getByText(/warmup has not started/iu)).toBeVisible();
   });
 
@@ -821,7 +822,7 @@ describe("SetupSendingDialog", () => {
       firstName: string;
       lastName: string;
       localPart: string;
-      signatureText: string;
+      title: string;
     }>,
   ) {
     // The labels repeat per mailbox, so a row is addressed by its position in
@@ -836,8 +837,8 @@ describe("SetupSendingDialog", () => {
     fireEvent.change(screen.getAllByLabelText("Last name")[index]!, {
       target: { value: person.lastName },
     });
-    fireEvent.change(screen.getAllByLabelText("Signs off as")[index]!, {
-      target: { value: person.signatureText },
+    fireEvent.change(screen.getAllByLabelText("Title")[index]!, {
+      target: { value: person.title },
     });
   }
 
@@ -855,7 +856,7 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
 
     // The address preview follows the edited domain rather than the proposal.
@@ -870,7 +871,7 @@ describe("SetupSendingDialog", () => {
           firstName: "Sarah",
           lastName: "Chen",
           localPart: "sarah",
-          signatureText: "Sarah Chen",
+          title: "Head of Talent",
         },
       ]),
     );
@@ -890,19 +891,19 @@ describe("SetupSendingDialog", () => {
     expect(screen.getAllByLabelText("First name")).toHaveLength(2);
     expect(screen.getAllByLabelText("Last name")).toHaveLength(2);
     expect(screen.getAllByLabelText("Mailbox address")).toHaveLength(2);
-    expect(screen.getAllByLabelText("Signs off as")).toHaveLength(2);
+    expect(screen.getAllByLabelText("Title")).toHaveLength(2);
 
     typePerson(1, {
       firstName: "Sarah",
       lastName: "  ",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
     typePerson(2, {
       firstName: "Priya",
       lastName: "Raman",
       localPart: "priya",
-      signatureText: "Priya Raman",
+      title: "Recruiting Lead",
     });
 
     expect(
@@ -927,13 +928,13 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
     typePerson(2, {
       firstName: "Priya",
       lastName: "Raman",
       localPart: "priya",
-      signatureText: "Priya Raman",
+      title: "Recruiting Lead",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
@@ -956,7 +957,7 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
     fireEvent.change(screen.getByLabelText("Domain"), {
       target: { value: "https://warp" },
@@ -1037,7 +1038,7 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
 
     fireEvent.blur(screen.getByLabelText("Domain"));
@@ -1107,7 +1108,7 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
     const domain = screen.getByLabelText("Domain");
     domain.focus();
@@ -1147,7 +1148,7 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
     const domain = screen.getByLabelText("Domain");
     domain.focus();
@@ -1180,7 +1181,7 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
     const domain = screen.getByLabelText("Domain");
 
@@ -1239,7 +1240,7 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
 
     fireEvent.blur(screen.getByLabelText("Domain"));
@@ -1285,13 +1286,13 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
     typePerson(2, {
       firstName: "Priya",
       lastName: "Raman",
       localPart: "priya",
-      signatureText: "Priya Raman",
+      title: "Recruiting Lead",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
@@ -1319,7 +1320,7 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
@@ -1347,7 +1348,7 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
@@ -1451,8 +1452,8 @@ describe("adding a mailbox from the sending card", () => {
     fireEvent.change(screen.getByLabelText("Last name"), {
       target: { value: "Diaz" },
     });
-    fireEvent.change(screen.getByLabelText("Signs off as"), {
-      target: { value: "Ana Diaz" },
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "Recruiting Lead" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
 
@@ -1498,7 +1499,7 @@ describe("AddMailboxDialog", () => {
       firstName: string;
       lastName: string;
       localPart: string;
-      signatureText: string;
+      title: string;
     }>,
   ) {
     fireEvent.change(screen.getByLabelText("Mailbox address"), {
@@ -1510,8 +1511,8 @@ describe("AddMailboxDialog", () => {
     fireEvent.change(screen.getByLabelText("Last name"), {
       target: { value: person.lastName },
     });
-    fireEvent.change(screen.getByLabelText("Signs off as"), {
-      target: { value: person.signatureText },
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: person.title },
     });
   }
 
@@ -1541,7 +1542,7 @@ describe("AddMailboxDialog", () => {
       firstName: "Ana",
       lastName: "  ",
       localPart: "ana",
-      signatureText: "Ana Diaz",
+      title: "Recruiting Lead",
     });
     expect(confirm).toBeDisabled();
 
@@ -1549,13 +1550,13 @@ describe("AddMailboxDialog", () => {
       firstName: "Ana",
       lastName: "Diaz",
       localPart: "ana",
-      signatureText: "Ana Diaz",
+      title: "Recruiting Lead",
     });
     expect(confirm).toBeEnabled();
     expect(hiddenValue("localPart")).toBe("ana");
     expect(hiddenValue("firstName")).toBe("Ana");
     expect(hiddenValue("lastName")).toBe("Diaz");
-    expect(hiddenValue("signatureText")).toBe("Ana Diaz");
+    expect(hiddenValue("title")).toBe("Recruiting Lead");
     expect(hiddenValue("roleId")).toBe("66666666-6666-4666-8666-666666666666");
   });
 
@@ -1572,7 +1573,7 @@ describe("AddMailboxDialog", () => {
       firstName: "Ana",
       lastName: "Diaz",
       localPart: "sarah",
-      signatureText: "Ana Diaz",
+      title: "Recruiting Lead",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
@@ -1602,7 +1603,7 @@ describe("AddMailboxDialog", () => {
       firstName: "Ana",
       lastName: "Diaz",
       localPart: "ana",
-      signatureText: "Ana Diaz",
+      title: "Recruiting Lead",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
@@ -1629,7 +1630,7 @@ describe("AddMailboxDialog", () => {
       firstName: "Ana",
       lastName: "Diaz",
       localPart: "ana",
-      signatureText: "Ana Diaz",
+      title: "Recruiting Lead",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
@@ -1664,7 +1665,7 @@ describe("AddMailboxDialog", () => {
       firstName: "Ana",
       lastName: "Diaz",
       localPart: "ana",
-      signatureText: "Ana Diaz",
+      title: "Recruiting Lead",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
@@ -1737,9 +1738,7 @@ describe("correcting who a mailbox sends as", () => {
 
     expect(screen.getByLabelText("First name")).toHaveValue("Sarah");
     expect(screen.getByLabelText("Last name")).toHaveValue("Chen");
-    expect(screen.getByLabelText("Signs off as")).toHaveValue(
-      "Sarah Chen\nWarp",
-    );
+    expect(screen.getByLabelText("Title")).toHaveValue("Head of Talent");
     expect(screen.queryByLabelText("Mailbox address")).toBeNull();
     expect(
       within(screen.getByRole("dialog")).getByText("sarah@warpcareers.com"),
@@ -1813,7 +1812,7 @@ describe("choosing a different domain after a refused order", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen, Warp",
+      title: "Head of Talent",
     }),
   ]);
 
@@ -1881,8 +1880,8 @@ describe("choosing a different domain after a refused order", () => {
     );
     expect(within(dialog).getByLabelText("First name")).toHaveValue("Sarah");
     expect(within(dialog).getByLabelText("Last name")).toHaveValue("Chen");
-    expect(within(dialog).getByLabelText("Signs off as")).toHaveValue(
-      "Sarah Chen, Warp",
+    expect(within(dialog).getByLabelText("Title")).toHaveValue(
+      "Head of Talent",
     );
   });
 

@@ -21,6 +21,7 @@ export type SendingErrorCode =
   | "mailbox-not-found"
   | "nothing-to-retire"
   | "role-already-set-up"
+  | "sending-campaign-live"
   | "sending-has-sent"
   | "too-many-inboxes"
   | "inbox-required"
@@ -30,8 +31,7 @@ export type SendingErrorCode =
   | "order-refused"
   | "unavailable";
 
-export type InboxFieldName =
-  "firstName" | "lastName" | "localPart" | "signatureText";
+export type InboxFieldName = "firstName" | "lastName" | "localPart" | "title";
 
 /**
  * One refused mailbox field, named by the row's one-based position in the
@@ -81,7 +81,7 @@ export type RetiredMailboxDraft = Readonly<{
   firstName: string;
   lastName: string;
   localPart: string;
-  signatureText: string;
+  title: string;
 }>;
 
 export type LaunchBlockDetail = Readonly<{

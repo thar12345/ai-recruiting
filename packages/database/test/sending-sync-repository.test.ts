@@ -43,7 +43,7 @@ function candidateRow(overrides: Record<string, unknown> = {}) {
     providerMappingId: null,
     sendingDomainId,
     sendingInboxId,
-    signatureText: "Sample Mailbox",
+    title: "Sample Title",
     warmupStatus: "not_started",
     ...overrides,
   };
@@ -126,7 +126,7 @@ describe("sending sync repository list", () => {
           providerMappingId: null,
           sendingDomainId,
           sendingInboxId,
-          signatureText: "Sample Mailbox",
+          title: "Sample Title",
           warmupStatus: "not_started",
         },
       ],

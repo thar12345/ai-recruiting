@@ -124,11 +124,17 @@ function that is the only way a candidacy changes state, its legal graph
 mirrored in `packages/domain`, and the append-only event log every transition
 writes. The checked outreach sending slice is the first product persistence:
 guarded functions set up a Role's one live sending domain and up to three
-mailboxes, each carrying the person it sends as, add a second or third mailbox
+mailboxes, each carrying the person it sends as — a required first name, last
+name and title — add a second or third mailbox
 to a domain the Role already has, correct the person an unsent mailbox sends as,
 retire a refused domain and its mailboxes so a different domain can be set up
 with the same people, and refuse a launch whose warm-up, client-review or
-publication gates are unmet. The readiness thresholds and Provena's
+publication gates are unmet. Retiring is refused once a mailbox has sent and
+while the Role's campaign is launched or paused. No mailbox stores a free-text
+signature and none is sent to Instantly: Provena composes the closing itself, as
+the sender's name over the title and the Company, through the one
+`composeSenderClosing` function in `packages/domain`. Sequence copy generation
+is not built yet, so that composer has no send path to feed. The readiness thresholds and Provena's
 fifteen-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. Archiving a Role stops its campaign and keeps its domain and
 mailboxes attached, so un-archiving restores them. That slice appends one

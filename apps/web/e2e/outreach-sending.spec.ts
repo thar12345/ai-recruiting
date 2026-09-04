@@ -139,13 +139,11 @@ test.describe("outreach sending setup", () => {
         await expect(domainField).toHaveAttribute("aria-invalid", "false");
 
         // Every mailbox is a person, so setup cannot proceed on the domain
-        // alone: an address, both names and a signature are all required.
+        // alone: an address, both names and a title are all required.
         await at(sending.order.fields.localPartLabel).fill("sarah");
         await at(sending.order.fields.firstName).fill("Sarah");
         await at(sending.order.fields.lastName).fill("Chen");
-        await at(sending.order.fields.signatureLabel).fill(
-          "Sarah Chen, Head of Talent",
-        );
+        await at(sending.order.fields.titleLabel).fill("Head of Talent");
 
         await page.getByRole("button", { name: sending.order.confirm }).click();
 
@@ -160,9 +158,11 @@ test.describe("outreach sending setup", () => {
 
         await expandSendingSetup(page);
         // The From name is the two names the CPL typed, composed here rather
-        // than stored as one string.
+        // than stored as one string, and the title reads beside it.
         await expect(
-          page.getByText("Sarah Chen", { exact: true }).first(),
+          page
+            .getByText("Sarah Chen · Head of Talent", { exact: true })
+            .first(),
         ).toBeVisible();
         await expect(
           page
@@ -208,9 +208,7 @@ test.describe("outreach sending setup", () => {
         await at(sending.order.fields.localPartLabel).fill("sarah");
         await at(sending.order.fields.firstName).fill("Sarah");
         await at(sending.order.fields.lastName).fill("Chen");
-        await at(sending.order.fields.signatureLabel).fill(
-          "Sarah Chen, Head of Talent",
-        );
+        await at(sending.order.fields.titleLabel).fill("Head of Talent");
 
         const domainField = at(sending.order.fields.domain);
         // A different lookalike from the proposal, kept unique to this fixture
@@ -251,7 +249,9 @@ test.describe("outreach sending setup", () => {
         ).toBeVisible();
         await expandSendingSetup(page);
         await expect(
-          page.getByText("Mike Delgado", { exact: true }).first(),
+          page
+            .getByText("Mike Delgado · Recruiting Lead", { exact: true })
+            .first(),
         ).toBeVisible();
         const needed = fixture.minimumHealthScore;
         // The progress label is briefly present twice while the server-rendered
@@ -611,7 +611,9 @@ test.describe("outreach provisioning states", () => {
 
           // The mailbox named at order time is listed with no clock running.
           await expect(
-            page.getByText("Mike Delgado", { exact: true }).first(),
+            page
+              .getByText("Mike Delgado · Recruiting Lead", { exact: true })
+              .first(),
           ).toBeVisible();
           await expect(
             page
@@ -726,7 +728,7 @@ test.describe("adding a mailbox to an ordered domain", () => {
       firstName: string;
       lastName: string;
       localPart: string;
-      signatureText: string;
+      title: string;
     }>,
   ): Promise<void> {
     const dialog = page.getByRole("dialog");
@@ -734,7 +736,7 @@ test.describe("adding a mailbox to an ordered domain", () => {
     await at(sending.order.fields.localPartLabel).fill(person.localPart);
     await at(sending.order.fields.firstName).fill(person.firstName);
     await at(sending.order.fields.lastName).fill(person.lastName);
-    await at(sending.order.fields.signatureLabel).fill(person.signatureText);
+    await at(sending.order.fields.titleLabel).fill(person.title);
   }
 
   test("records a second mailbox as not started without contacting a provider", async ({
@@ -762,7 +764,7 @@ test.describe("adding a mailbox to an ordered domain", () => {
           firstName: "Ana",
           lastName: "Diaz",
           localPart: "ana",
-          signatureText: "Ana Diaz, Talent",
+          title: "Recruiting Lead",
         });
         await page
           .getByRole("button", { name: sending.addMailbox.confirm })
@@ -798,7 +800,7 @@ test.describe("adding a mailbox to an ordered domain", () => {
           page.getByText(`ana@${fixture.domainName ?? ""}`).first(),
         ).toBeVisible();
         await expect(
-          page.getByText("Ana Diaz", { exact: true }).first(),
+          page.getByText("Ana Diaz · Recruiting Lead", { exact: true }).first(),
         ).toBeVisible();
         await expect(
           page.getByText(sending.inbox.statuses.notStarted).first(),
@@ -827,7 +829,7 @@ test.describe("adding a mailbox to an ordered domain", () => {
           firstName: "Ana",
           lastName: "Diaz",
           localPart: "mike",
-          signatureText: "Ana Diaz, Talent",
+          title: "Recruiting Lead",
         });
         await page
           .getByRole("button", { name: sending.addMailbox.confirm })
@@ -884,7 +886,7 @@ test.describe("adding a mailbox to an ordered domain", () => {
           firstName: "Ana",
           lastName: "Diaz",
           localPart: "ana",
-          signatureText: "Ana Diaz, Talent",
+          title: "Recruiting Lead",
         });
         await page
           .getByRole("button", { name: sending.addMailbox.confirm })
@@ -933,6 +935,12 @@ test.describe("correcting a mailbox and replacing a refused domain", () => {
           .getByLabel(sending.order.fields.lastName, { exact: true })
           .first();
         await expect(lastName).toHaveValue("Delgado");
+        // The title opens with what the mailbox stores, and moves with the
+        // names: it is part of the same identity and freezes with them.
+        const title = dialog
+          .getByLabel(sending.order.fields.titleLabel, { exact: true })
+          .first();
+        await expect(title).toHaveValue("Recruiting Lead");
         // The address the provider created is shown, never offered.
         await expect(
           dialog.getByLabel(sending.order.fields.localPartLabel, {
@@ -947,6 +955,7 @@ test.describe("correcting a mailbox and replacing a refused domain", () => {
         });
 
         await lastName.fill("Delgado-Reyes");
+        await title.fill("Head of Recruiting");
         await dialog
           .getByRole("button", { name: sending.editMailbox.confirm })
           .click();
@@ -954,7 +963,11 @@ test.describe("correcting a mailbox and replacing a refused domain", () => {
         await expect(dialog).toHaveCount(0);
         await expandSendingSetup(page);
         await expect(
-          page.getByText("Mike Delgado-Reyes", { exact: true }).first(),
+          page
+            .getByText("Mike Delgado-Reyes · Head of Recruiting", {
+              exact: true,
+            })
+            .first(),
         ).toBeVisible();
         // The address is what the provider ordered, so it is untouched.
         await expect(
@@ -1082,7 +1095,9 @@ test.describe("correcting a mailbox and replacing a refused domain", () => {
         await expectBadgeWithIcon(page, sending.domain.states.ordering);
         await expandSendingSetup(page);
         await expect(
-          page.getByText("Mike Delgado", { exact: true }).first(),
+          page
+            .getByText("Mike Delgado · Recruiting Lead", { exact: true })
+            .first(),
         ).toBeVisible();
         await expect(
           page.getByText(`mike@${replacement}`, { exact: true }).first(),

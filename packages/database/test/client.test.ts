@@ -442,7 +442,7 @@ describe("runtime database client", () => {
         lastName: "Diaz",
         localPart: "ana",
         roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-        signatureText: "Ana Diaz",
+        title: "Recruiting Lead",
       }),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     await expect(
@@ -453,7 +453,7 @@ describe("runtime database client", () => {
         firstName: "Ana",
         lastName: "Diaz",
         sendingInboxId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-        signatureText: "Ana Diaz",
+        title: "Recruiting Lead",
       }),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     await expect(
@@ -741,7 +741,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260904060000",
+        currentRevision: "20260904070000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -750,7 +750,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260904060000",
+      currentRevision: "20260904070000",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });

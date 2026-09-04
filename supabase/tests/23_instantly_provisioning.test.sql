@@ -49,7 +49,7 @@ select is(
   'TABLE(sending_domain_id uuid, company_id uuid, role_id uuid, '
   || 'domain_name text, domain_status text, failure_code text, '
   || 'mailbox_id uuid, local_part text, email text, first_name text, '
-  || 'last_name text, signature_text text, mailbox_warmup_status text)',
+  || 'last_name text, mailbox_warmup_status text)',
   'the intent loader returns the domain and each mailbox with its person'
 );
 
@@ -262,7 +262,7 @@ values
 
 insert into app.sending_inboxes (
   id, sending_domain_id, company_id, local_part, email,
-  first_name, last_name, signature_text,
+  first_name, last_name, title,
   warmup_status, warmup_started_at, warmup_health_score, retired_at
 )
 values
@@ -271,7 +271,7 @@ values
     '00000000-0000-4000-8000-000000002341',
     '00000000-0000-4000-8000-000000002321',
     'ava', 'ava@orderfixturecareers.example',
-    'Ava', 'Fixture', 'Ava Fixture',
+    'Ava', 'Fixture', 'Ava Title',
     'not_started', null, null, null
   ),
   (
@@ -279,7 +279,7 @@ values
     '00000000-0000-4000-8000-000000002341',
     '00000000-0000-4000-8000-000000002321',
     'ben', 'ben@orderfixturecareers.example',
-    'Ben', 'Fixture', 'Ben Fixture',
+    'Ben', 'Fixture', 'Ben Title',
     'not_started', null, null, null
   ),
   (
@@ -287,7 +287,7 @@ values
     '00000000-0000-4000-8000-000000002341',
     '00000000-0000-4000-8000-000000002321',
     'cal', 'cal@orderfixturecareers.example',
-    'Cal', 'Fixture', 'Cal Fixture',
+    'Cal', 'Fixture', 'Cal Title',
     'not_started', null, null, null
   ),
   (
@@ -295,7 +295,7 @@ values
     '00000000-0000-4000-8000-000000002341',
     '00000000-0000-4000-8000-000000002321',
     'gone', 'gone@orderfixturecareers.example',
-    'Gone', 'Fixture', 'Gone Fixture',
+    'Gone', 'Fixture', 'Gone Title',
     'retired', null, null, pg_catalog.transaction_timestamp()
   ),
   (
@@ -303,7 +303,7 @@ values
     '00000000-0000-4000-8000-000000002342',
     '00000000-0000-4000-8000-000000002321',
     'dee', 'dee@readyfixturecareers.example',
-    'Dee', 'Fixture', 'Dee Fixture',
+    'Dee', 'Fixture', 'Dee Title',
     'ready', '2026-09-01T06:00:00Z'::timestamptz, 95, null
   ),
   (
@@ -311,7 +311,7 @@ values
     '00000000-0000-4000-8000-000000002343',
     '00000000-0000-4000-8000-000000002321',
     'eli', 'eli@refusedfixturecareers.example',
-    'Eli', 'Fixture', 'Eli Fixture',
+    'Eli', 'Fixture', 'Eli Title',
     'not_started', null, null, null
   ),
   (
@@ -319,7 +319,7 @@ values
     '00000000-0000-4000-8000-000000002344',
     '00000000-0000-4000-8000-000000002321',
     'fay', 'fay@observedfixturecareers.example',
-    'Fay', 'Fixture', 'Fay Fixture',
+    'Fay', 'Fixture', 'Fay Title',
     'not_started', null, null, null
   );
 
@@ -355,13 +355,13 @@ set constraints app.sending_inboxes_domain_limit_check immediate;
 select throws_ok(
   $$insert into app.sending_inboxes (
       sending_domain_id, company_id, local_part, email,
-      first_name, last_name, signature_text
+      first_name, last_name, title
     )
     values (
       '00000000-0000-4000-8000-000000002341',
       '00000000-0000-4000-8000-000000002321',
       'dan', 'dan@orderfixturecareers.example',
-      'Dan', 'Fixture', 'Dan Fixture'
+      'Dan', 'Fixture', 'Dan Title'
     )$$,
   '23514',
   null,
@@ -396,7 +396,6 @@ select ok(
       and intent.email = intent.local_part || '@orderfixturecareers.example'
       and intent.first_name <> ''
       and intent.last_name = 'Fixture'
-      and intent.signature_text <> ''
       and intent.mailbox_warmup_status = 'not_started'
     )
     from private.load_role_sending_intent(

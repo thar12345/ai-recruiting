@@ -36,7 +36,6 @@ function intentRow(overrides: Record<string, unknown> = {}) {
     localPart: "first",
     mailboxId: firstInboxId,
     mailboxWarmupStatus: "not_started",
-    signatureText: "Sample Mailbox",
     ...overrides,
   };
 }
@@ -50,7 +49,6 @@ function emptyMailboxRow(overrides: Record<string, unknown> = {}) {
     localPart: null,
     mailboxId: null,
     mailboxWarmupStatus: null,
-    signatureText: null,
   };
 }
 
@@ -94,7 +92,6 @@ describe("provisioning repository intent", () => {
           lastName: "Mailbox",
           localPart: "first",
           sendingInboxId: firstInboxId,
-          signatureText: "Sample Mailbox",
           warmupStatus: "not_started",
         },
         expect.objectContaining({
@@ -226,7 +223,6 @@ describe("provisioning repository mailbox intent", () => {
         lastName: "Mailbox",
         localPart: "first",
         sendingInboxId: firstInboxId,
-        signatureText: "Sample Mailbox",
         warmupStatus: "retired",
       },
     });

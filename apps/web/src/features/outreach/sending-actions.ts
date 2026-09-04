@@ -35,7 +35,7 @@ import { requestSendingOrderCheck } from "@/lib/workflows/sending-orders-client"
 const maximumPostgresBigint = BigInt("9223372036854775807");
 const maximumInboxes = 3;
 const maximumNameLength = 60;
-const maximumSignatureLength = 2_000;
+const maximumTitleLength = 60;
 const maximumDomainLength = 253;
 // Google done-for-you mailboxes, decided 2026-09-02 for the pilot; the
 // simulation must ask about the product the worker will order.
@@ -48,7 +48,7 @@ const inboxDraftSchema = z
     firstName: z.string().trim().min(1).max(maximumNameLength),
     lastName: z.string().trim().min(1).max(maximumNameLength),
     localPart: z.string().min(1).max(64),
-    signatureText: z.string().min(1).max(maximumSignatureLength),
+    title: z.string().trim().min(1).max(maximumTitleLength),
   })
   .strict();
 
@@ -56,7 +56,7 @@ const inboxFieldNames: ReadonlySet<string> = new Set<InboxFieldName>([
   "firstName",
   "lastName",
   "localPart",
-  "signatureText",
+  "title",
 ]);
 
 function isInboxFieldName(value: unknown): value is InboxFieldName {
@@ -128,7 +128,7 @@ const addMailboxInputSchema = z
     lastName: z.string().trim().min(1).max(maximumNameLength),
     localPart: z.string().min(1).max(64),
     roleId: z.uuid(),
-    signatureText: z.string().min(1).max(maximumSignatureLength),
+    title: z.string().trim().min(1).max(maximumTitleLength),
   })
   .strict();
 
@@ -147,7 +147,7 @@ function mailboxFieldErrors(error: z.ZodError): readonly InboxFieldError[] {
 /**
  * Correcting the person an unsent mailbox sends as. The address is not here:
  * it is what the provider ordered and what a reply would come back to, so only
- * the two names and the signature can move.
+ * the two names and the title can move.
  */
 const editIdentityInputSchema = z
   .object({
@@ -155,7 +155,7 @@ const editIdentityInputSchema = z
     lastName: z.string().trim().min(1).max(maximumNameLength),
     roleId: z.uuid(),
     sendingInboxId: z.uuid(),
-    signatureText: z.string().min(1).max(maximumSignatureLength),
+    title: z.string().trim().min(1).max(maximumTitleLength),
   })
   .strict();
 
@@ -433,7 +433,7 @@ export async function addRoleSendingMailboxAction(
         "lastName",
         "localPart",
         "roleId",
-        "signatureText",
+        "title",
       ]),
     ),
   );
@@ -454,7 +454,7 @@ export async function addRoleSendingMailboxAction(
       lastName: input.data.lastName,
       localPart: input.data.localPart,
       roleId: input.data.roleId,
-      signatureText: input.data.signatureText,
+      title: input.data.title,
     }),
   );
   if (result === null) return state({ code: "unavailable", status: "error" });
@@ -482,7 +482,7 @@ export async function addRoleSendingMailboxAction(
 }
 
 /**
- * PRD V1-OUT-3. A name or a signature is a draft until the mailbox has sent,
+ * PRD V1-OUT-3. A name or a title is a draft until the mailbox has sent,
  * and correcting it is a database write and nothing else: the warm-up sync
  * carries the change to the provider the next time it runs, so this action
  * makes no provider call and orders nothing.
@@ -495,13 +495,7 @@ export async function updateSendingInboxIdentityAction(
   const input = editIdentityInputSchema.safeParse(
     exactFormData(
       formData,
-      new Set([
-        "firstName",
-        "lastName",
-        "roleId",
-        "sendingInboxId",
-        "signatureText",
-      ]),
+      new Set(["firstName", "lastName", "roleId", "sendingInboxId", "title"]),
     ),
   );
   if (!input.success) {
@@ -519,7 +513,7 @@ export async function updateSendingInboxIdentityAction(
       firstName: input.data.firstName,
       lastName: input.data.lastName,
       sendingInboxId: input.data.sendingInboxId,
-      signatureText: input.data.signatureText,
+      title: input.data.title,
     }),
   );
   if (result === null) return state({ code: "unavailable", status: "error" });
@@ -582,6 +576,13 @@ export async function retireRoleSendingAction(
       case "role_sending_has_sent":
         revalidateOutreach(input.data.roleId);
         return state({ code: "sending-has-sent", status: "error" });
+      // The card only offers this on a refused order, and a refused order
+      // never passed the launch gate, so nobody should reach this through the
+      // interface. It is here because the action is reachable by any active
+      // Member and the database refuses it whoever asks.
+      case "role_campaign_live":
+        revalidateOutreach(input.data.roleId);
+        return state({ code: "sending-campaign-live", status: "error" });
     }
   }
 
