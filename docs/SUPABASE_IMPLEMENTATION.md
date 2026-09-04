@@ -54,7 +54,8 @@ supabase/
 │   ├── 20260904050000_fix_strategy_workspace_prerequisites.sql
 │   ├── 20260904060000_activate_strategy_review.sql
 │   ├── 20260904070000_activate_strategy_agent.sql
-│   └── 20260904080000_seed_strategy_openai_prompts.sql
+│   ├── 20260904080000_seed_strategy_openai_prompts.sql
+│   └── 20260904090000_fix_strategy_agent_grounding.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -71,7 +72,8 @@ supabase/
 │   ├── 25_strategy_generation.test.sql
 │   ├── 26_strategy_review.test.sql
 │   ├── 27_strategy_agent.test.sql
-│   └── 28_strategy_openai_prompts.test.sql
+│   ├── 28_strategy_openai_prompts.test.sql
+│   └── 29_strategy_agent_grounding.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
@@ -338,11 +340,12 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-At the A4 P5 stack head, the checked maximum revision is `20260904080000`; the
-web and worker minimum revisions remain `20260904070000` because the inactive
-prompt seed adds no runtime-required database function. The database
+At the A4 P6 stack head, the checked maximum and web minimum revisions are
+`20260904090000`; proposal confirmation needs that revision's corrected
+mixed-source grounding planner. The worker minimum remains `20260904070000`
+because worker execution does not call the corrected helper. The database
 compatibility floor remains the additive foundation revision `20260827114317`.
-These are repository compatibility declarations, not evidence that the migration
+These are repository compatibility declarations, not evidence that a migration
 was applied to a hosted project.
 
 The first window-aware runtime starts at the compatibility-protocol migration,
@@ -1048,6 +1051,9 @@ Create the reusable infrastructure foundation in this order:
     in `20260904070000`.
 23. A4 P5 fixed, reviewed Strategy generation and agent prompt rows, both
     inactive, in `20260904080000`.
+24. A4 P6 mixed-source Strategy-agent grounding correction in
+    `20260904090000`, preserving inherited sources for unchanged items and
+    attributing only new or changed items to the originating Member message.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
@@ -1059,7 +1065,8 @@ persistence and the unavailable-provider-safe worker boundary; P2 consumes its
 protected workspace read; P3 adds review/edit/approval and a future-A5 readiness
 seam; P4 adds durable confirmation-only agent chat without sourcing execution;
 P5 adds reviewed prompt provenance without activating either row or a hosted
-provider. Unowned provider
+provider; P6 corrects confirmation grounding without changing the worker or
+provider boundary. Unowned provider
 integrations, live
 credential-store use, and the remaining protected commands/workflows still ship
 only with their owning slices.

@@ -210,7 +210,9 @@ can store a grounded answer, pushback, controlled refusal, or proposal. A
 proposal never applies automatically: an active Member must explicitly confirm
 the exact current base and acknowledge any contradiction warning, producing at
 most one immutable Strategy version and one Feedback Event; reject, replay,
-stale, and no-op paths produce neither. The page reports future-A5 readiness but
+stale, and no-op paths produce neither. Confirmation preserves every unchanged
+item's inherited provenance and attributes only new or changed items to the
+originating Member message. The page reports future-A5 readiness but
 starts no Sourcing Run. The sourcing-run/candidate/import region is explicitly
 labelled sample data, contains no links or forms, and every control is disabled.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes

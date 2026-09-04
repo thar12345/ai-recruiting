@@ -1154,6 +1154,37 @@ async function exerciseStrategyWorkflow(
   ) {
     fail();
   }
+  const inheritedDirectEditGrounding = confirmedVersion.grounding.entries.find(
+    (entry) => entry.block === "criteria" && entry.itemKey === "early_stage",
+  );
+  const agentChangedGrounding = confirmedVersion.grounding.entries.find(
+    (entry) =>
+      entry.block === "criteria" && entry.itemKey === "outbound_builder",
+  );
+  if (
+    JSON.stringify(inheritedDirectEditGrounding?.sources) !==
+      JSON.stringify([
+        {
+          contentChecksum: createHash("sha256")
+            .update(directEditReason)
+            .digest("hex"),
+          sourceKey: "strategy_direct_edit_reason",
+          sourceKind: "human_reason",
+        },
+      ]) ||
+    JSON.stringify(agentChangedGrounding?.sources) !==
+      JSON.stringify([
+        {
+          contentChecksum: createHash("sha256")
+            .update(agentMessage)
+            .digest("hex"),
+          sourceKey: "strategy_agent_member_message",
+          sourceKind: "member_message",
+        },
+      ])
+  ) {
+    fail();
+  }
 
   const approved = await approveStrategy(web, {
     actorAuthUserId: fixture.authUserId,

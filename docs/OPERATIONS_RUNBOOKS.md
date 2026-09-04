@@ -578,6 +578,7 @@ environment change:
 
 | Control           | Reviewed value                                                                                                                                                                                                                          |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database window   | Checked head and web minimum `20260904090000`; worker minimum `20260904070000`; database compatibility floor `20260827114317`                                                                                                           |
 | Generation gate   | `A4_STRATEGY_GENERATION_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                   |
 | Agent gate        | `A4_STRATEGY_AGENT_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                        |
 | Generation prompt | ID `a4000000-0000-4000-8000-000000000003`, version 1, inactive; template hash `8cd309bbb43ecf09a1bb88ab29e88c5f5e3a4caac4448de0a355ab67fbbdfa51`; stored schema hash `a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf` |

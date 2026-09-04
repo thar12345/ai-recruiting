@@ -113,7 +113,9 @@ pushback, controlled refusals, and full-after-state change proposals survive
 reload. A proposal changes Strategy only after an active Member explicitly
 confirms its exact current base and acknowledges any contradiction warning;
 confirmation appends one immutable version and one Feedback Event, while reject,
-replay, stale, and no-op paths append neither. The page displays future-A5
+replay, stale, and no-op paths append neither. Confirmation preserves unchanged
+item provenance, including prior direct-edit reasons, and attributes only new or
+changed items to the originating Member message. The page displays future-A5
 readiness but starts no Sourcing Run, and the internal transactional lock helper
 is reserved for the future A5 start command. Sourcing Runs, candidates,
 expansion, review, and imports remain absent or an unmistakably labelled,

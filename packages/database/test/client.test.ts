@@ -804,7 +804,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260904080000",
+        currentRevision: "20260904090000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -813,7 +813,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260904080000",
+      currentRevision: "20260904090000",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });
@@ -822,13 +822,12 @@ describe("runtime database client", () => {
     await database.close();
   });
 
-  // The Outreach tab reads each mailbox's person and the warm-up sample
-  // counts through the inbox loader, so the web runtime must refuse a
-  // database that predates them even if dashboard reads are present.
+  // Proposal confirmation depends on the corrected mixed-source grounding
+  // planner, so the web runtime must refuse the known-buggy prior database.
   it("refuses a database below the web runtime floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260901090000",
+        currentRevision: "20260904080000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);

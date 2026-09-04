@@ -530,6 +530,11 @@ and compares the current Strategy/base, requires explicit warning
 acknowledgement when applicable, and atomically creates at most one immutable
 `agent_confirmed` version plus one schema-tagged Feedback Event. Replays return
 the same result; stale, rejected, and canonical no-op paths create neither.
+Migration `20260904090000` makes the confirmation checksum planner match those
+durable rows: unchanged items retain their exact inherited sources, including a
+prior direct-edit reason, while only new or value-changed items receive the
+originating Member-message source. Provenance is classified by item identity
+and value, never by coincidentally equal content hashes.
 
 The release-recreated agent policy has fixed reviewed UUID
 `a4000000-0000-4000-8000-000000000002`, definition hash
