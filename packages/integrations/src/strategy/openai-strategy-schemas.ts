@@ -1,0 +1,506 @@
+type JsonSchema = Record<string, unknown>;
+
+function reference(name: string): JsonSchema {
+  return { $ref: `#/$defs/${name}` };
+}
+
+function strictObject(properties: Record<string, JsonSchema>): JsonSchema {
+  return {
+    additionalProperties: false,
+    properties,
+    required: Object.keys(properties),
+    type: "object",
+  };
+}
+
+function union(...schemas: JsonSchema[]): JsonSchema {
+  return { anyOf: schemas };
+}
+
+function nullable(schema: JsonSchema): JsonSchema {
+  return union(schema, { type: "null" });
+}
+
+function deepFreezeSchema(schema: JsonSchema): Readonly<JsonSchema> {
+  const seen = new WeakSet<object>();
+  const freeze = (value: unknown): void => {
+    if (typeof value !== "object" || value === null || seen.has(value)) return;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      value.forEach(freeze);
+    } else {
+      Object.values(value).forEach(freeze);
+    }
+    Object.freeze(value);
+  };
+  freeze(schema);
+  return schema;
+}
+
+const keyDefinition = {
+  pattern: "^[a-z][a-z0-9_]{0,63}$",
+  type: "string",
+};
+const checksumDefinition = { pattern: "^[0-9a-f]{64}$", type: "string" };
+const sourceKeyDefinition = { type: "string" };
+const literalDefinition = {
+  pattern: "^[^|]+$",
+  type: "string",
+};
+const schemaVersionDefinition = { enum: [1], type: "integer" };
+const contentBlockDefinition = {
+  enum: ["filters", "criteria"],
+  type: "string",
+};
+const keySchema = reference("key");
+const checksumSchema = reference("checksum");
+const sourceKeySchema = reference("source_key");
+const literalSchema = reference("literal");
+const schemaVersion = reference("schema_version");
+const contentBlock = reference("content_block");
+
+const textFields = [
+  "current_title",
+  "past_title",
+  "any_title",
+  "headline",
+  "profile_summary",
+  "current_role_description",
+  "skill",
+];
+const setFields = [
+  "current_title",
+  "past_title",
+  "any_title",
+  "current_company_name",
+  "past_company_name",
+  "any_company_name",
+  "current_company_domain",
+  "past_company_domain",
+  "any_company_domain",
+  "current_company_industry",
+  "past_company_industry",
+  "any_company_industry",
+  "current_company_type",
+  "person_country",
+  "person_region",
+  "person_city",
+];
+const employmentTitleFields = ["current_title", "past_title", "any_title"];
+const employmentSetFields = [
+  "current_title",
+  "past_title",
+  "any_title",
+  "current_company_name",
+  "past_company_name",
+  "any_company_name",
+  "current_company_domain",
+  "past_company_domain",
+  "any_company_domain",
+  "current_company_industry",
+  "past_company_industry",
+  "any_company_industry",
+  "current_company_type",
+];
+
+function textLeaf(fields: readonly string[]): JsonSchema {
+  return strictObject({
+    field: { enum: fields, type: "string" },
+    id: keySchema,
+    kind: { enum: ["text"], type: "string" },
+    match: { enum: ["all_words", "phrase"], type: "string" },
+    polarity: { enum: ["include", "exclude"], type: "string" },
+    value: literalSchema,
+  });
+}
+
+function setLeaf(fields: readonly string[]): JsonSchema {
+  return strictObject({
+    field: { enum: fields, type: "string" },
+    id: keySchema,
+    kind: { enum: ["set"], type: "string" },
+    polarity: { enum: ["include", "exclude"], type: "string" },
+    values: {
+      items: literalSchema,
+      maxItems: 25,
+      minItems: 1,
+      type: "array",
+    },
+  });
+}
+
+const integerBoundLeaf = strictObject({
+  comparison: { enum: ["gt", "gte", "lt", "lte"], type: "string" },
+  field: { enum: ["current_company_headcount"], type: "string" },
+  id: keySchema,
+  kind: { enum: ["integer_bound"], type: "string" },
+  value: { maximum: 10_000_000, minimum: 1, type: "integer" },
+});
+const tenureLeaf = strictObject({
+  comparison: { enum: ["gt", "gte", "lt", "lte"], type: "string" },
+  field: { enum: ["current_role_tenure"], type: "string" },
+  id: keySchema,
+  kind: { enum: ["tenure_months"], type: "string" },
+  months: { maximum: 600, minimum: 0, type: "integer" },
+});
+const radiusLeaf = strictObject({
+  center: union(
+    strictObject({
+      kind: { enum: ["label"], type: "string" },
+      value: literalSchema,
+    }),
+    strictObject({
+      kind: { enum: ["coordinates"], type: "string" },
+      latitude: { maximum: 90, minimum: -90, type: "number" },
+      longitude: { maximum: 180, minimum: -180, type: "number" },
+    }),
+  ),
+  field: { enum: ["person_location"], type: "string" },
+  id: keySchema,
+  kind: { enum: ["radius"], type: "string" },
+  radiusKm: { maximum: 500, minimum: 1, type: "number" },
+  relation: { enum: ["within", "outside"], type: "string" },
+});
+const booleanLeaf = strictObject({
+  field: { enum: ["current_role_is_primary"], type: "string" },
+  id: keySchema,
+  kind: { enum: ["boolean"], type: "string" },
+  value: { enum: [true], type: "boolean" },
+});
+
+const filterLeaf = union(
+  textLeaf(textFields),
+  setLeaf(setFields),
+  integerBoundLeaf,
+  tenureLeaf,
+  radiusLeaf,
+  booleanLeaf,
+);
+const employmentLeaf = union(
+  textLeaf(employmentTitleFields),
+  setLeaf(employmentSetFields),
+  integerBoundLeaf,
+  tenureLeaf,
+  booleanLeaf,
+);
+
+function employmentPredicate(level: number): JsonSchema {
+  const children =
+    level === 1
+      ? reference("employment_leaf")
+      : union(
+          reference(`employment_predicate_${level - 1}`),
+          reference("employment_leaf"),
+        );
+  return strictObject({
+    children: {
+      items: children,
+      maxItems: 20,
+      minItems: 1,
+      type: "array",
+    },
+    id: keySchema,
+    kind: { enum: ["all", "any"], type: "string" },
+  });
+}
+
+function sameEmployment(predicateLevels: number): JsonSchema {
+  return strictObject({
+    id: keySchema,
+    kind: { enum: ["same_employment"], type: "string" },
+    predicate: reference(`employment_predicate_${predicateLevels}`),
+    scope: { enum: ["current", "past", "any"], type: "string" },
+  });
+}
+
+const sameEmploymentHard = strictObject({
+  hardLeafIds: {
+    items: keySchema,
+    maxItems: 20,
+    minItems: 1,
+    type: "array",
+  },
+  id: keySchema,
+  kind: { enum: ["same_employment_hard"], type: "string" },
+  predicate: reference("employment_predicate_3"),
+  scope: { enum: ["current", "past", "any"], type: "string" },
+});
+
+function documentGroup(level: number): JsonSchema {
+  const filter = reference("filter_leaf");
+  const children =
+    level === 1
+      ? filter
+      : union(
+          reference(`document_group_${level - 1}`),
+          reference(`same_employment_${level - 1}`),
+          filter,
+        );
+  return strictObject({
+    children: {
+      items: children,
+      maxItems: 20,
+      minItems: 1,
+      type: "array",
+    },
+    id: keySchema,
+    kind: { enum: ["all", "any"], type: "string" },
+  });
+}
+
+const filters = strictObject({
+  hardConstraints: {
+    items: union(reference("filter_leaf"), reference("same_employment_hard")),
+    maxItems: 20,
+    type: "array",
+  },
+  root: reference("document_group_4"),
+  schemaVersion,
+});
+function weightedCriterion(
+  effect: "positive" | "penalty",
+  magnitude: 1 | 2 | 3,
+  weightLabel: "low" | "medium" | "high" | "heavy",
+): JsonSchema {
+  return strictObject({
+    description: { type: "string" },
+    effect: { enum: [effect], type: "string" },
+    hardConstraintFilterIds: {
+      items: keySchema,
+      maxItems: 0,
+      type: "array",
+    },
+    id: keySchema,
+    label: { type: "string" },
+    magnitude: { enum: [magnitude], type: "integer" },
+    ordinal: { maximum: 19, minimum: 0, type: "integer" },
+    weightLabel: { enum: [weightLabel], type: "string" },
+  });
+}
+
+const criterion = union(
+  weightedCriterion("positive", 1, "low"),
+  weightedCriterion("positive", 2, "medium"),
+  weightedCriterion("positive", 3, "high"),
+  weightedCriterion("penalty", 1, "low"),
+  weightedCriterion("penalty", 2, "medium"),
+  weightedCriterion("penalty", 3, "heavy"),
+  strictObject({
+    description: { type: "string" },
+    effect: { enum: ["hard_exclude"], type: "string" },
+    hardConstraintFilterIds: {
+      items: keySchema,
+      maxItems: 20,
+      minItems: 1,
+      type: "array",
+    },
+    id: keySchema,
+    label: { type: "string" },
+    magnitude: { type: "null" },
+    ordinal: { maximum: 19, minimum: 0, type: "integer" },
+    weightLabel: { type: "null" },
+  }),
+);
+const criteria = strictObject({
+  items: {
+    items: criterion,
+    maxItems: 20,
+    minItems: 1,
+    type: "array",
+  },
+  schemaVersion,
+});
+const content = strictObject({
+  criteria: reference("criteria"),
+  filters: reference("filters"),
+});
+
+const generationGroundingSource = strictObject({
+  contentChecksum: checksumSchema,
+  sourceKey: sourceKeySchema,
+  sourceKind: {
+    enum: ["role_brain_item", "company_brain_item"],
+    type: "string",
+  },
+});
+const generationGrounding = strictObject({
+  entries: {
+    items: strictObject({
+      block: contentBlock,
+      itemKey: keySchema,
+      sources: {
+        items: generationGroundingSource,
+        maxItems: 20,
+        minItems: 1,
+        type: "array",
+      },
+    }),
+    maxItems: 60,
+    minItems: 1,
+    type: "array",
+  },
+  schemaVersion,
+});
+
+const agentSource = union(
+  strictObject({
+    claimKey: keySchema,
+    sourceKey: sourceKeySchema,
+    sourceKind: { enum: ["role_brain_item"], type: "string" },
+  }),
+  strictObject({
+    claimKey: keySchema,
+    sourceKey: sourceKeySchema,
+    sourceKind: { enum: ["company_brain_item"], type: "string" },
+  }),
+  strictObject({
+    block: contentBlock,
+    claimKey: keySchema,
+    itemKey: keySchema,
+    sourceKind: { enum: ["strategy_item"], type: "string" },
+    versionNumber: { minimum: 1, type: "integer" },
+  }),
+  strictObject({
+    claimKey: keySchema,
+    sequenceNumber: { minimum: 1, type: "integer" },
+    sourceKind: { enum: ["member_message"], type: "string" },
+  }),
+);
+const agentSources = {
+  items: reference("agent_source"),
+  maxItems: 100,
+  minItems: 1,
+  type: "array",
+};
+function proposalVariant(
+  changedBlocks: JsonSchema,
+  criteria: JsonSchema,
+  filters: JsonSchema,
+): JsonSchema {
+  return strictObject({
+    changedBlocks,
+    criteria,
+    filters,
+    schemaVersion,
+    sources: reference("agent_sources"),
+  });
+}
+
+const oneChangedBlock = (block: "filters" | "criteria"): JsonSchema => ({
+  items: { enum: [block], type: "string" },
+  maxItems: 1,
+  minItems: 1,
+  type: "array",
+});
+const proposal = union(
+  proposalVariant(
+    oneChangedBlock("filters"),
+    { type: "null" },
+    reference("filters"),
+  ),
+  proposalVariant(oneChangedBlock("criteria"), reference("criteria"), {
+    type: "null",
+  }),
+  proposalVariant(
+    { items: contentBlock, maxItems: 2, minItems: 2, type: "array" },
+    reference("criteria"),
+    reference("filters"),
+  ),
+);
+
+const sharedDefinitions = {
+  content_block: contentBlockDefinition,
+  content,
+  criteria,
+  document_group_1: documentGroup(1),
+  document_group_2: documentGroup(2),
+  document_group_3: documentGroup(3),
+  document_group_4: documentGroup(4),
+  employment_predicate_1: employmentPredicate(1),
+  employment_predicate_2: employmentPredicate(2),
+  employment_predicate_3: employmentPredicate(3),
+  employment_leaf: employmentLeaf,
+  filter_leaf: filterLeaf,
+  filters,
+  key: keyDefinition,
+  literal: literalDefinition,
+  same_employment_1: sameEmployment(1),
+  same_employment_2: sameEmployment(2),
+  same_employment_3: sameEmployment(3),
+  same_employment_hard: sameEmploymentHard,
+  schema_version: schemaVersionDefinition,
+  source_key: sourceKeyDefinition,
+};
+
+/** Compact strict schema persisted with the reviewed Strategy prompt. */
+export const strategyGenerationOpenAIJsonSchema: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: { ...sharedDefinitions, checksum: checksumDefinition },
+    ...strictObject({
+      content: reference("content"),
+      grounding: generationGrounding,
+      schemaVersion,
+    }),
+  });
+
+const assistantMessage = { type: "string" };
+
+/** Compact strict schema persisted with the reviewed Strategy-agent prompt. */
+export const strategyAgentOpenAIJsonSchema: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: {
+      ...sharedDefinitions,
+      agent_source: agentSource,
+      agent_sources: agentSources,
+      assistant_message: assistantMessage,
+      proposal,
+    },
+    ...strictObject({
+      result: union(
+        strictObject({
+          kind: { enum: ["grounded_explanation"], type: "string" },
+          message: reference("assistant_message"),
+          proposal: { type: "null" },
+          schemaVersion,
+          sources: reference("agent_sources"),
+        }),
+        strictObject({
+          kind: { enum: ["pushback_warning"], type: "string" },
+          message: reference("assistant_message"),
+          proposal: nullable(reference("proposal")),
+          schemaVersion,
+          sources: reference("agent_sources"),
+          warningCode: { enum: ["brain_contradiction"], type: "string" },
+        }),
+        strictObject({
+          kind: { enum: ["out_of_scope_refusal"], type: "string" },
+          message: reference("assistant_message"),
+          proposal: { type: "null" },
+          schemaVersion,
+          sources: {
+            items: reference("agent_source"),
+            maxItems: 0,
+            type: "array",
+          },
+          topic: {
+            enum: [
+              "rejection_diagnosis",
+              "feedback_corpus_analysis",
+              "pipeline_performance",
+              "candidate_or_sourcing_execution",
+              "outreach_or_messaging",
+              "unrelated",
+            ],
+            type: "string",
+          },
+        }),
+        strictObject({
+          kind: { enum: ["proposed_change"], type: "string" },
+          message: reference("assistant_message"),
+          proposal: reference("proposal"),
+          schemaVersion,
+          sources: reference("agent_sources"),
+        }),
+      ),
+    }),
+  });
