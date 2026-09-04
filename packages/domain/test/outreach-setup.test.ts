@@ -435,6 +435,7 @@ describe("the campaign launch decision", () => {
         currentVersionId: versionId,
         inbox: warm(),
         publishedMemberCount: 3,
+        sequenceIsSendable: true,
       }),
     ).toEqual({ ok: true });
   });
@@ -451,6 +452,7 @@ describe("the campaign launch decision", () => {
           now,
         ),
         publishedMemberCount: 3,
+        sequenceIsSendable: true,
       }),
     ).toEqual({ ok: true });
   });
@@ -471,6 +473,7 @@ describe("the campaign launch decision", () => {
         now,
       ),
       publishedMemberCount: 0,
+      sequenceIsSendable: true,
     });
 
     expect(result).toEqual({
@@ -487,6 +490,7 @@ describe("the campaign launch decision", () => {
       currentVersionId: null,
       inbox: warm(),
       publishedMemberCount: 3,
+      sequenceIsSendable: false,
     });
 
     expect(result).toEqual({
@@ -501,6 +505,7 @@ describe("the campaign launch decision", () => {
       currentVersionId: versionId,
       inbox: warm(),
       publishedMemberCount: 3,
+      sequenceIsSendable: true,
     });
 
     expect(result).toEqual({ ok: false, unmet: ["client_review"] });
@@ -512,6 +517,7 @@ describe("the campaign launch decision", () => {
       currentVersionId: null,
       inbox: null,
       publishedMemberCount: 0,
+      sequenceIsSendable: false,
     });
 
     expect(result).toEqual({
@@ -525,6 +531,21 @@ describe("the campaign launch decision", () => {
     });
   });
 
+  // CS1 made `private.launch_campaign` read the steps rather than the pointer
+  // at them. This is the twin of that gate, and until a sequence could be
+  // written the two agreed only because no step row had ever existed.
+  it("blocks a campaign whose current version holds no sendable sequence", () => {
+    const result = evaluateCampaignLaunch({
+      clientReviewedVersionId: versionId,
+      currentVersionId: versionId,
+      inbox: warm(),
+      publishedMemberCount: 3,
+      sequenceIsSendable: false,
+    });
+
+    expect(result).toEqual({ ok: false, unmet: ["sequence_version"] });
+  });
+
   it("blocks a launch from a paused inbox even when the gate operands pass", () => {
     const result = evaluateCampaignLaunch({
       clientReviewedVersionId: versionId,
@@ -535,6 +556,7 @@ describe("the campaign launch decision", () => {
         now,
       ),
       publishedMemberCount: 3,
+      sequenceIsSendable: true,
     });
 
     expect(result).toEqual({ ok: false, unmet: ["inbox_unusable"] });

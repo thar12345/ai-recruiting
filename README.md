@@ -133,10 +133,27 @@ publication gates are unmet. Retiring is refused once a mailbox has sent and
 while the Role's campaign is launched or paused. No mailbox stores a free-text
 signature and none is sent to Instantly: Provena composes the closing itself, as
 the sender's name over the title and the Company, through the one
-`composeSenderClosing` function in `packages/domain`. Sequence copy generation
-is not built yet, so that composer has no send path to feed. The readiness thresholds and Provena's
+`composeSenderClosing` function in `packages/domain`. Nothing consumes that
+composer yet: sequence copy is stored, but no send path or preview reads it.
+The readiness thresholds and Provena's
 fifteen-a-day per-mailbox cap are stored rows, so moving either is a settings
-change. The constraint trigger `roles_archive_stops_campaign` stops a Role's
+change.
+
+A Role's campaign sequence persists. A version holds two or three steps, the
+first on day 0, offsets strictly increasing to at most day 14, `position` the
+rank by day offset, and a subject on the first step alone; a deferrable
+constraint trigger judges the finished set at commit. `private.save_campaign_sequence`
+appends one immutable version and repoints the campaign, which is what clears
+the client-review pointer. A save whose content hash matches the current version
+writes nothing, a replayed idempotency key answers with the version it wrote, a
+stale pointer is a conflict, and a launched campaign is refused. It re-checks
+that the Role Brain is approved, contacts no provider and appends no outbox row.
+The Sequence card on the Role Outreach tab is a read-only live projection of
+what is stored: the collapsed line, the status pill, the version and each step's
+day and subject. Nothing writes a sequence from the interface yet, and no
+drafting agent exists.
+
+The constraint trigger `roles_archive_stops_campaign` stops a Role's
 campaign if the Role is archived and leaves its domain and mailboxes attached,
 so un-archiving would restore them; no command archives a Role yet, so nothing
 reaches that trigger. The setup command itself appends one `app.outbox_events`

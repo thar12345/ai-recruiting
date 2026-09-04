@@ -1,0 +1,285 @@
+"use client";
+
+import { useFormatter, useTranslations } from "next-intl";
+import {
+  CheckCircle2Icon,
+  ChevronDownIcon,
+  CircleAlertIcon,
+  LockIcon,
+  PauseIcon,
+  PenLineIcon,
+  SendIcon,
+} from "lucide-react";
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import type {
+  CampaignSequenceStepView,
+  CampaignSequenceSummaryLine,
+  CampaignSequenceVersionView,
+  CampaignSequenceView,
+} from "@/features/outreach/sequence-view-model";
+
+/**
+ * PRD V1-SCR-10's second card. At thirty Roles the collapsed line is read far
+ * more often than the card is opened, so the line is the card: one fact, one
+ * pill, and expanding is the only action a collapsed row offers.
+ *
+ * The line itself is decided in the view model rather than here, so the card
+ * and any future register cannot phrase the same state differently.
+ *
+ * The expanded card is read-only. It shows what is stored -- the version, who
+ * wrote it, when, and each step's day and subject -- and not the copy itself:
+ * a body is canonical HTML, the preview may not inject markup, and rendering
+ * one needs the document model the preview renderer produces.
+ */
+
+const originKeys = Object.freeze({
+  agent_drafted: "agentDrafted",
+  cpl_edited: "cplEdited",
+  restored: "restored",
+} as const satisfies Readonly<
+  Record<CampaignSequenceVersionView["origin"], string>
+>);
+
+function useSummaryText(): (line: CampaignSequenceSummaryLine) => string {
+  const t = useTranslations("Product.Outreach.sequence");
+  const format = useFormatter();
+
+  return (line) => {
+    switch (line.kind) {
+      case "not_written":
+        return t("summary.notWritten");
+      case "unreviewed":
+        return t("summary.unreviewed", {
+          count: line.stepCount,
+          days: format.list(line.dayOffsets.map(String)),
+        });
+      case "reviewed":
+        return line.reviewedBy === null
+          ? t("summary.reviewedUnattributed", {
+              count: line.stepCount,
+              date: format.dateTime(new Date(line.reviewedAt), "shortDate"),
+            })
+          : t("summary.reviewed", {
+              count: line.stepCount,
+              date: format.dateTime(new Date(line.reviewedAt), "shortDate"),
+              reviewer: line.reviewedBy,
+            });
+      case "live":
+        return line.launchedAt === null
+          ? t("summary.liveUndated", {
+              count: line.stepCount,
+              version: line.versionNumber,
+            })
+          : t("summary.live", {
+              count: line.stepCount,
+              date: format.dateTime(new Date(line.launchedAt), "shortDate"),
+              version: line.versionNumber,
+            });
+      case "paused_for_editing":
+        return t("summary.pausedForEditing");
+    }
+  };
+}
+
+/**
+ * Every pill pairs its colour with an icon and a word, so no state is told
+ * apart by colour alone. A sequence nobody has written carries none: there is
+ * no status to report until there is copy.
+ */
+function SequenceStateBadge({
+  line,
+}: Readonly<{ line: CampaignSequenceSummaryLine }>) {
+  const t = useTranslations("Product.Outreach.sequence");
+
+  switch (line.kind) {
+    case "not_written":
+      return null;
+    case "unreviewed":
+      return (
+        <Badge variant="warning">
+          <PenLineIcon data-icon="inline-start" aria-hidden="true" />
+          {t("statuses.needsReview")}
+        </Badge>
+      );
+    case "reviewed":
+      return (
+        <Badge variant="success">
+          <CheckCircle2Icon data-icon="inline-start" aria-hidden="true" />
+          {t("statuses.clientReviewed")}
+        </Badge>
+      );
+    case "live":
+      return (
+        <Badge variant="success">
+          <SendIcon data-icon="inline-start" aria-hidden="true" />
+          {t("statuses.live")}
+        </Badge>
+      );
+    case "paused_for_editing":
+      return (
+        <Badge variant="warning">
+          <PauseIcon data-icon="inline-start" aria-hidden="true" />
+          {t("statuses.paused")}
+        </Badge>
+      );
+  }
+}
+
+function StepRow({ step }: Readonly<{ step: CampaignSequenceStepView }>) {
+  const t = useTranslations("Product.Outreach.sequence");
+
+  return (
+    <li className="flex flex-col gap-1 rounded-md border p-3">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span className="text-sm font-medium">
+          {t("steps.stepLabel", { step: step.position })}
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {t("steps.day", { day: step.dayOffset })}
+        </span>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {step.subject === null
+          ? t("steps.inheritedSubject")
+          : t("steps.subjectLine", { subject: step.subject })}
+      </p>
+    </li>
+  );
+}
+
+export function SequenceCard({
+  view,
+}: Readonly<{ view: CampaignSequenceView }>) {
+  const t = useTranslations("Product.Outreach.sequence");
+  const format = useFormatter();
+  const summaryText = useSummaryText();
+  const version = view.currentVersion;
+  const hasSteps = version !== null && version.steps.length > 0;
+  // A sequence still waiting for a client, or one nobody has written, is the
+  // one a CPL came to the tab to act on. Once it is reviewed or live the card
+  // leads with its line and stays out of the way.
+  const opensExpanded =
+    view.summaryLine.kind === "not_written" ||
+    view.summaryLine.kind === "unreviewed" ||
+    view.summaryLine.kind === "paused_for_editing";
+
+  return (
+    <Collapsible className="group/sequence" defaultOpen={opensExpanded}>
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>{t("title")}</CardTitle>
+          <CardDescription>{summaryText(view.summaryLine)}</CardDescription>
+          <CardAction className="flex flex-wrap items-center gap-2">
+            <SequenceStateBadge line={view.summaryLine} />
+            <CollapsibleTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t("toggle")}
+                />
+              }
+            >
+              <ChevronDownIcon
+                data-icon="inline-start"
+                aria-hidden="true"
+                className="transition-transform group-data-open/sequence:rotate-180 motion-reduce:transition-none"
+              />
+            </CollapsibleTrigger>
+          </CardAction>
+        </CardHeader>
+
+        <CollapsibleContent>
+          <CardContent className="flex flex-col gap-4">
+            {view.summaryLine.kind === "paused_for_editing" ? (
+              <Alert variant="warning" role="status">
+                <PauseIcon aria-hidden="true" />
+                <AlertTitle>{t("paused.alertTitle")}</AlertTitle>
+                <AlertDescription>
+                  {t("paused.alertDescription")}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            {view.roleBrainApproved ? null : (
+              <Alert variant="info" role="status">
+                <LockIcon aria-hidden="true" />
+                <AlertTitle>{t("brainLocked.title")}</AlertTitle>
+                <AlertDescription>
+                  {t("brainLocked.description")}
+                </AlertDescription>
+              </Alert>
+            )}
+
+            {hasSteps ? (
+              <div className="flex flex-col gap-3">
+                <p className="text-xs text-muted-foreground">
+                  {version.authorName === null
+                    ? t("version.lineUnattributed", {
+                        date: format.dateTime(
+                          new Date(version.createdAt),
+                          "shortDateTime",
+                        ),
+                        origin: t(
+                          `version.origins.${originKeys[version.origin]}`,
+                        ),
+                        version: version.versionNumber,
+                      })
+                    : t("version.line", {
+                        author: version.authorName,
+                        date: format.dateTime(
+                          new Date(version.createdAt),
+                          "shortDateTime",
+                        ),
+                        origin: t(
+                          `version.origins.${originKeys[version.origin]}`,
+                        ),
+                        version: version.versionNumber,
+                      })}
+                </p>
+                <ul className="flex list-none flex-col gap-2 p-0">
+                  {version.steps.map((step) => (
+                    <StepRow key={step.id} step={step} />
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <Empty className="min-h-36 border">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <CircleAlertIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>{t("empty.title")}</EmptyTitle>
+                  <EmptyDescription>{t("empty.description")}</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
+          </CardContent>
+        </CollapsibleContent>
+      </Card>
+    </Collapsible>
+  );
+}

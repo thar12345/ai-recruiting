@@ -177,6 +177,34 @@ export async function createOutreachFixture(
   // the card must date rather than pass off as current.
   const lastHealthSyncAt =
     state === "warming_stale_sync" ? hoursAgo(3) : minutesAgo(5);
+  // A published or launched campaign has copy by construction: the launch gate
+  // refuses a version with no steps. The earlier states carry none, which is
+  // what the Sequence card's "no sequence yet" line is for. The rows are
+  // written directly because `private.save_campaign_sequence` also requires an
+  // approved Role Brain, and Brain approval belongs to another slice.
+  const steps: readonly Readonly<{
+    body: string;
+    dayOffset: number;
+    subject: string | null;
+  }>[] = isPublished
+    ? [
+        {
+          body: "<p>Hi {first_name}, Warp is hiring one senior SDR.</p>",
+          dayOffset: 0,
+          subject: "quick one, {first_name}",
+        },
+        {
+          body: "<p>Floating this back up, {first_name}.</p>",
+          dayOffset: 3,
+          subject: null,
+        },
+        {
+          body: "<p>Closing the loop before we move forward.</p>",
+          dayOffset: 7,
+          subject: null,
+        },
+      ]
+    : [];
 
   await withOwnerClient("provena_e2e_outreach_create", async (owner) => {
     await owner.query("begin");
@@ -321,11 +349,31 @@ export async function createOutreachFixture(
         await owner.query(
           `insert into app.campaign_versions (
              id, campaign_id, company_id, version_number, schema_version,
-             created_by_member_id
+             created_by_member_id, origin, content_hash
            )
-           values ($1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid)`,
-          [versionId, campaignId, companyId, memberId],
+           values (
+             $1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid, 'cpl_edited',
+             private.campaign_sequence_content_hash($5::jsonb)
+           )`,
+          [versionId, campaignId, companyId, memberId, JSON.stringify(steps)],
         );
+        if (steps.length > 0) {
+          await owner.query(
+            `insert into app.campaign_steps (
+               campaign_version_id, position, day_offset,
+               subject_template, body_template, template_variables_json
+             )
+             select
+               $1::uuid,
+               (row_number() over (order by (entry.value ->> 'dayOffset')::int))::smallint,
+               ((entry.value ->> 'dayOffset')::int)::smallint,
+               entry.value ->> 'subject',
+               entry.value ->> 'body',
+               '[]'::jsonb
+             from jsonb_array_elements($2::jsonb) as entry`,
+            [versionId, JSON.stringify(steps)],
+          );
+        }
 
         if (isLive) {
           await owner.query(

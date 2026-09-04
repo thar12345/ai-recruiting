@@ -39,8 +39,8 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 46 uniquely versioned migrations through
-`20260904090000`; the interleaved September 4 sending and A4 migrations retain
+The current checked inventory contains 47 uniquely versioned migrations through
+`20260904100000`; the interleaved September 4 sending and A4 migrations retain
 their distinct revision rows.
 
 ```text
@@ -64,7 +64,8 @@ supabase/
 │   ├── 20260904070001_activate_strategy_agent.sql
 │   ├── 20260904080000_launch_gate_requires_sequence.sql
 │   ├── 20260904080001_seed_strategy_openai_prompts.sql
-│   └── 20260904090000_fix_strategy_agent_grounding.sql
+│   ├── 20260904090000_fix_strategy_agent_grounding.sql
+│   └── 20260904100000_campaign_sequence_persistence.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures

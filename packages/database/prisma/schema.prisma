@@ -193,10 +193,9 @@ model campaign_steps {
   campaign_version_id      String                     @db.Uuid
   position                 Int                        @db.SmallInt
   day_offset               Int                        @db.SmallInt
-  subject_template         String
+  subject_template         String?
   body_template            String
   template_variables_json  Json
-  is_breakup               Boolean                    @default(false)
   ai_run_id                String?                    @db.Uuid
   created_at               DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   ai_runs                  ai_runs?                   @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -210,26 +209,37 @@ model campaign_steps {
 }
 
 model campaign_versions {
-  id                                                                       String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  campaign_id                                                              String                         @db.Uuid
-  company_id                                                               String                         @db.Uuid
-  version_number                                                           Int
-  parent_version_id                                                        String?                        @db.Uuid
-  schema_version                                                           Int
-  ai_run_id                                                                String?                        @db.Uuid
-  created_by_member_id                                                     String                         @db.Uuid
-  created_at                                                               DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  campaign_memberships                                                     campaign_memberships[]
-  campaign_publication_batches                                             campaign_publication_batches[]
-  campaign_steps                                                           campaign_steps[]
-  ai_runs                                                                  ai_runs?                       @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  campaigns_campaign_versions_campaign_id_company_idTocampaigns            campaigns                      @relation("campaign_versions_campaign_id_company_idTocampaigns", fields: [campaign_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "campaign_versions_campaign_id_fkey")
-  members                                                                  members                        @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
-  campaign_versions                                                        campaign_versions?             @relation("campaign_versionsTocampaign_versions", fields: [parent_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_versions_parent_version_fkey")
-  other_campaign_versions                                                  campaign_versions[]            @relation("campaign_versionsTocampaign_versions")
-  campaigns_campaigns_client_reviewed_version_idTocampaign_versions        campaigns[]                    @relation("campaigns_client_reviewed_version_idTocampaign_versions")
-  campaigns_campaigns_current_version_id_id_company_idTocampaign_versions  campaigns[]                    @relation("campaigns_current_version_id_id_company_idTocampaign_versions")
-  campaigns_campaigns_launched_version_id_id_company_idTocampaign_versions campaigns[]                    @relation("campaigns_launched_version_id_id_company_idTocampaign_versions")
+  id                                                                                                String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campaign_id                                                                                       String                         @db.Uuid
+  company_id                                                                                        String                         @db.Uuid
+  version_number                                                                                    Int
+  parent_version_id                                                                                 String?                        @db.Uuid
+  schema_version                                                                                    Int
+  ai_run_id                                                                                         String?                        @db.Uuid
+  created_by_member_id                                                                              String                         @db.Uuid
+  created_at                                                                                        DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  origin                                                                                            String
+  restored_from_version_id                                                                          String?                        @db.Uuid
+  content_hash                                                                                      String
+  role_brain_version_id                                                                             String?                        @db.Uuid
+  company_brain_version_id                                                                          String?                        @db.Uuid
+  job_description_version_id                                                                        String?                        @db.Uuid
+  campaign_memberships                                                                              campaign_memberships[]
+  campaign_publication_batches                                                                      campaign_publication_batches[]
+  campaign_steps                                                                                    campaign_steps[]
+  ai_runs                                                                                           ai_runs?                       @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  campaigns_campaign_versions_campaign_id_company_idTocampaigns                                     campaigns                      @relation("campaign_versions_campaign_id_company_idTocampaigns", fields: [campaign_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "campaign_versions_campaign_id_fkey")
+  company_brain_versions                                                                            company_brain_versions?        @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "campaign_versions_company_brain_version_fkey")
+  members                                                                                           members                        @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
+  job_description_versions                                                                          job_description_versions?      @relation(fields: [job_description_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "campaign_versions_job_description_version_fkey")
+  campaign_versions                                                                                 campaign_versions?             @relation("campaign_versionsTocampaign_versions", fields: [parent_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_versions_parent_version_fkey")
+  other_campaign_versions                                                                           campaign_versions[]            @relation("campaign_versionsTocampaign_versions")
+  campaign_versions_campaign_versions_restored_from_version_id_campaign_idTocampaign_versions       campaign_versions?             @relation("campaign_versions_restored_from_version_id_campaign_idTocampaign_versions", fields: [restored_from_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_versions_restored_from_fkey")
+  other_campaign_versions_campaign_versions_restored_from_version_id_campaign_idTocampaign_versions campaign_versions[]            @relation("campaign_versions_restored_from_version_id_campaign_idTocampaign_versions")
+  role_brain_versions                                                                               role_brain_versions?           @relation(fields: [role_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "campaign_versions_role_brain_version_fkey")
+  campaigns_campaigns_client_reviewed_version_idTocampaign_versions                                 campaigns[]                    @relation("campaigns_client_reviewed_version_idTocampaign_versions")
+  campaigns_campaigns_current_version_id_id_company_idTocampaign_versions                           campaigns[]                    @relation("campaigns_current_version_id_id_company_idTocampaign_versions")
+  campaigns_campaigns_launched_version_id_id_company_idTocampaign_versions                          campaigns[]                    @relation("campaigns_launched_version_id_id_company_idTocampaign_versions")
 
   @@unique([campaign_id, version_number], map: "campaign_versions_campaign_version_key")
   @@unique([id, campaign_id, company_id], map: "campaign_versions_id_campaign_company_key")
@@ -482,6 +492,7 @@ model company_brain_versions {
   ai_run_id                                                                                             String?                    @unique(map: "company_brain_versions_ai_run_key", where: raw("(ai_run_id IS NOT NULL)")) @db.Uuid
   created_by_member_id                                                                                  String?                    @db.Uuid
   created_at                                                                                            DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  campaign_versions                                                                                     campaign_versions[]
   company_brain_items                                                                                   company_brain_items[]
   company_brain_sources                                                                                 company_brain_sources[]
   ai_runs                                                                                               ai_runs?                   @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -970,25 +981,26 @@ model integration_sync_cursors {
 }
 
 model job_description_versions {
-  id                                                                  String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  role_id                                                             String          @db.Uuid
+  id                                                                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                             String              @db.Uuid
   version_number                                                      Int
   source_kind                                                         String
   source_url                                                          String?
   pasted_text                                                         String?
   extracted_text                                                      String?
   effective_text                                                      String?
-  fetch_status                                                        work_status     @default(pending)
+  fetch_status                                                        work_status         @default(pending)
   fetch_error_code                                                    String?
-  fetched_at                                                          DateTime?       @db.Timestamptz(6)
-  file_artifact_id                                                    String?         @db.Uuid
+  fetched_at                                                          DateTime?           @db.Timestamptz(6)
+  file_artifact_id                                                    String?             @db.Uuid
   content_checksum                                                    String?
-  created_by_member_id                                                String          @db.Uuid
-  created_at                                                          DateTime        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  members                                                             members         @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
-  file_artifacts                                                      file_artifacts? @relation(fields: [file_artifact_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  roles_job_description_versions_role_idToroles                       roles           @relation("job_description_versions_role_idToroles", fields: [role_id], references: [id], onUpdate: NoAction)
-  roles_roles_current_job_description_id_idTojob_description_versions roles[]         @relation("roles_current_job_description_id_idTojob_description_versions")
+  created_by_member_id                                                String              @db.Uuid
+  created_at                                                          DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  campaign_versions                                                   campaign_versions[]
+  members                                                             members             @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
+  file_artifacts                                                      file_artifacts?     @relation(fields: [file_artifact_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  roles_job_description_versions_role_idToroles                       roles               @relation("job_description_versions_role_idToroles", fields: [role_id], references: [id], onUpdate: NoAction)
+  roles_roles_current_job_description_id_idTojob_description_versions roles[]             @relation("roles_current_job_description_id_idTojob_description_versions")
 
   @@unique([id, role_id], map: "job_description_versions_id_role_key")
   @@unique([role_id, version_number], map: "job_description_versions_role_version_key")
@@ -1751,6 +1763,7 @@ model role_brain_versions {
   ai_run_id                                                                                    String?                    @unique(map: "role_brain_versions_ai_run_key", where: raw("(ai_run_id IS NOT NULL)")) @db.Uuid
   created_by_member_id                                                                         String?                    @db.Uuid
   created_at                                                                                   DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  campaign_versions                                                                            campaign_versions[]
   role_brain_approvals                                                                         role_brain_approvals?
   role_brain_change_sets_role_brain_change_sets_applied_version_idTorole_brain_versions        role_brain_change_sets[]   @relation("role_brain_change_sets_applied_version_idTorole_brain_versions")
   role_brain_change_sets_role_brain_change_sets_base_version_idTorole_brain_versions           role_brain_change_sets[]   @relation("role_brain_change_sets_base_version_idTorole_brain_versions")

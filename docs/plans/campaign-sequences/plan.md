@@ -400,6 +400,12 @@ live and the fixture one is gone.
 - The collapsed line is a discriminated union decided in the view model, mirroring `OutreachSummaryLine`. `lock_version` crosses as a decimal string; times format against a server-stamped `generatedAt`.
 - Two independent loaders, two independent unions: a failed sequence read must not take the sending cards down.
 
+CS3a's two departures from the section above, both recorded rather than
+silently taken. The collapsed-line union carries five members and not seven:
+nothing drafts yet, so the `drafting` and `draft failed` rows arrive with CS6
+rather than as states no data can reach. And `sequence-action-state.ts` is not
+written here; CS3b owns it beside the action it exists to type.
+
 **CS3b — the editor**
 
 **Owned paths:** `sequence-editor.tsx`, `sequence-step-fields.tsx`, `sequence-actions.ts`, and their tests.
@@ -687,9 +693,10 @@ slice.
 
 ## Progress log
 
-| Date         | Event                                                                 |
-| ------------ | --------------------------------------------------------------------- |
-| `2026-09-04` | Architecture settled; all seven decisions recorded; this plan written |
+| Date         | Event                                                                                                                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `2026-09-04` | Architecture settled; all seven decisions recorded; this plan written                                                                                                              |
+| `2026-09-04` | CS3a landed on `20260904100000`: schema, `save_campaign_sequence`, `load_campaign_sequence`, the loader, the view model and the read-only card. The fixture Sequence card is gone. |
 
 ---
 

@@ -1838,43 +1838,15 @@
     "Outreach": {
       "title": "Outreach",
       "actions": {
-        "addStep": "Add step",
         "addSuppression": "Add suppression",
         "cancel": "Cancel",
         "closeDialog": "Close dialog",
         "dismiss": "Dismiss",
-        "edit": "Edit",
         "exportHeyReach": "Export LinkedIn-only",
         "publishCandidates": "Publish candidates",
         "publishMore": "Publish more"
       },
-      "statuses": {
-        "copyReviewed": "Copy reviewed"
-      },
-      "email": {
-        "from": "From",
-        "to": "To",
-        "subject": "Subject",
-        "senderAddress": "{sender} <{email}>"
-      },
       "cards": {
-        "sequence": {
-          "remove": "Remove step {step, number}",
-          "title": "Sequence · {count, number} steps",
-          "description": "Reviewed campaign copy · version {version, number}",
-          "toggle": "Toggle sequence editor",
-          "editorHint": "Personalization variables are resolved when a candidate enters the sequence.",
-          "stepTitle": "Step {step, number}",
-          "day": "Day {day, number}",
-          "reorder": "Reorder step {step, number}",
-          "subject": "Subject",
-          "body": "Message",
-          "breakupDescription": "The final step closes the loop without adding pressure.",
-          "previewTitle": "Candidate preview",
-          "previewDescription": "Preview the exact email with personalization resolved.",
-          "previewCandidate": "Preview candidate",
-          "previewFooter": "Previewing step {step, number} of {count, number} for {candidate}"
-        },
         "members": {
           "title": "Campaign members · {count, number}",
           "batchTitle": "{count, number} candidates published",
@@ -1953,6 +1925,56 @@
           "noticeTitle": "Company-wide suppression",
           "noticeDescription": "This record is checked when candidates surface and again immediately before every send.",
           "confirm": "Add to suppression"
+        }
+      },
+      "sequence": {
+        "title": "Sequence",
+        "toggle": "Toggle sequence details",
+        "unavailableTitle": "The sequence could not be read",
+        "unavailableDescription": "The stored copy is temporarily unreadable. Reload the page; nothing has been changed, and the sending setup above is unaffected.",
+        "missingRoleTitle": "No role to write copy for",
+        "missingRoleDescription": "This role has no stored record, so there is no sequence to show.",
+        "summary": {
+          "notWritten": "No sequence yet",
+          "unreviewed": "{count, plural, one {# step} other {# steps}} · day {days} · not client-reviewed",
+          "reviewed": "{count, plural, one {# step} other {# steps}} · reviewed by {reviewer}, {date}",
+          "reviewedUnattributed": "{count, plural, one {# step} other {# steps}} · client-reviewed {date}",
+          "live": "{count, plural, one {# step} other {# steps}} · live since {date} · v{version, number}",
+          "liveUndated": "{count, plural, one {# step} other {# steps}} · live · v{version, number}",
+          "pausedForEditing": "Paused to edit — nothing is sending"
+        },
+        "statuses": {
+          "needsReview": "Needs review",
+          "clientReviewed": "Client reviewed",
+          "live": "Live",
+          "paused": "Paused"
+        },
+        "version": {
+          "line": "Version {version, number} · {origin} · {author} · {date}",
+          "lineUnattributed": "Version {version, number} · {origin} · {date}",
+          "origins": {
+            "agentDrafted": "Agent-drafted",
+            "cplEdited": "Edited",
+            "restored": "Restored"
+          }
+        },
+        "steps": {
+          "stepLabel": "Step {step, number}",
+          "day": "Day {day, number}",
+          "subjectLine": "Subject: {subject}",
+          "inheritedSubject": "Replies on the first email's thread"
+        },
+        "empty": {
+          "title": "Nothing written yet",
+          "description": "Nothing has been written for this role. A sequence is two or three emails: the first on day 0, the last no later than day 14."
+        },
+        "brainLocked": {
+          "title": "The Role Brain is not approved yet",
+          "description": "Sequence copy is written against an approved Role Brain, so nothing can be saved until one is approved on the role's overview."
+        },
+        "paused": {
+          "alertTitle": "Nothing is sending",
+          "alertDescription": "While this campaign is paused nothing goes out. Candidates who enter the sequence after you resume receive this version."
         }
       },
       "sending": {

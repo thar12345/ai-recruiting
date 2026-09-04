@@ -1,15 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { composeSenderClosing } from "@provena/domain";
 import {
   CheckCircle2Icon,
-  ChevronDownIcon,
   DownloadIcon,
-  GripVerticalIcon,
-  PlusIcon,
   ShieldCheckIcon,
-  Trash2Icon,
   XIcon,
 } from "lucide-react";
 
@@ -32,11 +27,6 @@ import {
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -56,14 +46,6 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Table,
   TableBody,
   TableCaption,
@@ -80,6 +62,12 @@ import {
   SendingSetupMissingRoleCard,
   SendingSetupUnavailableCard,
 } from "@/features/outreach/components/sending-setup-card";
+import { SequenceCard } from "@/features/outreach/components/sequence-card";
+import {
+  SequenceMissingRoleCard,
+  SequenceUnavailableCard,
+} from "@/features/outreach/components/sequence-unavailable-card";
+import type { CampaignSequenceData } from "@/features/outreach/sequence-view-model";
 import type { OutreachSendingData } from "@/features/outreach/sending-view-model";
 
 export type OutreachState =
@@ -89,23 +77,23 @@ export type OutreachDialog = "order" | "publish" | "suppression";
 
 export type OutreachScreenProps = {
   dialog?: OutreachDialog;
+  sequence: CampaignSequenceData;
   sending: OutreachSendingData;
 };
 
 /**
- * The Sequence and Members cards are still fixture-backed placeholders owned by
- * later slices, so they take the coarse visual state the sending half derived.
- * The tab keeps rendering one route in six states; only the Sending setup and
- * Launch cards read persisted data in this slice.
+ * The Members card is still a fixture-backed placeholder owned by a later
+ * slice, so it takes the coarse visual state the sending half derived. The tab
+ * keeps rendering one route in six states; the Sending setup, Sequence and
+ * Launch cards read persisted data.
  */
 function placeholderStateFor(sending: OutreachSendingData): OutreachState {
   if (sending.status !== "ready") return "fresh";
   switch (sending.view.state) {
     case "no_domain":
     // A domain still with the provider, or refused by it, has no mailbox to
-    // sequence against yet, and a Role with no inbox of its own has nothing to
-    // sequence or publish against either, so the placeholder cards read the
-    // same as a fresh Role.
+    // send from yet, and a Role with no inbox of its own has nothing to publish
+    // against either, so the placeholder card reads the same as a fresh Role.
     case "ordering":
     case "provisioning":
     case "order_failed":
@@ -144,56 +132,20 @@ function Launch({ sending }: { sending: OutreachSendingData }) {
   return <LaunchCard view={sending.view} />;
 }
 
+// The two halves of the tab are loaded and refused independently: a sequence
+// that cannot be read leaves the sending cards standing, and the other way
+// round.
+function Sequence({ sequence }: { sequence: CampaignSequenceData }) {
+  if (sequence.status === "unavailable") return <SequenceUnavailableCard />;
+  if (sequence.status === "not_found") return <SequenceMissingRoleCard />;
+  return <SequenceCard view={sequence.view} />;
+}
+
 type MemberStatus =
   "inSequence" | "replied" | "completed" | "bounced" | "unsubscribed";
 
-const CAMPAIGN = {
-  company: "Warp",
-  domain: "warpcareers.com",
-  inbox: "sarah@warpcareers.com",
-  sender: "Sarah at Warp",
-  orderedDate: "Aug 12",
-  safeDate: "Sep 4",
-  spareSafeDate: "Sep 9",
-} as const;
-
-const PREVIEW_CANDIDATES = [
-  { label: "Alex Rivera", value: "alex-rivera" },
-  { label: "Dana Fox", value: "dana-fox" },
-] as const;
-
-const SEQUENCE_STEPS = [
-  {
-    body: "{first_name} — {hook} Sarah (Warp's founder) is hiring one senior SDR to own outbound end-to-end. Worth a look?",
-    day: 0,
-    subject: "quick one, {first_name}",
-  },
-  {
-    body: "Floating this back up, {first_name} — happy to share comp band and how the team runs outbound at {current_company}-scale.",
-    day: 3,
-    subject: "re: quick one",
-  },
-  {
-    body: "Closing the loop before we move forward with other candidates — if the timing's off, no sweat. Door's open.",
-    day: 7,
-    subject: "closing the loop",
-  },
-] as const;
-
-const PREVIEW = {
-  body: "Alex — saw you built the outbound motion at Mercury from scratch. Sarah (Warp's founder) is hiring one senior SDR to own outbound end-to-end. Worth a look?",
-  candidate: "Alex Rivera",
-  // The closing is composed rather than written into this fixture, so the
-  // preview shows the exact shape the send path will use once copy generation
-  // lands: the sender's name, then their title beside the Company.
-  closing: composeSenderClosing({
-    companyName: CAMPAIGN.company,
-    firstName: "Sarah",
-    lastName: "Chen",
-    title: "Head of Talent",
-  }),
-  email: "alex.rivera@gmail.com",
-} as const;
+// The one fixture fact the Members and suppression placeholders still read.
+const CAMPAIGN = { company: "Warp" } as const;
 
 const READY_CANDIDATES = [
   {
@@ -451,201 +403,6 @@ function SuppressionDialog({ defaultOpen = false }: { defaultOpen?: boolean }) {
   );
 }
 
-function SequenceCard({ state }: { state: OutreachState }) {
-  const t = useTranslations("Product.Outreach");
-  const isReady = state === "ready";
-
-  return (
-    <Collapsible className="group/sequence" defaultOpen={isReady}>
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>{t("cards.sequence.title", { count: 3 })}</CardTitle>
-          <CardDescription>
-            {t("cards.sequence.description", { version: 2 })}
-          </CardDescription>
-          <CardAction className="flex items-center gap-2">
-            <Badge variant="success">
-              <CheckCircle2Icon data-icon="inline-start" aria-hidden="true" />
-              {t("statuses.copyReviewed")}
-            </Badge>
-            <CollapsibleTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t("cards.sequence.toggle")}
-                />
-              }
-            >
-              <ChevronDownIcon
-                data-icon="inline-start"
-                aria-hidden="true"
-                className="transition-transform group-data-open/sequence:rotate-180"
-              />
-            </CollapsibleTrigger>
-          </CardAction>
-        </CardHeader>
-
-        <CollapsibleContent>
-          <CardContent className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)]">
-            <div className="flex flex-col gap-3">
-              <p className="text-xs text-muted-foreground">
-                {t("cards.sequence.editorHint")}
-              </p>
-              <FieldGroup className="gap-3">
-                {SEQUENCE_STEPS.map((step, index) => (
-                  <Card key={step.day} size="sm">
-                    <CardHeader>
-                      <CardTitle>
-                        {t("cards.sequence.stepTitle", { step: index + 1 })}
-                      </CardTitle>
-                      <CardDescription>
-                        {t("cards.sequence.day", { day: step.day })}
-                      </CardDescription>
-                      <CardAction className="flex items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={t("cards.sequence.reorder", {
-                            step: index + 1,
-                          })}
-                        >
-                          <GripVerticalIcon
-                            data-icon="inline-start"
-                            aria-hidden="true"
-                          />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={t("cards.sequence.remove", {
-                            step: index + 1,
-                          })}
-                        >
-                          <Trash2Icon
-                            data-icon="inline-start"
-                            aria-hidden="true"
-                          />
-                        </Button>
-                        <Button type="button" variant="outline" size="sm">
-                          {t("actions.edit")}
-                        </Button>
-                      </CardAction>
-                    </CardHeader>
-                    <CardContent>
-                      <FieldGroup className="gap-3">
-                        <Field>
-                          <FieldLabel htmlFor={`sequence-subject-${step.day}`}>
-                            {t("cards.sequence.subject")}
-                          </FieldLabel>
-                          <Input
-                            id={`sequence-subject-${step.day}`}
-                            defaultValue={step.subject}
-                          />
-                        </Field>
-                        <Field>
-                          <FieldLabel htmlFor={`sequence-body-${step.day}`}>
-                            {t("cards.sequence.body")}
-                          </FieldLabel>
-                          <Textarea
-                            id={`sequence-body-${step.day}`}
-                            defaultValue={step.body}
-                          />
-                        </Field>
-                      </FieldGroup>
-                    </CardContent>
-                    {index === SEQUENCE_STEPS.length - 1 ? (
-                      <CardFooter>
-                        <p className="text-xs text-muted-foreground">
-                          {t("cards.sequence.breakupDescription")}
-                        </p>
-                      </CardFooter>
-                    ) : null}
-                  </Card>
-                ))}
-              </FieldGroup>
-              <Button type="button" variant="outline" size="sm">
-                <PlusIcon data-icon="inline-start" aria-hidden="true" />
-                {t("actions.addStep")}
-              </Button>
-            </div>
-
-            <Card size="sm">
-              <CardHeader>
-                <CardTitle>{t("cards.sequence.previewTitle")}</CardTitle>
-                <CardDescription>
-                  {t("cards.sequence.previewDescription")}
-                </CardDescription>
-                <CardAction>
-                  <Select
-                    items={PREVIEW_CANDIDATES}
-                    defaultValue={PREVIEW_CANDIDATES[0].value}
-                  >
-                    <SelectTrigger
-                      size="sm"
-                      aria-label={t("cards.sequence.previewCandidate")}
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent alignItemWithTrigger={false}>
-                      <SelectGroup>
-                        {PREVIEW_CANDIDATES.map((candidate) => (
-                          <SelectItem
-                            key={candidate.value}
-                            value={candidate.value}
-                          >
-                            {candidate.label}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </CardAction>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                <dl className="flex flex-col gap-2 text-xs">
-                  <div className="flex gap-2">
-                    <dt className="font-medium">{t("email.from")}</dt>
-                    <dd className="text-muted-foreground">
-                      {t("email.senderAddress", {
-                        email: CAMPAIGN.inbox,
-                        sender: CAMPAIGN.sender,
-                      })}
-                    </dd>
-                  </div>
-                  <div className="flex gap-2">
-                    <dt className="font-medium">{t("email.to")}</dt>
-                    <dd className="text-muted-foreground">{PREVIEW.email}</dd>
-                  </div>
-                  <div className="flex gap-2">
-                    <dt className="font-medium">{t("email.subject")}</dt>
-                    <dd className="text-muted-foreground">
-                      {SEQUENCE_STEPS[0].subject}
-                    </dd>
-                  </div>
-                </dl>
-                <p className="text-sm leading-relaxed">{PREVIEW.body}</p>
-                <p className="text-sm whitespace-pre-line">{PREVIEW.closing}</p>
-              </CardContent>
-              <CardFooter>
-                <p className="text-xs text-muted-foreground">
-                  {t("cards.sequence.previewFooter", {
-                    candidate: PREVIEW.candidate,
-                    count: 3,
-                    step: 1,
-                  })}
-                </p>
-              </CardFooter>
-            </Card>
-          </CardContent>
-        </CollapsibleContent>
-      </Card>
-    </Collapsible>
-  );
-}
-
 function EnrichmentSummary({ batch = false }: { batch?: boolean }) {
   const t = useTranslations("Product.Outreach");
 
@@ -888,7 +645,11 @@ function SuppressionCard({ dialog }: { dialog: OutreachDialog | undefined }) {
   );
 }
 
-export function OutreachScreen({ dialog, sending }: OutreachScreenProps) {
+export function OutreachScreen({
+  dialog,
+  sequence,
+  sending,
+}: OutreachScreenProps) {
   const t = useTranslations("Product.Outreach");
   const state = placeholderStateFor(sending);
 
@@ -902,7 +663,7 @@ export function OutreachScreen({ dialog, sending }: OutreachScreenProps) {
       </h2>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
         <SendingSetup dialog={dialog} sending={sending} />
-        <SequenceCard state={state} />
+        <Sequence sequence={sequence} />
         <MembersCard dialog={dialog} state={state} />
         <Launch sending={sending} />
         {state === "live" ? <SuppressionCard dialog={dialog} /> : null}

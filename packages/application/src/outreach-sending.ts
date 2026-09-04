@@ -54,6 +54,13 @@ export type CampaignSnapshot = Readonly<{
   id: string;
   launchedVersionId: string | null;
   lockVersion: bigint;
+  /**
+   * Whether the current version holds a sendable sequence, as
+   * `private.campaign_sequence_is_sendable` answers it. The launch gate reads
+   * the copy rather than the pointer at it, so the card has to read the same
+   * fact or it names a gate the command would not.
+   */
+  sequenceIsSendable: boolean;
   status: "archived" | "draft" | "launched" | "paused" | "ready";
 }>;
 
@@ -323,6 +330,7 @@ export function projectRoleOutreachSetup(
     currentVersionId: snapshot.campaign?.currentVersionId ?? null,
     inbox: campaignInbox,
     publishedMemberCount: snapshot.publishedMemberCount,
+    sequenceIsSendable: snapshot.campaign?.sequenceIsSendable ?? false,
   });
 
   return Object.freeze({

@@ -1,0 +1,231 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+
+import type {
+  CampaignSequenceSnapshot,
+  CampaignVersionSnapshot,
+} from "@provena/application";
+
+import { toCampaignSequenceView } from "@/features/outreach/sequence-view-model";
+
+const roleId = "11111111-1111-4111-8111-111111111111";
+const campaignId = "22222222-2222-4222-8222-222222222222";
+const versionId = "33333333-3333-4333-8333-333333333333";
+const olderVersionId = "44444444-4444-4444-8444-444444444444";
+const now = new Date("2026-09-04T12:00:00.000Z");
+
+function step(position: number, dayOffset: number, subject: string | null) {
+  return Object.freeze({
+    body: `<p>Step ${position}.</p>`,
+    dayOffset,
+    id: `55555555-5555-4555-8555-55555555555${position}`,
+    position,
+    subject,
+    variables: Object.freeze([]),
+  });
+}
+
+function version(
+  overrides: Partial<CampaignVersionSnapshot> = {},
+): CampaignVersionSnapshot {
+  return Object.freeze({
+    authorName: "Sam Whitfield",
+    companyBrainVersionId: null,
+    createdAt: new Date("2026-09-02T15:00:00.000Z"),
+    id: versionId,
+    jobDescriptionVersionId: null,
+    origin: "cpl_edited",
+    roleBrainVersionId: null,
+    steps: Object.freeze([
+      step(1, 0, "quick one"),
+      step(2, 3, null),
+      step(3, 7, null),
+    ]),
+    versionNumber: 4,
+    ...overrides,
+  });
+}
+
+function snapshot(
+  overrides: Partial<CampaignSequenceSnapshot> = {},
+): CampaignSequenceSnapshot {
+  return Object.freeze({
+    campaignId,
+    clientReviewedAt: null,
+    clientReviewedByName: null,
+    clientReviewedVersionId: null,
+    currentVersion: version(),
+    currentVersionId: versionId,
+    launchedAt: null,
+    launchedVersionId: null,
+    lockVersion: BigInt(4),
+    roleBrainApproved: true,
+    status: "draft",
+    ...overrides,
+  });
+}
+
+describe("the collapsed sequence line", () => {
+  // CS1 stopped `setup_role_sending` writing an empty version 1, and the rows
+  // it already wrote are immutable. Both mean "no sequence written yet".
+  it("reads a null pointer and an empty version the same way", () => {
+    for (const empty of [
+      snapshot({ currentVersion: null, currentVersionId: null }),
+      snapshot({ currentVersion: version({ steps: Object.freeze([]) }) }),
+    ]) {
+      expect(toCampaignSequenceView(empty, roleId, now).summaryLine).toEqual({
+        kind: "not_written",
+      });
+    }
+  });
+
+  it("reports a written sequence that no client has seen", () => {
+    expect(toCampaignSequenceView(snapshot(), roleId, now).summaryLine).toEqual(
+      { dayOffsets: [0, 3, 7], kind: "unreviewed", stepCount: 3 },
+    );
+  });
+
+  // PRD V1-OUT-28: the tick is a pointer at an exact version, so a sequence
+  // that moved on since the client saw it is unreviewed again.
+  it("reports a stale review as unreviewed", () => {
+    expect(
+      toCampaignSequenceView(
+        snapshot({
+          clientReviewedAt: new Date("2026-09-02T16:10:00.000Z"),
+          clientReviewedByName: "Sam Whitfield",
+          clientReviewedVersionId: olderVersionId,
+        }),
+        roleId,
+        now,
+      ).summaryLine,
+    ).toEqual({ dayOffsets: [0, 3, 7], kind: "unreviewed", stepCount: 3 });
+  });
+
+  it("names the reviewer and the day the client signed off", () => {
+    expect(
+      toCampaignSequenceView(
+        snapshot({
+          clientReviewedAt: new Date("2026-09-02T16:10:00.000Z"),
+          clientReviewedByName: "Sam Whitfield",
+          clientReviewedVersionId: versionId,
+        }),
+        roleId,
+        now,
+      ).summaryLine,
+    ).toEqual({
+      kind: "reviewed",
+      reviewedAt: "2026-09-02T16:10:00.000Z",
+      reviewedBy: "Sam Whitfield",
+      stepCount: 3,
+    });
+  });
+
+  it("reports a launched campaign as live, with the version that is sending", () => {
+    expect(
+      toCampaignSequenceView(
+        snapshot({
+          clientReviewedAt: new Date("2026-09-02T16:10:00.000Z"),
+          clientReviewedByName: "Sam Whitfield",
+          clientReviewedVersionId: versionId,
+          launchedAt: new Date("2026-09-04T09:00:00.000Z"),
+          launchedVersionId: versionId,
+          status: "launched",
+        }),
+        roleId,
+        now,
+      ).summaryLine,
+    ).toEqual({
+      kind: "live",
+      launchedAt: "2026-09-04T09:00:00.000Z",
+      stepCount: 3,
+      versionNumber: 4,
+    });
+  });
+
+  // The operational trap: a paused campaign is dark, and the line has to say
+  // so before it says anything about review or version.
+  it("puts a pause ahead of every other fact", () => {
+    expect(
+      toCampaignSequenceView(
+        snapshot({
+          clientReviewedAt: new Date("2026-09-02T16:10:00.000Z"),
+          clientReviewedByName: "Sam Whitfield",
+          clientReviewedVersionId: versionId,
+          launchedAt: new Date("2026-09-04T09:00:00.000Z"),
+          launchedVersionId: olderVersionId,
+          status: "paused",
+        }),
+        roleId,
+        now,
+      ).summaryLine,
+    ).toEqual({ kind: "paused_for_editing" });
+  });
+});
+
+describe("the sequence view", () => {
+  it("crosses the lock version as a decimal string and times as ISO", () => {
+    const view = toCampaignSequenceView(
+      snapshot({ lockVersion: BigInt("9007199254740993") }),
+      roleId,
+      now,
+    );
+    expect(view.campaignLockVersion).toBe("9007199254740993");
+    expect(view.generatedAt).toBe("2026-09-04T12:00:00.000Z");
+    expect(view.currentVersion?.createdAt).toBe("2026-09-02T15:00:00.000Z");
+  });
+
+  it("carries no lock version for a Role whose campaign is not open", () => {
+    const view = toCampaignSequenceView(
+      snapshot({
+        campaignId: null,
+        currentVersion: null,
+        currentVersionId: null,
+        lockVersion: null,
+        status: null,
+      }),
+      roleId,
+      now,
+    );
+    expect(view.campaignLockVersion).toBe(null);
+    expect(view.summaryLine).toEqual({ kind: "not_written" });
+  });
+
+  // A body is canonical HTML and the preview may not inject markup, so the
+  // card is given the days and subjects and not the copy.
+  it("projects each step without its body", () => {
+    const view = toCampaignSequenceView(snapshot(), roleId, now);
+    expect(view.currentVersion?.steps).toEqual([
+      {
+        dayOffset: 0,
+        id: "55555555-5555-4555-8555-555555555551",
+        position: 1,
+        subject: "quick one",
+        variables: [],
+      },
+      {
+        dayOffset: 3,
+        id: "55555555-5555-4555-8555-555555555552",
+        position: 2,
+        subject: null,
+        variables: [],
+      },
+      {
+        dayOffset: 7,
+        id: "55555555-5555-4555-8555-555555555553",
+        position: 3,
+        subject: null,
+        variables: [],
+      },
+    ]);
+  });
+
+  it("carries the Role Brain approval the editor is gated on", () => {
+    expect(
+      toCampaignSequenceView(
+        snapshot({ roleBrainApproved: false }),
+        roleId,
+        now,
+      ).roleBrainApproved,
+    ).toBe(false);
+  });
+});

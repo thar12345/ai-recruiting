@@ -406,26 +406,32 @@ values
 
 insert into app.campaign_versions (
   id, campaign_id, company_id, version_number, schema_version,
-  created_by_member_id
+  created_by_member_id, origin, content_hash
 )
 values
   (
     '00000000-0000-4000-8000-000000002871',
     '00000000-0000-4000-8000-000000002861',
     '00000000-0000-4000-8000-000000002821',
-    1, 1, '00000000-0000-4000-8000-000000002811'
+    1, 1, '00000000-0000-4000-8000-000000002811',
+    'cpl_edited',
+    private.campaign_sequence_content_hash('[]'::jsonb)
   ),
   (
     '00000000-0000-4000-8000-000000002872',
     '00000000-0000-4000-8000-000000002862',
     '00000000-0000-4000-8000-000000002821',
-    1, 1, '00000000-0000-4000-8000-000000002811'
+    1, 1, '00000000-0000-4000-8000-000000002811',
+    'cpl_edited',
+    private.campaign_sequence_content_hash('[]'::jsonb)
   ),
   (
     '00000000-0000-4000-8000-000000002873',
     '00000000-0000-4000-8000-000000002863',
     '00000000-0000-4000-8000-000000002821',
-    1, 1, '00000000-0000-4000-8000-000000002811'
+    1, 1, '00000000-0000-4000-8000-000000002811',
+    'cpl_edited',
+    private.campaign_sequence_content_hash('[]'::jsonb)
   );
 
 update app.campaigns as campaign_row
@@ -735,13 +741,15 @@ values (
 
 insert into app.campaign_versions (
   id, campaign_id, company_id, version_number, schema_version,
-  created_by_member_id
+  created_by_member_id, origin, content_hash
 )
 values (
   '00000000-0000-4000-8000-000000002874',
   '00000000-0000-4000-8000-000000002864',
   '00000000-0000-4000-8000-000000002821',
-  1, 1, '00000000-0000-4000-8000-000000002811'
+  1, 1, '00000000-0000-4000-8000-000000002811',
+  'cpl_edited',
+  private.campaign_sequence_content_hash('[]'::jsonb)
 );
 
 update app.campaigns as campaign_row

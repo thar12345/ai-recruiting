@@ -24,16 +24,40 @@ adding a mailbox to a domain the Role already has, correcting the person an
 unsent mailbox sends as, retiring a refused domain, and the launch gate read and
 write PostgreSQL through `private.setup_role_sending`,
 `private.add_role_sending_mailbox`, `private.update_sending_inbox_identity`,
-`private.retire_role_sending` and `private.launch_campaign`.
+`private.retire_role_sending` and `private.launch_campaign`. A Role's campaign
+sequence is stored: `private.save_campaign_sequence` appends an immutable
+version and `private.load_campaign_sequence` reads it back.
 
 A Role owns one live sending domain and up to three mailboxes on it, each
 mailbox carrying the person it sends as: a required first name, last name and
 title. Nothing is sent to Instantly as an account signature; Provena composes
 the closing itself, and `composeSenderClosing` in `packages/domain` is the one
 function that produces it: the sender's name, then the title and the Company as
-`Head of Talent @ Warp`, with no closing word. Sequence copy generation is not
-built, so nothing consumes that composer yet apart from the fixture-backed
-candidate preview.
+`Head of Talent @ Warp`, with no closing word. Nothing consumes that composer
+yet: sequence copy is stored but no send path or preview reads it.
+
+A Role's campaign sequence persists. A version holds two or three steps, the
+first on day 0, offsets strictly increasing to at most day 14, `position` the
+rank by day offset, and a subject on the first step alone; those set-wide rules
+are the deferrable constraint trigger `campaign_steps_sequence_shape_check`,
+and the row rules are checks on `app.campaign_steps`. `private.save_campaign_sequence`
+appends one immutable version and repoints the campaign, which is what clears
+the client-review pointer; a save whose content hash matches the current version
+writes nothing, a replayed idempotency key answers with the version it wrote,
+and a stale lock version or current-version pointer is refused as a conflict. It
+re-checks that the Role Brain is approved rather than trusting the tab's lock,
+refuses a launched campaign, contacts no provider and appends no outbox row.
+`is_breakup` was dropped: being last is what makes a step the breakup. Bodies
+are sanitised by `packages/domain/src/campaign-copy` before they reach the
+command, and a coarse markup check in the database refuses a tag outside `p`,
+`br`, `a`, `ul` and `li` as a backstop. The Sequence card on the Role Outreach
+tab is a read-only live projection of what is stored: the collapsed line, the
+status pill, the version and each step's day and subject. Nothing writes a
+sequence from the interface yet — the editor is a later slice — and no drafting
+agent exists, so the drafting and draft-failed states of that card are not
+built. The launch gate reads the stored copy through
+`private.campaign_sequence_is_sendable`, the same function the Outreach tab's
+sending summary reports, so the screen names the gate the command would.
 
 A second or third mailbox can be added after setup while the domain is
 provisioning, warming or ready. A mailbox's person can be corrected until it has

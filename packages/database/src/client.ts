@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   ApprovedStrategyForSourcingStore,
+  CampaignSequencePort,
   CandidatePipelinePort,
   CompanyBrainEditPort,
   CompanyBrainGenerationPort,
@@ -48,6 +49,7 @@ import {
   WEB_MIN_SCHEMA_REVISION,
   WORKER_MIN_SCHEMA_REVISION,
 } from "./schema-compatibility.ts";
+import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
 import { createCompanyBrainEditRepository } from "./company-brain-edit-repository.ts";
@@ -115,6 +117,7 @@ export interface CreateDatabaseOptions {
 export interface Database
   extends
     ApprovedStrategyForSourcingStore,
+    CampaignSequencePort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
     CompanyBrainGenerationPort,
@@ -309,6 +312,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const companyBrainRecovery = createCompanyBrainRecoveryRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const campaignSequence = createCampaignSequenceRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -902,6 +909,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return provisioning.recordSendingInboxOrderFailed(...arguments_);
     },
+    loadCampaignSequence: async (
+      ...arguments_: Parameters<CampaignSequencePort["loadCampaignSequence"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignSequence.loadCampaignSequence(...arguments_);
+    },
     loadRoleOutreachSetup: async (
       ...arguments_: Parameters<OutreachSendingPort["loadRoleOutreachSetup"]>
     ) => {
@@ -1122,6 +1137,14 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return companyBrainRecovery.startCompanyBrainGeneration(...arguments_);
+    },
+    saveCampaignSequence: async (
+      ...arguments_: Parameters<CampaignSequencePort["saveCampaignSequence"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignSequence.saveCampaignSequence(...arguments_);
     },
     setupRoleSending: async (
       ...arguments_: Parameters<OutreachSendingPort["setupRoleSending"]>

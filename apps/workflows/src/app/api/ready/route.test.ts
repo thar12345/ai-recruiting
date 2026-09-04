@@ -249,6 +249,9 @@ function databaseHandle(
     loadRoleIdentity: vi.fn().mockResolvedValue({
       outcome: "not_found",
     }),
+    loadCampaignSequence: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
     loadApprovedForSourcing: vi
       .fn()
@@ -262,6 +265,13 @@ function databaseHandle(
     loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
     retireRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
+    }),
+    saveCampaignSequence: vi.fn().mockResolvedValue({
+      campaignId: null,
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      versionId: null,
+      versionNumber: null,
     }),
     setupRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
