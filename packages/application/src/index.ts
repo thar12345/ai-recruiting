@@ -229,6 +229,12 @@ export {
   type OutboxHealthPort,
   type OutboxHealthReport,
 } from "./outbox-observability.ts";
+export type {
+  CampaignBodyModel,
+  CampaignBodySanitizerPort,
+  CampaignBodySanitizationResult,
+  CampaignCopyRefusal,
+} from "./campaign-copy.ts";
 export {
   describeOutreachSendRequest,
   type ContactEnrichmentOutcome,
