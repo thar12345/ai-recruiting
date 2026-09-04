@@ -59,6 +59,8 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "INNGEST_SIGNING_KEY",
   "INNGEST_SIGNING_KEY_FALLBACK",
   "OPENAI_API_KEY",
+  "A4_STRATEGY_GENERATION_AI_ENABLED",
+  "A4_STRATEGY_AGENT_AI_ENABLED",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
@@ -68,6 +70,11 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "INNGEST_DEV",
   "INNGEST_BASE_URL",
 ] as const;
+
+const optionalEnabledSchema = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z.literal("1").optional(),
+);
 
 const webServerSchema = z.object({
   APP_ENV: appEnvSchema,
@@ -99,6 +106,8 @@ const workflowsSchema = z.object({
   INNGEST_SIGNING_KEY: nonEmptyStringSchema,
   INNGEST_SIGNING_KEY_FALLBACK: optionalStringSchema,
   OPENAI_API_KEY: optionalStringSchema,
+  A4_STRATEGY_GENERATION_AI_ENABLED: optionalEnabledSchema,
+  A4_STRATEGY_AGENT_AI_ENABLED: optionalEnabledSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
@@ -147,6 +156,8 @@ export interface WorkflowsConfig {
   readonly inngestSigningKey: string;
   readonly inngestSigningKeyFallback?: string;
   readonly openAiApiKey?: string;
+  readonly a4StrategyGenerationAiEnabled: boolean;
+  readonly a4StrategyAgentAiEnabled: boolean;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
@@ -392,6 +403,9 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     INNGEST_SIGNING_KEY: environment.INNGEST_SIGNING_KEY,
     INNGEST_SIGNING_KEY_FALLBACK: environment.INNGEST_SIGNING_KEY_FALLBACK,
     OPENAI_API_KEY: environment.OPENAI_API_KEY,
+    A4_STRATEGY_GENERATION_AI_ENABLED:
+      environment.A4_STRATEGY_GENERATION_AI_ENABLED,
+    A4_STRATEGY_AGENT_AI_ENABLED: environment.A4_STRATEGY_AGENT_AI_ENABLED,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
@@ -448,6 +462,16 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ),
     );
   }
+  if (parsed.OPENAI_API_KEY !== undefined) {
+    pushIssue(
+      issues,
+      rejectPlaceholder(
+        parsed.APP_ENV,
+        "OPENAI_API_KEY",
+        parsed.OPENAI_API_KEY,
+      ),
+    );
+  }
   if (parsed.INSTANTLY_API_KEY !== undefined) {
     pushIssue(
       issues,
@@ -482,6 +506,9 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.OPENAI_API_KEY === undefined
       ? {}
       : { openAiApiKey: parsed.OPENAI_API_KEY }),
+    a4StrategyGenerationAiEnabled:
+      parsed.A4_STRATEGY_GENERATION_AI_ENABLED === "1",
+    a4StrategyAgentAiEnabled: parsed.A4_STRATEGY_AGENT_AI_ENABLED === "1",
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     ...(parsed.INSTANTLY_API_KEY === undefined

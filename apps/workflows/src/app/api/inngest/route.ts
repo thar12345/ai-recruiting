@@ -17,11 +17,6 @@ import {
   createOpenAICompanyBrainResearch,
   unavailableCompanyBrainResearch,
 } from "@provena/integrations/company-brain/openai";
-import {
-  unavailableStrategyAgent,
-  unavailableStrategyGenerator,
-} from "@provena/integrations/strategy";
-
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
@@ -39,6 +34,7 @@ import {
   createSendingInfrastructure,
   instantlyTelemetry,
 } from "../../../lib/sending-infrastructure";
+import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -73,6 +69,7 @@ function createHandlers(config: WorkflowsConfig) {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
   });
+  const strategyAi = createStrategyAiPorts(config);
   return {
     database,
     handlers: serve({
@@ -86,12 +83,8 @@ function createHandlers(config: WorkflowsConfig) {
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createCompanyBrainOutboxDispatcher(client, database),
         createGenerateCompanyBrain(client, database, companyResearch),
-        createGenerateStrategy(client, database, unavailableStrategyGenerator),
-        createRespondToStrategyMessage(
-          client,
-          database,
-          unavailableStrategyAgent,
-        ),
+        createGenerateStrategy(client, database, strategyAi.generator),
+        createRespondToStrategyMessage(client, database, strategyAi.agent),
         createRefreshCompanyBrains(client, database),
         createReconcileProvider(client, database, sendingInfrastructure),
       ],

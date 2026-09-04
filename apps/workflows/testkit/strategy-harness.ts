@@ -20,7 +20,7 @@ import { createA4StrategyOutboxDispatcher } from "../src/inngest/a4-strategy-out
 import { createGenerateStrategy } from "../src/inngest/generate-strategy";
 import { createRespondToStrategyMessage } from "../src/inngest/respond-to-strategy-message";
 
-/** Explicit test-only composition; production always injects the unavailable port. */
+/** Explicit test-only composition; production never selects these deterministic fakes. */
 export function createStrategyTestHarness(
   database: StrategyGenerationStore &
     StrategyAgentStore &

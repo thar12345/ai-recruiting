@@ -326,6 +326,8 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     (match) => match[1],
   );
   assert.deepEqual(runtimeNames.sort(), [
+    "A4_STRATEGY_AGENT_AI_ENABLED",
+    "A4_STRATEGY_GENERATION_AI_ENABLED",
     "APP_ENV",
     "APP_ORIGIN",
     "APP_VERSION",
@@ -359,6 +361,18 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
   assert.match(
     deployment,
     /OPENAI_API_KEY: \$\{\{ secrets[.]OPENAI_API_KEY \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /A4_STRATEGY_GENERATION_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_GENERATION_AI_ENABLED \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /A4_STRATEGY_AGENT_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_AGENT_AI_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(
+    deployment,
+    /A4_STRATEGY_(?:GENERATION|AGENT)_AI_ENABLED: \$\{\{ secrets[.]/u,
   );
   assert.doesNotMatch(
     deployment,
@@ -531,6 +545,18 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   );
   assert.match(preflight, /parseWebServerEnv/u);
   assert.match(preflight, /parseWorkflowsEnv/u);
+  assert.match(
+    preflight,
+    /A4_STRATEGY_GENERATION_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_GENERATION_AI_ENABLED \}\}/u,
+  );
+  assert.match(
+    preflight,
+    /A4_STRATEGY_AGENT_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_AGENT_AI_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(
+    preflight,
+    /test -n "\$\{A4_STRATEGY_(?:GENERATION|AGENT)_AI_ENABLED\}"/u,
+  );
   for (const requiredName of [
     "NEXT_PUBLIC_SENTRY_DSN",
     "SENTRY_AUTH_TOKEN",
