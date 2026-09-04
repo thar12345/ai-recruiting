@@ -35,6 +35,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { SequenceEditor } from "@/features/outreach/components/sequence-editor";
+import { SequenceHistorySheet } from "@/features/outreach/components/sequence-history-sheet";
 import type {
   CampaignSequenceStepView,
   CampaignSequenceSummaryLine,
@@ -53,6 +54,10 @@ import type {
  * The expanded card is the editor once the Role Brain is approved, and read-only
  * otherwise. A launched campaign stays read-only whatever the Brain says: it is
  * sending the version it launched, and pausing to edit is a later slice.
+ *
+ * The history sits in the expanded card rather than beside the collapsed line:
+ * it is what a CPL reaches for after reading the copy, and a Role nobody has
+ * written for has no versions to list.
  */
 
 const originKeys = Object.freeze({
@@ -263,6 +268,12 @@ export function SequenceCard({
                       version: version.versionNumber,
                     })}
               </p>
+            ) : null}
+
+            {hasSteps ? (
+              <div className="flex flex-wrap gap-2">
+                <SequenceHistorySheet view={view} />
+              </div>
             ) : null}
 
             {editable ? (

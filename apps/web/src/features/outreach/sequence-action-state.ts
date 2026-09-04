@@ -4,6 +4,8 @@ import type {
 } from "@provena/application";
 import type { CampaignSequenceRefusal } from "@provena/domain";
 
+import type { CampaignSequenceHistoryView } from "@/features/outreach/sequence-view-model";
+
 /**
  * What saving a sequence tells the CPL who wrote it.
  *
@@ -23,6 +25,14 @@ export type SequenceErrorCode =
   | "campaign-locked"
   | "invalid-request"
   | "not-found"
+  /**
+   * The version a CPL asked to restore holds no steps. CS1's migration used to
+   * open a campaign with an empty version, and those rows are immutable, so a
+   * Role can carry one; there is nothing in it to write forward.
+   */
+  | "restore-source-empty"
+  /** The version is not in this Role's history, so nothing was restored. */
+  | "restore-source-missing"
   | "role-brain-not-approved"
   | "unavailable";
 
@@ -58,3 +68,20 @@ export type SequenceMutationState =
 export const idleSequenceMutationState = Object.freeze({
   status: "idle",
 } as const satisfies SequenceMutationState);
+
+/**
+ * What reading the version history tells the CPL who opened it.
+ *
+ * The history is read when the sheet opens rather than with the tab, because
+ * the Outreach tab pays for its loaders on every visit and only a CPL who came
+ * looking for an older version needs the copy of versions nobody is editing.
+ */
+export type SequenceHistoryState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ status: "loading" }>
+  | Readonly<{ code: "not-found" | "unavailable"; status: "error" }>
+  | Readonly<{ history: CampaignSequenceHistoryView; status: "loaded" }>;
+
+export const idleSequenceHistoryState = Object.freeze({
+  status: "idle",
+} as const satisfies SequenceHistoryState);

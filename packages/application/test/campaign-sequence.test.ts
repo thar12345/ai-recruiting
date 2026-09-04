@@ -2,12 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   loadCampaignSequence,
+  loadCampaignSequenceHistory,
   prepareCampaignSequence,
   saveCampaignSequence,
   type CampaignBodySanitizerPort,
+  type CampaignSequenceHistorySnapshot,
   type CampaignSequencePort,
   type CampaignSequenceSnapshot,
   type CampaignSequenceStepDraft,
+  type LoadCampaignSequenceHistoryPortResult,
   type LoadCampaignSequencePortResult,
   type SaveCampaignSequencePortResult,
 } from "../src/index.ts";
@@ -33,6 +36,15 @@ const snapshot: CampaignSequenceSnapshot = Object.freeze({
   lockVersion: BigInt(0),
   roleBrainApproved: true,
   status: "draft",
+});
+
+const historySnapshot: CampaignSequenceHistorySnapshot = Object.freeze({
+  campaignId,
+  clientReviewedVersionId: null,
+  currentVersionId: versionId,
+  launchedVersionId: null,
+  truncated: false,
+  versions: Object.freeze([]),
 });
 
 /**
@@ -76,6 +88,14 @@ function port(
           outcome: "loaded",
           snapshot,
         }) satisfies LoadCampaignSequencePortResult,
+      ),
+    loadCampaignSequenceHistory: vi
+      .fn<CampaignSequencePort["loadCampaignSequenceHistory"]>()
+      .mockResolvedValue(
+        Object.freeze({
+          outcome: "loaded",
+          snapshot: historySnapshot,
+        }) satisfies LoadCampaignSequenceHistoryPortResult,
       ),
     saveCampaignSequence: vi
       .fn<CampaignSequencePort["saveCampaignSequence"]>()
@@ -394,6 +414,50 @@ describe("saving a Role's sequence", () => {
     );
     expect(result).toEqual({
       error: { code: "invalid_sequence", kind: "validation" },
+      ok: false,
+    });
+  });
+});
+
+// PRD V1-OUT-36. The history is a second read rather than a wider load, and it
+// maps the same three outcomes onto the same two refusals as the first one.
+describe("reading the version history", () => {
+  it("hands back every version the campaign has had", async () => {
+    const result = await loadCampaignSequenceHistory(port(), actor, roleId);
+
+    expect(result).toEqual({ ok: true, snapshot: historySnapshot });
+  });
+
+  it("refuses a Member who may not act on the Role", async () => {
+    const result = await loadCampaignSequenceHistory(
+      port({
+        loadCampaignSequenceHistory: vi
+          .fn<CampaignSequencePort["loadCampaignSequenceHistory"]>()
+          .mockResolvedValue(Object.freeze({ outcome: "actor_forbidden" })),
+      }),
+      actor,
+      roleId,
+    );
+
+    expect(result).toEqual({
+      error: { code: "campaign_sequence_forbidden", kind: "forbidden" },
+      ok: false,
+    });
+  });
+
+  it("reports a Role it has no record of", async () => {
+    const result = await loadCampaignSequenceHistory(
+      port({
+        loadCampaignSequenceHistory: vi
+          .fn<CampaignSequencePort["loadCampaignSequenceHistory"]>()
+          .mockResolvedValue(Object.freeze({ outcome: "role_not_found" })),
+      }),
+      actor,
+      roleId,
+    );
+
+    expect(result).toEqual({
+      error: { code: "campaign_sequence_role_not_found", kind: "not_found" },
       ok: false,
     });
   });

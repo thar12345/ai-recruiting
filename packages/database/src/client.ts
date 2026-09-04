@@ -917,6 +917,16 @@ export function createDatabase(
       }
       return campaignSequence.loadCampaignSequence(...arguments_);
     },
+    loadCampaignSequenceHistory: async (
+      ...arguments_: Parameters<
+        CampaignSequencePort["loadCampaignSequenceHistory"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignSequence.loadCampaignSequenceHistory(...arguments_);
+    },
     loadRoleOutreachSetup: async (
       ...arguments_: Parameters<OutreachSendingPort["loadRoleOutreachSetup"]>
     ) => {

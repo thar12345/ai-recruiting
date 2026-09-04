@@ -442,11 +442,16 @@ which was reviewed and which launched. Any version can be read and restored.
 result is one click from what they had — so it is a prerequisite for Phase 6
 being comfortable to use, not an optional extra. (V1-OUT-36, `screens.md` §F.)
 
-**Base branch/PR:** `CS3b` · **Depends on:** `CS3b` · **No migration** · Ticket **PRO-47**
+**Base branch/PR:** `CS3b` · **Depends on:** `CS3b` · **Migration** `20260904110000` (pgTAP suite 31) · Ticket **PRO-47**
 
 **Behaviour and boundaries:**
 
 - **There is no `drawer` primitive** — `components/ui/sheet.tsx` is the one to use.
+- The slice needs one migration after all. `private.load_campaign_sequence` returns
+  only the version the campaign currently points at, there is no bulk reader on the
+  port, and no runtime login holds table grants on `app.campaign_versions`, so the
+  version list is `private.load_campaign_sequence_versions` and there is no way to
+  read it without one.
 - `campaign_versions` is immutable and never deleted, so the list is complete by
   construction and needs no soft-delete handling.
 - Restore **appends** a version with `origin = 'restored'` and
@@ -456,12 +461,12 @@ being comfortable to use, not an optional extra. (V1-OUT-36, `screens.md` §F.)
 
 **Acceptance criteria:**
 
-- [ ] The list shows number, author, time, origin, and which version was reviewed and which launched.
-- [ ] Restoring appends a version whose content equals the source exactly.
-- [ ] Restoring clears the review tick, and the confirmation warned first.
-- [ ] Axe clean with the sheet open.
+- [x] The list shows number, author, time, origin, and which version was reviewed and which launched.
+- [x] Restoring appends a version whose content equals the source exactly.
+- [x] Restoring clears the review tick, and the confirmation warned first.
+- [x] Axe clean with the sheet open.
 
-**Validation:** `pnpm --filter @provena/web exec vitest run src/features/outreach/components/sequence-history-drawer.test.tsx`, `pnpm check`, `pnpm test:e2e`.
+**Validation:** `pnpm --filter @provena/web exec vitest run src/features/outreach/components/sequence-history-sheet.test.tsx`, `pnpm check`, `pnpm test:e2e`. The file is named for the primitive it uses; there is no drawer.
 
 **Loop-in:** Save three versions, open History, restore v1. **Correct** is a new **v4** matching v1's content — not a v1 that came back to life — and the review tick cleared.
 

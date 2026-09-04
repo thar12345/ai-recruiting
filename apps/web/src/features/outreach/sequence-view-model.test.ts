@@ -9,7 +9,10 @@ import type {
 import type { CampaignBodySanitizerPort } from "@provena/application";
 import { sanitizeCampaignBodyTree } from "@provena/domain";
 
-import { toCampaignSequenceView } from "@/features/outreach/sequence-view-model";
+import {
+  toCampaignSequenceHistoryView,
+  toCampaignSequenceView,
+} from "@/features/outreach/sequence-view-model";
 
 /**
  * A sanitiser that reads each stored body as one paragraph of literal text.
@@ -282,5 +285,92 @@ describe("the sequence view", () => {
       project(snapshot({ roleBrainApproved: false }), roleId, now)
         .roleBrainApproved,
     ).toBe(false);
+  });
+});
+
+/**
+ * PRD V1-OUT-36 and `screens.md` SC20. Which version the client reviewed and
+ * which one launched are marks on a row rather than separate lists, decided
+ * here so the sheet cannot phrase the same pointer differently.
+ */
+describe("the version history", () => {
+  function history(
+    overrides: Partial<
+      Parameters<typeof toCampaignSequenceHistoryView>[0]
+    > = {},
+  ) {
+    return toCampaignSequenceHistoryView(
+      Object.freeze({
+        campaignId,
+        clientReviewedVersionId: null,
+        currentVersionId: versionId,
+        launchedVersionId: null,
+        truncated: false,
+        versions: Object.freeze([
+          version(),
+          version({
+            id: olderVersionId,
+            origin: "agent_drafted",
+            versionNumber: 3,
+          }),
+        ]),
+        ...overrides,
+      }),
+      now,
+      sanitizer,
+    );
+  }
+
+  it("marks the current version and leaves the rest restorable", () => {
+    expect(
+      history().versions.map((entry) => ({
+        isCurrent: entry.isCurrent,
+        versionNumber: entry.versionNumber,
+      })),
+    ).toEqual([
+      { isCurrent: true, versionNumber: 4 },
+      { isCurrent: false, versionNumber: 3 },
+    ]);
+  });
+
+  it("marks which version the client reviewed and which one launched", () => {
+    const view = history({
+      clientReviewedVersionId: olderVersionId,
+      launchedVersionId: versionId,
+    });
+
+    expect(view.versions[0]).toMatchObject({
+      isClientReviewed: false,
+      isLaunched: true,
+    });
+    expect(view.versions[1]).toMatchObject({
+      isClientReviewed: true,
+      isLaunched: false,
+    });
+  });
+
+  // SC21 reads a stored version, so its copy crosses as the document model the
+  // sheet renders as elements rather than as markup nothing may inject.
+  it("carries each version's copy as the document model", () => {
+    expect(history().versions[1]?.steps[0]?.body).toEqual([
+      {
+        children: [{ kind: "text", text: "<p>Step 1.</p>" }],
+        kind: "paragraph",
+      },
+    ]);
+  });
+
+  it("says when older versions were left behind, and stamps the read", () => {
+    const view = history({ truncated: true });
+
+    expect(view.truncated).toBe(true);
+    expect(view.generatedAt).toBe(now.toISOString());
+  });
+
+  it("reads a Role whose campaign has not been opened as no versions", () => {
+    expect(
+      history({ campaignId: null, currentVersionId: null, versions: [] })
+        .versions,
+    ).toEqual([]);
   });
 });

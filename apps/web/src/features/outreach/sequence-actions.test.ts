@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadCampaignSequence: vi.fn(),
+  loadCampaignSequenceHistory: vi.fn(),
   redirect: vi.fn(),
   requireActiveMember: vi.fn(),
   revalidatePath: vi.fn(),
@@ -38,7 +39,11 @@ vi.mock("@/lib/auth/require-member", () => ({
 import { campaignVariableNames } from "@provena/domain";
 
 import { idleSequenceMutationState } from "./sequence-action-state";
-import { saveCampaignSequenceAction } from "./sequence-actions";
+import {
+  loadCampaignSequenceHistoryAction,
+  restoreCampaignSequenceVersionAction,
+  saveCampaignSequenceAction,
+} from "./sequence-actions";
 
 /**
  * The application command, the domain policy and the real parse5 sanitiser all
@@ -110,6 +115,7 @@ describe("saving a campaign sequence", () => {
     mocks.createDatabase.mockReturnValue({
       close: mocks.close,
       loadCampaignSequence: mocks.loadCampaignSequence,
+      loadCampaignSequenceHistory: mocks.loadCampaignSequenceHistory,
       saveCampaignSequence: mocks.saveCampaignSequence,
     });
   });
@@ -391,5 +397,316 @@ describe("saving a campaign sequence", () => {
       saveForm(validSteps),
     );
     expect(result).toEqual({ code: "unavailable", status: "error" });
+  });
+});
+
+const olderVersionId = "00000000-0000-4000-8000-000000000701";
+const roleBrainVersionId = "00000000-0000-4000-8000-000000000801";
+const stepOneId = "00000000-0000-4000-8000-000000000901";
+const stepTwoId = "00000000-0000-4000-8000-000000000902";
+
+/**
+ * The stored version a restore reads back. Its bodies are canonical, because
+ * that is what the save command stored, and re-sanitising a canonical body is
+ * a fixed point -- which is what makes a restored version's copy identical to
+ * its source rather than merely similar to it.
+ */
+const storedVersion = Object.freeze({
+  authorName: "Sam Whitfield",
+  companyBrainVersionId: null,
+  createdAt: new Date("2026-09-01T10:00:00.000Z"),
+  id: olderVersionId,
+  jobDescriptionVersionId: null,
+  origin: "cpl_edited" as const,
+  roleBrainVersionId,
+  steps: Object.freeze([
+    Object.freeze({
+      body: "<p>Hi {first_name}, Warp is hiring one senior SDR.</p>",
+      dayOffset: 0,
+      id: stepOneId,
+      position: 1,
+      subject: "quick one",
+      variables: Object.freeze(["{first_name}" as const]),
+    }),
+    Object.freeze({
+      body: "<p>Floating this back up.</p>",
+      dayOffset: 3,
+      id: stepTwoId,
+      position: 2,
+      subject: null,
+      variables: Object.freeze([]),
+    }),
+  ]),
+  versionNumber: 3,
+});
+
+function historyResult(overrides: Record<string, unknown> = {}) {
+  return {
+    outcome: "loaded",
+    snapshot: {
+      campaignId,
+      clientReviewedVersionId: null,
+      currentVersionId: versionId,
+      launchedVersionId: null,
+      truncated: false,
+      versions: [storedVersion],
+      ...overrides,
+    },
+  };
+}
+
+function restoreForm(versionToRestore = olderVersionId): FormData {
+  const form = new FormData();
+  form.append("currentVersionId", versionId);
+  form.append("idempotencyKey", idempotencyKey);
+  form.append("lockVersion", "4");
+  form.append("roleId", roleId);
+  form.append("versionId", versionToRestore);
+  return form;
+}
+
+/**
+ * PRD V1-OUT-36 and `screens.md` SC22. Restoring appends: it writes the source
+ * version's copy as a new version through the one save command, so the earlier
+ * versions stay where they are and the client-review pointer is cleared the
+ * same way every other save clears it.
+ */
+describe("restoring a campaign sequence version", () => {
+  beforeEach(() => {
+    mocks.requireActiveMember.mockResolvedValue({
+      authUserId: actorAuthUserId,
+      id: actorMemberId,
+    });
+    mocks.close.mockResolvedValue(undefined);
+    mocks.saveCampaignSequence.mockReset();
+    mocks.saveCampaignSequence.mockResolvedValue(
+      portResult({ versionNumber: 4 }),
+    );
+    mocks.loadCampaignSequence.mockReset();
+    mocks.loadCampaignSequenceHistory.mockReset();
+    mocks.loadCampaignSequenceHistory.mockResolvedValue(historyResult());
+    mocks.revalidatePath.mockReset();
+    mocks.createDatabase.mockReturnValue({
+      close: mocks.close,
+      loadCampaignSequence: mocks.loadCampaignSequence,
+      loadCampaignSequenceHistory: mocks.loadCampaignSequenceHistory,
+      saveCampaignSequence: mocks.saveCampaignSequence,
+    });
+  });
+
+  it("writes the stored version's own copy forward as a restored version", async () => {
+    const result = await restoreCampaignSequenceVersionAction(
+      idleSequenceMutationState,
+      restoreForm(),
+    );
+
+    expect(mocks.saveCampaignSequence).toHaveBeenCalledTimes(1);
+    expect(mocks.saveCampaignSequence.mock.calls[0]?.[0]).toMatchObject({
+      expectedCurrentVersionId: versionId,
+      expectedLockVersion: BigInt(4),
+      origin: "restored",
+      // Provenance travels with the copy: a restored version that claimed
+      // newer Brains would be lying about what it was drafted from.
+      provenance: {
+        companyBrainVersionId: null,
+        jobDescriptionVersionId: null,
+        roleBrainVersionId,
+      },
+      restoredFromVersionId: olderVersionId,
+      steps: [
+        {
+          body: "<p>Hi {first_name}, Warp is hiring one senior SDR.</p>",
+          dayOffset: 0,
+          subject: "quick one",
+        },
+        { body: "<p>Floating this back up.</p>", dayOffset: 3, subject: null },
+      ],
+    });
+    expect(result).toEqual({
+      code: "saved",
+      origin: "restored",
+      status: "success",
+      versionNumber: 4,
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${roleId}/outreach`,
+    );
+  });
+
+  // The sheet posts which version to restore, never what it said, so a body a
+  // browser invented cannot reach the command through this door.
+  it("takes no copy from the request", async () => {
+    const form = restoreForm();
+    form.append("steps", JSON.stringify(validSteps));
+
+    expect(
+      await restoreCampaignSequenceVersionAction(
+        idleSequenceMutationState,
+        form,
+      ),
+    ).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.saveCampaignSequence).not.toHaveBeenCalled();
+  });
+
+  it("refuses a version that is not in this Role's history", async () => {
+    expect(
+      await restoreCampaignSequenceVersionAction(
+        idleSequenceMutationState,
+        restoreForm("00000000-0000-4000-8000-000000000999"),
+      ),
+    ).toEqual({ code: "restore-source-missing", status: "error" });
+    expect(mocks.saveCampaignSequence).not.toHaveBeenCalled();
+  });
+
+  // CS1's migration used to open a campaign with an empty version, and those
+  // rows are immutable, so a Role can still carry one.
+  it("refuses a version with no copy stored against it", async () => {
+    mocks.loadCampaignSequenceHistory.mockResolvedValue(
+      historyResult({ versions: [{ ...storedVersion, steps: [] }] }),
+    );
+
+    expect(
+      await restoreCampaignSequenceVersionAction(
+        idleSequenceMutationState,
+        restoreForm(),
+      ),
+    ).toEqual({ code: "restore-source-empty", status: "error" });
+    expect(mocks.saveCampaignSequence).not.toHaveBeenCalled();
+  });
+
+  // A live campaign is sending the version it launched. The command refuses it
+  // at the door, and the sheet reports what the command said.
+  it("reports a launched campaign as locked rather than restoring into it", async () => {
+    mocks.saveCampaignSequence.mockResolvedValue(
+      portResult({
+        campaignId: null,
+        lockVersion: null,
+        outcome: "campaign_locked",
+        versionId: null,
+        versionNumber: null,
+      }),
+    );
+
+    expect(
+      await restoreCampaignSequenceVersionAction(
+        idleSequenceMutationState,
+        restoreForm(),
+      ),
+    ).toEqual({ code: "campaign-locked", status: "error" });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  // Restoring the copy the campaign is already on writes nothing, because the
+  // content hash matches -- which is also what leaves the review tick alone.
+  it("reports an unchanged restore without claiming a new version", async () => {
+    mocks.saveCampaignSequence.mockResolvedValue(
+      portResult({ outcome: "unchanged", versionNumber: 3 }),
+    );
+
+    expect(
+      await restoreCampaignSequenceVersionAction(
+        idleSequenceMutationState,
+        restoreForm(),
+      ),
+    ).toEqual({
+      code: "unchanged",
+      origin: "restored",
+      status: "success",
+      versionNumber: 3,
+    });
+  });
+
+  it("names whoever saved first when the version pointer has moved", async () => {
+    mocks.saveCampaignSequence.mockResolvedValue(
+      portResult({
+        campaignId: null,
+        lockVersion: null,
+        outcome: "conflict",
+        versionId: null,
+        versionNumber: null,
+      }),
+    );
+    mocks.loadCampaignSequence.mockResolvedValue({
+      outcome: "loaded",
+      snapshot: {
+        campaignId,
+        clientReviewedAt: null,
+        clientReviewedByName: null,
+        clientReviewedVersionId: null,
+        currentVersion: { ...storedVersion, authorName: "Dana Osei" },
+        currentVersionId: versionId,
+        launchedAt: null,
+        launchedVersionId: null,
+        lockVersion: BigInt(5),
+        roleBrainApproved: true,
+        status: "draft",
+      },
+    });
+
+    expect(
+      await restoreCampaignSequenceVersionAction(
+        idleSequenceMutationState,
+        restoreForm(),
+      ),
+    ).toEqual({ authorName: "Dana Osei", code: "conflict", status: "error" });
+  });
+
+  it("reports a history it could not read without writing anything", async () => {
+    mocks.loadCampaignSequenceHistory.mockRejectedValue(new Error("down"));
+
+    expect(
+      await restoreCampaignSequenceVersionAction(
+        idleSequenceMutationState,
+        restoreForm(),
+      ),
+    ).toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.saveCampaignSequence).not.toHaveBeenCalled();
+  });
+});
+
+describe("reading the version history", () => {
+  beforeEach(() => {
+    mocks.requireActiveMember.mockResolvedValue({
+      authUserId: actorAuthUserId,
+      id: actorMemberId,
+    });
+    mocks.close.mockResolvedValue(undefined);
+    mocks.loadCampaignSequenceHistory.mockReset();
+    mocks.loadCampaignSequenceHistory.mockResolvedValue(historyResult());
+    mocks.revalidatePath.mockReset();
+    mocks.createDatabase.mockReturnValue({
+      close: mocks.close,
+      loadCampaignSequenceHistory: mocks.loadCampaignSequenceHistory,
+    });
+  });
+
+  it("projects every version, marking the current one", async () => {
+    const result = await loadCampaignSequenceHistoryAction(roleId);
+
+    expect(result.status).toBe("loaded");
+    expect(
+      result.status === "loaded" ? result.history.versions : null,
+    ).toMatchObject([
+      { isClientReviewed: false, isCurrent: false, isLaunched: false },
+    ]);
+    // A read writes nothing, so it revalidates nothing.
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("answers a Role identifier that cannot name a Role without a query", async () => {
+    expect(await loadCampaignSequenceHistoryAction("not-a-uuid")).toEqual({
+      code: "not-found",
+      status: "error",
+    });
+    expect(mocks.loadCampaignSequenceHistory).not.toHaveBeenCalled();
+  });
+
+  it("reports a history it could not read", async () => {
+    mocks.loadCampaignSequenceHistory.mockRejectedValue(new Error("down"));
+
+    expect(await loadCampaignSequenceHistoryAction(roleId)).toEqual({
+      code: "unavailable",
+      status: "error",
+    });
   });
 });

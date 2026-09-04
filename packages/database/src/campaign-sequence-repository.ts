@@ -1,14 +1,17 @@
 import type {
   CampaignSequenceActor,
+  CampaignSequenceHistorySnapshot,
   CampaignSequencePort,
   CampaignSequenceSnapshot,
   CampaignStepSnapshot,
   CampaignVersionOrigin,
   CampaignVersionSnapshot,
+  LoadCampaignSequenceHistoryPortResult,
   LoadCampaignSequencePortResult,
   SaveCampaignSequencePortCommand,
   SaveCampaignSequencePortResult,
 } from "@provena/application";
+import { campaignVersionHistoryLimit } from "@provena/application";
 import {
   campaignMaximumDayOffset,
   campaignMaximumStepCount,
@@ -57,6 +60,15 @@ const loadKeys = Object.freeze([
   "lockVersion",
   "outcome",
   "roleBrainApproved",
+] as const);
+
+const historyKeys = Object.freeze([
+  "campaignId",
+  "clientReviewedVersionId",
+  "currentVersionId",
+  "launchedVersionId",
+  "outcome",
+  "versions",
 ] as const);
 
 const saveKeys = Object.freeze([
@@ -292,6 +304,44 @@ function mapVersion(value: unknown): CampaignVersionSnapshot | null {
   });
 }
 
+/**
+ * The version list. A row this adapter cannot describe fails the whole read
+ * rather than being dropped: a history missing a version silently is worse than
+ * one that says it could not be read, because restoring is decided from it.
+ */
+function mapHistory(
+  row: Readonly<Record<string, unknown>>,
+): CampaignSequenceHistorySnapshot {
+  const campaignId = readNullableUuid(row.campaignId);
+  if (!Array.isArray(row.versions)) fail();
+  // The loader takes one more than it will show, so `truncated` is a fact about
+  // the stored rows rather than a guess from a full page.
+  if (row.versions.length > campaignVersionHistoryLimit + 1) fail();
+  if (campaignId === null && row.versions.length > 0) fail();
+  const versions = row.versions
+    .slice(0, campaignVersionHistoryLimit)
+    .map((version) => mapVersion(version) ?? fail());
+  // Immutable, ever-increasing version numbers, newest first: a list that is
+  // not strictly descending was not written by the loader.
+  versions.forEach((version, index) => {
+    const previous = versions[index - 1];
+    if (
+      previous !== undefined &&
+      previous.versionNumber <= version.versionNumber
+    ) {
+      fail();
+    }
+  });
+  return Object.freeze({
+    campaignId,
+    clientReviewedVersionId: readNullableUuid(row.clientReviewedVersionId),
+    currentVersionId: readNullableUuid(row.currentVersionId),
+    launchedVersionId: readNullableUuid(row.launchedVersionId),
+    truncated: row.versions.length > campaignVersionHistoryLimit,
+    versions: Object.freeze(versions),
+  });
+}
+
 function readIsoDate(value: unknown): Date {
   if (typeof value !== "string") fail();
   const parsed = new Date(value);
@@ -431,6 +481,45 @@ export function createCampaignSequenceRepository(
         );
         if (outcome !== "loaded") return Object.freeze({ outcome });
         return Object.freeze({ outcome, snapshot: mapSnapshot(row) });
+      } catch {
+        throw createError();
+      }
+    },
+
+    loadCampaignSequenceHistory: async (
+      actor: CampaignSequenceActor,
+      roleId: string,
+    ): Promise<LoadCampaignSequenceHistoryPortResult> => {
+      try {
+        const actorMemberId = normalizeUuidInput(actor.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(actor.actorAuthUserId);
+        const normalizedRoleId = normalizeUuidInput(roleId);
+        if (actorMemberId === null || actorAuthUserId === null) fail();
+        if (normalizedRoleId === null) {
+          return Object.freeze({ outcome: "role_not_found" });
+        }
+
+        const rows = await execute`
+          select
+            listed.outcome,
+            listed.campaign_id as "campaignId",
+            listed.current_version_id as "currentVersionId",
+            listed.launched_version_id as "launchedVersionId",
+            listed.client_reviewed_version_id as "clientReviewedVersionId",
+            listed.versions_json as "versions"
+          from private.load_campaign_sequence_versions(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${normalizedRoleId}::pg_catalog.uuid,
+            ${campaignVersionHistoryLimit + 1}::pg_catalog.int4
+          ) as listed
+        `;
+        const row = readSingleRow(rows, historyKeys);
+        const outcome = readMember<
+          LoadCampaignSequenceHistoryPortResult["outcome"]
+        >(row.outcome, loadOutcomes);
+        if (outcome !== "loaded") return Object.freeze({ outcome });
+        return Object.freeze({ outcome, snapshot: mapHistory(row) });
       } catch {
         throw createError();
       }

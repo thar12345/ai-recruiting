@@ -1,7 +1,9 @@
 import type {
   CampaignBodySanitizerPort,
+  CampaignSequenceHistorySnapshot,
   CampaignSequenceSnapshot,
   CampaignVersionOrigin,
+  CampaignVersionSnapshot,
 } from "@provena/application";
 import type { CampaignBodyModel } from "@provena/domain";
 
@@ -170,6 +172,24 @@ function toBodyModel(
   return result.ok ? result.model : Object.freeze([]);
 }
 
+function toStepViews(
+  sanitizer: CampaignBodySanitizerPort,
+  version: CampaignVersionSnapshot,
+): readonly CampaignSequenceStepView[] {
+  return Object.freeze(
+    version.steps.map((step) =>
+      Object.freeze({
+        body: toBodyModel(sanitizer, step.body),
+        dayOffset: step.dayOffset,
+        id: step.id,
+        position: step.position,
+        subject: step.subject,
+        variables: step.variables,
+      }),
+    ),
+  );
+}
+
 export function toCampaignSequenceView(
   snapshot: CampaignSequenceSnapshot,
   roleId: string,
@@ -189,18 +209,7 @@ export function toCampaignSequenceView(
             createdAt: version.createdAt.toISOString(),
             id: version.id,
             origin: version.origin,
-            steps: Object.freeze(
-              version.steps.map((step) =>
-                Object.freeze({
-                  body: toBodyModel(sanitizer, step.body),
-                  dayOffset: step.dayOffset,
-                  id: step.id,
-                  position: step.position,
-                  subject: step.subject,
-                  variables: step.variables,
-                }),
-              ),
-            ),
+            steps: toStepViews(sanitizer, version),
             versionNumber: version.versionNumber,
           }),
     currentVersionId: snapshot.currentVersionId,
@@ -208,5 +217,66 @@ export function toCampaignSequenceView(
     roleBrainApproved: snapshot.roleBrainApproved,
     roleId,
     summaryLine: toSummaryLine(snapshot),
+  });
+}
+
+/**
+ * One row of the history. `screens.md` SC20.
+ *
+ * Which version the client reviewed and which one launched are marks on a row
+ * rather than separate lists, because a CPL reads the history to find one
+ * version and both facts are about the same line.
+ */
+export type CampaignSequenceHistoryEntryView = Readonly<{
+  /** Null when the Member who saved it carries no display name. */
+  authorName: string | null;
+  /** ISO; formatted against the history's `generatedAt`, never the client's clock. */
+  createdAt: string;
+  id: string;
+  isClientReviewed: boolean;
+  /**
+   * The copy the campaign is on. It is the one row with nothing to restore:
+   * restoring it would write a version identical to the current one, which the
+   * save command answers as unchanged.
+   */
+  isCurrent: boolean;
+  isLaunched: boolean;
+  origin: CampaignVersionOrigin;
+  steps: readonly CampaignSequenceStepView[];
+  versionNumber: number;
+}>;
+
+export type CampaignSequenceHistoryView = Readonly<{
+  /** Times are formatted against this, so server and hydrated renders agree. */
+  generatedAt: string;
+  /** True when older versions exist beyond the ones listed. */
+  truncated: boolean;
+  /** Newest first. */
+  versions: readonly CampaignSequenceHistoryEntryView[];
+}>;
+
+export function toCampaignSequenceHistoryView(
+  snapshot: CampaignSequenceHistorySnapshot,
+  now: Date,
+  sanitizer: CampaignBodySanitizerPort,
+): CampaignSequenceHistoryView {
+  return Object.freeze({
+    generatedAt: now.toISOString(),
+    truncated: snapshot.truncated,
+    versions: Object.freeze(
+      snapshot.versions.map((version) =>
+        Object.freeze({
+          authorName: version.authorName,
+          createdAt: version.createdAt.toISOString(),
+          id: version.id,
+          isClientReviewed: snapshot.clientReviewedVersionId === version.id,
+          isCurrent: snapshot.currentVersionId === version.id,
+          isLaunched: snapshot.launchedVersionId === version.id,
+          origin: version.origin,
+          steps: toStepViews(sanitizer, version),
+          versionNumber: version.versionNumber,
+        }),
+      ),
+    ),
   });
 }

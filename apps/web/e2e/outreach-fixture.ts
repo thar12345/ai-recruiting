@@ -773,3 +773,77 @@ export async function appendConcurrentSequenceVersion(
     }
   });
 }
+
+/**
+ * The rows a client sign-off would have left behind: the review pointer aimed
+ * at the version the campaign is currently on.
+ *
+ * Nothing in the product writes this yet -- the tick is CS4 -- so a
+ * specification that wants to prove a save clears it has to put it there. It
+ * is the pointer alone that matters: the launch gate and the card both read
+ * "reviewed" as the reviewed pointer equalling the current one, so a later save
+ * clears the tick by no longer matching.
+ */
+export async function markSequenceClientReviewed(
+  roleId: string,
+  memberId: string,
+): Promise<void> {
+  await withOwnerClient("provena_e2e_sequence_reviewed", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const updated = await owner.query(
+        `update app.campaigns
+         set client_reviewed_version_id = current_version_id,
+             client_reviewed_by_member_id = $2::uuid,
+             client_reviewed_at = pg_catalog.now()
+         where role_id = $1::uuid
+           and current_version_id is not null`,
+        [roleId, memberId],
+      );
+      if (updated.rowCount !== 1) {
+        throw new Error("The Role has no campaign on a version yet.");
+      }
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
+export type StoredSequenceVersion = Readonly<{
+  origin: string;
+  restoredFromVersionId: string | null;
+  versionNumber: number;
+}>;
+
+/**
+ * Every version the Role's campaign has, newest first, with the origin each
+ * one records and the version a restore says it came from. Restoring appends,
+ * so what settles that is the rows: an earlier version still standing where it
+ * was, and a new one above it that names it.
+ */
+export async function readSequenceVersions(
+  roleId: string,
+): Promise<readonly StoredSequenceVersion[]> {
+  return withOwnerClient("provena_e2e_sequence_versions", async (owner) => {
+    const result = await owner.query<{
+      origin: string;
+      restoredFromVersionId: string | null;
+      versionNumber: number;
+    }>(
+      `select
+         version_row.origin as "origin",
+         version_row.restored_from_version_id as "restoredFromVersionId",
+         version_row.version_number as "versionNumber"
+       from app.campaigns as campaign_row
+       join app.campaign_versions as version_row
+         on version_row.campaign_id = campaign_row.id
+       where campaign_row.role_id = $1::uuid
+       order by version_row.version_number desc`,
+      [roleId],
+    );
+    return Object.freeze(result.rows.map((row) => Object.freeze(row)));
+  });
+}

@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   loadCampaignSequence,
+  loadCampaignSequenceHistory,
   saveCampaignSequence,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -19,11 +20,16 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import type { SequenceMutationState } from "@/features/outreach/sequence-action-state";
+import type {
+  SequenceHistoryState,
+  SequenceMutationState,
+} from "@/features/outreach/sequence-action-state";
+import { toCampaignSequenceHistoryView } from "@/features/outreach/sequence-view-model";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 /**
- * PRD V1-OUT-8/32. Save a Role's sequence.
+ * PRD V1-OUT-8/32/36. Save a Role's sequence, read its history, restore a
+ * version from it.
  *
  * The editor is the convenience and this is the authority: what the browser
  * showed the CPL is never what gets stored. The posted body is the markup the
@@ -136,6 +142,12 @@ function state(
   return Object.freeze(value);
 }
 
+function historyState(
+  value: Exclude<SequenceHistoryState, { status: "idle" }>,
+): SequenceHistoryState {
+  return Object.freeze(value);
+}
+
 /**
  * SC12 names the person whose save landed first, which the refusal itself does
  * not carry: the command answers `conflict` and stops. Reading the sequence
@@ -239,6 +251,200 @@ export async function saveCampaignSequenceAction(
   return state({
     code: result.outcome === "unchanged" ? "unchanged" : "saved",
     origin: "cpl_edited",
+    status: "success",
+    versionNumber: result.versionNumber,
+  });
+}
+
+/**
+ * PRD V1-OUT-36 and `screens.md` SC20. The Role's version history.
+ *
+ * It is a Server Function rather than a wider page loader because the history
+ * carries the copy of every version, and a CPL who never opens the sheet should
+ * not pay for it on every visit to the tab. It reads and writes nothing, so it
+ * revalidates nothing.
+ */
+export async function loadCampaignSequenceHistoryAction(
+  roleId: string,
+): Promise<SequenceHistoryState> {
+  const actor = await requireActiveMember();
+  if (!z.uuid().safeParse(roleId).success) {
+    return historyState({ code: "not-found", status: "error" });
+  }
+
+  const result = await executeSequenceCommand((database) =>
+    loadCampaignSequenceHistory(
+      database,
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      roleId,
+    ),
+  );
+  if (result === null) {
+    return historyState({ code: "unavailable", status: "error" });
+  }
+  if (!result.ok) {
+    if (result.error.code === "campaign_sequence_forbidden") {
+      redirect("/not-authorized");
+    }
+    return historyState({ code: "not-found", status: "error" });
+  }
+
+  return historyState({
+    history: toCampaignSequenceHistoryView(
+      result.snapshot,
+      new Date(),
+      campaignBodySanitizer,
+    ),
+    status: "loaded",
+  });
+}
+
+const restoreInputSchema = z
+  .object({
+    currentVersionId: z.union([z.literal(""), z.uuid()]),
+    idempotencyKey: z.uuid(),
+    lockVersion: z.union([
+      z.literal(""),
+      z
+        .string()
+        .regex(/^(?:0|[1-9][0-9]{0,18})$/u)
+        .refine((value) => BigInt(value) <= maximumPostgresBigint),
+    ]),
+    roleId: z.uuid(),
+    versionId: z.uuid(),
+  })
+  .strict();
+
+/**
+ * PRD V1-OUT-36 and `screens.md` SC22. Restore an earlier version.
+ *
+ * Restoring appends. It writes the source version's copy as a new version on
+ * top of the current one through `save_campaign_sequence` -- the same door
+ * every other save goes through -- so it clears the client-review pointer the
+ * same way, the earlier versions stay exactly where they are, and there is no
+ * second write path that could disagree with the first about what a version is.
+ *
+ * The copy comes from the stored version read back here rather than from the
+ * browser: the sheet posts which version to restore, never what it said.
+ * Provenance travels with it, because the copy was written against those
+ * Brains and a restored version that claimed newer ones would be lying about
+ * what it was drafted from.
+ */
+export async function restoreCampaignSequenceVersionAction(
+  _previousState: SequenceMutationState,
+  formData: FormData,
+): Promise<SequenceMutationState> {
+  const actor = await requireActiveMember();
+  const input = restoreInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set([
+        "currentVersionId",
+        "idempotencyKey",
+        "lockVersion",
+        "roleId",
+        "versionId",
+      ]),
+    ),
+  );
+  if (!input.success)
+    return state({ code: "invalid-request", status: "error" });
+
+  const history = await executeSequenceCommand((database) =>
+    loadCampaignSequenceHistory(
+      database,
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      input.data.roleId,
+    ),
+  );
+  if (history === null) return state({ code: "unavailable", status: "error" });
+  if (!history.ok) {
+    if (history.error.code === "campaign_sequence_forbidden") {
+      redirect("/not-authorized");
+    }
+    return state({ code: "not-found", status: "error" });
+  }
+
+  const source = history.snapshot.versions.find(
+    (version) => version.id === input.data.versionId,
+  );
+  if (source === undefined) {
+    return state({ code: "restore-source-missing", status: "error" });
+  }
+  if (source.steps.length === 0) {
+    return state({ code: "restore-source-empty", status: "error" });
+  }
+
+  const result = await executeSequenceCommand((database) =>
+    saveCampaignSequence(database, campaignBodySanitizer, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: randomUUID(),
+      expectedCurrentVersionId:
+        input.data.currentVersionId === "" ? null : input.data.currentVersionId,
+      expectedLockVersion:
+        input.data.lockVersion === "" ? null : BigInt(input.data.lockVersion),
+      idempotencyKey: input.data.idempotencyKey,
+      origin: "restored",
+      provenance: Object.freeze({
+        companyBrainVersionId: source.companyBrainVersionId,
+        jobDescriptionVersionId: source.jobDescriptionVersionId,
+        roleBrainVersionId: source.roleBrainVersionId,
+      }),
+      restoredFromVersionId: source.id,
+      roleId: input.data.roleId,
+      steps: source.steps.map((step) =>
+        Object.freeze({
+          body: step.body,
+          dayOffset: step.dayOffset,
+          subject: step.subject,
+        }),
+      ),
+    }),
+  );
+  if (result === null) return state({ code: "unavailable", status: "error" });
+
+  if (!result.ok) {
+    if (result.error.code === "campaign_sequence_forbidden") {
+      redirect("/not-authorized");
+    }
+    // A stored version whose copy the policy has since stopped accepting is
+    // reported as the refusal it is rather than restored in a shape the
+    // database would refuse anyway.
+    if ("shapeRefusals" in result.error) {
+      return state({
+        bodyRefusals: result.error.bodyRefusals,
+        code: "refused",
+        shapeRefusals: result.error.shapeRefusals,
+        status: "error",
+      });
+    }
+    switch (result.error.code) {
+      case "campaign_sequence_conflict":
+        return state({
+          authorName: await conflictAuthorName(
+            actor.authUserId,
+            actor.id,
+            input.data.roleId,
+          ),
+          code: "conflict",
+          status: "error",
+        });
+      case "campaign_locked":
+        return state({ code: "campaign-locked", status: "error" });
+      case "role_brain_not_approved":
+        return state({ code: "role-brain-not-approved", status: "error" });
+      case "campaign_sequence_role_not_found":
+        return state({ code: "not-found", status: "error" });
+      case "invalid_sequence":
+        return state({ code: "invalid-request", status: "error" });
+    }
+  }
+
+  revalidatePath(`/roles/${input.data.roleId}/outreach`);
+  return state({
+    code: result.outcome === "unchanged" ? "unchanged" : "saved",
+    origin: "restored",
     status: "success",
     versionNumber: result.versionNumber,
   });

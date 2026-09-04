@@ -155,8 +155,14 @@ appends a version. The body is a hand-built `contenteditable`; the stored copy
 crosses as the sanitiser's document model and is rendered as elements, because
 this deployable may neither inject nor parse markup. The server sanitiser is the
 authority on what may be stored, and its refusals name the step and the offending
-token against the field at fault. Nothing drafts a sequence yet, and version
-history, the preview and the client-review tick are later slices.
+token against the field at fault. Every version the campaign has had is listed
+in the card's history sheet through `private.load_campaign_sequence_versions`,
+readable there, and restorable: restoring appends a version whose origin is
+`restored` and whose `restored_from_version_id` names its source, written
+through the same `save_campaign_sequence`, so the earlier versions stand where
+they are and the client-review pointer is cleared as it is by any other save.
+The confirmation says both before anything is written. Nothing drafts a
+sequence yet, and the preview and the client-review tick are later slices.
 
 The constraint trigger `roles_archive_stops_campaign` stops a Role's
 campaign if the Role is archived and leaves its domain and mailboxes attached,

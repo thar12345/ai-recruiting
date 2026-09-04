@@ -70,6 +70,23 @@ const loadedRow = Object.freeze({
   roleBrainApproved: true,
 });
 
+const olderVersionId = "66666666-6666-4666-8666-666666666666";
+
+const olderVersion = Object.freeze({
+  ...storedVersion,
+  versionId: olderVersionId,
+  versionNumber: 3,
+});
+
+const historyRow = Object.freeze({
+  campaignId,
+  clientReviewedVersionId: olderVersionId,
+  currentVersionId: versionId,
+  launchedVersionId: null,
+  outcome: "loaded",
+  versions: Object.freeze([storedVersion, olderVersion]),
+});
+
 const savedRow = Object.freeze({
   campaignId,
   lockVersion: 5n,
@@ -427,5 +444,120 @@ describe("saving a sequence", () => {
     await expect(port.saveCampaignSequence(command)).rejects.toThrow(
       safeDatabaseError,
     );
+  });
+});
+
+// PRD V1-OUT-36. A version list is what makes restoring possible, so a row this
+// adapter cannot describe fails the read rather than being quietly dropped.
+describe("reading the version history", () => {
+  it("maps every version and the pointers that mark the rows", async () => {
+    const { execute, port } = repository([historyRow]);
+    const result = await port.loadCampaignSequenceHistory(actor, roleId);
+
+    expect(result.outcome).toBe("loaded");
+    expect(result.outcome === "loaded" ? result.snapshot : null).toMatchObject({
+      campaignId,
+      clientReviewedVersionId: olderVersionId,
+      currentVersionId: versionId,
+      launchedVersionId: null,
+      truncated: false,
+    });
+    expect(
+      result.outcome === "loaded"
+        ? result.snapshot.versions.map((version) => version.versionNumber)
+        : null,
+    ).toEqual([4, 3]);
+    // The loader is asked for one more than the caller will show, so
+    // `truncated` is a fact about the stored rows rather than a guess.
+    expect(execute.mock.calls[0]?.[4]).toBe(51);
+  });
+
+  it("says when older versions were left behind", async () => {
+    const { port } = repository([
+      {
+        ...historyRow,
+        versions: Array.from({ length: 51 }, (_unused, index) => ({
+          ...storedVersion,
+          versionId: `77777777-7777-4777-8777-${String(index).padStart(12, "0")}`,
+          versionNumber: 51 - index,
+        })),
+      },
+    ]);
+    const result = await port.loadCampaignSequenceHistory(actor, roleId);
+
+    expect(result.outcome === "loaded" ? result.snapshot.truncated : null).toBe(
+      true,
+    );
+    expect(
+      result.outcome === "loaded" ? result.snapshot.versions.length : null,
+    ).toBe(50);
+  });
+
+  it("reads a Role whose campaign has not been opened as no versions", async () => {
+    const { port } = repository([
+      {
+        ...historyRow,
+        campaignId: null,
+        clientReviewedVersionId: null,
+        currentVersionId: null,
+        versions: [],
+      },
+    ]);
+    const result = await port.loadCampaignSequenceHistory(actor, roleId);
+
+    expect(result).toEqual({
+      outcome: "loaded",
+      snapshot: {
+        campaignId: null,
+        clientReviewedVersionId: null,
+        currentVersionId: null,
+        launchedVersionId: null,
+        truncated: false,
+        versions: [],
+      },
+    });
+  });
+
+  // Version numbers only ever increase and nothing deletes a row, so a list
+  // that is not strictly newest-first was not written by the loader.
+  it("refuses a list that is not strictly newest first", async () => {
+    const { port } = repository([
+      { ...historyRow, versions: [olderVersion, storedVersion] },
+    ]);
+
+    await expect(
+      port.loadCampaignSequenceHistory(actor, roleId),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("refuses a version it cannot describe rather than dropping it", async () => {
+    const { port } = repository([
+      {
+        ...historyRow,
+        versions: [storedVersion, { ...olderVersion, origin: "imported" }],
+      },
+    ]);
+
+    await expect(
+      port.loadCampaignSequenceHistory(actor, roleId),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("answers a Role identifier that cannot name a Role without a query", async () => {
+    const { execute, port } = repository([historyRow]);
+    const result = await port.loadCampaignSequenceHistory(actor, "not-a-uuid");
+
+    expect(result).toEqual({ outcome: "role_not_found" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("passes an outcome the command reported straight through", async () => {
+    const { port } = repository([
+      { ...historyRow, outcome: "actor_forbidden" },
+    ]);
+
+    expect(await port.loadCampaignSequenceHistory(actor, roleId)).toEqual({
+      outcome: "actor_forbidden",
+    });
   });
 });

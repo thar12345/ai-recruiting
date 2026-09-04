@@ -2037,6 +2037,64 @@
           "bodyTooComplex": "Step {step, number} carries more formatting than an email can hold. Paste it as plain text and format it here.",
           "conflict": "{author} saved a change while this was open. Nothing was overwritten. Reload to see their version, then reapply your edits.",
           "conflictUnattributed": "Someone else saved a change while this was open. Nothing was overwritten. Reload to see their version, then reapply your edits."
+        },
+        "history": {
+          "open": "History",
+          "title": "Version history",
+          "description": "Every version of this sequence, newest first. Nothing here is deleted, so what was written is still readable.",
+          "close": "Close the version history",
+          "loading": "Reading the version history…",
+          "empty": "Nothing has been written for this role yet, so there are no versions to show.",
+          "truncated": "Showing the {limit, number} most recent versions. Older ones are still stored.",
+          "unavailable": "The version history could not be read. Nothing has been changed; close this and try again.",
+          "notFound": "This role no longer has a stored record, so there is no history to read.",
+          "row": {
+            "version": "v{version, number}",
+            "line": "{author} {origin} · {date}",
+            "lineUnattributed": "{origin} · {date}",
+            "origins": {
+              "agentDrafted": "drafted this",
+              "cplEdited": "edited this",
+              "restored": "restored this"
+            },
+            "originsUnattributed": {
+              "agentDrafted": "Agent-drafted",
+              "cplEdited": "Edited",
+              "restored": "Restored"
+            },
+            "current": "Current",
+            "clientReviewed": "Client reviewed",
+            "launched": "Launched",
+            "steps": "{count, plural, one {# step} other {# steps}}",
+            "view": "View v{version, number}",
+            "hide": "Hide v{version, number}",
+            "restore": "Restore v{version, number}"
+          },
+          "version": {
+            "label": "Version {version, number}, read-only",
+            "readOnly": "This is what version {version, number} says. It is stored as written and cannot be edited here.",
+            "stepLabel": "Step {step, number} · day {day, number}",
+            "subjectLine": "Subject: {subject}",
+            "inheritedSubject": "Replies on the first email's thread",
+            "noSteps": "This version has no copy stored against it, so there is nothing to restore."
+          },
+          "restore": {
+            "title": "Restore version {version, number}?",
+            "description": "Restoring does not rewind. It writes version {version, number}'s copy as a new version on top of the current one, and every earlier version stays exactly where it is.",
+            "clearsReview": "Because it writes a new version, the client review tick is cleared: whoever signed off has not seen this one.",
+            "launched": "This campaign is live, so its copy cannot change. Pause it before restoring a version.",
+            "confirm": "Restore this version",
+            "cancel": "Cancel",
+            "pending": "Restoring…",
+            "close": "Close the restore confirmation"
+          },
+          "feedback": {
+            "restoredTitle": "This version was not restored",
+            "restored": "Restored as version {version, number}. The client review tick is cleared until someone reviews this version.",
+            "unchanged": "That version is already the current copy, so nothing was written and the client review is untouched.",
+            "sourceEmpty": "That version has no copy stored against it, so there is nothing to restore.",
+            "sourceMissing": "That version is no longer in this role's history, so nothing was restored."
+          }
         }
       },
       "sending": {

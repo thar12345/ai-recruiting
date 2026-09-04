@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useId, type ReactNode, type RefObject } from "react";
+import { memo, useId, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 
 import { LinkIcon, ListIcon, Trash2Icon } from "lucide-react";
@@ -13,11 +13,11 @@ import {
   FieldTitle,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import type {
-  CampaignBodyInline,
-  CampaignBodyModel,
-  CampaignBodyPhrase,
-} from "@provena/domain";
+import {
+  campaignBodyClassName,
+  campaignBodyContent,
+} from "@/features/outreach/components/campaign-body-content";
+import type { CampaignBodyModel } from "@provena/domain";
 
 /**
  * One step of the sequence: when it goes out, what it says, and — on the first
@@ -52,59 +52,6 @@ export function sequenceStepFieldInputId(
   return `${idPrefix}-${fieldInputSuffixes[field]}`;
 }
 
-function renderPhrases(nodes: readonly CampaignBodyPhrase[]): ReactNode {
-  return nodes.map((node, index) =>
-    node.kind === "break" ? (
-      <br key={index} />
-    ) : (
-      <span key={index}>{node.text}</span>
-    ),
-  );
-}
-
-function renderInline(nodes: readonly CampaignBodyInline[]): ReactNode {
-  return nodes.map((node, index) => {
-    if (node.kind === "break") return <br key={index} />;
-    if (node.kind === "text") return <span key={index}>{node.text}</span>;
-    return (
-      <a key={index} href={node.href}>
-        {renderPhrases(node.children)}
-      </a>
-    );
-  });
-}
-
-/**
- * The stored copy, as elements. Nothing here assigns markup: the document model
- * crosses from the loader and becomes React children, which is what lets this
- * deployable keep the repository's ban on a runtime HTML parse.
- *
- * An empty body still renders one paragraph, because a browser told to edit an
- * empty element invents its own block and Chromium's is a `div`. Seeding a `p`
- * is what makes the blocks a CPL creates by pressing Enter paragraphs too.
- */
-function renderBody(model: CampaignBodyModel): ReactNode {
-  if (model.length === 0) {
-    return (
-      <p>
-        <br />
-      </p>
-    );
-  }
-
-  return model.map((block, index) =>
-    block.kind === "list" ? (
-      <ul key={index}>
-        {block.items.map((item, itemIndex) => (
-          <li key={itemIndex}>{renderInline(item.children)}</li>
-        ))}
-      </ul>
-    ) : (
-      <p key={index}>{renderInline(block.children)}</p>
-    ),
-  );
-}
-
 /**
  * The editable document itself, rendered exactly once.
  *
@@ -133,7 +80,7 @@ const SequenceBodyDocument = memo(
       <div
         aria-labelledby={labelId}
         aria-multiline="true"
-        className="min-h-32 rounded-md border bg-background px-3 py-2 text-sm focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none [&_a]:underline [&_li]:ml-4 [&_p]:my-1 [&_ul]:my-1 [&_ul]:list-disc"
+        className={`min-h-32 rounded-md border bg-background px-3 py-2 text-sm focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none ${campaignBodyClassName}`}
         contentEditable
         id={id}
         onInput={onInput}
@@ -142,7 +89,7 @@ const SequenceBodyDocument = memo(
         suppressContentEditableWarning
         tabIndex={0}
       >
-        {renderBody(initialBody)}
+        {campaignBodyContent(initialBody)}
       </div>
     );
   },

@@ -1,5 +1,6 @@
 /**
- * A Role's campaign sequence: read the version it is on, and append a new one.
+ * A Role's campaign sequence: read the version it is on, list every version it
+ * has had, and append a new one.
  *
  * The database owns the invariants -- two or three steps, day zero first,
  * offsets strictly increasing to at most day fourteen, `position` ranked by day
@@ -82,6 +83,38 @@ export type LoadCampaignSequencePortResult =
   | Readonly<{ outcome: "loaded"; snapshot: CampaignSequenceSnapshot }>
   | Readonly<{ outcome: "actor_forbidden" | "role_not_found" }>;
 
+/**
+ * Every version the Role's campaign has had, newest first, with the pointers
+ * that say which of them the client reviewed and which one launched.
+ *
+ * `app.campaign_versions` is immutable and nothing deletes a row, so the list
+ * is complete by construction rather than by filtering. It is bounded all the
+ * same: a Role edited for months would otherwise hand the browser every body it
+ * has ever stored, so the loader takes the newest
+ * `campaignVersionHistoryLimit` and says when it left older ones behind.
+ */
+export type CampaignSequenceHistorySnapshot = Readonly<{
+  campaignId: string | null;
+  clientReviewedVersionId: string | null;
+  currentVersionId: string | null;
+  launchedVersionId: string | null;
+  /** True when older versions exist beyond the ones listed. */
+  truncated: boolean;
+  /** Newest first. Empty when the Role's campaign has not been opened. */
+  versions: readonly CampaignVersionSnapshot[];
+}>;
+
+export type LoadCampaignSequenceHistoryPortResult =
+  | Readonly<{ outcome: "loaded"; snapshot: CampaignSequenceHistorySnapshot }>
+  | Readonly<{ outcome: "actor_forbidden" | "role_not_found" }>;
+
+/**
+ * How many versions one read carries. A Role that has been edited more times
+ * than this shows its newest, and the history says so rather than presenting a
+ * truncated list as the whole story.
+ */
+export const campaignVersionHistoryLimit = 50;
+
 /** One step as the editor posted it, before sanitisation. */
 export type CampaignSequenceStepDraft = Readonly<{
   body: string;
@@ -152,6 +185,10 @@ export interface CampaignSequencePort {
     actor: CampaignSequenceActor,
     roleId: string,
   ) => Promise<LoadCampaignSequencePortResult>;
+  readonly loadCampaignSequenceHistory: (
+    actor: CampaignSequenceActor,
+    roleId: string,
+  ) => Promise<LoadCampaignSequenceHistoryPortResult>;
   readonly saveCampaignSequence: (
     command: SaveCampaignSequencePortCommand,
   ) => Promise<SaveCampaignSequencePortResult>;
@@ -190,6 +227,36 @@ export async function loadCampaignSequence(
   roleId: string,
 ): Promise<LoadCampaignSequenceResult> {
   const result = await port.loadCampaignSequence(actor, roleId);
+  switch (result.outcome) {
+    case "loaded":
+      return Object.freeze({ ok: true, snapshot: result.snapshot });
+    case "actor_forbidden":
+      return Object.freeze({ error: sequenceForbidden, ok: false });
+    case "role_not_found":
+      return Object.freeze({ error: sequenceRoleNotFound, ok: false });
+  }
+}
+
+export type LoadCampaignSequenceHistoryResult =
+  | Readonly<{ ok: true; snapshot: CampaignSequenceHistorySnapshot }>
+  | Readonly<{
+      error: CampaignSequenceForbidden | CampaignSequenceRoleNotFound;
+      ok: false;
+    }>;
+
+/**
+ * PRD V1-OUT-36 and `screens.md` SC20. Every version the campaign has had.
+ *
+ * It is a second read rather than a wider `loadCampaignSequence`, because the
+ * Outreach tab pays for that one on every visit and only a CPL who opened the
+ * history needs the bodies of versions nobody is editing.
+ */
+export async function loadCampaignSequenceHistory(
+  port: CampaignSequencePort,
+  actor: CampaignSequenceActor,
+  roleId: string,
+): Promise<LoadCampaignSequenceHistoryResult> {
+  const result = await port.loadCampaignSequenceHistory(actor, roleId);
   switch (result.outcome) {
     case "loaded":
       return Object.freeze({ ok: true, snapshot: result.snapshot });

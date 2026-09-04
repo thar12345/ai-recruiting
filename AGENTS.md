@@ -62,10 +62,21 @@ and the document's own markup when it cannot, and the server sanitiser is the
 authority either way: an unregistered variable, a link that is not `https:` or
 `mailto:`, a missing subject on the first step and two steps on the same day are
 refused by name against the field at fault, and a stale lock version is refused
-as a conflict that names whoever saved first and overwrites nothing. Nothing
+as a conflict that names whoever saved first and overwrites nothing. Every
+version the campaign has had is listed in the card's history sheet through
+`private.load_campaign_sequence_versions`, which reads the newest fifty and says
+when it left older ones behind; a version is readable there, and restorable.
+Restoring appends rather than rewinds: the Server Action takes a version
+identifier, re-reads that version's steps from the database rather than trusting
+anything the browser posted, and writes them through the same
+`save_campaign_sequence` with origin `restored` and `restored_from_version_id`
+set, so there is no second write path, the earlier versions stand where they
+are, and the client-review pointer is cleared exactly as any other save clears
+it. The confirmation says both before anything is written, and a restore is
+refused on a launched campaign by the same door that refuses a save. Nothing
 drafts a sequence yet, so the drafting and draft-failed states of that card are
-not built, and version history, the preview and the client-review tick are later
-slices. `apps/web/e2e/campaign-copy-conformance.spec.ts` is the second executor
+not built, and the preview and the client-review tick are later slices.
+`apps/web/e2e/campaign-copy-conformance.spec.ts` is the second executor
 of the copy conformance table: it drives the real editor in Chromium, and skips
 only the markup-budget row, which is spent on a source string the editor never
 holds. The launch gate reads the stored copy through

@@ -359,11 +359,14 @@ export type {
   CampaignCopyRefusal,
 } from "./campaign-copy.ts";
 export {
+  campaignVersionHistoryLimit,
   loadCampaignSequence,
+  loadCampaignSequenceHistory,
   prepareCampaignSequence,
   saveCampaignSequence,
   type CampaignSequenceActor,
   type CampaignSequenceForbidden,
+  type CampaignSequenceHistorySnapshot,
   type CampaignSequencePort,
   type CampaignSequencePortStep,
   type CampaignSequenceProvenance,
@@ -374,6 +377,8 @@ export {
   type CampaignStepSnapshot,
   type CampaignVersionOrigin,
   type CampaignVersionSnapshot,
+  type LoadCampaignSequenceHistoryPortResult,
+  type LoadCampaignSequenceHistoryResult,
   type LoadCampaignSequencePortResult,
   type LoadCampaignSequenceResult,
   type SaveCampaignSequenceCommand,
