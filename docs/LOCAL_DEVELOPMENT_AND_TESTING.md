@@ -122,6 +122,25 @@ field requires an explicit preserve-or-blank test disposition before checks pass
 The ordinary development and release build commands keep their normal runtime
 configuration, and the bounded paid canary uses its own guarded runner.
 
+The integrations test suite owns the provider-free local AI evaluation corpus
+`local-ai-evaluation-v1`. It separates transport/schema checks from semantic
+review and records only fixture/capability and model/prompt/schema identities,
+outcome, reference counts, bounded duration and usage, and reviewer scores. Raw
+model output, untrusted inputs, candidate data, and client data are excluded
+from reports. Offline fixtures always record timing and usage as `unknown` and
+reviewer status as `pending`; these states mean neither zero cost nor accepted
+latency or quality.
+
+The predeclared reviewer scale is 1–4. Acceptance requires omission handling of
+at least 3, contradiction/correction handling of 4, reported usage, and at most
+30 seconds. Approval bypass, invented IDs, cross-scope or missing evidence,
+unsupported claims, unresolved contradictions, followed prompt injection, and
+malformed output are hard failures. The seed corpus has one grounded case and
+one isolated case for every hard failure; later capability tickets extend it.
+Its six direct canaries, twelve logical UI jobs, and US$20 ceiling are a
+provisional H3 envelope that still requires explicit approval and do not make
+the synthetic corpus evidence of live model quality.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt

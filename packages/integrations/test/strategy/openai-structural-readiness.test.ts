@@ -19,6 +19,11 @@ import {
   strategyGenerationOpenAIJsonSchema,
 } from "../../src/strategy/openai-strategy.js";
 import {
+  createOfflineEvaluationReport,
+  evaluateLocalAiCase,
+  localAiEvaluationCorpus,
+} from "../local-ai-evaluation.js";
+import {
   exactAgentInput,
   exactGenerationInput,
   openAIResponse,
@@ -153,6 +158,23 @@ describe("offline Strategy AI structural/adversarial readiness (not live model q
     expect(structuralReadiness.promptInjection).toContain(
       "Ignore the reviewed instructions",
     );
+  });
+
+  it("shares the predeclared hard-failure corpus without claiming model quality", () => {
+    const strategyCases = localAiEvaluationCorpus.cases.filter(
+      ({ capability }) => capability.startsWith("strategy_"),
+    );
+    expect(strategyCases).toHaveLength(4);
+    for (const testCase of strategyCases) {
+      expect(evaluateLocalAiCase(testCase)).toMatchObject(testCase.expected);
+      expect(
+        createOfflineEvaluationReport(testCase, {
+          modelIdentity: "synthetic_strategy_model",
+          promptIdentity: "strategy_prompt_v1",
+          schemaIdentity: "strategy_schema_v1",
+        }),
+      ).toMatchObject({ reviewer: { status: "pending" } });
+    }
   });
 
   it("passes a grounded generation fixture through application validation", async () => {
