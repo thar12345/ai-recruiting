@@ -598,7 +598,12 @@ test.describe("persisted Strategy workspace", () => {
     await expect(
       log.getByRole("button", { name: agent.proposal.confirm, exact: true }),
     ).toBeVisible({ timeout: 10_000 });
-    await expect(log.getByText(rejectedReason, { exact: true })).toBeVisible();
+    await expect(
+      log
+        .getByRole("article", { name: agent.message.memberLabel })
+        .filter({ hasText: rejectedReason })
+        .getByText(rejectedReason, { exact: true }),
+    ).toBeVisible();
     await log
       .getByRole("button", { name: agent.proposal.reject, exact: true })
       .press("Enter");

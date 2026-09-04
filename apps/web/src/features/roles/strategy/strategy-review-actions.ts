@@ -13,7 +13,6 @@ import {
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { strategyDirectEditV1Schema } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -185,7 +184,6 @@ export async function editStrategyAction(
     return editFailed(reviewErrorCode(result.error), correlationId);
   }
 
-  revalidatePath(`/roles/${parsed.data.roleId}/sourcing`);
   if (result.outcome === "no_change") {
     return Object.freeze({ outcome: "no_change", status: "success" });
   }
@@ -244,7 +242,6 @@ export async function approveStrategyAction(
     return approvalFailed(reviewErrorCode(result.error), correlationId);
   }
 
-  revalidatePath(`/roles/${parsed.data.roleId}/sourcing`);
   return Object.freeze({
     outcome: result.outcome,
     status: "success",

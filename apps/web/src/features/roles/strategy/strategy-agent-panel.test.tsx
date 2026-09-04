@@ -176,8 +176,15 @@ describe("StrategyAgentPanel", () => {
     const log = screen.getByRole("log", {
       name: "Strategy agent conversation",
     });
+    expect(log.tagName).toBe("DIV");
     expect(log).toHaveAttribute("aria-live", "polite");
     expect(log).toHaveAttribute("aria-relevant", "additions");
+    expect(within(log).getByRole("list")).toContainElement(
+      within(log).getByRole("listitem"),
+    );
+    expect(
+      within(log).queryByRole("region", { name: "Filters" }),
+    ).not.toBeInTheDocument();
     expect(
       within(log).getByText("Current title includes Engineer."),
     ).toBeVisible();

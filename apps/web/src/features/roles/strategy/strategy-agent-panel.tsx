@@ -36,7 +36,7 @@ import {
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardAction,
@@ -289,15 +289,11 @@ function ProposalDiff({
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {proposal.diffs.map((diff) => (
-        <section
-          aria-labelledby={`strategy-proposal-${proposal.id}-${diff.block}`}
+        <div
           className="flex min-w-0 flex-col gap-3 rounded-lg border p-3"
           key={diff.block}
         >
-          <h4
-            className="font-heading type-card-title font-semibold"
-            id={`strategy-proposal-${proposal.id}-${diff.block}`}
-          >
+          <h4 className="font-heading type-card-title font-semibold">
             {t(`proposal.blocks.${diff.block}`)}
           </h4>
           <div className="grid min-w-0 gap-3 md:grid-cols-2">
@@ -314,7 +310,7 @@ function ProposalDiff({
               <p className="break-words whitespace-pre-wrap">{diff.after}</p>
             </div>
           </div>
-        </section>
+        </div>
       ))}
     </div>
   );
@@ -633,13 +629,12 @@ function RefusalHelp({
       <AlertDescription className="flex flex-col items-start gap-2">
         <span>{t(`refusal.${key}.description` as const)}</span>
         {href === null || href === undefined ? null : (
-          <Button
-            render={<Link href={href as Route} />}
-            size="sm"
-            variant="outline"
+          <Link
+            className={buttonVariants({ size: "sm", variant: "outline" })}
+            href={href as Route}
           >
             {t(`refusal.${key}.link` as const)}
-          </Button>
+          </Link>
         )}
       </AlertDescription>
     </Alert>
@@ -700,7 +695,7 @@ function ConversationMessage({
             className={cn(
               "type-caption",
               message.role === "member"
-                ? "text-primary-foreground/80"
+                ? "text-primary-foreground"
                 : "text-muted-foreground",
             )}
             dateTime={message.createdAt.toISOString()}
@@ -1404,25 +1399,26 @@ export function StrategyAgentPanel({
                       : t("history.loadOlder")}
                   </Button>
                 )}
-                <ol
+                <div
                   aria-label={t("log.label")}
                   aria-live="polite"
                   aria-relevant="additions"
-                  className="flex min-w-0 flex-col gap-4"
                   role="log"
                 >
-                  {messages.map((message) => (
-                    <ConversationMessage
-                      confirmAction={confirmAction}
-                      conversation={conversation}
-                      key={message.id}
-                      message={message}
-                      onProposalResolved={reloadResolvedHistoricalProposal}
-                      proposalActionKeys={proposalActionKeys}
-                      rejectAction={rejectAction}
-                    />
-                  ))}
-                </ol>
+                  <ol className="flex min-w-0 flex-col gap-4">
+                    {messages.map((message) => (
+                      <ConversationMessage
+                        confirmAction={confirmAction}
+                        conversation={conversation}
+                        key={message.id}
+                        message={message}
+                        onProposalResolved={reloadResolvedHistoricalProposal}
+                        proposalActionKeys={proposalActionKeys}
+                        rejectAction={rejectAction}
+                      />
+                    ))}
+                  </ol>
+                </div>
               </div>
             </ScrollArea>
             {showJump ? (

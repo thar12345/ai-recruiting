@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   loadConfig: vi.fn(),
   randomUUID: vi.fn(),
   redirect: vi.fn(),
-  revalidatePath: vi.fn(),
   requireActiveMember: vi.fn(),
   webLogger: { error: vi.fn(), warn: vi.fn() },
 }));
@@ -28,7 +27,6 @@ vi.mock("@provena/config/web-server", () => ({
 vi.mock("@provena/database", () => ({
   createDatabase: mocks.createDatabase,
 }));
-vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
@@ -177,7 +175,6 @@ describe("Strategy review Server Actions", () => {
     mocks.redirect.mockReset().mockImplementation((destination: string) => {
       throw new Error(`redirect:${destination}`);
     });
-    mocks.revalidatePath.mockReset();
     mocks.requireActiveMember.mockReset().mockResolvedValue(actor);
     mocks.webLogger.error.mockReset();
     mocks.webLogger.warn.mockReset();
@@ -213,11 +210,8 @@ describe("Strategy review Server Actions", () => {
       reason: "Clarifies the ranking signal",
       roleId: ids.role,
     });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${ids.role}/sourcing`,
-    );
     expect(mocks.edit).toHaveBeenCalledBefore(mocks.close);
-    expect(mocks.close).toHaveBeenCalledBefore(mocks.revalidatePath);
+    expect(mocks.close).toHaveBeenCalledOnce();
   });
 
   it("returns a controlled no-change result without inventing a version", async () => {
@@ -230,7 +224,7 @@ describe("Strategy review Server Actions", () => {
     await expect(
       editStrategyAction(idleStrategyEditActionState, editForm()),
     ).resolves.toEqual({ outcome: "no_change", status: "success" });
-    expect(mocks.revalidatePath).toHaveBeenCalledOnce();
+    expect(mocks.close).toHaveBeenCalledOnce();
   });
 
   it("accepts a schema-maximum escaped Filters snapshot above the former transport cap", async () => {
@@ -270,9 +264,7 @@ describe("Strategy review Server Actions", () => {
       reviewConfirmed: true,
       roleId: ids.role,
     });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith(
-      `/roles/${ids.role}/sourcing`,
-    );
+    expect(mocks.close).toHaveBeenCalledOnce();
   });
 
   const malformedEdits = [
@@ -304,7 +296,6 @@ describe("Strategy review Server Actions", () => {
       expect(mocks.requireActiveMember).toHaveBeenCalledOnce();
       expect(mocks.createDatabase).not.toHaveBeenCalled();
       expect(mocks.edit).not.toHaveBeenCalled();
-      expect(mocks.revalidatePath).not.toHaveBeenCalled();
     },
   );
 
@@ -338,7 +329,6 @@ describe("Strategy review Server Actions", () => {
       status: "error",
     });
     expect(mocks.close).toHaveBeenCalledOnce();
-    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("closes before redirecting a forbidden result", async () => {
@@ -353,7 +343,6 @@ describe("Strategy review Server Actions", () => {
       approveStrategyAction(idleStrategyApprovalActionState, approvalForm()),
     ).rejects.toThrow("redirect:/not-authorized");
     expect(mocks.close).toHaveBeenCalledBefore(mocks.redirect);
-    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("maps private failures to a redacted unavailable result", async () => {
@@ -369,7 +358,6 @@ describe("Strategy review Server Actions", () => {
       { correlation_id: ids.correlation },
       "strategy_edit_command_unavailable",
     );
-    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("exports frozen idle states for useActionState", () => {
