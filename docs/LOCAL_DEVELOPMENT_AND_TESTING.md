@@ -114,6 +114,14 @@ change for invalid input or an unsafe/interrupted write, and `2` for arguments.
 If rollback is required, stop workflows, restore only the prior private
 `OPENAI_API_KEY` assignment through the same procedure, and retain all jobs.
 
+Routine checks, workflow integration tests, and Playwright-owned servers force
+all checked provider credentials and AI gates blank in their child processes.
+Those blank values take precedence over inherited values and Next local files;
+the suites refuse to reuse an existing server. Adding a workflows environment
+field requires an explicit preserve-or-blank test disposition before checks pass.
+The ordinary development and release build commands keep their normal runtime
+configuration, and the bounded paid canary uses its own guarded runner.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt

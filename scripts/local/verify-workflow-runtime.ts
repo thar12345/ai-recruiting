@@ -1,7 +1,9 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:net";
 import { pathToFileURL } from "node:url";
 
+import { providerFreeTestEnvironment } from "@provena/config/provider-free-test";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
@@ -39,6 +41,7 @@ const strategyIntegrationScript =
   "apps/workflows/testkit/verify-strategy-generation-integration.ts";
 const companyBrainRetryIntegrationModule =
   "./apps/workflows/testkit/verify-company-brain-retry-dispatch-integration.ts";
+const requiredOwnedPorts = [3_001, 8_288] as const;
 
 /** Function id and trigger count, as the deploy workflows assert them. */
 const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
@@ -84,6 +87,25 @@ function delay(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
+export async function requireAvailableLocalPorts(
+  ports: readonly number[],
+): Promise<void> {
+  for (const port of ports) {
+    await new Promise<void>((resolve, reject) => {
+      const server = createServer();
+      const fail = (): void => reject(new Error(failureMessage));
+      server.once("error", fail);
+      server.listen({ exclusive: true, host: "127.0.0.1", port }, () => {
+        server.removeListener("error", fail);
+        server.close((error) => {
+          if (error === undefined) resolve();
+          else reject(new Error(failureMessage));
+        });
+      });
+    });
+  }
+}
+
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -102,6 +124,7 @@ function startPnpm(arguments_: readonly string[]): ChildProcess {
   return spawn(pnpmCommand, arguments_, {
     cwd: repositoryRoot,
     detached: process.platform !== "win32",
+    env: providerFreeTestEnvironment(),
     stdio: "inherit",
   });
 }
@@ -207,6 +230,7 @@ function runInngestApi(arguments_: readonly string[]) {
     {
       cwd: repositoryRoot,
       encoding: "utf8",
+      env: providerFreeTestEnvironment(),
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
@@ -758,6 +782,7 @@ async function verifyStrategyGeneration(): Promise<void> {
     {
       cwd: repositoryRoot,
       detached: process.platform !== "win32",
+      env: providerFreeTestEnvironment(),
       stdio: "ignore",
     },
   );
@@ -785,6 +810,7 @@ async function verifyCompanyBrainRetryDispatch(): Promise<void> {
     {
       cwd: repositoryRoot,
       detached: process.platform !== "win32",
+      env: providerFreeTestEnvironment(),
       stdio: "ignore",
     },
   );
@@ -800,6 +826,7 @@ async function verifyCompanyBrainRetryDispatch(): Promise<void> {
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
   const children: ChildProcess[] = [];
   try {
+    await requireAvailableLocalPorts(requiredOwnedPorts);
     // Run direct database/function checks before the dev server's minute
     // triggers can claim either synthetic outbox row.
     await verifyCompanyBrainRetryDispatch();

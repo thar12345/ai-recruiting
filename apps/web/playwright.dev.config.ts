@@ -7,6 +7,5 @@ export default createBrowserSuite({
   command: "pnpm exec next dev --hostname 127.0.0.1 --port 3101",
   readinessPath: "/dev/design-system",
   reportName: "development",
-  reuseExistingServer: !process.env.CI,
   testMatch: "**/*.dev.spec.ts",
 });

@@ -8,6 +8,5 @@ export default createBrowserSuite({
     "pnpm build && pnpm exec next start --hostname 127.0.0.1 --port 3100",
   readinessPath: "/api/health",
   reportName: "production",
-  reuseExistingServer: false,
   testIgnore: "**/*.dev.spec.ts",
 });

@@ -9,6 +9,8 @@
     "dev:inngest": "inngest dev --host 127.0.0.1 --no-discovery --sdk-url http://127.0.0.1:3001/api/inngest",
     "build": "pnpm db:generate && pnpm --filter @provena/web build",
     "build:workflows": "pnpm db:generate && pnpm --filter @provena/workflows build",
+    "build:test": "tsx scripts/test/run-provider-free.ts build-web",
+    "build:workflows:test": "tsx scripts/test/run-provider-free.ts build-workflows",
     "members:bootstrap": "tsx scripts/members/bootstrap.ts",
     "local:members:configure": "tsx scripts/members/local-members.ts configure",
     "local:members:require-empty": "tsx scripts/members/local-members.ts require-empty",
@@ -37,12 +39,12 @@
     "test:auth-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-auth-member-access.ts",
     "test:strategy-review-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-strategy-review-concurrency.ts",
     "test:worker-foundation": "tsx scripts/local/verify-worker-database-access.ts",
-    "test:integration": "pnpm build:workflows && tsx scripts/local/verify-workflow-runtime.ts",
+    "test:integration": "pnpm build:workflows:test && tsx scripts/local/verify-workflow-runtime.ts",
     "test:scripts": "tsx --test scripts/**/*.test.ts",
     "test:watch": "pnpm --parallel --recursive --if-present run test:watch",
-    "test:e2e": "pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e",
-    "test:e2e:production": "pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e:production",
-    "test:e2e:development": "pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e:development",
+    "test:e2e": "tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e",
+    "test:e2e:production": "tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e:production",
+    "test:e2e:development": "tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e:development",
     "test:e2e:install": "pnpm --filter @provena/web test:e2e:install",
     "supabase:start": "tsx scripts/database/local-supabase-cli.ts start",
     "supabase:stop": "tsx scripts/database/local-supabase-cli.ts stop",
@@ -58,7 +60,7 @@
     "db:test": "pnpm supabase:start && pnpm local:members:require-empty && tsx scripts/database/local-supabase-cli.ts test",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
-    "check": "pnpm db:generate:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm build:workflows",
+    "check": "pnpm db:generate:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build:test && pnpm build:workflows:test",
     "check:foundation": "pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm db:test && pnpm test:strategy-review-foundation && pnpm db:drift && pnpm check && pnpm test:integration"
   },
   "engines": {
@@ -70,6 +72,8 @@
     "@provena/domain": "workspace:*"
   },
   "devDependencies": {
+    "@next/env": "16.3.3",
+    "@provena/config": "workspace:*",
     "@types/node": "24.13.3",
     "@types/pg": "8.23.1",
     "dependency-cruiser": "18.2.0",

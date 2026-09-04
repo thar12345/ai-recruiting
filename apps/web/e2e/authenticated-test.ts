@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { test as base, type PlaywrightTestOptions } from "@playwright/test";
+import { providerFreeTestEnvironment } from "@provena/config/provider-free-test";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
@@ -94,6 +95,7 @@ function startLocalAuthRuntime(): Promise<HeldLocalAuthRuntime> {
     [],
     {
       cwd: path.resolve(process.cwd(), "../.."),
+      env: providerFreeTestEnvironment(),
       execArgv: ["--import", "tsx"],
       stdio: ["ignore", "ignore", "ignore", "ipc"],
     },

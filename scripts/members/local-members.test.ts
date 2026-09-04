@@ -464,15 +464,15 @@ test("root scripts preserve local Member synchronization and empty-test prefligh
   );
   assert.equal(
     scripts?.["test:e2e"],
-    "pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e",
+    "tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e",
   );
   assert.equal(
     scripts?.["test:e2e:production"],
-    "pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e:production",
+    "tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e:production",
   );
   assert.equal(
     scripts?.["test:e2e:development"],
-    "pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e:development",
+    "tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e:development",
   );
   assert.equal(
     scripts?.["test:auth-foundation"],
