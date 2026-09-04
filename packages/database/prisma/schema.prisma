@@ -789,7 +789,7 @@ model feedback_events {
   role_id                         String                            @db.Uuid
   candidacy_id                    String?                           @db.Uuid
   submission_id                   String?                           @db.Uuid
-  strategy_version_id             String?                           @db.Uuid
+  strategy_version_id             String?                           @unique(map: "feedback_events_strategy_edit_v1_version_key", where: raw("((kind = 'strategy_edit'::app.feedback_kind) AND (strategy_edit_schema_version = 1) AND (strategy_version_id IS NOT NULL))")) @db.Uuid
   kind                            feedback_kind
   reason_code                     String?
   reason_text                     String?
@@ -803,6 +803,7 @@ model feedback_events {
   recorded_at                     DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   source_type                     String
   source_id                       String                            @db.Uuid
+  strategy_edit_schema_version    Int?
   members                         members?                          @relation(fields: [actor_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   people                          people?                           @relation(fields: [actor_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   provider_connections            provider_connections?             @relation(fields: [actor_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -2291,7 +2292,7 @@ model strategy_versions {
   creation_channel                                                                                                                      String?
   initiated_by_member_id                                                                                                                String?                        @db.Uuid
   candidate_evaluations                                                                                                                 candidate_evaluations[]
-  feedback_events                                                                                                                       feedback_events[]
+  feedback_events                                                                                                                       feedback_events?
   sourcing_runs                                                                                                                         sourcing_runs[]
   strategies_strategies_current_version_id_idTostrategy_versions                                                                        strategies[]                   @relation("strategies_current_version_id_idTostrategy_versions")
   strategies_strategies_latest_approved_version_id_idTostrategy_versions                                                                strategies[]                   @relation("strategies_latest_approved_version_id_idTostrategy_versions")

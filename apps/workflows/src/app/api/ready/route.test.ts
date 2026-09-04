@@ -53,6 +53,7 @@ function databaseHandle(
     applyRoleBrainDiff: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    approve: vi.fn().mockResolvedValue({ outcome: "forbidden" }),
     claim: vi.fn().mockResolvedValue([]),
     claimCompanyBrainGeneration: vi.fn().mockResolvedValue({
       outcome: "not_found",
@@ -156,6 +157,7 @@ function databaseHandle(
     requestCompanyBrainRefresh: vi.fn(),
     startCompanyBrainGeneration: vi.fn(),
     editCompanyBrain: vi.fn(),
+    edit: vi.fn().mockResolvedValue({ outcome: "forbidden" }),
     addAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -232,6 +234,9 @@ function databaseHandle(
       outcome: "not_found",
     }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
+    loadApprovedForSourcing: vi
+      .fn()
+      .mockResolvedValue({ outcome: "strategy_missing" }),
     loadStrategyGenerationInput: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),

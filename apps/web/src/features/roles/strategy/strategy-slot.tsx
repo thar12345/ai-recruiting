@@ -21,6 +21,8 @@ export async function StrategySlot({ roleId }: Readonly<{ roleId: string }>) {
 
   return (
     <StrategyPanel
+      approvalIdempotencyKey={randomUUID()}
+      editIdempotencyKey={randomUUID()}
       initialIdempotencyKey={randomUUID()}
       workspace={state.workspace}
     />

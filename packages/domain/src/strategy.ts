@@ -1,8 +1,20 @@
+import type { RoleLifecycleStatus } from "./role-dashboard.ts";
+
 export const strategyContentSchemaVersion = 2 as const;
 export const strategyFiltersSchemaVersion = 1 as const;
 export const strategyCriteriaSchemaVersion = 1 as const;
 export const strategyGroundingSchemaVersion = 1 as const;
 export const strategyProposalSchemaVersion = 1 as const;
+export const strategyDirectEditSchemaVersion = 1 as const;
+
+export const strategyDirectEditKinds = Object.freeze([
+  "filters",
+  "criteria",
+  "hard_exclusion_bundle",
+] as const);
+
+export const strategyDirectEditReasonSourceKey =
+  "strategy_direct_edit_reason" as const;
 
 export const strategyContentBlocks = Object.freeze([
   "filters",
@@ -214,6 +226,24 @@ export type StrategyContentV1 = Readonly<{
   filters: StrategyFiltersV1;
 }>;
 
+export type StrategyDirectEditV1 =
+  | Readonly<{
+      changeKind: "filters";
+      filters: StrategyFiltersV1;
+      schemaVersion: 1;
+    }>
+  | Readonly<{
+      changeKind: "criteria";
+      criteria: StrategyCriteriaV1;
+      schemaVersion: 1;
+    }>
+  | Readonly<{
+      changeKind: "hard_exclusion_bundle";
+      criteria: StrategyCriteriaV1;
+      filters: StrategyFiltersV1;
+      schemaVersion: 1;
+    }>;
+
 export type StrategyContentSourceKindV1 =
   "company_brain_item" | "human_reason" | "member_message" | "role_brain_item";
 
@@ -241,6 +271,7 @@ export type StrategyValidationErrorCode =
   | "strategy_content_invalid"
   | "strategy_criteria_invalid"
   | "strategy_depth_exceeded"
+  | "strategy_direct_edit_invalid"
   | "strategy_duplicate_key"
   | "strategy_employment_correlation_required"
   | "strategy_employment_scope_mismatch"
@@ -252,7 +283,8 @@ export type StrategyValidationErrorCode =
   | "strategy_hard_leaf_partition_invalid"
   | "strategy_hard_leaf_reference_invalid"
   | "strategy_positive_criterion_required"
-  | "strategy_proposal_invalid";
+  | "strategy_proposal_invalid"
+  | "strategy_reason_invalid";
 
 export type StrategyValidationResult<T> =
   | Readonly<{ ok: true; value: T }>
@@ -1586,6 +1618,436 @@ export function compareStrategyContentV1(
   );
 }
 
+export type StrategyDirectEditEvaluation =
+  | Readonly<{
+      changedBlocks: readonly [];
+      content: StrategyContentV1;
+      edit: StrategyDirectEditV1;
+      kind: "no_change";
+      reason: string;
+    }>
+  | Readonly<{
+      changedBlocks: readonly StrategyContentBlock[];
+      content: StrategyContentV1;
+      diffs: readonly StrategyBlockDiffV1[];
+      edit: StrategyDirectEditV1;
+      kind: "changed";
+      reason: string;
+    }>;
+
+type SameEmploymentNode = StrategySameEmploymentGroupV1;
+
+function criterionWithoutOrdinal(
+  criterion: StrategyCriterionV1,
+): Readonly<Omit<StrategyCriterionV1, "ordinal">> {
+  return Object.freeze({
+    description: criterion.description,
+    effect: criterion.effect,
+    hardConstraintFilterIds: criterion.hardConstraintFilterIds,
+    id: criterion.id,
+    label: criterion.label,
+    magnitude: criterion.magnitude,
+    weightLabel: criterion.weightLabel,
+  });
+}
+
+function hardCriteriaProjection(
+  criteria: StrategyCriteriaV1,
+): readonly Readonly<Omit<StrategyCriterionV1, "ordinal">>[] {
+  return Object.freeze(
+    criteria.items
+      .filter((item) => item.effect === "hard_exclude")
+      .map(criterionWithoutOrdinal),
+  );
+}
+
+function nonHardCriteriaAreStable(
+  before: StrategyCriteriaV1,
+  after: StrategyCriteriaV1,
+): boolean {
+  const project = (criteria: StrategyCriteriaV1) =>
+    criteria.items
+      .filter((item) => item.effect !== "hard_exclude")
+      .map(criterionWithoutOrdinal);
+  return (
+    canonicalJsonValue(project(before)) === canonicalJsonValue(project(after))
+  );
+}
+
+function hardCriterionLinks(criteria: StrategyCriteriaV1): readonly Readonly<{
+  hardConstraintFilterIds: readonly FilterKey[];
+  id: CriterionKey;
+}>[] {
+  return Object.freeze(
+    criteria.items
+      .filter((item) => item.effect === "hard_exclude")
+      .map((item) =>
+        Object.freeze({
+          hardConstraintFilterIds: item.hardConstraintFilterIds,
+          id: item.id,
+        }),
+      )
+      .sort((left, right) => compareUtf8(left.id, right.id)),
+  );
+}
+
+function collectSameEmploymentNodes(
+  group: StrategyBooleanGroupV1,
+): readonly SameEmploymentNode[] {
+  const nodes: SameEmploymentNode[] = [];
+  for (const child of group.children) {
+    if (child.kind === "all" || child.kind === "any") {
+      nodes.push(
+        ...collectSameEmploymentNodes(child as StrategyBooleanGroupV1),
+      );
+    } else if (child.kind === "same_employment") {
+      nodes.push(child);
+    }
+  }
+  return Object.freeze(nodes);
+}
+
+function removeSameEmploymentNode(
+  group: StrategyBooleanGroupV1,
+  nodeId: string,
+): Readonly<{
+  count: number;
+  root: StrategyBooleanGroupV1;
+}> {
+  let count = 0;
+  const children: StrategyBooleanGroupV1["children"][number][] = [];
+  for (const child of group.children) {
+    if (child.kind === "same_employment" && child.id === nodeId) {
+      count += 1;
+      continue;
+    }
+    if (child.kind === "all" || child.kind === "any") {
+      const nested = removeSameEmploymentNode(
+        child as StrategyBooleanGroupV1,
+        nodeId,
+      );
+      count += nested.count;
+      children.push(nested.root);
+      continue;
+    }
+    children.push(child);
+  }
+  return Object.freeze({
+    count,
+    root: Object.freeze({
+      children: Object.freeze(children),
+      id: group.id,
+      kind: group.kind,
+    }),
+  });
+}
+
+function movedNodeMatchesHardConstraint(
+  node: SameEmploymentNode,
+  constraint: StrategyHardConstraintV1,
+): constraint is StrategySameEmploymentHardConstraintV1 {
+  return (
+    constraint.kind === "same_employment_hard" &&
+    constraint.id === node.id &&
+    constraint.scope === node.scope &&
+    canonicalJsonValue(constraint.predicate) ===
+      canonicalJsonValue(node.predicate)
+  );
+}
+
+function hardConstraintsWithout(
+  filters: StrategyFiltersV1,
+  id: string,
+): readonly StrategyHardConstraintV1[] {
+  return Object.freeze(
+    filters.hardConstraints.filter((constraint) => constraint.id !== id),
+  );
+}
+
+function isExactSameEmploymentMove(
+  before: StrategyFiltersV1,
+  after: StrategyFiltersV1,
+): boolean {
+  const forwardMatches = collectSameEmploymentNodes(before.root).filter(
+    (node) => {
+      const moved = after.hardConstraints.find((constraint) =>
+        movedNodeMatchesHardConstraint(node, constraint),
+      );
+      if (moved === undefined) return false;
+      const removed = removeSameEmploymentNode(before.root, node.id);
+      return (
+        removed.count === 1 &&
+        canonicalJsonValue(removed.root) === canonicalJsonValue(after.root) &&
+        canonicalJsonValue(hardConstraintsWithout(before, node.id)) ===
+          canonicalJsonValue(hardConstraintsWithout(after, node.id))
+      );
+    },
+  );
+  const reverseMatches = collectSameEmploymentNodes(after.root).filter(
+    (node) => {
+      const moved = before.hardConstraints.find((constraint) =>
+        movedNodeMatchesHardConstraint(node, constraint),
+      );
+      if (moved === undefined) return false;
+      const removed = removeSameEmploymentNode(after.root, node.id);
+      return (
+        removed.count === 1 &&
+        canonicalJsonValue(removed.root) === canonicalJsonValue(before.root) &&
+        canonicalJsonValue(hardConstraintsWithout(before, node.id)) ===
+          canonicalJsonValue(hardConstraintsWithout(after, node.id))
+      );
+    },
+  );
+  return forwardMatches.length + reverseMatches.length === 1;
+}
+
+function isBoundedHardExclusionBundle(
+  before: StrategyContentV1,
+  after: StrategyContentV1,
+): boolean {
+  if (
+    canonicalJsonValue(before.filters.hardConstraints) ===
+      canonicalJsonValue(after.filters.hardConstraints) ||
+    canonicalJsonValue(hardCriteriaProjection(before.criteria)) ===
+      canonicalJsonValue(hardCriteriaProjection(after.criteria)) ||
+    !nonHardCriteriaAreStable(before.criteria, after.criteria)
+  ) {
+    return false;
+  }
+  if (
+    canonicalJsonValue(before.filters.root) ===
+    canonicalJsonValue(after.filters.root)
+  ) {
+    return true;
+  }
+  return isExactSameEmploymentMove(before.filters, after.filters);
+}
+
+function normalizedDirectEdit(
+  changeKind: StrategyDirectEditV1["changeKind"],
+  content: StrategyContentV1,
+): StrategyDirectEditV1 {
+  if (changeKind === "filters") {
+    return Object.freeze({
+      changeKind,
+      filters: content.filters,
+      schemaVersion: strategyDirectEditSchemaVersion,
+    });
+  }
+  if (changeKind === "criteria") {
+    return Object.freeze({
+      changeKind,
+      criteria: content.criteria,
+      schemaVersion: strategyDirectEditSchemaVersion,
+    });
+  }
+  return Object.freeze({
+    changeKind,
+    criteria: content.criteria,
+    filters: content.filters,
+    schemaVersion: strategyDirectEditSchemaVersion,
+  });
+}
+
+/**
+ * Reconstruct and validate a direct edit against the exact full base content.
+ * The only two-block edit is the mechanically bounded hard-exclusion bundle.
+ */
+export function evaluateStrategyDirectEditV1(
+  base: StrategyContentV1,
+  edit: unknown,
+  reasonInput: unknown,
+): StrategyValidationResult<StrategyDirectEditEvaluation> {
+  const normalizedBase = normalizeStrategyContentV1(base);
+  if (!normalizedBase.ok) return normalizedBase;
+  const reason = normalizeStrategyReason(reasonInput);
+  if (reason === null) return invalid("strategy_reason_invalid", "reason");
+  if (
+    !isRecord(edit) ||
+    typeof edit.changeKind !== "string" ||
+    edit.schemaVersion !== strategyDirectEditSchemaVersion
+  ) {
+    return invalid("strategy_direct_edit_invalid", "edit");
+  }
+
+  let proposed: unknown;
+  if (
+    edit.changeKind === "filters" &&
+    hasExactKeys(edit, ["changeKind", "filters", "schemaVersion"])
+  ) {
+    proposed = {
+      criteria: normalizedBase.value.criteria,
+      filters: edit.filters,
+    };
+  } else if (
+    edit.changeKind === "criteria" &&
+    hasExactKeys(edit, ["changeKind", "criteria", "schemaVersion"])
+  ) {
+    proposed = {
+      criteria: edit.criteria,
+      filters: normalizedBase.value.filters,
+    };
+  } else if (
+    edit.changeKind === "hard_exclusion_bundle" &&
+    hasExactKeys(edit, ["changeKind", "criteria", "filters", "schemaVersion"])
+  ) {
+    proposed = { criteria: edit.criteria, filters: edit.filters };
+  } else {
+    return invalid("strategy_direct_edit_invalid", "edit");
+  }
+
+  const comparison = compareStrategyContentV1(normalizedBase.value, proposed);
+  if (!comparison.ok) return comparison;
+  const changeKind = edit.changeKind as StrategyDirectEditV1["changeKind"];
+  const normalizedEdit = normalizedDirectEdit(
+    changeKind,
+    comparison.value.normalizedContent,
+  );
+  if (comparison.value.kind === "no_change") {
+    return valid(
+      Object.freeze({
+        changedBlocks: Object.freeze([] as const),
+        content: comparison.value.normalizedContent,
+        edit: normalizedEdit,
+        kind: "no_change" as const,
+        reason,
+      }),
+    );
+  }
+
+  const expectedBlocks: readonly StrategyContentBlock[] =
+    changeKind === "hard_exclusion_bundle"
+      ? strategyContentBlocks
+      : Object.freeze([changeKind]);
+  if (
+    comparison.value.changedBlocks.length !== expectedBlocks.length ||
+    comparison.value.changedBlocks.some(
+      (block, index) => block !== expectedBlocks[index],
+    ) ||
+    (changeKind === "filters" &&
+      canonicalJsonValue(normalizedBase.value.filters.hardConstraints) !==
+        canonicalJsonValue(
+          comparison.value.normalizedContent.filters.hardConstraints,
+        )) ||
+    (changeKind === "criteria" &&
+      canonicalJsonValue(hardCriterionLinks(normalizedBase.value.criteria)) !==
+        canonicalJsonValue(
+          hardCriterionLinks(comparison.value.normalizedContent.criteria),
+        )) ||
+    (changeKind === "hard_exclusion_bundle" &&
+      !isBoundedHardExclusionBundle(
+        normalizedBase.value,
+        comparison.value.normalizedContent,
+      ))
+  ) {
+    return invalid("strategy_direct_edit_invalid", "edit.changeKind");
+  }
+
+  return valid(
+    Object.freeze({
+      changedBlocks: comparison.value.changedBlocks,
+      content: comparison.value.normalizedContent,
+      diffs: comparison.value.diffs,
+      edit: normalizedEdit,
+      kind: "changed" as const,
+      reason,
+    }),
+  );
+}
+
+function strategyContentItems(
+  content: StrategyContentV1,
+): ReadonlyMap<string, unknown> {
+  const items = new Map<string, unknown>();
+  for (const leaf of collectLeavesFromDocument(content.filters.root)) {
+    items.set(`filters\u0000${leaf.id}`, leaf);
+  }
+  for (const constraint of content.filters.hardConstraints) {
+    if (constraint.kind === "same_employment_hard") {
+      for (const leaf of collectLeavesFromPredicate(constraint.predicate)) {
+        items.set(`filters\u0000${leaf.id}`, leaf);
+      }
+    } else {
+      items.set(`filters\u0000${constraint.id}`, constraint);
+    }
+  }
+  for (const criterion of content.criteria.items) {
+    items.set(`criteria\u0000${criterion.id}`, criterion);
+  }
+  return items;
+}
+
+export async function checksumStrategyDirectEditReason(
+  reasonInput: unknown,
+): Promise<string> {
+  const reason = normalizeStrategyReason(reasonInput);
+  if (reason === null) throw new TypeError("strategy_reason_invalid");
+  return sha256Hex(reason);
+}
+
+/** Copy byte-stable item lineage and attribute every changed/new item to reason. */
+export async function deriveStrategyDirectEditGroundingV1(
+  input: Readonly<{
+    baseContent: StrategyContentV1;
+    baseGrounding: StrategyGroundingManifestV1;
+    editedContent: StrategyContentV1;
+    reason: unknown;
+  }>,
+): Promise<StrategyValidationResult<StrategyGroundingManifestV1>> {
+  const base = normalizeStrategyContentV1(input.baseContent);
+  if (!base.ok) return base;
+  const edited = normalizeStrategyContentV1(input.editedContent);
+  if (!edited.ok) return edited;
+  const grounding = normalizeStrategyGroundingManifestV1(
+    input.baseGrounding,
+    base.value,
+  );
+  if (!grounding.ok) return grounding;
+  const reason = normalizeStrategyReason(input.reason);
+  if (reason === null) return invalid("strategy_reason_invalid", "reason");
+  const reasonChecksum = await sha256Hex(reason);
+  const beforeItems = strategyContentItems(base.value);
+  const afterItems = strategyContentItems(edited.value);
+  const priorSources = new Map(
+    grounding.value.entries.map((entry) => [
+      `${entry.block}\u0000${entry.itemKey}`,
+      entry.sources,
+    ]),
+  );
+  const entries = strategyItemOrder(edited.value).map((item) => {
+    const identity = `${item.block}\u0000${item.itemKey}`;
+    const before = beforeItems.get(identity);
+    const after = afterItems.get(identity);
+    const sources =
+      before !== undefined &&
+      after !== undefined &&
+      canonicalJsonValue(before) === canonicalJsonValue(after)
+        ? priorSources.get(identity)
+        : undefined;
+    return Object.freeze({
+      block: item.block,
+      itemKey: item.itemKey,
+      sources:
+        sources ??
+        Object.freeze([
+          Object.freeze({
+            contentChecksum: reasonChecksum,
+            sourceKey: strategyDirectEditReasonSourceKey,
+            sourceKind: "human_reason" as const,
+          }),
+        ]),
+    });
+  });
+  return normalizeStrategyGroundingManifestV1(
+    Object.freeze({
+      entries: Object.freeze(entries),
+      schemaVersion: strategyGroundingSchemaVersion,
+    }),
+    edited.value,
+    "direct_edit",
+  );
+}
+
 export type StrategyBlockProposalV1 = Readonly<{
   changedBlocks: readonly StrategyContentBlock[];
   criteria: StrategyCriteriaV1 | null;
@@ -1714,7 +2176,7 @@ export type StrategyReadinessInput = Readonly<{
   expectedMappingContractId: string;
   latestApprovedRoleBrainVersionId: string | null;
   latestApprovedStrategyVersionId: string | null;
-  roleActive: boolean;
+  roleStatus: RoleLifecycleStatus;
   roleBrainSchemaVersion: number | null;
 }>;
 
@@ -1735,7 +2197,7 @@ function notReady(
 export function evaluateStrategyReadiness(
   input: StrategyReadinessInput,
 ): StrategyReadinessProjection {
-  if (!input.roleActive || !input.companyActive) {
+  if (input.roleStatus !== "active" || !input.companyActive) {
     return notReady("role_or_company_inactive");
   }
   if (input.roleBrainSchemaVersion !== 1) {

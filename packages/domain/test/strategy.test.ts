@@ -654,7 +654,7 @@ function readinessInput(): StrategyReadinessInput {
     expectedMappingContractId: mappingContractId,
     latestApprovedRoleBrainVersionId: "role-brain-2",
     latestApprovedStrategyVersionId: "strategy-1",
-    roleActive: true,
+    roleStatus: "active",
     roleBrainSchemaVersion: 1,
   };
 }

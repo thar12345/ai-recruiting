@@ -1,0 +1,869 @@
+import type { StrategyWorkspaceSnapshot } from "@provena/application";
+import type { StrategyContentV1 } from "@provena/contracts/browser";
+import {
+  syntheticStrategyContent,
+  syntheticStrategyGrounding,
+} from "@provena/testkit";
+import { fireEvent, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  approve: vi.fn(),
+  edit: vi.fn(),
+  refresh: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: mocks.refresh }),
+}));
+
+vi.mock("@/features/roles/strategy/strategy-review-actions", () => ({
+  approveStrategyAction: mocks.approve,
+  editStrategyAction: mocks.edit,
+}));
+
+import { renderWithIntl } from "@/test/render-with-intl";
+
+import { StrategyReviewControls } from "./strategy-review-controls";
+
+const ids = Object.freeze({
+  approval: "00000000-0000-4000-8000-000000000901",
+  approvalKey: "00000000-0000-4000-8000-000000000902",
+  company: "00000000-0000-4000-8000-000000000401",
+  companyBrain: "00000000-0000-4000-8000-000000000403",
+  companyBrainVersion: "00000000-0000-4000-8000-000000000402",
+  editKey: "00000000-0000-4000-8000-000000000903",
+  member: "00000000-0000-4000-8000-000000000101",
+  role: "00000000-0000-4000-8000-000000000301",
+  roleBrain: "00000000-0000-4000-8000-000000000501",
+  roleBrainVersion: "00000000-0000-4000-8000-000000000502",
+  strategy: "00000000-0000-4000-8000-000000000701",
+  strategyVersion: "00000000-0000-4000-8000-000000000702",
+});
+const contentChecksum = "b".repeat(64);
+
+function workspace(
+  overrides: Partial<StrategyWorkspaceSnapshot> = {},
+): StrategyWorkspaceSnapshot {
+  return Object.freeze({
+    company: Object.freeze({
+      id: ids.company,
+      name: "Synthetic Company",
+      status: "active" as const,
+    }),
+    companyBrain: Object.freeze({
+      coverageState: "all_supported" as const,
+      currentSchemaVersion: 2,
+      currentVersionId: ids.companyBrainVersion,
+      id: ids.companyBrain,
+    }),
+    currentVersion: Object.freeze({
+      aiRun: null,
+      companyBrainVersionId: ids.companyBrainVersion,
+      content: syntheticStrategyContent,
+      contentChecksum,
+      createdAt: new Date("2026-09-03T12:00:00.000Z"),
+      creationChannel: "brain_generation" as const,
+      criteriaDisplayText:
+        "Prioritize outbound builders.\nExclude current AEs.",
+      criteriaSchemaVersion: 1 as const,
+      filtersDisplayText: "Current title is BDR or SDR.\nCountry is Canada.",
+      filtersSchemaVersion: 1 as const,
+      grounding: syntheticStrategyGrounding,
+      groundingChecksum: "c".repeat(64),
+      id: ids.strategyVersion,
+      initiatedByMemberId: ids.member,
+      mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v1",
+      parentVersionId: null,
+      reason: null,
+      roleBrainVersionId: ids.roleBrainVersion,
+      schemaVersion: 2 as const,
+      snapshotChecksum: "d".repeat(64),
+      versionNumber: 3,
+    }),
+    generationEligible: false,
+    latestApproval: null,
+    latestGeneration: null,
+    role: Object.freeze({
+      id: ids.role,
+      status: "draft" as const,
+      title: "Synthetic Role",
+    }),
+    roleBrain: Object.freeze({
+      currentSchemaVersion: 1,
+      currentVersionId: ids.roleBrainVersion,
+      id: ids.roleBrain,
+      latestApprovedVersionId: ids.roleBrainVersion,
+    }),
+    state: "generated_unreviewed" as const,
+    strategy: Object.freeze({ id: ids.strategy, lockVersion: 4 }),
+    unavailableReason: null,
+    ...overrides,
+  });
+}
+
+function renderReview(value = workspace()) {
+  return renderWithIntl(
+    <StrategyReviewControls
+      approvalIdempotencyKey={ids.approvalKey}
+      editIdempotencyKey={ids.editKey}
+      workspace={value}
+    />,
+  );
+}
+
+function correlatedContextContent(): StrategyContentV1 {
+  return Object.freeze({
+    ...syntheticStrategyContent,
+    filters: Object.freeze({
+      ...syntheticStrategyContent.filters,
+      root: Object.freeze({
+        ...syntheticStrategyContent.filters.root,
+        children: Object.freeze([
+          Object.freeze({
+            id: "current_target",
+            kind: "same_employment" as const,
+            predicate: Object.freeze({
+              children: Object.freeze([
+                Object.freeze({
+                  comparison: "lt" as const,
+                  field: "current_company_headcount" as const,
+                  id: "target_headcount",
+                  kind: "integer_bound" as const,
+                  value: 500,
+                }),
+                Object.freeze({
+                  children: Object.freeze([
+                    Object.freeze({
+                      field: "current_title" as const,
+                      id: "target_titles",
+                      kind: "set" as const,
+                      polarity: "include" as const,
+                      values: Object.freeze(["BDR", "SDR"]),
+                    }),
+                    Object.freeze({
+                      field: "current_company_name" as const,
+                      id: "target_company",
+                      kind: "set" as const,
+                      polarity: "include" as const,
+                      values: Object.freeze(["Synthetic Company"]),
+                    }),
+                  ]),
+                  id: "current_target_options",
+                  kind: "any" as const,
+                }),
+              ]),
+              id: "current_target_predicate",
+              kind: "all" as const,
+            }),
+            scope: "current" as const,
+          }),
+          syntheticStrategyContent.filters.root.children[1]!,
+        ]),
+      }),
+    }),
+  });
+}
+
+function correlatedHardContent(
+  hardLeafIds: readonly ("target_headcount" | "target_titles")[],
+): StrategyContentV1 {
+  const content = syntheticStrategyContent;
+  const candidate = content.filters.root.children[0];
+  if (candidate?.kind !== "same_employment") {
+    throw new Error("Expected the synthetic correlated target");
+  }
+  return Object.freeze({
+    criteria: Object.freeze({
+      items: Object.freeze([
+        ...content.criteria.items,
+        ...hardLeafIds.map((filterId, index) =>
+          Object.freeze({
+            description:
+              filterId === "target_headcount"
+                ? "Require experience at a company below the reviewed size."
+                : "Require one of the reviewed current titles.",
+            effect: "hard_exclude" as const,
+            hardConstraintFilterIds: Object.freeze([filterId]),
+            id:
+              filterId === "target_headcount"
+                ? "require_target_headcount"
+                : "require_target_titles",
+            label:
+              filterId === "target_headcount"
+                ? "Reviewed company size"
+                : "Reviewed current titles",
+            magnitude: null,
+            ordinal: content.criteria.items.length + index,
+            weightLabel: null,
+          }),
+        ),
+      ]),
+      schemaVersion: 1 as const,
+    }),
+    filters: Object.freeze({
+      ...content.filters,
+      hardConstraints: Object.freeze([
+        ...content.filters.hardConstraints,
+        Object.freeze({
+          hardLeafIds: Object.freeze([...hardLeafIds]),
+          id: candidate.id,
+          kind: "same_employment_hard" as const,
+          predicate: candidate.predicate,
+          scope: candidate.scope,
+        }),
+      ]),
+      root: Object.freeze({
+        ...content.filters.root,
+        children: Object.freeze(content.filters.root.children.slice(1)),
+      }),
+    }),
+  });
+}
+
+function exactApproval() {
+  return Object.freeze({
+    approvedAt: new Date("2026-09-03T13:00:00.000Z"),
+    approvedByMemberId: ids.member,
+    contentChecksum,
+    id: ids.approval,
+    versionId: ids.strategyVersion,
+  });
+}
+
+function hiddenValue(form: HTMLFormElement, name: string): string {
+  const input = form.elements.namedItem(name);
+  if (!(input instanceof HTMLInputElement)) {
+    throw new Error(`Missing hidden input: ${name}`);
+  }
+  return input.value;
+}
+
+describe("StrategyReviewControls", () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+    mocks.approve.mockReset();
+    mocks.edit.mockReset();
+    mocks.refresh.mockReset();
+    vi.restoreAllMocks();
+  });
+
+  it("opens a one-block Criteria editor and reveals the required reason only after change", () => {
+    renderReview();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Edit Criteria — how the pool ranks",
+      }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit Criteria" });
+    expect(
+      within(dialog).getByRole("button", { name: "Close Strategy editor" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByLabelText("Reason for this change"),
+    ).not.toBeInTheDocument();
+    const labels = within(dialog).getAllByLabelText("Readable label");
+    fireEvent.change(labels[0]!, { target: { value: "Pipeline builder" } });
+
+    const reason = within(dialog).getByLabelText("Reason for this change");
+    const save = within(dialog).getByRole("button", {
+      name: "Save new version",
+    });
+    expect(save).toBeDisabled();
+    fireEvent.change(reason, {
+      target: { value: "Clarifies the ranking signal" },
+    });
+    expect(save).toBeEnabled();
+
+    const form = save.closest("form");
+    expect(form).not.toBeNull();
+    const edit = JSON.parse(hiddenValue(form!, "editSnapshot"));
+    expect(edit).toMatchObject({
+      changeKind: "criteria",
+      criteria: { schemaVersion: 1 },
+      schemaVersion: 1,
+    });
+    expect(edit.criteria.items[0]).toMatchObject({
+      label: "Pipeline builder",
+    });
+    expect(edit).not.toHaveProperty("filters");
+    expect(hiddenValue(form!, "expectedCurrentVersionId")).toBe(
+      ids.strategyVersion,
+    );
+    expect(hiddenValue(form!, "expectedContentChecksum")).toBe(contentChecksum);
+    expect(hiddenValue(form!, "expectedRootLockVersion")).toBe("4");
+    expect(hiddenValue(form!, "idempotencyKey")).toBe(ids.editKey);
+  });
+
+  it("counts reason length by Unicode code points without truncating the draft", () => {
+    renderReview();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Edit Criteria — how the pool ranks",
+      }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit Criteria" });
+    fireEvent.change(within(dialog).getAllByLabelText("Readable label")[0]!, {
+      target: { value: "Pipeline builder" },
+    });
+    const reason = within(dialog).getByLabelText("Reason for this change");
+    const tooLong = "😀".repeat(501);
+    fireEvent.change(reason, { target: { value: tooLong } });
+
+    expect(reason).toHaveValue(tooLong);
+    expect(reason).toHaveAttribute("aria-invalid", "true");
+    expect(
+      within(dialog).getByRole("button", { name: "Save new version" }),
+    ).toBeDisabled();
+  });
+
+  it("discards a cancelled block draft and restores focus to its launcher", () => {
+    renderReview();
+    const launcher = screen.getByRole("button", {
+      name: "Edit Criteria — how the pool ranks",
+    });
+    fireEvent.click(launcher);
+    let dialog = screen.getByRole("dialog", { name: "Edit Criteria" });
+    fireEvent.change(within(dialog).getAllByLabelText("Readable label")[0]!, {
+      target: { value: "Unsaved label" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(launcher).toHaveFocus();
+
+    fireEvent.click(launcher);
+    dialog = screen.getByRole("dialog", { name: "Edit Criteria" });
+    expect(within(dialog).getAllByLabelText("Readable label")[0]).toHaveValue(
+      "Outbound builder",
+    );
+    expect(
+      within(dialog).queryByLabelText("Reason for this change"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps an open editor pinned to its exact base across a workspace refresh", () => {
+    const { rerender } = renderReview();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Edit Criteria — how the pool ranks",
+      }),
+    );
+    let dialog = screen.getByRole("dialog", { name: "Edit Criteria" });
+    fireEvent.change(within(dialog).getAllByLabelText("Readable label")[0]!, {
+      target: { value: "Unsaved exact-base label" },
+    });
+
+    const current = workspace().currentVersion!;
+    rerender(
+      <StrategyReviewControls
+        approvalIdempotencyKey="00000000-0000-4000-8000-000000000904"
+        editIdempotencyKey="00000000-0000-4000-8000-000000000905"
+        workspace={workspace({
+          currentVersion: Object.freeze({
+            ...current,
+            contentChecksum: "e".repeat(64),
+            id: "00000000-0000-4000-8000-000000000703",
+            versionNumber: 4,
+          }),
+          strategy: Object.freeze({ id: ids.strategy, lockVersion: 5 }),
+        })}
+      />,
+    );
+
+    dialog = screen.getByRole("dialog", { name: "Edit Criteria" });
+    expect(dialog).toHaveTextContent(
+      "Changes are checked against the exact current Strategy v3.",
+    );
+    expect(within(dialog).getAllByLabelText("Readable label")[0]).toHaveValue(
+      "Unsaved exact-base label",
+    );
+    const form = within(dialog)
+      .getByRole("button", { name: "Save new version" })
+      .closest("form");
+    expect(hiddenValue(form!, "expectedCurrentVersionId")).toBe(
+      ids.strategyVersion,
+    );
+    expect(hiddenValue(form!, "expectedRootLockVersion")).toBe("4");
+    expect(hiddenValue(form!, "idempotencyKey")).toBe(ids.editKey);
+  });
+
+  it("uses the explicit two-block bundle when removing a hard exclusion", () => {
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    renderReview();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit hard exclusions" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit hard exclusions",
+    });
+    expect(dialog).toHaveTextContent("Filters and Criteria change together");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove hard exclusion" }),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Current AE title is no longer disqualifying" },
+    });
+
+    const save = within(dialog).getByRole("button", {
+      name: "Save new version",
+    });
+    expect(save).toBeEnabled();
+    const form = save.closest("form");
+    const edit = JSON.parse(hiddenValue(form!, "editSnapshot"));
+    expect(edit.changeKind).toBe("hard_exclusion_bundle");
+    expect(edit.filters.hardConstraints).toEqual([]);
+    expect(
+      edit.criteria.items.some(
+        (item: { effect: string }) => item.effect === "hard_exclude",
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps comma-bearing set literals intact and requires both hard blocks to change", () => {
+    renderReview();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit hard exclusions" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit hard exclusions",
+    });
+    const value = within(dialog).getByRole("textbox", { name: "Value 1" });
+    fireEvent.change(value, { target: { value: "Washington, D.C." } });
+    fireEvent.blur(value);
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Use the exact disqualifying title literal" },
+    });
+    const save = within(dialog).getByRole("button", {
+      name: "Save new version",
+    });
+    expect(save).toBeDisabled();
+
+    const hardLabel = within(dialog)
+      .getAllByLabelText("Readable label")
+      .find(
+        (input) =>
+          (input as HTMLInputElement).value === "Current Account Executive",
+      );
+    expect(hardLabel).toBeDefined();
+    fireEvent.change(hardLabel!, {
+      target: { value: "Exact excluded current title" },
+    });
+    expect(save).toBeEnabled();
+    const edit = JSON.parse(hiddenValue(save.closest("form")!, "editSnapshot"));
+    expect(edit.filters.hardConstraints[0].values).toEqual([
+      "Washington, D.C.",
+    ]);
+  });
+
+  it("requires an explicit eligible leaf choice and exposes correlated context", () => {
+    const current = workspace().currentVersion!;
+    renderReview(
+      workspace({
+        currentVersion: Object.freeze({
+          ...current,
+          content: correlatedContextContent(),
+        }),
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit hard exclusions" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit hard exclusions",
+    });
+    const promote = within(dialog).getByRole("button", {
+      name: "Make hard exclusion",
+    });
+    const headcount = within(dialog).getByRole("checkbox", {
+      name: /Make Current company headcount, key target_headcount/iu,
+    });
+    const title = within(dialog).getByRole("checkbox", {
+      name: /Make Current title, key target_titles/iu,
+    });
+    expect(promote).toBeDisabled();
+    expect(headcount).toBeEnabled();
+    expect(title).toBeDisabled();
+    expect(dialog).toHaveTextContent(
+      "Context only because an Any group makes this leaf optional.",
+    );
+    fireEvent.click(headcount);
+    expect(promote).toBeEnabled();
+    expect(dialog).toHaveTextContent("Draft after — exact Filter structure");
+    fireEvent.click(promote);
+    expect(dialog).toHaveTextContent("Finish the mechanical fields");
+  });
+
+  it("removes only the selected hard leaf's readable criterion after confirmation", () => {
+    const confirm = vi.fn();
+    vi.stubGlobal("confirm", confirm);
+    confirm.mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const current = workspace().currentVersion!;
+    renderReview(
+      workspace({
+        currentVersion: Object.freeze({
+          ...current,
+          content: correlatedHardContent(["target_headcount", "target_titles"]),
+        }),
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit hard exclusions" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit hard exclusions",
+    });
+    const headcount = within(dialog).getByRole("checkbox", {
+      name: /Make Current company headcount, key target_headcount/iu,
+    });
+
+    fireEvent.click(headcount);
+    expect(headcount).toBeChecked();
+    expect(confirm).toHaveBeenLastCalledWith(
+      "Stop treating this leaf as a hard exclusion and remove its now-empty readable hard-exclude Criterion from the new version?",
+    );
+
+    fireEvent.click(headcount);
+    expect(headcount).not.toBeChecked();
+    expect(
+      within(dialog).queryByDisplayValue("Reviewed company size"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByDisplayValue("Reviewed current titles"),
+    ).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Narrow the reviewed correlated hard rule" },
+    });
+
+    const save = within(dialog).getByRole("button", {
+      name: "Save new version",
+    });
+    expect(save).toBeEnabled();
+    const edit = JSON.parse(hiddenValue(save.closest("form")!, "editSnapshot"));
+    expect(
+      edit.criteria.items.find(
+        (item: { id: string }) => item.id === "require_target_titles",
+      ).hardConstraintFilterIds,
+    ).toEqual(["target_titles"]);
+    expect(
+      edit.criteria.items.some(
+        (item: { id: string }) => item.id === "require_target_headcount",
+      ),
+    ).toBe(false);
+  });
+
+  it("confirms before demotion deletes readable hard criteria", () => {
+    const confirm = vi.fn();
+    vi.stubGlobal("confirm", confirm);
+    confirm.mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const current = workspace().currentVersion!;
+    renderReview(
+      workspace({
+        currentVersion: Object.freeze({
+          ...current,
+          content: correlatedHardContent(["target_headcount"]),
+        }),
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit hard exclusions" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit hard exclusions",
+    });
+    const demote = within(dialog).getByRole("button", {
+      name: "Move back to Filters",
+    });
+
+    fireEvent.click(demote);
+    expect(demote).toBeInTheDocument();
+    expect(confirm).toHaveBeenLastCalledWith(
+      "Move this correlated group back to Filters and remove any readable hard-exclude Criterion left without a hard leaf?",
+    );
+
+    fireEvent.click(demote);
+    expect(
+      within(dialog).queryByRole("button", { name: "Move back to Filters" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByDisplayValue("Reviewed company size"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("adds a new readable criterion without reassigning existing hard leaves", () => {
+    const current = workspace().currentVersion!;
+    renderReview(
+      workspace({
+        currentVersion: Object.freeze({
+          ...current,
+          content: correlatedHardContent(["target_headcount"]),
+        }),
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit hard exclusions" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit hard exclusions",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", {
+        name: /Make Current title, key target_titles/iu,
+      }),
+    );
+
+    expect(dialog).toHaveTextContent(
+      "Selecting a new hard leaf adds a required readable hard-exclude Criterion below.",
+    );
+    const blankLabel = within(dialog)
+      .getAllByLabelText("Readable label")
+      .find((input) => (input as HTMLInputElement).value === "");
+    const blankDescription = within(dialog)
+      .getAllByLabelText("Description")
+      .find((input) => (input as HTMLTextAreaElement).value === "");
+    expect(blankLabel).toBeDefined();
+    expect(blankDescription).toBeDefined();
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Add a separately reviewed title requirement" },
+    });
+    const save = within(dialog).getByRole("button", {
+      name: "Save new version",
+    });
+    expect(save).toBeDisabled();
+
+    fireEvent.change(blankLabel!, {
+      target: { value: "Reviewed current titles" },
+    });
+    fireEvent.change(blankDescription!, {
+      target: { value: "Require one of the reviewed current titles." },
+    });
+    expect(save).toBeEnabled();
+    const edit = JSON.parse(hiddenValue(save.closest("form")!, "editSnapshot"));
+    expect(
+      edit.criteria.items.find(
+        (item: { id: string }) => item.id === "require_target_headcount",
+      ).hardConstraintFilterIds,
+    ).toEqual(["target_headcount"]);
+    expect(
+      edit.criteria.items.some(
+        (item: { hardConstraintFilterIds: string[] }) =>
+          item.hardConstraintFilterIds.length === 1 &&
+          item.hardConstraintFilterIds[0] === "target_titles",
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps a newly selected coordinate center invalid until both values are entered", () => {
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    renderReview();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit hard exclusions" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit hard exclusions",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Add hard exclusion" }),
+    );
+    const kinds = within(dialog).getAllByLabelText("Condition type");
+    fireEvent.change(kinds.at(-1)!, { target: { value: "radius" } });
+    fireEvent.change(within(dialog).getByLabelText("Location input"), {
+      target: { value: "coordinates" },
+    });
+    expect(within(dialog).getByLabelText("Latitude")).toHaveValue(null);
+    expect(within(dialog).getByLabelText("Longitude")).toHaveValue(null);
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Add a reviewed geographic exclusion" },
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Save new version" }),
+    ).toBeDisabled();
+  });
+
+  it("keeps cleared integer and tenure values invalid instead of coercing them to zero", () => {
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    renderReview();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Edit Filters — who is in the pool",
+      }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit Filters" });
+    const kind = within(dialog)
+      .getAllByLabelText("Condition type")
+      .find((input) => (input as HTMLSelectElement).value === "integer_bound");
+    expect(kind).toBeDefined();
+
+    const people = within(dialog).getByLabelText("People");
+    fireEvent.change(people, { target: { value: "" } });
+    expect(people).toHaveValue(null);
+    expect(people).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Keep the reviewed numeric constraint explicit" },
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Save new version" }),
+    ).toBeDisabled();
+
+    fireEvent.change(kind!, { target: { value: "tenure_months" } });
+    const months = within(dialog).getByLabelText("Months");
+    fireEvent.change(months, { target: { value: "12" } });
+    fireEvent.change(months, { target: { value: "" } });
+    expect(months).toHaveValue(null);
+    expect(months).toHaveAttribute("aria-invalid", "true");
+    expect(
+      within(dialog).getByRole("button", { name: "Save new version" }),
+    ).toBeDisabled();
+  });
+
+  it("keeps a cleared radius invalid instead of coercing it to zero", () => {
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    renderReview();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit hard exclusions" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit hard exclusions",
+    });
+    const hardKind = within(dialog)
+      .getAllByLabelText("Condition type")
+      .find((input) => (input as HTMLSelectElement).value === "set");
+    expect(hardKind).toBeDefined();
+    fireEvent.change(hardKind!, { target: { value: "radius" } });
+    fireEvent.change(within(dialog).getByLabelText("Location"), {
+      target: { value: "Toronto, Ontario" },
+    });
+    const radius = within(dialog).getByLabelText("Radius in kilometres");
+    fireEvent.change(radius, { target: { value: "" } });
+    expect(radius).toHaveValue(null);
+    expect(radius).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Keep the reviewed radius explicit" },
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Save new version" }),
+    ).toBeDisabled();
+    expect(dialog).toHaveTextContent("Finish the mechanical fields");
+  });
+
+  it("requires explicit confirmation naming the exact version before approval", () => {
+    renderReview();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Approve Strategy v3" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Approve Strategy v3",
+    });
+    const submit = within(dialog).getByRole("button", {
+      name: "Approve exact version",
+    });
+    expect(submit).toBeDisabled();
+    fireEvent.click(
+      within(dialog).getByLabelText(
+        "I reviewed Filters and Criteria and approve exact Strategy v3.",
+      ),
+    );
+    expect(submit).toBeEnabled();
+
+    const form = submit.closest("form");
+    expect(hiddenValue(form!, "reviewConfirmed")).toBe("true");
+    expect(hiddenValue(form!, "expectedCurrentVersionId")).toBe(
+      ids.strategyVersion,
+    );
+    expect(hiddenValue(form!, "idempotencyKey")).toBe(ids.approvalKey);
+  });
+
+  it("shows future-A5 readiness only for exact approval on an active Role", () => {
+    const current = workspace().currentVersion!;
+    const approval = exactApproval();
+    const { rerender } = renderReview(
+      workspace({ latestApproval: approval, state: "approved" }),
+    );
+    expect(screen.getByText("Not ready for sourcing")).toBeInTheDocument();
+    expect(screen.getByText(/Role must be active/iu)).toBeInTheDocument();
+
+    rerender(
+      <StrategyReviewControls
+        approvalIdempotencyKey={ids.approvalKey}
+        editIdempotencyKey={ids.editKey}
+        workspace={workspace({
+          latestApproval: approval,
+          role: Object.freeze({
+            id: ids.role,
+            status: "active",
+            title: "Synthetic Role",
+          }),
+          state: "approved",
+        })}
+      />,
+    );
+    expect(screen.getByText("Ready for future sourcing")).toBeInTheDocument();
+    expect(
+      screen.getByText(/No sourcing run is started here/iu),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /approve/iu }),
+    ).not.toBeInTheDocument();
+    expect(current.id).toBe(ids.strategyVersion);
+  });
+
+  it("describes legacy and stale review states without claiming they await approval", () => {
+    const current = workspace().currentVersion!;
+    const { rerender } = renderReview(
+      workspace({
+        currentVersion: Object.freeze({
+          ...current,
+          content: null,
+          contentChecksum: null,
+          criteriaSchemaVersion: null,
+          filtersSchemaVersion: null,
+          schemaVersion: 1,
+        }),
+        state: "stale",
+      }),
+    );
+    expect(
+      screen.getByText(/legacy Strategy version is read-only history/iu),
+    ).toBeInTheDocument();
+
+    rerender(
+      <StrategyReviewControls
+        approvalIdempotencyKey={ids.approvalKey}
+        editIdempotencyKey={ids.editKey}
+        workspace={workspace({
+          latestApproval: exactApproval(),
+          state: "stale",
+        })}
+      />,
+    );
+    expect(
+      screen.getByText(/A Brain input or supported contract changed/iu),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/until the exact current version is approved/iu),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not claim an inactive unapproved Strategy is approved", () => {
+    renderReview(
+      workspace({
+        company: Object.freeze({
+          id: ids.company,
+          name: "Synthetic Company",
+          status: "archived",
+        }),
+        latestApproval: null,
+        state: "unavailable",
+        unavailableReason: "role_or_company_inactive",
+      }),
+    );
+
+    expect(
+      screen.getByText(/This Strategy is not approved/iu),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/This exact Strategy is approved/iu),
+    ).not.toBeInTheDocument();
+  });
+});

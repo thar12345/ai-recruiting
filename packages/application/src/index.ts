@@ -81,6 +81,29 @@ export {
   type StrategyWorkspaceVersionSnapshot,
 } from "./strategy-workspace.ts";
 export {
+  approveStrategy,
+  editStrategy,
+  type ApproveStrategyCommand,
+  type ApproveStrategyErrorCode,
+  type ApproveStrategyPortResult,
+  type ApproveStrategyResult,
+  type EditStrategyCommand,
+  type EditStrategyErrorCode,
+  type EditStrategyPortResult,
+  type EditStrategyResult,
+  type PersistStrategyApprovalCommand,
+  type PersistStrategyEditCommand,
+  type StrategyReviewActor,
+  type StrategyReviewCommandStore,
+} from "./strategy-review.ts";
+export {
+  loadApprovedStrategyForSourcing,
+  type ApprovedStrategyForSourcing,
+  type ApprovedStrategyForSourcingStore,
+  type LoadApprovedStrategyForSourcingQuery,
+  type LoadApprovedStrategyForSourcingResult,
+} from "./strategy-readiness.ts";
+export {
   enqueueDueCompanyBrainRefreshes,
   requestCompanyBrainRefresh,
   type CompanyBrainRefreshCommandResult,

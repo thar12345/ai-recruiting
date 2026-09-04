@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
+  ApprovedStrategyForSourcingStore,
   CandidatePipelinePort,
   CompanyBrainEditPort,
   CompanyBrainGenerationPort,
@@ -24,6 +25,7 @@ import type {
   SendingSyncStore,
   StrategyGenerationCommandStore,
   StrategyGenerationStore,
+  StrategyReviewCommandStore,
   StrategyReadStore,
   StrategyRecoveryStore,
 } from "@provena/application";
@@ -78,6 +80,8 @@ import {
 } from "./sending-sync-repository.ts";
 import { createStrategyGenerationCommandRepository } from "./strategy-generation-command-repository.ts";
 import { createStrategyGenerationRepository } from "./strategy-generation-repository.ts";
+import { createStrategyReadinessRepository } from "./strategy-readiness-repository.ts";
+import { createStrategyReviewRepository } from "./strategy-review-repository.ts";
 import { createStrategyWorkspaceRepository } from "./strategy-workspace-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
@@ -98,6 +102,7 @@ export interface CreateDatabaseOptions {
 
 export interface Database
   extends
+    ApprovedStrategyForSourcingStore,
     CandidatePipelinePort,
     CompanyBrainEditPort,
     CompanyBrainGenerationPort,
@@ -122,6 +127,7 @@ export interface Database
     SendingSyncDatabaseStore,
     StrategyGenerationCommandStore,
     StrategyGenerationStore,
+    StrategyReviewCommandStore,
     StrategyReadStore,
     StrategyRecoveryStore {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
@@ -340,6 +346,14 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const strategyReadiness = createStrategyReadinessRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const strategyReview = createStrategyReviewRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const strategyWorkspace = createStrategyWorkspaceRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -377,6 +391,14 @@ export function createDatabase(
     return companySuppression;
   }
   const database = Object.freeze({
+    approve: async (
+      ...arguments_: Parameters<StrategyReviewCommandStore["approve"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return strategyReview.approve(...arguments_);
+    },
     claimStrategyGeneration: async (
       ...arguments_: Parameters<
         StrategyGenerationStore["claimStrategyGeneration"]
@@ -912,6 +934,16 @@ export function createDatabase(
       }
       return strategyGeneration.loadStrategyGenerationInput(...arguments_);
     },
+    loadApprovedForSourcing: async (
+      ...arguments_: Parameters<
+        ApprovedStrategyForSourcingStore["loadApprovedForSourcing"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return strategyReadiness.loadApprovedForSourcing(...arguments_);
+    },
     loadWorkspace: async (
       ...arguments_: Parameters<StrategyReadStore["loadWorkspace"]>
     ) => {
@@ -949,6 +981,14 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return roleBrainReview.editRoleBrain(...arguments_);
+    },
+    edit: async (
+      ...arguments_: Parameters<StrategyReviewCommandStore["edit"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return strategyReview.edit(...arguments_);
     },
     recordFailure: async (
       ...arguments_: Parameters<OutboxDispatchPort["recordFailure"]>

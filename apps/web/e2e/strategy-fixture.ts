@@ -159,7 +159,7 @@ export async function createStrategyFixture(
   member: Readonly<{ authUserId: string; memberId: string }>,
   options: Readonly<{
     prerequisite: "approved" | "unapproved";
-    roleStatus?: "archived" | "draft";
+    roleStatus?: "active" | "archived" | "draft";
   }>,
 ): Promise<StrategyFixture> {
   const companyBrainId = randomUUID();
@@ -197,11 +197,22 @@ export async function createStrategyFixture(
     );
     await owner.query(
       `insert into app.roles (
-         id, company_id, title, status, time_zone, created_by_member_id
+         id, company_id, title, status, time_zone, created_by_member_id,
+         activated_at
        ) values (
-         $1::uuid, $2::uuid, $3::text, 'draft', 'UTC', $4::uuid
+         $1::uuid, $2::uuid, $3::text, $4::app.role_status, 'UTC', $5::uuid,
+         case when $4::app.role_status = 'active'::app.role_status
+           then pg_catalog.transaction_timestamp()
+           else null
+         end
        )`,
-      [roleId, companyId, roleTitle, member.memberId],
+      [
+        roleId,
+        companyId,
+        roleTitle,
+        options.roleStatus === "active" ? "active" : "draft",
+        member.memberId,
+      ],
     );
     await owner.query(
       `insert into app.strategies (id, role_id, company_id)

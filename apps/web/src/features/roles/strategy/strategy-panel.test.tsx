@@ -11,6 +11,8 @@ import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  approve: vi.fn(),
+  edit: vi.fn(),
   refresh: vi.fn(),
   request: vi.fn(),
   retry: vi.fn(),
@@ -23,6 +25,11 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/features/roles/strategy/strategy-generation-actions", () => ({
   requestStrategyGenerationAction: mocks.request,
   retryStrategyGenerationAction: mocks.retry,
+}));
+
+vi.mock("@/features/roles/strategy/strategy-review-actions", () => ({
+  approveStrategyAction: mocks.approve,
+  editStrategyAction: mocks.edit,
 }));
 
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -143,10 +150,12 @@ function workspace(
 
 describe("StrategyPanel", () => {
   beforeEach(() => {
+    mocks.approve.mockClear();
+    mocks.edit.mockClear();
     mocks.refresh.mockClear();
   });
 
-  it("renders persisted Strategy blocks and provenance without later-ticket controls", () => {
+  it("renders persisted Strategy blocks, review controls, and provenance", () => {
     renderWithIntl(
       <StrategyPanel
         initialIdempotencyKey={ids.idempotency}
@@ -181,11 +190,20 @@ describe("StrategyPanel", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("7 evidence references")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /edit/iu }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Edit Filters — who is in the pool" }),
+    ).toBeEnabled();
     expect(
-      screen.queryByRole("button", { name: /approve/iu }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", {
+        name: "Edit Criteria — how the pool ranks",
+      }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Edit hard exclusions" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Approve Strategy v3" }),
+    ).toBeEnabled();
+    expect(screen.getByText("Not ready for sourcing")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 

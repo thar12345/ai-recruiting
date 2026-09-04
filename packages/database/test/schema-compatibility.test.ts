@@ -29,11 +29,11 @@ describe("schema compatibility", () => {
     expect(Object.isFrozen(result)).toBe(true);
   });
 
-  it("requires the fixed Strategy workspace schema for the web runtime", () => {
+  it("requires the Strategy review schema for the web runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: WORKER_MIN_SCHEMA_REVISION,
+          currentRevision: "20260904050000",
           minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
         },
         WEB_MIN_SCHEMA_REVISION,
@@ -54,7 +54,16 @@ describe("schema compatibility", () => {
     });
   });
 
-  it("keeps the Strategy generation schema as the worker runtime floor", () => {
+  it("requires the Strategy readiness seam for the worker runtime", () => {
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: "20260904050000",
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WORKER_MIN_SCHEMA_REVISION,
+      ),
+    ).toEqual({ status: "incompatible" });
     expect(
       evaluateSchemaCompatibility(
         {

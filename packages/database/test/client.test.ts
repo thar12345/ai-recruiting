@@ -58,6 +58,40 @@ const roleDraftCommand = Object.freeze({
   title: "Account Executive",
   weeklyApprovalTarget: 3,
 });
+const strategyReviewBase = Object.freeze({
+  actorAuthUserId: memberIdentity.authUserId,
+  actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  correlationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  expectedContentChecksum: "a".repeat(64),
+  expectedCurrentVersionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+  expectedRootLockVersion: 1,
+  idempotencyKey: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+  roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+});
+const strategyEditCommand = Object.freeze({
+  ...strategyReviewBase,
+  changeKind: "filters" as const,
+  reason: "Refine the title filter.",
+  replacementCriteria: null,
+  replacementFilters: Object.freeze({
+    hardConstraints: Object.freeze([]),
+    root: Object.freeze({
+      children: Object.freeze([
+        Object.freeze({
+          field: "current_title" as const,
+          id: "title",
+          kind: "text" as const,
+          match: "phrase" as const,
+          polarity: "include" as const,
+          value: "Engineer",
+        }),
+      ]),
+      id: "root",
+      kind: "all" as const,
+    }),
+    schemaVersion: 1 as const,
+  }),
+});
 
 const outboxEventId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const outboxClaimToken = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -183,6 +217,24 @@ describe("runtime database client", () => {
         statement_timeout: 1_000,
       },
     );
+  });
+
+  it("keeps Strategy review commands web-only and readiness worker-only", async () => {
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+    await expect(worker.approve(strategyReviewBase)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    await expect(worker.edit(strategyEditCommand)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    await worker.close();
+
+    const web = createDatabase(connectionString, { runtime: "web" });
+    await expect(
+      web.loadApprovedForSourcing({ roleId: strategyReviewBase.roleId }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await web.close();
   });
 
   it("identifies workflow readiness connections separately", () => {
@@ -619,7 +671,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260904050000",
+        currentRevision: "20260904060000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -628,7 +680,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260904050000",
+      currentRevision: "20260904060000",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });

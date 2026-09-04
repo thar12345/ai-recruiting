@@ -74,10 +74,12 @@ Most recruiting routes remain deterministic fixtures, but the checked
 implementation now includes narrow live slices. Google-only OAuth/SSR,
 continuing active-Member authorization, Settings Member administration, Role
 intake/Role Brain work, Role sending setup, Company suppression, and the stored
-Company detail route use protected PostgreSQL functions. Strategy generation
-now has protected command/read contracts and durable worker orchestration, but
-no checked web entry point. Hosted Auth and
-provider-account activation remain separate release decisions.
+Company detail route use protected PostgreSQL functions. The Role Sourcing page
+now uses protected Strategy generation/retry, workspace, direct-edit, and
+exact-current approval contracts; a separate worker-only read exposes exact
+approved content for future sourcing only when every readiness operand remains
+current. Hosted Auth and provider-account activation remain separate release
+decisions.
 
 For A3 specifically, inline Company creation persists one IDs-only Company
 Brain request. The singleton A3 dispatcher claims only that event; the fenced
@@ -437,6 +439,15 @@ stores Provena fields and operations, never Crustdata paths or request syntax.
 The data-only mapping manifest and complete full-wire conformance vectors live
 in `packages/contracts/src/strategy-crustdata.ts`; A5 owns any executable
 compiler and network client.
+
+P3 review remains provider-independent. An ordinary direct edit replaces one
+Filters or Criteria block, while the bounded hard-exclusion bundle is the sole
+two-block shape and preserves every non-hard Criterion's relative order and
+semantic fields. Each material
+edit carries a normalized reason and creates one immutable version plus one
+Feedback Event; exact approval and the worker readiness read make no provider
+request. The protected readiness seam does not compile a query or start a
+Sourcing Run.
 
 The supported A4 subset is deliberately closed:
 
@@ -1671,10 +1682,11 @@ bounded Responses/web-search contract described below; tests inject fake
 responses and the missing-key path makes no network call. A4 has a checked
 provider-neutral Strategy port, unavailable production sentinel, durable worker,
 and deterministic fake used only by tests; it has no production OpenAI adapter,
-active production prompt, web caller, or provider request. The repository
-change did not activate a hosted key, approve a provider account, or execute a
-live research request. Triage and other proposed OpenAI workloads in this
-section remain targets.
+active production prompt, or provider request. Web generation/retry actions
+persist database intent only, and P3 edit/approval/readiness stays entirely
+inside the database/application boundary. The repository change did not activate
+a hosted key, approve a provider account, or execute a live research request.
+Triage and other proposed OpenAI workloads in this section remain targets.
 
 Use the Responses API with Structured Outputs for runtime-validated drafts.
 Current strict-schema limits and behaviors matter:

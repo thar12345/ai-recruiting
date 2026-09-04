@@ -87,16 +87,25 @@ Event, while duplicate, stale, revoked, retired-prompt, exhausted-publication,
 and late-completion paths converge without changing a newer pointer. Production
 composition deliberately injects an unavailable Strategy generator: only the
 test factory injects a deterministic fake, and no A4 provider call or source run
-exists. The Role Sourcing page is now a live P2 exception. An active Member loads
+exists. The Role Sourcing page is now a live A4 exception. An active Member loads
 the exact persisted Strategy workspace, can queue generation from the exact
 approved/current Brain pair, and can retry only the exact eligible terminal job;
 the actions carry no prompt control and wake the already-persisted A4 outbox
 best-effort after commit. The page renders supported content, provenance,
 generation, stale, legacy, inactive, and controlled failure states without
-inventing friendly identities. Generated content remains unreviewed because
-direct edit, approval, and agent chat land in later A4 slices. Sourcing runs,
-candidates, expansion, review, and imports remain an unmistakably labelled,
-disabled sample until A5, and no sample control mutates or navigates.
+inventing friendly identities. An active Member can directly edit one Filters or
+Criteria block with a normalized reason; the bounded hard-exclusion bundle is the
+only two-block exception. A material edit appends one immutable human-authored
+schema-v2 version and exactly one schema-tagged Feedback Event, while replay and
+canonical no-op append neither. Exact-current approval is append-only. A
+worker-only readiness read returns the exact approved Strategy content only while
+the Role, Company, supported Strategy, and pinned Brain inputs remain current;
+all non-ready outcomes are content-free. A later edit or Brain change relocks the
+gate. The page displays this future-A5 readiness but starts no Sourcing Run, and
+the internal transactional lock helper is reserved for the future A5 start
+command. Strategy agent chat, Sourcing Runs, candidates, expansion, review, and
+imports remain absent or an unmistakably labelled, disabled sample until their
+own slices; no sample control mutates or navigates.
 Create Role can atomically persist a Draft for an existing
 active Company or create a Company inline on final submission. The new-Company
 path requires a name, accepts an optional normalized domain, and creates the

@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact fifteen-function A2/A3/A4/generic/Instantly registry contract, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. A4 production composition remains provider-unavailable and has no web submitter. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact fifteen-function A2/A3/A4/generic/Instantly registry contract, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. The web can persist A4 generation/retry intent and perform synchronous Strategy review/approval, while production generation remains provider-unavailable. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
 **Last updated:** September 3, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -526,10 +526,11 @@ For every incident:
 
 ### Strategy generation safe-state triage
 
-P1 production composition intentionally has no Strategy AI provider. A
+A4 production composition intentionally has no Strategy AI provider. A
 `provider_not_configured` terminal result is therefore the expected safe state,
-not evidence of a credential incident. No checked web action can submit Strategy
-generation yet.
+not evidence of a credential incident. A live web action can persist generation
+or exact eligible-retry intent, but its post-commit wake is best-effort and the
+outbox row remains authoritative.
 
 1. Inspect only content-free aggregates; do not select prompt text, Brain items,
    Strategy JSON, or outbox payloads into logs or an incident ticket.
@@ -611,8 +612,9 @@ generation yet.
 4. Automatic recovery never consumes the Member's daily submission quota and
    performs at most six execution attempts. A same-input terminal business job
    requires the protected explicit-retry command, which creates a successor and
-   rechecks the current actor, Brains, Strategy pointer, prompt, and quota. P1
-   has no web control for that command; do not manufacture a successor in SQL.
+   rechecks the current actor, Brains, Strategy pointer, prompt, and quota. The
+   live Role Sourcing control invokes it only for the exact eligible terminal
+   job; do not manufacture a successor in SQL.
 5. A `pending` job with a non-null `inngest_run_id` is deliberately excluded
    from age-based SQL recovery because its registered main run may still be
    live or retrying. Alert on the aggregate category above. Under hosted
@@ -645,6 +647,29 @@ generation yet.
    with empty data. Confirm backlog age declines and only content-free outcome
    counts appear in logs. Use the test-only local integration journey to verify
    a code correction; never inject its fake into the production route.
+
+### Strategy review and readiness safe-state triage
+
+Strategy edit and approval are protected PostgreSQL transactions. They append no
+outbox event, invoke no workflow or provider, and start no Sourcing Run.
+
+1. For a stale, upstream-stale, inactive, unsupported, or idempotency-conflict
+   response, reload the persisted workspace and let the Member review the new
+   base. Do not replay a stale hidden form or weaken exact version/checksum/lock
+   checks.
+2. A canonical edit no-op and an exact command replay add no version or Feedback
+   Event. Do not infer a missing write from those controlled outcomes. A material
+   edit creates one version plus one schema-tagged Feedback Event and leaves any
+   older approval as history; approval must target the new exact current version.
+3. The worker readiness read returns full Strategy content only for `ready`.
+   Non-ready outcomes are intentionally content-free and distinguish inactive
+   scope, Role Brain approval/schema, Company Brain missing/schema/legacy,
+   Strategy missing/schema/approval, and stale upstream inputs. Use the reason
+   code and normal product remediation; do not select raw Strategy or Brain JSON
+   into logs or tickets.
+4. Never update Strategy pointers, approvals, Feedback Events, checksums, or
+   readiness results manually. The ungranted lock helper exists for the future
+   protected A5 start transaction and is not an operator override.
 
 ## Runbook: provider outage or revoked credential
 

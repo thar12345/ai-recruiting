@@ -192,11 +192,17 @@ commands without accepting a prompt. It distinguishes queued, processing,
 retrying, unreviewed, stale, legacy, inactive, failed, dead-lettered, and
 transport-unavailable states and shows stored version, Brain, prompt, model,
 usage, and grounding-reference provenance without invented names. Its
-post-commit outbox wake is best-effort; durable intent remains canonical. Direct
-edit, approval, and Strategy chat are not implemented yet, so generated content
-is unreviewed and cannot make A5 ready. The sourcing-run/candidate/import region
-is explicitly labelled sample data, contains no links or forms, and every
-control is disabled.
+post-commit outbox wake is best-effort; durable intent remains canonical. An
+active Member can directly replace exactly one Filters or Criteria block with a
+normalized reason; the sole two-block operation is the bounded hard-exclusion
+bundle. A material edit appends one immutable human-authored schema-v2 version
+and one schema-tagged Feedback Event, while a replay or canonical no-op adds no
+history. Exact-current approval is append-only and supplies a worker-only
+readiness projection; a later edit or changed Brain input makes it not ready
+again. The page reports that future A5 state but starts no Sourcing Run. Strategy
+chat remains unimplemented. The sourcing-run/candidate/import region is
+explicitly labelled sample data, contains no links or forms, and every control
+is disabled.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression persists through active-Member-pair-checked protected functions for
@@ -362,7 +368,7 @@ provider-account activation remain inactive until separately approved.
 | `/not-authorized`                  | generic Auth denial transition with logout               |
 | `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake   |
 | `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review     |
-| `/roles/[roleId]/sourcing`         | live Strategy generation + disabled A5 sample            |
+| `/roles/[roleId]/sourcing`         | live Strategy generation/review + disabled A5 sample     |
 | `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue |
 | `/roles/[roleId]/candidates`       | candidate table and detail drawer                        |
 | `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression      |

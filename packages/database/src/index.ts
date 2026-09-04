@@ -18,6 +18,14 @@ export {
   type StrategyGenerationWorkerRepository,
 } from "./strategy-generation-repository.ts";
 export {
+  createStrategyReadinessRepository,
+  type StrategyReadinessQueryExecutor,
+} from "./strategy-readiness-repository.ts";
+export {
+  createStrategyReviewRepository,
+  type StrategyReviewQueryExecutor,
+} from "./strategy-review-repository.ts";
+export {
   createStrategyWorkspaceRepository,
   type StrategyWorkspaceQueryExecutor,
 } from "./strategy-workspace-repository.ts";

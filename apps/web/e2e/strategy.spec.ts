@@ -339,6 +339,134 @@ test.describe("persisted Strategy workspace", () => {
     });
   });
 
+  test("edits, approves, and relocks the exact current Strategy", async ({
+    page,
+    syntheticSession,
+  }) => {
+    test.slow();
+    const fixture = await createStrategyFixture(syntheticSession.ids, {
+      prerequisite: "approved",
+      roleStatus: "active",
+    });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page
+      .getByRole("button", { name: strategy.actions.generate, exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: strategy.actions.queued, exact: true }),
+    ).toBeDisabled();
+    await settleLatestStrategyJob(fixture.roleId, "success");
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Strategy v1" }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", {
+        name: strategy.review.edit.buttonFor.replace(
+          "{block}",
+          strategy.blocks.criteria.title,
+        ),
+      })
+      .click();
+    const criteriaDialog = page.getByRole("dialog", {
+      name: strategy.review.edit.criteriaTitle,
+    });
+    await criteriaDialog
+      .getByLabel(strategy.review.editor.criterionLabel)
+      .first()
+      .fill("Pipeline systems builder");
+    await criteriaDialog
+      .getByLabel(strategy.review.edit.reasonLabel)
+      .fill("Clarifies the highest-priority signal");
+    await criteriaDialog
+      .getByRole("button", { name: strategy.review.edit.save })
+      .click();
+
+    const versionTwo = page.getByRole("heading", {
+      level: 2,
+      name: "Strategy v2",
+    });
+    await expect(versionTwo).toBeVisible();
+    await expect(versionTwo).toBeFocused();
+    await expect(
+      page.getByText(strategy.states.changedUnreviewed.label, { exact: true }),
+    ).toBeVisible();
+    await expect(readStrategyFixtureEvidence(fixture)).resolves.toMatchObject({
+      approvalCount: 0,
+      feedbackCount: 1,
+      versionCount: 2,
+    });
+
+    await page
+      .getByRole("button", { name: "Approve Strategy v2", exact: true })
+      .click();
+    const approvalDialog = page.getByRole("dialog", {
+      name: "Approve Strategy v2",
+    });
+    await approvalDialog
+      .getByLabel(
+        "I reviewed Filters and Criteria and approve exact Strategy v2.",
+      )
+      .check();
+    await approvalDialog
+      .getByRole("button", { name: strategy.review.approval.approve })
+      .click();
+    await expect(
+      page.getByText(strategy.review.a5.readyLabel, { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText(strategy.review.a5.readyLabel, { exact: true }),
+    ).toBeVisible();
+    await expect(readStrategyFixtureEvidence(fixture)).resolves.toMatchObject({
+      approvalCount: 1,
+      feedbackCount: 1,
+      versionCount: 2,
+    });
+
+    await page
+      .getByRole("button", {
+        name: strategy.review.edit.hardButton,
+        exact: true,
+      })
+      .click();
+    const hardDialog = page.getByRole("dialog", {
+      name: strategy.review.edit.hardTitle,
+    });
+    page.once("dialog", (dialog) => dialog.accept());
+    await hardDialog
+      .getByRole("button", {
+        name: strategy.review.editor.removeHard,
+        exact: true,
+      })
+      .click();
+    await hardDialog
+      .getByLabel(strategy.review.edit.reasonLabel)
+      .fill("Current Account Executive title is no longer disqualifying");
+    await hardDialog
+      .getByRole("button", { name: strategy.review.edit.save })
+      .click();
+
+    const versionThree = page.getByRole("heading", {
+      level: 2,
+      name: "Strategy v3",
+    });
+    await expect(versionThree).toBeVisible();
+    await expect(versionThree).toBeFocused();
+    await expect(
+      page.getByText(strategy.review.a5.notReadyLabel, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Approve Strategy v3", exact: true }),
+    ).toBeEnabled();
+    await expect(readStrategyFixtureEvidence(fixture)).resolves.toMatchObject({
+      approvalCount: 1,
+      feedbackCount: 2,
+      versionCount: 3,
+    });
+  });
+
   test("keeps locked, inactive, and unknown Role routes distinct", async ({
     page,
     syntheticSession,

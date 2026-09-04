@@ -4,6 +4,7 @@ import type {
   StrategyContentV1,
   StrategyCriteriaV1,
   StrategyCriterionV1,
+  StrategyDirectEditV1,
   StrategyEmploymentFieldV1,
   StrategyEmploymentFilterLeafV1,
   StrategyEmploymentPredicateGroupV1,
@@ -28,9 +29,11 @@ export type {
   StrategyContentV1,
   StrategyCriteriaV1,
   StrategyCriterionV1,
+  StrategyDirectEditV1,
   StrategyEmploymentFieldV1,
   StrategyEmploymentFilterLeafV1,
   StrategyEmploymentPredicateGroupV1,
+  StrategyEmploymentScopeV1,
   StrategyFilterLeafV1,
   StrategyFiltersV1,
   StrategyGroundingEntryV1,
@@ -130,6 +133,14 @@ export const strategyNotReadyReasons = [
 ] as const;
 
 export const strategyChangedBlocks = ["filters", "criteria"] as const;
+
+export const strategyDirectEditKinds = [
+  "filters",
+  "criteria",
+  "hard_exclusion_bundle",
+] as const;
+
+export const strategyDirectEditSchemaVersion = 1 as const;
 
 const keyPattern = /^[a-z][a-z0-9_]{0,63}$/u;
 const sha256Pattern = /^[0-9a-f]{64}$/u;
@@ -946,6 +957,48 @@ export const strategyContentV1Schema: z.ZodType<StrategyContentV1> = z
   });
 
 export const strategyContentBlockSchema = z.enum(strategyChangedBlocks);
+
+export const strategyDirectEditV1Schema: z.ZodType<StrategyDirectEditV1> = z
+  .discriminatedUnion("changeKind", [
+    z
+      .object({
+        changeKind: z.literal("filters"),
+        filters: strategyFiltersV1Schema,
+        schemaVersion: z.literal(strategyDirectEditSchemaVersion),
+      })
+      .strict(),
+    z
+      .object({
+        changeKind: z.literal("criteria"),
+        criteria: strategyCriteriaV1Schema,
+        schemaVersion: z.literal(strategyDirectEditSchemaVersion),
+      })
+      .strict(),
+    z
+      .object({
+        changeKind: z.literal("hard_exclusion_bundle"),
+        criteria: strategyCriteriaV1Schema,
+        filters: strategyFiltersV1Schema,
+        schemaVersion: z.literal(strategyDirectEditSchemaVersion),
+      })
+      .strict(),
+  ])
+  .superRefine((edit, context) => {
+    if (
+      edit.changeKind === "hard_exclusion_bundle" &&
+      !strategyContentV1Schema.safeParse({
+        criteria: edit.criteria,
+        filters: edit.filters,
+      }).success
+    ) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "A hard-exclusion bundle must satisfy all cross-block invariants.",
+        path: ["criteria"],
+      });
+    }
+  });
 
 export const strategyGroundingSourceV1Schema: z.ZodType<StrategyGroundingSourceV1> =
   z

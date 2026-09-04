@@ -33,6 +33,7 @@ import {
   StrategyGenerationControls,
   type StrategyGenerationIntent,
 } from "@/features/roles/strategy/strategy-generation-controls";
+import { StrategyReviewControls } from "@/features/roles/strategy/strategy-review-controls";
 
 const versionHeadingId = "sourcing-strategy-title";
 
@@ -538,51 +539,6 @@ function WorkspaceNotices({ workspace }: StrategyWorkspaceProps) {
   );
 }
 
-function StrategyBlocks({ workspace }: StrategyWorkspaceProps) {
-  const t = useTranslations("Product.Role.sourcing.strategy");
-  const version = workspace.currentVersion;
-  if (version === null) return null;
-  const blocks = [
-    {
-      description: t("blocks.filters.description"),
-      id: "strategy-filters-title",
-      text: version.filtersDisplayText,
-      title: t("blocks.filters.title"),
-    },
-    {
-      description: t("blocks.criteria.description"),
-      id: "strategy-criteria-title",
-      text: version.criteriaDisplayText,
-      title: t("blocks.criteria.title"),
-    },
-  ];
-
-  return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      {blocks.map((block) => (
-        <section
-          aria-labelledby={block.id}
-          className="flex min-w-0 flex-col gap-3 rounded-lg border p-4"
-          key={block.id}
-        >
-          <div className="flex flex-col gap-1">
-            <h3
-              className="font-heading type-card-title font-semibold"
-              id={block.id}
-            >
-              {block.title}
-            </h3>
-            <p className="text-muted-foreground">{block.description}</p>
-          </div>
-          <p className="font-sans break-words whitespace-pre-wrap">
-            {block.text.length === 0 ? t("blocks.unavailable") : block.text}
-          </p>
-        </section>
-      ))}
-    </div>
-  );
-}
-
 function generationIntent(
   workspace: StrategyWorkspaceSnapshot,
 ): StrategyGenerationIntent {
@@ -658,10 +614,14 @@ function generationIntent(
 
 type StrategyPanelProps = StrategyWorkspaceProps &
   Readonly<{
+    approvalIdempotencyKey?: string;
+    editIdempotencyKey?: string;
     initialIdempotencyKey: string;
   }>;
 
 export function StrategyPanel({
+  approvalIdempotencyKey,
+  editIdempotencyKey,
   initialIdempotencyKey,
   workspace,
 }: StrategyPanelProps) {
@@ -713,7 +673,13 @@ export function StrategyPanel({
           <>
             <StrategyProvenance workspace={workspace} />
             <LatestGeneration workspace={workspace} />
-            <StrategyBlocks workspace={workspace} />
+            <StrategyReviewControls
+              approvalIdempotencyKey={
+                approvalIdempotencyKey ?? initialIdempotencyKey
+              }
+              editIdempotencyKey={editIdempotencyKey ?? initialIdempotencyKey}
+              workspace={workspace}
+            />
           </>
         )}
         {version === null ? <LatestGeneration workspace={workspace} /> : null}

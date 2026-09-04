@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through the A4 persisted Strategy workspace, drift verification, runtime access/readiness, bootstrap/health, CI, hosted staging provisioning, production backup boundary, and recovery automation are checked. The A4 direct-review/chat slices, hosted Auth/provider activation, A3/A4 rollout or live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
+**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through A4 Strategy generation, persisted review, exact approval, and sourcing-readiness contracts, drift verification, runtime access/readiness, bootstrap/health, CI, hosted staging provisioning, production backup boundary, and recovery automation are checked. A4 Strategy agent chat and A5 sourcing execution, hosted Auth/provider activation, A3/A4 rollout or live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
 **Last updated:** September 3, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
@@ -17,8 +17,11 @@ A4 P1 owns scoped Strategy roots, strict generated schema-v2 content and source
 invariants, protected request/retry/workspace functions, and fenced worker
 registration/claim/load/heartbeat/complete/fail/dead-letter/recovery. P2 makes
 the workspace's prerequisite eligibility a total boolean for its live web read.
-The generic, A2, singleton A3, and A4 Strategy outbox claims are disjoint. No active
-production Strategy prompt is inserted, and the hosted Google or OpenAI
+P3 adds strict direct-edit lineage, schema-tagged Feedback, exact-current
+approval, a content-safe worker readiness read, and an ungranted transactional
+lock helper for future A5 composition. The generic, A2, singleton A3, and A4
+Strategy outbox claims remain disjoint; P3 adds no event or provider path. No
+active production Strategy prompt is inserted, and the hosted Google or OpenAI
 providers are not activated by these migrations. Other protected recruiting
 commands, providers, workflows, and mutations still ship with their owning
 full-stack feature.
@@ -37,7 +40,8 @@ supabase/
 │   ├── 20260904020000_activate_company_brain_edits.sql
 │   ├── 20260904030000_activate_company_brain_refresh.sql
 │   ├── 20260904040000_activate_strategy_generation.sql
-│   └── 20260904050000_fix_strategy_workspace_prerequisites.sql
+│   ├── 20260904050000_fix_strategy_workspace_prerequisites.sql
+│   └── 20260904060000_activate_strategy_review.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -51,7 +55,8 @@ supabase/
 │   ├── 22_company_brain_recovery.test.sql
 │   ├── 23_company_brain_edits.test.sql
 │   ├── 24_company_brain_refresh.test.sql
-│   └── 25_strategy_generation.test.sql
+│   ├── 25_strategy_generation.test.sql
+│   └── 26_strategy_review.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
@@ -76,6 +81,8 @@ packages/database/
     ├── member-administration-repository.ts # protected list/add/revoke adapter
     ├── strategy-generation-command-repository.ts # Member request/retry adapter
     ├── strategy-generation-repository.ts # fenced Strategy worker/recovery adapter
+    ├── strategy-readiness-repository.ts # worker-only exact approved read
+    ├── strategy-review-repository.ts # Member edit/approval adapter
     ├── strategy-workspace-repository.ts # protected Strategy workspace read
     ├── schema-compatibility.ts        # compiled inclusive revision range
     └── transport-security.ts          # validated TLS PostgreSQL URL projection
@@ -314,10 +321,9 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-At the A4 persisted-Strategy-workspace stack head, the checked maximum and web
-minimum revision are `20260904050000`; the unchanged worker minimum remains
-`20260904040000`. The database compatibility floor remains the additive
-foundation revision `20260827114317`. These are repository
+At the A4 Strategy-review stack head, the checked maximum, web minimum, and
+worker minimum revisions are `20260904060000`. The database compatibility floor
+remains the additive foundation revision `20260827114317`. These are repository
 compatibility declarations, not evidence that the migration was applied to a
 hosted project.
 
@@ -434,8 +440,10 @@ explicitly grant `SELECT` to `provena_backup` and provide that group a read-all
 `SELECT` policy. The current inventory classifies `app.schema_revisions`, the
 immutable prompt catalog, `sending_policy`, and
 `strategy_ai_submission_policies` as migration-recreated; durable product
-state—including Strategy content sources, generation details, and per-day
-submission buckets—is exported. The private `intake-transcripts` bucket is
+state—including Strategy content sources, generation details, direct-edit
+Feedback Events, approvals, and per-day submission buckets—is exported. P3 adds
+one nullable column to the already exported `feedback_events` table, so it needs
+no new table or bucket disposition. The private `intake-transcripts` bucket is
 exported separately. The local recovery smoke inserts a synthetic Strategy
 bucket with a nonzero counter plus a grandfathered schema-1 Strategy version and
 approval. It replays migrations so the fixed policy exists before data restore,
@@ -675,6 +683,11 @@ High-risk operations use typed wrappers over schema-qualified protected function
 - Web-only `private.request_strategy_generation(...)`,
   `private.retry_strategy_generation(...)`, and
   `private.load_role_strategy_workspace(...)`
+- Web-only `private.edit_strategy(...)` and
+  `private.approve_strategy(...)`
+- Worker-only `private.load_approved_strategy_for_sourcing(...)`; the companion
+  `private.lock_current_approved_strategy_for_sourcing(...)` has no direct
+  runtime grant and is reserved for a future protected A5 transaction
 - Worker-only `private.register_strategy_workflow_run(...)`,
   `private.claim_strategy_generation(...)`,
   `private.load_strategy_generation_input(...)`,
@@ -728,7 +741,7 @@ and their lineage, applies supported machine changes only against the captured
 base, and records stale, skipped, or no-change terminal evidence without moving
 the pointer.
 
-The A4 Strategy command surface rechecks the active Member/Auth pair and Role/
+The A4 Strategy generation surface rechecks the active Member/Auth pair and Role/
 Company lifecycle under lock, requires the exact approved Role Brain schema 1
 and a Company Brain schema 2 without legacy-unverified sections or items, and
 pins the current Strategy base. One fixed migration-recreated policy permits
@@ -740,6 +753,26 @@ base tuple, and stops after three business attempts. Workspace loading derives
 not-started, unavailable, queued, processing, retrying, failed, stale,
 generated-unreviewed, changed-unreviewed, and approved state without exposing
 direct table access.
+
+P3 direct review takes the exact current version, content checksum, and Strategy
+root lock. An ordinary edit replaces either Filters or Criteria; the bounded
+hard-exclusion bundle alone can replace both, and must preserve every non-hard
+Criterion's relative order and semantic fields; ordinals may only reindex around
+an added or removed hard Criterion. A normalized 1–500-code-point reason
+grounds every changed item. One material edit appends exactly one immutable
+human-authored schema-v2 version, one schema-tagged `strategy_edit` Feedback
+Event, advances the current pointer/lock, and leaves the older approval
+historical. Replay and canonical no-op append neither. Approval rechecks the
+supported current Strategy and exact current Brains, appends or replays one
+schema-2 approval, and advances the approved pointer/lock without an outbox row.
+
+The worker readiness read returns the complete immutable Strategy and provenance
+only for `ready`. All non-ready outcomes are content-free and distinguish
+inactive scope, Role Brain approval/schema, Company Brain missing/schema/legacy,
+Strategy missing/schema/approval, and stale upstream inputs. The ungranted lock
+helper repeats those checks under aggregate locks and also verifies the expected
+Strategy identity, root lock, checksums, mapping, and block schema versions.
+Neither function starts a Sourcing Run.
 
 The worker reloads sensitive Brain text only after exact delivery and claim
 fencing. Its JSON uses deterministic `role_source_NNN` and
@@ -956,6 +989,8 @@ Create the reusable infrastructure foundation in this order:
     protected Member commands, and fenced worker/recovery functions in
     `20260904040000`, followed by the P2 total workspace-readiness projection in
     `20260904050000`.
+21. A4 P3 direct review, schema-tagged Feedback, exact-current approval, and the
+    worker-only readiness/internal lock seam in `20260904060000`.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
@@ -964,8 +999,9 @@ baseline. Subsequent feature migrations now activate the checked Role/Company,
 sending, suppression, A2, and A3 contracts described above without making them
 part of the reusable foundation. A4 P1 activates Strategy generation
 persistence and the unavailable-provider-safe worker boundary; P2 consumes its
-protected workspace read without adding review/edit/chat or sourcing execution.
-Unowned provider integrations, live
+protected workspace read; P3 adds review/edit/approval and a future-A5 readiness
+seam without adding agent chat or sourcing execution. Unowned provider
+integrations, live
 credential-store use, and the remaining protected commands/workflows still ship
 only with their owning slices.
 
