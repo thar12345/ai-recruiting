@@ -1,0 +1,808 @@
+import { createHash, randomUUID } from "node:crypto";
+import { pathToFileURL } from "node:url";
+
+import type { OutboxEventPublisherPort } from "@provena/application";
+import {
+  loadStrategyWorkspace,
+  requestStrategyGeneration,
+} from "@provena/application";
+import { strategyGenerationRequestedEnvelopeSchema } from "@provena/contracts";
+import { createDatabase, type Database } from "@provena/database";
+import { Client } from "pg";
+
+import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import { prepareLocalSupabaseSession } from "../../../scripts/database/local-supabase-session.js";
+import { verifyLocalSupabaseTopology } from "../../../scripts/database/local-supabase-topology.js";
+import {
+  localWebDatabaseUrl,
+  localWorkerDatabaseUrl,
+} from "../../../scripts/local/environment.js";
+import { createStrategyTestHarness } from "./strategy-harness.js";
+
+const integrationFailureMessage =
+  "The local Strategy workflow integration check failed.";
+
+interface StrategyFixture {
+  readonly approvalCorrelationId: string;
+  readonly authUserId: string;
+  readonly companyBrainId: string;
+  readonly companyBrainItemId: string;
+  readonly companyBrainVersionId: string;
+  readonly companyId: string;
+  readonly correlationId: string;
+  readonly idempotencyKey: string;
+  readonly memberId: string;
+  readonly promptId: string;
+  readonly promptVersionNumber: number;
+  readonly roleBrainAntiPatternItemId: string;
+  readonly roleBrainId: string;
+  readonly roleBrainMustHaveItemId: string;
+  readonly roleBrainVersionId: string;
+  readonly roleId: string;
+  readonly strategyId: string;
+}
+
+interface PersistedStrategyState {
+  readonly feedback_count: number;
+  readonly job_status: string;
+  readonly outbox_status: string;
+  readonly result_version_id: string | null;
+  readonly strategy_approval_count: number;
+  readonly strategy_feedback_review_count: number;
+  readonly strategy_latest_approved_version_id: string | null;
+  readonly strategy_version_count: number;
+  readonly strategy_version_schema: number | null;
+}
+
+function fail(): never {
+  throw new Error(integrationFailureMessage);
+}
+
+function requireNotAborted(signal: AbortSignal): void {
+  if (signal.aborted) fail();
+}
+
+function createFixture(): StrategyFixture {
+  const promptId = randomUUID();
+  return Object.freeze({
+    approvalCorrelationId: randomUUID(),
+    authUserId: randomUUID(),
+    companyBrainId: randomUUID(),
+    companyBrainItemId: randomUUID(),
+    companyBrainVersionId: randomUUID(),
+    companyId: randomUUID(),
+    correlationId: randomUUID(),
+    idempotencyKey: randomUUID(),
+    memberId: randomUUID(),
+    promptId,
+    promptVersionNumber: Number.parseInt(promptId.slice(0, 7), 16) + 1,
+    roleBrainAntiPatternItemId: randomUUID(),
+    roleBrainId: randomUUID(),
+    roleBrainMustHaveItemId: randomUUID(),
+    roleBrainVersionId: randomUUID(),
+    roleId: randomUUID(),
+    strategyId: randomUUID(),
+  });
+}
+
+const roleCoverage = Object.freeze({
+  anti_pattern: "covered",
+  location_rule: "not_covered",
+  must_have: "covered",
+  nice_to_have: "not_covered",
+  salary_band: "not_covered",
+  selling_point: "not_covered",
+  seniority: "not_covered",
+  target_background: "not_covered",
+  target_company: "not_covered",
+});
+
+function companySection(coverage: "supported" | "unknown") {
+  return Object.freeze({
+    coverage,
+    human_edit_reason: "Synthetic local integration fixture.",
+    provenance: "cpl_edited",
+    researched_at: null,
+  });
+}
+
+const companyCoverage = Object.freeze({
+  competitor: companySection("unknown"),
+  selling_point: companySection("unknown"),
+  stage_and_funding: companySection("unknown"),
+  talent_source: companySection("supported"),
+  what_they_do: companySection("unknown"),
+});
+
+const fakePromptOutputSchema = Object.freeze({
+  additionalProperties: false,
+  properties: Object.freeze({ schemaVersion: Object.freeze({ const: 1 }) }),
+  required: Object.freeze(["schemaVersion"]),
+  type: "object",
+});
+
+async function requireReadyTopology(
+  runtime: Parameters<typeof verifyLocalSupabaseTopology>[0],
+): Promise<void> {
+  const topology = await verifyLocalSupabaseTopology(runtime);
+  if (!("state" in topology) || topology.state !== "ready") fail();
+}
+
+async function insertFixture(
+  owner: Client,
+  fixture: StrategyFixture,
+): Promise<void> {
+  const fixtureSuffix = fixture.companyId.replaceAll("-", "");
+  const promptSchemaHash = createHash("sha256")
+    .update(JSON.stringify(fakePromptOutputSchema))
+    .digest("hex");
+
+  await owner.query("begin");
+  try {
+    await owner.query(`insert into auth.users (id) values ($1::uuid)`, [
+      fixture.authUserId,
+    ]);
+    await owner.query("set local role provena_migrator");
+    const activePrompt = await owner.query<{ readonly count: number }>(
+      `select pg_catalog.count(*)::integer as count
+       from app.ai_prompt_versions as prompt_row
+       where prompt_row.capability = 'strategy_generation'
+         and prompt_row.activated_at is not null
+         and prompt_row.retired_at is null`,
+    );
+    if (activePrompt.rows[0]?.count !== 0) fail();
+    await owner.query(
+      `insert into app.members (
+         id, auth_user_id, email, display_name, status
+       ) values ($1::uuid, $2::uuid, $3::text, $4::text, 'active')`,
+      [
+        fixture.memberId,
+        fixture.authUserId,
+        `strategy-integration-${fixtureSuffix}@example.invalid`,
+        "Synthetic Strategy Operator",
+      ],
+    );
+    await owner.query(
+      `insert into app.companies (
+         id, name, slug, status, time_zone, created_by_member_id
+       ) values (
+         $1::uuid, $2::text, $3::text, 'active', 'UTC', $4::uuid
+       )`,
+      [
+        fixture.companyId,
+        "Synthetic Strategy Company",
+        `strategy-integration-${fixtureSuffix}`,
+        fixture.memberId,
+      ],
+    );
+    await owner.query(
+      `insert into app.roles (
+         id, company_id, title, status, time_zone, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, $3::text, 'draft', 'UTC', $4::uuid
+       )`,
+      [
+        fixture.roleId,
+        fixture.companyId,
+        "Synthetic Strategy Role",
+        fixture.memberId,
+      ],
+    );
+    await owner.query(
+      `insert into app.strategies (id, role_id, company_id)
+       values ($1::uuid, $2::uuid, $3::uuid)`,
+      [fixture.strategyId, fixture.roleId, fixture.companyId],
+    );
+    await owner.query(
+      `insert into app.role_brains (id, role_id)
+       values ($1::uuid, $2::uuid)`,
+      [fixture.roleBrainId, fixture.roleId],
+    );
+    await owner.query(
+      `insert into app.role_brain_versions (
+         id, role_brain_id, version_number, source, schema_version,
+         content_checksum, section_coverage_json, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', 1,
+         pg_catalog.repeat('a', 64), $3::jsonb, $4::uuid
+       )`,
+      [
+        fixture.roleBrainVersionId,
+        fixture.roleBrainId,
+        JSON.stringify(roleCoverage),
+        fixture.memberId,
+      ],
+    );
+    await owner.query(
+      `insert into app.role_brain_items (
+         id, role_brain_version_id, stable_key, section, display_text,
+         ordinal, origin_kind, created_by_member_id,
+         evidence_exemption_reason
+       ) values
+         (
+           $1::uuid, $2::uuid, 'must_have:synthetic', 'must_have',
+           'Built outbound pipeline systems.', 0, 'human_authored', $3::uuid,
+           'Synthetic local integration evidence.'
+         ),
+         (
+           $4::uuid, $2::uuid, 'anti_pattern:synthetic', 'anti_pattern',
+           'Current Account Executive title.', 0, 'human_authored', $3::uuid,
+           'Synthetic local integration evidence.'
+         )`,
+      [
+        fixture.roleBrainMustHaveItemId,
+        fixture.roleBrainVersionId,
+        fixture.memberId,
+        fixture.roleBrainAntiPatternItemId,
+      ],
+    );
+    await owner.query(
+      `update app.role_brains
+       set current_version_id = $1::uuid
+       where id = $2::uuid`,
+      [fixture.roleBrainVersionId, fixture.roleBrainId],
+    );
+    const approval = await owner.query<{ readonly outcome: string }>(
+      `select approved.outcome
+       from private.approve_role_brain(
+         $1::uuid, $2::uuid, $3::uuid, 0::bigint, $4::uuid, $5::uuid
+       ) as approved`,
+      [
+        fixture.memberId,
+        fixture.authUserId,
+        fixture.roleId,
+        fixture.roleBrainVersionId,
+        fixture.approvalCorrelationId,
+      ],
+    );
+    if (approval.rows[0]?.outcome !== "approved") fail();
+
+    await owner.query(
+      `insert into app.company_brains (id, company_id)
+       values ($1::uuid, $2::uuid)`,
+      [fixture.companyBrainId, fixture.companyId],
+    );
+    await owner.query(
+      `insert into app.company_brain_versions (
+         id, company_brain_id, version_number, source, schema_version,
+         content_checksum, section_coverage_json, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 1, 'human_edit', 2,
+         pg_catalog.repeat('b', 64), $3::jsonb, $4::uuid
+       )`,
+      [
+        fixture.companyBrainVersionId,
+        fixture.companyBrainId,
+        JSON.stringify(companyCoverage),
+        fixture.memberId,
+      ],
+    );
+    await owner.query(
+      `insert into app.company_brain_items (
+         id, company_brain_version_id, section, display_text, ordinal,
+         stable_key, origin_kind, created_by_member_id
+       ) values (
+         $1::uuid, $2::uuid, 'talent_source',
+         'Operators from early-stage software companies.', 0,
+         'talent_source:synthetic', 'human_authored', $3::uuid
+       )`,
+      [
+        fixture.companyBrainItemId,
+        fixture.companyBrainVersionId,
+        fixture.memberId,
+      ],
+    );
+    await owner.query(
+      `update app.company_brains
+       set current_version_id = $1::uuid
+       where id = $2::uuid`,
+      [fixture.companyBrainVersionId, fixture.companyBrainId],
+    );
+    await owner.query(
+      `insert into app.ai_prompt_versions (
+         id, capability, version_number, provider, model_default,
+         prompt_template, output_schema_json, schema_hash, activated_at
+       ) values (
+         $1::uuid, 'strategy_generation', $2::integer, 'testkit',
+         'strategy-generator-fake', 'Synthetic local-only Strategy prompt.',
+         $3::jsonb, $4::text, pg_catalog.transaction_timestamp()
+       )`,
+      [
+        fixture.promptId,
+        fixture.promptVersionNumber,
+        JSON.stringify(fakePromptOutputSchema),
+        promptSchemaHash,
+      ],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function removeFixture(
+  owner: Client,
+  fixture: StrategyFixture,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local session_replication_role = replica");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `delete from app.strategy_content_sources
+       where strategy_version_id in (
+         select version_row.id from app.strategy_versions as version_row
+         where version_row.strategy_id = $1::uuid
+       )`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.strategy_criteria
+       where strategy_version_id in (
+         select version_row.id from app.strategy_versions as version_row
+         where version_row.strategy_id = $1::uuid
+       )`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.strategy_approvals
+       where strategy_version_id in (
+         select version_row.id from app.strategy_versions as version_row
+         where version_row.strategy_id = $1::uuid
+       )`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.strategy_feedback_review_inputs
+       where strategy_feedback_review_id in (
+         select review_row.id
+         from app.strategy_feedback_reviews as review_row
+         where review_row.role_id = $1::uuid
+       )`,
+      [fixture.roleId],
+    );
+    await owner.query(
+      `delete from app.strategy_feedback_reviews
+       where role_id = $1::uuid`,
+      [fixture.roleId],
+    );
+    await owner.query(
+      `delete from app.strategy_expansion_proposals
+       where role_id = $1::uuid`,
+      [fixture.roleId],
+    );
+    await owner.query(
+      `delete from app.feedback_events where role_id = $1::uuid`,
+      [fixture.roleId],
+    );
+    await owner.query(
+      `delete from app.ai_run_sources
+       where ai_run_id in (
+         select run_row.id
+         from app.ai_runs as run_row
+         join app.strategy_generation_jobs as detail_row
+           on detail_row.job_run_id = run_row.job_run_id
+         where detail_row.strategy_id = $1::uuid
+       )`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.ai_runs
+       where job_run_id in (
+         select detail_row.job_run_id
+         from app.strategy_generation_jobs as detail_row
+         where detail_row.strategy_id = $1::uuid
+       )`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.operator_tasks
+       where company_id = $1::uuid`,
+      [fixture.companyId],
+    );
+    await owner.query(
+      `delete from app.audit_events
+       where member_id = $1::uuid
+         or correlation_id = any($2::uuid[])`,
+      [
+        fixture.memberId,
+        [fixture.approvalCorrelationId, fixture.correlationId],
+      ],
+    );
+    await owner.query(
+      `delete from app.idempotency_records
+       where idempotency_key = $1::text
+         or scope = $2::text`,
+      [
+        fixture.idempotencyKey,
+        `strategy.generate:${fixture.memberId}:${fixture.strategyId}`,
+      ],
+    );
+    await owner.query(
+      `delete from app.strategy_ai_submission_buckets
+       where member_id = $1::uuid and role_id = $2::uuid`,
+      [fixture.memberId, fixture.roleId],
+    );
+    await owner.query(
+      `delete from app.strategy_generation_jobs
+       where strategy_id = $1::uuid`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.outbox_events
+       where aggregate_type = 'strategy'
+         and aggregate_id = $1::uuid`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.job_runs
+       where job_type = 'generate-strategy-v1'
+         and subject_type = 'strategy'
+         and subject_id = $1::uuid`,
+      [fixture.strategyId],
+    );
+    await owner.query(
+      `delete from app.strategy_versions where strategy_id = $1::uuid`,
+      [fixture.strategyId],
+    );
+    await owner.query(`delete from app.strategies where id = $1::uuid`, [
+      fixture.strategyId,
+    ]);
+    await owner.query(
+      `delete from app.role_brain_item_evidence
+       where role_brain_item_id in (
+         select item_row.id from app.role_brain_items as item_row
+         where item_row.role_brain_version_id = $1::uuid
+       )`,
+      [fixture.roleBrainVersionId],
+    );
+    await owner.query(
+      `delete from app.role_brain_approvals
+       where role_brain_version_id = $1::uuid`,
+      [fixture.roleBrainVersionId],
+    );
+    await owner.query(
+      `delete from app.role_brain_items
+       where role_brain_version_id = $1::uuid`,
+      [fixture.roleBrainVersionId],
+    );
+    await owner.query(
+      `delete from app.role_brain_versions where id = $1::uuid`,
+      [fixture.roleBrainVersionId],
+    );
+    await owner.query(`delete from app.role_brains where id = $1::uuid`, [
+      fixture.roleBrainId,
+    ]);
+    await owner.query(
+      `delete from app.company_brain_sources
+       where company_brain_version_id = $1::uuid`,
+      [fixture.companyBrainVersionId],
+    );
+    await owner.query(
+      `delete from app.company_brain_items
+       where company_brain_version_id = $1::uuid`,
+      [fixture.companyBrainVersionId],
+    );
+    await owner.query(
+      `delete from app.company_brain_versions where id = $1::uuid`,
+      [fixture.companyBrainVersionId],
+    );
+    await owner.query(`delete from app.company_brains where id = $1::uuid`, [
+      fixture.companyBrainId,
+    ]);
+    await owner.query(`delete from app.roles where id = $1::uuid`, [
+      fixture.roleId,
+    ]);
+    await owner.query(`delete from app.companies where id = $1::uuid`, [
+      fixture.companyId,
+    ]);
+    await owner.query(`delete from app.members where id = $1::uuid`, [
+      fixture.memberId,
+    ]);
+    await owner.query(
+      `delete from app.ai_prompt_versions where id = $1::uuid`,
+      [fixture.promptId],
+    );
+    await owner.query("reset role");
+    await owner.query(`delete from auth.users where id = $1::uuid`, [
+      fixture.authUserId,
+    ]);
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+function requireRecord(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    fail();
+  }
+  return value as Record<string, unknown>;
+}
+
+async function readPersistedState(
+  owner: Client,
+  fixture: StrategyFixture,
+  jobId: string,
+  outboxEventId: string,
+): Promise<PersistedStrategyState> {
+  const result = await owner.query<PersistedStrategyState>(
+    `select
+       (
+         select pg_catalog.count(*)::integer
+         from app.strategy_versions as version_row
+         where version_row.strategy_id = $1::uuid
+       ) as strategy_version_count,
+       (
+         select version_row.schema_version
+         from app.strategies as strategy_row
+         join app.strategy_versions as version_row
+           on version_row.id = strategy_row.current_version_id
+         where strategy_row.id = $1::uuid
+       ) as strategy_version_schema,
+       (
+         select strategy_row.latest_approved_version_id::text
+         from app.strategies as strategy_row
+         where strategy_row.id = $1::uuid
+       ) as strategy_latest_approved_version_id,
+       (
+         select pg_catalog.count(*)::integer
+         from app.strategy_approvals as approval_row
+         join app.strategy_versions as version_row
+           on version_row.id = approval_row.strategy_version_id
+         where version_row.strategy_id = $1::uuid
+       ) as strategy_approval_count,
+       (
+         select pg_catalog.count(*)::integer
+         from app.feedback_events as feedback_row
+         where feedback_row.role_id = $2::uuid
+       ) as feedback_count,
+       (
+         select pg_catalog.count(*)::integer
+         from app.strategy_feedback_reviews as review_row
+         where review_row.role_id = $2::uuid
+       ) as strategy_feedback_review_count,
+       (
+         select job_row.status::text from app.job_runs as job_row
+         where job_row.id = $3::uuid
+       ) as job_status,
+       (
+         select event_row.status::text from app.outbox_events as event_row
+         where event_row.id = $4::uuid
+       ) as outbox_status,
+       (
+         select detail_row.result_strategy_version_id::text
+         from app.strategy_generation_jobs as detail_row
+         where detail_row.job_run_id = $3::uuid
+       ) as result_version_id`,
+    [fixture.strategyId, fixture.roleId, jobId, outboxEventId],
+  );
+  if (result.rows.length !== 1) fail();
+  return result.rows[0]!;
+}
+
+async function exerciseStrategyWorkflow(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  fixture: StrategyFixture,
+  signal: AbortSignal,
+): Promise<void> {
+  requireNotAborted(signal);
+  const requested = await requestStrategyGeneration(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    correlationId: fixture.correlationId,
+    expectedCompanyBrainVersionId: fixture.companyBrainVersionId,
+    expectedRoleBrainVersionId: fixture.roleBrainVersionId,
+    expectedStrategyLockVersion: 0,
+    expectedStrategyVersionId: null,
+    idempotencyKey: fixture.idempotencyKey,
+    roleId: fixture.roleId,
+  });
+  if (!requested.ok || requested.generation.wasReplayed) fail();
+  requireNotAborted(signal);
+
+  let publication:
+    Parameters<OutboxEventPublisherPort["publish"]>[0] | undefined;
+  const publisher: OutboxEventPublisherPort = Object.freeze({
+    publish: async (
+      candidate: Parameters<OutboxEventPublisherPort["publish"]>[0],
+    ) => {
+      if (publication !== undefined) fail();
+      publication = candidate;
+      return Object.freeze({
+        externalEventId: candidate.externalEventId,
+        outcome: "accepted" as const,
+      });
+    },
+  });
+  const harness = createStrategyTestHarness(worker, {
+    claimToken: randomUUID(),
+    now: new Date(),
+    publisher,
+    workflowRunId: randomUUID(),
+  });
+
+  const dispatched = await harness.dispatcherEngine.execute({
+    events: [
+      { data: { cron: "*/1 * * * *" }, name: "inngest/scheduled.timer" },
+    ],
+  });
+  requireNotAborted(signal);
+  const dispatchResult = requireRecord(dispatched.result);
+  if (
+    dispatched.error !== undefined ||
+    dispatchResult.claimLostCount !== 0 ||
+    dispatchResult.claimedCount !== 1 ||
+    dispatchResult.deadLetteredCount !== 0 ||
+    dispatchResult.publishedCount !== 1 ||
+    dispatchResult.recoveredCount !== 0 ||
+    dispatchResult.retryScheduledCount !== 0 ||
+    publication === undefined
+  ) {
+    fail();
+  }
+
+  const envelope = strategyGenerationRequestedEnvelopeSchema.safeParse(
+    publication.envelope,
+  );
+  if (
+    !envelope.success ||
+    publication.eventName !== "provena/strategy.generate.requested.v1" ||
+    publication.externalEventId !== requested.generation.outboxEventId ||
+    publication.lane !== "bulk" ||
+    envelope.data.recordId !== requested.generation.jobId ||
+    envelope.data.outboxEventId !== requested.generation.outboxEventId ||
+    envelope.data.roleId !== fixture.roleId ||
+    envelope.data.companyId !== fixture.companyId ||
+    envelope.data.correlationId !== fixture.correlationId
+  ) {
+    fail();
+  }
+
+  const generated = await harness.generatorEngine.execute({
+    events: [
+      {
+        data: envelope.data,
+        name: "provena/strategy.generate.requested.v1",
+      },
+    ],
+  });
+  requireNotAborted(signal);
+  const generationResult = requireRecord(generated.result);
+  if (
+    generated.error !== undefined ||
+    generationResult.jobId !== requested.generation.jobId ||
+    generationResult.outcome !== "completed" ||
+    typeof generationResult.versionId !== "string" ||
+    generationResult.versionNumber !== 1 ||
+    generationResult.filterCount !== 4 ||
+    generationResult.criterionCount !== 3 ||
+    generationResult.sourceCount !== 7 ||
+    harness.strategyGenerator.invocationCount() !== 1
+  ) {
+    fail();
+  }
+
+  const workspace = await loadStrategyWorkspace(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    roleId: fixture.roleId,
+  });
+  requireNotAborted(signal);
+  if (
+    !workspace.ok ||
+    workspace.workspace.state !== "generated_unreviewed" ||
+    workspace.workspace.generationEligible !== false ||
+    workspace.workspace.currentVersion?.id !== generationResult.versionId ||
+    workspace.workspace.currentVersion.schemaVersion !== 2 ||
+    workspace.workspace.currentVersion.versionNumber !== 1 ||
+    workspace.workspace.latestApproval !== null ||
+    workspace.workspace.latestGeneration?.jobId !==
+      requested.generation.jobId ||
+    workspace.workspace.latestGeneration.status !== "succeeded" ||
+    workspace.workspace.latestGeneration.outboxEventId !==
+      requested.generation.outboxEventId
+  ) {
+    fail();
+  }
+
+  const persisted = await readPersistedState(
+    owner,
+    fixture,
+    requested.generation.jobId,
+    requested.generation.outboxEventId,
+  );
+  requireNotAborted(signal);
+  if (
+    persisted.strategy_version_count !== 1 ||
+    persisted.strategy_version_schema !== 2 ||
+    persisted.strategy_latest_approved_version_id !== null ||
+    persisted.strategy_approval_count !== 0 ||
+    persisted.feedback_count !== 0 ||
+    persisted.strategy_feedback_review_count !== 0 ||
+    persisted.job_status !== "succeeded" ||
+    persisted.outbox_status !== "succeeded" ||
+    persisted.result_version_id !== generationResult.versionId
+  ) {
+    fail();
+  }
+}
+
+export async function verifyStrategyGenerationIntegration(): Promise<void> {
+  const prepared = prepareLocalSupabaseSession();
+  if (!("session" in prepared)) fail();
+
+  const owner = new Client({
+    application_name: "provena_strategy_integration_owner",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  const fixture = createFixture();
+  let web: Database | undefined;
+  let worker: Database | undefined;
+  let ownerConnected = false;
+  let fixtureInserted = false;
+  let failed = false;
+  const termination = new AbortController();
+  const handleTermination = () => {
+    failed = true;
+    termination.abort();
+  };
+  process.once("SIGTERM", handleTermination);
+
+  try {
+    await requireReadyTopology(prepared.session.runtime);
+    requireNotAborted(termination.signal);
+    await owner.connect();
+    ownerConnected = true;
+    requireNotAborted(termination.signal);
+    web = createDatabase(localWebDatabaseUrl, { runtime: "web" });
+    worker = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
+    requireNotAborted(termination.signal);
+    await insertFixture(owner, fixture);
+    fixtureInserted = true;
+    requireNotAborted(termination.signal);
+    await exerciseStrategyWorkflow(
+      owner,
+      web,
+      worker,
+      fixture,
+      termination.signal,
+    );
+  } catch {
+    failed = true;
+  } finally {
+    if (worker !== undefined) {
+      await worker.close().catch(() => (failed = true));
+    }
+    if (web !== undefined) await web.close().catch(() => (failed = true));
+    if (ownerConnected && fixtureInserted) {
+      await removeFixture(owner, fixture).catch(() => (failed = true));
+    }
+    if (ownerConnected) await owner.end().catch(() => (failed = true));
+    if (!prepared.session.dispose()) failed = true;
+    process.removeListener("SIGTERM", handleTermination);
+  }
+
+  if (failed) fail();
+}
+
+const invokedModule = process.argv[1];
+if (
+  invokedModule !== undefined &&
+  import.meta.url === pathToFileURL(invokedModule).href
+) {
+  void verifyStrategyGenerationIntegration()
+    .then(() => {
+      console.log("Local Strategy workflow integration check passed.");
+    })
+    .catch(() => {
+      console.error(integrationFailureMessage);
+      process.exitCode = 1;
+    });
+}

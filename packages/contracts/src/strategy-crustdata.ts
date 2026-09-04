@@ -5,6 +5,8 @@ import type { StrategySetFieldV1, StrategyTextFieldV1 } from "@provena/domain";
 import {
   strategyCrustdataMappingContractId,
   strategyFiltersV1Schema,
+  strategyLatitudeSchema,
+  strategyLongitudeSchema,
 } from "./strategy.ts";
 
 export const strategyCrustdataApiVersion = "2025-11-01" as const;
@@ -405,8 +407,8 @@ export const strategyCrustdataWireFilterSchema: z.ZodType<StrategyCrustdataWireF
 const brainCoordinateEvidenceSchema = z
   .object({
     contentChecksum: z.string().regex(checksumPattern),
-    latitude: z.number().finite().min(-90).max(90),
-    longitude: z.number().finite().min(-180).max(180),
+    latitude: strategyLatitudeSchema,
+    longitude: strategyLongitudeSchema,
     sourceKey: wireLiteralSchema,
     sourceKind: z.enum(["role_brain_item", "company_brain_item"]),
   })

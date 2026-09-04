@@ -154,12 +154,13 @@ or text extracted by the hardened, server-only public-HTTPS JD adapter after a
 read-only idempotency preflight and before its write transaction.
 The checked Role Brain slice accepts pasted text or validated `.txt`, `.md`, and
 `.vtt` uploads, stores immutable transcript versions and stable source lines,
-and asynchronously extracts a nine-section grounded draft. Three mutually
+and asynchronously extracts a nine-section grounded draft. Four mutually
 exclusive dispatchers drain registered outbox events every minute: the A2 lane
 publishes exactly the two Role Brain events, the A3 lane publishes exactly the
-Company Brain event, and the generic lane publishes the remaining registered
-events. The Role and Company Brain workers consume their respective events; the
-role-sending event has no checked consumer yet. The Role Brain workers reload transcript text inside sensitive
+Company Brain event, the A4 lane publishes exactly the Strategy generation
+event, and the generic lane publishes the remaining registered events. The Role
+and Company Brain workers consume their respective events; the role-sending
+event has no checked consumer yet. The Role Brain workers reload transcript text inside sensitive
 steps, use OpenAI Structured Outputs with `store: false`, validate every item or
 proposal against same-Role transcript lines, and persist content-free
 operational summaries. A later transcript can be compared with the exact current
@@ -176,12 +177,25 @@ the exact current version. Approval supplies the live A2 readiness operand; a
 later edit makes the current version unapproved and relocks the existing tab
 gate. Approval does not activate the Draft Role or invoke any provider or
 Engineer B command.
+Every existing and newly created Role now has a Strategy root. Protected
+commands can persist generation or explicit-retry intent only when the Role
+Brain is exactly approved and the current Company Brain has supported schema-v2
+content. They pin immutable Brain, Strategy, prompt, and daily submission-policy
+inputs, append one IDs-only outbox row, and use fenced claim, heartbeat,
+completion, failure, dead-letter, and recovery functions. With an explicitly
+injected test fake, the A4 worker persists one immutable schema-v2 unapproved
+Strategy without approval or Feedback. The production workflow route always
+injects the unavailable Strategy generator, and no checked web action invokes
+the command yet, so this slice makes no A4 provider call and leaves the Sourcing
+screen fixture-backed.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression persists through active-Member-pair-checked protected functions for
-apply, revoke, and the matching read. The mutually exclusive generic and A2
-durable dispatchers are live; `pnpm test:integration` proves a registered
-generic row goes `pending → succeeded` through the local Inngest server. The
+apply, revoke, and the matching read. The mutually exclusive generic, A2, A3,
+and A4 durable dispatchers are checked; `pnpm test:integration` proves a
+registered generic row goes `pending → succeeded` through the local Inngest
+server and exercises Strategy generation through the real local database with
+the test-only fake. The
 web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
 continuing Member authorization, logout, and an authoritative Settings
 allowlist around the remaining fixture-backed surfaces. The hosted Google

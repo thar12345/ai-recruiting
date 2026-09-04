@@ -233,6 +233,20 @@ describe("Strategy content contracts", () => {
     ).toBe(true);
     expect(
       strategyFilterLeafV1Schema.safeParse({
+        center: {
+          kind: "coordinates",
+          latitude: 0.0000001,
+          longitude: -79.38,
+        },
+        field: "person_location",
+        id: "over_precise_radius",
+        kind: "radius",
+        radiusKm: 25.5,
+        relation: "within",
+      }).success,
+    ).toBe(false);
+    expect(
+      strategyFilterLeafV1Schema.safeParse({
         field: "current_company_domain",
         id: "domain",
         kind: "set",

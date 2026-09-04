@@ -266,6 +266,28 @@ const strategyTenureFilterLeafSchema = z
   })
   .strict();
 
+function hasCanonicalCoordinatePrecision(value: number): boolean {
+  return Number(value.toFixed(6)) === value;
+}
+
+export const strategyLatitudeSchema = z
+  .number()
+  .finite()
+  .min(-90)
+  .max(90)
+  .refine(hasCanonicalCoordinatePrecision, {
+    message: "Latitude may have at most six decimal places.",
+  });
+
+export const strategyLongitudeSchema = z
+  .number()
+  .finite()
+  .min(-180)
+  .max(180)
+  .refine(hasCanonicalCoordinatePrecision, {
+    message: "Longitude may have at most six decimal places.",
+  });
+
 const strategyRadiusCenterSchema = z.discriminatedUnion("kind", [
   z
     .object({
@@ -276,8 +298,8 @@ const strategyRadiusCenterSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("coordinates"),
-      latitude: z.number().finite().min(-90).max(90),
-      longitude: z.number().finite().min(-180).max(180),
+      latitude: strategyLatitudeSchema,
+      longitude: strategyLongitudeSchema,
     })
     .strict(),
 ]);

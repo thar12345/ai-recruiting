@@ -64,6 +64,11 @@ function databaseHandle(
     claimRoleBrainGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
+    claimStrategyGeneration: vi.fn().mockResolvedValue({
+      errorCode: null,
+      outcome: "not_found",
+      versionId: null,
+    }),
     completeRoleBrainGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
@@ -75,6 +80,17 @@ function databaseHandle(
       sourceCount: 0,
       versionId: null,
     }),
+    completeStrategyGeneration: vi.fn().mockResolvedValue({
+      criterionCount: 0,
+      filterCount: 0,
+      outcome: "claim_lost",
+      sourceCount: 0,
+      versionId: null,
+      versionNumber: null,
+    }),
+    deadLetterStrategyGeneration: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_eligible" }),
     deadLetterCompanyBrainGeneration: vi.fn().mockResolvedValue({
       outcome: "not_eligible",
     }),
@@ -86,7 +102,14 @@ function databaseHandle(
       outcome: "claim_lost",
     }),
     failCompanyBrainOutboxEvent: vi.fn().mockResolvedValue("claim_lost"),
+    failStrategyGeneration: vi.fn().mockResolvedValue({
+      jobStatus: null,
+      outcome: "claim_lost",
+    }),
     heartbeatCompanyBrainGeneration: vi.fn().mockResolvedValue({
+      outcome: "claim_lost",
+    }),
+    heartbeatStrategyGeneration: vi.fn().mockResolvedValue({
       outcome: "claim_lost",
     }),
     markPublished: vi.fn().mockResolvedValue("claim_lost"),
@@ -115,13 +138,21 @@ function databaseHandle(
       outcome: "actor_forbidden",
     }),
     recoverCompanyBrainGenerations: vi.fn().mockResolvedValue([]),
+    recoverStrategyWork: vi.fn().mockResolvedValue([]),
     enqueueDueCompanyBrainRefreshes: vi.fn().mockResolvedValue([]),
     registerCompanyBrainWorkflowRun: vi.fn().mockResolvedValue({
       jobStatus: null,
       outcome: "not_found",
       versionId: null,
     }),
+    registerStrategyWorkflowRun: vi.fn().mockResolvedValue({
+      jobStatus: null,
+      outcome: "not_found",
+      versionId: null,
+    }),
     retryCompanyBrainGeneration: vi.fn(),
+    requestStrategyGeneration: vi.fn(),
+    retryStrategyGeneration: vi.fn(),
     requestCompanyBrainRefresh: vi.fn(),
     startCompanyBrainGeneration: vi.fn(),
     editCompanyBrain: vi.fn(),
@@ -201,6 +232,10 @@ function databaseHandle(
       outcome: "not_found",
     }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
+    loadStrategyGenerationInput: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    loadWorkspace: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     setupRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

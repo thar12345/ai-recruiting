@@ -87,11 +87,15 @@ values
   ('sourcing_run_results'),
   ('sourcing_runs'),
   ('strategies'),
+  ('strategy_ai_submission_buckets'),
+  ('strategy_ai_submission_policies'),
   ('strategy_approvals'),
+  ('strategy_content_sources'),
   ('strategy_criteria'),
   ('strategy_expansion_proposals'),
   ('strategy_feedback_review_inputs'),
   ('strategy_feedback_reviews'),
+  ('strategy_generation_jobs'),
   ('strategy_versions'),
   ('submission_decisions'),
   ('submissions'),
@@ -121,7 +125,7 @@ select is(
     )
     from expected_v1_product_tables as expected
   ),
-  'the application schema contains exactly the 92 accepted product tables'
+  'the application schema contains exactly the 96 accepted product tables'
 );
 
 select is(
@@ -154,7 +158,8 @@ select is(
     from expected_v1_product_tables as expected
     inner join pg_catalog.pg_class as relation
       on relation.oid = pg_catalog.to_regclass('app.' || expected.name)
-    where not pg_catalog.has_table_privilege(
+    where expected.name <> 'strategy_ai_submission_policies'
+      and not pg_catalog.has_table_privilege(
       'provena_backup',
       relation.oid,
       'SELECT'
@@ -170,7 +175,8 @@ select is(
     from expected_v1_product_tables as expected
     inner join pg_catalog.pg_class as relation
       on relation.oid = pg_catalog.to_regclass('app.' || expected.name)
-    where not exists (
+    where expected.name <> 'strategy_ai_submission_policies'
+      and not exists (
       select 1
       from pg_catalog.pg_policy as policy
       where policy.polrelid = relation.oid
@@ -1577,6 +1583,7 @@ values
   ('role_brain_versions'),
   ('role_target_events'),
   ('strategy_approvals'),
+  ('strategy_content_sources'),
   ('strategy_criteria'),
   ('strategy_feedback_review_inputs'),
   ('strategy_versions'),
@@ -1686,7 +1693,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 32 generic immutable guards and the five accepted custom guards are installed'
+  'exactly 33 generic immutable guards and the five accepted custom guards are installed'
 );
 
 set role provena_migrator;

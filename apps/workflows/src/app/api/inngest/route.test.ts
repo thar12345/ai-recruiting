@@ -80,6 +80,10 @@ vi.mock("@provena/integrations/company-brain/openai", () => ({
   unavailableCompanyBrainResearch: { research: vi.fn() },
 }));
 
+vi.mock("@provena/integrations/strategy", () => ({
+  unavailableStrategyGenerator: { generate: vi.fn() },
+}));
+
 vi.mock("../../../observability", () => {
   const logger = {
     debug: vi.fn(),
@@ -99,7 +103,7 @@ vi.mock("../../../observability", () => {
 import { GET, PUT } from "./route";
 
 describe("Inngest serve route", () => {
-  it("exposes the canary plus the exact isolated A2/A3 jobs and provider reconciler in local mode", async () => {
+  it("exposes the canary plus the exact isolated A2/A3/A4 jobs and provider reconciler in local mode", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
         headers: { Accept: "application/json" },
@@ -110,7 +114,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 12,
+      function_count: 15,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -118,7 +122,7 @@ describe("Inngest serve route", () => {
     expect(createOpenAICompanyBrainResearch).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the twelve function ids the deploy workflows assert", async () => {
+  it("registers exactly the fifteen function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -149,6 +153,7 @@ describe("Inngest serve route", () => {
       ).toEqual([
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
+        ["provena-workflows-dispatch-a4-strategy-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],
         ["provena-workflows-enqueue-due-company-brain-refreshes-v1", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
@@ -157,6 +162,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-generate-role-brain-diff-v1-failure", 1],
         ["provena-workflows-generate-role-brain-v1", 1],
         ["provena-workflows-generate-role-brain-v1-failure", 1],
+        ["provena-workflows-generate-strategy-v1", 1],
+        ["provena-workflows-generate-strategy-v1-failure", 1],
         ["provena-workflows-infrastructure-canary", 0],
         ["provena-workflows-reconcile-provider-v1", 2],
       ]);

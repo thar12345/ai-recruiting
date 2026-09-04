@@ -1,8 +1,9 @@
 # Integration API Readiness and F5 Spike Dossier
 
 - Status: mixed current-boundary and future-provider readiness dossier
-- Last verified: 2026-09-03 for the checked A3 Company Brain path; 2026-09-02
-  for the Instantly observation; 2026-08-30 elsewhere
+- Last verified: 2026-09-03 for the checked A3 Company Brain and A4 Strategy
+  generation paths; 2026-09-02 for the Instantly observation; 2026-08-30
+  elsewhere
 - Scope: Provena OS V1 sourcing, enrichment, outreach, reply sync, and Slack
   approval integrations
 
@@ -73,7 +74,9 @@ Most recruiting routes remain deterministic fixtures, but the checked
 implementation now includes narrow live slices. Google-only OAuth/SSR,
 continuing active-Member authorization, Settings Member administration, Role
 intake/Role Brain work, Role sending setup, Company suppression, and the stored
-Company detail route use protected PostgreSQL functions. Hosted Auth and
+Company detail route use protected PostgreSQL functions. Strategy generation
+now has protected command/read contracts and durable worker orchestration, but
+no checked web entry point. Hosted Auth and
 provider-account activation remain separate release decisions.
 
 For A3 specifically, inline Company creation persists one IDs-only Company
@@ -88,13 +91,18 @@ CPL-owned sections through exact pointer/lock fencing. Local and CI coverage
 uses injected fakes. No hosted A3 rollout or live OpenAI call was performed by
 the implementation stack.
 
-The generic, A2, and A3 dispatchers are mutually exclusive. The complete
-checked Inngest route registers twelve functions, including the three
-dispatchers, three Brain generators, their three SDK failure handlers, the
-Company refresh scheduler, and the infrastructure canary. Role-sending events
-are published by the generic lane but still have no checked consumer. Settings
-provider connection cards remain presentation fixtures, and no Crustdata,
-Clay, Slack, HeyReach, or Crunchbase adapter is activated by A3.
+The generic, A2, A3, and A4 dispatchers are mutually exclusive. The complete
+checked Inngest route registers fifteen functions, including the four
+dispatchers, the two Role Brain generators, Company Brain generator, Strategy
+generator, their four SDK failure handlers, the Company refresh scheduler,
+Instantly reconciler, and infrastructure canary. A4 owns exactly the IDs-only
+Strategy generation event. Its worker reloads pinned inputs inside a sensitive
+step and is exercised against the real local database only with an injected
+test fake; production composition always injects an unavailable generator, so
+it cannot call OpenAI. Role-sending events are published by the generic lane but
+still have no checked consumer. Settings provider connection cards remain
+presentation fixtures, and no Crustdata, Clay, Slack, HeyReach, or Crunchbase
+adapter is activated by this slice.
 
 The rest of this dossier remains implementation input for future provider
 slices and must not be read as evidence that a target integration is wired.
@@ -1655,14 +1663,18 @@ in [Environments, Secrets, and Deployment](ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.m
 [Operations Runbooks](OPERATIONS_RUNBOOKS.md); the sections below surface the
 integration decisions and current blockers relevant to feature work.
 
-### OpenAI: structured extraction, triage, and Company Brain
+### OpenAI: structured extraction, triage, Company Brain, and Strategy
 
-The checked Role and Company Brain adapters are the repository's only AI
-execution paths. The Company adapter implements the bounded Responses/web-search
-contract described below; tests inject fake responses and the missing-key path
-makes no network call. The repository change did not activate a hosted key,
-approve a provider account, or execute a live research request. Triage and
-other proposed OpenAI workloads in this section remain targets.
+The checked Role and Company Brain adapters are the repository's only AI paths
+that can make provider network requests. The Company adapter implements the
+bounded Responses/web-search contract described below; tests inject fake
+responses and the missing-key path makes no network call. A4 has a checked
+provider-neutral Strategy port, unavailable production sentinel, durable worker,
+and deterministic fake used only by tests; it has no production OpenAI adapter,
+active production prompt, web caller, or provider request. The repository
+change did not activate a hosted key, approve a provider account, or execute a
+live research request. Triage and other proposed OpenAI workloads in this
+section remain targets.
 
 Use the Responses API with Structured Outputs for runtime-validated drafts.
 Current strict-schema limits and behaviors matter:

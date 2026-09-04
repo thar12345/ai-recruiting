@@ -17,11 +17,14 @@ import {
   createOpenAICompanyBrainResearch,
   unavailableCompanyBrainResearch,
 } from "@provena/integrations/company-brain/openai";
+import { unavailableStrategyGenerator } from "@provena/integrations/strategy";
 
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
+import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
+import { createGenerateStrategy } from "../../../inngest/generate-strategy";
 import { createInfrastructureCanary } from "../../../inngest/infrastructure-canary";
 import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-brain-outbox-dispatcher";
@@ -74,10 +77,12 @@ function createHandlers(config: WorkflowsConfig) {
         createInfrastructureCanary(client),
         createOutboxDispatcher(client, database),
         createA2OutboxDispatcher(client, database),
+        createA4StrategyOutboxDispatcher(client, database),
         createGenerateRoleBrain(client, database, extractor),
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createCompanyBrainOutboxDispatcher(client, database),
         createGenerateCompanyBrain(client, database, companyResearch),
+        createGenerateStrategy(client, database, unavailableStrategyGenerator),
         createRefreshCompanyBrains(client, database),
         createReconcileProvider(client, database, sendingInfrastructure),
       ],

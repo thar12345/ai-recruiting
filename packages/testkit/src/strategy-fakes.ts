@@ -3,6 +3,12 @@ import type {
   StrategyGenerationOutputV1,
   StrategyGroundingManifestV1,
 } from "@provena/contracts";
+import type {
+  ExactStrategyGenerationInput,
+  StrategyGenerationErrorCode,
+  StrategyGenerator,
+  StrategyGeneratorOutcome,
+} from "@provena/application";
 
 const roleSource = Object.freeze({
   contentChecksum: "a".repeat(64),
@@ -155,6 +161,116 @@ export const syntheticStrategyGenerationOutput = Object.freeze({
   grounding: syntheticStrategyGrounding,
   schemaVersion: 1 as const,
 }) satisfies StrategyGenerationOutputV1;
+
+export type StrategyGeneratorFake = StrategyGenerator &
+  Readonly<{ invocationCount: () => number }>;
+
+export type StrategyGeneratorFakeOptions = Readonly<{
+  failure?: Readonly<{
+    errorCode: StrategyGenerationErrorCode;
+  }>;
+  output?: unknown;
+}>;
+
+function intendedEvidence(
+  input: ExactStrategyGenerationInput,
+  source: StrategyGroundingManifestV1["entries"][number]["sources"][number],
+) {
+  if (source.sourceKey === "role_brain.must_have.1") {
+    return input.roleBrain.items.find(
+      (item) => item.section === "must_have" && item.ordinal === 0,
+    );
+  }
+  if (source.sourceKey === "role_brain.anti_pattern.1") {
+    return input.roleBrain.items.find(
+      (item) => item.section === "anti_pattern" && item.ordinal === 0,
+    );
+  }
+  if (source.sourceKey === "company_brain.talent_sources.1") {
+    return input.companyBrain.items.find(
+      (item) => item.section === "talent_source" && item.ordinal === 0,
+    );
+  }
+  return undefined;
+}
+
+function outputGroundedTo(
+  input: ExactStrategyGenerationInput,
+): StrategyGenerationOutputV1 | null {
+  let complete = true;
+  const output = Object.freeze({
+    ...syntheticStrategyGenerationOutput,
+    grounding: Object.freeze({
+      ...syntheticStrategyGenerationOutput.grounding,
+      entries: Object.freeze(
+        syntheticStrategyGenerationOutput.grounding.entries.map((entry) =>
+          Object.freeze({
+            ...entry,
+            sources: Object.freeze(
+              entry.sources.flatMap((source) => {
+                const evidence = intendedEvidence(input, source);
+                if (evidence === undefined) {
+                  complete = false;
+                  return [];
+                }
+                return Object.freeze({
+                  contentChecksum: evidence.contentChecksum,
+                  sourceKey: evidence.sourceKey,
+                  sourceKind: source.sourceKind,
+                });
+              }),
+            ),
+          }),
+        ),
+      ),
+    }),
+  }) satisfies StrategyGenerationOutputV1;
+  return complete ? output : null;
+}
+
+/** Deterministic test-only fake. It retains only a call count, never private input. */
+export function createStrategyGeneratorFake(
+  options: StrategyGeneratorFakeOptions = {},
+): StrategyGeneratorFake {
+  let calls = 0;
+  return Object.freeze({
+    generate: async (
+      input: ExactStrategyGenerationInput,
+    ): Promise<StrategyGeneratorOutcome> => {
+      calls += 1;
+      if (options.failure !== undefined) {
+        return Object.freeze({
+          ...options.failure,
+          inputTokenCount: 0,
+          outcome: "failed" as const,
+          outputTokenCount: 0,
+          providerResponseId: null,
+          usageMeasurementStatus: "unknown" as const,
+        });
+      }
+      const output = options.output ?? outputGroundedTo(input);
+      if (output === null) {
+        return Object.freeze({
+          errorCode: "strategy_sources_invalid" as const,
+          inputTokenCount: 0,
+          outcome: "failed" as const,
+          outputTokenCount: 0,
+          providerResponseId: null,
+          usageMeasurementStatus: "unknown" as const,
+        });
+      }
+      return Object.freeze({
+        inputTokenCount: 31,
+        outcome: "succeeded" as const,
+        output,
+        outputTokenCount: 47,
+        providerResponseId: "response_strategy_fake",
+        usageMeasurementStatus: "reported" as const,
+      });
+    },
+    invocationCount: () => calls,
+  });
+}
 
 const explanationSource = Object.freeze({
   claimKey: "outbound_claim",

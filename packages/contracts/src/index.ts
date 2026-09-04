@@ -12,6 +12,7 @@ export {
 export {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
+  a4StrategyOutboxEventNames,
   companyBrainGenerationRequestedEnvelopeSchema,
   genericOutboxEventNames,
   isOutboxEventName,
@@ -22,6 +23,7 @@ export {
   roleBrainGenerationRequestedEnvelopeSchema,
   roleSendingMailboxRequestedEnvelopeSchema,
   roleSendingSetupRequestedEnvelopeSchema,
+  strategyGenerationRequestedEnvelopeSchema,
   validateOutboxEvent,
   type OutboxEventEnvelope,
   type OutboxEventName,
@@ -30,6 +32,7 @@ export {
   type OutboxEventValidationResult,
   type RoleSendingMailboxRequestedEnvelope,
   type RoleSendingSetupRequestedEnvelope,
+  type StrategyGenerationRequestedEnvelope,
 } from "./outbox-events.ts";
 export {
   roleBrainDiffJsonSchema,

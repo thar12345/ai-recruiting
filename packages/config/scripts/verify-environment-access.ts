@@ -65,6 +65,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["apps/web/e2e/company-brain-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness.ts", new Set(["exit", "once", "send"])],
   [
+    "apps/workflows/testkit/verify-strategy-generation-integration.ts",
+    new Set(["argv", "exitCode", "once", "removeListener"]),
+  ],
+  [
     "apps/web/e2e/local-auth-runtime.ts",
     new Set(["connected", "disconnect", "exit", "once", "send"]),
   ],
@@ -125,7 +129,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   [
     "scripts/local/verify-workflow-runtime.ts",
-    new Set(["argv", "cwd", "exitCode", "kill", "platform"]),
+    new Set(["argv", "cwd", "execPath", "exitCode", "kill", "platform"]),
   ],
   ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
   [

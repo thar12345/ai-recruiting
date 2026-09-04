@@ -1,14 +1,17 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, and the Instantly provider reconciler are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3 set, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, and `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. Neither A2 nor A3 can claim Outreach or Engineer B events. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, the A4 Strategy generation lane, and the Instantly provider reconciler are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3/A4 sets, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`, and `dispatch-a4-strategy-outbox-v1` claims exactly `provena/strategy.generate.requested.v1`. A4 registers a fenced Strategy worker, but production composition deliberately injects an unavailable generator; only the test factory injects a deterministic fake, and no checked web code submits the command yet. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. The capability-specific dispatchers cannot claim Outreach or Engineer B events. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
 **Last updated:** September 3, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
 This document constrains future feature implementations. The separate workflow
 deployable, signed registry, local Inngest tooling, PII-free canary, generic
-outbox dispatcher, A2 Role Brain paths, and A3 Company Brain generation path
-are checked. Inline Company creation owns its request envelope and pending
-intent; only the separate A3 dispatcher can claim and consume it. Role sending
+outbox dispatcher, A2 Role Brain paths, A3 Company Brain generation path, and
+A4 Strategy generation orchestration are checked. Inline Company creation owns
+its request envelope and pending intent; only the separate A3 dispatcher can
+claim and consume it. A4 intent is currently reachable through protected
+database/application contracts and the test-only harness, not through the web.
+Role sending
 setup remains owned by the generic dispatcher and has no checked consumer.
 Every other named business event/function remains owned by the feature that
 introduces its database state and user behavior.
@@ -28,9 +31,11 @@ apps/workflows/src/
 │   └── sending-infrastructure.ts
 └── inngest/
     ├── a2-outbox-dispatcher.ts
+    ├── a4-strategy-outbox-dispatcher.ts
     ├── client.ts
     ├── generate-role-brain-diff.ts
     ├── generate-role-brain.ts
+    ├── generate-strategy.ts
     ├── company-brain-outbox-dispatcher.ts
     ├── generate-company-brain.ts
     ├── infrastructure-canary.ts
@@ -43,21 +48,25 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The twelve-function list contains the triggerless PII-free canary, the mutually
-exclusive generic, A2, and A3 dispatchers, the grounded Role Brain generator and
+The fifteen-function list contains the triggerless PII-free canary, the mutually
+exclusive generic, A2, A3, and A4 dispatchers, the grounded Role Brain generator and
 weekly-diff generator, the Company Brain generator, their SDK-registered
-terminal failure handlers, the Company Brain refresh scheduler, and
+terminal failure handlers, the fenced Strategy generator and its failure
+handler, the Company Brain refresh scheduler, and
 `reconcile-provider-v1`. The route builds the
 Instantly adapter from `lib/sending-infrastructure.ts` once per request and
 hands the reconciler `null` when `INSTANTLY_API_KEY` is absent. `pnpm
 test:integration` verifies that exact registry through the local Inngest server,
 invokes the canary, proves one registered generic outbox row goes `pending →
 succeeded`, and invokes the reconciler without a key to prove it records the
-global connection as `disconnected`/`provider_not_configured`; deploy workflows
-assert the same ids and trigger counts. Deterministic tests compose the real A3
-factories with a fake research port, while production selects the bounded OpenAI
-port only from workflows-only configuration. This deliberately small function
-list needs no separate registry abstraction.
+global connection as `disconnected`/`provider_not_configured`; it also traverses
+the real local Strategy command, A4 dispatcher, and Strategy worker with a
+test-only fake and verifies an unapproved immutable version. Deploy workflows
+assert the same IDs and trigger counts. Deterministic tests compose the real A3
+factories with a fake research port and the real A4 factories with a fake
+Strategy generator. Production selects the bounded A3 OpenAI port from
+workflows-only configuration but always supplies A4's unavailable sentinel.
+This deliberately small function list needs no separate registry abstraction.
 
 The exact registered function IDs are:
 
@@ -65,13 +74,16 @@ The exact registered function IDs are:
 - `dispatch-outbox-v1`
 - `dispatch-a2-outbox-v1`
 - `dispatch-a3-company-brain-outbox-v1`
+- `dispatch-a4-strategy-outbox-v1`
 - `generate-role-brain-v1` and `generate-role-brain-v1-failure`
 - `generate-role-brain-diff-v1` and `generate-role-brain-diff-v1-failure`
 - `generate-company-brain-v1` and `generate-company-brain-v1-failure`
+- `generate-strategy-v1` and `generate-strategy-v1-failure`
 - `enqueue-due-company-brain-refreshes-v1`
+- `reconcile-provider-v1`
 
-This is a checked local/release contract, not evidence that the A3 functions
-were synced to a hosted environment or that OpenAI was called live.
+This is a checked local/release contract, not evidence that the A3/A4 functions
+were synced to a hosted environment or that an A4 provider exists or was called.
 
 `apps/workflows/src/app/api/internal/sending-orders/route.ts` is the checked
 internal route through which the web app will ask whether a sending domain is
@@ -139,12 +151,13 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `dispatch-outbox-v1` (live)                     | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
 | `dispatch-a2-outbox-v1` (live)                  | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
 | `dispatch-a3-company-brain-outbox-v1` (live)    | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
+| `dispatch-a4-strategy-outbox-v1` (live)         | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
 | `enqueue-due-company-brain-refreshes-v1` (live) | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                              |
 | `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
 | `generate-company-brain-v1`                     | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
 | `generate-role-brain-v1`                        | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
 | `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
-| `generate-strategy-v1`                          | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                            |
+| `generate-strategy-v1` (unavailable provider)   | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                            |
 | `execute-sourcing-run-v1`                       | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
 | `evaluate-candidates-v1`                        | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
 | `enrich-publication-v1`                         | publication event                                   | integration | 8       | 10 total; 2 per Company/provider               |
@@ -195,6 +208,20 @@ research adapter. `enqueue-due-company-brain-refreshes-v1` runs daily at 02:17 U
 concurrency one and calls only the bounded database enqueue function. The
 ordinary minute dispatcher later publishes those committed IDs-only intents;
 the scheduler never invokes OpenAI directly.
+
+The A4 Strategy path is likewise isolated behind capability-specific database
+claims whose event type is fixed in SQL and in the application registry. Before
+each dispatch pass it recovers only expired Strategy generation work, then uses
+the same batch, lease, publication, retry, and dead-letter discipline as the
+generic lane. `generate-strategy-v1` registers the exact delivery before its
+single sensitive step reloads the pinned Brains, Strategy base, and prompt from
+PostgreSQL. Claim tokens, heartbeats, exact pointer/lock comparisons, and the
+original failed run ID fence completion and terminal handling. The built route
+uses `unavailableStrategyGenerator`, so checked production composition records
+a controlled unavailable result and never calls an AI provider. The local
+integration harness alone injects the deterministic fake and asserts that
+success creates one unapproved schema-v2 Strategy with no approval or Feedback
+Event.
 
 Alert thresholds: oldest eligible unpublished row over 2 minutes, over 100 eligible rows, any interactive row over 1 minute, or any dead letter.
 

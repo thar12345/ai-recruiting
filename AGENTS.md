@@ -63,10 +63,12 @@ an all-rejected set creates none. Diff generation never changes Brain pointers,
 and application preserves the prior approved pointer and relocks the tabs.
 Missing configuration, provider credits, refusal, timeout, invalid output, and
 exhausted retries are controlled visible states. Local and CI tests use synthetic
-transcripts and fake provider responses. The A2 dispatcher publishes exactly
-the two Role Brain events, the A3 dispatcher publishes exactly the Company
-Brain event, and the generic dispatcher publishes registered events outside
-those sets. The role-sending event has no checked consumer yet. An active Member can edit any current
+transcripts and fake provider responses. Four mutually exclusive dispatchers
+now drain the registered outbox lanes: A2 publishes exactly the two Role Brain
+events, A3 publishes exactly the Company Brain event, A4 publishes exactly
+`provena/strategy.generate.requested.v1`, and the generic dispatcher publishes
+registered events outside those sets. The role-sending event has no checked
+consumer yet. An active Member can edit any current
 Brain section; each save
 creates an immutable human-authored version, preserves item/evidence lineage,
 and requires an explicit exemption for a source-free fact. Exact-current
@@ -75,6 +77,18 @@ stale approval locks the existing Sourcing, Candidates, and Outreach tab
 controls; exact current approval unlocks them, and a later edit relocks them.
 Approval does not activate the Draft Role or call a provider or Engineer B
 command. Direct sub-route enforcement is not implemented by this fallback.
+The database now gives every Role a Strategy root and exposes active-pair-checked
+Strategy generation, explicit retry, and stable workspace-read functions. A
+request succeeds only from an exact approved Role Brain plus a supported current
+Company Brain, pins its prompt and stored five-submissions-per-Member-and-Role
+UTC-day policy, and appends one IDs-only A4 outbox event. The fenced Strategy
+worker can persist one immutable schema-v2 unapproved Strategy and no Feedback
+Event, while duplicate, stale, revoked, retired-prompt, exhausted-publication,
+and late-completion paths converge without changing a newer pointer. Production
+composition deliberately injects an unavailable Strategy generator: only the
+test factory injects a deterministic fake, no checked web code submits the
+command yet, and no A4 provider call or source run exists. The Sourcing page
+therefore remains fixture-backed until the P2 UI slice lands.
 Create Role can atomically persist a Draft for an existing
 active Company or create a Company inline on final submission. The new-Company
 path requires a name, accepts an optional normalized domain, and creates the
@@ -139,7 +153,9 @@ add/reactivation and final-Member-safe revocation commands; revocation blocks
 the next guarded request without globally deleting Supabase sessions. Hosted
 Auth, Member bootstrap, and provider-account activation remain environment-owned
 release decisions. The checked A2 Role Brain and A3 Company Brain adapters are
-the only AI execution paths. The no-order Instantly verification/simulation
+the only AI execution paths that can make a provider network request. A4 has
+checked durable generation orchestration but an always-unavailable production
+adapter. The no-order Instantly verification/simulation
 route and the Instantly reconciler described above are the only other checked
 provider network paths. Other product mutations remain inactive
 until their feature-owned vertical slices land. Verify this boundary in the code and `README.md`; update

@@ -71,6 +71,26 @@ export const roleBrainDiffRequestedEnvelopeSchema =
   roleBrainGenerationRequestedEnvelopeSchema;
 
 /**
+ * Strategy generation carries only the durable job and owning aggregate IDs.
+ * `recordId` is the exact A4 `app.job_runs.id`; the worker reloads every Brain,
+ * Strategy, prompt, and policy input from PostgreSQL inside its sensitive step.
+ */
+export const strategyGenerationRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.uuid().nullable(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type StrategyGenerationRequestedEnvelope = z.infer<
+  typeof strategyGenerationRequestedEnvelopeSchema
+>;
+
+/**
  * `private.setup_role_sending` is the producer for this event. `recordId` is
  * the sending domain `app.sending_domains.id`; the consumer loads the domain's
  * mailboxes by that identifier rather than reading them from the payload. Both
@@ -120,6 +140,7 @@ export type OutboxEventName =
   | "provena/role-brain.generate.requested.v1"
   | "provena/role-sending.mailbox.requested.v1"
   | "provena/role-sending.setup.requested.v1"
+  | "provena/strategy.generate.requested.v1"
   | "provena/webhook.process.requested.v1";
 
 export type OutboxEventRegistryEntry = Readonly<{
@@ -177,6 +198,11 @@ export const outboxEventRegistry: Readonly<
     schema: roleSendingSetupRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  "provena/strategy.generate.requested.v1": Object.freeze({
+    lane: "bulk",
+    schema: strategyGenerationRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/webhook.process.requested.v1": Object.freeze({
     lane: "interactive",
     schema: outboxEventEnvelopeSchema,
@@ -198,9 +224,14 @@ export const a3CompanyBrainOutboxEventNames = Object.freeze([
   "provena/company-brain.generate.requested.v1",
 ] as const satisfies readonly OutboxEventName[]);
 
+export const a4StrategyOutboxEventNames = Object.freeze([
+  "provena/strategy.generate.requested.v1",
+] as const satisfies readonly OutboxEventName[]);
+
 const separatelyOwnedEventNames = new Set<OutboxEventName>([
   ...a2OutboxEventNames,
   ...a3CompanyBrainOutboxEventNames,
+  ...a4StrategyOutboxEventNames,
 ]);
 
 export const genericOutboxEventNames: readonly OutboxEventName[] =

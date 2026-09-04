@@ -575,8 +575,10 @@ function normalizeLeaf(
         longitude === null ||
         latitude < -90 ||
         latitude > 90 ||
+        Number(latitude.toFixed(6)) !== latitude ||
         longitude < -180 ||
-        longitude > 180
+        longitude > 180 ||
+        Number(longitude.toFixed(6)) !== longitude
       ) {
         return invalid("strategy_filter_invalid", `${path}.center`);
       }

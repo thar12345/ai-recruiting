@@ -55,6 +55,20 @@ export interface ProductionBackupRecoverySummary {
   readonly storageFiles: number;
 }
 
+export interface ProductionBackupRecoveryFixtureExpectation {
+  readonly legacyStrategyApproval?: {
+    readonly approvedByMemberId: string;
+    readonly id: string;
+    readonly strategyId: string;
+    readonly strategyVersionId: string;
+  };
+  readonly strategySubmissionBucket?: {
+    readonly id: string;
+    readonly submissionCount: number;
+    readonly submissionPolicyId: string;
+  };
+}
+
 interface CompletionVersion {
   readonly bytes: number;
   readonly versionId: string;
@@ -586,6 +600,7 @@ export async function restoreProductionBackupLocally(
   bundleRoot: string,
   manifest: ProductionBackupManifest,
   runner: CommandRunner,
+  fixtureExpectation?: ProductionBackupRecoveryFixtureExpectation,
 ): Promise<ProductionBackupRecoverySummary> {
   if (
     !path.isAbsolute(bundleRoot) ||
@@ -673,6 +688,83 @@ export async function restoreProductionBackupLocally(
         verification,
         manifest.database.exportedTables,
       );
+      if (fixtureExpectation?.strategySubmissionBucket !== undefined) {
+        const expected = fixtureExpectation.strategySubmissionBucket;
+        const bucket = await verification.query<{
+          readonly submission_count: number;
+          readonly submission_policy_id: string;
+        }>(
+          `select bucket.submission_count,
+             bucket.submission_policy_id::text as submission_policy_id
+           from app.strategy_ai_submission_buckets as bucket
+           join app.strategy_ai_submission_policies as policy
+             on policy.id = bucket.submission_policy_id
+            and policy.capability = bucket.capability
+           where bucket.id = $1::uuid`,
+          [expected.id],
+        );
+        if (
+          bucket.rows.length !== 1 ||
+          bucket.rows[0]?.submission_count !== expected.submissionCount ||
+          bucket.rows[0]?.submission_policy_id !== expected.submissionPolicyId
+        ) {
+          fail();
+        }
+      }
+      if (fixtureExpectation?.legacyStrategyApproval !== undefined) {
+        const expected = fixtureExpectation.legacyStrategyApproval;
+        const approval = await verification.query<{
+          readonly approval_schema_version: number;
+          readonly approved_by_member_id: string;
+          readonly company_id_is_null: boolean;
+          readonly current_version_id: string | null;
+          readonly latest_approved_version_id: string | null;
+          readonly role_id_is_null: boolean;
+          readonly strategy_content_checksum_is_null: boolean;
+          readonly strategy_id_is_null: boolean;
+          readonly strategy_version_id: string;
+          readonly version_schema_version: number;
+          readonly version_strategy_id: string;
+        }>(
+          `select approval.approval_schema_version,
+             approval.approved_by_member_id::text as approved_by_member_id,
+             approval.strategy_version_id::text as strategy_version_id,
+             approval.strategy_id is null as strategy_id_is_null,
+             approval.role_id is null as role_id_is_null,
+             approval.company_id is null as company_id_is_null,
+             approval.strategy_content_checksum is null
+               as strategy_content_checksum_is_null,
+             version_row.schema_version as version_schema_version,
+             version_row.strategy_id::text as version_strategy_id,
+             strategy.current_version_id::text as current_version_id,
+             strategy.latest_approved_version_id::text
+               as latest_approved_version_id
+           from app.strategy_approvals as approval
+           join app.strategy_versions as version_row
+             on version_row.id = approval.strategy_version_id
+           join app.strategies as strategy
+             on strategy.id = version_row.strategy_id
+           where approval.id = $1::uuid`,
+          [expected.id],
+        );
+        const restored = approval.rows[0];
+        if (
+          approval.rows.length !== 1 ||
+          restored?.approval_schema_version !== 1 ||
+          restored.approved_by_member_id !== expected.approvedByMemberId ||
+          restored.strategy_version_id !== expected.strategyVersionId ||
+          !restored.strategy_id_is_null ||
+          !restored.role_id_is_null ||
+          !restored.company_id_is_null ||
+          !restored.strategy_content_checksum_is_null ||
+          restored.version_schema_version !== 1 ||
+          restored.version_strategy_id !== expected.strategyId ||
+          restored.current_version_id !== expected.strategyVersionId ||
+          restored.latest_approved_version_id !== expected.strategyVersionId
+        ) {
+          fail();
+        }
+      }
       summary = {
         databaseRows,
         storageFiles: manifest.storageBuckets.reduce(

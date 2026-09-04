@@ -355,6 +355,31 @@ describe("Strategy content normalization", () => {
         },
       }),
     ).toMatchObject({ ok: true });
+    expect(
+      normalizeStrategyFiltersV1({
+        ...base,
+        root: {
+          ...base.root,
+          children: [
+            {
+              center: {
+                kind: "coordinates",
+                latitude: 0.0000001,
+                longitude: -79.38,
+              },
+              field: "person_location",
+              id: "over_precise_radius",
+              kind: "radius",
+              radiusKm: 25.5,
+              relation: "within",
+            },
+          ],
+        },
+      }),
+    ).toMatchObject({
+      error: { code: "strategy_filter_invalid" },
+      ok: false,
+    });
   });
 
   it("requires same-record correlation and exact employment scope", () => {
@@ -704,6 +729,17 @@ describe("Strategy readiness and workspace state", () => {
         },
       }),
     ).toBe("retrying");
+    expect(
+      deriveStrategyWorkspaceState({
+        ...base,
+        latestGenerationJob: {
+          attemptNumber: 1,
+          executionAttemptCount: 0,
+          retryScheduled: false,
+          status: "cancelled",
+        },
+      }),
+    ).toBe("not_started");
     expect(
       deriveStrategyWorkspaceState({
         ...base,

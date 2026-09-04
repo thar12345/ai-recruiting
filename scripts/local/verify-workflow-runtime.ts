@@ -1,6 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 
 import { Client } from "pg";
@@ -15,8 +14,10 @@ import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology
  * canary completes, one registered outbox row goes `pending → succeeded`
  * through the real `dispatch-outbox-v1` function, and `reconcile-provider-v1`
  * without a provider key records the global connection as disconnected and
- * not configured. The fixture row carries UUIDs only, and both it and the
- * connection row are removed before the lane exits.
+ * not configured. It also executes the real A4 dispatcher and generator over
+ * synthetic PostgreSQL prerequisites through the test-only Strategy fake. The
+ * fixtures are scoped to generated identifiers and removed before the lane
+ * exits.
  */
 
 const failureMessage = "The local workflow runtime smoke test failed.";
@@ -24,17 +25,21 @@ const repositoryRoot = process.cwd();
 const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const startupTimeoutMilliseconds = 30_000;
 const dispatchTimeoutMilliseconds = 60_000;
+const strategyCleanupTimeoutMilliseconds = 75_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
+const strategyIntegrationScript =
+  "apps/workflows/testkit/verify-strategy-generation-integration.ts";
 
 /** Function id and trigger count, as the deploy workflows assert them. */
 const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
   [
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
+    ["dispatch-a4-strategy-outbox-v1", 2],
     ["dispatch-outbox-v1", 2],
     ["enqueue-due-company-brain-refreshes-v1", 1],
     ["generate-company-brain-v1", 1],
@@ -43,6 +48,8 @@ const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
     ["generate-role-brain-diff-v1-failure", 1],
     ["generate-role-brain-v1", 1],
     ["generate-role-brain-v1-failure", 1],
+    ["generate-strategy-v1", 1],
+    ["generate-strategy-v1-failure", 1],
     ["infrastructure-canary", 0],
     ["reconcile-provider-v1", 2],
   ],
@@ -95,13 +102,39 @@ function signalChild(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
-async function stopChild(child: ChildProcess): Promise<void> {
+function waitForChildExit(
+  child: ChildProcess,
+  timeoutMilliseconds: number,
+): Promise<readonly [number | null, NodeJS.Signals | null] | null> {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve([child.exitCode, child.signalCode] as const);
+  }
+  return new Promise((resolve) => {
+    const handleExit = (
+      exitCode: number | null,
+      signal: NodeJS.Signals | null,
+    ) => {
+      clearTimeout(timeout);
+      resolve([exitCode, signal] as const);
+    };
+    const timeout = setTimeout(() => {
+      child.removeListener("exit", handleExit);
+      resolve(null);
+    }, timeoutMilliseconds);
+    child.once("exit", handleExit);
+  });
+}
+
+async function stopChild(
+  child: ChildProcess,
+  gracefulTimeoutMilliseconds = 5_000,
+): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   signalChild(child, "SIGTERM");
-  await Promise.race([once(child, "exit"), delay(5_000)]);
+  await waitForChildExit(child, gracefulTimeoutMilliseconds);
   if (child.exitCode === null && child.signalCode === null) {
     signalChild(child, "SIGKILL");
-    await Promise.race([once(child, "exit"), delay(5_000)]);
+    await waitForChildExit(child, 5_000);
   }
 }
 
@@ -542,9 +575,37 @@ async function verifyOutboxDispatch(): Promise<void> {
   if (failed) throw new Error(failureMessage);
 }
 
+/**
+ * The Strategy lane needs the test-only fake and Inngest's function engine,
+ * neither of which is reachable from the production composition root. Run its
+ * explicit integration helper under React's server condition and expose only
+ * its exit status to this smoke-test process.
+ */
+async function verifyStrategyGeneration(): Promise<void> {
+  const child = spawn(
+    process.execPath,
+    ["--conditions=react-server", "--import", "tsx", strategyIntegrationScript],
+    {
+      cwd: repositoryRoot,
+      detached: process.platform !== "win32",
+      stdio: "ignore",
+    },
+  );
+  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
+  if (result === null) {
+    await stopChild(child, strategyCleanupTimeoutMilliseconds);
+    throw new Error(failureMessage);
+  }
+  const [exitCode, signal] = result;
+  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
+}
+
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
   const children: ChildProcess[] = [];
   try {
+    // Run the direct function engines before the dev server can schedule A4's
+    // minute trigger against the same synthetic outbox row.
+    await verifyStrategyGeneration();
     const workflows = startPnpm(["--filter", "@provena/workflows", "start"]);
     children.push(workflows);
     await waitForJson(
@@ -566,7 +627,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
       "http://127.0.0.1:3001/api/inngest",
       (body, response) =>
         response.status === 200 &&
-        body.function_count === 12 &&
+        body.function_count === 15 &&
         body.mode === "dev",
       workflows,
       { headers: { Accept: "application/json" } },
