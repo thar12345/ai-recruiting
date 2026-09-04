@@ -503,9 +503,11 @@ test.describe("persisted Strategy workspace", () => {
       name: /target_titles/iu,
     });
     await expect(
-      hardDialog.getByText("Current employment: current_target", {
-        exact: true,
-      }),
+      hardDialog
+        .getByRole("region", {
+          name: strategy.review.editor.beforeStructure,
+        })
+        .getByText("Current employment: current_target", { exact: true }),
     ).toBeVisible();
     await expect(hardDialog.getByRole("checkbox")).toHaveCount(2);
     for (const structuralId of ["current_target", "current_target_predicate"]) {

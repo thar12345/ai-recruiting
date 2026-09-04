@@ -7,6 +7,10 @@ import {
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import {
+  localWebDatabaseUrl,
+  localWorkerDatabaseUrl,
+} from "../../../scripts/local/environment.js";
 
 const fixtureFailureMessage = "Synthetic Strategy fixture failed.";
 
@@ -626,17 +630,16 @@ function optionalUuid(value: unknown): string | null | undefined {
 export async function readStrategyFixtureReadiness(
   fixture: Pick<StrategyFixture, "roleId">,
 ): Promise<StrategyFixtureReadinessEvidence> {
-  const owner = new Client({
+  const worker = new Client({
     application_name: "provena_e2e_strategy_readiness",
-    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionString: localWorkerDatabaseUrl,
     connectionTimeoutMillis: 10_000,
     query_timeout: 10_000,
   });
   try {
-    await owner.connect();
-    await owner.query("begin transaction read only");
-    await owner.query("set local role provena_worker");
-    const result = await owner.query<{
+    await worker.connect();
+    await worker.query("begin transaction read only");
+    const result = await worker.query<{
       approvalId: string | null;
       companyBrainVersionId: string | null;
       contentChecksum: string | null;
@@ -677,7 +680,7 @@ export async function readStrategyFixtureReadiness(
        from private.load_approved_strategy_for_sourcing($1::uuid) as loaded`,
       [fixture.roleId],
     );
-    await owner.query("commit");
+    await worker.query("commit");
     const row = result.rows[0];
     const roleId = optionalUuid(row?.roleId);
     const strategyId = optionalUuid(row?.strategyId);
@@ -735,10 +738,10 @@ export async function readStrategyFixtureReadiness(
       strategyVersionId,
     });
   } catch (error) {
-    await owner.query("rollback").catch(() => undefined);
+    await worker.query("rollback").catch(() => undefined);
     throw new Error(fixtureFailureMessage, { cause: error });
   } finally {
-    await owner.end().catch(() => undefined);
+    await worker.end().catch(() => undefined);
   }
 }
 
@@ -747,6 +750,7 @@ export async function advanceStrategyFixtureRoleBrain(
   fixture: Pick<StrategyFixture, "roleBrainId" | "roleId">,
   member: Readonly<{ authUserId: string; memberId: string }>,
 ): Promise<string> {
+  let web: Client | undefined;
   const owner = new Client({
     application_name: "provena_e2e_strategy_advance_role_brain",
     connectionString: resolveLocalDatabaseConnectionUrl(),
@@ -838,9 +842,16 @@ export async function advanceStrategyFixtureRoleBrain(
       emptySection("seniority"),
       emptySection("selling_point"),
     ]);
-    await owner.query("reset role");
-    await owner.query("set local role provena_web");
-    const edited = await owner.query<{
+    await owner.query("commit");
+    web = new Client({
+      application_name: "provena_e2e_strategy_advance_role_brain_web",
+      connectionString: localWebDatabaseUrl,
+      connectionTimeoutMillis: 10_000,
+      query_timeout: 10_000,
+    });
+    await web.connect();
+    await web.query("begin");
+    const edited = await web.query<{
       outcome: string;
       version_id: string | null;
     }>(
@@ -870,7 +881,7 @@ export async function advanceStrategyFixtureRoleBrain(
     ) {
       throw new Error(fixtureFailureMessage);
     }
-    const approved = await owner.query<{ outcome: string }>(
+    const approved = await web.query<{ outcome: string }>(
       `select approved.outcome
        from private.approve_role_brain(
          $1::uuid, $2::uuid, $3::uuid, $4::bigint, $5::uuid, $6::uuid
@@ -890,12 +901,16 @@ export async function advanceStrategyFixtureRoleBrain(
     ) {
       throw new Error(fixtureFailureMessage);
     }
-    await owner.query("commit");
+    await web.query("commit");
     return versionId;
   } catch (error) {
+    if (web !== undefined) {
+      await web.query("rollback").catch(() => undefined);
+    }
     await owner.query("rollback").catch(() => undefined);
     throw new Error(fixtureFailureMessage, { cause: error });
   } finally {
+    if (web !== undefined) await web.end().catch(() => undefined);
     await owner.end().catch(() => undefined);
   }
 }
