@@ -51,11 +51,24 @@ refuses a launched campaign, contacts no provider and appends no outbox row.
 are sanitised by `packages/domain/src/campaign-copy` before they reach the
 command, and a coarse markup check in the database refuses a tag outside `p`,
 `br`, `a`, `ul` and `li` as a backstop. The Sequence card on the Role Outreach
-tab is a read-only live projection of what is stored: the collapsed line, the
-status pill, the version and each step's day and subject. Nothing writes a
-sequence from the interface yet — the editor is a later slice — and no drafting
-agent exists, so the drafting and draft-failed states of that card are not
-built. The launch gate reads the stored copy through
+tab reads the stored sequence and, once the Role Brain is approved and the
+campaign is not launched, is the editor: an active Member writes two or three
+steps by hand and saves them through `saveCampaignSequenceAction`, and every
+save appends a version. The body is a hand-built `contenteditable` with a link
+and a bullet-list button; the stored copy crosses as the sanitiser's document
+model and is rendered as elements, because this deployable may not inject or
+parse markup. A save posts the canonical form when the browser can produce one
+and the document's own markup when it cannot, and the server sanitiser is the
+authority either way: an unregistered variable, a link that is not `https:` or
+`mailto:`, a missing subject on the first step and two steps on the same day are
+refused by name against the field at fault, and a stale lock version is refused
+as a conflict that names whoever saved first and overwrites nothing. Nothing
+drafts a sequence yet, so the drafting and draft-failed states of that card are
+not built, and version history, the preview and the client-review tick are later
+slices. `apps/web/e2e/campaign-copy-conformance.spec.ts` is the second executor
+of the copy conformance table: it drives the real editor in Chromium, and skips
+only the markup-budget row, which is spent on a source string the editor never
+holds. The launch gate reads the stored copy through
 `private.campaign_sequence_is_sendable`, the same function the Outreach tab's
 sending summary reports, so the screen names the gate the command would.
 

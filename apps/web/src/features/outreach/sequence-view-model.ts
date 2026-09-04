@@ -1,7 +1,9 @@
 import type {
+  CampaignBodySanitizerPort,
   CampaignSequenceSnapshot,
   CampaignVersionOrigin,
 } from "@provena/application";
+import type { CampaignBodyModel } from "@provena/domain";
 
 /**
  * The serialisable shape the Sequence card renders. Everything it shows is
@@ -46,11 +48,14 @@ export type CampaignSequenceSummaryLine =
   | Readonly<{ kind: "paused_for_editing" }>;
 
 /**
- * One stored step, without its body. The body is canonical HTML and the preview
- * may not inject markup, so rendering it needs the document model the preview
- * renderer produces rather than the string.
+ * One stored step. The body crosses as the document model rather than as its
+ * canonical HTML because nothing in this deployable may inject markup: both the
+ * editor, which renders the stored copy into its contenteditable, and any later
+ * preview build elements from this model instead.
  */
 export type CampaignSequenceStepView = Readonly<{
+  /** Empty when the stored body no longer satisfies the policy that stored it. */
+  body: CampaignBodyModel;
   dayOffset: number;
   id: string;
   position: number;
@@ -151,10 +156,25 @@ function toSummaryLine(
   });
 }
 
+/**
+ * The stored body is canonical, so re-sanitising it is a fixed point: this asks
+ * the one parser for the document model, it does not decide anything again. A
+ * body the policy has since stopped accepting comes back empty rather than
+ * throwing, because a version already written is not a page that cannot load.
+ */
+function toBodyModel(
+  sanitizer: CampaignBodySanitizerPort,
+  body: string,
+): CampaignBodyModel {
+  const result = sanitizer.sanitizeBody(body);
+  return result.ok ? result.model : Object.freeze([]);
+}
+
 export function toCampaignSequenceView(
   snapshot: CampaignSequenceSnapshot,
   roleId: string,
   now: Date,
+  sanitizer: CampaignBodySanitizerPort,
 ): CampaignSequenceView {
   const version = snapshot.currentVersion;
   return Object.freeze({
@@ -172,6 +192,7 @@ export function toCampaignSequenceView(
             steps: Object.freeze(
               version.steps.map((step) =>
                 Object.freeze({
+                  body: toBodyModel(sanitizer, step.body),
                   dayOffset: step.dayOffset,
                   id: step.id,
                   position: step.position,

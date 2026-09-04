@@ -1,5 +1,12 @@
 import { fireEvent, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// The editor the card now renders reaches the Server Action module, which is
+// `server-only`. Mocking the module keeps this file about what the card shows.
+const actions = vi.hoisted(() => ({
+  saveCampaignSequenceAction: vi.fn(),
+}));
+vi.mock("@/features/outreach/sequence-actions", () => actions);
 
 import englishMessages from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -23,6 +30,14 @@ const now = new Date("2026-09-04T12:00:00.000Z");
 
 function step(position: number, dayOffset: number, subject: string | null) {
   return Object.freeze({
+    body: Object.freeze([
+      Object.freeze({
+        children: Object.freeze([
+          Object.freeze({ kind: "text" as const, text: `Step ${position}.` }),
+        ]),
+        kind: "paragraph" as const,
+      }),
+    ]),
     dayOffset,
     id: `44444444-4444-4444-8444-44444444444${position}`,
     position,
@@ -165,14 +180,16 @@ describe("the collapsed sequence line", () => {
 });
 
 describe("the expanded sequence card", () => {
+  // The read-only list is what a CPL sees when the card cannot be edited. A
+  // Brain that is a draft again after an edit is that state with copy already
+  // written, which is why this reads the stored steps rather than the editor.
   it("shows the version, who wrote it and each step's day and subject", () => {
     renderWithIntl(
       <SequenceCard
-        view={view({
-          dayOffsets: [0, 3, 7],
-          kind: "unreviewed",
-          stepCount: 3,
-        })}
+        view={view(
+          { dayOffsets: [0, 3, 7], kind: "unreviewed", stepCount: 3 },
+          { roleBrainApproved: false },
+        )}
       />,
     );
     expect(
@@ -215,7 +232,11 @@ describe("the expanded sequence card", () => {
       <SequenceCard
         view={view(
           { kind: "not_written" },
-          { currentVersion: null, currentVersionId: null },
+          {
+            currentVersion: null,
+            currentVersionId: null,
+            roleBrainApproved: false,
+          },
         )}
       />,
     );
@@ -243,9 +264,23 @@ describe("the expanded sequence card", () => {
     ).not.toBeInTheDocument();
   });
 
-  // A reviewed or live sequence collapses so the tab leads with what is next.
-  it("opens on the states a CPL came to act on and stays shut on the others", () => {
+  // PRD V1-OUT-8. An approved Brain is what turns the card into the editor,
+  // and a launched campaign keeps it read-only whatever the Brain says.
+  it("becomes the editor once the Brain is approved, and not before", () => {
     const { unmount } = renderWithIntl(
+      <SequenceCard
+        view={view(
+          { dayOffsets: [0, 3, 7], kind: "unreviewed", stepCount: 3 },
+          { roleBrainApproved: false },
+        )}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: sequence.editor.save }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    renderWithIntl(
       <SequenceCard
         view={view({
           dayOffsets: [0, 3, 7],
@@ -254,17 +289,35 @@ describe("the expanded sequence card", () => {
         })}
       />,
     );
+    expect(
+      screen.getByRole("button", { name: sequence.editor.save }),
+    ).toBeVisible();
+  });
+
+  // A reviewed or live sequence collapses so the tab leads with what is next.
+  it("opens on the states a CPL came to act on and stays shut on the others", () => {
+    const { unmount } = renderWithIntl(
+      <SequenceCard
+        view={view(
+          { dayOffsets: [0, 3, 7], kind: "unreviewed", stepCount: 3 },
+          { roleBrainApproved: false },
+        )}
+      />,
+    );
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
     unmount();
 
     renderWithIntl(
       <SequenceCard
-        view={view({
-          kind: "reviewed",
-          reviewedAt: "2026-09-02T16:10:00.000Z",
-          reviewedBy: "Sam Whitfield",
-          stepCount: 3,
-        })}
+        view={view(
+          {
+            kind: "reviewed",
+            reviewedAt: "2026-09-02T16:10:00.000Z",
+            reviewedBy: "Sam Whitfield",
+            stepCount: 3,
+          },
+          { roleBrainApproved: false },
+        )}
       />,
     );
     expect(screen.queryByRole("listitem")).not.toBeInTheDocument();

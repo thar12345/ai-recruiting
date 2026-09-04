@@ -155,6 +155,9 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
 
 const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["apps/web/e2e/app.spec.ts", new Set(["getComputedStyle", "localStorage"])],
+  // One conformance case carries a script that would open a dialog and stall
+  // the run; the spec neutralises it rather than editing the case.
+  ["apps/web/e2e/campaign-copy-conformance.spec.ts", new Set(["alert"])],
   [
     "apps/web/e2e/design-system.dev.spec.ts",
     new Set(["getComputedStyle", "localStorage"]),
@@ -162,6 +165,13 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
     "apps/web/src/components/ui/sidebar.tsx",
     new Set(["addEventListener", "removeEventListener"]),
+  ],
+  // The sequence editor is a `contenteditable`: the toolbar acts on the live
+  // selection, and `screens.md` SC11 warns before a page with unsaved copy is
+  // left. Neither has a React equivalent.
+  [
+    "apps/web/src/features/outreach/components/sequence-editor.tsx",
+    new Set(["addEventListener", "getSelection", "removeEventListener"]),
   ],
   ["apps/web/src/hooks/use-mobile.ts", new Set(["matchMedia"])],
   ["packages/domain/src/role-brain-transcript.ts", new Set(["crypto"])],

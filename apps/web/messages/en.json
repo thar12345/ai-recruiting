@@ -1975,6 +1975,68 @@
         "paused": {
           "alertTitle": "Nothing is sending",
           "alertDescription": "While this campaign is paused nothing goes out. Candidates who enter the sequence after you resume receive this version."
+        },
+        "editor": {
+          "save": "Save",
+          "formLabel": "Sequence copy",
+          "savePending": "Saving…",
+          "unsaved": "Unsaved changes",
+          "saved": "All changes saved",
+          "dayOffsetIncomplete": "Every step needs a whole number of days before this can be saved.",
+          "addStep": "Add step",
+          "addStepDisabled": "A sequence is at most {maximum, number} emails. Remove one to add another.",
+          "removeStep": "Remove",
+          "dayLabel": "Day",
+          "dayDescription": "Days after the first email. The first is day 0, the last no later than day 14.",
+          "subjectLabel": "Subject",
+          "subjectDescription": "Only the first email carries a subject; the follow-ups reply on its thread.",
+          "inheritedSubject": "Re: {subject}",
+          "inheritedSubjectPending": "Re: the first email's subject",
+          "inheritedSubjectDescription": "Inherited from the first email, because this one replies on its thread.",
+          "bodyLabel": "Email",
+          "bodyDescription": "Links must be https:// or mailto:. Only registered variables are substituted before sending.",
+          "toolbarLabel": "Formatting",
+          "toolbar": {
+            "link": "Link",
+            "bulletList": "Bullet list"
+          },
+          "link": {
+            "title": "Insert a link",
+            "description": "The selected words become the link. With nothing selected the address is inserted as its own link.",
+            "urlLabel": "Address",
+            "urlHint": "An https:// address, or a mailto: address.",
+            "confirm": "Insert link",
+            "cancel": "Cancel",
+            "close": "Close the link dialog"
+          },
+          "limits": "A subject is at most {subjectMaximum, number} characters and an email at most {bodyMaximum, number}.",
+          "feedback": {
+            "refusedTitle": "This sequence was not saved",
+            "saved": "Saved as version {version, number}. The client review tick is cleared until someone reviews this version.",
+            "unchanged": "Nothing changed, so no new version was written and the client review is untouched.",
+            "campaignLocked": "This campaign is live, so its copy cannot change. Pause it to edit.",
+            "roleBrainNotApproved": "The Role Brain is not approved, so no copy can be saved against it yet.",
+            "notFound": "This role no longer has a stored record, so there is nothing to save against.",
+            "invalidRequest": "This sequence could not be read. Reload the page and try again; nothing has been changed.",
+            "unavailable": "The sequence could not be saved. Nothing has been changed; reload the page and try again."
+          }
+        },
+        "refusals": {
+          "unregisteredVariable": "Step {step, number} uses a variable that doesn't exist: {token}. Available: {available}.",
+          "insecureLink": "Step {step, number} has a link that isn't https. {href} — links must be https:// or mailto:.",
+          "malformedLink": "Step {step, number} has a link that is not an address. {href} — write the whole address, starting https://.",
+          "linkContainsVariable": "Step {step, number} has a variable inside a link. {href} — a variable is substituted in the words, never in the address.",
+          "missingSubject": "Step {step, number} needs a subject. Only the first email carries one; the follow-ups reply on its thread.",
+          "subjectTooLong": "Step {step, number} has a subject of {characters, number} characters, and a subject is at most {maximum, number}.",
+          "followUpHasSubject": "Step {step, number} carries a subject of its own. Only the first email has one; the follow-ups reply on its thread.",
+          "dayCollision": "Step {step, number} is on day {day, number}, the same as step {previousStep, number}. Each step goes out at least a day after the one before it, and no later than day {maximum, number}.",
+          "dayOutOfRange": "Step {step, number} is on day {day, number}. A step goes out between day 0 and day {maximum, number}.",
+          "stepCount": "A sequence is {minimum, number} or {maximum, number} emails, and this one has {count, number}.",
+          "bodyEmpty": "Step {step, number} has no words in it.",
+          "bodyTooLong": "Step {step, number} is {characters, number} characters, and an email is at most {maximum, number}.",
+          "bodyTooComplex": "Step {step, number} carries more formatting than an email can hold. Paste it as plain text and format it here.",
+          "conflict": "{author} saved a change while this was open. Nothing was overwritten. Reload to see their version, then reapply your edits.",
+          "conflictUnattributed": "Someone else saved a change while this was open. Nothing was overwritten. Reload to see their version, then reapply your edits."
         }
       },
       "sending": {

@@ -3,6 +3,7 @@ import "server-only";
 import { loadCampaignSequence } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
+import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
 
 import {
   toCampaignSequenceView,
@@ -43,7 +44,12 @@ export async function loadCampaignSequenceData(
 
     return Object.freeze({
       status: "ready",
-      view: toCampaignSequenceView(result.snapshot, roleId, new Date()),
+      view: toCampaignSequenceView(
+        result.snapshot,
+        roleId,
+        new Date(),
+        campaignBodySanitizer,
+      ),
     });
   } catch {
     await database?.close().catch(() => undefined);

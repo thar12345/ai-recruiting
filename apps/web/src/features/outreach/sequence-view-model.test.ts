@@ -6,7 +6,44 @@ import type {
   CampaignVersionSnapshot,
 } from "@provena/application";
 
+import type { CampaignBodySanitizerPort } from "@provena/application";
+import { sanitizeCampaignBodyTree } from "@provena/domain";
+
 import { toCampaignSequenceView } from "@/features/outreach/sequence-view-model";
+
+/**
+ * A sanitiser that reads each stored body as one paragraph of literal text.
+ * The real one is parse5 behind `@provena/integrations`, which pulls in
+ * `server-only` and cannot be imported here; what the parse produces is covered
+ * by the conformance table in that package. What this file covers is that the
+ * projection asks for a document model at all and puts it on the right step.
+ */
+const sanitizer: CampaignBodySanitizerPort = Object.freeze({
+  sanitizeBody: (html: string) =>
+    sanitizeCampaignBodyTree([
+      Object.freeze({
+        attributes: Object.freeze([]),
+        children: Object.freeze([
+          Object.freeze({ kind: "text" as const, text: html }),
+        ]),
+        kind: "element" as const,
+        tagName: "p",
+      }),
+    ]),
+});
+
+function project(
+  snapshotValue: CampaignSequenceSnapshot,
+  roleIdValue: string,
+  nowValue: Date,
+) {
+  return toCampaignSequenceView(
+    snapshotValue,
+    roleIdValue,
+    nowValue,
+    sanitizer,
+  );
+}
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 const campaignId = "22222222-2222-4222-8222-222222222222";
@@ -73,23 +110,25 @@ describe("the collapsed sequence line", () => {
       snapshot({ currentVersion: null, currentVersionId: null }),
       snapshot({ currentVersion: version({ steps: Object.freeze([]) }) }),
     ]) {
-      expect(toCampaignSequenceView(empty, roleId, now).summaryLine).toEqual({
+      expect(project(empty, roleId, now).summaryLine).toEqual({
         kind: "not_written",
       });
     }
   });
 
   it("reports a written sequence that no client has seen", () => {
-    expect(toCampaignSequenceView(snapshot(), roleId, now).summaryLine).toEqual(
-      { dayOffsets: [0, 3, 7], kind: "unreviewed", stepCount: 3 },
-    );
+    expect(project(snapshot(), roleId, now).summaryLine).toEqual({
+      dayOffsets: [0, 3, 7],
+      kind: "unreviewed",
+      stepCount: 3,
+    });
   });
 
   // PRD V1-OUT-28: the tick is a pointer at an exact version, so a sequence
   // that moved on since the client saw it is unreviewed again.
   it("reports a stale review as unreviewed", () => {
     expect(
-      toCampaignSequenceView(
+      project(
         snapshot({
           clientReviewedAt: new Date("2026-09-02T16:10:00.000Z"),
           clientReviewedByName: "Sam Whitfield",
@@ -103,7 +142,7 @@ describe("the collapsed sequence line", () => {
 
   it("names the reviewer and the day the client signed off", () => {
     expect(
-      toCampaignSequenceView(
+      project(
         snapshot({
           clientReviewedAt: new Date("2026-09-02T16:10:00.000Z"),
           clientReviewedByName: "Sam Whitfield",
@@ -122,7 +161,7 @@ describe("the collapsed sequence line", () => {
 
   it("reports a launched campaign as live, with the version that is sending", () => {
     expect(
-      toCampaignSequenceView(
+      project(
         snapshot({
           clientReviewedAt: new Date("2026-09-02T16:10:00.000Z"),
           clientReviewedByName: "Sam Whitfield",
@@ -146,7 +185,7 @@ describe("the collapsed sequence line", () => {
   // so before it says anything about review or version.
   it("puts a pause ahead of every other fact", () => {
     expect(
-      toCampaignSequenceView(
+      project(
         snapshot({
           clientReviewedAt: new Date("2026-09-02T16:10:00.000Z"),
           clientReviewedByName: "Sam Whitfield",
@@ -164,7 +203,7 @@ describe("the collapsed sequence line", () => {
 
 describe("the sequence view", () => {
   it("crosses the lock version as a decimal string and times as ISO", () => {
-    const view = toCampaignSequenceView(
+    const view = project(
       snapshot({ lockVersion: BigInt("9007199254740993") }),
       roleId,
       now,
@@ -175,7 +214,7 @@ describe("the sequence view", () => {
   });
 
   it("carries no lock version for a Role whose campaign is not open", () => {
-    const view = toCampaignSequenceView(
+    const view = project(
       snapshot({
         campaignId: null,
         currentVersion: null,
@@ -190,12 +229,19 @@ describe("the sequence view", () => {
     expect(view.summaryLine).toEqual({ kind: "not_written" });
   });
 
-  // A body is canonical HTML and the preview may not inject markup, so the
-  // card is given the days and subjects and not the copy.
-  it("projects each step without its body", () => {
-    const view = toCampaignSequenceView(snapshot(), roleId, now);
+  // The editor renders the stored copy into a `contenteditable`, and this
+  // deployable may not inject markup, so the body crosses as the document model
+  // rather than as its canonical HTML.
+  it("projects each step with its body as a document model", () => {
+    const view = project(snapshot(), roleId, now);
     expect(view.currentVersion?.steps).toEqual([
       {
+        body: [
+          {
+            children: [{ kind: "text", text: "<p>Step 1.</p>" }],
+            kind: "paragraph",
+          },
+        ],
         dayOffset: 0,
         id: "55555555-5555-4555-8555-555555555551",
         position: 1,
@@ -203,6 +249,12 @@ describe("the sequence view", () => {
         variables: [],
       },
       {
+        body: [
+          {
+            children: [{ kind: "text", text: "<p>Step 2.</p>" }],
+            kind: "paragraph",
+          },
+        ],
         dayOffset: 3,
         id: "55555555-5555-4555-8555-555555555552",
         position: 2,
@@ -210,6 +262,12 @@ describe("the sequence view", () => {
         variables: [],
       },
       {
+        body: [
+          {
+            children: [{ kind: "text", text: "<p>Step 3.</p>" }],
+            kind: "paragraph",
+          },
+        ],
         dayOffset: 7,
         id: "55555555-5555-4555-8555-555555555553",
         position: 3,
@@ -221,11 +279,8 @@ describe("the sequence view", () => {
 
   it("carries the Role Brain approval the editor is gated on", () => {
     expect(
-      toCampaignSequenceView(
-        snapshot({ roleBrainApproved: false }),
-        roleId,
-        now,
-      ).roleBrainApproved,
+      project(snapshot({ roleBrainApproved: false }), roleId, now)
+        .roleBrainApproved,
     ).toBe(false);
   });
 });

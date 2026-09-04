@@ -148,10 +148,15 @@ the client-review pointer. A save whose content hash matches the current version
 writes nothing, a replayed idempotency key answers with the version it wrote, a
 stale pointer is a conflict, and a launched campaign is refused. It re-checks
 that the Role Brain is approved, contacts no provider and appends no outbox row.
-The Sequence card on the Role Outreach tab is a read-only live projection of
-what is stored: the collapsed line, the status pill, the version and each step's
-day and subject. Nothing writes a sequence from the interface yet, and no
-drafting agent exists.
+The Sequence card on the Role Outreach tab reads the stored sequence and, once
+the Role Brain is approved and the campaign is not launched, is the editor: an
+active Member writes two or three steps by hand and saves them, and every save
+appends a version. The body is a hand-built `contenteditable`; the stored copy
+crosses as the sanitiser's document model and is rendered as elements, because
+this deployable may neither inject nor parse markup. The server sanitiser is the
+authority on what may be stored, and its refusals name the step and the offending
+token against the field at fault. Nothing drafts a sequence yet, and version
+history, the preview and the client-review tick are later slices.
 
 The constraint trigger `roles_archive_stops_campaign` stops a Role's
 campaign if the Role is archived and leaves its domain and mailboxes attached,

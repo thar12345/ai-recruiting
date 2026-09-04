@@ -34,6 +34,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { SequenceEditor } from "@/features/outreach/components/sequence-editor";
 import type {
   CampaignSequenceStepView,
   CampaignSequenceSummaryLine,
@@ -49,10 +50,9 @@ import type {
  * The line itself is decided in the view model rather than here, so the card
  * and any future register cannot phrase the same state differently.
  *
- * The expanded card is read-only. It shows what is stored -- the version, who
- * wrote it, when, and each step's day and subject -- and not the copy itself:
- * a body is canonical HTML, the preview may not inject markup, and rendering
- * one needs the document model the preview renderer produces.
+ * The expanded card is the editor once the Role Brain is approved, and read-only
+ * otherwise. A launched campaign stays read-only whatever the Brain says: it is
+ * sending the version it launched, and pausing to edit is a later slice.
  */
 
 const originKeys = Object.freeze({
@@ -178,6 +178,10 @@ export function SequenceCard({
   const summaryText = useSummaryText();
   const version = view.currentVersion;
   const hasSteps = version !== null && version.steps.length > 0;
+  // PRD V1-OUT-27. Nothing is written against a Brain nobody approved, and the
+  // command refuses it at the door, so the card explains rather than offering
+  // an editor whose save could only be refused.
+  const editable = view.roleBrainApproved && view.summaryLine.kind !== "live";
   // A sequence still waiting for a client, or one nobody has written, is the
   // one a CPL came to the tab to act on. Once it is reviewed or live the card
   // leads with its line and stays out of the way.
@@ -235,37 +239,40 @@ export function SequenceCard({
             )}
 
             {hasSteps ? (
-              <div className="flex flex-col gap-3">
-                <p className="text-xs text-muted-foreground">
-                  {version.authorName === null
-                    ? t("version.lineUnattributed", {
-                        date: format.dateTime(
-                          new Date(version.createdAt),
-                          "shortDateTime",
-                        ),
-                        origin: t(
-                          `version.origins.${originKeys[version.origin]}`,
-                        ),
-                        version: version.versionNumber,
-                      })
-                    : t("version.line", {
-                        author: version.authorName,
-                        date: format.dateTime(
-                          new Date(version.createdAt),
-                          "shortDateTime",
-                        ),
-                        origin: t(
-                          `version.origins.${originKeys[version.origin]}`,
-                        ),
-                        version: version.versionNumber,
-                      })}
-                </p>
-                <ul className="flex list-none flex-col gap-2 p-0">
-                  {version.steps.map((step) => (
-                    <StepRow key={step.id} step={step} />
-                  ))}
-                </ul>
-              </div>
+              <p className="text-xs text-muted-foreground">
+                {version.authorName === null
+                  ? t("version.lineUnattributed", {
+                      date: format.dateTime(
+                        new Date(version.createdAt),
+                        "shortDateTime",
+                      ),
+                      origin: t(
+                        `version.origins.${originKeys[version.origin]}`,
+                      ),
+                      version: version.versionNumber,
+                    })
+                  : t("version.line", {
+                      author: version.authorName,
+                      date: format.dateTime(
+                        new Date(version.createdAt),
+                        "shortDateTime",
+                      ),
+                      origin: t(
+                        `version.origins.${originKeys[version.origin]}`,
+                      ),
+                      version: version.versionNumber,
+                    })}
+              </p>
+            ) : null}
+
+            {editable ? (
+              <SequenceEditor view={view} />
+            ) : hasSteps ? (
+              <ul className="flex list-none flex-col gap-2 p-0">
+                {version.steps.map((step) => (
+                  <StepRow key={step.id} step={step} />
+                ))}
+              </ul>
             ) : (
               <Empty className="min-h-36 border">
                 <EmptyHeader>
