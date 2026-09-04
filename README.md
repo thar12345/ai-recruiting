@@ -185,9 +185,18 @@ inputs, append one IDs-only outbox row, and use fenced claim, heartbeat,
 completion, failure, dead-letter, and recovery functions. With an explicitly
 injected test fake, the A4 worker persists one immutable schema-v2 unapproved
 Strategy without approval or Feedback. The production workflow route always
-injects the unavailable Strategy generator, and no checked web action invokes
-the command yet, so this slice makes no A4 provider call and leaves the Sourcing
-screen fixture-backed.
+injects the unavailable Strategy generator, so this slice makes no A4 provider
+call. The live Role Sourcing page loads that persisted workspace through an
+active-Member-pair-checked read and submits exact generation or eligible retry
+commands without accepting a prompt. It distinguishes queued, processing,
+retrying, unreviewed, stale, legacy, inactive, failed, dead-lettered, and
+transport-unavailable states and shows stored version, Brain, prompt, model,
+usage, and grounding-reference provenance without invented names. Its
+post-commit outbox wake is best-effort; durable intent remains canonical. Direct
+edit, approval, and Strategy chat are not implemented yet, so generated content
+is unreviewed and cannot make A5 ready. The sourcing-run/candidate/import region
+is explicitly labelled sample data, contains no links or forms, and every
+control is disabled.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression persists through active-Member-pair-checked protected functions for
@@ -353,7 +362,7 @@ provider-account activation remain inactive until separately approved.
 | `/not-authorized`                  | generic Auth denial transition with logout               |
 | `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake   |
 | `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review     |
-| `/roles/[roleId]/sourcing`         | strategy, sourcing runs, results, and imports            |
+| `/roles/[roleId]/sourcing`         | live Strategy generation + disabled A5 sample            |
 | `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue |
 | `/roles/[roleId]/candidates`       | candidate table and detail drawer                        |
 | `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression      |

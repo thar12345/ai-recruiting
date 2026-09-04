@@ -89,6 +89,14 @@ on `/companies` are labelled, non-navigable previews and cannot masquerade as
 stored detail. A3 uses deterministic initials rather than Crunchbase logos; no
 Crunchbase integration or hosted provider activation has been performed.
 
+The Role Sourcing screen keeps the `2f` composition while drawing a hard truth
+boundary through it. The Strategy card is a live, independently failing
+PostgreSQL-backed workspace with exact generation/retry state and provenance.
+Direct edit, approval, and agent chat remain absent until their A4 slices. The
+run, candidate, expansion, review, and import composition below it remains only
+a static A5 design preview: it is labelled “Sourcing preview — sample data, not
+saved.” and every control is disabled and non-submitting.
+
 The checked revocation guarantee is application denial on the next guarded
 request. The web runtime has no Auth Admin credential and does not globally
 delete Supabase sessions, so the source wireframe's stronger “signs that account

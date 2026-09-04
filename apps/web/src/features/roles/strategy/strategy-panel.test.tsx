@@ -1,0 +1,432 @@
+import type {
+  StrategyWorkspaceGenerationSnapshot,
+  StrategyWorkspaceSnapshot,
+  StrategyWorkspaceVersionSnapshot,
+} from "@provena/application";
+import {
+  syntheticStrategyContent,
+  syntheticStrategyGrounding,
+} from "@provena/testkit";
+import { screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  refresh: vi.fn(),
+  request: vi.fn(),
+  retry: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: mocks.refresh }),
+}));
+
+vi.mock("@/features/roles/strategy/strategy-generation-actions", () => ({
+  requestStrategyGenerationAction: mocks.request,
+  retryStrategyGenerationAction: mocks.retry,
+}));
+
+import { renderWithIntl } from "@/test/render-with-intl";
+
+import { StrategyPanel, StrategyPanelSkeleton } from "./strategy-panel";
+
+const ids = Object.freeze({
+  approval: "00000000-0000-4000-8000-000000000901",
+  company: "00000000-0000-4000-8000-000000000401",
+  companyBrain: "00000000-0000-4000-8000-000000000403",
+  companyBrainVersion: "00000000-0000-4000-8000-000000000402",
+  idempotency: "00000000-0000-4000-8000-000000000601",
+  job: "00000000-0000-4000-8000-000000000801",
+  member: "00000000-0000-4000-8000-000000000101",
+  role: "00000000-0000-4000-8000-000000000301",
+  roleBrain: "00000000-0000-4000-8000-000000000501",
+  roleBrainVersion: "00000000-0000-4000-8000-000000000502",
+  strategy: "00000000-0000-4000-8000-000000000701",
+  strategyVersion: "00000000-0000-4000-8000-000000000702",
+});
+
+function version(
+  overrides: Partial<StrategyWorkspaceVersionSnapshot> = {},
+): StrategyWorkspaceVersionSnapshot {
+  return Object.freeze({
+    aiRun: Object.freeze({
+      id: "00000000-0000-4000-8000-000000000804",
+      inputTokenCount: 418,
+      model: "synthetic-model",
+      outputTokenCount: 233,
+      promptVersionId: "00000000-0000-4000-8000-000000000805",
+      provider: "synthetic-provider",
+      usageMeasurementStatus: "reported",
+    }),
+    companyBrainVersionId: ids.companyBrainVersion,
+    content: syntheticStrategyContent,
+    contentChecksum: "b".repeat(64),
+    createdAt: new Date("2026-09-03T12:00:00.000Z"),
+    creationChannel: "brain_generation",
+    criteriaDisplayText: "Prioritize outbound builders.\nExclude current AEs.",
+    criteriaSchemaVersion: 1,
+    filtersDisplayText: "Current title is BDR or SDR.\nCountry is Canada.",
+    filtersSchemaVersion: 1,
+    grounding: syntheticStrategyGrounding,
+    groundingChecksum: "c".repeat(64),
+    id: ids.strategyVersion,
+    initiatedByMemberId: ids.member,
+    mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v1",
+    parentVersionId: null,
+    reason: null,
+    roleBrainVersionId: ids.roleBrainVersion,
+    schemaVersion: 2,
+    snapshotChecksum: "d".repeat(64),
+    versionNumber: 3,
+    ...overrides,
+  });
+}
+
+function generation(
+  overrides: Partial<StrategyWorkspaceGenerationSnapshot> = {},
+): StrategyWorkspaceGenerationSnapshot {
+  return Object.freeze({
+    attemptNumber: 1,
+    completedAt: new Date("2026-09-03T12:00:05.000Z"),
+    correlationId: "00000000-0000-4000-8000-000000000802",
+    createdAt: new Date("2026-09-03T12:00:00.000Z"),
+    errorCode: null,
+    executionAttemptCount: 1,
+    heartbeatAt: new Date("2026-09-03T12:00:04.000Z"),
+    jobId: ids.job,
+    leaseExpiresAt: null,
+    outboxEventId: "00000000-0000-4000-8000-000000000803",
+    promptVersionId: "00000000-0000-4000-8000-000000000805",
+    retryEligible: false,
+    startedAt: new Date("2026-09-03T12:00:01.000Z"),
+    status: "succeeded",
+    triggerKind: "strategy_initial",
+    ...overrides,
+  });
+}
+
+function workspace(
+  overrides: Partial<StrategyWorkspaceSnapshot> = {},
+): StrategyWorkspaceSnapshot {
+  return Object.freeze({
+    company: Object.freeze({
+      id: ids.company,
+      name: "Synthetic Company",
+      status: "active",
+    }),
+    companyBrain: Object.freeze({
+      coverageState: "partial",
+      currentSchemaVersion: 2,
+      currentVersionId: ids.companyBrainVersion,
+      id: ids.companyBrain,
+    }),
+    currentVersion: version(),
+    generationEligible: false,
+    latestApproval: null,
+    latestGeneration: generation(),
+    role: Object.freeze({
+      id: ids.role,
+      status: "draft",
+      title: "Synthetic Role",
+    }),
+    roleBrain: Object.freeze({
+      currentSchemaVersion: 1,
+      currentVersionId: ids.roleBrainVersion,
+      id: ids.roleBrain,
+      latestApprovedVersionId: ids.roleBrainVersion,
+    }),
+    state: "generated_unreviewed",
+    strategy: Object.freeze({ id: ids.strategy, lockVersion: 4 }),
+    unavailableReason: null,
+    ...overrides,
+  });
+}
+
+describe("StrategyPanel", () => {
+  beforeEach(() => {
+    mocks.refresh.mockClear();
+  });
+
+  it("renders persisted Strategy blocks and provenance without later-ticket controls", () => {
+    renderWithIntl(
+      <StrategyPanel
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Strategy v3" }),
+    ).toHaveAttribute("id", "sourcing-strategy-title");
+    expect(screen.getByText("Unreviewed")).toBeInTheDocument();
+    const coverage = screen.getByRole("note");
+    expect(coverage).toHaveTextContent("Company Brain coverage is partial");
+    expect(coverage).toHaveTextContent("only supported Company Brain facts");
+
+    const filters = screen.getByRole("region", {
+      name: "Filters — who is in the pool",
+    });
+    const criteria = screen.getByRole("region", {
+      name: "Criteria — how the pool ranks",
+    });
+    expect(filters).toHaveTextContent("Current title is BDR or SDR");
+    expect(criteria).toHaveTextContent("Exclude current AEs");
+    expect(filters.parentElement).toHaveClass("lg:grid-cols-2");
+
+    expect(screen.getAllByText(ids.roleBrainVersion)).toHaveLength(2);
+    expect(screen.getAllByText(ids.companyBrainVersion)).toHaveLength(2);
+    expect(screen.getByText("synthetic-provider")).toBeInTheDocument();
+    expect(screen.getByText("synthetic-model")).toBeInTheDocument();
+    expect(
+      screen.getByText("418 input · 233 output tokens"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("7 evidence references")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /edit/iu }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /approve/iu }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("offers exact prompt-free initial generation only when eligible", () => {
+    renderWithIntl(
+      <StrategyPanel
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace({
+          companyBrain: Object.freeze({
+            coverageState: "partial",
+            currentSchemaVersion: 2,
+            currentVersionId: ids.companyBrainVersion,
+            id: ids.companyBrain,
+          }),
+          currentVersion: null,
+          generationEligible: true,
+          latestGeneration: null,
+          state: "not_started",
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Strategy" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Generate from Brain" }),
+    ).toBeEnabled();
+    expect(screen.getByText("No Strategy version yet")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("announces active generation through one status region", () => {
+    renderWithIntl(
+      <StrategyPanel
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace({
+          companyBrain: Object.freeze({
+            coverageState: "partial",
+            currentSchemaVersion: 2,
+            currentVersionId: ids.companyBrainVersion,
+            id: ids.companyBrain,
+          }),
+          currentVersion: null,
+          latestGeneration: generation({
+            completedAt: null,
+            executionAttemptCount: 0,
+            heartbeatAt: null,
+            startedAt: null,
+            status: "pending",
+          }),
+          state: "queued",
+        })}
+      />,
+    );
+
+    const statuses = screen.getAllByRole("status");
+    expect(statuses).toHaveLength(1);
+    expect(statuses[0]).toHaveTextContent("Strategy generation queued");
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "Company Brain coverage is partial",
+    );
+    expect(
+      screen.getByRole("button", { name: "Generation queued" }),
+    ).toBeDisabled();
+  });
+
+  it("keeps an all-unknown Company Brain eligible while warning the reviewer", () => {
+    renderWithIntl(
+      <StrategyPanel
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace({
+          companyBrain: Object.freeze({
+            coverageState: "all_unknown",
+            currentSchemaVersion: 2,
+            currentVersionId: ids.companyBrainVersion,
+            id: ids.companyBrain,
+          }),
+        })}
+      />,
+    );
+
+    const coverage = screen.getByRole("note");
+    expect(coverage).toHaveTextContent("Company Brain facts are unknown");
+    expect(coverage).toHaveTextContent("cannot use unsupported Company claims");
+  });
+
+  it("prioritizes retrying the exact terminal generation over regeneration", () => {
+    const failed = generation({
+      completedAt: new Date("2026-09-03T12:00:05.000Z"),
+      errorCode: "provider_unavailable",
+      retryEligible: true,
+      status: "failed",
+    });
+    renderWithIntl(
+      <StrategyPanel
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace({
+          generationEligible: true,
+          latestGeneration: failed,
+          state: "stale",
+        })}
+      />,
+    );
+
+    const retry = screen.getByRole("button", { name: "Retry generation" });
+    expect(retry).toBeEnabled();
+    expect(retry).toHaveAttribute(
+      "aria-describedby",
+      "strategy-generation-failure",
+    );
+    expect(
+      document.getElementById("strategy-generation-failure"),
+    ).toHaveTextContent("Strategy generation failed");
+    expect(
+      screen.queryByRole("button", { name: "Regenerate" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers regeneration for stale persisted content without retryable work", () => {
+    renderWithIntl(
+      <StrategyPanel
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace({ generationEligible: true, state: "stale" })}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Regenerate" })).toBeEnabled();
+  });
+
+  it("distinguishes exhausted delivery from a retryable failure", () => {
+    renderWithIntl(
+      <StrategyPanel
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace({
+          currentVersion: null,
+          latestGeneration: generation({
+            attemptNumber: 5,
+            errorCode: "publication_attempts_exhausted",
+            executionAttemptCount: 0,
+            heartbeatAt: null,
+            retryEligible: false,
+            startedAt: null,
+            status: "dead_lettered",
+          }),
+          state: "failed",
+        })}
+      />,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Automatic delivery or execution retries were exhausted",
+    );
+    expect(alert).toHaveTextContent("not eligible for retry");
+    expect(
+      screen.getByText("Retries exhausted", {
+        selector: '[data-slot="badge"]',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("publication_attempts_exhausted"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry generation" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps archived Strategy history visible and read-only", () => {
+    renderWithIntl(
+      <StrategyPanel
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace({
+          company: Object.freeze({
+            id: ids.company,
+            name: "Synthetic Company",
+            status: "archived",
+          }),
+          state: "unavailable",
+          unavailableReason: "role_or_company_inactive",
+        })}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Strategy is read-only",
+    );
+    expect(
+      screen.getByRole("region", { name: "Filters — who is in the pool" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("labels a legacy version and renders only its persisted display text", () => {
+    renderWithIntl(
+      <StrategyPanel
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace({
+          currentVersion: version({
+            aiRun: null,
+            companyBrainVersionId: null,
+            content: null,
+            contentChecksum: null,
+            creationChannel: null,
+            criteriaSchemaVersion: null,
+            filtersSchemaVersion: null,
+            grounding: null,
+            groundingChecksum: null,
+            mappingContractId: null,
+            schemaVersion: 1,
+          }),
+          state: "stale",
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText("Legacy", { selector: '[data-slot="badge"]' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Legacy Strategy").closest('[role="alert"]'),
+    ).toHaveTextContent("available for history");
+    expect(
+      screen.getByRole("region", { name: "Criteria — how the pool ranks" }),
+    ).toHaveTextContent("Prioritize outbound builders");
+  });
+
+  it("announces its localized skeleton and disables animation for reduced motion", () => {
+    const { container } = renderWithIntl(<StrategyPanelSkeleton />);
+    const status = screen.getByRole("status", { name: "Loading Strategy" });
+
+    expect(status).toHaveAttribute("aria-busy", "true");
+    expect(
+      within(status).getByText(
+        "Persisted Filters, Criteria, generation state, and provenance for this Role.",
+      ),
+    ).toBeInTheDocument();
+    const skeletons = container.querySelectorAll('[data-slot="skeleton"]');
+    expect(skeletons).toHaveLength(12);
+    for (const skeleton of skeletons) {
+      expect(skeleton).toHaveClass("motion-reduce:animate-none");
+    }
+  });
+});

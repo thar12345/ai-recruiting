@@ -64,6 +64,8 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["apps/web/e2e/authenticated-test.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness.ts", new Set(["exit", "once", "send"])],
+  ["apps/web/e2e/strategy-harness-client.ts", new Set(["cwd"])],
+  ["apps/web/e2e/strategy-harness.ts", new Set(["exit", "once", "send"])],
   [
     "apps/workflows/testkit/verify-strategy-generation-integration.ts",
     new Set(["argv", "exitCode", "once", "removeListener"]),

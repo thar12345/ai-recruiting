@@ -1,6 +1,6 @@
 begin;
 
-select plan(136);
+select plan(138);
 
 select ok(
   exists (
@@ -9,6 +9,15 @@ select ok(
       and minimum_runtime_revision = '20260827114317'
   ),
   'Strategy generation records the additive schema revision'
+);
+
+select ok(
+  exists (
+    select 1 from app.schema_revisions
+    where revision = '20260904050000'
+      and minimum_runtime_revision = '20260827114317'
+  ),
+  'the Strategy workspace readiness fix records an additive schema revision'
 );
 
 select results_eq(
@@ -1743,6 +1752,30 @@ from protected_role_create as created
 where brain_row.id = created.role_brain_id;
 
 set local role provena_web;
+
+select results_eq(
+  $$select workspace.outcome,
+      workspace.workspace_json ->> 'state',
+      workspace.workspace_json ->> 'unavailableReason',
+      pg_catalog.jsonb_typeof(
+        workspace.workspace_json -> 'generationEligible'
+      ),
+      (workspace.workspace_json ->> 'generationEligible')::boolean
+    from protected_role_create as created
+    cross join lateral private.load_role_strategy_workspace(
+      '00000000-0000-4000-9000-000000002511',
+      '00000000-0000-4000-9000-000000002501',
+      created.role_id
+    ) as workspace$$,
+  $$values (
+    'unavailable'::text,
+    'unavailable'::text,
+    'role_brain_not_approved'::text,
+    'boolean'::text,
+    false
+  )$$,
+  'an unapproved current Role Brain emits strict false generation eligibility'
+);
 
 select is(
   (

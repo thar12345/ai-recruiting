@@ -6,6 +6,7 @@ import {
   MINIMUM_RUNTIME_SCHEMA_REVISION,
   MIN_SCHEMA_REVISION,
   WEB_MIN_SCHEMA_REVISION,
+  WORKER_MIN_SCHEMA_REVISION,
 } from "../src/schema-compatibility.js";
 
 /** One revision past what this build knows how to talk to. */
@@ -28,11 +29,11 @@ describe("schema compatibility", () => {
     expect(Object.isFrozen(result)).toBe(true);
   });
 
-  it("requires the inline-Company Role-intake schema head for the web runtime", () => {
+  it("requires the fixed Strategy workspace schema for the web runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260830020852",
+          currentRevision: WORKER_MIN_SCHEMA_REVISION,
           minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
         },
         WEB_MIN_SCHEMA_REVISION,
@@ -48,6 +49,22 @@ describe("schema compatibility", () => {
       ),
     ).toEqual({
       currentRevision: WEB_MIN_SCHEMA_REVISION,
+      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+      status: "compatible",
+    });
+  });
+
+  it("keeps the Strategy generation schema as the worker runtime floor", () => {
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: WORKER_MIN_SCHEMA_REVISION,
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WORKER_MIN_SCHEMA_REVISION,
+      ),
+    ).toEqual({
+      currentRevision: WORKER_MIN_SCHEMA_REVISION,
       minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
       status: "compatible",
     });

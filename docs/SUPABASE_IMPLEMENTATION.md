@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through the A4 Strategy-generation core, drift verification, runtime access/readiness, bootstrap/health, CI, hosted staging provisioning, production backup boundary, and recovery automation are checked. The A4 browser/review/chat slices, hosted Auth/provider activation, A3/A4 rollout or live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
+**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through the A4 persisted Strategy workspace, drift verification, runtime access/readiness, bootstrap/health, CI, hosted staging provisioning, production backup boundary, and recovery automation are checked. The A4 direct-review/chat slices, hosted Auth/provider activation, A3/A4 rollout or live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
 **Last updated:** September 3, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
@@ -15,8 +15,9 @@ Brain generation, immutable edit, exact-current approval, and weekly diffs. A3
 owns Company Brain generation/read/recovery/edit/refresh functions and adapters.
 A4 P1 owns scoped Strategy roots, strict generated schema-v2 content and source
 invariants, protected request/retry/workspace functions, and fenced worker
-registration/claim/load/heartbeat/complete/fail/dead-letter/recovery. The
-generic, A2, singleton A3, and A4 Strategy outbox claims are disjoint. No active
+registration/claim/load/heartbeat/complete/fail/dead-letter/recovery. P2 makes
+the workspace's prerequisite eligibility a total boolean for its live web read.
+The generic, A2, singleton A3, and A4 Strategy outbox claims are disjoint. No active
 production Strategy prompt is inserted, and the hosted Google or OpenAI
 providers are not activated by these migrations. Other protected recruiting
 commands, providers, workflows, and mutations still ship with their owning
@@ -35,7 +36,8 @@ supabase/
 │   ├── 20260904010000_activate_company_brain_recovery.sql
 │   ├── 20260904020000_activate_company_brain_edits.sql
 │   ├── 20260904030000_activate_company_brain_refresh.sql
-│   └── 20260904040000_activate_strategy_generation.sql
+│   ├── 20260904040000_activate_strategy_generation.sql
+│   └── 20260904050000_fix_strategy_workspace_prerequisites.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -312,9 +314,10 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-At the A4 Strategy-generation stack head, the checked maximum plus both web and
-worker minimum revisions are `20260904040000`; the database compatibility floor remains
-the additive foundation revision `20260827114317`. These are repository
+At the A4 persisted-Strategy-workspace stack head, the checked maximum and web
+minimum revision are `20260904050000`; the unchanged worker minimum remains
+`20260904040000`. The database compatibility floor remains the additive
+foundation revision `20260827114317`. These are repository
 compatibility declarations, not evidence that the migration was applied to a
 hosted project.
 
@@ -845,8 +848,9 @@ token enters the backup. A reusable previous-release snapshot lane remains
 future work; the checked migrations and pgTAP contract directly exercise the
 foundation-to-additive transition during every clean replay.
 
-The A4 P1 pgTAP suite contributes 136 assertions over migration/revision and
-least-privilege shape; deferred Role-root compatibility; schema-v2
+The A4 P1 and workspace-readiness pgTAP suite contributes 138 assertions over
+migration/revision and least-privilege shape; deferred Role-root compatibility;
+strict unavailable-state booleans; schema-v2
 Filters/Criteria/grounding checksums; coordinate and anti-pattern provenance;
 Member authorization, idempotency, daily policy buckets, and bounded business
 retry lineage; worker delivery/claim/lease/completion/failure fencing; preclaim,
@@ -950,16 +954,18 @@ Create the reusable infrastructure foundation in this order:
     refresh in five forward migrations ending at `20260904030000`.
 20. A4 Strategy generation roots, canonical schema-v2 content/provenance,
     protected Member commands, and fenced worker/recovery functions in
-    `20260904040000`.
+    `20260904040000`, followed by the P2 total workspace-readiness projection in
+    `20260904050000`.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
 Settings allowlist management are the first feature-owned activations over that
 baseline. Subsequent feature migrations now activate the checked Role/Company,
 sending, suppression, A2, and A3 contracts described above without making them
-part of the reusable foundation. A4 P1 likewise activates only Strategy
-generation persistence and the unavailable-provider-safe worker boundary;
-browser review/edit/chat and sourcing remain later slices. Unowned provider integrations, live
+part of the reusable foundation. A4 P1 activates Strategy generation
+persistence and the unavailable-provider-safe worker boundary; P2 consumes its
+protected workspace read without adding review/edit/chat or sourcing execution.
+Unowned provider integrations, live
 credential-store use, and the remaining protected commands/workflows still ship
 only with their owning slices.
 

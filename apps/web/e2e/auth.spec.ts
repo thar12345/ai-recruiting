@@ -138,7 +138,13 @@ for (const viewport of viewports) {
 anonymousTest(
   "guards every private page and human API",
   async ({ page, request }) => {
-    for (const path of ["/", "/roles", "/settings", "/does-not-exist"]) {
+    for (const path of [
+      "/",
+      "/roles",
+      `/roles/${crypto.randomUUID()}/sourcing`,
+      "/settings",
+      "/does-not-exist",
+    ]) {
       await page.goto(path);
       await expect(page, path).toHaveURL("/login");
       await expect(

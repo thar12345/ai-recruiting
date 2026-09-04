@@ -86,9 +86,17 @@ worker can persist one immutable schema-v2 unapproved Strategy and no Feedback
 Event, while duplicate, stale, revoked, retired-prompt, exhausted-publication,
 and late-completion paths converge without changing a newer pointer. Production
 composition deliberately injects an unavailable Strategy generator: only the
-test factory injects a deterministic fake, no checked web code submits the
-command yet, and no A4 provider call or source run exists. The Sourcing page
-therefore remains fixture-backed until the P2 UI slice lands.
+test factory injects a deterministic fake, and no A4 provider call or source run
+exists. The Role Sourcing page is now a live P2 exception. An active Member loads
+the exact persisted Strategy workspace, can queue generation from the exact
+approved/current Brain pair, and can retry only the exact eligible terminal job;
+the actions carry no prompt control and wake the already-persisted A4 outbox
+best-effort after commit. The page renders supported content, provenance,
+generation, stale, legacy, inactive, and controlled failure states without
+inventing friendly identities. Generated content remains unreviewed because
+direct edit, approval, and agent chat land in later A4 slices. Sourcing runs,
+candidates, expansion, review, and imports remain an unmistakably labelled,
+disabled sample until A5, and no sample control mutates or navigates.
 Create Role can atomically persist a Draft for an existing
 active Company or create a Company inline on final submission. The new-Company
 path requires a name, accepts an optional normalized domain, and creates the
@@ -137,7 +145,8 @@ provider account, call OpenAI live, or add Crunchbase. The Companies home remain
 deterministic preview data, but its Warp and Nimbus rows are labelled and
 non-navigable so they cannot masquerade as persisted Company detail.
 The remaining Role panels are still fixture-backed until their vertical slices
-land. The Company page suppression card and its modal persist: adding and
+land; the Sourcing page's Strategy workspace is the exception above, while its
+A5 area remains a disabled sample. The Company page suppression card and its modal persist: adding and
 revoking a person writes through `private.apply_company_suppression` and
 `private.revoke_company_suppression`, and the matching check reads
 `private.find_active_company_suppressions`. Auth now has checked Google-only
