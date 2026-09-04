@@ -387,6 +387,16 @@ export {
   type PositionedCampaignStep,
 } from "./campaign-copy/index.ts";
 export {
+  campaignBodyLines,
+  diffCampaignSequenceVersions,
+  type CampaignSequenceDiff,
+  type CampaignSequenceDiffStep,
+  type CampaignSequenceFieldChange,
+  type CampaignSequenceLine,
+  type CampaignSequenceLineChange,
+  type CampaignSequenceStepDiff,
+} from "./campaign-sequence-diff.ts";
+export {
   checkOutboxFinalization,
   isTerminalOutboxStatus,
   outboxEligibilityWindowMs,

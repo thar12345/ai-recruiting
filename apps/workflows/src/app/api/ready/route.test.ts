@@ -269,12 +269,32 @@ function databaseHandle(
     retireRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    pauseCampaign: vi.fn().mockResolvedValue({
+      campaignId: null,
+      lockVersion: null,
+      outcome: "actor_forbidden",
+    }),
+    resumeCampaign: vi.fn().mockResolvedValue({
+      campaignId: null,
+      clientReviewedVersionId: null,
+      launchedVersionId: null,
+      lockVersion: null,
+      outcome: "actor_forbidden",
+    }),
     saveCampaignSequence: vi.fn().mockResolvedValue({
       campaignId: null,
       lockVersion: null,
       outcome: "actor_forbidden",
       versionId: null,
       versionNumber: null,
+    }),
+    setCampaignClientReview: vi.fn().mockResolvedValue({
+      campaignId: null,
+      clientReviewedAt: null,
+      clientReviewedByName: null,
+      clientReviewedVersionId: null,
+      lockVersion: null,
+      outcome: "actor_forbidden",
     }),
     setupRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",

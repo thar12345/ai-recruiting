@@ -7,6 +7,12 @@ const actions = vi.hoisted(() => ({
   saveCampaignSequenceAction: vi.fn(),
 }));
 vi.mock("@/features/outreach/sequence-actions", () => actions);
+const reviewActions = vi.hoisted(() => ({
+  pauseCampaignAction: vi.fn(),
+  resumeCampaignAction: vi.fn(),
+  setCampaignClientReviewAction: vi.fn(),
+}));
+vi.mock("@/features/outreach/campaign-review-actions", () => reviewActions);
 
 import englishMessages from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -71,6 +77,7 @@ function view(
   return Object.freeze({
     campaignId,
     campaignLockVersion: "4",
+    clientReview: { kind: "not_reviewed" } as const,
     clientReviewedVersionId: null,
     currentVersion: version(),
     currentVersionId: versionId,
@@ -176,6 +183,50 @@ describe("the collapsed sequence line", () => {
     expect(screen.getByText(sequence.statuses.paused)).toBeVisible();
     expect(screen.getByText(sequence.paused.alertTitle)).toBeVisible();
     expect(screen.getByText(sequence.paused.alertDescription)).toBeVisible();
+  });
+
+  // SC5. A live campaign is read-only and carries the one action that makes
+  // it editable again.
+  it("offers a live campaign the pause and no tick", () => {
+    renderWithIntl(
+      <SequenceCard
+        view={view({
+          kind: "live",
+          launchedAt: "2026-09-04T09:00:00.000Z",
+          stepCount: 3,
+          versionNumber: 4,
+        })}
+      />,
+    );
+    // A live card opens collapsed, and SC5's one action lives in the card it
+    // expands into.
+    fireEvent.click(screen.getByRole("button", { name: sequence.toggle }));
+    expect(
+      screen.getByRole("button", { name: sequence.live.pause }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("checkbox", { name: sequence.review.checkboxLabel }),
+    ).not.toBeInTheDocument();
+  });
+
+  // The paused card's resume carries the attestation, so the tick is not
+  // offered beside it: it would be refused while the campaign is paused.
+  it("offers a paused campaign the resume rather than the tick", () => {
+    renderWithIntl(
+      <SequenceCard view={view({ kind: "paused_for_editing" })} />,
+    );
+    expect(
+      screen.getByRole("button", { name: sequence.resume.saveAndResume }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: sequence.resume.saveOnly }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("checkbox", { name: sequence.review.checkboxLabel }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: sequence.live.pause }),
+    ).not.toBeInTheDocument();
   });
 });
 

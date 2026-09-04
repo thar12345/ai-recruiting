@@ -213,7 +213,7 @@ export async function saveCampaignSequenceAction(
     // A Member who may not act on this Role is a door problem, not a refusal
     // the editor can render; a Brain nobody approved is one the card explains.
     if (result.error.code === "campaign_sequence_forbidden") {
-      redirect("/not-authorized");
+      return redirect("/not-authorized");
     }
     if ("shapeRefusals" in result.error) {
       return state({
@@ -248,10 +248,17 @@ export async function saveCampaignSequenceAction(
   }
 
   revalidatePath(`/roles/${input.data.roleId}/outreach`);
+  // The campaign's identity and its new pointers cross back because the paused
+  // card's one button resumes from exactly the version this save wrote, and a
+  // resume against the pointers the page was rendered with would be refused as
+  // the conflict it looks like.
   return state({
+    campaignId: result.campaignId,
     code: result.outcome === "unchanged" ? "unchanged" : "saved",
+    lockVersion: result.lockVersion.toString(),
     origin: "cpl_edited",
     status: "success",
+    versionId: result.versionId,
     versionNumber: result.versionNumber,
   });
 }
@@ -443,9 +450,12 @@ export async function restoreCampaignSequenceVersionAction(
 
   revalidatePath(`/roles/${input.data.roleId}/outreach`);
   return state({
+    campaignId: result.campaignId,
     code: result.outcome === "unchanged" ? "unchanged" : "saved",
+    lockVersion: result.lockVersion.toString(),
     origin: "restored",
     status: "success",
+    versionId: result.versionId,
     versionNumber: result.versionNumber,
   });
 }

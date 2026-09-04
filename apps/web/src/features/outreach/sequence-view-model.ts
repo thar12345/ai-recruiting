@@ -66,6 +66,37 @@ export type CampaignSequenceStepView = Readonly<{
   variables: readonly string[];
 }>;
 
+/**
+ * `screens.md` E. What the client-review row reads, decided here so the card
+ * never re-derives "is the attestation still about this copy" from two
+ * pointers.
+ *
+ * `stale` is the state the whole design turns on: nothing cleared the tick, the
+ * reviewed pointer simply stopped naming the current version, so the gate is
+ * shut and the re-tick dialog has a version to diff against.
+ */
+export type CampaignClientReviewView =
+  | Readonly<{ kind: "unavailable" }>
+  | Readonly<{ kind: "not_reviewed" }>
+  | Readonly<{
+      kind: "current";
+      reviewedAt: string;
+      /** Null when the reviewing Member carries no display name. */
+      reviewedBy: string | null;
+      versionNumber: number;
+    }>
+  | Readonly<{
+      kind: "stale";
+      reviewedAt: string;
+      reviewedBy: string | null;
+      /**
+       * The copy the client last saw. Null when that version could not be
+       * read, which leaves the dialog without a diff rather than without a
+       * tick.
+       */
+      reviewedVersion: CampaignSequenceVersionView | null;
+    }>;
+
 export type CampaignSequenceVersionView = Readonly<{
   /** Null when the Member who saved it carries no display name. */
   authorName: string | null;
@@ -86,6 +117,8 @@ export type CampaignSequenceView = Readonly<{
    * so a later save clears the tick by no longer matching.
    */
   clientReviewedVersionId: string | null;
+  /** `screens.md` SC17-SC19, decided rather than re-derived by the card. */
+  clientReview: CampaignClientReviewView;
   currentVersion: CampaignSequenceVersionView | null;
   currentVersionId: string | null;
   /**
@@ -190,28 +223,77 @@ function toStepViews(
   );
 }
 
+function toVersionView(
+  sanitizer: CampaignBodySanitizerPort,
+  version: CampaignVersionSnapshot | null,
+): CampaignSequenceVersionView | null {
+  if (version === null) return null;
+  return Object.freeze({
+    authorName: version.authorName,
+    createdAt: version.createdAt.toISOString(),
+    id: version.id,
+    origin: version.origin,
+    steps: toStepViews(sanitizer, version),
+    versionNumber: version.versionNumber,
+  });
+}
+
+/**
+ * PRD V1-OUT-28. Whether the attestation is still about the copy on the screen.
+ *
+ * It is decided by comparing two pointers and nothing else, which is the whole
+ * point: a save appends a version, the pointers stop matching, and this reads
+ * `stale` without anything having cleared a flag.
+ */
+function toClientReview(
+  snapshot: CampaignSequenceSnapshot,
+  reviewedVersion: CampaignSequenceVersionView | null,
+): CampaignClientReviewView {
+  const version = snapshot.currentVersion;
+  // A version nobody has written copy for is not a version a client can be
+  // asked about, and the empty version-1 rows earlier environments carry are
+  // exactly that.
+  if (version === null || version.steps.length === 0) {
+    return Object.freeze({ kind: "unavailable" });
+  }
+  if (
+    snapshot.clientReviewedVersionId === null ||
+    snapshot.clientReviewedAt === null
+  ) {
+    return Object.freeze({ kind: "not_reviewed" });
+  }
+  if (snapshot.clientReviewedVersionId === snapshot.currentVersionId) {
+    return Object.freeze({
+      kind: "current",
+      reviewedAt: snapshot.clientReviewedAt.toISOString(),
+      reviewedBy: snapshot.clientReviewedByName,
+      versionNumber: version.versionNumber,
+    });
+  }
+  return Object.freeze({
+    kind: "stale",
+    reviewedAt: snapshot.clientReviewedAt.toISOString(),
+    reviewedBy: snapshot.clientReviewedByName,
+    reviewedVersion,
+  });
+}
+
 export function toCampaignSequenceView(
   snapshot: CampaignSequenceSnapshot,
   roleId: string,
   now: Date,
   sanitizer: CampaignBodySanitizerPort,
 ): CampaignSequenceView {
-  const version = snapshot.currentVersion;
+  const reviewedVersion = toVersionView(
+    sanitizer,
+    snapshot.clientReviewedVersion,
+  );
   return Object.freeze({
     campaignId: snapshot.campaignId,
     campaignLockVersion: snapshot.lockVersion?.toString() ?? null,
+    clientReview: toClientReview(snapshot, reviewedVersion),
     clientReviewedVersionId: snapshot.clientReviewedVersionId,
-    currentVersion:
-      version === null
-        ? null
-        : Object.freeze({
-            authorName: version.authorName,
-            createdAt: version.createdAt.toISOString(),
-            id: version.id,
-            origin: version.origin,
-            steps: toStepViews(sanitizer, version),
-            versionNumber: version.versionNumber,
-          }),
+    currentVersion: toVersionView(sanitizer, snapshot.currentVersion),
     currentVersionId: snapshot.currentVersionId,
     generatedAt: now.toISOString(),
     roleBrainApproved: snapshot.roleBrainApproved,

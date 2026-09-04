@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -18,6 +18,18 @@ const register = englishMessages.Product.Company.infrastructure;
  * PRD V1-SCR-10 and V1-OUT-4/26/27. One route, decided by rows. Every case
  * here changes only data and asserts what the same page then says.
  */
+
+/**
+ * A Launch gate row, scoped to the card's own fieldset. The rows are read by
+ * their label, and "Client reviewed" is also the label of the Sequence card's
+ * attestation checkbox, so a page-wide match is a strict-mode violation rather
+ * than a flake — thrown on the first attempt, never retried.
+ */
+function launchGate(page: Page, name: string): Locator {
+  return page
+    .getByRole("group", { exact: true, name: sending.launch.gatesLegend })
+    .getByRole("checkbox", { exact: true, name });
+}
 
 async function withFixture(
   state: OutreachFixtureState,
@@ -57,7 +69,7 @@ test.describe("outreach sending setup", () => {
 
         // PRD V1-OUT-4: the gate is shut, and the card says which gates are shut.
         await expect(
-          page.getByLabel(sending.launch.gates.warmedInbox),
+          launchGate(page, sending.launch.gates.warmedInbox),
         ).not.toBeChecked();
         await expect(
           page.getByRole("button", { name: sending.launch.action }),
@@ -273,7 +285,7 @@ test.describe("outreach sending setup", () => {
           page.getByText(sending.inbox.safeToSendLabel),
         ).toBeVisible();
         await expect(
-          page.getByLabel(sending.launch.gates.warmedInbox),
+          launchGate(page, sending.launch.gates.warmedInbox),
         ).not.toBeChecked();
         await expect(
           page.getByRole("button", { name: sending.launch.action }),
@@ -328,7 +340,7 @@ test.describe("outreach sending setup", () => {
 
         await page.reload();
         await expect(
-          page.getByLabel(sending.launch.gates.warmedInbox),
+          launchGate(page, sending.launch.gates.warmedInbox),
         ).not.toBeChecked();
       },
     );
@@ -349,14 +361,14 @@ test.describe("outreach sending setup", () => {
           page.getByText(fixture.warmedInboxEmail ?? "", { exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByLabel(sending.launch.gates.warmedInbox),
+          launchGate(page, sending.launch.gates.warmedInbox),
         ).toBeChecked();
         // PRD V1-OUT-28 and V1-OUT-16 are separate blocks owned by other slices.
         await expect(
-          page.getByLabel(sending.launch.gates.clientReview),
+          launchGate(page, sending.launch.gates.clientReview),
         ).not.toBeChecked();
         await expect(
-          page.getByLabel(sending.launch.gates.candidatesPublished),
+          launchGate(page, sending.launch.gates.candidatesPublished),
         ).not.toBeChecked();
         await expect(
           page.getByRole("button", { name: sending.launch.action }),
@@ -406,10 +418,10 @@ test.describe("outreach sending setup", () => {
         await page.goto(`/roles/${fixture.roleId}/outreach`);
 
         await expect(
-          page.getByLabel(sending.launch.gates.candidatesPublished),
+          launchGate(page, sending.launch.gates.candidatesPublished),
         ).toBeChecked();
         await expect(
-          page.getByLabel(sending.launch.gates.clientReview),
+          launchGate(page, sending.launch.gates.clientReview),
         ).not.toBeChecked();
         await expect(
           page.getByRole("button", { name: sending.launch.action }),
@@ -582,7 +594,7 @@ test.describe("outreach provisioning states", () => {
           // A domain the provider has not accepted, or has refused, keeps the
           // launch gate shut and says why on the gate row.
           await expect(
-            page.getByLabel(sending.launch.gates.warmedInbox),
+            launchGate(page, sending.launch.gates.warmedInbox),
           ).not.toBeChecked();
           await expect(
             page.getByRole("button", { name: sending.launch.action }),

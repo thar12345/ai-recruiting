@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   ApprovedStrategyForSourcingStore,
+  CampaignReviewPort,
   CampaignSequencePort,
   CandidatePipelinePort,
   CompanyBrainEditPort,
@@ -49,6 +50,7 @@ import {
   WEB_MIN_SCHEMA_REVISION,
   WORKER_MIN_SCHEMA_REVISION,
 } from "./schema-compatibility.ts";
+import { createCampaignReviewRepository } from "./campaign-review-repository.ts";
 import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
@@ -117,6 +119,7 @@ export interface CreateDatabaseOptions {
 export interface Database
   extends
     ApprovedStrategyForSourcingStore,
+    CampaignReviewPort,
     CampaignSequencePort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
@@ -316,6 +319,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const campaignSequence = createCampaignSequenceRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const campaignReview = createCampaignReviewRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -926,6 +933,30 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return campaignSequence.loadCampaignSequenceHistory(...arguments_);
+    },
+    pauseCampaign: async (
+      ...arguments_: Parameters<CampaignReviewPort["pauseCampaign"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignReview.pauseCampaign(...arguments_);
+    },
+    resumeCampaign: async (
+      ...arguments_: Parameters<CampaignReviewPort["resumeCampaign"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignReview.resumeCampaign(...arguments_);
+    },
+    setCampaignClientReview: async (
+      ...arguments_: Parameters<CampaignReviewPort["setCampaignClientReview"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignReview.setCampaignClientReview(...arguments_);
     },
     loadRoleOutreachSetup: async (
       ...arguments_: Parameters<OutreachSendingPort["loadRoleOutreachSetup"]>

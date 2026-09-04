@@ -66,6 +66,12 @@ export type CampaignSequenceSnapshot = Readonly<{
   campaignId: string | null;
   clientReviewedAt: Date | null;
   clientReviewedByName: string | null;
+  /**
+   * The copy the client signed off, for the re-tick diff. Null both when
+   * nothing is attested and when the attestation names the current version:
+   * there is nothing to diff against in either case.
+   */
+  clientReviewedVersion: CampaignVersionSnapshot | null;
   clientReviewedVersionId: string | null;
   /** Null while the Role's campaign has not been opened. */
   currentVersion: CampaignVersionSnapshot | null;

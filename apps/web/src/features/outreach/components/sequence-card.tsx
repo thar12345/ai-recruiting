@@ -34,6 +34,8 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { ClientReviewSection } from "@/features/outreach/components/client-review-section";
+import { PauseCampaignForm } from "@/features/outreach/components/pause-campaign-form";
 import { SequenceEditor } from "@/features/outreach/components/sequence-editor";
 import { SequenceHistorySheet } from "@/features/outreach/components/sequence-history-sheet";
 import type {
@@ -52,8 +54,9 @@ import type {
  * and any future register cannot phrase the same state differently.
  *
  * The expanded card is the editor once the Role Brain is approved, and read-only
- * otherwise. A launched campaign stays read-only whatever the Brain says: it is
- * sending the version it launched, and pausing to edit is a later slice.
+ * otherwise. A launched campaign stays read-only whatever the Brain says -- it
+ * is sending the version it launched -- and carries one action, which is to
+ * pause so the copy can change.
  *
  * The history sits in the expanded card rather than beside the collapsed line:
  * it is what a CPL reaches for after reading the copy, and a Role nobody has
@@ -194,10 +197,16 @@ export function SequenceCard({
     view.summaryLine.kind === "not_written" ||
     view.summaryLine.kind === "unreviewed" ||
     view.summaryLine.kind === "paused_for_editing";
+  const paused = view.summaryLine.kind === "paused_for_editing";
 
   return (
     <Collapsible className="group/sequence" defaultOpen={opensExpanded}>
-      <Card size="sm">
+      {/*
+        A campaign that has gone dark says so in its border as well as in its
+        pill and its line, because the paused card is the one state where a
+        Role looks busy and is sending nothing.
+      */}
+      <Card className={paused ? "border-warning/40" : undefined} size="sm">
         <CardHeader>
           <CardTitle>{t("title")}</CardTitle>
           <CardDescription>{summaryText(view.summaryLine)}</CardDescription>
@@ -294,6 +303,18 @@ export function SequenceCard({
                   <EmptyDescription>{t("empty.description")}</EmptyDescription>
                 </EmptyHeader>
               </Empty>
+            )}
+
+            {/*
+              A live campaign offers the pause and no tick: the attestation
+              already names the version going out, and moving it while the
+              campaign is live is the write the launch constraint rejects. A
+              paused one offers neither, because its resume carries the tick.
+            */}
+            {view.summaryLine.kind === "live" ? (
+              <PauseCampaignForm view={view} />
+            ) : paused ? null : (
+              <ClientReviewSection view={view} />
             )}
           </CardContent>
         </CollapsibleContent>

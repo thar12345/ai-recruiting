@@ -85,6 +85,7 @@ function view(
   return Object.freeze({
     campaignId,
     campaignLockVersion: "4",
+    clientReview: { kind: "not_reviewed" } as const,
     clientReviewedVersionId: olderVersionId,
     currentVersion: null,
     currentVersionId: versionId,

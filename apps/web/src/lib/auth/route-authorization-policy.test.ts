@@ -82,6 +82,7 @@ describe("web authorization inventory", () => {
     expect(actionModules).toEqual([
       "features/companies/suppression-actions.ts",
       "features/company-brain/company-brain-actions.ts",
+      "features/outreach/campaign-review-actions.ts",
       "features/outreach/sending-actions.ts",
       "features/outreach/sequence-actions.ts",
       "features/roles/role-brain/diff-actions.ts",
@@ -104,6 +105,7 @@ describe("web authorization inventory", () => {
     for (const file of [
       "features/company-brain/company-brain-actions.ts",
       "features/companies/suppression-actions.ts",
+      "features/outreach/campaign-review-actions.ts",
       "features/outreach/sending-actions.ts",
       "features/outreach/sequence-actions.ts",
       "features/roles/role-brain/diff-actions.ts",

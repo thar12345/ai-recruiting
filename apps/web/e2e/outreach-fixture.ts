@@ -792,17 +792,39 @@ export async function markSequenceClientReviewed(
     await owner.query("begin");
     try {
       await owner.query("set local role provena_migrator");
-      const updated = await owner.query(
-        `update app.campaigns
-         set client_reviewed_version_id = current_version_id,
-             client_reviewed_by_member_id = $2::uuid,
-             client_reviewed_at = pg_catalog.now()
-         where role_id = $1::uuid
-           and current_version_id is not null`,
+      // The attestation goes through the command that owns it rather than
+      // through the three columns directly. A fixture may take a shortcut
+      // through the interface; it may not take one around the invariant, and
+      // a second writer of this pointer would drift from the constraint the
+      // command respects. It also means this helper starts failing if the
+      // command ever refuses the state a specification is setting up, which is
+      // the failure a specification wants to see.
+      const reviewed = await owner.query<{ outcome: string }>(
+        `select recorded.outcome
+         from app.members as member_row
+         cross join app.campaigns as campaign_row
+         cross join lateral private.set_campaign_client_review(
+           member_row.id,
+           member_row.auth_user_id,
+           campaign_row.role_id,
+           null::pg_catalog.int8,
+           campaign_row.current_version_id,
+           true,
+           pg_catalog.gen_random_uuid()
+         ) as recorded
+         where member_row.id = $2::uuid
+           and campaign_row.role_id = $1::uuid
+           and campaign_row.current_version_id is not null`,
         [roleId, memberId],
       );
-      if (updated.rowCount !== 1) {
+      const outcome = reviewed.rows[0]?.outcome;
+      if (outcome === undefined) {
         throw new Error("The Role has no campaign on a version yet.");
+      }
+      if (outcome !== "reviewed") {
+        throw new Error(
+          `set_campaign_client_review refused the fixture: ${outcome}.`,
+        );
       }
       await owner.query("commit");
     } catch (error) {

@@ -162,7 +162,24 @@ readable there, and restorable: restoring appends a version whose origin is
 through the same `save_campaign_sequence`, so the earlier versions stand where
 they are and the client-review pointer is cleared as it is by any other save.
 The confirmation says both before anything is written. Nothing drafts a
-sequence yet, and the preview and the client-review tick are later slices.
+sequence yet, so the drafting states of that card are not built, and the
+preview is a later slice.
+
+The client-review tick is live. An active Member attests an exact version
+through `private.set_campaign_client_review`, and the Launch card's
+client-review row turns green because the reviewed pointer equals the current
+one. Nothing clears the tick when copy changes: a save appends a version, the
+pointer stops matching, and the gate shuts by arithmetic. Ticking again over
+edited copy opens a dialog first, showing an inline diff of the changed lines
+against the version the client last saw — computed in `packages/domain` from
+the typed step model, never stored, and deliberately not classified as trivial
+or significant, because whether a change is worth another call is the CPL's
+judgement. A live campaign carries one action, `private.pause_campaign`, and
+reads "Paused to edit — nothing is sending" once it is stopped. Saving while
+paused is an ordinary save; `private.resume_campaign` then moves the status,
+the launched version and the three review columns in one write, which is the
+only ordering the launch/review constraint permits. Nothing sends, so pausing
+stops nothing that was running.
 
 The constraint trigger `roles_archive_stops_campaign` stops a Role's
 campaign if the Role is archived and leaves its domain and mailboxes attached,

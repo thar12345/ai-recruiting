@@ -26,7 +26,10 @@ write PostgreSQL through `private.setup_role_sending`,
 `private.add_role_sending_mailbox`, `private.update_sending_inbox_identity`,
 `private.retire_role_sending` and `private.launch_campaign`. A Role's campaign
 sequence is stored: `private.save_campaign_sequence` appends an immutable
-version and `private.load_campaign_sequence` reads it back.
+version and `private.load_campaign_sequence` reads it back. Its client-review
+attestation, pause and resume are stored too, through
+`private.set_campaign_client_review`, `private.pause_campaign` and
+`private.resume_campaign`.
 
 A Role owns one live sending domain and up to three mailboxes on it, each
 mailbox carrying the person it sends as: a required first name, last name and
@@ -75,13 +78,32 @@ are, and the client-review pointer is cleared exactly as any other save clears
 it. The confirmation says both before anything is written, and a restore is
 refused on a launched campaign by the same door that refuses a save. Nothing
 drafts a sequence yet, so the drafting and draft-failed states of that card are
-not built, and the preview and the client-review tick are later slices.
-`apps/web/e2e/campaign-copy-conformance.spec.ts` is the second executor
-of the copy conformance table: it drives the real editor in Chromium, and skips
-only the markup-budget row, which is spent on a source string the editor never
+not built, and the preview is a later slice.
+`apps/web/e2e/campaign-copy-conformance.spec.ts` is the second executor of the
+copy conformance table: it drives the real editor in Chromium, and skips only
+the markup-budget row, which is spent on a source string the editor never
 holds. The launch gate reads the stored copy through
 `private.campaign_sequence_is_sendable`, the same function the Outreach tab's
 sending summary reports, so the screen names the gate the command would.
+
+The client-review tick is live and is a pointer at an exact version, never a
+boolean. `private.set_campaign_client_review` records or withdraws member,
+timestamp and version together, and refuses with `campaign_live` while the
+campaign is launched or paused because
+`campaigns_launch_requires_client_review_check` would reject that write.
+Nothing clears the tick when copy changes: a save appends a version, the
+reviewed pointer stops equalling the current one, and the launch gate shuts by
+arithmetic. Re-ticking over edited copy opens a dialog first, showing an inline
+diff of the changed lines against the version the client last saw;
+`diffCampaignSequenceVersions` in `packages/domain` computes it from the typed
+step model, it is never stored, and it deliberately does not classify a change
+as trivial or significant. `private.pause_campaign` stops a launched campaign
+and moves the status alone; saving while paused is an ordinary save, and
+`private.resume_campaign` then moves the status, `launched_version_id` and the
+three review columns in one update, which is the only ordering that constraint
+permits. Resuming onto copy nobody attested is refused as
+`client_review_required`. Nothing sends, so pausing stops nothing that was
+running.
 
 A second or third mailbox can be added after setup while the domain is
 provisioning, warming or ready. A mailbox's person can be corrected until it has

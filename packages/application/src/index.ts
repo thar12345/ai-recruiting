@@ -389,6 +389,23 @@ export {
   type SaveCampaignSequenceResult,
 } from "./campaign-sequence.ts";
 export {
+  pauseCampaign,
+  resumeCampaign,
+  setCampaignClientReview,
+  type CampaignReviewError,
+  type CampaignReviewErrorCode,
+  type CampaignReviewPort,
+  type PauseCampaignPortCommand,
+  type PauseCampaignPortResult,
+  type PauseCampaignResult,
+  type ResumeCampaignPortCommand,
+  type ResumeCampaignPortResult,
+  type ResumeCampaignResult,
+  type SetCampaignClientReviewPortCommand,
+  type SetCampaignClientReviewPortResult,
+  type SetCampaignClientReviewResult,
+} from "./campaign-review.ts";
+export {
   describeOutreachSendRequest,
   type ContactEnrichmentOutcome,
   type ContactEnrichmentPort,

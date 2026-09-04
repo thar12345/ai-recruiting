@@ -28,6 +28,7 @@ const snapshot: CampaignSequenceSnapshot = Object.freeze({
   campaignId,
   clientReviewedAt: null,
   clientReviewedByName: null,
+  clientReviewedVersion: null,
   clientReviewedVersionId: null,
   currentVersion: null,
   currentVersionId: null,

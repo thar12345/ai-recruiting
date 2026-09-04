@@ -16,6 +16,7 @@ import {
   CheckCircle2Icon,
   CircleAlertIcon,
   LoaderCircleIcon,
+  PlayIcon,
   PlusIcon,
   SaveIcon,
 } from "lucide-react";
@@ -38,6 +39,8 @@ import {
   sequenceStepFieldInputId,
   type SequenceStepField,
 } from "@/features/outreach/components/sequence-step-fields";
+import { resumeCampaignAction } from "@/features/outreach/campaign-review-actions";
+import { idleCampaignReviewState } from "@/features/outreach/campaign-review-action-state";
 import {
   idleSequenceMutationState,
   type SequenceMutationState,
@@ -161,6 +164,52 @@ function SaveButton({ disabled }: Readonly<{ disabled: boolean }>) {
 }
 
 /**
+ * `screens.md`'s paused card. Resume lives here so that finishing the edit
+ * finishes the job, and the primary action is two commands rather than one:
+ * the ordinary save, then the resume that carries the attestation. Saving
+ * while paused is already legal on its own -- it moves the current version and
+ * leaves the launched one alone -- which is why no third command exists.
+ */
+function ResumeButtons({
+  disabled,
+  onResume,
+  onSaveOnly,
+}: Readonly<{
+  disabled: boolean;
+  onResume: () => void;
+  onSaveOnly: () => void;
+}>) {
+  const t = useTranslations("Product.Outreach.sequence");
+  const { pending } = useFormStatus();
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button disabled={disabled || pending} onClick={onResume} type="submit">
+        {pending ? (
+          <LoaderCircleIcon
+            aria-hidden="true"
+            className="animate-spin motion-reduce:animate-none"
+            data-icon="inline-start"
+          />
+        ) : (
+          <PlayIcon aria-hidden="true" data-icon="inline-start" />
+        )}
+        {pending ? t("resume.pending") : t("resume.saveAndResume")}
+      </Button>
+      <Button
+        disabled={disabled || pending}
+        onClick={onSaveOnly}
+        type="submit"
+        variant="outline"
+      >
+        <SaveIcon aria-hidden="true" data-icon="inline-start" />
+        {t("resume.saveOnly")}
+      </Button>
+    </div>
+  );
+}
+
+/**
  * The refusals with nowhere to point, plus the two outcomes a save can succeed
  * with. Everything that names a step is shown on that step's field instead,
  * because SC10 exists so a CPL does not have to hunt through three emails.
@@ -171,14 +220,27 @@ function SequenceFeedback({
 }: Readonly<{ id: string; state: SequenceMutationState }>) {
   const t = useTranslations("Product.Outreach.sequence");
 
-  if (state.status === "success") {
+  if (state.status === "success" || state.status === "resumed") {
     return (
       <Alert aria-live="polite" id={id} role="status" variant="success">
         <CheckCircle2Icon aria-hidden="true" />
         <AlertDescription>
-          {state.code === "unchanged"
-            ? t("editor.feedback.unchanged")
-            : t("editor.feedback.saved", { version: state.versionNumber })}
+          {state.status === "resumed"
+            ? t("resume.feedback.resumed", { version: state.versionNumber })
+            : state.code === "unchanged"
+              ? t("editor.feedback.unchanged")
+              : t("editor.feedback.saved", { version: state.versionNumber })}
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  if (state.status === "resume-error") {
+    return (
+      <Alert aria-live="assertive" id={id} role="alert" variant="destructive">
+        <CircleAlertIcon aria-hidden="true" />
+        <AlertTitle>{t("resume.feedback.refusedTitle")}</AlertTitle>
+        <AlertDescription>
+          {t(`review.feedback.${state.code}` as const)}
         </AlertDescription>
       </Alert>
     );
@@ -327,6 +389,10 @@ export function SequenceEditor({
   const [linkStepKey, setLinkStepKey] = useState<string | null>(null);
   const [linkHref, setLinkHref] = useState("");
   const savedRange = useRef<Range | null>(null);
+  // Which of the paused card's two buttons was pressed. A ref rather than
+  // state because it is read inside the submission that the press starts, and
+  // a re-render between the two would be a render nobody asked for.
+  const resumeRequested = useRef(false);
   // One key per submission. A save that refused never claims it, and a save
   // that landed answers a repeat with the version it wrote rather than a
   // second one, so the key is replaced once each attempt has come back.
@@ -388,7 +454,35 @@ export function SequenceEditor({
       const result = await saveCampaignSequenceAction(previous, formData);
       setIdempotencyKey(crypto.randomUUID());
       if (result.status === "success") setDirty(false);
-      return result;
+
+      const resume = resumeRequested.current;
+      resumeRequested.current = false;
+      if (!resume || result.status !== "success") return result;
+
+      // The resume is fenced against the pointers the save just wrote rather
+      // than the ones the page was rendered with, because the save moved them.
+      const resumeData = new FormData();
+      resumeData.set("campaignId", result.campaignId);
+      resumeData.set("clientReviewed", "true");
+      resumeData.set("lockVersion", result.lockVersion);
+      resumeData.set("roleId", view.roleId);
+      resumeData.set("versionId", result.versionId);
+      const resumed = await resumeCampaignAction(
+        idleCampaignReviewState,
+        resumeData,
+      );
+      return resumed.status === "success"
+        ? Object.freeze({
+            status: "resumed" as const,
+            versionNumber: result.versionNumber,
+          })
+        : Object.freeze({
+            code:
+              resumed.status === "error"
+                ? resumed.code
+                : ("unavailable" as const),
+            status: "resume-error" as const,
+          });
     },
     idleSequenceMutationState,
   );
@@ -607,7 +701,19 @@ export function SequenceEditor({
         <p aria-live="polite" className="text-xs text-muted-foreground">
           {dirty ? t("editor.unsaved") : t("editor.saved")}
         </p>
-        <SaveButton disabled={!dayOffsetsValid} />
+        {view.summaryLine.kind === "paused_for_editing" ? (
+          <ResumeButtons
+            disabled={!dayOffsetsValid}
+            onResume={() => {
+              resumeRequested.current = true;
+            }}
+            onSaveOnly={() => {
+              resumeRequested.current = false;
+            }}
+          />
+        ) : (
+          <SaveButton disabled={!dayOffsetsValid} />
+        )}
       </div>
 
       {dayOffsetsValid ? null : (

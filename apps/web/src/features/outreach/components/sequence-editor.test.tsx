@@ -5,6 +5,12 @@ const actions = vi.hoisted(() => ({
   saveCampaignSequenceAction: vi.fn(),
 }));
 vi.mock("@/features/outreach/sequence-actions", () => actions);
+const reviewActions = vi.hoisted(() => ({
+  pauseCampaignAction: vi.fn(),
+  resumeCampaignAction: vi.fn(),
+  setCampaignClientReviewAction: vi.fn(),
+}));
+vi.mock("@/features/outreach/campaign-review-actions", () => reviewActions);
 
 import englishMessages from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -62,10 +68,12 @@ function view(
     step(2, 3, null),
     step(3, 7, null),
   ],
+  paused = false,
 ): CampaignSequenceView {
   return Object.freeze({
     campaignId: "22222222-2222-4222-8222-222222222222",
     campaignLockVersion: "4",
+    clientReview: { kind: "not_reviewed" } as const,
     clientReviewedVersionId: null,
     currentVersion: Object.freeze({
       authorName: "Sam Whitfield",
@@ -79,13 +87,25 @@ function view(
     generatedAt: "2026-09-04T12:00:00.000Z",
     roleBrainApproved: true,
     roleId,
-    summaryLine: Object.freeze({
-      dayOffsets: Object.freeze(steps.map((entry) => entry.dayOffset)),
-      kind: "unreviewed" as const,
-      stepCount: steps.length,
-    }),
+    summaryLine: paused
+      ? Object.freeze({ kind: "paused_for_editing" as const })
+      : Object.freeze({
+          dayOffsets: Object.freeze(steps.map((entry) => entry.dayOffset)),
+          kind: "unreviewed" as const,
+          stepCount: steps.length,
+        }),
   });
 }
+
+const savedState = Object.freeze({
+  campaignId: "22222222-2222-4222-8222-222222222222",
+  code: "saved" as const,
+  lockVersion: "5",
+  origin: "cpl_edited" as const,
+  status: "success" as const,
+  versionId: "44444444-4444-4444-8444-444444444444",
+  versionNumber: 5,
+});
 
 function editorForm(): HTMLElement {
   return screen.getByRole("form", { name: sequence.editor.formLabel });
@@ -352,9 +372,12 @@ describe("the sequence editor", () => {
       { target: { value: "a different subject" } },
     );
     await save({
+      campaignId: "22222222-2222-4222-8222-222222222222",
       code: "saved",
+      lockVersion: "5",
       origin: "cpl_edited",
       status: "success",
+      versionId: "44444444-4444-4444-8444-444444444444",
       versionNumber: 5,
     });
 
@@ -369,9 +392,12 @@ describe("the sequence editor", () => {
   it("reports a no-op save as leaving the client review untouched", async () => {
     renderWithIntl(<SequenceEditor view={view()} />);
     await save({
+      campaignId: "22222222-2222-4222-8222-222222222222",
       code: "unchanged",
+      lockVersion: "4",
       origin: "cpl_edited",
       status: "success",
+      versionId: versionId,
       versionNumber: 4,
     });
 
@@ -380,5 +406,90 @@ describe("the sequence editor", () => {
         sequence.editor.feedback.unchanged,
       ),
     );
+  });
+});
+
+/**
+ * `screens.md`'s paused card. Its primary button is two commands rather than
+ * one, and what matters is that the resume is fenced against the pointers the
+ * save just wrote rather than the ones the page was rendered with.
+ */
+describe("the paused card's resume", () => {
+  beforeEach(() => {
+    actions.saveCampaignSequenceAction.mockReset();
+    reviewActions.resumeCampaignAction.mockReset();
+  });
+
+  it("saves, then resumes against the version the save wrote", async () => {
+    actions.saveCampaignSequenceAction.mockResolvedValue(savedState);
+    reviewActions.resumeCampaignAction.mockResolvedValue({
+      code: "resumed",
+      status: "success",
+    });
+    renderWithIntl(<SequenceEditor view={view(undefined, true)} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.resume.saveAndResume }),
+    );
+    await waitFor(() =>
+      expect(reviewActions.resumeCampaignAction).toHaveBeenCalled(),
+    );
+
+    const [, formData] = reviewActions.resumeCampaignAction.mock.calls[0]!;
+    expect(formData.get("versionId")).toBe(savedState.versionId);
+    expect(formData.get("lockVersion")).toBe("5");
+    expect(formData.get("clientReviewed")).toBe("true");
+    await waitFor(() =>
+      expect(within(editorForm()).getByRole("status")).toHaveTextContent(
+        "Saved as version 5 and resumed.",
+      ),
+    );
+  });
+
+  it("saves without resuming when Save only is pressed", async () => {
+    actions.saveCampaignSequenceAction.mockResolvedValue(savedState);
+    renderWithIntl(<SequenceEditor view={view(undefined, true)} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.resume.saveOnly }),
+    );
+    await waitFor(() =>
+      expect(actions.saveCampaignSequenceAction).toHaveBeenCalled(),
+    );
+    expect(reviewActions.resumeCampaignAction).not.toHaveBeenCalled();
+  });
+
+  it("says the copy is stored when the save lands and the resume does not", async () => {
+    actions.saveCampaignSequenceAction.mockResolvedValue(savedState);
+    reviewActions.resumeCampaignAction.mockResolvedValue({
+      code: "conflict",
+      status: "error",
+    });
+    renderWithIntl(<SequenceEditor view={view(undefined, true)} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.resume.saveAndResume }),
+    );
+    await waitFor(() =>
+      expect(within(editorForm()).getByRole("alert")).toHaveTextContent(
+        sequence.review.feedback.conflict,
+      ),
+    );
+  });
+
+  it("does not resume when the save itself was refused", async () => {
+    actions.saveCampaignSequenceAction.mockResolvedValue({
+      code: "campaign-locked",
+      status: "error",
+    });
+    renderWithIntl(<SequenceEditor view={view(undefined, true)} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.resume.saveAndResume }),
+    );
+    await waitFor(() =>
+      expect(actions.saveCampaignSequenceAction).toHaveBeenCalled(),
+    );
+    expect(reviewActions.resumeCampaignAction).not.toHaveBeenCalled();
   });
 });

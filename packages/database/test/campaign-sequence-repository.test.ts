@@ -60,6 +60,7 @@ const loadedRow = Object.freeze({
   campaignStatus: "draft",
   clientReviewedAt: reviewedAt,
   clientReviewedByName: "Sam Whitfield",
+  clientReviewedVersion: null,
   clientReviewedVersionId: versionId,
   currentVersion: storedVersion,
   currentVersionId: versionId,
@@ -144,6 +145,7 @@ describe("reading a stored sequence", () => {
         campaignId,
         clientReviewedAt: reviewedAt,
         clientReviewedByName: "Sam Whitfield",
+        clientReviewedVersion: null,
         clientReviewedVersionId: versionId,
         currentVersion: {
           authorName: "Sam Whitfield",
@@ -205,6 +207,7 @@ describe("reading a stored sequence", () => {
         campaignStatus: null,
         clientReviewedAt: null,
         clientReviewedByName: null,
+        clientReviewedVersion: null,
         clientReviewedVersionId: null,
         currentVersion: null,
         currentVersionId: null,
@@ -219,6 +222,31 @@ describe("reading a stored sequence", () => {
     );
   });
 
+  // CS4. The re-tick dialog diffs against the copy the client last saw, so
+  // the loader carries that version's own document when the pointers differ.
+  it("maps the reviewed version's document beside the current one", async () => {
+    const olderVersionId = "66666666-6666-4666-8666-666666666666";
+    const { port } = repository([
+      {
+        ...loadedRow,
+        clientReviewedVersion: {
+          ...storedVersion,
+          versionId: olderVersionId,
+          versionNumber: 3,
+        },
+        clientReviewedVersionId: olderVersionId,
+      },
+    ]);
+    const result = await port.loadCampaignSequence(actor, roleId);
+    const reviewed =
+      result.outcome === "loaded"
+        ? result.snapshot.clientReviewedVersion
+        : null;
+    expect(reviewed?.id).toBe(olderVersionId);
+    expect(reviewed?.versionNumber).toBe(3);
+    expect(reviewed?.steps).toHaveLength(2);
+  });
+
   it("passes a refusal through without a snapshot", async () => {
     for (const outcome of ["actor_forbidden", "role_not_found"] as const) {
       const { port } = repository([
@@ -228,6 +256,7 @@ describe("reading a stored sequence", () => {
           campaignStatus: null,
           clientReviewedAt: null,
           clientReviewedByName: null,
+          clientReviewedVersion: null,
           clientReviewedVersionId: null,
           currentVersion: null,
           currentVersionId: null,

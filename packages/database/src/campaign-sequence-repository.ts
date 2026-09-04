@@ -52,6 +52,7 @@ const loadKeys = Object.freeze([
   "campaignStatus",
   "clientReviewedAt",
   "clientReviewedByName",
+  "clientReviewedVersion",
   "clientReviewedVersionId",
   "currentVersion",
   "currentVersionId",
@@ -360,7 +361,8 @@ function mapSnapshot(
     (row.campaignStatus !== null ||
       row.lockVersion !== null ||
       row.currentVersionId !== null ||
-      row.currentVersion !== null)
+      row.currentVersion !== null ||
+      row.clientReviewedVersion !== null)
   ) {
     fail();
   }
@@ -371,6 +373,7 @@ function mapSnapshot(
       row.clientReviewedByName,
       maximumMemberNameLength,
     ),
+    clientReviewedVersion: mapVersion(row.clientReviewedVersion),
     clientReviewedVersionId: readNullableUuid(row.clientReviewedVersionId),
     currentVersion: mapVersion(row.currentVersion),
     currentVersionId: readNullableUuid(row.currentVersionId),
@@ -467,7 +470,8 @@ export function createCampaignSequenceRepository(
             loaded.client_reviewed_at as "clientReviewedAt",
             loaded.client_reviewed_by_name as "clientReviewedByName",
             loaded.role_brain_approved as "roleBrainApproved",
-            loaded.current_version_json as "currentVersion"
+            loaded.current_version_json as "currentVersion",
+            loaded.client_reviewed_version_json as "clientReviewedVersion"
           from private.load_campaign_sequence(
             ${actorMemberId}::pg_catalog.uuid,
             ${actorAuthUserId}::pg_catalog.uuid,

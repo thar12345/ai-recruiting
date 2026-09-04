@@ -2095,6 +2095,65 @@
             "sourceEmpty": "That version has no copy stored against it, so there is nothing to restore.",
             "sourceMissing": "That version is no longer in this role's history, so nothing was restored."
           }
+        },
+        "live": {
+          "pause": "Pause to edit",
+          "pausePending": "Pausing…"
+        },
+        "review": {
+          "formLabel": "Client review",
+          "checkboxLabel": "Client reviewed",
+          "notReviewed": "Tick this once the client has read this exact copy. It records who signed off and which version, and any later edit closes the gate again.",
+          "reviewedLine": "{reviewer} · {date} · version {version, number}",
+          "reviewedLineUnattributed": "{date} · version {version, number}",
+          "stale": "The client reviewed version {version, number}. This copy has changed since, so nothing can launch until someone reviews it again.",
+          "staleUnknownVersion": "The client reviewed an earlier version. This copy has changed since, so nothing can launch until someone reviews it again.",
+          "feedback": {
+            "refusedTitle": "That was not recorded",
+            "reviewed": "Recorded against this version. The launch gate for client review is open.",
+            "withdrawn": "The client review was withdrawn, so nothing can launch until someone reviews this version.",
+            "paused": "Paused. Nothing is sending until you resume.",
+            "resumed": "Resumed. This version is the one going out.",
+            "campaign-archived": "This campaign is archived, so there is nothing left to review.",
+            "campaign-live": "This campaign is live or paused, so the review is fixed to the version that launched. Pause it and resume to change what is signed off.",
+            "client-review-required": "Nobody has reviewed this version with the client, so it cannot go live. Use Save, mark reviewed & resume.",
+            "conflict": "Someone saved a change while this was open, so this is no longer the version you read. Reload and review the copy now stored.",
+            "invalid-request": "That could not be read. Reload the page and try again; nothing has been changed.",
+            "not-found": "This role no longer has a stored campaign, so there is nothing to change.",
+            "not-launched": "This campaign is not live, so there is nothing to pause.",
+            "not-paused": "This campaign is not paused, so there is nothing to resume.",
+            "sequence-not-sendable": "This sequence is not complete enough to send: it needs two or three steps with a body each and a subject on the first.",
+            "unavailable": "That could not be saved. Nothing has been changed; reload the page and try again."
+          }
+        },
+        "resume": {
+          "saveAndResume": "Save, mark reviewed & resume",
+          "saveOnly": "Save only",
+          "pending": "Resuming…",
+          "feedback": {
+            "refusedTitle": "This campaign was not resumed",
+            "resumed": "Saved as version {version, number} and resumed. Nothing was lost; this version is the one going out."
+          }
+        },
+        "retick": {
+          "title": "Review this version with the client?",
+          "description": "Here is what changed since the version the client last saw.",
+          "guidance": "A spelling fix is not usually worth another call; a changed claim is.",
+          "confirm": "Mark as client reviewed",
+          "confirmPending": "Recording…",
+          "cancel": "Cancel",
+          "close": "Close the review dialog",
+          "unavailable": "The copy the client last saw could not be read, so there is nothing to compare against.",
+          "noChanges": "Nothing in the copy itself changed.",
+          "stepHeading": "Step {step, number}",
+          "stepAdded": "Step {step, number} is new",
+          "stepRemoved": "Step {step, number} was removed",
+          "day": "Day {day, number}",
+          "dayChanged": "Day {previous, number} → day {day, number}",
+          "subjectChanged": "Subject: {previous} → {subject}",
+          "lineAdded": "Added",
+          "lineRemoved": "Removed",
+          "lineUnchanged": "Unchanged"
         }
       },
       "sending": {

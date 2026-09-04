@@ -4,6 +4,7 @@ import type {
 } from "@provena/application";
 import type { CampaignSequenceRefusal } from "@provena/domain";
 
+import type { CampaignReviewErrorCode } from "@/features/outreach/campaign-review-action-state";
 import type { CampaignSequenceHistoryView } from "@/features/outreach/sequence-view-model";
 
 /**
@@ -59,11 +60,23 @@ export type SequenceMutationState =
       status: "error";
     }>
   | Readonly<{
+      campaignId: string;
       code: SequenceSuccessCode;
+      /** Decimal string: a bigint cannot cross the server/client boundary. */
+      lockVersion: string;
       origin: CampaignVersionOrigin;
       status: "success";
+      versionId: string;
       versionNumber: number;
-    }>;
+    }>
+  /**
+   * `screens.md`'s paused card fires two commands from one button: the save,
+   * then the resume. They are separate outcomes rather than one, because a
+   * save that lands with a resume that does not leaves the campaign paused
+   * with the new copy stored -- a state to retry from, not a torn one.
+   */
+  | Readonly<{ code: CampaignReviewErrorCode; status: "resume-error" }>
+  | Readonly<{ status: "resumed"; versionNumber: number }>;
 
 export const idleSequenceMutationState = Object.freeze({
   status: "idle",

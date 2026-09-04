@@ -134,9 +134,12 @@ describe("saving a campaign sequence", () => {
     );
 
     expect(result).toEqual({
+      campaignId,
       code: "saved",
+      lockVersion: "5",
       origin: "cpl_edited",
       status: "success",
+      versionId,
       versionNumber: 5,
     });
     expect(mocks.saveCampaignSequence).toHaveBeenCalledWith(
@@ -523,9 +526,12 @@ describe("restoring a campaign sequence version", () => {
       ],
     });
     expect(result).toEqual({
+      campaignId,
       code: "saved",
+      lockVersion: "5",
       origin: "restored",
       status: "success",
+      versionId,
       versionNumber: 4,
     });
     expect(mocks.revalidatePath).toHaveBeenCalledWith(
@@ -609,9 +615,12 @@ describe("restoring a campaign sequence version", () => {
         restoreForm(),
       ),
     ).toEqual({
+      campaignId,
       code: "unchanged",
+      lockVersion: "5",
       origin: "restored",
       status: "success",
+      versionId,
       versionNumber: 3,
     });
   });

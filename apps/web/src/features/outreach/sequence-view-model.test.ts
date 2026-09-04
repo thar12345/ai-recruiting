@@ -93,6 +93,7 @@ function snapshot(
     campaignId,
     clientReviewedAt: null,
     clientReviewedByName: null,
+    clientReviewedVersion: null,
     clientReviewedVersionId: null,
     currentVersion: version(),
     currentVersionId: versionId,
@@ -372,5 +373,92 @@ describe("the version history", () => {
       history({ campaignId: null, currentVersionId: null, versions: [] })
         .versions,
     ).toEqual([]);
+  });
+});
+
+/**
+ * `screens.md` E. The whole design is that this is arithmetic over two
+ * pointers: nothing clears the tick, it stops naming the current version.
+ */
+describe("the client-review row", () => {
+  const reviewedAt = new Date("2026-09-02T15:10:00.000Z");
+  const olderVersionId = "44444444-4444-4444-8444-444444444444";
+
+  it("reads unreviewed when nothing is attested", () => {
+    expect(project(snapshot(), roleId, now).clientReview).toStrictEqual({
+      kind: "not_reviewed",
+    });
+  });
+
+  it("reads current when the attestation names the version on the screen", () => {
+    expect(
+      project(
+        snapshot({
+          clientReviewedAt: reviewedAt,
+          clientReviewedByName: "Sam Whitfield",
+          clientReviewedVersionId: versionId,
+        }),
+        roleId,
+        now,
+      ).clientReview,
+    ).toStrictEqual({
+      kind: "current",
+      reviewedAt: reviewedAt.toISOString(),
+      reviewedBy: "Sam Whitfield",
+      versionNumber: 4,
+    });
+  });
+
+  it("reads stale as soon as the pointers differ, with the copy to diff against", () => {
+    const review = project(
+      snapshot({
+        clientReviewedAt: reviewedAt,
+        clientReviewedByName: "Sam Whitfield",
+        clientReviewedVersion: version({
+          id: olderVersionId,
+          versionNumber: 3,
+        }),
+        clientReviewedVersionId: olderVersionId,
+      }),
+      roleId,
+      now,
+    ).clientReview;
+
+    expect(review.kind).toBe("stale");
+    expect(review.kind === "stale" ? review.reviewedVersion?.id : null).toBe(
+      olderVersionId,
+    );
+    expect(
+      review.kind === "stale" ? review.reviewedVersion?.steps.length : null,
+    ).toBe(3);
+  });
+
+  it("stays stale without a comparison when the older version cannot be read", () => {
+    expect(
+      project(
+        snapshot({
+          clientReviewedAt: reviewedAt,
+          clientReviewedByName: null,
+          clientReviewedVersionId: olderVersionId,
+        }),
+        roleId,
+        now,
+      ).clientReview,
+    ).toStrictEqual({
+      kind: "stale",
+      reviewedAt: reviewedAt.toISOString(),
+      reviewedBy: null,
+      reviewedVersion: null,
+    });
+  });
+
+  it("has nothing to offer when no copy has been written", () => {
+    expect(
+      project(
+        snapshot({ currentVersion: null, currentVersionId: null }),
+        roleId,
+        now,
+      ).clientReview,
+    ).toStrictEqual({ kind: "unavailable" });
   });
 });
