@@ -1,7 +1,7 @@
 # Provena OS Local Development and Testing
 
 **Status:** Current local database/application/workflow runbook; checked Auth/Member procedures and the private three-operator development sync are identified below, while unimplemented feature-owned sections remain target contracts<br>
-**Last updated:** September 2, 2026
+**Last updated:** September 4, 2026
 
 The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase and local service emulators provide the generic foundation path.
 
@@ -65,6 +65,37 @@ expected group membership and timeout defaults, and cannot read the protected
 schema-revision table directly. Both commands print fixed status text rather
 than credentials or connection errors.
 
+`pnpm local:ai:status` acquires the worktree lifecycle lock and reports
+content-free service, schema, prompt, configuration, job, outbox, and safe error
+status. Its credential source is `apps/workflows/.env.local`; a root-only key is
+`root_only`, and a configured file remains `restart_unknown`. Output never
+includes values, prompt bodies, payloads, business text, or raw provider errors,
+and the command makes no provider call, restart, write, queue, or Auth change.
+
+Exit `0` means ready, `1` means a safely inspected local blocker, and `2` means
+usage error or explicit non-local target. Safe synthetic output can include:
+
+```json
+{
+  "target": "local",
+  "ownership": "verified",
+  "configuration": { "credential": "blank" },
+  "blockers": ["credential_blank"]
+}
+```
+
+Database arrays contain only prompt metadata and aggregate counts/ages.
+`/api/ready` remains runtime/database readiness; these blockers are independent:
+
+| Status blocker                             | Meaning and next owner                       |
+| ------------------------------------------ | -------------------------------------------- |
+| `credential_absent`, `credential_blank`    | configure the workflows file under A03/H2    |
+| `credential_root_only`                     | move the private key to the workflows source |
+| `*_switch_disabled`, `*_switch_invalid`    | correct A4 configuration after approval      |
+| `*_prompt_not_ready`                       | use the A10 reviewed lifecycle procedure     |
+| `database_incompatible`                    | replay the checked local migration stack     |
+| `*_unreachable`, `local_ownership_unknown` | repair the named service or ownership proof  |
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt
@@ -104,6 +135,7 @@ Auth, and business-integration commands only when those capabilities exist.
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `pnpm local:setup`                                              | initialize/reset generic local services and deployable environment files                       |
 | `pnpm local:health`                                             | verify topology and actual web/worker database access without mutation                         |
+| `pnpm local:ai:status`                                          | inspect content-free local AI readiness and aggregate backlog without mutation                 |
 | `pnpm local:members:configure`                                  | privately record exactly three local Google operator emails once per worktree                  |
 | `pnpm local:members:require-empty`                              | fail closed unless the local database has zero active Members                                  |
 | `pnpm local:members:sync`                                       | ensure the three configured emails are active local Members                                    |

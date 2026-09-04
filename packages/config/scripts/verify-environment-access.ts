@@ -123,6 +123,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/database/verify-drift.ts", new Set(["argv", "exitCode"])],
   ["scripts/database/verify-schema-revision.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/health.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/ai-status.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/setup.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/verify-auth-member-access.ts", new Set(["argv", "exitCode"])],
   [

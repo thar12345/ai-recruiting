@@ -22,6 +22,7 @@
     "backup:recovery:smoke": "tsx scripts/backup/verify-production-backup-recovery.smoke.ts",
     "local:setup": "pnpm db:generate && tsx scripts/local/setup.ts",
     "local:health": "pnpm db:generate && tsx scripts/local/health.ts",
+    "local:ai:status": "tsx scripts/local/ai-status.ts",
     "lint": "pnpm lint:code && pnpm lint:dependencies && pnpm lint:architecture",
     "lint:architecture": "tsx scripts/architecture/verify-boundaries.ts && pnpm lint:migration-authority && pnpm lint:schema-compatibility && pnpm lint:environment",
     "lint:code": "pnpm --filter @provena/web lint && pnpm --filter @provena/workflows lint && eslint packages \"scripts/**/*.ts\" --max-warnings=0",
