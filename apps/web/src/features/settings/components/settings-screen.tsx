@@ -1,11 +1,15 @@
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import {
   CheckCircle2Icon,
   CircleAlertIcon,
+  CircleDashedIcon,
   ClipboardIcon,
-  MessageSquareIcon,
+  TriangleAlertIcon,
   UnplugIcon,
 } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { cn } from "@/lib/utils";
 
 import { PageHeader } from "@/components/product/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -24,23 +28,124 @@ import {
   MemberAllowlist,
   type SettingsMember,
 } from "@/features/settings/components/member-allowlist";
+import type { SettingsConnectionView } from "@/features/settings/settings-connection-data";
 
 const connectChannels = ["#warp-provena", "#nimbus-provena"] as const;
 
-type ConnectionCardProps = {
+/**
+ * The tile state a connection with no slice renders. HeyReach and Slack have
+ * no stored connection to read, so they say so rather than borrowing the
+ * Instantly row's status.
+ */
+const placeholderStatus = "pending" as const;
+
+type ConnectionTileStatus = SettingsConnectionView["status"] | "unavailable";
+
+type MailboxCountKey = keyof SettingsConnectionView["mailboxes"];
+
+/**
+ * Ready first, then the positions a mailbox passes through, then the two that
+ * need attention: the order a CPL reads the estate in.
+ */
+const mailboxOrder = [
+  "ready",
+  "warming",
+  "notStarted",
+  "paused",
+  "failed",
+] as const satisfies readonly MailboxCountKey[];
+
+/**
+ * The codes a probe records that Settings can explain. Anything else — a
+ * classification the adapter did not label, a code a later provider adds — is
+ * reported as an unnamed problem rather than shown raw to a CPL.
+ */
+type ReasonKey =
+  | "reasons.notConfigured"
+  | "reasons.rateLimited"
+  | "reasons.transient"
+  | "reasons.unauthorized"
+  | "reasons.unknown";
+
+const reasonKeys: Readonly<Record<string, ReasonKey>> = Object.freeze({
+  provider_not_configured: "reasons.notConfigured",
+  rate_limited: "reasons.rateLimited",
+  transient: "reasons.transient",
+  unauthorized: "reasons.unauthorized",
+});
+
+function statusIcon(status: ConnectionTileStatus): ReactNode {
+  switch (status) {
+    case "connected":
+      return <CheckCircle2Icon />;
+    case "degraded":
+      return <TriangleAlertIcon />;
+    case "disconnected":
+    case "unavailable":
+      return <CircleAlertIcon />;
+    default:
+      return <CircleDashedIcon />;
+  }
+}
+
+function badgeVariant(
+  status: ConnectionTileStatus,
+): "destructive" | "info" | "secondary" | "success" | "warning" {
+  switch (status) {
+    case "connected":
+      return "success";
+    case "degraded":
+      return "warning";
+    case "disconnected":
+      return "destructive";
+    case "unavailable":
+      return "secondary";
+    default:
+      return "info";
+  }
+}
+
+function iconTone(status: ConnectionTileStatus): string {
+  switch (status) {
+    case "connected":
+      return "bg-success/10 text-success";
+    case "degraded":
+      return "bg-warning/10 text-warning";
+    case "disconnected":
+      return "bg-destructive/10 text-destructive";
+    case "unavailable":
+      return "bg-muted text-muted-foreground";
+    default:
+      return "bg-info/10 text-info";
+  }
+}
+
+type ConnectionCardProps = Readonly<{
+  children?: ReactNode;
   description: string;
   name: string;
-};
+  status: ConnectionTileStatus;
+}>;
 
-function ConnectionCard({ description, name }: ConnectionCardProps) {
-  const t = useTranslations("Product.Settings");
+function ConnectionCard({
+  children,
+  description,
+  name,
+  status,
+}: ConnectionCardProps) {
+  const t = useTranslations("Product.Settings.connections");
 
   return (
     <Card size="sm">
       <CardHeader>
         <div className="flex items-start gap-3">
-          <div className="flex size-8 items-center justify-center rounded-lg bg-success/10 text-success">
-            <CheckCircle2Icon />
+          <div
+            className={cn(
+              "flex size-8 items-center justify-center rounded-lg",
+              iconTone(status),
+            )}
+          >
+            {statusIcon(status)}
           </div>
           <div className="flex flex-1 flex-col gap-0.5">
             <CardTitle>{name}</CardTitle>
@@ -48,17 +153,94 @@ function ConnectionCard({ description, name }: ConnectionCardProps) {
           </div>
         </div>
         <CardAction>
-          <Badge variant="success">{t("connections.connected")}</Badge>
+          <Badge variant={badgeVariant(status)}>
+            {t(`statuses.${status}`)}
+          </Badge>
         </CardAction>
       </CardHeader>
+      {children === undefined ? null : <CardContent>{children}</CardContent>}
     </Card>
   );
 }
 
+function ConnectionHealth({
+  connection,
+}: Readonly<{ connection: SettingsConnectionView }>) {
+  const t = useTranslations("Product.Settings.connections");
+  const format = useFormatter();
+  const counted = mailboxOrder.filter((key) => connection.mailboxes[key] > 0);
+
+  function reason(): string {
+    const key =
+      connection.lastErrorCode === null
+        ? undefined
+        : reasonKeys[connection.lastErrorCode];
+    return t(key ?? "reasons.unknown");
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {connection.status === "pending" ? (
+        <p className="text-sm text-muted-foreground">{t("notConfigured")}</p>
+      ) : null}
+      {connection.status === "degraded" ? (
+        <Alert variant="warning">
+          <TriangleAlertIcon />
+          <AlertDescription>{reason()}</AlertDescription>
+        </Alert>
+      ) : null}
+      {connection.status === "disconnected" ? (
+        <Alert variant="destructive">
+          <CircleAlertIcon />
+          <AlertDescription>
+            {reason()} {t("notified")}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <p className="text-sm text-muted-foreground">
+        {connection.lastCheckedAt === null
+          ? t("neverChecked")
+          : t("lastChecked", {
+              date: format.dateTime(
+                new Date(connection.lastCheckedAt),
+                "shortDateTime",
+              ),
+            })}
+      </p>
+      <div className="flex flex-col gap-2">
+        <h2 className="font-heading type-section-title font-semibold">
+          {t("mailboxes.title")}
+        </h2>
+        {counted.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("mailboxes.none")}</p>
+        ) : (
+          <dl className="flex flex-wrap gap-2">
+            {counted.map((key) => (
+              <div
+                key={key}
+                className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-1"
+              >
+                <dt className="text-sm text-muted-foreground">
+                  {t(`mailboxes.${key}`)}
+                </dt>
+                <dd className="font-medium">
+                  {format.number(connection.mailboxes[key], "integer")}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function SettingsScreen({
+  connection,
   currentMemberId,
   members,
 }: Readonly<{
+  connection: SettingsConnectionView | null;
   currentMemberId: string;
   members: readonly SettingsMember[] | null;
 }>) {
@@ -94,29 +276,30 @@ export function SettingsScreen({
           <ConnectionCard
             name={t("connections.instantly.name")}
             description={t("connections.instantly.description")}
-          />
+            status={connection?.status ?? "unavailable"}
+          >
+            {connection === null ? (
+              <Alert variant="destructive">
+                <CircleAlertIcon />
+                <AlertDescription>
+                  {t("connections.unavailable")}
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <ConnectionHealth connection={connection} />
+            )}
+          </ConnectionCard>
           <ConnectionCard
             name={t("connections.heyReach.name")}
             description={t("connections.heyReach.description")}
+            status={placeholderStatus}
           />
-          <Card>
-            <CardHeader>
-              <div className="flex items-start gap-3">
-                <div className="flex size-8 items-center justify-center rounded-lg bg-success/10 text-success">
-                  <MessageSquareIcon />
-                </div>
-                <div className="flex flex-1 flex-col gap-0.5">
-                  <CardTitle>{t("connections.slack.name")}</CardTitle>
-                  <CardDescription>
-                    {t("connections.slack.description")}
-                  </CardDescription>
-                </div>
-              </div>
-              <CardAction>
-                <Badge variant="success">{t("connections.healthy")}</Badge>
-              </CardAction>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
+          <ConnectionCard
+            name={t("connections.slack.name")}
+            description={t("connections.slack.description")}
+            status={placeholderStatus}
+          >
+            <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-2">
                 <h2 className="font-heading type-section-title font-semibold">
                   {t("connections.slack.channels")}
@@ -149,8 +332,8 @@ export function SettingsScreen({
                   {t("connections.slack.invite.copy")}
                 </Button>
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          </ConnectionCard>
         </div>
       </div>
     </div>

@@ -49,7 +49,7 @@ select is(
   'TABLE(sending_domain_id uuid, company_id uuid, role_id uuid, '
   || 'domain_name text, domain_status text, failure_code text, '
   || 'mailbox_id uuid, local_part text, email text, first_name text, '
-  || 'last_name text, signature_text text, mailbox_warmup_status text)',
+  || 'last_name text, mailbox_warmup_status text)',
   'the intent loader returns the domain and each mailbox with its person'
 );
 
@@ -133,7 +133,42 @@ select ok(
 insert into auth.users (id)
 values ('00000000-0000-4000-8000-000000002301');
 
+-- This suite asserts what an order does before and after the global Instantly
+-- connection exists, so it must start without one. `app.provider_connections`
+-- is an exported table, so that row survives a deploy, and the deployed
+-- reconciliation cron probes every fifteen minutes, so a live database already
+-- carries it. Establish the pre-probe state here instead of assuming a pristine
+-- database; the surrounding transaction rolls the removal back.
+select coalesce(
+  (
+    select connection_row.id
+    from app.provider_connections as connection_row
+    where connection_row.provider = 'instantly'
+      and connection_row.scope_type = 'global'
+      and connection_row.scope_key = 'global'
+  ),
+  '00000000-0000-4000-8000-0000000023ff'::uuid
+) as probed_connection_id
+\gset
+
 set local role provena_migrator;
+
+-- Everything that can point at the row is `on delete restrict`, so the pointers
+-- go first. A table that gains such a pointer later fails loudly here rather
+-- than leaving the suite dependent on live state again.
+update app.sending_inboxes
+set provider_connection_id = null, provider_mapping_id = null
+where provider_connection_id = :'probed_connection_id'::uuid;
+
+update app.sending_domains
+set provider_connection_id = null, provider_mapping_id = null
+where provider_connection_id = :'probed_connection_id'::uuid;
+
+delete from app.provider_object_mappings
+where provider_connection_id = :'probed_connection_id'::uuid;
+
+delete from app.provider_connections
+where id = :'probed_connection_id'::uuid;
 
 insert into app.members (id, auth_user_id, email, display_name)
 values (
@@ -227,7 +262,7 @@ values
 
 insert into app.sending_inboxes (
   id, sending_domain_id, company_id, local_part, email,
-  first_name, last_name, signature_text,
+  first_name, last_name, title,
   warmup_status, warmup_started_at, warmup_health_score, retired_at
 )
 values
@@ -236,7 +271,7 @@ values
     '00000000-0000-4000-8000-000000002341',
     '00000000-0000-4000-8000-000000002321',
     'ava', 'ava@orderfixturecareers.example',
-    'Ava', 'Fixture', 'Ava Fixture',
+    'Ava', 'Fixture', 'Ava Title',
     'not_started', null, null, null
   ),
   (
@@ -244,7 +279,7 @@ values
     '00000000-0000-4000-8000-000000002341',
     '00000000-0000-4000-8000-000000002321',
     'ben', 'ben@orderfixturecareers.example',
-    'Ben', 'Fixture', 'Ben Fixture',
+    'Ben', 'Fixture', 'Ben Title',
     'not_started', null, null, null
   ),
   (
@@ -252,7 +287,7 @@ values
     '00000000-0000-4000-8000-000000002341',
     '00000000-0000-4000-8000-000000002321',
     'cal', 'cal@orderfixturecareers.example',
-    'Cal', 'Fixture', 'Cal Fixture',
+    'Cal', 'Fixture', 'Cal Title',
     'not_started', null, null, null
   ),
   (
@@ -260,7 +295,7 @@ values
     '00000000-0000-4000-8000-000000002341',
     '00000000-0000-4000-8000-000000002321',
     'gone', 'gone@orderfixturecareers.example',
-    'Gone', 'Fixture', 'Gone Fixture',
+    'Gone', 'Fixture', 'Gone Title',
     'retired', null, null, pg_catalog.transaction_timestamp()
   ),
   (
@@ -268,7 +303,7 @@ values
     '00000000-0000-4000-8000-000000002342',
     '00000000-0000-4000-8000-000000002321',
     'dee', 'dee@readyfixturecareers.example',
-    'Dee', 'Fixture', 'Dee Fixture',
+    'Dee', 'Fixture', 'Dee Title',
     'ready', '2026-09-01T06:00:00Z'::timestamptz, 95, null
   ),
   (
@@ -276,7 +311,7 @@ values
     '00000000-0000-4000-8000-000000002343',
     '00000000-0000-4000-8000-000000002321',
     'eli', 'eli@refusedfixturecareers.example',
-    'Eli', 'Fixture', 'Eli Fixture',
+    'Eli', 'Fixture', 'Eli Title',
     'not_started', null, null, null
   ),
   (
@@ -284,7 +319,7 @@ values
     '00000000-0000-4000-8000-000000002344',
     '00000000-0000-4000-8000-000000002321',
     'fay', 'fay@observedfixturecareers.example',
-    'Fay', 'Fixture', 'Fay Fixture',
+    'Fay', 'Fixture', 'Fay Title',
     'not_started', null, null, null
   );
 
@@ -320,13 +355,13 @@ set constraints app.sending_inboxes_domain_limit_check immediate;
 select throws_ok(
   $$insert into app.sending_inboxes (
       sending_domain_id, company_id, local_part, email,
-      first_name, last_name, signature_text
+      first_name, last_name, title
     )
     values (
       '00000000-0000-4000-8000-000000002341',
       '00000000-0000-4000-8000-000000002321',
       'dan', 'dan@orderfixturecareers.example',
-      'Dan', 'Fixture', 'Dan Fixture'
+      'Dan', 'Fixture', 'Dan Title'
     )$$,
   '23514',
   null,
@@ -361,7 +396,6 @@ select ok(
       and intent.email = intent.local_part || '@orderfixturecareers.example'
       and intent.first_name <> ''
       and intent.last_name = 'Fixture'
-      and intent.signature_text <> ''
       and intent.mailbox_warmup_status = 'not_started'
     )
     from private.load_role_sending_intent(
@@ -610,7 +644,12 @@ select is(
   (
     select pg_catalog.count(*)::integer
     from app.provider_object_mappings as mapping_row
+    join app.provider_connections as connection_row
+      on connection_row.id = mapping_row.provider_connection_id
     where mapping_row.object_type = 'dfy_domain'
+      and connection_row.provider = 'instantly'
+      and connection_row.scope_type = 'global'
+      and connection_row.scope_key = 'global'
   ),
   2,
   'two recorded orders leave exactly two domain mappings'

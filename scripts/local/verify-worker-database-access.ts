@@ -18,6 +18,7 @@ import {
   type Database,
 } from "../../packages/database/src/client.js";
 import { providerIdempotencyFor } from "../../packages/database/src/provider-effect-repository.js";
+import { provisioningStoreFor } from "../../packages/database/src/provisioning-repository.js";
 import { sendingSyncStoreFor } from "../../packages/database/src/sending-sync-repository.js";
 import { runProviderEffectConformance } from "../../packages/testkit/src/provider-effect-conformance.js";
 import {
@@ -46,6 +47,12 @@ import { localWebDatabaseUrl, localWorkerDatabaseUrl } from "./environment.js";
  * through the worker adapter, provisioning and the connection probe are
  * exercised, and the fixture and the connection row the probe created are
  * removed.
+ *
+ * The provisioning store runs on a second fixture of the same shape: the
+ * worker loads the domain's order intent and one mailbox's, records the
+ * accepted order once (a repeat under the same name is a no-op, another name
+ * is refused), fails the domain and one mailbox for good, and every refusal
+ * the functions make reaches the adapter as a runtime error.
  */
 
 const failureMessage = "Local worker database access verification failed.";
@@ -107,6 +114,9 @@ interface SendingSyncInboxRow {
 }
 
 interface SendingSyncDomainRow {
+  readonly failure_code: string | null;
+  readonly provider_connection_id: string | null;
+  readonly provider_mapping_id: string | null;
   readonly provisioning_started_at: Date | null;
   readonly status: string;
 }
@@ -632,7 +642,7 @@ async function createSendingSyncRows(
       await owner.query(
         `insert into app.sending_inboxes (
            id, sending_domain_id, company_id, local_part, email,
-           first_name, last_name, signature_text, warmup_status
+           first_name, last_name, title, warmup_status
          ) values (
            $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text,
            $6::text, 'Mailbox', $7::text, 'not_started'
@@ -644,7 +654,7 @@ async function createSendingSyncRows(
           mailbox,
           fixture.mailboxes[mailbox].email,
           mailbox,
-          `${mailbox} Mailbox`,
+          `${mailbox} Title`,
         ],
       );
     }
@@ -700,12 +710,32 @@ async function readSendingSyncDomain(
 ): Promise<SendingSyncDomainRow> {
   const rows = await readAsMigrator<SendingSyncDomainRow>(
     owner,
-    `select domain_row.status::text, domain_row.provisioning_started_at
+    `select
+       domain_row.status::text,
+       domain_row.failure_code,
+       domain_row.provisioning_started_at,
+       domain_row.provider_connection_id::text,
+       domain_row.provider_mapping_id::text
      from app.sending_domains as domain_row
      where domain_row.id = $1::uuid`,
     [sendingDomainId],
   );
   return rows[0] ?? fail();
+}
+
+async function countDomainMappingsFor(
+  owner: Client,
+  sendingDomainId: string,
+): Promise<string> {
+  const rows = await readAsMigrator<{ readonly row_count: string }>(
+    owner,
+    `select pg_catalog.count(*)::text as row_count
+     from app.provider_object_mappings as mapping_row
+     where mapping_row.internal_type = 'sending_domain'
+       and mapping_row.internal_id = $1::uuid`,
+    [sendingDomainId],
+  );
+  return rows[0]?.row_count ?? "";
 }
 
 const globalInstantlyConnection = `
@@ -980,6 +1010,164 @@ async function verifySendingSync(
   }
 }
 
+/**
+ * Everything the provisioning store writes, through the worker login, against
+ * a domain still waiting for its order. The connection row the sync lane's
+ * probe created is what an accepted order attaches the domain to, so this
+ * runs after the sync store has been exercised.
+ */
+async function verifyProvisioning(
+  owner: Client,
+  worker: Database,
+  fixture: SendingSyncFixture,
+): Promise<void> {
+  const store = provisioningStoreFor(worker);
+  const first = fixture.mailboxes.first;
+  const second = fixture.mailboxes.second;
+
+  const intent =
+    (await store.loadIntent({
+      sendingDomainId: fixture.sendingDomainId,
+    })) ?? fail();
+  if (
+    intent.companyId !== fixture.companyId ||
+    intent.roleId !== fixture.roleId ||
+    intent.domainName !== fixture.domainName ||
+    intent.domainStatus !== "requested" ||
+    intent.failureCode !== null ||
+    intent.mailboxes.length !== sendingSyncFixtureMailboxes.length
+  ) {
+    fail();
+  }
+  const orderedLocalParts = [...sendingSyncFixtureMailboxes].sort();
+  intent.mailboxes.forEach((mailbox, index) => {
+    const label = orderedLocalParts[index] ?? fail();
+    if (
+      mailbox.localPart !== label ||
+      mailbox.sendingInboxId !== fixture.mailboxes[label].id ||
+      mailbox.email !== fixture.mailboxes[label].email ||
+      mailbox.firstName !== label ||
+      mailbox.lastName !== "Mailbox" ||
+      mailbox.warmupStatus !== "not_started"
+    ) {
+      fail();
+    }
+  });
+  const mailboxIntent =
+    (await store.loadMailboxIntent({
+      sendingInboxId: first.id,
+    })) ?? fail();
+  if (
+    mailboxIntent.sendingDomainId !== fixture.sendingDomainId ||
+    mailboxIntent.domainStatus !== "requested" ||
+    mailboxIntent.mailbox.sendingInboxId !== first.id ||
+    mailboxIntent.mailbox.email !== first.email
+  ) {
+    fail();
+  }
+  if (
+    (await store.loadIntent({ sendingDomainId: randomUUID() })) !== null ||
+    (await store.loadMailboxIntent({ sendingInboxId: randomUUID() })) !== null
+  ) {
+    fail();
+  }
+  await requireRuntimeRefusal(() =>
+    store.loadIntent({ sendingDomainId: "domain-1" }),
+  );
+
+  const ordered = await store.recordDomainOrdered({
+    externalId: fixture.domainName.toUpperCase(),
+    sendingDomainId: fixture.sendingDomainId,
+  });
+  const orderedAgain = await store.recordDomainOrdered({
+    externalId: fixture.domainName,
+    sendingDomainId: fixture.sendingDomainId,
+  });
+  await requireRuntimeRefusal(() =>
+    store.recordDomainOrdered({
+      externalId: `other-${fixture.domainName}`,
+      sendingDomainId: fixture.sendingDomainId,
+    }),
+  );
+  const provisioning = await readSendingSyncDomain(
+    owner,
+    fixture.sendingDomainId,
+  );
+  if (
+    ordered.providerMappingId !== orderedAgain.providerMappingId ||
+    provisioning.status !== "provisioning" ||
+    provisioning.provisioning_started_at === null ||
+    provisioning.provider_mapping_id !== ordered.providerMappingId ||
+    provisioning.provider_connection_id === null ||
+    (await countDomainMappingsFor(owner, fixture.sendingDomainId)) !== "1" ||
+    (await readSendingSyncInbox(owner, first.id)).provider_connection_id ===
+      null ||
+    (await store.loadIntent({ sendingDomainId: fixture.sendingDomainId }))
+      ?.domainStatus !== "provisioning"
+  ) {
+    fail();
+  }
+
+  await requireRuntimeRefusal(() =>
+    store.recordDomainFailed({
+      failureCode: "unsupported" as "payment_failed",
+      sendingDomainId: fixture.sendingDomainId,
+    }),
+  );
+  await store.recordDomainFailed({
+    failureCode: "provider_unavailable",
+    sendingDomainId: fixture.sendingDomainId,
+  });
+  await store.recordDomainFailed({
+    failureCode: "provider_unavailable",
+    sendingDomainId: fixture.sendingDomainId,
+  });
+  await requireRuntimeRefusal(() =>
+    store.recordDomainFailed({
+      failureCode: "payment_failed",
+      sendingDomainId: fixture.sendingDomainId,
+    }),
+  );
+  const failedDomain = await readSendingSyncDomain(
+    owner,
+    fixture.sendingDomainId,
+  );
+  if (
+    failedDomain.status !== "failed" ||
+    failedDomain.failure_code !== "provider_unavailable" ||
+    (await readSendingSyncInbox(owner, first.id)).warmup_status !==
+      "not_started"
+  ) {
+    fail();
+  }
+
+  await store.recordInboxOrderFailed({
+    failureCode: "mailbox_invalid",
+    sendingInboxId: second.id,
+  });
+  await store.recordInboxOrderFailed({
+    failureCode: "mailbox_invalid",
+    sendingInboxId: second.id,
+  });
+  await requireRuntimeRefusal(() =>
+    store.recordInboxOrderFailed({
+      failureCode: "payment_failed",
+      sendingInboxId: second.id,
+    }),
+  );
+  const failedInbox = await readSendingSyncInbox(owner, second.id);
+  if (
+    failedInbox.warmup_status !== "failed" ||
+    failedInbox.health_status !== "mailbox_invalid" ||
+    (await readSendingSyncInbox(owner, first.id)).warmup_status !==
+      "not_started" ||
+    (await store.loadMailboxIntent({ sendingInboxId: second.id }))?.mailbox
+      .warmupStatus !== "failed"
+  ) {
+    fail();
+  }
+}
+
 async function removeSendingSyncRows(
   owner: Client,
   fixture: SendingSyncFixture,
@@ -995,10 +1183,22 @@ async function removeSendingSyncRows(
       [mailboxIds],
     );
     await owner.query(
+      `update app.sending_domains as domain_row
+       set provider_connection_id = null, provider_mapping_id = null
+       where domain_row.id = $1::uuid`,
+      [fixture.sendingDomainId],
+    );
+    await owner.query(
       `delete from app.provider_object_mappings as mapping_row
        where mapping_row.internal_type = 'sending_inbox'
          and mapping_row.internal_id = any($1::uuid[])`,
       [mailboxIds],
+    );
+    await owner.query(
+      `delete from app.provider_object_mappings as mapping_row
+       where mapping_row.internal_type = 'sending_domain'
+         and mapping_row.internal_id = $1::uuid`,
+      [fixture.sendingDomainId],
     );
     await owner.query(
       `delete from app.sending_inboxes as inbox_row
@@ -1023,9 +1223,23 @@ async function removeSendingSyncRows(
       `delete from app.members as member_row where member_row.id = $1::uuid`,
       [fixture.memberId],
     );
-    // The lane's probe created the global row. `provider_connections` is an
-    // exported table the recovery drill expects empty after migrations, so
-    // the row leaves with the fixture rather than being reset.
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * The lane's probe created the global row, and both fixtures' mappings hang
+ * off it. `provider_connections` is an exported table the recovery drill
+ * expects empty after migrations, so the row leaves with the lane rather than
+ * being reset, once nothing references it.
+ */
+async function removeGlobalConnection(owner: Client): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
     await owner.query(`delete ${globalInstantlyConnection}`);
     await owner.query("commit");
   } catch (error) {
@@ -1046,6 +1260,9 @@ async function requireSendingSyncRowsAbsent(
        + (select pg_catalog.count(*) from app.provider_object_mappings as mapping_row
           where mapping_row.internal_type = 'sending_inbox'
             and mapping_row.internal_id = any($1::uuid[]))
+       + (select pg_catalog.count(*) from app.provider_object_mappings as mapping_row
+          where mapping_row.internal_type = 'sending_domain'
+            and mapping_row.internal_id = $2::uuid)
        + (select pg_catalog.count(*) from app.sending_domains as domain_row
           where domain_row.id = $2::uuid)
        + (select pg_catalog.count(*) from app.roles as role_row
@@ -1063,12 +1280,7 @@ async function requireSendingSyncRowsAbsent(
       fixture.memberId,
     ],
   );
-  if (
-    rows[0]?.row_count !== "0" ||
-    (await readGlobalConnection(owner)) !== null
-  ) {
-    fail();
-  }
+  if (rows[0]?.row_count !== "0") fail();
 }
 
 async function requireInsufficientPrivilege(
@@ -1119,6 +1331,13 @@ async function requireWebLoginRefused(web: Client): Promise<void> {
        from private.list_sending_inboxes_for_provider_sync(1::integer) as listed`,
     ),
   );
+  await requireInsufficientPrivilege(() =>
+    web.query(
+      `select loaded.sending_domain_id
+       from private.load_role_sending_intent($1::uuid) as loaded`,
+      [randomUUID()],
+    ),
+  );
 }
 
 export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
@@ -1163,11 +1382,13 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
     return subjectId;
   };
   const sendingSyncFixture = createSendingSyncFixture();
+  const provisioningFixture = createSendingSyncFixture();
   let worker: ReturnType<typeof createDatabase> | undefined;
   let ownerConnected = false;
   let webConnected = false;
   let fixturesOwned = false;
   let sendingSyncOwned = false;
+  let provisioningOwned = false;
   let failed = false;
 
   try {
@@ -1187,6 +1408,8 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
     await createFixtures(owner, fixtures);
     sendingSyncOwned = true;
     await createSendingSyncRows(owner, sendingSyncFixture);
+    provisioningOwned = true;
+    await createSendingSyncRows(owner, provisioningFixture);
     worker = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
 
     const claimToken = randomUUID();
@@ -1328,6 +1551,7 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
 
     await verifyProviderEffects(owner, worker, createProviderEffectSubjectId);
     await verifySendingSync(owner, worker, sendingSyncFixture);
+    await verifyProvisioning(owner, worker, provisioningFixture);
     await requireWebLoginRefused(web);
     await requireReadyTopology(prepared.session.runtime);
   } catch {
@@ -1354,10 +1578,20 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
         failed = true;
       }
     }
+    if (ownerConnected && provisioningOwned) {
+      try {
+        await removeSendingSyncRows(owner, provisioningFixture);
+        await requireSendingSyncRowsAbsent(owner, provisioningFixture);
+      } catch {
+        failed = true;
+      }
+    }
     if (ownerConnected && sendingSyncOwned) {
       try {
         await removeSendingSyncRows(owner, sendingSyncFixture);
         await requireSendingSyncRowsAbsent(owner, sendingSyncFixture);
+        await removeGlobalConnection(owner);
+        if ((await readGlobalConnection(owner)) !== null) fail();
       } catch {
         failed = true;
       }

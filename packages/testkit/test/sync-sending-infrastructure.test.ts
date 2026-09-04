@@ -69,7 +69,6 @@ function observation(
     firstName: "Sample",
     lastName: "Mailbox",
     setupPending: false,
-    signature: "Sample Mailbox",
     slowRampEnabled: true,
     warmupScore: 80,
     warmupStartedAt: hoursBefore(10),
@@ -365,7 +364,6 @@ describe("syncSendingInfrastructure", () => {
       call: "configure_mailbox",
       domainNameLength: null,
       mailboxCount: 1,
-      signatureLength: "Sample Mailbox".length,
     });
     expect(store.inboxes.get(firstId)?.providerMappingId).toBeNull();
 
@@ -509,7 +507,6 @@ describe("syncSendingInfrastructure", () => {
       call: "configure_mailbox",
       domainNameLength: null,
       mailboxCount: 1,
-      signatureLength: "Sample Mailbox".length,
     });
     const stored = store.inboxes.get(firstId);
     const subjectId = deriveEffectSubject(provenaEffectSubjectNamespace, [
@@ -518,7 +515,7 @@ describe("syncSendingInfrastructure", () => {
       identityHash({
         firstName: stored?.firstName ?? "",
         lastName: stored?.lastName ?? "",
-        signatureText: stored?.signatureText ?? "",
+        title: stored?.title ?? "",
       }),
     ]);
     expect(

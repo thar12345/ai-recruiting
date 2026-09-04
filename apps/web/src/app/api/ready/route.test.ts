@@ -55,6 +55,9 @@ function databaseHandle(
     addAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    addRoleSendingMailbox: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     applyCompanySuppression: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -150,6 +153,7 @@ function databaseHandle(
       outcome: "not_found",
     }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
+    loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
     markPublished: vi.fn().mockResolvedValue("not_found"),
     markCompanyBrainOutboxPublished: vi.fn(),
     claimProviderEffect: vi.fn().mockResolvedValue({ outcome: "in_flight" }),
@@ -167,8 +171,21 @@ function databaseHandle(
     recordSendingInboxProvisioned: vi.fn().mockResolvedValue({
       providerMappingId: "00000000-0000-4000-8000-000000000001",
     }),
+    loadRoleSendingIntent: vi.fn().mockResolvedValue(null),
+    loadRoleSendingMailboxIntent: vi.fn().mockResolvedValue(null),
+    recordSendingDomainOrdered: vi.fn().mockResolvedValue({
+      providerMappingId: "00000000-0000-4000-8000-000000000001",
+    }),
+    recordSendingDomainFailed: vi.fn().mockResolvedValue(undefined),
+    recordSendingInboxOrderFailed: vi.fn().mockResolvedValue(undefined),
     raise: vi.fn().mockResolvedValue(undefined),
+    retireRoleSending: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     setupRoleSending: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    updateSendingInboxIdentity: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     preflightDraftRole: vi.fn().mockResolvedValue({

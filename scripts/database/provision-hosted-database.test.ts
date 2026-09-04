@@ -274,6 +274,36 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 35"]),
     version: "20260904030000",
   }),
+  Object.freeze({
+    filename: "20260904040000_add_role_sending_mailbox.sql",
+    name: "add_role_sending_mailbox",
+    statements: Object.freeze(["select 36"]),
+    version: "20260904040000",
+  }),
+  Object.freeze({
+    filename: "20260904050000_sending_card_commands.sql",
+    name: "sending_card_commands",
+    statements: Object.freeze(["select 37"]),
+    version: "20260904050000",
+  }),
+  Object.freeze({
+    filename: "20260904060000_sending_connection_summary.sql",
+    name: "sending_connection_summary",
+    statements: Object.freeze(["select 38"]),
+    version: "20260904060000",
+  }),
+  Object.freeze({
+    filename: "20260904070000_mailbox_title.sql",
+    name: "mailbox_title",
+    statements: Object.freeze(["select 39"]),
+    version: "20260904070000",
+  }),
+  Object.freeze({
+    filename: "20260904080000_launch_gate_requires_sequence.sql",
+    name: "launch_gate_requires_sequence",
+    statements: Object.freeze(["select 40"]),
+    version: "20260904080000",
+  }),
 ]);
 
 test("accepts a pristine hosted project without querying an absent migration ledger", async () => {

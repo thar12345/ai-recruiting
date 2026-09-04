@@ -43,7 +43,8 @@ supabase/
 │   ├── 21_company_brain_reads.test.sql
 │   ├── 22_company_brain_recovery.test.sql
 │   ├── 23_company_brain_edits.test.sql
-│   └── 24_company_brain_refresh.test.sql
+│   ├── 24_company_brain_refresh.test.sql
+│   └── 25_add_role_sending_mailbox.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 

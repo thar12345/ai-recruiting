@@ -5,6 +5,10 @@ import type {
   CompanySendingDomainSnapshot,
   CompanySendingInboxSnapshot,
 } from "@provena/application";
+import {
+  isSendingDomainStatus,
+  type SendingDomainStatus,
+} from "@provena/domain";
 
 /**
  * Adapt the guarded Company reads to the application port. The functions are
@@ -121,6 +125,7 @@ export function createCompanyOverviewRepository(
         loaded.domain_name as "domainName",
         loaded.domain_status as "domainStatus",
         loaded.domain_ordered_at as "domainOrderedAt",
+        loaded.domain_failure_code as "domainFailureCode",
         loaded.inbox_id as "inboxId",
         loaded.inbox_local_part as "inboxLocalPart",
         loaded.inbox_email as "inboxEmail",
@@ -145,17 +150,22 @@ export function createCompanyOverviewRepository(
       string,
       {
         domainName: string;
+        failureCode: string | null;
         inboxes: CompanySendingInboxSnapshot[];
         orderedAt: Date | null;
-        status: string;
+        status: SendingDomainStatus;
       }
     >();
 
     for (const row of rows(result)) {
       const domainId = readUuid(row.domainId);
       const domainName = readText(row.domainName);
-      const status = readText(row.domainStatus);
-      if (domainId === null || domainName === null || status === null) {
+      const status = row.domainStatus;
+      if (
+        domainId === null ||
+        domainName === null ||
+        !isSendingDomainStatus(status)
+      ) {
         throw createError();
       }
 
@@ -163,6 +173,7 @@ export function createCompanyOverviewRepository(
       if (domain === undefined) {
         domain = {
           domainName,
+          failureCode: readText(row.domainFailureCode),
           inboxes: [],
           orderedAt: readDate(row.domainOrderedAt),
           status,
@@ -217,6 +228,7 @@ export function createCompanyOverviewRepository(
         Object.freeze({
           domainId,
           domainName: domain.domainName,
+          failureCode: domain.failureCode,
           inboxes: Object.freeze(domain.inboxes),
           orderedAt: domain.orderedAt,
           status: domain.status,

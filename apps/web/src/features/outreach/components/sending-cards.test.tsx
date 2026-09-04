@@ -1,14 +1,22 @@
-import { fireEvent, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  addRoleSendingMailboxAction: vi.fn(),
+  checkSendingDomainAction: vi.fn(),
   launchCampaignAction: vi.fn(),
+  retireRoleSendingAction: vi.fn(),
   setupRoleSendingAction: vi.fn(),
+  updateSendingInboxIdentityAction: vi.fn(),
 }));
 
 vi.mock("@/features/outreach/sending-actions", () => ({
+  addRoleSendingMailboxAction: mocks.addRoleSendingMailboxAction,
+  checkSendingDomainAction: mocks.checkSendingDomainAction,
   launchCampaignAction: mocks.launchCampaignAction,
+  retireRoleSendingAction: mocks.retireRoleSendingAction,
   setupRoleSendingAction: mocks.setupRoleSendingAction,
+  updateSendingInboxIdentityAction: mocks.updateSendingInboxIdentityAction,
 }));
 
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -20,6 +28,7 @@ import {
   SendingSetupUnavailableCard,
 } from "./sending-setup-card";
 import { SetupSendingDialog } from "./setup-sending-dialog";
+import { AddMailboxDialog } from "./add-mailbox-dialog";
 import type {
   OutreachInboxView,
   OutreachSendingView,
@@ -36,14 +45,20 @@ function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
     effectiveDailyCap: 15,
     elapsedHours: 500,
     email: "sarah@warpcareers.com",
+    firstName: "Sarah",
+    hasSent: false,
     healthScore: 96,
+    healthSyncStale: false,
     id: "11111111-1111-4111-8111-111111111111",
     isCampaignInbox: true,
+    lastHealthSyncAt: isoHoursBefore(0.1),
+    lastName: "Chen",
     localPart: "sarah",
+    providerReportedDailyCap: null,
     safeToSendAt: isoHoursBefore(404),
     sendable: true,
     sendsAs: "Sarah Chen",
-    signatureText: "Sarah Chen\nWarp",
+    title: "Head of Talent",
     slowRampEnabled: true,
     timeProgress: 1,
     unmet: [],
@@ -51,6 +66,44 @@ function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
     warmupStatus: "ready",
     ...overrides,
   });
+}
+
+function notStartedInbox(
+  overrides: Partial<OutreachInboxView> = {},
+): OutreachInboxView {
+  return inbox({
+    elapsedHours: null,
+    healthScore: null,
+    lastHealthSyncAt: null,
+    safeToSendAt: null,
+    sendable: false,
+    timeProgress: null,
+    unmet: Object.freeze(["not_started"] as const),
+    warmupStatus: "not_started",
+    ...overrides,
+  });
+}
+
+function domain(
+  overrides: Partial<NonNullable<OutreachSendingView["domain"]>> = {},
+): NonNullable<OutreachSendingView["domain"]> {
+  return Object.freeze({
+    failure: null,
+    failureCode: null,
+    name: "warpcareers.com",
+    orderedAt: isoHoursBefore(600),
+    provisioningStartedAt: isoHoursBefore(590),
+    status: "ready",
+    ...overrides,
+  });
+}
+
+function badgeNamed(text: string): HTMLElement {
+  const badge = screen.getByText(text).closest("[data-slot='badge']");
+  if (!(badge instanceof HTMLElement)) {
+    throw new Error(`No badge reads ${text}.`);
+  }
+  return badge;
 }
 
 function view(
@@ -61,11 +114,8 @@ function view(
     campaignInboxId: "11111111-1111-4111-8111-111111111111",
     campaignLockVersion: "0",
     companyName: "Warp",
-    domain: Object.freeze({
-      name: "warpcareers.com",
-      orderedAt: isoHoursBefore(600),
-      status: "ready",
-    }),
+    domain: domain(),
+    generatedAt: now.toISOString(),
     hiringManagerName: "Sarah Chen",
     inboxes: Object.freeze([inbox()]),
     launchGates: Object.freeze(["client_review", "published_members"] as const),
@@ -75,13 +125,25 @@ function view(
     proposedInboxLocalParts: Object.freeze([] as const),
     proposedFirstName: "Sarah",
     proposedLastName: "Chen",
-    proposedSignatureText: "Sarah Chen\nWarp",
     publishedMemberCount: 0,
     roleId: "66666666-6666-4666-8666-666666666666",
     sendingCapacity: 15,
     state: "ready",
+    summaryLine: Object.freeze({
+      capacity: 15,
+      kind: "ready",
+      mailboxCount: 1,
+    }),
     ...overrides,
   });
+}
+
+function descriptionText(): string {
+  const description = document.querySelector("[data-slot='card-description']");
+  if (!(description instanceof HTMLElement)) {
+    throw new Error("The card has no description.");
+  }
+  return description.textContent ?? "";
 }
 
 describe("SendingSetupCard", () => {
@@ -100,12 +162,15 @@ describe("SendingSetupCard", () => {
           inboxes: Object.freeze([]),
           sendingCapacity: null,
           state: "no_domain",
+          summaryLine: null,
         })}
       />,
     );
 
     expect(screen.getByRole("button", { name: "Setup Sending" })).toBeEnabled();
-    expect(screen.getByText(/no sending domain yet/iu)).toBeVisible();
+    expect(
+      screen.getByText(/no sending domain for this role yet/iu),
+    ).toBeVisible();
   });
 
   // Every mailbox is a person. One identity for the whole Role would put one
@@ -123,19 +188,22 @@ describe("SendingSetupCard", () => {
               localPart: "priya",
               sendable: false,
               sendsAs: "Priya Raman",
-              signatureText: "Priya",
+              title: "Recruiting Lead",
               warmupStatus: "warming",
             }),
           ]),
           sendingCapacity: null,
           state: "warming",
+          summaryLine: Object.freeze({ firstReadyAt: null, kind: "warming" }),
         })}
       />,
     );
 
-    expect(screen.getByText("Sarah Chen")).toBeVisible();
+    // The title reads beside the name, because the two together are what the
+    // composed closing puts in front of a candidate.
+    expect(screen.getByText("Sarah Chen · Head of Talent")).toBeVisible();
     expect(screen.getByText("sarah@warpcareers.com")).toBeVisible();
-    expect(screen.getByText("Priya Raman")).toBeVisible();
+    expect(screen.getByText("Priya Raman · Recruiting Lead")).toBeVisible();
     expect(screen.getByText("priya@warpcareers.com")).toBeVisible();
   });
 
@@ -148,12 +216,20 @@ describe("SendingSetupCard", () => {
           inboxes: Object.freeze([]),
           sendingCapacity: null,
           state: "no_inbox",
+          summaryLine: Object.freeze({
+            kind: "needs_attention",
+            reason: "no_inbox",
+          }),
         })}
       />,
     );
 
     expect(screen.getByText("No mailboxes yet")).toBeVisible();
     expect(screen.getByText(/has no mailboxes/iu)).toBeVisible();
+    expect(badgeNamed("No mailboxes")).toBeVisible();
+    expect(descriptionText()).toBe(
+      "Needs attention · no mailboxes on the domain",
+    );
   });
 
   // PRD V1-OUT-5: the cap belongs to the mailbox, so a Role's throughput is
@@ -171,7 +247,7 @@ describe("SendingSetupCard", () => {
               isCampaignInbox: false,
               localPart: "priya",
               sendsAs: "Priya Raman",
-              signatureText: "Priya",
+              title: "Recruiting Lead",
             }),
             inbox({
               email: "tom@warpcareers.com",
@@ -179,24 +255,25 @@ describe("SendingSetupCard", () => {
               isCampaignInbox: false,
               localPart: "tom",
               sendsAs: "Tom Alvarez",
-              signatureText: "Tom",
+              title: "Talent Partner",
             }),
           ]),
           sendingCapacity: 45,
+          summaryLine: Object.freeze({
+            capacity: 45,
+            kind: "ready",
+            mailboxCount: 3,
+          }),
         })}
       />,
     );
 
-    // The summary composes several fragments, so match the element's own text.
-    expect(
-      screen.getByText(
-        (_, element) => element?.textContent?.includes("45 per day") === true,
-        { selector: "[data-slot='card-description']" },
-      ),
-    ).toBeVisible();
+    expect(descriptionText()).toBe("Ready · 3 mailboxes · 45 a day");
   });
 
-  it("says a Role with nothing sendable has no capacity yet", () => {
+  // The collapsed line reads the next actionable fact: while nothing can send
+  // that is the date the first mailbox is projected to clear the floor.
+  it("names the first projected date while nothing can send", () => {
     renderWithIntl(
       <SendingSetupCard
         view={view({
@@ -209,18 +286,19 @@ describe("SendingSetupCard", () => {
             }),
           ]),
           sendingCapacity: null,
+          state: "warming",
+          summaryLine: Object.freeze({
+            firstReadyAt: "2026-09-08T12:00:00.000Z",
+            kind: "warming",
+          }),
         })}
       />,
     );
 
-    expect(
-      screen.getByText(
-        (_, element) =>
-          element?.textContent?.toLowerCase().includes("no capacity yet") ===
-          true,
-        { selector: "[data-slot='card-description']" },
-      ),
-    ).toBeVisible();
+    expect(descriptionText()).toMatch(
+      /^Warming · first mailbox ready .*2026$/u,
+    );
+    expect(badgeNamed("Warming up")).toBeVisible();
   });
 
   it("names the unmet health operand on a warming inbox", () => {
@@ -302,28 +380,202 @@ describe("SendingSetupCard", () => {
 
   // A freshly ordered domain has handed nothing to a provider, so no clock is
   // running. Labelling it "Warming up" invites the CPL to wait for a date that
-  // will never arrive, so the badge distinguishes the two.
-  it("does not claim a freshly ordered domain is warming", () => {
+  // will never arrive, so the badge reads the stored domain status first.
+  it("reads ordering, not warming, while the provider has not accepted the order", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          domain: domain({ provisioningStartedAt: null, status: "requested" }),
+          inboxes: Object.freeze([notStartedInbox()]),
+          sendingCapacity: null,
+          state: "ordering",
+          summaryLine: Object.freeze({ kind: "ordering" }),
+        })}
+      />,
+    );
+
+    const badge = badgeNamed("Ordering");
+    expect(badge).toBeVisible();
+    expect(badge.querySelector("svg")).not.toBeNull();
+    expect(screen.queryByText("Warming up")).toBeNull();
+    expect(descriptionText()).toBe(
+      "Ordering · waiting for the provider to accept",
+    );
+    // The card stays open while the CPL is waiting on the provider, and the
+    // mailboxes named at order time are listed with no clock running.
+    expect(screen.getByText("Sarah Chen · Head of Talent")).toBeVisible();
+    expect(screen.getByText(/warm-up has not started/iu)).toBeVisible();
+  });
+
+  it("reads provisioning once the provider has the order", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          domain: domain({ status: "provisioning" }),
+          inboxes: Object.freeze([notStartedInbox()]),
+          sendingCapacity: null,
+          state: "provisioning",
+          summaryLine: Object.freeze({ kind: "provisioning" }),
+        })}
+      />,
+    );
+
+    const badge = badgeNamed("Provisioning");
+    expect(badge).toBeVisible();
+    expect(badge.querySelector("svg")).not.toBeNull();
+    expect(descriptionText()).toBe("Provisioning · mailboxes being created");
+    expect(
+      screen.getByText(/provider accepted the order .*2026/iu),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("reads live from the campaign with a sending icon", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          launchGates: Object.freeze([]),
+          publishedMemberCount: 22,
+          state: "live",
+        })}
+      />,
+    );
+
+    const badge = badgeNamed("Live");
+    expect(badge.querySelector("svg")).not.toBeNull();
+    expect(descriptionText()).toBe("Ready · 1 mailbox · 15 a day");
+  });
+
+  it("pairs the ready badge with an icon rather than colour alone", () => {
+    renderWithIntl(<SendingSetupCard view={view()} />);
+
+    // The card is collapsed once a mailbox can send, so only the domain badge
+    // is in the document; it carries an icon beside the colour.
+    expect(badgeNamed("Ready").querySelector("svg")).not.toBeNull();
+  });
+
+  // Failures are split by who can act. A refused name is the CPL's to change,
+  // so the copy names the fix and the control that performs it is offered; a
+  // failure only Provena can act on offers nothing to press.
+  describe("a failed order", () => {
+    function failedView(
+      failure: NonNullable<
+        NonNullable<OutreachSendingView["domain"]>["failure"]
+      >,
+    ): OutreachSendingView {
+      return view({
+        domain: domain({
+          failure,
+          failureCode: failure.code === "unknown" ? null : failure.code,
+          provisioningStartedAt: null,
+          status: "failed",
+        }),
+        inboxes: Object.freeze([notStartedInbox()]),
+        sendingCapacity: null,
+        state: "order_failed",
+        summaryLine: Object.freeze({
+          kind: "needs_attention",
+          reason: failure.code,
+        }),
+      });
+    }
+
+    it("names the fix for a CPL-fixable refusal", () => {
+      renderWithIntl(
+        <SendingSetupCard
+          view={failedView({
+            code: "domain_unavailable",
+            kind: "cpl_fixable",
+          })}
+        />,
+      );
+
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("Sending setup needs a change");
+      expect(alert).toHaveTextContent(
+        /warpcareers\.com is already registered to someone else/u,
+      );
+      expect(alert).toHaveTextContent(/the mailboxes you named are kept/iu);
+      expect(alert.querySelector("svg")).not.toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Choose a different domain" }),
+      ).toBeEnabled();
+      expect(descriptionText()).toBe("Needs attention · domain unavailable");
+      const badge = badgeNamed("Needs attention");
+      expect(badge.querySelector("svg")).not.toBeNull();
+    });
+
+    it("says Provena has been notified of a Provena-ops failure", () => {
+      renderWithIntl(
+        <SendingSetupCard
+          view={failedView({ code: "payment_failed", kind: "provena_ops" })}
+        />,
+      );
+
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("Sending setup is waiting on Provena");
+      expect(alert).toHaveTextContent(/provena has been notified/iu);
+      // Retiring a domain whose order Provena is still working through would
+      // hide the failure without fixing it, so the control is absent.
+      expect(
+        screen.queryByRole("button", { name: "Choose a different domain" }),
+      ).toBeNull();
+      expect(descriptionText()).toBe("Needs attention · payment failed");
+    });
+
+    it("hands an unrecorded reason to Provena without raw provider text", () => {
+      renderWithIntl(
+        <SendingSetupCard
+          view={failedView({ code: "unknown", kind: "provena_ops" })}
+        />,
+      );
+
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "The provider refused the order. Provena has been notified and will look into it.",
+      );
+      expect(descriptionText()).toBe("Needs attention · order refused");
+    });
+
+    it("keeps the failure visible when the detail is collapsed", () => {
+      renderWithIntl(
+        <SendingSetupCard
+          view={failedView({ code: "domain_invalid", kind: "cpl_fixable" })}
+        />,
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Toggle sending setup details" }),
+      );
+
+      expect(screen.getByRole("alert")).toBeVisible();
+    });
+  });
+
+  // A score is only as current as the report behind it. Past the sync window
+  // the card says when the provider last reported, and says nothing about age
+  // while the report is fresh or absent.
+  it("dates a health score whose report has gone stale", () => {
     const { unmount } = renderWithIntl(
       <SendingSetupCard
         view={view({
           inboxes: Object.freeze([
             inbox({
-              elapsedHours: null,
-              healthScore: null,
-              safeToSendAt: null,
+              healthSyncStale: true,
+              lastHealthSyncAt: isoHoursBefore(3),
               sendable: false,
-              timeProgress: null,
-              warmupStatus: "not_started",
+              warmupStatus: "warming",
             }),
           ]),
           sendingCapacity: null,
+          state: "warming",
+          summaryLine: Object.freeze({ firstReadyAt: null, kind: "warming" }),
         })}
       />,
     );
 
-    expect(screen.getByText("Ordered, not started")).toBeVisible();
-    expect(screen.queryByText("Warming up")).toBeNull();
+    expect(
+      screen.getByText("96 of 90 needed · last checked 3 hours ago"),
+    ).toBeVisible();
     unmount();
 
     renderWithIntl(
@@ -333,12 +585,46 @@ describe("SendingSetupCard", () => {
             inbox({ sendable: false, warmupStatus: "warming" }),
           ]),
           sendingCapacity: null,
+          state: "warming",
+          summaryLine: Object.freeze({ firstReadyAt: null, kind: "warming" }),
         })}
       />,
     );
 
-    expect(screen.getByText("Warming up")).toBeVisible();
-    expect(screen.queryByText("Ordered, not started")).toBeNull();
+    expect(screen.getByText("96 of 90 needed")).toBeVisible();
+    expect(screen.queryByText(/last checked/iu)).toBeNull();
+  });
+
+  // Provena's cap leads and the provider's is shown only when it disagrees, so
+  // a discrepancy is visible rather than silently resolved.
+  it("shows the provider's cap only when it differs from Provena's", () => {
+    const { unmount } = renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([inbox({ providerReportedDailyCap: 30 })]),
+        })}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle sending setup details" }),
+    );
+
+    expect(screen.getByText("15 per day · provider reports 30")).toBeVisible();
+    unmount();
+
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([inbox({ providerReportedDailyCap: 15 })]),
+        })}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle sending setup details" }),
+    );
+
+    expect(screen.getByText("15 per day")).toBeVisible();
+    expect(screen.queryByText(/provider reports/iu)).toBeNull();
   });
 
   // The wireframe collapses the setup card once an inbox is warmed, and opens
@@ -391,7 +677,7 @@ describe("LaunchCard", () => {
   it("shows all three gates and disables launch while any is unmet", () => {
     renderWithIntl(<LaunchCard view={view()} />);
 
-    expect(screen.getByLabelText("Warmed inbox")).toBeChecked();
+    expect(screen.getByLabelText("Warmed mailbox")).toBeChecked();
     expect(screen.getByLabelText("Client reviewed")).not.toBeChecked();
     expect(screen.getByLabelText("Candidates published")).not.toBeChecked();
     expect(
@@ -424,10 +710,36 @@ describe("LaunchCard", () => {
       />,
     );
 
-    expect(screen.getByLabelText("Warmed inbox")).not.toBeChecked();
+    expect(screen.getByLabelText("Warmed mailbox")).not.toBeChecked();
     expect(
       screen.getByRole("button", { name: "Launch campaign" }),
     ).toBeDisabled();
+  });
+
+  // Before the provider has accepted the order there is no warm-up to report
+  // on, so the gate row says what it is really waiting for.
+  it.each([
+    ["ordering", "Domain order not yet accepted"],
+    ["provisioning", "Domain being provisioned"],
+    ["order_failed", "Domain order failed"],
+  ] as const)("names the %s domain on the warm-up gate", (state, detail) => {
+    renderWithIntl(
+      <LaunchCard
+        view={view({
+          inboxes: Object.freeze([notStartedInbox()]),
+          launchGates: Object.freeze([
+            "warmup_not_started",
+            "client_review",
+            "published_members",
+          ] as const),
+          sendingCapacity: null,
+          state,
+        })}
+      />,
+    );
+
+    expect(screen.getByLabelText("Warmed mailbox")).not.toBeChecked();
+    expect(screen.getByText(detail)).toBeVisible();
   });
 
   it("enables launch only when no gate remains", () => {
@@ -482,12 +794,17 @@ describe("LaunchCard", () => {
 describe("SetupSendingDialog", () => {
   beforeEach(() => {
     mocks.setupRoleSendingAction.mockReset();
+    mocks.checkSendingDomainAction.mockReset();
+    mocks.checkSendingDomainAction.mockResolvedValue({ outcome: "available" });
   });
 
-  function openSetupDialog() {
+  function openSetupDialog(
+    onOrdered?: (note: "confirmed_at_order" | null) => void,
+  ) {
     return renderWithIntl(
       <SetupSendingDialog
         defaultOpen
+        {...(onOrdered === undefined ? {} : { onOrdered })}
         view={view({
           campaignId: null,
           campaignInboxId: null,
@@ -507,7 +824,7 @@ describe("SetupSendingDialog", () => {
       firstName: string;
       lastName: string;
       localPart: string;
-      signatureText: string;
+      title: string;
     }>,
   ) {
     // The labels repeat per mailbox, so a row is addressed by its position in
@@ -522,8 +839,8 @@ describe("SetupSendingDialog", () => {
     fireEvent.change(screen.getAllByLabelText("Last name")[index]!, {
       target: { value: person.lastName },
     });
-    fireEvent.change(screen.getAllByLabelText("Signs off as")[index]!, {
-      target: { value: person.signatureText },
+    fireEvent.change(screen.getAllByLabelText("Title")[index]!, {
+      target: { value: person.title },
     });
   }
 
@@ -541,7 +858,7 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
 
     // The address preview follows the edited domain rather than the proposal.
@@ -556,7 +873,7 @@ describe("SetupSendingDialog", () => {
           firstName: "Sarah",
           lastName: "Chen",
           localPart: "sarah",
-          signatureText: "Sarah Chen",
+          title: "Head of Talent",
         },
       ]),
     );
@@ -576,19 +893,19 @@ describe("SetupSendingDialog", () => {
     expect(screen.getAllByLabelText("First name")).toHaveLength(2);
     expect(screen.getAllByLabelText("Last name")).toHaveLength(2);
     expect(screen.getAllByLabelText("Mailbox address")).toHaveLength(2);
-    expect(screen.getAllByLabelText("Signs off as")).toHaveLength(2);
+    expect(screen.getAllByLabelText("Title")).toHaveLength(2);
 
     typePerson(1, {
       firstName: "Sarah",
       lastName: "  ",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
     typePerson(2, {
       firstName: "Priya",
       lastName: "Raman",
       localPart: "priya",
-      signatureText: "Priya Raman",
+      title: "Recruiting Lead",
     });
 
     expect(
@@ -613,13 +930,13 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
     typePerson(2, {
       firstName: "Priya",
       lastName: "Raman",
       localPart: "priya",
-      signatureText: "Priya Raman",
+      title: "Recruiting Lead",
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
@@ -642,7 +959,7 @@ describe("SetupSendingDialog", () => {
       firstName: "Sarah",
       lastName: "Chen",
       localPart: "sarah",
-      signatureText: "Sarah Chen",
+      title: "Head of Talent",
     });
     fireEvent.change(screen.getByLabelText("Domain"), {
       target: { value: "https://warp" },
@@ -670,5 +987,920 @@ describe("SetupSendingDialog", () => {
 
     expect(screen.getAllByLabelText("Mailbox address")[2]).toBeVisible();
     expect(add).toBeDisabled();
+  });
+
+  function availabilityStatus(): HTMLElement {
+    // The live region sits beside the domain field; the page's other status
+    // regions are the warm-up notice and the feedback alert.
+    return screen
+      .getAllByRole("status")
+      .find((element) => element.tagName === "SPAN")!;
+  }
+
+  // The provider allows thirty domain checks a minute across the account, so
+  // the field asks once when the CPL leaves it and never while they type.
+  it("checks the domain on blur and never on a keystroke", async () => {
+    openSetupDialog();
+    const domain = screen.getByLabelText("Domain");
+
+    for (const value of ["warpc", "warpca", "warpcareers.com"]) {
+      fireEvent.change(domain, { target: { value } });
+    }
+    expect(mocks.checkSendingDomainAction).not.toHaveBeenCalled();
+    expect(availabilityStatus()).toBeEmptyDOMElement();
+
+    fireEvent.blur(domain);
+
+    expect(mocks.checkSendingDomainAction).toHaveBeenCalledTimes(1);
+    expect(mocks.checkSendingDomainAction).toHaveBeenCalledWith(
+      "warpcareers.com",
+    );
+    expect(await screen.findByText("Available")).toBeVisible();
+    expect(screen.getByText("Free to order.")).toBeVisible();
+
+    // Leaving an already-settled name again does not spend another check.
+    fireEvent.blur(domain);
+    expect(mocks.checkSendingDomainAction).toHaveBeenCalledTimes(1);
+  });
+
+  // PRO-38: the check is an early hint, not a gate. Pressing confirm is what
+  // blurs the field, so a confirm that goes inert while its own check runs
+  // swallows the click that started it. The order is still held by a settled
+  // refusal, which the cases below cover.
+  it("announces the check while it runs and leaves the order pressable", async () => {
+    let answer: (value: { outcome: "available" }) => void = () => undefined;
+    mocks.checkSendingDomainAction.mockImplementation(
+      () =>
+        new Promise<{ outcome: "available" }>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    openSetupDialog();
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      title: "Head of Talent",
+    });
+
+    fireEvent.blur(screen.getByLabelText("Domain"));
+
+    const status = availabilityStatus();
+    expect(status).toHaveTextContent("Checking availability…");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeEnabled();
+
+    answer({ outcome: "available" });
+
+    expect(await screen.findByText("Available")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeEnabled();
+  });
+
+  /**
+   * A pointer press blurs whatever held focus before the click is dispatched,
+   * and neither a browser nor jsdom submits a form from a control the press
+   * has just disabled. Every other case here leaves the domain field before
+   * pressing anything, which is the habit that hid PRO-38.
+   */
+  function pressWithPointer(control: HTMLElement): void {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused !== control) {
+      fireEvent.blur(focused);
+    }
+    fireEvent.click(control);
+  }
+
+  // PRO-38: the CPL who is certain what they want types it and goes straight
+  // for the button, so the press itself is what leaves the field and starts
+  // the check. The order must go through on that press, and say it is going.
+  it("orders on the first press even though that press starts the check", async () => {
+    let recordOrder: (value: {
+      code: "domain-ordered";
+      note: null;
+      status: "success";
+    }) => void = () => undefined;
+    mocks.setupRoleSendingAction.mockImplementation(
+      () =>
+        new Promise<{
+          code: "domain-ordered";
+          note: null;
+          status: "success";
+        }>((resolve) => {
+          recordOrder = resolve;
+        }),
+    );
+    // React holds an async action open until it settles, and an action left
+    // pending by a failed assertion stalls the commits every later test in
+    // this file waits on. Settle it however this case ends.
+    onTestFinished(() => {
+      recordOrder({ code: "domain-ordered", note: null, status: "success" });
+    });
+    // The check never answers, so the press lands squarely while it is in
+    // flight rather than depending on how fast the provider replies.
+    mocks.checkSendingDomainAction.mockImplementation(
+      () => new Promise<never>(() => undefined),
+    );
+    const onOrdered = vi.fn();
+    openSetupDialog(onOrdered);
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      title: "Head of Talent",
+    });
+    const domain = screen.getByLabelText("Domain");
+    domain.focus();
+    fireEvent.change(domain, { target: { value: "warprecruiting.com" } });
+
+    pressWithPointer(screen.getByRole("button", { name: "Set up sending" }));
+
+    await waitFor(() => {
+      expect(mocks.setupRoleSendingAction).toHaveBeenCalledTimes(1);
+    });
+    // One press, one check. Confirming disables the domain field, which blurs
+    // it a second time while the first check is still in flight, and that
+    // second blur must not spend another of the account's thirty checks a
+    // minute on a name already being checked.
+    expect(mocks.checkSendingDomainAction).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByRole("button", { name: "Setting up…" }),
+    ).toBeVisible();
+
+    recordOrder({ code: "domain-ordered", note: null, status: "success" });
+
+    await waitFor(() => {
+      expect(onOrdered).toHaveBeenCalledWith(null);
+    });
+    expect(mocks.setupRoleSendingAction).toHaveBeenCalledTimes(1);
+  });
+
+  // A settled verdict is a refusal with a message attached rather than a race,
+  // so it still holds the order however the CPL presses.
+  it("holds the order on a settled taken verdict and says why", async () => {
+    mocks.checkSendingDomainAction.mockResolvedValue({
+      outcome: "taken",
+      suggestions: ["warphiring.com"],
+    });
+    openSetupDialog();
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      title: "Head of Talent",
+    });
+    const domain = screen.getByLabelText("Domain");
+    domain.focus();
+
+    fireEvent.blur(domain);
+
+    expect(await screen.findByText("Taken")).toBeVisible();
+    const confirm = screen.getByRole("button", { name: "Set up sending" });
+    expect(confirm).toBeDisabled();
+    expect(
+      screen.getByText(
+        "Someone already owns this domain. Pick an alternative below or edit the name.",
+      ),
+    ).toBeVisible();
+
+    pressWithPointer(confirm);
+
+    expect(mocks.setupRoleSendingAction).not.toHaveBeenCalled();
+  });
+
+  it("offers a taken domain's alternatives and checks the one picked", async () => {
+    mocks.checkSendingDomainAction
+      .mockResolvedValueOnce({
+        outcome: "taken",
+        suggestions: ["warphiring.com", "warptalent.org"],
+      })
+      .mockResolvedValueOnce({ outcome: "available" });
+    openSetupDialog();
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      title: "Head of Talent",
+    });
+    const domain = screen.getByLabelText("Domain");
+
+    fireEvent.blur(domain);
+
+    expect(await screen.findByText("Taken")).toBeVisible();
+    expect(domain).toHaveAttribute("aria-invalid", "true");
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeDisabled();
+    const alternatives = screen.getByRole("group", {
+      name: "Available alternatives",
+    });
+    expect(
+      within(alternatives)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["warphiring.com", "warptalent.org"]);
+
+    fireEvent.click(
+      within(alternatives).getByRole("button", { name: "Use warptalent.org" }),
+    );
+
+    expect(domain).toHaveValue("warptalent.org");
+    expect(mocks.checkSendingDomainAction).toHaveBeenCalledTimes(2);
+    expect(mocks.checkSendingDomainAction).toHaveBeenLastCalledWith(
+      "warptalent.org",
+    );
+    expect(await screen.findByText("Available")).toBeVisible();
+    expect(screen.getByText("@warptalent.org")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeEnabled();
+  });
+
+  it("says a restricted domain cannot be ordered", async () => {
+    mocks.checkSendingDomainAction.mockResolvedValue({ outcome: "restricted" });
+    openSetupDialog();
+
+    fireEvent.blur(screen.getByLabelText("Domain"));
+
+    expect(await screen.findByText("Restricted")).toBeVisible();
+    expect(screen.getByText(/cannot order this domain/iu)).toBeVisible();
+    expect(screen.getByLabelText("Domain")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  // An outage is not a verdict: the CPL may still confirm and is told the
+  // domain is confirmed when the order is placed.
+  it("lets an unverified domain through with a note", async () => {
+    mocks.checkSendingDomainAction.mockResolvedValue({ outcome: "unverified" });
+    openSetupDialog();
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      title: "Head of Talent",
+    });
+
+    fireEvent.blur(screen.getByLabelText("Domain"));
+
+    expect(await screen.findByText("Not confirmed")).toBeVisible();
+    expect(
+      screen.getByText(/confirm it when the order is placed/iu),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Domain")).toHaveAttribute(
+      "aria-invalid",
+      "false",
+    );
+    expect(
+      screen.getByRole("button", { name: "Set up sending" }),
+    ).toBeEnabled();
+  });
+
+  it("drops a stale verdict once the CPL edits the name", async () => {
+    openSetupDialog();
+    const domain = screen.getByLabelText("Domain");
+
+    fireEvent.blur(domain);
+    expect(await screen.findByText("Available")).toBeVisible();
+
+    fireEvent.change(domain, { target: { value: "warprecruiting.com" } });
+
+    expect(screen.queryByText("Available")).not.toBeInTheDocument();
+    expect(availabilityStatus()).toBeEmptyDOMElement();
+  });
+
+  it("places a mailbox the simulation refused on its row", async () => {
+    mocks.setupRoleSendingAction.mockResolvedValue({
+      code: "order-refused",
+      mailboxes: [{ position: 2, reason: "last_name_required" }],
+      reason: "mailbox_invalid",
+      status: "error",
+    });
+    openSetupDialog();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add another mailbox" }),
+    );
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      title: "Head of Talent",
+    });
+    typePerson(2, {
+      firstName: "Priya",
+      lastName: "Raman",
+      localPart: "priya",
+      title: "Recruiting Lead",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The provider refused a mailbox. Check mailbox 2.",
+    );
+    const lastNames = screen.getAllByLabelText("Last name");
+    expect(lastNames[1]).toHaveAttribute("aria-invalid", "true");
+    expect(lastNames[0]).toHaveAttribute("aria-invalid", "false");
+    expect(
+      screen.getByText("The provider requires a last name for this mailbox."),
+    ).toBeVisible();
+  });
+
+  it("places a domain the simulation refused on the domain field", async () => {
+    mocks.setupRoleSendingAction.mockResolvedValue({
+      code: "order-refused",
+      mailboxes: [],
+      reason: "domain_unavailable",
+      status: "error",
+    });
+    openSetupDialog();
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      title: "Head of Talent",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /already taken/iu,
+    );
+    const domain = screen.getByLabelText("Domain");
+    expect(domain).toHaveAttribute("aria-invalid", "true");
+
+    // Editing the name retires the refusal; it described the old one.
+    fireEvent.change(domain, { target: { value: "warprecruiting.com" } });
+    expect(domain).toHaveAttribute("aria-invalid", "false");
+  });
+
+  it("hands the confirmed-at-order note to the card", async () => {
+    mocks.setupRoleSendingAction.mockResolvedValue({
+      code: "domain-ordered",
+      note: "confirmed_at_order",
+      status: "success",
+    });
+    const onOrdered = vi.fn();
+    openSetupDialog(onOrdered);
+    typePerson(1, {
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      title: "Head of Talent",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Set up sending" }));
+
+    await waitFor(() => {
+      expect(onOrdered).toHaveBeenCalledWith("confirmed_at_order");
+    });
+  });
+});
+
+describe("adding a mailbox from the sending card", () => {
+  beforeEach(() => {
+    mocks.addRoleSendingMailboxAction.mockReset();
+  });
+
+  function retiredInbox(id: string): OutreachInboxView {
+    return inbox({
+      email: `gone-${id}@warpcareers.com`,
+      id,
+      isCampaignInbox: false,
+      localPart: `gone-${id}`,
+      sendable: false,
+      unusableReason: "retired",
+      warmupStatus: "retired",
+    });
+  }
+
+  function liveInbox(id: string): OutreachInboxView {
+    return notStartedInbox({
+      email: `mailbox-${id}@warpcareers.com`,
+      id,
+      isCampaignInbox: false,
+      localPart: `mailbox-${id}`,
+    });
+  }
+
+  function addTrigger(): HTMLElement | null {
+    return screen.queryByRole("button", { name: "Add mailbox" });
+  }
+
+  it.each([
+    ["provisioning" as const],
+    ["warming" as const],
+    ["ready" as const],
+  ])("offers the control on a %s domain below the ceiling", (status) => {
+    renderWithIntl(
+      <SendingSetupCard view={view({ domain: domain({ status }) })} />,
+    );
+
+    expect(addTrigger()).toBeVisible();
+  });
+
+  // A domain still `requested` has nothing for the provider to attach an
+  // account to, and a failed or retired one never will, so the control is
+  // absent rather than disabled.
+  it.each([["requested" as const], ["failed" as const], ["retired" as const]])(
+    "hides the control on a %s domain",
+    (status) => {
+      renderWithIntl(
+        <SendingSetupCard view={view({ domain: domain({ status }) })} />,
+      );
+
+      expect(addTrigger()).toBeNull();
+    },
+  );
+
+  it("hides the control once the Role holds three live mailboxes", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox(),
+            liveInbox("22222222-2222-4222-8222-222222222222"),
+            liveInbox("33333333-3333-4333-8333-333333333333"),
+          ]),
+        })}
+      />,
+    );
+
+    expect(addTrigger()).toBeNull();
+  });
+
+  // A retired mailbox keeps its address but does not count toward the ceiling,
+  // which is how `private.add_role_sending_mailbox` counts them too.
+  // The confirmation sits outside the collapsible detail, because a warmed
+  // domain renders the card collapsed and the third mailbox closes the control.
+  it("confirms a recorded mailbox on the card itself", async () => {
+    mocks.addRoleSendingMailboxAction.mockResolvedValue({
+      code: "mailbox-added",
+      status: "success",
+    });
+    renderWithIntl(<SendingSetupCard view={view()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+    fireEvent.change(screen.getByLabelText("Mailbox address"), {
+      target: { value: "ana" },
+    });
+    fireEvent.change(screen.getByLabelText("First name"), {
+      target: { value: "Ana" },
+    });
+    fireEvent.change(screen.getByLabelText("Last name"), {
+      target: { value: "Diaz" },
+    });
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "Recruiting Lead" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+
+    const announcement = await screen.findByRole("status");
+    expect(announcement).toHaveAttribute("aria-live", "polite");
+    expect(announcement).toHaveTextContent("nothing has been sent");
+  });
+
+  it("keeps the control while a third mailbox is only retired", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: Object.freeze([
+            inbox(),
+            liveInbox("22222222-2222-4222-8222-222222222222"),
+            retiredInbox("44444444-4444-4444-8444-444444444444"),
+          ]),
+        })}
+      />,
+    );
+
+    expect(addTrigger()).toBeVisible();
+  });
+});
+
+describe("AddMailboxDialog", () => {
+  beforeEach(() => {
+    mocks.addRoleSendingMailboxAction.mockReset();
+  });
+
+  function openAddDialog() {
+    return renderWithIntl(
+      <AddMailboxDialog
+        defaultOpen
+        domainName="warpcareers.com"
+        roleId="66666666-6666-4666-8666-666666666666"
+      />,
+    );
+  }
+
+  function typeMailbox(
+    person: Readonly<{
+      firstName: string;
+      lastName: string;
+      localPart: string;
+      title: string;
+    }>,
+  ) {
+    fireEvent.change(screen.getByLabelText("Mailbox address"), {
+      target: { value: person.localPart },
+    });
+    fireEvent.change(screen.getByLabelText("First name"), {
+      target: { value: person.firstName },
+    });
+    fireEvent.change(screen.getByLabelText("Last name"), {
+      target: { value: person.lastName },
+    });
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: person.title },
+    });
+  }
+
+  function hiddenValue(name: string): string | undefined {
+    return document.querySelector<HTMLInputElement>(`input[name="${name}"]`)
+      ?.value;
+  }
+
+  it("asks for one mailbox on the domain the Role already has", () => {
+    openAddDialog();
+
+    expect(screen.getAllByLabelText("Mailbox address")).toHaveLength(1);
+    expect(screen.getByText("@warpcareers.com")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Add another mailbox" }),
+    ).toBeNull();
+    expect(screen.queryByLabelText("Domain")).toBeNull();
+  });
+
+  it("holds the confirmation until the mailbox names a person", () => {
+    openAddDialog();
+
+    const confirm = screen.getByRole("button", { name: "Add mailbox" });
+    expect(confirm).toBeDisabled();
+
+    typeMailbox({
+      firstName: "Ana",
+      lastName: "  ",
+      localPart: "ana",
+      title: "Recruiting Lead",
+    });
+    expect(confirm).toBeDisabled();
+
+    typeMailbox({
+      firstName: "Ana",
+      lastName: "Diaz",
+      localPart: "ana",
+      title: "Recruiting Lead",
+    });
+    expect(confirm).toBeEnabled();
+    expect(hiddenValue("localPart")).toBe("ana");
+    expect(hiddenValue("firstName")).toBe("Ana");
+    expect(hiddenValue("lastName")).toBe("Diaz");
+    expect(hiddenValue("title")).toBe("Recruiting Lead");
+    expect(hiddenValue("roleId")).toBe("66666666-6666-4666-8666-666666666666");
+  });
+
+  // An address another mailbox holds is a refusal about the address, so it is
+  // shown on that input and nowhere else: with one mailbox in this dialog a
+  // summary saying the same thing would only stutter.
+  it("puts a taken address on the address field and shows no summary", async () => {
+    mocks.addRoleSendingMailboxAction.mockResolvedValue({
+      code: "local-part-taken",
+      status: "error",
+    });
+    openAddDialog();
+    typeMailbox({
+      firstName: "Ana",
+      lastName: "Diaz",
+      localPart: "sarah",
+      title: "Recruiting Lead",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+
+    expect(
+      await screen.findByText(
+        "Another mailbox on this domain uses this address. Choose a different one.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Mailbox address")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // The field message is announced when the input takes focus, not when the
+  // form returns, so a refusal with no summary must move focus to be heard.
+  it("moves focus to the field a refusal names", async () => {
+    mocks.addRoleSendingMailboxAction.mockResolvedValue({
+      code: "invalid-inbox-fields",
+      inboxFields: [{ field: "lastName", position: 1 }],
+      status: "error",
+    });
+    openAddDialog();
+    typeMailbox({
+      firstName: "Ana",
+      lastName: "Diaz",
+      localPart: "ana",
+      title: "Recruiting Lead",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Last name")).toHaveFocus();
+    });
+    expect(screen.getByLabelText("Last name")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // A refusal with no field to attach to keeps the summary; it is the only
+  // place it could be said.
+  it("reports a ceiling reached since the dialog opened", async () => {
+    mocks.addRoleSendingMailboxAction.mockResolvedValue({
+      code: "too-many-inboxes",
+      status: "error",
+    });
+    openAddDialog();
+    typeMailbox({
+      firstName: "Ana",
+      lastName: "Diaz",
+      localPart: "ana",
+      title: "Recruiting Lead",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A role can have at most three mailboxes.",
+    );
+    expect(screen.getByLabelText("Mailbox address")).toHaveAttribute(
+      "aria-invalid",
+      "false",
+    );
+  });
+
+  // A recorded mailbox may be the Role's third, which closes this control, so
+  // the dialog hands the news to the card and gets out of the way rather than
+  // showing a confirmation it may be unmounted before anyone reads.
+  it("closes and hands a recorded mailbox to the card", async () => {
+    const onAdded = vi.fn();
+    mocks.addRoleSendingMailboxAction.mockResolvedValue({
+      code: "mailbox-added",
+      status: "success",
+    });
+    renderWithIntl(
+      <AddMailboxDialog
+        defaultOpen
+        domainName="warpcareers.com"
+        onAdded={onAdded}
+        roleId="66666666-6666-4666-8666-666666666666"
+      />,
+    );
+    typeMailbox({
+      firstName: "Ana",
+      lastName: "Diaz",
+      localPart: "ana",
+      title: "Recruiting Lead",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+
+    await waitFor(() => {
+      expect(onAdded).toHaveBeenCalledOnce();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+});
+
+describe("correcting who a mailbox sends as", () => {
+  beforeEach(() => {
+    mocks.updateSendingInboxIdentityAction.mockReset();
+  });
+
+  function editTrigger(email: string): HTMLElement | null {
+    return screen.queryByRole("button", { name: `Edit ${email}` });
+  }
+
+  // A warmed domain renders the card collapsed, and the mailbox rows live in
+  // the detail, so every case here opens it first.
+  function renderExpanded(overrides: Partial<OutreachSendingView> = {}): void {
+    renderWithIntl(<SendingSetupCard view={view(overrides)} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle sending setup details" }),
+    );
+  }
+
+  it("offers the correction on a mailbox that has never sent", () => {
+    renderExpanded();
+
+    expect(editTrigger("sarah@warpcareers.com")).toBeVisible();
+    expect(
+      screen.queryByText(/the person it sends as is part of that record/iu),
+    ).toBeNull();
+  });
+
+  // Sent mail is attributed to the mailbox rather than to the name it went out
+  // under, so the control disappears and the reason takes its place.
+  it("replaces the control with an explanation once the mailbox has sent", () => {
+    renderExpanded({ inboxes: Object.freeze([inbox({ hasSent: true })]) });
+
+    expect(editTrigger("sarah@warpcareers.com")).toBeNull();
+    expect(
+      screen.getByText(/the person it sends as is part of that record/iu),
+    ).toBeVisible();
+  });
+
+  it("offers no correction on a retired mailbox", () => {
+    renderExpanded({
+      inboxes: Object.freeze([
+        inbox({
+          sendable: false,
+          unusableReason: "retired",
+          warmupStatus: "retired",
+        }),
+      ]),
+    });
+
+    expect(editTrigger("sarah@warpcareers.com")).toBeNull();
+  });
+
+  it("opens with the stored person and shows the address as fixed", () => {
+    renderExpanded();
+
+    fireEvent.click(editTrigger("sarah@warpcareers.com")!);
+
+    expect(screen.getByLabelText("First name")).toHaveValue("Sarah");
+    expect(screen.getByLabelText("Last name")).toHaveValue("Chen");
+    expect(screen.getByLabelText("Title")).toHaveValue("Head of Talent");
+    expect(screen.queryByLabelText("Mailbox address")).toBeNull();
+    expect(
+      within(screen.getByRole("dialog")).getByText("sarah@warpcareers.com"),
+    ).toBeVisible();
+  });
+
+  it("closes once the correction is recorded", async () => {
+    mocks.updateSendingInboxIdentityAction.mockResolvedValue({
+      code: "identity-updated",
+      status: "success",
+    });
+    renderExpanded();
+
+    fireEvent.click(editTrigger("sarah@warpcareers.com")!);
+    fireEvent.change(screen.getByLabelText("Last name"), {
+      target: { value: "Chen-Okafor" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(mocks.updateSendingInboxIdentityAction).toHaveBeenCalledOnce();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+
+  it("reports a mailbox that has sent since the dialog opened", async () => {
+    mocks.updateSendingInboxIdentityAction.mockResolvedValue({
+      code: "mailbox-has-sent",
+      status: "error",
+    });
+    renderExpanded();
+
+    fireEvent.click(editTrigger("sarah@warpcareers.com")!);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /this mailbox has sent since you opened this/iu,
+    );
+  });
+
+  // The same rule the other two dialogs follow: a refusal that names a field is
+  // shown on that field and nowhere else, and focus moves there so it is
+  // announced at all.
+  it("moves focus to the field a refusal names and shows no summary", async () => {
+    mocks.updateSendingInboxIdentityAction.mockResolvedValue({
+      code: "invalid-inbox-fields",
+      inboxFields: [{ field: "lastName", position: 1 }],
+      status: "error",
+    });
+    renderExpanded();
+
+    fireEvent.click(editTrigger("sarah@warpcareers.com")!);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Last name")).toHaveFocus();
+    });
+    expect(screen.getByLabelText("Last name")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("choosing a different domain after a refused order", () => {
+  const retiredMailboxes = Object.freeze([
+    Object.freeze({
+      firstName: "Sarah",
+      lastName: "Chen",
+      localPart: "sarah",
+      title: "Head of Talent",
+    }),
+  ]);
+
+  function refusedView(): OutreachSendingView {
+    return view({
+      domain: domain({
+        failure: Object.freeze({
+          code: "domain_unavailable",
+          kind: "cpl_fixable",
+        }),
+        failureCode: "domain_unavailable",
+        provisioningStartedAt: null,
+        status: "failed",
+      }),
+      inboxes: Object.freeze([notStartedInbox()]),
+      sendingCapacity: null,
+      state: "order_failed",
+      summaryLine: Object.freeze({
+        kind: "needs_attention",
+        reason: "domain_unavailable",
+      }),
+    });
+  }
+
+  beforeEach(() => {
+    mocks.retireRoleSendingAction.mockReset();
+    mocks.checkSendingDomainAction.mockReset();
+    mocks.checkSendingDomainAction.mockResolvedValue({ outcome: "available" });
+  });
+
+  it("reopens the setup dialog with the mailboxes the retirement returned", async () => {
+    mocks.retireRoleSendingAction.mockResolvedValue({
+      code: "sending-retired",
+      mailboxes: retiredMailboxes,
+      status: "success",
+    });
+    const { rerender } = renderWithIntl(
+      <SendingSetupCard view={refusedView()} />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Choose a different domain" }),
+    );
+    await waitFor(() => {
+      expect(mocks.retireRoleSendingAction).toHaveBeenCalledOnce();
+    });
+
+    // The server action revalidates the tab, which is what re-renders the card
+    // into its no-domain state; the test stands in for that render.
+    rerender(
+      <SendingSetupCard
+        view={view({
+          domain: null,
+          inboxes: Object.freeze([]),
+          sendingCapacity: null,
+          state: "no_domain",
+          summaryLine: null,
+        })}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Mailbox address")).toHaveValue(
+      "sarah",
+    );
+    expect(within(dialog).getByLabelText("First name")).toHaveValue("Sarah");
+    expect(within(dialog).getByLabelText("Last name")).toHaveValue("Chen");
+    expect(within(dialog).getByLabelText("Title")).toHaveValue(
+      "Head of Talent",
+    );
+  });
+
+  it("reports a refusal to retire without opening the setup dialog", async () => {
+    mocks.retireRoleSendingAction.mockResolvedValue({
+      code: "sending-has-sent",
+      status: "error",
+    });
+    renderWithIntl(<SendingSetupCard view={refusedView()} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Choose a different domain" }),
+    );
+
+    expect(
+      await screen.findByText(/this domain has already sent mail/iu),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

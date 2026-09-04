@@ -247,11 +247,16 @@ select is(
   'ambiguity is recorded with its reason and observation time while the row stays processing'
 );
 
+-- A provider effect outlives the run that recorded it, so a database the
+-- deployed reconciliation has already worked against carries effects of its
+-- own. Every effect this suite records names a fixture identifier, so the
+-- counts below are over this suite's effects rather than over the table.
 select is(
   (
     select pg_catalog.count(*)::integer
     from app.idempotency_records as effect_row
     where effect_row.scope like 'provider_effect:%'
+      and effect_row.idempotency_key like '%|00000000-0000-4000-8000-%'
       and effect_row.response_json ->> 'state' = 'ambiguous'
   ),
   1,
@@ -325,6 +330,7 @@ select is(
     select pg_catalog.count(*)::integer
     from app.idempotency_records as effect_row
     where effect_row.scope like 'provider_effect:%'
+      and effect_row.idempotency_key like '%|00000000-0000-4000-8000-%'
       and effect_row.response_json ->> 'state' = 'ambiguous'
   ),
   0,
@@ -817,6 +823,7 @@ select is(
     select pg_catalog.count(*)::integer
     from app.idempotency_records as effect_row
     where effect_row.scope like 'provider_effect:%'
+      and effect_row.idempotency_key like '%|00000000-0000-4000-8000-%'
   ),
   5,
   'exactly the claimed effects exist and the released one was re-created once'

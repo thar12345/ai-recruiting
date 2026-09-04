@@ -36,7 +36,6 @@ describe("readMailboxes", () => {
           firstName: "Sarah",
           lastName: "Chen",
           setupPending: false,
-          signature: "Sarah Chen, Head of Talent",
           slowRampEnabled: true,
           warmupScore: 85,
           warmupStartedAt: new Date("2026-09-02T12:30:00.000Z"),
@@ -110,7 +109,6 @@ describe("readMailboxes", () => {
       jsonResponse(
         fixtureWith("account-warming-documented.json", {
           enable_slow_ramp: null,
-          signature: null,
           stat_warmup_score: undefined,
           timestamp_warmup_start: null,
         }),
@@ -126,7 +124,6 @@ describe("readMailboxes", () => {
       outcome: "accepted",
       value: [
         expect.objectContaining({
-          signature: null,
           slowRampEnabled: null,
           warmupScore: null,
           warmupStartedAt: null,
@@ -286,7 +283,7 @@ describe("configureMailbox", () => {
     );
 
     const outcome = await harness.adapter.configureMailbox(
-      { email: EMAIL, signature: "Sarah Chen, Head of Talent", slowRamp: true },
+      { email: EMAIL, slowRamp: true },
       context(),
     );
 
@@ -295,10 +292,7 @@ describe("configureMailbox", () => {
     expect(decodeURIComponent(harness.requests[0]?.url.pathname ?? "")).toBe(
       `/api/v2/accounts/${EMAIL}`,
     );
-    expect(harness.requests[0]?.body).toEqual({
-      enable_slow_ramp: true,
-      signature: "Sarah Chen, Head of Talent",
-    });
+    expect(harness.requests[0]?.body).toEqual({ enable_slow_ramp: true });
   });
 
   it("never writes a daily limit", async () => {
@@ -315,6 +309,24 @@ describe("configureMailbox", () => {
       first_name: "Sarah",
       last_name: "Chen",
     });
+  });
+
+  // Provena composes the closing into the message, so the account's signature
+  // is left at the null a new account starts with. The field is nullable in the
+  // v2 spec and nothing here ever names it, in either direction.
+  it("never writes an account signature", async () => {
+    const harness = createHarness(() =>
+      jsonResponse(fixture("account-warming-documented.json")),
+    );
+
+    await harness.adapter.configureMailbox(
+      { email: EMAIL, firstName: "Sarah", lastName: "Chen", slowRamp: true },
+      context(),
+    );
+
+    expect(
+      Object.keys(harness.requests[0]?.body as Record<string, unknown>),
+    ).not.toContain("signature");
   });
 });
 

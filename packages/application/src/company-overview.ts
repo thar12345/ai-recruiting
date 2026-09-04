@@ -1,3 +1,5 @@
+import type { SendingDomainStatus } from "@provena/domain";
+
 /**
  * The Company page's read surface.
  *
@@ -32,9 +34,15 @@ export type CompanySendingInboxSnapshot = Readonly<{
 export type CompanySendingDomainSnapshot = Readonly<{
   domainId: string;
   domainName: string;
+  /**
+   * Why the order failed, on the same terms as the Role's own snapshot: null
+   * while the domain has not failed, and null for a failure the loader cannot
+   * yet describe.
+   */
+  failureCode: string | null;
   inboxes: readonly CompanySendingInboxSnapshot[];
   orderedAt: Date | null;
-  status: string;
+  status: SendingDomainStatus;
 }>;
 
 /**

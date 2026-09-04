@@ -7,9 +7,9 @@ import {
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import {
-  defaultSendingIdentity,
   proposeLookalikeDomain,
-  type SendingIdentity,
+  proposeSenderName,
+  type ProposedSenderName,
 } from "@provena/domain";
 
 import {
@@ -18,14 +18,10 @@ import {
 } from "@/features/outreach/sending-view-model";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
-function identityFor(
+function senderNameFor(
   snapshot: RoleOutreachSetupSnapshot,
-): SendingIdentity | null {
-  const identity = defaultSendingIdentity({
-    companyName: snapshot.companyName,
-    hiringManagerName: snapshot.hiringManagerName,
-  });
-  return identity.ok ? identity.value : null;
+): ProposedSenderName | null {
+  return proposeSenderName(snapshot.hiringManagerName);
 }
 
 /**
@@ -52,7 +48,7 @@ export async function loadOutreachSendingData(
       { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
       roleId,
       new Date(),
-      identityFor,
+      senderNameFor,
     );
     await database.close();
 

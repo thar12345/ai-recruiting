@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { composeSenderClosing } from "@provena/domain";
 import {
   CheckCircle2Icon,
   ChevronDownIcon,
@@ -101,8 +102,13 @@ function placeholderStateFor(sending: OutreachSendingData): OutreachState {
   if (sending.status !== "ready") return "fresh";
   switch (sending.view.state) {
     case "no_domain":
-    // A Role with no inbox of its own has nothing to sequence or publish
-    // against either, so the placeholder cards read the same as a fresh Role.
+    // A domain still with the provider, or refused by it, has no mailbox to
+    // sequence against yet, and a Role with no inbox of its own has nothing to
+    // sequence or publish against either, so the placeholder cards read the
+    // same as a fresh Role.
+    case "ordering":
+    case "provisioning":
+    case "order_failed":
     case "no_inbox":
       return "fresh";
     case "warming":
@@ -177,8 +183,16 @@ const SEQUENCE_STEPS = [
 const PREVIEW = {
   body: "Alex — saw you built the outbound motion at Mercury from scratch. Sarah (Warp's founder) is hiring one senior SDR to own outbound end-to-end. Worth a look?",
   candidate: "Alex Rivera",
+  // The closing is composed rather than written into this fixture, so the
+  // preview shows the exact shape the send path will use once copy generation
+  // lands: the sender's name, then their title beside the Company.
+  closing: composeSenderClosing({
+    companyName: CAMPAIGN.company,
+    firstName: "Sarah",
+    lastName: "Chen",
+    title: "Head of Talent",
+  }),
   email: "alex.rivera@gmail.com",
-  signature: "Sarah",
 } as const;
 
 const READY_CANDIDATES = [
@@ -613,7 +627,7 @@ function SequenceCard({ state }: { state: OutreachState }) {
                   </div>
                 </dl>
                 <p className="text-sm leading-relaxed">{PREVIEW.body}</p>
-                <p className="text-sm">{PREVIEW.signature}</p>
+                <p className="text-sm whitespace-pre-line">{PREVIEW.closing}</p>
               </CardContent>
               <CardFooter>
                 <p className="text-xs text-muted-foreground">
@@ -708,8 +722,11 @@ function LiveMembersTable({ includeBatch }: { includeBatch: boolean }) {
     return "info" as const;
   }
 
+  // The members table scrolls sideways at a narrow viewport, so it is a
+  // labelled region a keyboard can reach; without that the scrolled columns
+  // are unreachable without a pointer.
   return (
-    <Table>
+    <Table scrollRegionLabel={t("cards.members.tableCaption")}>
       <TableCaption>{t("cards.members.tableCaption")}</TableCaption>
       <TableHeader>
         <TableRow>

@@ -179,7 +179,6 @@ describe("reconcile provider", () => {
           firstName: "Sample",
           lastName: "Mailbox",
           setupPending: false,
-          signature: "Sample Mailbox",
           slowRampEnabled: null,
           warmupScore: 60,
           warmupStartedAt: new Date(start.getTime() - 3_600_000),

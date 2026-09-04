@@ -6,8 +6,18 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
 
 /**
  * Synthetic sending infrastructure for the browser tests. The Outreach tab's
- * five states are decided entirely by persisted rows, so each state here is a
+ * states are decided entirely by persisted rows, so each state here is a
  * different set of rows behind the same route rather than a different page.
+ *
+ * The pre-warm-up states write the domain's stored status directly, which is
+ * what the provisioning worker will write once it runs: `requested` until the
+ * provider accepts the order, `provisioning` once it has, `failed` with a
+ * `failure_code` when it refuses. The two failure states carry a CPL-fixable
+ * and a Provena-ops code respectively, and the page splits them by who can act.
+ *
+ * The `live` state also records one sent message from the warmed mailbox, which
+ * is what a launched campaign produces and what freezes the person that mailbox
+ * sends as.
  *
  * The rows are written directly rather than through the product commands on
  * purpose: publishing candidates and marking a sequence client-reviewed belong
@@ -26,11 +36,22 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
  */
 
 export type OutreachFixtureState =
-  "live" | "no_domain" | "published" | "ready" | "warming";
+  | "live"
+  | "no_domain"
+  | "order_failed_cpl"
+  | "order_failed_ops"
+  | "ordering"
+  | "provisioning"
+  | "published"
+  | "ready"
+  | "warming"
+  | "warming_stale_sync";
 
 export type OutreachFixture = Readonly<{
   companyId: string;
   companyName: string;
+  /** The Company page route, where the register shows the same rows. */
+  companySlug: string;
   domainName: string | null;
   /**
    * The shipped readiness threshold, read from `app.sending_policy` rather than
@@ -57,6 +78,35 @@ function fail(cause: unknown): never {
 
 function hoursAgo(hours: number): Date {
   return new Date(Date.now() - hours * hourInMilliseconds);
+}
+
+function minutesAgo(minutes: number): Date {
+  return new Date(Date.now() - minutes * 60_000);
+}
+
+/**
+ * The stored domain status each state stands on. From `warming` onward the
+ * mailboxes decide the state, so those share a status and differ in rows.
+ */
+function domainStatusFor(
+  state: Exclude<OutreachFixtureState, "no_domain">,
+): "failed" | "provisioning" | "ready" | "requested" | "warming" {
+  switch (state) {
+    case "ordering":
+      return "requested";
+    case "provisioning":
+      return "provisioning";
+    case "order_failed_cpl":
+    case "order_failed_ops":
+      return "failed";
+    case "warming":
+    case "warming_stale_sync":
+      return "warming";
+    case "ready":
+    case "published":
+    case "live":
+      return "ready";
+  }
 }
 
 async function withOwnerClient<T>(
@@ -88,6 +138,12 @@ export async function createOutreachFixture(
   const domainId = randomUUID();
   const warmedInboxId = randomUUID();
   const warmingInboxId = randomUUID();
+  // app.messages reaches a mailbox through (id, company_id,
+  // provider_connection_id), so a mailbox that has sent has to name the
+  // connection its mail went out over.
+  const connectionId = randomUUID();
+  const conversationId = randomUUID();
+  const messageId = randomUUID();
   let minimumHealthScore: number | null = null;
   const campaignId = randomUUID();
   const versionId = randomUUID();
@@ -95,13 +151,32 @@ export async function createOutreachFixture(
   const companySlug = `outreach-${suffix}`;
   const domainName = `${companySlug.replaceAll("-", "")}careers.example`;
   // Each mailbox is a person, so each carries its own address, the name the
-  // recipient sees and the signature that closes the mail.
+  // recipient sees, and the title the composed closing puts beside it.
   const warmedInboxEmail = `priya@${domainName}`;
   const warmingInboxEmail = `mike@${domainName}`;
   const hasDomain = state !== "no_domain";
-  const hasWarmedInbox = state !== "no_domain" && state !== "warming";
+  // The provider has the order from provisioning onward; a warm-up clock runs
+  // only once a domain is warming; a mailbox can send only from ready onward.
+  const providerHasOrder =
+    hasDomain &&
+    state !== "ordering" &&
+    state !== "order_failed_cpl" &&
+    state !== "order_failed_ops";
+  const warmupStarted = providerHasOrder && state !== "provisioning";
+  const hasWarmedInbox =
+    state === "ready" || state === "published" || state === "live";
   const isLive = state === "live";
   const isPublished = state === "published" || isLive;
+  const failureCode =
+    state === "order_failed_cpl"
+      ? "domain_unavailable"
+      : state === "order_failed_ops"
+        ? "payment_failed"
+        : null;
+  // The sync reports every fifteen minutes; a report three hours old is what
+  // the card must date rather than pass off as current.
+  const lastHealthSyncAt =
+    state === "warming_stale_sync" ? hoursAgo(3) : minutesAgo(5);
 
   await withOwnerClient("provena_e2e_outreach_create", async (owner) => {
     await owner.query("begin");
@@ -126,45 +201,68 @@ export async function createOutreachFixture(
         [roleId, companyId, `sarah@${domainName}`, memberId],
       );
 
+      if (isLive) {
+        await owner.query(
+          `insert into app.provider_connections (
+             id, provider, scope_type, scope_key, company_id, display_name,
+             config_json, capabilities_json, created_by_member_id
+           )
+           values (
+             $1::uuid, 'instantly', 'company', $2::text, $2::uuid, $3::text,
+             '{}'::jsonb, '{}'::jsonb, $4::uuid
+           )`,
+          [connectionId, companyId, `${companyName} sending`, memberId],
+        );
+      }
+
       if (hasDomain) {
         await owner.query(
           `insert into app.sending_domains (
              id, company_id, role_id, domain_name, status, ordered_at,
-             created_by_member_id
+             provisioning_started_at, failure_code, created_by_member_id
            )
            values (
              $1::uuid, $2::uuid, $3::uuid, $4::extensions.citext,
-             $5::app.domain_status, $6::timestamptz, $7::uuid
+             $5::app.domain_status, $6::timestamptz, $7::timestamptz,
+             $8::text, $9::uuid
            )`,
           [
             domainId,
             companyId,
             roleId,
             domainName,
-            hasWarmedInbox ? "ready" : "warming",
+            domainStatusFor(state),
             hoursAgo(600),
+            providerHasOrder ? hoursAgo(590) : null,
+            failureCode,
             memberId,
           ],
         );
 
-        // Mike is always present. In the warming state he is the Role's only
-        // mailbox, which is what makes nothing sendable; elsewhere he is the
-        // second person warming while the first already sends, which is the
-        // mixed case the card has to show.
+        // Mike is always present. Before the domain is warming he is a named
+        // mailbox with no clock, which is what the pre-warm-up states show. In
+        // the warming state he is the Role's only mailbox, which is what makes
+        // nothing sendable; elsewhere he is the second person warming while
+        // the first already sends, which is the mixed case the card has to
+        // show.
         await owner.query(
           `insert into app.sending_inboxes (
              id, sending_domain_id, company_id, local_part, email,
-             first_name, last_name, signature_text,
+             first_name, last_name, title,
              warmup_status, warmup_enabled, slow_ramp_enabled,
              warmup_started_at, warmup_health_score, safe_to_send_at,
              health_status, last_health_sync_at
            )
            select
              $1::uuid, $2::uuid, $3::uuid, 'mike', $4::extensions.citext,
-             'Mike', 'Delgado', 'Mike Delgado',
-             'warming', true, true, $5::timestamptz, 61,
-             private.inbox_safe_to_send_at($5::timestamptz, policy.minimum_warmup_hours),
-             'warming', $6::timestamptz
+             'Mike', 'Delgado', 'Recruiting Lead',
+             $5::app.inbox_warmup_status, true, true, $6::timestamptz,
+             $7::smallint,
+             case
+               when $6::timestamptz is null then null
+               else private.inbox_safe_to_send_at($6::timestamptz, policy.minimum_warmup_hours)
+             end,
+             $8::text, $9::timestamptz
            from app.sending_policy as policy
            where policy.id`,
           [
@@ -172,8 +270,11 @@ export async function createOutreachFixture(
             domainId,
             companyId,
             warmingInboxEmail,
-            hoursAgo(36),
-            hoursAgo(2),
+            warmupStarted ? "warming" : "not_started",
+            warmupStarted ? hoursAgo(36) : null,
+            warmupStarted ? 61 : null,
+            warmupStarted ? "warming" : "unknown",
+            warmupStarted ? lastHealthSyncAt : null,
           ],
         );
 
@@ -181,17 +282,17 @@ export async function createOutreachFixture(
           await owner.query(
             `insert into app.sending_inboxes (
                id, sending_domain_id, company_id, local_part, email,
-               first_name, last_name, signature_text,
+               first_name, last_name, title,
                warmup_status, warmup_enabled, slow_ramp_enabled,
                warmup_started_at, warmup_health_score, safe_to_send_at,
-               health_status, last_health_sync_at
+               health_status, last_health_sync_at, provider_connection_id
              )
              select
                $1::uuid, $2::uuid, $3::uuid, 'priya', $4::extensions.citext,
-               'Priya', 'Nair', 'Priya Nair',
+               'Priya', 'Nair', 'Talent Partner',
                'ready', true, true, $5::timestamptz, 96,
                private.inbox_safe_to_send_at($5::timestamptz, policy.minimum_warmup_hours),
-               'healthy', $6::timestamptz
+               'healthy', $6::timestamptz, $7::uuid
              from app.sending_policy as policy
              where policy.id`,
             [
@@ -200,7 +301,8 @@ export async function createOutreachFixture(
               companyId,
               warmedInboxEmail,
               hoursAgo(500),
-              hoursAgo(2),
+              lastHealthSyncAt,
+              isLive ? connectionId : null,
             ],
           );
         }
@@ -327,6 +429,45 @@ export async function createOutreachFixture(
             hoursAgo(48),
           ],
         );
+
+        // A launched campaign has sent, and messages_sender_actor_check
+        // reserves sender_sending_inbox_id for provider sends, which is the
+        // only way a mailbox is ever recorded as having sent.
+        if (isLive) {
+          await owner.query(
+            `insert into app.conversations (
+               id, company_id, role_id, candidacy_id, channel,
+               provider_connection_id
+             )
+             values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'email', $5::uuid)`,
+            [conversationId, companyId, roleId, candidacyId, connectionId],
+          );
+          await owner.query(
+            `insert into app.messages (
+               id, conversation_id, company_id, role_id, candidacy_id,
+               person_id, channel, direction, sender_actor_kind,
+               sender_sending_inbox_id, sender_provider_connection_id,
+               body_text, provider_connection_id, delivery_status, occurred_at
+             )
+             values (
+               $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
+               'email', 'outbound', 'provider', $7::uuid, $8::uuid,
+               'Opening outreach from the synthetic fixture mailbox',
+               $8::uuid, 'sent', $9::timestamptz
+             )`,
+            [
+              messageId,
+              conversationId,
+              companyId,
+              roleId,
+              candidacyId,
+              personId,
+              warmedInboxId,
+              connectionId,
+              hoursAgo(20),
+            ],
+          );
+        }
       }
 
       const policy = await owner.query<{ minimumHealthScore: number }>(
@@ -348,6 +489,7 @@ export async function createOutreachFixture(
   return Object.freeze({
     companyId,
     companyName,
+    companySlug,
     domainName: hasDomain ? domainName : null,
     minimumHealthScore,
     roleId,
@@ -363,7 +505,32 @@ export async function createOutreachFixture(
  * provider call.
  */
 export async function countSetupIntents(companyId: string): Promise<number> {
-  return withOwnerClient("provena_e2e_outreach_count", async (owner) => {
+  return countIntents(
+    companyId,
+    "provena/role-sending.setup.requested.v1",
+    "provena_e2e_outreach_count",
+  );
+}
+
+/**
+ * Adding a mailbox to a domain the Role already has appends its own intent,
+ * naming the mailbox rather than the domain. Counted separately from the setup
+ * intent so a test cannot mistake one for the other.
+ */
+export async function countMailboxIntents(companyId: string): Promise<number> {
+  return countIntents(
+    companyId,
+    "provena/role-sending.mailbox.requested.v1",
+    "provena_e2e_mailbox_count",
+  );
+}
+
+async function countIntents(
+  companyId: string,
+  eventType: string,
+  applicationName: string,
+): Promise<number> {
+  return withOwnerClient(applicationName, async (owner) => {
     // `app.outbox_events` is default-deny with row level security on, so no
     // application role can read it and the count runs as the migrator that owns
     // the table. Read-only because a helper that only counts must not be able
@@ -374,9 +541,9 @@ export async function countSetupIntents(companyId: string): Promise<number> {
       const result = await owner.query<{ readonly total: string }>(
         `select pg_catalog.count(*)::text as total
          from app.outbox_events as event_row
-         where event_row.event_type = 'provena/role-sending.setup.requested.v1'
+         where event_row.event_type = $2::text
            and event_row.payload_json ->> 'companyId' = $1::text`,
-        [companyId],
+        [companyId, eventType],
       );
       await owner.query("commit");
       const total = result.rows[0]?.total;

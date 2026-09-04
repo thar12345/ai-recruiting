@@ -1,6 +1,6 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, and the Instantly provider reconciler are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3 set, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, and `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. Neither A2 nor A3 can claim Outreach or Engineer B events. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, the Instantly provider reconciler, and the Instantly sending provisioner are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3 set, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, and `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. `provena/role-sending.setup.requested.v1` and `provena/role-sending.mailbox.requested.v1` are consumed by `provision-role-sending-v1` with eight retries and four-total/one-per-Role concurrency: it loads the order intent through the worker-only provisioning functions, refuses a mailbox count outside the ceiling or a blank name before any provider call, and orders the Google done-for-you domain with its mailboxes (or one extra mailbox) through the `instantly_dfy_order` / `instantly_extra_accounts_order` provider effects keyed on the outbox event, so a redispatch replays rather than reorders and a lost response is reconciled against the provider's order list. An accepted order writes `provisioning` with its `dfy_domain` mapping; a terminal rejection writes a closed-list `failure_code`; a retryable answer waits sixty seconds and, once the retry budget is spent, is stored as `provider_unavailable`; an ambiguous order keeps its claim and raises an operator task. Without `INSTANTLY_API_KEY` the order fails closed as `provider_not_configured`. Both it and the reconciler fence their provider calls with the worker-only provider-effect store over `app.idempotency_records` (`private.claim_provider_effect`, `complete_provider_effect`, `fail_provider_effect`, `mark_provider_effect_ambiguous`, `release_provider_effect`), which the worker database handle binds to `ProviderIdempotencyPort`. Neither A2 nor A3 can claim Outreach or Engineer B events. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
 **Last updated:** September 3, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
@@ -9,9 +9,10 @@ deployable, signed registry, local Inngest tooling, PII-free canary, generic
 outbox dispatcher, A2 Role Brain paths, and A3 Company Brain generation path
 are checked. Inline Company creation owns its request envelope and pending
 intent; only the separate A3 dispatcher can claim and consume it. Role sending
-setup remains owned by the generic dispatcher and has no checked consumer.
-Every other named business event/function remains owned by the feature that
-introduces its database state and user behavior.
+setup and add-mailbox own their request envelopes and pending intent; the
+generic dispatcher publishes them and `provision-role-sending-v1` consumes
+them. Every other named business event/function remains owned by the feature
+that introduces its database state and user behavior.
 
 This document defines the durable-work and external-provider boundary. Inngest coordinates retries and waits; Supabase PostgreSQL remains the canonical source of truth.
 
@@ -36,6 +37,7 @@ apps/workflows/src/
     ├── infrastructure-canary.ts
     ├── outbox-dispatcher.ts
     ├── outbox-publisher.ts
+    ├── provision-role-sending.ts
     ├── reconcile-provider.ts
     └── refresh-company-brains.ts
 ```
@@ -43,21 +45,26 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The twelve-function list contains the triggerless PII-free canary, the mutually
-exclusive generic, A2, and A3 dispatchers, the grounded Role Brain generator and
-weekly-diff generator, the Company Brain generator, their SDK-registered
-terminal failure handlers, the Company Brain refresh scheduler, and
-`reconcile-provider-v1`. The route builds the
-Instantly adapter from `lib/sending-infrastructure.ts` once per request and
-hands the reconciler `null` when `INSTANTLY_API_KEY` is absent. `pnpm
+The thirteen-function list contains the triggerless PII-free canary, the
+mutually exclusive generic, A2, and A3 dispatchers, the grounded Role Brain
+generator and weekly-diff generator, the Company Brain generator, their
+SDK-registered terminal failure handlers, the Company Brain refresh scheduler,
+`reconcile-provider-v1`, and the sending provisioner
+`provision-role-sending-v1`. The route builds the Instantly adapter from
+`lib/sending-infrastructure.ts` once per request and hands the reconciler and
+the provisioner `null` when `INSTANTLY_API_KEY` is absent. `pnpm
 test:integration` verifies that exact registry through the local Inngest server,
-invokes the canary, proves one registered generic outbox row goes `pending →
-succeeded`, and invokes the reconciler without a key to prove it records the
-global connection as `disconnected`/`provider_not_configured`; deploy workflows
-assert the same ids and trigger counts. Deterministic tests compose the real A3
-factories with a fake research port, while production selects the bounded OpenAI
-port only from workflows-only configuration. This deliberately small function
-list needs no separate registry abstraction.
+invokes the canary, proves one registered role-sending setup row goes `pending →
+succeeded` through the real generic dispatcher and on to the provisioner, which
+without a key records the synthetic sending domain as
+`failed`/`provider_not_configured`, and invokes the reconciler without a key to
+prove it records the global connection as
+`disconnected`/`provider_not_configured`; deploy workflows assert the same ids
+and trigger counts. Deterministic tests compose the real A3 factories with a
+fake research port, while production selects the bounded OpenAI port only from
+workflows-only configuration. This deliberately small function list needs no
+separate registry abstraction. A full-stack feature adds its consumer function
+when it introduces the corresponding execution behavior.
 
 The exact registered function IDs are:
 
@@ -69,12 +76,14 @@ The exact registered function IDs are:
 - `generate-role-brain-diff-v1` and `generate-role-brain-diff-v1-failure`
 - `generate-company-brain-v1` and `generate-company-brain-v1-failure`
 - `enqueue-due-company-brain-refreshes-v1`
+- `reconcile-provider-v1`
+- `provision-role-sending-v1`
 
 This is a checked local/release contract, not evidence that the A3 functions
 were synced to a hosted environment or that OpenAI was called live.
 
 `apps/workflows/src/app/api/internal/sending-orders/route.ts` is the checked
-internal route through which the web app will ask whether a sending domain is
+internal route through which the web app asks whether a sending domain is
 available and whether a whole order would be valid, without holding the
 Instantly key. It accepts `POST` only, authenticates a `Bearer` token against
 `INTERNAL_SERVICE_TOKEN` by comparing SHA-256 digests in constant time, caps the
@@ -83,8 +92,12 @@ body at 8 KiB, and validates the request and its own response against the
 `INSTANTLY_API_KEY` it answers `unverified/not_configured`; a rate limit,
 timeout, or other provider failure answers `unverified` rather than a product
 outcome, and the worker re-checks at order time. The route performs no side
-effect and logs only a correlation ID, mode, outcome, and status. No checked web
-code calls it yet.
+effect and logs only a correlation ID, mode, outcome, and status. The web app
+calls it from one server-only client,
+`apps/web/src/lib/workflows/sending-orders-client.ts`, which the Setup Sending
+dialog's Server Actions use: once when the CPL leaves the domain field, and
+once as a whole-order simulation before `private.setup_role_sending` writes. An
+unreachable route is treated as `unverified`, so the order is still recorded.
 
 ## Typed event registry
 
@@ -151,6 +164,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 20 total; 1 per Candidacy and 2 per connection |
 | `classify-reply-v1`                             | Reply event                                         | interactive | 5       | 10 total                                       |
 | `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                                       |
+| `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                            |
 | `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                              |
 | `recover-stale-work-v1`                         | 5-minute cron                                       | recovery    | 5       | 1 per environment                              |
 

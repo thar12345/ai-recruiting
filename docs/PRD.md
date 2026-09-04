@@ -6,7 +6,7 @@
 - CPL approval rate — of candidates the agent surfaces, how many does the CPL approve? Same bars.
 - Weekly approvals per role vs. target — the SLA the contract sells (3–5 client-approved candidates per role per week).
 - Reply rate on outreach (provisional bar: ~11%).
-- Time to first submitted candidate — from intake call to first candidate in the client’s Slack (target: under 5 business days). The 4–5 day inbox warm-up (V1-OUT-27) is the binding constraint on this number; every other setup step can run in parallel with it.
+- Time to first submitted candidate — from intake call to first candidate in the client’s Slack (target: under 5 business days). The 4–5 day mailbox warm-up (V1-OUT-27) is the binding constraint on this number; every other setup step can run in parallel with it.
 - CPL minutes per approved candidate — the number that decides whether one person can really run 30 roles.
 
 ## 2. Core Object Model
@@ -65,7 +65,7 @@ Surfaced → CPL-Approved or CPL-Rejected (with reason) → Published → In-Seq
 - **V1-INT-14:** The form takes a weekly approval target, defaulting to 3. The CPL can raise it within the supported range when the client contract calls for a higher weekly commitment.
 - **V1-INT-15:** The form accepts an optional do-not-contact CSV upload (emails and/or LinkedIn URLs) from the client — current employees, recent applicants, anyone off-limits. Uploaded entries go straight onto the Company’s suppression list (V1-SRC-19), so they’re blocked at both sourcing and send by the same machinery as everything else.
 - **V1-INT-16:** A role can be created with just Company + title; every other field can be filled in later.
-- **V1-INT-17:** A role cannot publish candidates to outreach until it has a JD, a Slack channel, and a warmed sending inbox. The OS shows exactly which of these are missing.
+- **V1-INT-17:** A role cannot publish candidates to outreach until it has a JD, a Slack channel, and a warmed sending mailbox. The OS shows exactly which of these are missing.
 - **V1-INT-18 (CPL):** The CPL pastes (or uploads) the Granola transcript into the role.
 - **V1-INT-19 (AI):** An agent reads the transcript and produces a draft Role Brain with these fields: must-haves, nice-to-haves, anti-patterns (dealbreakers like “too senior” or “already been an AE”), target companies and backgrounds to source from, salary band, location and remote rules, seniority level, and the selling points we’ll pitch candidates. A field the call didn’t cover is left visibly empty — never guessed.
 - **V1-INT-20 (AI):** Each extracted Brain item shows which transcript line it came from, so the CPL can verify it wasn’t made up.
@@ -137,7 +137,7 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 
 **What happens:** we email candidates from a lookalike client domain, in the hiring manager’s name (that’s the reply-rate driver — a founder emailing you beats a recruiter every time). Before the requirements, here is how the whole campaign system works in plain English:
 
-**Where things live.** The campaign — the sequence, the copy, the gates, who’s in it — lives in Provena OS. Instantly is only the sending engine underneath: our OS tells it what to send, to whom, from which inbox, and it presses send, respects the daily cap, stops on reply, and pipes replies back to us. The CPL never works inside Instantly’s dashboard; it’s plumbing. LinkedIn is the exception in V1: it runs by hand in HeyReach, outside the OS entirely.
+**Where things live.** The campaign — the sequence, the copy, the gates, who’s in it — lives in Provena OS. Instantly is only the sending engine underneath: our OS tells it what to send, to whom, from which mailbox, and it presses send, respects the daily cap, stops on reply, and pipes replies back to us. The CPL never works inside Instantly’s dashboard; it’s plumbing. LinkedIn is the exception in V1: it runs by hand in HeyReach, outside the OS entirely.
 
 **What a campaign is.** One campaign per role. It has three parts: (1) a sequence — 2–4 email steps spaced over days, ending in a polite breakup; (2) the copy — the actual words in the emails (subject lines and body text), AI-drafted and CPL-edited; (3) its members — the candidates the CPL has published into it. A candidate isn’t “in the campaign” until the CPL explicitly puts them there. The sending identity is not a fourth part: the Role’s mailboxes carry it, and a campaign sends across all of them (V1-OUT-3).
 
@@ -155,13 +155,13 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 
   **What this gives up.** A warmed mailbox no longer outlives the person it is named for — which is exactly what function naming existed to buy. When Sarah leaves, sarah@ is dead weight: it cannot be handed to her replacement without signing one person’s mail with another’s name, so the Role retires it and warms a new mailbox. That is four to five days (V1-OUT-27) at reduced capacity, and it is an operational event somebody has to notice and act on, not a rename. The trade is deliberate: person-to-person mail is what earns the reply rate the whole model is built on, and a departure is an occasional event where a generic sender would have been on every single send.
 
-- **V1-OUT-3:** The sender's first and last name and the signature belong to the **mailbox**, not to the campaign. Mail from sarah@warpcareers.com goes out as “Sarah Chen” and is signed “Sarah Chen, Head of Talent, Warp”; mail from mike@ goes out as Mike Delgado. Both names are required because the sending provider composes the From name from them and refuses a mailbox without a last name; a title belongs in the signature. Setting one name per campaign was the old shape and it cannot survive a Role that sends from three mailboxes: the first send from the second mailbox signs one person’s mail with another person’s name, and a candidate who replies to Sarah and is answered by Mike has been shown the machinery. Address, name and signature are facts about one human, so they are stored on that human’s mailbox and the wrong combination cannot be written down. The campaign carries the sequence, the copy and its members, and nothing about who is sending.
+- **V1-OUT-3:** The sender's first name, last name and title belong to the **mailbox**, not to the campaign. Mail from sarah@warpcareers.com goes out as “Sarah Chen” and closes “Sarah Chen / Head of Talent @ Warp”; mail from mike@ goes out as Mike Delgado. Both names are required because the sending provider composes the From name from them and refuses a mailbox without a last name. The title is required because Provena composes that closing itself rather than letting the provider append an account signature: the campaign copy already ends on the sender's name, so a stored sign-off sentence only repeated it, while the title carries the one thing the body cannot. Provena supplies no closing word; how the body ends is a drafting decision. Setting one name per campaign was the old shape and it cannot survive a Role that sends from three mailboxes: the first send from the second mailbox signs one person’s mail with another person’s name, and a candidate who replies to Sarah and is answered by Mike has been shown the machinery. Address, name and title are facts about one human, so they are stored on that human’s mailbox and the wrong combination cannot be written down. The campaign carries the sequence, the copy and its members, and nothing about who is sending.
 
   Whether a hiring manager’s own mailbox could carry the mail instead — their real address on the client’s real domain, rather than a named person on a lookalike — is an open product question, not planned behaviour. Nothing in V1 connects a personal mailbox.
 
-- **V1-OUT-26:** The OS shows each inbox’s warmup status and its “safe to send from” date.
-- **V1-OUT-27:** The warm-up period is 4–5 days, not the 2–3 weeks Instantly recommends. Their guidance is written for cold _sales_ outreach, where recipients mark mail as spam — and complaint rate is what deliverability actually turns on. Recruiting mail sent one-to-one in a hiring manager’s name, to people whose own careers it concerns, does not draw that complaint rate; the people who ignore it mostly just ignore it. Trading three weeks of setup for a few days is the difference between a role that starts sourcing in week one and one that starts in week four, and the first-submission target in the North-Star metrics assumes the shorter number. The gate itself does not soften: V1-OUT-4 still hard-blocks launch on an unwarmed inbox, the slow ramp (V1-OUT-5) still applies in full, and warm-up still runs permanently in the background. This is a shortened warm-up, not a skipped one. Treat 4–5 days as a measured assumption rather than a settled fact — the OS tracks bounce rate and spam-complaint rate per inbox from the first send, and if either climbs on the pilot client the number goes back up before a second client is onboarded.
-- **V1-OUT-4:** Campaigns cannot launch on an inbox that hasn’t finished warming up. Hard block.
+- **V1-OUT-26:** The OS shows each mailbox’s warm-up status and its “safe to send from” date.
+- **V1-OUT-27:** The warm-up period is 4–5 days, not the 2–3 weeks Instantly recommends. Their guidance is written for cold _sales_ outreach, where recipients mark mail as spam — and complaint rate is what deliverability actually turns on. Recruiting mail sent one-to-one in a hiring manager’s name, to people whose own careers it concerns, does not draw that complaint rate; the people who ignore it mostly just ignore it. Trading three weeks of setup for a few days is the difference between a role that starts sourcing in week one and one that starts in week four, and the first-submission target in the North-Star metrics assumes the shorter number. The gate itself does not soften: V1-OUT-4 still hard-blocks launch on an unwarmed mailbox, the slow ramp (V1-OUT-5) still applies in full, and warm-up still runs permanently in the background. This is a shortened warm-up, not a skipped one. Treat 4–5 days as a measured assumption rather than a settled fact — the OS tracks bounce rate and spam-complaint rate per mailbox from the first send, and if either climbs on the pilot client the number goes back up before a second client is onboarded.
+- **V1-OUT-4:** Campaigns cannot launch until at least one of the Role’s mailboxes has finished warming up. Hard block.
 - **V1-OUT-5:** A mailbox sends at most **15 emails a day**, and **that number is Provena’s, not the provider’s**. Instantly will permit more — its guidance names 30 for a standard mailbox, its done-for-you AirMail product nearer 20 — and we hold ourselves lower anyway. Complaint rate is what deliverability turns on (V1-OUT-27), low per-mailbox volume is the cheapest protection against it, and another mailbox costs less than a burnt domain. Where our number and the provider’s disagree, the lower one governs, and the lower one is always ours.
 
   A Role’s capacity is therefore 15 × the mailboxes that can send today: **45 a day with all three warm**, 30 with two, 15 the day the first one clears warm-up. A Role does not wait for the full set — launch asks whether any mailbox can send (V1-OUT-4), so a Role starts at 15 and rises as the others come up, and a mailbox added months later warms without interrupting a running campaign. The sizing comes from the batch: a three-step sequence over fifty published candidates is roughly a hundred and fifty sends a week, about thirty a working day, which two warm mailboxes cover and three cover with room for a bad week.
@@ -213,7 +213,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 - **V1-TRI-6 (CPL):** A row of buttons on every open reply: Submit, Decline, Reply, Not Interested. All clickable — no keyboard shortcuts in V1. The same row appears on every tab, because labels are guesses and buttons are decisions. Decline and Not Interested are not two names for one action and must not be built as one: **Decline** is _we_ said no — a good reply, but the CPL judges this person wrong for this role — and it closes the thread quietly **without** suppressing, so they stay contactable for another role at that company. **Not Interested** is _they_ said no, and it closes the thread **and** suppresses them company-wide (V1-OUT-22). Suppression is the whole difference between the two, and it is the consequential direction to get wrong — so the buttons are visually distinct and never rendered as an adjacent identical pair.
 - **V1-TRI-22 (CPL):** Decline requires a reason. The picker is the review queue’s (V1-REV-6): quick-pick chips from the Role Brain’s anti-patterns plus the standard set, free text on top, two clicks at most. It writes a Feedback Event whose source is CPL judgment — the same kind of signal a review-queue rejection carries, arriving later and worth more, because it is a judgment made after reading what the person actually wrote rather than their profile alone.
 - **V1-TRI-23 (CPL):** Not Interested requires a reason too, but a different kind: it records what _the candidate_ said, not what the CPL concluded. Its chips are the reasons people actually give — comp too low, happy where I am, not looking, wrong location, wrong seniority, bad timing — plus free text. It writes a Feedback Event tagged candidate-sourced. Keeping the two apart is the point (see the Feedback Event in §2): “too senior for this role” is a targeting error we should correct, while “the comp is below my band” is the market telling the client something, and only one of those should ever move the Strategy. Both reasons are visible on the candidate record and in the thread, so the next person to open it sees why it closed instead of finding a dead end. (Team decision, Aug 2026: Hayk Ghonaghchyan asked that a rejection in Triage always carry its specific reason rather than closing silently.)
-- **V1-TRI-7 (CPL):** Reply opens a compose box that sends from the campaign’s inbox.
+- **V1-TRI-7 (CPL):** Reply opens a compose box that sends from the Role’s sending mailbox.
 - **V1-TRI-8 (AI):** The agent suggests a draft response for common reply types — the same drafting agent serves both email and LinkedIn replies (V1-TRI-20), so building it once covers both channels.
 - **V1-TRI-9 (AI):** For an Interested reply, the OS auto-drafts a submit note: 2–3 client-facing sentences about the candidate.
 - **V1-TRI-10 (AI):** The submit note is built only from the candidate’s profile and their actual reply, and it displays a “grounded in: profile, reply” source line. No invented claims.
@@ -255,7 +255,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 **What happens:** after an Approve, the CPL connects candidate and client. V1 keeps this manual on purpose — Jooba automates it by scraping Slack and it visibly breaks; we’d rather be honestly manual until V2 does it properly with calendar detection.
 
 - **V1-SCH-1:** On Approve, the OS notifies the CPL.
-- **V1-SCH-2:** The OS drafts an intro email on the candidate’s existing thread, from the campaign inbox, containing the role’s scheduling link.
+- **V1-SCH-2:** The OS drafts an intro email on the candidate’s existing thread, from the Role’s sending mailbox, containing the role’s scheduling link.
 - **V1-SCH-3 (CPL):** The CPL reviews and sends the intro. Nothing sends automatically.
 - **V1-SCH-4 (CPL):** The CPL advances the candidate’s stage by hand: Introduced → Scheduled → Interviewing → Offer.
 - **V1-SCH-5:** A simple per-role kanban shows the post-approval pipeline.
@@ -278,7 +278,7 @@ Clay is the contingency, not the default. Crust Data’s email coverage skews to
 
 - **V1-DSH-3:** Three tabs separate the role lifecycle:
   - Active — the daily working book and the default view; paused roles remain here with a visible Paused status so operational records never disappear.
-  - Draft — roles being set up: created but Brain unapproved, inbox still warming.
+  - Draft — roles being set up: created but Brain unapproved, mailbox still warming.
   - Archived — filled or cancelled; history.
 
   Why the split: dead roles otherwise pollute the working view — within months, most roles that exist are roles you’re done with (Jooba’s own OS showed 16 active against 92 archived), and the default view should never show them.
@@ -331,7 +331,7 @@ Breadcrumb: Company > Role.
 
 Status pill: Draft / Active / Paused / Archived.
 
-The publish-gate checklist: JD ✓ / Slack channel ✓ / warmed inbox ✓ — each unmet item in warning color with a link to fix it.
+The publish-gate checklist: JD ✓ / Slack channel ✓ / warmed mailbox ✓ — each unmet item in warning color with a link to fix it.
 
 Tabs: Overview · Sourcing · Candidates · Outreach.
 
@@ -429,7 +429,7 @@ The button row: Submit · Decline · Reply · Not Interested, plus the re-label 
 
 Pressing Submit opens the submit-note composer: the grounded draft pre-filled, the “grounded in: profile, reply” source line, an edit box, “Send to client Slack.”
 
-Pressing Reply opens a compose box sending from the campaign inbox (email) or the drafted-reply flow for LinkedIn (V1-TRI-20/21).
+Pressing Reply opens a compose box sending from the Role’s sending mailbox (email) or the drafted-reply flow for LinkedIn (V1-TRI-20/21).
 
 #### V1-SCR-12 — Company page
 

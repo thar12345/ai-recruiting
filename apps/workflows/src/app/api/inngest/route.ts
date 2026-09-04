@@ -27,6 +27,7 @@ import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-brain-outbox-dispatcher";
 import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
 import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-brains";
+import { createProvisionRoleSending } from "../../../inngest/provision-role-sending";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import {
   createSendingInfrastructure,
@@ -80,6 +81,7 @@ function createHandlers(config: WorkflowsConfig) {
         createGenerateCompanyBrain(client, database, companyResearch),
         createRefreshCompanyBrains(client, database),
         createReconcileProvider(client, database, sendingInfrastructure),
+        createProvisionRoleSending(client, database, sendingInfrastructure),
       ],
     }),
   };

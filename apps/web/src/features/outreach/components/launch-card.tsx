@@ -44,7 +44,7 @@ import type { CampaignLaunchGate } from "@provena/domain";
  * rejects a launch that satisfies only this one.
  */
 
-/** The gates the "warmed inbox" row on the card stands for. */
+/** The gates the "warmed mailbox" row on the card stands for. */
 const inboxGates: ReadonlySet<CampaignLaunchGate> = new Set([
   "sending_inbox",
   "warmup_not_started",
@@ -202,6 +202,13 @@ export function LaunchCard({ view }: Readonly<{ view: OutreachSendingView }>) {
           });
         }
         if (view.domain === null) return t("launch.gates.noDomain");
+        // Before the provider has accepted the order there is no warm-up to
+        // report on, and the gate row must say what it is really waiting for.
+        if (view.state === "ordering") return t("launch.gates.ordering");
+        if (view.state === "provisioning") {
+          return t("launch.gates.provisioning");
+        }
+        if (view.state === "order_failed") return t("launch.gates.orderFailed");
         if (campaignInbox?.safeToSendAt == null) {
           return t("launch.gates.warmingUnknown");
         }

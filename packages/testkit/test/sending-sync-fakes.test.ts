@@ -256,7 +256,7 @@ describe("in-memory sending sync store listing", () => {
       providerMappingId: null,
       sendingDomainId: domainId,
       sendingInboxId: mailboxIds.second,
-      signatureText: "Sample Mailbox",
+      title: "Sample Title",
       warmupStatus: "not_started",
     });
     await expect(
@@ -516,12 +516,7 @@ describe("describeSyncWrite", () => {
       expect(serialized).not.toContain(value);
     }
     expect(Object.keys(description)).not.toEqual(
-      expect.arrayContaining([
-        "email",
-        "firstName",
-        "lastName",
-        "signatureText",
-      ]),
+      expect.arrayContaining(["email", "firstName", "lastName", "title"]),
     );
   });
 });

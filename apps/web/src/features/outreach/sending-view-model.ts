@@ -1,12 +1,17 @@
 import type { RoleOutreachSetup } from "@provena/application";
 import type { SendingInboxReadiness } from "@provena/domain";
 import {
+  classifySendingFailure,
+  isSendingFailureCode,
   projectSafeToSendAt,
   warmupTimeProgress,
   type CampaignLaunchGate,
   type InboxUnusableReason,
   type InboxWarmupStatus,
   type OutreachSetupState,
+  type SendingDomainStatus,
+  type SendingFailureCode,
+  type SendingFailureKind,
 } from "@provena/domain";
 
 /**
@@ -16,25 +21,46 @@ import {
  *
  * Two things are deliberate. Dates cross as ISO strings and the campaign lock
  * version as a decimal string, because a Server Component cannot hand a bigint
- * to a Client Component. And the whole five-state machine arrives as one
- * `state` field, so the tab renders every state by changing data rather than by
+ * to a Client Component. And the whole state machine arrives as one `state`
+ * field, so the tab renders every state by changing data rather than by
  * routing somewhere else.
  */
 
 export type OutreachInboxGateCode =
   "health_below_threshold" | "health_unknown" | "not_started" | "time_floor";
 
+/**
+ * How old a provider report may be before the card says when it was taken.
+ * The sync runs on a fifteen-minute cadence, so two missed intervals is the
+ * point at which a score stops describing the present.
+ */
+export const healthSyncStaleAfterMs = 30 * 60_000;
+
 export type OutreachInboxView = Readonly<{
   /** "First Last": the From name the provider composes from the two names. */
   sendsAs: string;
-  signatureText: string;
+  /** The two parts the provider stores, so a correction can edit each one. */
+  firstName: string;
+  lastName: string;
+  /** What the sender does, which the composed closing puts beside the Company. */
+  title: string;
   effectiveDailyCap: number;
   elapsedHours: number | null;
   email: string;
+  /**
+   * True once mail has gone out from this mailbox. The person it sends as is
+   * then a matter of record, so the card offers no correction and says why.
+   */
+  hasSent: boolean;
   healthScore: number | null;
+  /** True when the last provider report is older than the staleness window. */
+  healthSyncStale: boolean;
   id: string;
   isCampaignInbox: boolean;
+  lastHealthSyncAt: string | null;
   localPart: string;
+  /** The provider's own cap, shown beside Provena's when the two differ. */
+  providerReportedDailyCap: number | null;
   safeToSendAt: string | null;
   sendable: boolean;
   slowRampEnabled: boolean;
@@ -45,12 +71,38 @@ export type OutreachInboxView = Readonly<{
   warmupStatus: InboxWarmupStatus;
 }>;
 
+/**
+ * A failed order, already split by who can act. `unknown` covers a failure
+ * whose code the loader did not carry or the card does not recognise; both are
+ * Provena's to look at.
+ */
+export type OutreachDomainFailure = Readonly<{
+  code: SendingFailureCode | "unknown";
+  kind: SendingFailureKind;
+}>;
+
 export type OutreachDomainView = Readonly<{
+  failure: OutreachDomainFailure | null;
+  failureCode: string | null;
   name: string;
   orderedAt: string | null;
-  status:
-    "failed" | "provisioning" | "ready" | "requested" | "retired" | "warming";
+  provisioningStartedAt: string | null;
+  status: SendingDomainStatus;
 }>;
+
+export type OutreachAttentionReason =
+  OutreachDomainFailure["code"] | "no_inbox";
+
+/**
+ * The one line the collapsed card reads: the next fact a CPL acts on, decided
+ * here so the card and the register cannot phrase the same state differently.
+ */
+export type OutreachSummaryLine =
+  | Readonly<{ kind: "ordering" }>
+  | Readonly<{ kind: "provisioning" }>
+  | Readonly<{ firstReadyAt: string | null; kind: "warming" }>
+  | Readonly<{ capacity: number; kind: "ready"; mailboxCount: number }>
+  | Readonly<{ kind: "needs_attention"; reason: OutreachAttentionReason }>;
 
 export type OutreachSendingView = Readonly<{
   campaignId: string | null;
@@ -59,6 +111,12 @@ export type OutreachSendingView = Readonly<{
   campaignLockVersion: string | null;
   companyName: string;
   domain: OutreachDomainView | null;
+  /**
+   * When the view was projected. Relative times on the card are formatted
+   * against this rather than the client's clock, so the server render and the
+   * hydrated render agree.
+   */
+  generatedAt: string;
   hiringManagerName: string | null;
   inboxes: readonly OutreachInboxView[];
   launchGates: readonly CampaignLaunchGate[];
@@ -68,7 +126,6 @@ export type OutreachSendingView = Readonly<{
   proposedInboxLocalParts: readonly string[];
   proposedFirstName: string;
   proposedLastName: string;
-  proposedSignatureText: string;
   publishedMemberCount: number;
   roleId: string;
   /**
@@ -77,8 +134,9 @@ export type OutreachSendingView = Readonly<{
    * so the card must show the total rather than one inbox's ceiling.
    */
   sendingCapacity: number | null;
-  /** Warmed inboxes on the domain that no Role holds. */
   state: OutreachSetupState;
+  /** Null only while the Role has no domain and the card offers setup. */
+  summaryLine: OutreachSummaryLine | null;
 }>;
 
 export type OutreachSendingData =
@@ -139,16 +197,26 @@ function toInboxView(
   campaignInboxId: string | null,
   now: Date,
 ): OutreachInboxView {
+  const lastHealthSyncAt = readiness.inbox.lastHealthSyncAt;
   return Object.freeze({
     sendsAs: `${readiness.inbox.firstName} ${readiness.inbox.lastName}`,
-    signatureText: readiness.inbox.signatureText,
+    firstName: readiness.inbox.firstName,
+    lastName: readiness.inbox.lastName,
+    title: readiness.inbox.title,
     effectiveDailyCap: readiness.effectiveDailyCap,
     elapsedHours: readiness.gate.elapsedHours,
     email: readiness.inbox.email,
+    hasSent: readiness.inbox.hasSent,
     healthScore: readiness.gate.healthScore,
+    // A mailbox never reported on is not stale: there is no report to age.
+    healthSyncStale:
+      lastHealthSyncAt !== null &&
+      now.getTime() - lastHealthSyncAt.getTime() > healthSyncStaleAfterMs,
     id: readiness.inbox.id,
     isCampaignInbox: readiness.inbox.id === campaignInboxId,
+    lastHealthSyncAt: toIsoString(lastHealthSyncAt),
     localPart: readiness.inbox.localPart,
+    providerReportedDailyCap: readiness.inbox.providerReportedDailyCap,
     safeToSendAt: toIsoString(
       projectSafeToSendAt(readiness.inbox.warmupStartedAt, setup.policy),
     ),
@@ -168,43 +236,128 @@ function toInboxView(
   } satisfies OutreachInboxView);
 }
 
+function toDomainFailure(
+  status: SendingDomainStatus,
+  failureCode: string | null,
+): OutreachDomainFailure | null {
+  if (status !== "failed") return null;
+  return Object.freeze({
+    code: isSendingFailureCode(failureCode) ? failureCode : "unknown",
+    kind: classifySendingFailure(failureCode),
+  });
+}
+
+/**
+ * The earliest date a still-warming mailbox is projected to clear the time
+ * floor. A mailbox that is unusable never clears it, and one with no clock has
+ * no date yet, so neither contributes.
+ */
+function firstProjectedReadyAt(
+  inboxes: readonly OutreachInboxView[],
+): string | null {
+  const candidates = inboxes
+    .filter(
+      (inbox) =>
+        !inbox.sendable &&
+        inbox.unusableReason === null &&
+        inbox.safeToSendAt !== null,
+    )
+    .map((inbox) => inbox.safeToSendAt ?? "")
+    .sort();
+  return candidates[0] ?? null;
+}
+
+function toSummaryLine(
+  state: OutreachSetupState,
+  failure: OutreachDomainFailure | null,
+  inboxes: readonly OutreachInboxView[],
+  sendingCapacity: number | null,
+): OutreachSummaryLine | null {
+  switch (state) {
+    case "no_domain":
+      return null;
+    case "ordering":
+      return Object.freeze({ kind: "ordering" });
+    case "provisioning":
+      return Object.freeze({ kind: "provisioning" });
+    case "order_failed":
+      return Object.freeze({
+        kind: "needs_attention",
+        reason: failure?.code ?? "unknown",
+      });
+    case "no_inbox":
+      return Object.freeze({ kind: "needs_attention", reason: "no_inbox" });
+    case "warming":
+      return Object.freeze({
+        firstReadyAt: firstProjectedReadyAt(inboxes),
+        kind: "warming",
+      });
+    case "ready":
+    case "published":
+    case "live":
+      // Capacity counts only the mailboxes that can send, so the count beside
+      // it is the same set: three mailboxes at fifteen a day is forty-five.
+      return Object.freeze({
+        capacity: sendingCapacity ?? 0,
+        kind: "ready",
+        mailboxCount: inboxes.filter((inbox) => inbox.sendable).length,
+      });
+  }
+}
+
 export function toOutreachSendingView(
   setup: RoleOutreachSetup,
   proposedDomainName: string | null,
   now: Date,
 ): OutreachSendingView {
   const campaignInboxId = setup.campaignInbox?.inbox.id ?? null;
+  const domain =
+    setup.domain === null
+      ? null
+      : Object.freeze({
+          failure: toDomainFailure(
+            setup.domain.status,
+            setup.domain.failureCode,
+          ),
+          failureCode: setup.domain.failureCode,
+          name: setup.domain.domainName,
+          orderedAt: toIsoString(setup.domain.orderedAt),
+          provisioningStartedAt: toIsoString(
+            setup.domain.provisioningStartedAt,
+          ),
+          status: setup.domain.status,
+        });
+  const inboxes = Object.freeze(
+    setup.inboxes.map((readiness) =>
+      toInboxView(setup, readiness, campaignInboxId, now),
+    ),
+  );
 
   return Object.freeze({
     campaignId: setup.campaign?.id ?? null,
     campaignInboxId,
     campaignLockVersion: setup.campaign?.lockVersion.toString() ?? null,
     companyName: setup.companyName,
-    domain:
-      setup.domain === null
-        ? null
-        : Object.freeze({
-            name: setup.domain.domainName,
-            orderedAt: toIsoString(setup.domain.orderedAt),
-            status: setup.domain.status,
-          }),
+    domain,
+    generatedAt: now.toISOString(),
     hiringManagerName: setup.hiringManagerName,
-    inboxes: Object.freeze(
-      setup.inboxes.map((readiness) =>
-        toInboxView(setup, readiness, campaignInboxId, now),
-      ),
-    ),
+    inboxes,
     launchGates: setup.launchGates,
     minimumHealthScore: setup.policy.minimumHealthScore,
     minimumWarmupHours: setup.policy.minimumWarmupHours,
     proposedDomainName,
     proposedInboxLocalParts: defaultProposedInboxLocalParts,
-    proposedFirstName: setup.proposedIdentity?.firstName ?? "",
-    proposedLastName: setup.proposedIdentity?.lastName ?? "",
-    proposedSignatureText: setup.proposedIdentity?.signatureText ?? "",
+    proposedFirstName: setup.proposedSenderName?.firstName ?? "",
+    proposedLastName: setup.proposedSenderName?.lastName ?? "",
     publishedMemberCount: setup.publishedMemberCount,
     roleId: setup.roleId,
     sendingCapacity: setup.sendingCapacity,
     state: setup.state,
+    summaryLine: toSummaryLine(
+      setup.state,
+      domain?.failure ?? null,
+      inboxes,
+      setup.sendingCapacity,
+    ),
   });
 }
