@@ -335,8 +335,8 @@ Representative synthetic request:
           },
           {
             "field": "basic_profile.location.country",
-            "type": "=",
-            "value": "Canada"
+            "type": "in",
+            "value": ["Canada"]
           },
           {
             "field": "experience.employment_details.current.start_date",
@@ -420,6 +420,57 @@ For an employer beginning as a name, domain, or URL, first call
 and returns ranked matches with confidence and stable company IDs. A tied name
 match still requires disambiguation. See
 [Company Identify](https://docs.crustdata.com/company-docs/identify/introduction).
+
+### A4 Strategy contract
+
+The A4 contract review on September 3, 2026 pins the provider-neutral
+`StrategyFiltersV1` mapping to
+`crust-person-search-2025-11-01.strategy-filters-v1`. The canonical Strategy
+stores Provena fields and operations, never Crustdata paths or request syntax.
+The data-only mapping manifest and complete full-wire conformance vectors live
+in `packages/contracts/src/strategy-crustdata.ts`; A5 owns any executable
+compiler and network client.
+
+The supported A4 subset is deliberately closed:
+
+- current, past, or any title text and exact sets;
+- current, past, or any company name, bare domain, and industry sets, plus
+  current company type and headcount bounds;
+- full-label person country, region, and city sets;
+- profile headline, summary, current-role description, and skill text;
+- current-role tenure bounds derived from an explicit UTC `asOfDate` with
+  calendar-month clamping;
+- labelled or explicit-coordinate location radii and the current-primary-role
+  boolean; and
+- explicit document `all`/`any` groups plus correlated, positive
+  same-employment groups.
+
+Negative text is phrase-only and every negative or outside-radius leaf is a
+top-level hard constraint. A positive employment hard constraint uses one
+correlated group so a title and company fact must match the same employment
+record. Unsupported remote semantics, normalized-title beta fields, semantic
+search, regex, pipe syntax, provider IDs, raw dates, cursors, sorts, limits, and
+projections fail validation rather than disappearing or compiling loosely.
+
+The frozen vectors cover every accepted scalar mapping, all four reversed
+tenure comparisons, leap/month-end clamping, root conjunction/disjunction,
+scalar and correlated hard constraints, and exact case-distinct values such as
+`VP` and `vp`. A5 must reproduce the complete expected JSON, validate the same
+mapping ID and API version, and prove the selected account's endpoint,
+permission, rate, and indexed-value behavior before a search. Autocomplete may
+validate an already approved literal only when its UTF-8 bytes are identical;
+it may not silently substitute another value.
+
+The dedicated reference currently describes `(.)` as a case-insensitive
+all-words match and plain `and` over one nested employment array as a same-entry
+match. The introductory recipe still calls `(.)` a regex/contains match. That
+public-page conflict remains an explicit A5 activation blocker for affected
+queries even though it does not prevent freezing the stricter A4 semantic
+contract. Recheck the
+[Person Search reference](https://docs.crustdata.com/person-docs/search/reference),
+[Autocomplete contract](https://docs.crustdata.com/api-reference/person-apis/get-autocomplete-suggestions-for-person-search-fields),
+and [account permissions](https://docs.crustdata.com/general/permissions) before
+implementing or activating A5.
 
 ### Search output versus Profile Enrich
 
