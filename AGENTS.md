@@ -159,8 +159,9 @@ shared workflows-only key are both present; every other branch injects the same
 unavailable port. The latest reviewed prompt rows remain inactive, and no hosted gate
 or provider account was activated. Guarded local A14 Strategy generation
 canaries have contacted the reviewed provider account; the Strategy-agent
-v1 canary passed its provider schema but failed checked semantic review; v2 is
-pending its guarded continuation. Only test factories inject deterministic fakes. The
+v1 canary passed its provider schema but failed checked semantic review, and the
+guarded v2 continuation passed both schema and exact semantic review. Only test
+factories inject deterministic fakes. The
 Role Sourcing page is now a live A4 exception. An active Member loads
 the exact persisted Strategy workspace, can queue generation from the exact
 approved/current Brain pair, and can retry only the exact eligible terminal job;

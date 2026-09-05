@@ -367,6 +367,14 @@ SHA-256 `91a38ddac26b71c895afeae0938def244fa001b5b89931dd860e4bec8001daea`.
 It creates `docs/LOCAL_AI_ACCOUNT_CANARY_AGENT_RESOLUTION_EVIDENCE.json` before
 the request and cannot replay any earlier case.
 
+The authorized run on commit `7ea483805007b291e320997014aa96e101c77ff1`
+passed provider schema and exact semantic review in 7.7 seconds with 5,977 input
+tokens, 365 output tokens, zero tools, and estimated cost US$0.016334. Its
+content-free evidence SHA-256 is
+`575f5f688e281fb492ea9c0c5771695f4e0316bc0413973bef79ece5faa8ae98`.
+All six A14 capability requests now have passing account evidence; prompt v2
+remains inactive outside the guarded request.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt

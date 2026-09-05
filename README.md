@@ -226,8 +226,9 @@ Strategy generation prompt v3 and Strategy-agent prompt v2 remain inactive;
 their immutable predecessors remain stored. No hosted gate
 or provider account was activated. Guarded local A14 Strategy generation
 canaries have contacted the reviewed provider account; the Strategy-agent
-v1 canary passed its provider schema but failed checked semantic review; v2 is
-pending its guarded continuation. The live Role Sourcing page loads that persisted
+v1 canary passed its provider schema but failed checked semantic review, and the
+guarded v2 continuation passed both schema and exact semantic review. The live
+Role Sourcing page loads that persisted
 workspace through an active-Member-pair-checked read and submits exact generation
 or eligible retry
 commands without accepting a prompt. It distinguishes queued, processing,
