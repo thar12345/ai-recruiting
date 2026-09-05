@@ -184,6 +184,29 @@ already in flight. Keep the evidence marker and all database history. A failed
 case requires a bounded predecessor fix and new authorization; never delete the
 marker, reset data or weaken review checks to replay the cohort.
 
+The first authorized cohort stopped at the Company Brain public case because
+the provider rejected an unsupported schema keyword before producing normal
+usage metadata. Its immutable report remains at the original evidence path. A
+bounded adapter fix removes that unsupported keyword only from the provider
+projection. The reviewed continuation contains exactly the four unfinished
+calls: both Company Brain cases, Strategy generation and Strategy agent
+response. It reserves the failed Company's unknown usage at its US$2.1472
+maximum, the observed Role calls at US$0.000829, the remaining direct calls at
+US$5.621504 and all six A15 logical jobs at US$33.8540544. The resulting
+US$41.6235874 worst case is below the renewed US$45 H3 cap.
+
+After the bounded fix and continuation tooling are committed and their checks
+pass, keep consumers stopped and run exactly:
+
+```sh
+pnpm local:ai:canary -- continue --confirm-reviewed-a14-continuation "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+Continuation preflight also requires the original evidence file to match its
+fixed SHA-256 digest. It writes
+`docs/LOCAL_AI_ACCOUNT_CANARY_CONTINUATION_EVIDENCE.json` before the first new
+request and never replays either completed Role Brain call.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt

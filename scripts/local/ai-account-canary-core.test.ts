@@ -5,7 +5,9 @@ import {
   canaryCases,
   canaryCapUsd,
   canaryReservation,
+  continuationCanaryRunPlan,
   runCanary,
+  type CanaryCaseId,
   type CanaryDependencies,
   type CanaryInvocation,
   type CanaryPreflight,
@@ -35,6 +37,7 @@ function ready(overrides: Partial<CanaryPreflight> = {}): CanaryPreflight {
     commitMatches: true,
     context: Object.freeze({}),
     credentialVerified: true,
+    predecessorVerified: true,
     priorExecution: false,
     promptsVerified: true,
     remainingBudgetUsd: canaryCapUsd,
@@ -48,16 +51,20 @@ function dependencies(
   outcomes: readonly CanaryInvocation[] = canaryCases.map(() => success),
 ) {
   let calls = 0;
+  const caseIds: CanaryCaseId[] = [];
   const records: string[] = [];
   const value: CanaryDependencies = {
-    createInvoker: async () => async () => outcomes[calls++] ?? success,
+    createInvoker: async () => async (caseId) => {
+      caseIds.push(caseId);
+      return outcomes[calls++] ?? success;
+    },
     now: () => new Date(1_000 + calls * 25),
     preflight: async () => state,
     record: async (report) => {
       records.push(JSON.stringify(report));
     },
   };
-  return { calls: () => calls, records, value };
+  return { calls: () => calls, caseIds, records, value };
 }
 
 describe("local AI account canary core", () => {
@@ -95,6 +102,57 @@ describe("local AI account canary core", () => {
     assert.equal(result.status, "preview");
     assert.equal(harness.calls(), 0);
     assert.deepEqual(harness.records, []);
+  });
+
+  it("reserves prior uncertainty and only the four unfinished continuation cases", () => {
+    assert.deepEqual(
+      continuationCanaryRunPlan.cases.map(({ id }) => id),
+      canaryCases.slice(2).map(({ id }) => id),
+    );
+    assert.deepEqual(continuationCanaryRunPlan.reservation, {
+      a14Usd: 5.621504,
+      a15LogicalJobs: 6,
+      a15MaximumProviderExecutions: 36,
+      a15Usd: 33.8540544,
+      capUsd: 45,
+      priorObservedUsd: 0.000829,
+      priorUnknownMaximumUsd: 2.1472,
+      totalUsd: 41.6235874,
+    });
+  });
+
+  it("requires the exact predecessor evidence before a continuation", async () => {
+    const harness = dependencies(
+      ready({ predecessorVerified: false, remainingBudgetUsd: 45 }),
+    );
+    const result = await runCanary(
+      "execute",
+      commit,
+      authorization,
+      harness.value,
+      continuationCanaryRunPlan,
+    );
+    assert.deepEqual(result.blockers, ["predecessor_evidence_mismatch"]);
+    assert.equal(harness.calls(), 0);
+    assert.deepEqual(harness.records, []);
+  });
+
+  it("continues with exactly four cases and never replays completed Role calls", async () => {
+    const harness = dependencies(ready({ remainingBudgetUsd: 45 }));
+    const result = await runCanary(
+      "execute",
+      commit,
+      authorization,
+      harness.value,
+      continuationCanaryRunPlan,
+    );
+    assert.equal(result.status, "passed");
+    assert.equal(harness.calls(), 4);
+    assert.deepEqual(
+      harness.caseIds,
+      canaryCases.slice(2).map(({ id }) => id),
+    );
+    assert.equal(harness.records.length, 6);
   });
 
   for (const [name, state, expected] of [

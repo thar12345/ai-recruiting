@@ -1,9 +1,16 @@
 export type CanaryModel = "gpt-5.6-luna" | "gpt-5.6-terra";
+export type CanaryCaseId =
+  | "role-brain-initial-synthetic-v1"
+  | "role-brain-diff-synthetic-v1"
+  | "company-brain-public-openai-v1"
+  | "company-brain-honest-unknown-v1"
+  | "strategy-generation-synthetic-v1"
+  | "strategy-agent-synthetic-v1";
 
 export interface CanaryCasePlan {
   readonly a15Jobs: number;
   readonly capability: string;
-  readonly id: string;
+  readonly id: CanaryCaseId;
   readonly inputTokenLimit: number;
   readonly model: CanaryModel;
   readonly outputTokenLimit: number;
@@ -74,7 +81,7 @@ export const canaryCases = Object.freeze([
   },
 ] as const satisfies readonly CanaryCasePlan[]);
 
-export type CanaryCaseId = (typeof canaryCases)[number]["id"];
+export const continuationCanaryCases = Object.freeze(canaryCases.slice(2));
 export interface CanaryUsage {
   readonly inputTokens: number;
   readonly outputTokens: number;
@@ -93,6 +100,7 @@ export interface CanaryPreflight {
   readonly commitMatches: boolean;
   readonly context?: unknown;
   readonly credentialVerified: boolean;
+  readonly predecessorVerified: boolean;
   readonly priorExecution: boolean;
   readonly promptsVerified: boolean;
   readonly remainingBudgetUsd: number;
@@ -103,6 +111,16 @@ export interface CanaryReportCase extends CanaryInvocation {
   readonly elapsedMs: number;
   readonly estimatedCostUsd: number | null;
 }
+export interface CanaryReportReservation {
+  readonly a14Usd: number;
+  readonly a15LogicalJobs: number;
+  readonly a15MaximumProviderExecutions: number;
+  readonly a15Usd: number;
+  readonly capUsd: number;
+  readonly priorObservedUsd?: number;
+  readonly priorUnknownMaximumUsd?: number;
+  readonly totalUsd: number;
+}
 export interface CanaryReport {
   readonly authorization: Readonly<{ operator: string; project: string }>;
   readonly blockers: readonly string[];
@@ -110,8 +128,7 @@ export interface CanaryReport {
   readonly commit: string;
   readonly completedAt: string | null;
   readonly pricing: readonly string[];
-  readonly reservation: typeof canaryReservation &
-    Readonly<{ capUsd: number; totalUsd: number }>;
+  readonly reservation: CanaryReportReservation;
   readonly startedAt: string | null;
   readonly status: "blocked" | "failed" | "passed" | "preview" | "running";
 }
@@ -122,6 +139,11 @@ export interface CanaryDependencies {
   readonly now: () => Date;
   readonly preflight: () => Promise<CanaryPreflight>;
   readonly record: (report: CanaryReport, initial: boolean) => Promise<void>;
+}
+export interface CanaryRunPlan {
+  readonly cases: readonly CanaryCasePlan[];
+  readonly requiresPredecessorEvidence: boolean;
+  readonly reservation: CanaryReportReservation;
 }
 
 const prices = Object.freeze({
@@ -139,6 +161,7 @@ const prices = Object.freeze({
   },
 } as const);
 export const canaryCapUsd = 40;
+export const continuationCanaryCapUsd = 45;
 const longContextThreshold = 272_000;
 const workflowAttempts = 6;
 
@@ -156,6 +179,10 @@ function cost(
       1_000_000 +
     toolCalls * 0.01
   );
+}
+
+function roundedUsd(value: number): number {
+  return Number(value.toFixed(10));
 }
 
 export const canaryReservation = Object.freeze({
@@ -189,6 +216,55 @@ export const canaryReservation = Object.freeze({
     0,
   ),
 });
+const priorObservedUsd = 0.000_609_6 + 0.000_219_4;
+const priorUnknownMaximumUsd = cost(
+  canaryCases[2].model,
+  canaryCases[2].inputTokenLimit,
+  canaryCases[2].outputTokenLimit,
+  canaryCases[2].toolCallLimit,
+);
+const continuationA14Usd = roundedUsd(
+  continuationCanaryCases.reduce(
+    (sum, item) =>
+      sum +
+      cost(
+        item.model,
+        item.inputTokenLimit,
+        item.outputTokenLimit,
+        item.toolCallLimit,
+      ),
+    0,
+  ),
+);
+export const initialCanaryRunPlan = Object.freeze({
+  cases: canaryCases,
+  requiresPredecessorEvidence: false,
+  reservation: Object.freeze({
+    ...canaryReservation,
+    capUsd: canaryCapUsd,
+    totalUsd: canaryReservation.a14Usd + canaryReservation.a15Usd,
+  }),
+} satisfies CanaryRunPlan);
+export const continuationCanaryRunPlan = Object.freeze({
+  cases: continuationCanaryCases,
+  requiresPredecessorEvidence: true,
+  reservation: Object.freeze({
+    a14Usd: continuationA14Usd,
+    a15LogicalJobs: canaryReservation.a15LogicalJobs,
+    a15MaximumProviderExecutions:
+      canaryReservation.a15MaximumProviderExecutions,
+    a15Usd: canaryReservation.a15Usd,
+    capUsd: continuationCanaryCapUsd,
+    priorObservedUsd,
+    priorUnknownMaximumUsd,
+    totalUsd: roundedUsd(
+      priorObservedUsd +
+        priorUnknownMaximumUsd +
+        continuationA14Usd +
+        canaryReservation.a15Usd,
+    ),
+  }),
+} satisfies CanaryRunPlan);
 
 const pricing = Object.freeze([
   "https://developers.openai.com/api/docs/pricing",
@@ -200,6 +276,7 @@ function emptyReport(
   status: CanaryReport["status"],
   authorization: CanaryReport["authorization"],
   blockers: readonly string[],
+  plan: CanaryRunPlan,
   commit = "preview",
 ): CanaryReport {
   return Object.freeze({
@@ -209,11 +286,7 @@ function emptyReport(
     commit,
     completedAt: null,
     pricing,
-    reservation: Object.freeze({
-      ...canaryReservation,
-      capUsd: canaryCapUsd,
-      totalUsd: canaryReservation.a14Usd + canaryReservation.a15Usd,
-    }),
+    reservation: plan.reservation,
     startedAt: null,
     status,
   });
@@ -238,14 +311,21 @@ export async function runCanary(
   expectedCommit: string | null,
   authorization: CanaryReport["authorization"],
   dependencies: CanaryDependencies,
+  plan: CanaryRunPlan = initialCanaryRunPlan,
 ): Promise<CanaryReport> {
-  if (mode === "preview") return emptyReport("preview", authorization, []);
+  if (mode === "preview")
+    return emptyReport("preview", authorization, [], plan);
   if (
     expectedCommit === null ||
     authorization.operator !== "workspace-owner" ||
     authorization.project !== "workflows-openai-project"
   ) {
-    return emptyReport("blocked", authorization, ["authorization_missing"]);
+    return emptyReport(
+      "blocked",
+      authorization,
+      ["authorization_missing"],
+      plan,
+    );
   }
   const state = await dependencies.preflight();
   const blockers = [
@@ -256,18 +336,20 @@ export async function runCanary(
     ...(state.backlogCount !== 0 ? ["ai_backlog_present"] : []),
     ...(!state.promptsVerified ? ["prompt_mismatch"] : []),
     ...(!state.credentialVerified ? ["credential_unavailable"] : []),
+    ...(plan.requiresPredecessorEvidence && !state.predecessorVerified
+      ? ["predecessor_evidence_mismatch"]
+      : []),
     ...(state.priorExecution ? ["cohort_already_attempted"] : []),
-    ...(canaryReservation.a14Usd + canaryReservation.a15Usd >
-    state.remainingBudgetUsd
+    ...(plan.reservation.totalUsd > state.remainingBudgetUsd
       ? ["budget_exhausted"]
       : []),
     ...(state.context === undefined ? ["preflight_incomplete"] : []),
   ];
   if (blockers.length > 0)
-    return emptyReport("blocked", authorization, blockers, state.commit);
+    return emptyReport("blocked", authorization, blockers, plan, state.commit);
 
   let current: CanaryReport = Object.freeze({
-    ...emptyReport("running", authorization, [], state.commit),
+    ...emptyReport("running", authorization, [], plan, state.commit),
     startedAt: dependencies.now().toISOString(),
   });
   await dependencies.record(current, true);
@@ -285,7 +367,7 @@ export async function runCanary(
     return current;
   }
 
-  for (const item of canaryCases) {
+  for (const item of plan.cases) {
     const before = dependencies.now().getTime();
     let invocation: CanaryInvocation;
     try {

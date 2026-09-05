@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import { access, lstat, open, type FileHandle } from "node:fs/promises";
 import path from "node:path";
@@ -27,6 +28,7 @@ import {
 import {
   canaryCapUsd,
   canaryCases,
+  continuationCanaryCapUsd,
   type CanaryCaseId,
   type CanaryPreflight,
 } from "./ai-account-canary-core.js";
@@ -59,6 +61,14 @@ export const localAiCanaryEvidencePath = path.join(
   "docs",
   "LOCAL_AI_ACCOUNT_CANARY_EVIDENCE.json",
 );
+export const localAiCanaryContinuationEvidencePath = path.join(
+  localSupabaseIdentity.workdir,
+  "docs",
+  "LOCAL_AI_ACCOUNT_CANARY_CONTINUATION_EVIDENCE.json",
+);
+export const localAiCanaryPredecessorEvidenceSha256 =
+  "0de333614c6b6113486ab63984de8a1fd13fda7b93fde77ca91d952633ce331d";
+export type LocalAiCanaryPhase = "continuation" | "initial";
 const promptIds = [
   "a2000000-0000-4000-8000-000000000001",
   "a2000000-0000-4000-8000-000000000002",
@@ -286,12 +296,50 @@ async function probe(url: string): Promise<boolean> {
   }
 }
 
-async function priorEvidence(): Promise<boolean> {
+async function priorEvidence(evidencePath: string): Promise<boolean> {
   try {
-    await access(localAiCanaryEvidencePath, constants.F_OK);
+    await access(evidencePath, constants.F_OK);
     return true;
   } catch {
     return false;
+  }
+}
+
+async function predecessorEvidenceMatches(): Promise<boolean> {
+  let handle: FileHandle | undefined;
+  try {
+    const initial = await lstat(localAiCanaryEvidencePath);
+    if (
+      !initial.isFile() ||
+      initial.isSymbolicLink() ||
+      initial.nlink !== 1 ||
+      initial.size > 64 * 1_024
+    ) {
+      return false;
+    }
+    handle = await open(
+      localAiCanaryEvidencePath,
+      constants.O_RDONLY | constants.O_NOFOLLOW,
+    );
+    const opened = await handle.stat();
+    if (
+      !opened.isFile() ||
+      opened.isSymbolicLink() ||
+      opened.nlink !== 1 ||
+      initial.dev !== opened.dev ||
+      initial.ino !== opened.ino
+    ) {
+      return false;
+    }
+    const contents = await handle.readFile();
+    return (
+      createHash("sha256").update(contents).digest("hex") ===
+      localAiCanaryPredecessorEvidenceSha256
+    );
+  } catch {
+    return false;
+  } finally {
+    await handle?.close().catch(() => undefined);
   }
 }
 
@@ -313,15 +361,19 @@ export type LocalAiCanaryPreflight = CanaryPreflight &
 
 export async function collectLocalAiCanaryPreflight(
   expectedCommit: string,
+  phase: LocalAiCanaryPhase = "initial",
 ): Promise<LocalAiCanaryPreflight> {
+  const remainingBudgetUsd =
+    phase === "continuation" ? continuationCanaryCapUsd : canaryCapUsd;
   const failed = (): LocalAiCanaryPreflight => ({
     backlogCount: -1,
     commit: "unknown",
     commitMatches: false,
     credentialVerified: false,
+    predecessorVerified: phase === "initial",
     priorExecution: false,
     promptsVerified: false,
-    remainingBudgetUsd: canaryCapUsd,
+    remainingBudgetUsd,
     targetVerified: false,
   });
   const prepared = prepareLocalSupabaseSession();
@@ -384,12 +436,22 @@ export async function collectLocalAiCanaryPreflight(
       topology.state === "ready" &&
       consumersStopped &&
       trackedCodeMatches(expectedCommit);
-    const priorExecution = await priorEvidence();
+    const evidencePath =
+      phase === "continuation"
+        ? localAiCanaryContinuationEvidencePath
+        : localAiCanaryEvidencePath;
+    const [predecessorVerified, priorExecution] = await Promise.all([
+      phase === "initial"
+        ? Promise.resolve(true)
+        : predecessorEvidenceMatches(),
+      priorEvidence(evidencePath),
+    ]);
     const safeForCredential =
       targetVerified &&
       commit === expectedCommit &&
       backlogCount === 0 &&
       promptsVerified &&
+      predecessorVerified &&
       !priorExecution;
     let credentialVerified = false;
     if (safeForCredential) {
@@ -406,9 +468,10 @@ export async function collectLocalAiCanaryPreflight(
       commitMatches: commit === expectedCommit,
       context,
       credentialVerified,
+      predecessorVerified,
       priorExecution,
       promptsVerified,
-      remainingBudgetUsd: canaryCapUsd,
+      remainingBudgetUsd,
       targetVerified,
     };
   } catch {

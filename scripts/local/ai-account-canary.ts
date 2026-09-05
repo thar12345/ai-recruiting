@@ -16,8 +16,12 @@ import {
 
 import {
   canaryCases,
+  continuationCanaryCases,
+  continuationCanaryRunPlan,
+  initialCanaryRunPlan,
   runCanary,
   type CanaryCaseId,
+  type CanaryCasePlan,
   type CanaryDependencies,
   type CanaryInvocation,
   type CanaryReport,
@@ -25,7 +29,9 @@ import {
 } from "./ai-account-canary-core.js";
 import {
   collectLocalAiCanaryPreflight,
+  localAiCanaryContinuationEvidencePath,
   localAiCanaryEvidencePath,
+  localAiCanaryPredecessorEvidenceSha256,
   localAiCanaryPromptPins,
   readLocalAiCanaryCredential,
   type LocalAiCanaryContext,
@@ -327,7 +333,11 @@ async function createSystemInvoker(
   };
 }
 
-function evidenceContents(report: CanaryReport): string {
+function evidenceContents(
+  report: CanaryReport,
+  cases: readonly CanaryCasePlan[],
+  continuation: boolean,
+): string {
   const estimatedCostUsd = report.cases.some(
     ({ estimatedCostUsd }) => estimatedCostUsd === null,
   )
@@ -336,9 +346,19 @@ function evidenceContents(report: CanaryReport): string {
   return `${JSON.stringify(
     {
       ...report,
-      cohort: canaryCases,
+      cohort: cases,
       estimatedCostUsd,
-      formatVersion: "local-ai-account-canary-v1",
+      formatVersion: continuation
+        ? "local-ai-account-canary-continuation-v1"
+        : "local-ai-account-canary-v1",
+      ...(continuation
+        ? {
+            predecessorEvidence: {
+              path: "docs/LOCAL_AI_ACCOUNT_CANARY_EVIDENCE.json",
+              sha256: localAiCanaryPredecessorEvidenceSha256,
+            },
+          }
+        : {}),
       promptPins: localAiCanaryPromptPins,
     },
     null,
@@ -346,28 +366,34 @@ function evidenceContents(report: CanaryReport): string {
   )}\n`;
 }
 
-async function writeEvidence(
-  report: CanaryReport,
-  initial: boolean,
-): Promise<void> {
-  const target = initial
-    ? localAiCanaryEvidencePath
-    : `${localAiCanaryEvidencePath}.${process.pid}.tmp`;
-  const handle = await open(
-    target,
-    constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
-    0o644,
-  );
-  try {
-    await handle.writeFile(evidenceContents(report));
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  if (!initial) await rename(target, localAiCanaryEvidencePath);
+function evidenceWriter(
+  evidencePath: string,
+  cases: readonly CanaryCasePlan[],
+  continuation: boolean,
+): CanaryDependencies["record"] {
+  return async (report, initial) => {
+    const target = initial
+      ? evidencePath
+      : `${evidencePath}.${process.pid}.tmp`;
+    const handle = await open(
+      target,
+      constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
+      0o644,
+    );
+    try {
+      await handle.writeFile(evidenceContents(report, cases, continuation));
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    if (!initial) await rename(target, evidencePath);
+  };
 }
 
-function systemDependencies(expectedCommit: string): CanaryDependencies {
+function systemDependencies(
+  expectedCommit: string,
+  phase: "continuation" | "initial",
+): CanaryDependencies {
   let approvedContext: LocalAiCanaryContext | undefined;
   let approvedCredential: string | undefined;
   return Object.freeze({
@@ -383,7 +409,7 @@ function systemDependencies(expectedCommit: string): CanaryDependencies {
     },
     now: () => new Date(),
     preflight: async () => {
-      const result = await collectLocalAiCanaryPreflight(expectedCommit);
+      const result = await collectLocalAiCanaryPreflight(expectedCommit, phase);
       approvedContext = result.context;
       if (result.credentialVerified && approvedContext !== undefined) {
         try {
@@ -394,7 +420,14 @@ function systemDependencies(expectedCommit: string): CanaryDependencies {
       }
       return result;
     },
-    record: writeEvidence,
+    record:
+      phase === "continuation"
+        ? evidenceWriter(
+            localAiCanaryContinuationEvidencePath,
+            continuationCanaryCases,
+            true,
+          )
+        : evidenceWriter(localAiCanaryEvidencePath, canaryCases, false),
   });
 }
 
@@ -406,27 +439,36 @@ export async function runCanaryCli(
     arguments_[0] === "--" ? arguments_.slice(1) : arguments_;
   const mode = parsedArguments[0];
   if (
-    (mode !== "preview" && mode !== "execute") ||
+    (mode !== "preview" && mode !== "execute" && mode !== "continue") ||
     (mode === "preview" && parsedArguments.length !== 1) ||
     (mode === "execute" &&
       (parsedArguments.length !== 5 ||
-        parsedArguments[1] !== "--confirm-reviewed-a14"))
+        parsedArguments[1] !== "--confirm-reviewed-a14")) ||
+    (mode === "continue" &&
+      (parsedArguments.length !== 5 ||
+        parsedArguments[1] !== "--confirm-reviewed-a14-continuation"))
   ) {
     console.error(
-      "Usage: pnpm local:ai:canary -- preview | execute --confirm-reviewed-a14 <commit> workspace-owner workflows-openai-project",
+      "Usage: pnpm local:ai:canary -- preview | execute --confirm-reviewed-a14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-a14-continuation <commit> workspace-owner workflows-openai-project",
     );
     return 2;
   }
-  const expectedCommit =
-    mode === "execute" ? (parsedArguments[2] ?? null) : null;
+  const live = mode === "execute" || mode === "continue";
+  const expectedCommit = live ? (parsedArguments[2] ?? null) : null;
+  const continuation = mode === "continue";
   const result = await runCanary(
-    mode,
+    live ? "execute" : "preview",
     expectedCommit,
     Object.freeze({
       operator: parsedArguments[3] ?? "unconfirmed",
       project: parsedArguments[4] ?? "unconfirmed",
     }),
-    dependencies ?? systemDependencies(expectedCommit ?? ""),
+    dependencies ??
+      systemDependencies(
+        expectedCommit ?? "",
+        continuation ? "continuation" : "initial",
+      ),
+    continuation ? continuationCanaryRunPlan : initialCanaryRunPlan,
   );
   console.log(JSON.stringify(result, null, 2));
   return result.status === "passed" || result.status === "preview" ? 0 : 1;
