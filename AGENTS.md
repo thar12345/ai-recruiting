@@ -538,10 +538,17 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
   `git diff --check`, and verify changed links, paths, commands, and status claims.
 
 `pnpm check` does not include Playwright, the local database/workflow lane, or
-backup recovery. `pnpm check:foundation` resets local Supabase data. The local
-Supabase, web, workflow, and Inngest services use fixed ports and shared Docker
-state; serialize destructive database or server-backed tests when multiple agents
-share a checkout. Stop only processes you started.
+backup recovery. `pnpm check:foundation` resets local Supabase data.
+`pnpm db:reset` is not an equivalent reset: it replays migrations and seeds but
+does not provision the local web and worker logins, so the web app has no role
+to connect as and no authenticated page renders. That presents as a broad,
+unrelated collapse — Playwright landing on `/` instead of `/roles`, headings
+missing across the Auth, Settings, and Outreach suites at once — rather than as
+a database problem. `pnpm local:health` fails at exactly that point and
+`pnpm local:setup` restores it. The local Supabase, web, workflow, and Inngest
+services use fixed ports and shared Docker state; serialize destructive database
+or server-backed tests when multiple agents share a checkout. Stop only
+processes you started.
 
 ## Security and authority
 
