@@ -5,6 +5,7 @@ import {
   decideRoleBrainDiff,
   loadRoleBrainDiffWorkspace,
   requestRoleBrainDiff,
+  retryRoleBrainDiff,
   runRoleBrainDiff,
   type RoleBrainDiffExtractorPort,
   type RoleBrainDiffPort,
@@ -82,6 +83,9 @@ function port(overrides: Partial<RoleBrainDiffPort> = {}): RoleBrainDiffPort {
       .fn()
       .mockResolvedValue({ outcome: "role_not_found" }),
     requestRoleBrainDiff: vi
+      .fn()
+      .mockResolvedValue({ outcome: "role_not_found" }),
+    retryRoleBrainDiff: vi
       .fn()
       .mockResolvedValue({ outcome: "role_not_found" }),
     ...overrides,
@@ -379,6 +383,12 @@ describe("Role Brain diff member use cases", () => {
               currentVersionId: ids.baseVersionId,
               currentVersionTranscriptId: ids.transcriptId,
               latestChangeSet: null,
+              recovery: {
+                action: "none",
+                attemptNumber: null,
+                latestTranscriptId: ids.transcriptId,
+                retryChangeSetId: null,
+              },
               roleId: ids.roleId,
             },
           }),
@@ -388,6 +398,28 @@ describe("Role Brain diff member use cases", () => {
     ).resolves.toMatchObject({
       ok: true,
       workspace: { currentVersionId: ids.baseVersionId },
+    });
+  });
+
+  it("maps exact retry exhaustion without calling another boundary", async () => {
+    await expect(
+      retryRoleBrainDiff(
+        port({
+          retryRoleBrainDiff: vi
+            .fn()
+            .mockResolvedValue({ outcome: "retry_exhausted" }),
+        }),
+        {
+          ...actor,
+          expectedCurrentVersionId: ids.baseVersionId,
+          expectedLockVersion: 2,
+          idempotencyKey: ids.idempotencyKey,
+          predecessorChangeSetId: ids.changeSetId,
+        },
+      ),
+    ).resolves.toMatchObject({
+      error: { code: "role_brain_diff_retry_exhausted", kind: "conflict" },
+      ok: false,
     });
   });
 });

@@ -29,11 +29,11 @@ describe("schema compatibility", () => {
     expect(Object.isFrozen(result)).toBe(true);
   });
 
-  it("requires the corrected Strategy agent grounding for the web runtime", () => {
+  it("requires Role Brain diff recovery for the web runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260904080001",
+          currentRevision: "20260904130000",
           minimumRuntimeRevision: MIN_SCHEMA_REVISION,
         },
         WEB_MIN_SCHEMA_REVISION,

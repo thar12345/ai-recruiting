@@ -1,6 +1,15 @@
 begin;
 
-select plan(63);
+select plan(73);
+
+select ok(
+  exists (
+    select 1 from app.schema_revisions
+    where revision = '20260904140000'
+      and minimum_runtime_revision = '20260904130000'
+  ),
+  'diff retries add a web-only recovery surface without raising the worker floor'
+);
 
 select ok(
   exists (
@@ -96,6 +105,8 @@ select is(
     select pg_catalog.count(*)::integer
     from pg_catalog.unnest(array[
       'private.request_role_brain_diff(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid)',
+      'private.retry_role_brain_diff(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid)',
+      'private.load_role_brain_diff_recovery_state(uuid,uuid,uuid)',
       'private.decide_role_brain_diff_proposal(uuid,uuid,uuid,uuid,uuid,text,bigint,uuid)',
       'private.apply_role_brain_diff(uuid,uuid,uuid,uuid,bigint,uuid)',
       'private.load_role_brain_diff_workspace(uuid,uuid,uuid)',
@@ -110,7 +121,7 @@ select is(
       and function_row.prosecdef
       and function_row.proconfig = array['search_path=""']::text[]
   ),
-  8,
+  10,
   'all weekly-diff commands are empty-path migrator security definers'
 );
 
@@ -119,6 +130,8 @@ select is(
     select pg_catalog.count(*)::integer
     from pg_catalog.unnest(array[
       'private.request_role_brain_diff(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid)',
+      'private.retry_role_brain_diff(uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid)',
+      'private.load_role_brain_diff_recovery_state(uuid,uuid,uuid)',
       'private.decide_role_brain_diff_proposal(uuid,uuid,uuid,uuid,uuid,text,bigint,uuid)',
       'private.apply_role_brain_diff(uuid,uuid,uuid,uuid,bigint,uuid)',
       'private.load_role_brain_diff_workspace(uuid,uuid,uuid)'
@@ -127,7 +140,7 @@ select is(
       'provena_web', signature.value, 'EXECUTE'
     )
   ),
-  4,
+  6,
   'web receives only the guarded weekly-diff review surface'
 );
 
@@ -1102,6 +1115,118 @@ select is(
   ) limit 1),
   'stale',
   'a second recoverer observes the same immutable terminal attempt'
+);
+
+select results_eq(
+  $$select outcome, action_state, latest_transcript_id, retry_change_set_id,
+      retry_attempt_number
+    from private.load_role_brain_diff_recovery_state(
+      '00000000-0000-4000-8000-000000001911',
+      '00000000-0000-4000-8000-000000001901',
+      '00000000-0000-4000-8000-000000001931'
+    )$$,
+  pg_catalog.format(
+    $$values ('loaded'::text, 'retry_exact'::text,
+      '00000000-0000-4000-8000-000000001955'::uuid, %L::uuid, 1)$$,
+    :'recovery_set_id'
+  ),
+  'the recovery read exposes an exact terminal retry without transcript content'
+);
+
+select outcome as retry_outcome, change_set_id::text as retry_set_id,
+  job_id::text as retry_job_id, ai_run_id::text as retry_ai_id,
+  outbox_event_id::text as retry_outbox_id
+from private.retry_role_brain_diff(
+  '00000000-0000-4000-8000-000000001911',
+  '00000000-0000-4000-8000-000000001901',
+  '00000000-0000-4000-8000-000000001931', :'recovery_set_id'::uuid,
+  '00000000-0000-4000-8000-000000001973',
+  :'recovery_brain_lock'::bigint,
+  '00000000-0000-4000-8000-000000001922',
+  '00000000-0000-4000-8000-000000001923'
+) \gset
+
+select is(:'retry_outcome'::text, 'created',
+  'an exact terminal attempt creates one protected successor');
+select results_eq(
+  pg_catalog.format(
+    $$select attempt_number, predecessor_change_set_id, status
+      from app.role_brain_change_sets where id = %L::uuid$$, :'retry_set_id'
+  ),
+  pg_catalog.format(
+    $$values (2, %L::uuid, 'pending'::text)$$, :'recovery_set_id'
+  ),
+  'the successor retains the exact tuple lineage and leaves history terminal'
+);
+select ok(
+  (select event_row.causation_id = predecessor_event.id
+      and event_row.payload_json ->> 'causationId' = predecessor_event.id::text
+      and event_row.payload_json ->> 'recordId' = :'retry_job_id'
+      and (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(
+        event_row.payload_json)) = 8
+    from app.outbox_events as event_row
+    join app.outbox_events as predecessor_event
+      on predecessor_event.aggregate_id = :'recovery_set_id'::uuid
+      and predecessor_event.event_type = 'provena/role-brain.diff.requested.v1'
+    where event_row.id = :'retry_outbox_id'::uuid),
+  'the retry event is IDs-only and causally linked to its predecessor'
+);
+select is(
+  (select outcome from private.retry_role_brain_diff(
+    '00000000-0000-4000-8000-000000001911',
+    '00000000-0000-4000-8000-000000001901',
+    '00000000-0000-4000-8000-000000001931', :'recovery_set_id'::uuid,
+    '00000000-0000-4000-8000-000000001973',
+    :'recovery_brain_lock'::bigint,
+    '00000000-0000-4000-8000-000000001924',
+    '00000000-0000-4000-8000-000000001925'
+  )),
+  'replayed',
+  'a second recoverer receives the already-created direct successor'
+);
+select is(
+  (select change_set_id from private.request_role_brain_diff(
+    '00000000-0000-4000-8000-000000001911',
+    '00000000-0000-4000-8000-000000001901',
+    '00000000-0000-4000-8000-000000001931',
+    '00000000-0000-4000-8000-000000001955',
+    '00000000-0000-4000-8000-000000001973',
+    :'recovery_brain_lock'::bigint,
+    '00000000-0000-4000-8000-000000001926',
+    '00000000-0000-4000-8000-000000001927'
+  )),
+  :'retry_set_id'::uuid,
+  'the original request surface deterministically replays the newest attempt'
+);
+select is(
+  (select outcome from private.retry_role_brain_diff(
+    '00000000-0000-4000-8000-000000001911',
+    '00000000-0000-4000-8000-000000001901',
+    '00000000-0000-4000-8000-000000001931', :'retry_set_id'::uuid,
+    '00000000-0000-4000-8000-000000001973',
+    :'recovery_brain_lock'::bigint,
+    '00000000-0000-4000-8000-000000001928',
+    '00000000-0000-4000-8000-000000001929'
+  )),
+  'not_retryable',
+  'a pending successor cannot itself be retried'
+);
+select results_eq(
+  $$select current_version_id, latest_approved_version_id
+    from app.role_brains
+    where id = '00000000-0000-4000-8000-000000001941'$$,
+  $$values ('00000000-0000-4000-8000-000000001973'::uuid,
+    '00000000-0000-4000-8000-000000001971'::uuid)$$,
+  'retry creation changes neither current nor approved Brain pointers'
+);
+select is(
+  (select action_state from private.load_role_brain_diff_recovery_state(
+    '00000000-0000-4000-8000-000000001911',
+    '00000000-0000-4000-8000-000000001901',
+    '00000000-0000-4000-8000-000000001931'
+  )),
+  'none',
+  'one active exact attempt suppresses every additional recovery action'
 );
 
 select * from finish();

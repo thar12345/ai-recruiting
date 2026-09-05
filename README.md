@@ -193,6 +193,9 @@ A later transcript can be compared with the exact current Brain through the same
 foreground, non-stored, non-truncating request contract and provider-only schema
 projection. Duplicate evidence remains rejected at the runtime boundary. The
 worker creates reviewable grounded add/change/remove proposals. Active Members
+can create one causally linked retry attempt for the exact transcript/base tuple
+after a failed or dead-lettered comparison; the command preserves every prior
+attempt and changes neither Brain pointer. Active Members
 accept or reject each proposal explicitly; applying accepted proposals creates
 at most one new unapproved human-edit version, while all rejected creates none.
 Generation never changes Brain pointers, and apply preserves the prior approval
@@ -393,7 +396,7 @@ stale approval keeps the Sourcing, Candidates, and Outreach controls disabled;
 weekly diff workers use bounded leased claims, reject late completions, and
 terminalize a superseded transcript or expired execution without changing Brain
 pointers. Exact-terminal retry remains unavailable until its protected command
-and card state land. Exact current approval unlocks the controls, and an applied
+is wired to the card in the next stacked UI change. Exact current approval unlocks the controls, and an applied
 weekly change relocks them.
 This UI fallback does not guard direct sub-route URLs, and Role lifecycle remains
 Draft. Google-only login, session guards,

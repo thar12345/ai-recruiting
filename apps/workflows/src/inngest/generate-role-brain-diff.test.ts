@@ -81,6 +81,7 @@ function database(
     failRoleBrainDiff: vi.fn(),
     loadRoleBrainDiffWorkspace: vi.fn(),
     requestRoleBrainDiff: vi.fn(),
+    retryRoleBrainDiff: vi.fn(),
     ...overrides,
   };
 }

@@ -338,7 +338,11 @@ the pinned comparison as stale, and completion or failure with an old token
 changes no row. The Role, Brain,
 change set, job, and AI rows use the same lock order as transcript intake so a
 concurrent upload has one deterministic winner. The protected Member command
-that creates a successor lands after these worker fences.
+creates at most one successor from an exact failed or dead-lettered attempt,
+rechecks the active Role/Company, current Brain/lock, latest transcript and
+active prompt under that lock order, and emits an IDs-only event caused by the
+predecessor event. The recovery read distinguishes fresh, obsolete-base, exact
+retry, exhausted, and no-action states.
 
 Ordered `role_brain_change_proposals` rows contain a fixed Brain section, an
 `add`, `change`, or `remove` operation, the existing stable key/checksum where

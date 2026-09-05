@@ -9,6 +9,8 @@ import type {
   LoadRoleBrainDiffWorkspacePortResult,
   RequestRoleBrainDiffCommand,
   RequestRoleBrainDiffPortResult,
+  RetryRoleBrainDiffCommand,
+  RetryRoleBrainDiffPortResult,
   RoleBrainDiffErrorCode,
   RoleBrainDiffPort,
 } from "@provena/application";
@@ -95,22 +97,43 @@ const requestKeys = [
 function mapRequest(
   value: unknown,
   command: RequestRoleBrainDiffCommand,
-): RequestRoleBrainDiffPortResult {
+): RequestRoleBrainDiffPortResult;
+function mapRequest(
+  value: unknown,
+  command: RetryRoleBrainDiffCommand,
+): RetryRoleBrainDiffPortResult;
+function mapRequest(
+  value: unknown,
+  command: RequestRoleBrainDiffCommand | RetryRoleBrainDiffCommand,
+): RequestRoleBrainDiffPortResult | RetryRoleBrainDiffPortResult {
   const rows = exactRows(value, requestKeys);
   if (rows === null || rows.length !== 1) {
     throw new Error("Invalid Role Brain diff request result.");
   }
   const row = rows[0]!;
-  const failures = new Set([
-    "actor_forbidden",
-    "brain_empty",
-    "idempotency_conflict",
-    "prompt_unavailable",
-    "role_not_found",
-    "stale",
-    "transcript_not_found",
-    "transcript_not_newer",
-  ]);
+  const failures = new Set(
+    "transcriptId" in command
+      ? [
+          "actor_forbidden",
+          "brain_empty",
+          "idempotency_conflict",
+          "prompt_unavailable",
+          "role_not_found",
+          "stale",
+          "transcript_not_found",
+          "transcript_not_newer",
+        ]
+      : [
+          "actor_forbidden",
+          "idempotency_conflict",
+          "not_retryable",
+          "prompt_unavailable",
+          "retry_exhausted",
+          "role_not_found",
+          "stale",
+          "transcript_not_found",
+        ],
+  );
   if (typeof row.outcome === "string" && failures.has(row.outcome)) {
     if (
       Object.entries(row).some(([key, entry]) =>
@@ -125,7 +148,7 @@ function mapRequest(
     }
     return Object.freeze({
       outcome: row.outcome as Exclude<
-        RequestRoleBrainDiffPortResult["outcome"],
+        RetryRoleBrainDiffPortResult["outcome"],
         "created" | "replayed"
       >,
     });
@@ -145,7 +168,9 @@ function mapRequest(
     outboxEventId === null ||
     roleId !== command.roleId.toLowerCase() ||
     companyId === null ||
-    transcriptId !== command.transcriptId.toLowerCase() ||
+    transcriptId === null ||
+    ("transcriptId" in command &&
+      transcriptId !== command.transcriptId.toLowerCase()) ||
     row.wasReplayed !== (row.outcome === "replayed")
   ) {
     throw new Error("Invalid Role Brain diff request result.");
@@ -410,6 +435,7 @@ function mapApply(value: unknown): ApplyRoleBrainDiffPortResult {
 }
 
 const workspaceKeys = [
+  "actionState",
   "appliedVersionId",
   "baseVersionId",
   "beforeDisplayText",
@@ -433,7 +459,11 @@ const workspaceKeys = [
   "proposalOrdinal",
   "proposalSection",
   "proposedDisplayText",
+  "recoveryOutcome",
   "roleId",
+  "retryAttemptNumber",
+  "retryChangeSetId",
+  "latestTranscriptId",
   "targetStableKey",
 ] as const;
 
@@ -441,6 +471,8 @@ function mapWorkspace(value: unknown): LoadRoleBrainDiffWorkspacePortResult {
   const rows = exactRows(value, workspaceKeys);
   if (rows === null) throw new Error("Invalid Role Brain diff workspace.");
   const first = rows[0]!;
+  if (first.recoveryOutcome !== first.outcome)
+    throw new Error("Invalid Role Brain diff workspace.");
   if (
     first.outcome === "actor_forbidden" ||
     first.outcome === "role_not_found"
@@ -455,13 +487,36 @@ function mapWorkspace(value: unknown): LoadRoleBrainDiffWorkspacePortResult {
   const currentVersionTranscriptId = readNullableUuid(
     first.currentVersionTranscriptId,
   );
+  const latestTranscriptId = readNullableUuid(first.latestTranscriptId);
+  const retryChangeSetId = readNullableUuid(first.retryChangeSetId);
+  const retryAttemptNumber =
+    first.retryAttemptNumber === null
+      ? null
+      : readInteger(first.retryAttemptNumber);
+  const recoveryActions = new Set([
+    "fresh_newer_transcript",
+    "fresh_obsolete_base",
+    "none",
+    "retry_exact",
+    "retry_exhausted",
+  ]);
   if (
     first.outcome !== "loaded" ||
     roleId === null ||
     brainLockVersion === null ||
     brainLockVersion < 0 ||
     currentVersionId === undefined ||
-    currentVersionTranscriptId === undefined
+    currentVersionTranscriptId === undefined ||
+    latestTranscriptId === undefined ||
+    retryChangeSetId === undefined ||
+    !recoveryActions.has(first.actionState as string) ||
+    (retryAttemptNumber !== null &&
+      (retryAttemptNumber < 1 || retryAttemptNumber > 6)) ||
+    (first.actionState === "retry_exact" ||
+      first.actionState === "retry_exhausted") !==
+      (retryChangeSetId !== null && retryAttemptNumber !== null) ||
+    (first.actionState === "retry_exact" && retryAttemptNumber === 6) ||
+    (first.actionState === "retry_exhausted" && retryAttemptNumber !== 6)
   ) {
     throw new Error("Invalid Role Brain diff workspace.");
   }
@@ -476,6 +531,17 @@ function mapWorkspace(value: unknown): LoadRoleBrainDiffWorkspacePortResult {
         currentVersionId,
         currentVersionTranscriptId,
         latestChangeSet: null,
+        recovery: Object.freeze({
+          action: first.actionState as
+            | "fresh_newer_transcript"
+            | "fresh_obsolete_base"
+            | "none"
+            | "retry_exact"
+            | "retry_exhausted",
+          attemptNumber: retryAttemptNumber,
+          latestTranscriptId,
+          retryChangeSetId,
+        }),
         roleId,
       }),
     });
@@ -622,6 +688,17 @@ function mapWorkspace(value: unknown): LoadRoleBrainDiffWorkspacePortResult {
           >["workspace"]["latestChangeSet"]
         >["status"],
         transcriptId,
+      }),
+      recovery: Object.freeze({
+        action: first.actionState as
+          | "fresh_newer_transcript"
+          | "fresh_obsolete_base"
+          | "none"
+          | "retry_exact"
+          | "retry_exhausted",
+        attemptNumber: retryAttemptNumber,
+        latestTranscriptId,
+        retryChangeSetId,
       }),
       roleId,
     }),
@@ -835,7 +912,7 @@ export function createRoleBrainDiffRepository(
           return Object.freeze({ outcome: "actor_forbidden" as const });
         }
         const rows = await execute`
-          select outcome, role_id as "roleId",
+          select workspace.outcome, role_id as "roleId",
             brain_lock_version as "brainLockVersion",
             current_version_id as "currentVersionId",
             current_version_transcript_id as "currentVersionTranscriptId",
@@ -857,10 +934,18 @@ export function createRoleBrainDiffRepository(
             evidence_line_id as "evidenceLineId",
             evidence_line_number as "evidenceLineNumber",
             evidence_speaker_label as "evidenceSpeakerLabel",
-            evidence_text as "evidenceText"
+            evidence_text as "evidenceText",
+            recovery.action_state as "actionState",
+            recovery.latest_transcript_id as "latestTranscriptId",
+            recovery.retry_change_set_id as "retryChangeSetId",
+            recovery.retry_attempt_number as "retryAttemptNumber",
+            recovery.outcome as "recoveryOutcome"
           from private.load_role_brain_diff_workspace(
             ${values[0]}::uuid, ${values[1]}::uuid, ${values[2]}::uuid
-          )
+          ) as workspace
+          cross join private.load_role_brain_diff_recovery_state(
+            ${values[0]}::uuid, ${values[1]}::uuid, ${values[2]}::uuid
+          ) as recovery
         `;
         return mapWorkspace(rows);
       } catch {
@@ -891,6 +976,41 @@ export function createRoleBrainDiffRepository(
             role_id as "roleId", company_id as "companyId",
             transcript_id as "transcriptId", was_replayed as "wasReplayed"
           from private.request_role_brain_diff(
+            ${values[0]}::uuid, ${values[1]}::uuid, ${values[2]}::uuid,
+            ${values[3]}::uuid, ${values[4]}::uuid,
+            ${command.expectedLockVersion}::bigint, ${values[5]}::uuid,
+            ${values[6]}::uuid
+          )
+        `;
+        return mapRequest(rows, command);
+      } catch {
+        throw createError();
+      }
+    },
+    async retryRoleBrainDiff(command: RetryRoleBrainDiffCommand) {
+      try {
+        const values = [
+          command.actorMemberId,
+          command.actorAuthUserId,
+          command.roleId,
+          command.predecessorChangeSetId,
+          command.expectedCurrentVersionId,
+          command.idempotencyKey,
+          command.correlationId,
+        ].map(normalizeUuid);
+        if (
+          values.some((value) => value === null) ||
+          !Number.isSafeInteger(command.expectedLockVersion) ||
+          command.expectedLockVersion < 0
+        ) {
+          return Object.freeze({ outcome: "idempotency_conflict" as const });
+        }
+        const rows = await execute`
+          select outcome, change_set_id as "changeSetId", job_id as "jobId",
+            ai_run_id as "aiRunId", outbox_event_id as "outboxEventId",
+            role_id as "roleId", company_id as "companyId",
+            transcript_id as "transcriptId", was_replayed as "wasReplayed"
+          from private.retry_role_brain_diff(
             ${values[0]}::uuid, ${values[1]}::uuid, ${values[2]}::uuid,
             ${values[3]}::uuid, ${values[4]}::uuid,
             ${command.expectedLockVersion}::bigint, ${values[5]}::uuid,

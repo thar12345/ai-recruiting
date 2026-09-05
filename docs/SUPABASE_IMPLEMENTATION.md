@@ -39,8 +39,8 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 50 uniquely versioned migrations through
-`20260904130000`; the interleaved September 4 sending and A4 migrations retain
+The current checked inventory contains 51 uniquely versioned migrations through
+`20260904140000`; the interleaved September 4 sending and A4 migrations retain
 their distinct revision rows.
 
 ```text
@@ -354,13 +354,12 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum, database runtime floor, and worker minimum are
-`20260904130000`; Role Brain diff claims, completion, and failure now require a
-stored UUID fence and fixed 120-second lease. The web minimum remains
-`20260904090000`. This revision revokes the prior unfenced diff worker
+The checked maximum and web minimum are `20260904140000`; the database runtime
+floor and worker minimum remain `20260904130000`. Role Brain diff claims,
+completion, and failure require a stored UUID fence and fixed 120-second lease.
+The web runtime also requires the exact-terminal retry command and recovery
+projection. The worker-fencing revision revokes prior unfenced
 signatures, so pause A2 diff work during a schema/runtime rollout or rollback.
-Protected successor creation intentionally follows before any retry control is
-exposed.
 These are repository compatibility declarations, not evidence that a migration
 was applied to a hosted project.
 

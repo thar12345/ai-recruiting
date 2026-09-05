@@ -124,6 +124,7 @@ describe("Role Brain diff repository", () => {
 
   it("groups proposals and evidence in deterministic workspace order", async () => {
     const common = {
+      actionState: "retry_exact",
       appliedVersionId: null,
       baseVersionId: ids.baseVersionId,
       brainLockVersion: 2n,
@@ -135,7 +136,11 @@ describe("Role Brain diff repository", () => {
       changeSetTranscriptId: ids.transcriptId,
       currentVersionId: ids.baseVersionId,
       currentVersionTranscriptId: "00000000-0000-4000-8000-000000000600",
+      latestTranscriptId: ids.transcriptId,
       outcome: "loaded",
+      recoveryOutcome: "loaded",
+      retryAttemptNumber: 1n,
+      retryChangeSetId: ids.changeSetId,
       roleId: ids.roleId,
     } as const;
     const execute = vi.fn<RoleBrainDiffQueryExecutor>().mockResolvedValue([
@@ -176,7 +181,43 @@ describe("Role Brain diff repository", () => {
           ],
           status: "reviewable",
         },
+        recovery: {
+          action: "retry_exact",
+          retryChangeSetId: ids.changeSetId,
+        },
       },
+    });
+  });
+
+  it("maps an exact terminal retry successor", async () => {
+    const execute = vi.fn<RoleBrainDiffQueryExecutor>().mockResolvedValue([
+      {
+        aiRunId: ids.aiRunId,
+        changeSetId: ids.changeSetId,
+        companyId: ids.companyId,
+        jobId: ids.jobId,
+        outboxEventId: ids.outboxEventId,
+        outcome: "created",
+        roleId: ids.roleId,
+        transcriptId: ids.transcriptId,
+        wasReplayed: false,
+      },
+    ]);
+
+    await expect(
+      createRoleBrainDiffRepository(execute).retryRoleBrainDiff({
+        actorAuthUserId: ids.actorAuthUserId,
+        actorMemberId: ids.actorMemberId,
+        correlationId: ids.correlationId,
+        expectedCurrentVersionId: ids.baseVersionId,
+        expectedLockVersion: 2,
+        idempotencyKey: ids.idempotencyKey,
+        predecessorChangeSetId: ids.changeSetId,
+        roleId: ids.roleId,
+      }),
+    ).resolves.toMatchObject({
+      outcome: "created",
+      transcriptId: ids.transcriptId,
     });
   });
 

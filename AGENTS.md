@@ -124,6 +124,9 @@ synthetic transcripts and fake provider responses. Initial extraction uses a
 two-minute database lease and exact claim token. Superseded pending work and
 expired claims are retained as terminal history; an active Member can use the
 visible Retry action to retire the exact old attempt and create fresh intent.
+Weekly diff attempts retain exact transcript/base lineage. Their protected retry
+command creates at most one IDs-only, causally linked successor from an exact
+failed or dead-lettered attempt; its card action is not live yet.
 Four mutually exclusive
 dispatchers now drain the registered outbox lanes: A2 publishes exactly the two
 Role Brain events, A3 publishes exactly the Company Brain event, A4 publishes

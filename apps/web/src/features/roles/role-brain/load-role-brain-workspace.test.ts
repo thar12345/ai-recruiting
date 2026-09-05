@@ -49,6 +49,12 @@ const diffWorkspace = Object.freeze({
   currentVersionId: null,
   currentVersionTranscriptId: null,
   latestChangeSet: null,
+  recovery: Object.freeze({
+    action: "none",
+    attemptNumber: null,
+    latestTranscriptId: null,
+    retryChangeSetId: null,
+  }),
   roleId,
 });
 
