@@ -323,12 +323,16 @@ Append-only human gate: `id`, UQ `role_brain_version_id`, `approved_by_member_id
 
 #### `role_brain_change_sets`, `role_brain_change_proposals`, and proposal evidence
 
-`role_brain_change_sets` stores one durable weekly comparison for an exact
-`role_brain_id`, `transcript_id`, and `base_version_id` tuple, plus its AI Run,
-status, optimistic `lock_version`, creator/correlation IDs, completion/error
-state, and optional applied version. Generation can make the set reviewable or
-terminal but never changes either Brain version pointer. A base that is no longer
-current marks the set stale rather than rebasing it.
+`role_brain_change_sets` stores one durable weekly comparison attempt for an
+exact `role_brain_id`, `transcript_id`, and `base_version_id` tuple, plus its AI
+Run, bounded attempt number, optional one-to-one predecessor, status, optimistic
+`lock_version`, creator/correlation IDs, completion/error state, and optional
+applied version. Attempt lineage is immutable, advances by exactly one from a
+failed or dead-lettered predecessor, and permits only one pending or processing
+attempt for the tuple. Generation can make the set reviewable or terminal but
+never changes either Brain version pointer. A base that is no longer current
+marks the set stale rather than rebasing it. The recovery commands that create a
+successor land after this additive storage seam.
 
 Ordered `role_brain_change_proposals` rows contain a fixed Brain section, an
 `add`, `change`, or `remove` operation, the existing stable key/checksum where

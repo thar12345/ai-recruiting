@@ -1,6 +1,58 @@
 begin;
 
-select plan(43);
+select plan(49);
+
+select ok(
+  exists (
+    select 1 from app.schema_revisions
+    where revision = '20260904120000'
+      and minimum_runtime_revision = '20260904110000'
+  ),
+  'diff attempt lineage is an additive schema revision'
+);
+
+select columns_are(
+  'app', 'role_brain_change_sets', array[
+    'id', 'role_brain_id', 'transcript_id', 'base_version_id', 'ai_run_id',
+    'status', 'lock_version', 'created_by_member_id', 'correlation_id',
+    'applied_version_id', 'error_code', 'created_at', 'updated_at',
+    'completed_at', 'attempt_number', 'predecessor_change_set_id'
+  ],
+  'diff change sets expose only the reviewed attempt-lineage columns'
+);
+
+select ok(
+  exists (
+    select 1 from pg_catalog.pg_constraint
+    where conrelid = 'app.role_brain_change_sets'::pg_catalog.regclass
+      and conname = 'role_brain_change_sets_attempt_key'
+  ) and exists (
+    select 1 from pg_catalog.pg_constraint
+    where conrelid = 'app.role_brain_change_sets'::pg_catalog.regclass
+      and conname = 'role_brain_change_sets_predecessor_key'
+  ) and exists (
+    select 1 from pg_catalog.pg_constraint
+    where conrelid = 'app.role_brain_change_sets'::pg_catalog.regclass
+      and conname = 'role_brain_change_sets_predecessor_fkey'
+  ),
+  'attempt and predecessor constraints preserve one linear tuple history'
+);
+
+select ok(
+  pg_catalog.pg_get_indexdef(
+    'app.role_brain_change_sets_one_active_attempt'::pg_catalog.regclass
+  ) like '%WHERE (status = ANY (ARRAY[''pending''::text, ''processing''::text]))%',
+  'only one pending or processing attempt may own an exact tuple'
+);
+
+select ok(
+  not pg_catalog.has_function_privilege(
+    'provena_web', 'private.enforce_role_brain_diff_lineage()', 'EXECUTE'
+  ) and not pg_catalog.has_function_privilege(
+    'provena_worker', 'private.enforce_role_brain_diff_lineage()', 'EXECUTE'
+  ),
+  'the lineage trigger helper is unavailable to both runtimes'
+);
 
 select ok(
   exists (
@@ -302,6 +354,15 @@ select is(
   :'diff_request_outcome'::text,
   'created'::text,
   'an active Member can persist a weekly comparison request'
+);
+
+select results_eq(
+  pg_catalog.format(
+    'select attempt_number, predecessor_change_set_id from app.role_brain_change_sets where id = %L::uuid',
+    :'diff_change_set_id'
+  ),
+  $$values (1, null::uuid)$$,
+  'existing request behavior creates the immutable first attempt only'
 );
 
 select is(

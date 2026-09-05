@@ -11,8 +11,9 @@ import {
 import { verifyLocalDatabaseState } from "./local-database-state.js";
 import type { MigrationFile } from "./migration-contract.js";
 
-const version = "20260904110000";
-const name = "recover_role_brain_generation";
+const version = "20260904120000";
+const minimumRuntimeVersion = "20260904110000";
+const name = "add_role_brain_diff_attempt_lineage";
 const statements = ["select 1", "select 'é'"] as const;
 const plantedSecret = "planted-sensitive-database-value";
 
@@ -51,7 +52,7 @@ interface ClientFixture {
 const validState: FixtureState = {
   currentRevision: version,
   history: [{ name, statements: [...statements], version }],
-  minimumRuntimeRevision: version,
+  minimumRuntimeRevision: minimumRuntimeVersion,
   revisions: [{ release_sha_is_null: true, revision: version }],
 };
 
@@ -226,7 +227,7 @@ test("captures one frozen state and composes with the pure verifier", async () =
   assert.deepEqual(state, {
     currentRevision: version,
     history: [{ name, statements: [...statements], version }],
-    minimumRuntimeRevision: version,
+    minimumRuntimeRevision: minimumRuntimeVersion,
     revisions: [{ releaseSha: null, revision: version }],
   });
   assert.doesNotThrow(() => verifyLocalDatabaseState([migration], state));

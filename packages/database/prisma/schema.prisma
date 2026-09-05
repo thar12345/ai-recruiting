@@ -1687,15 +1687,20 @@ model role_brain_change_sets {
   created_at                                                                         DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                                                         DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   completed_at                                                                       DateTime?                     @db.Timestamptz(6)
+  attempt_number                                                                     Int                           @default(1)
+  predecessor_change_set_id                                                          String?                       @unique(map: "role_brain_change_sets_predecessor_key") @db.Uuid
   role_brain_change_proposals                                                        role_brain_change_proposals[]
   ai_runs                                                                            ai_runs                       @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction, map: "role_brain_change_sets_ai_run_fkey")
   role_brain_versions_role_brain_change_sets_applied_version_idTorole_brain_versions role_brain_versions?          @relation("role_brain_change_sets_applied_version_idTorole_brain_versions", fields: [applied_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_brain_change_sets_applied_version_fkey")
   role_brain_versions_role_brain_change_sets_base_version_idTorole_brain_versions    role_brain_versions           @relation("role_brain_change_sets_base_version_idTorole_brain_versions", fields: [base_version_id], references: [id], onUpdate: NoAction, map: "role_brain_change_sets_base_version_fkey")
   role_brains                                                                        role_brains                   @relation(fields: [role_brain_id], references: [id], onUpdate: NoAction, map: "role_brain_change_sets_brain_fkey")
   members                                                                            members                       @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction, map: "role_brain_change_sets_creator_fkey")
+  predecessor_change_set                                                             role_brain_change_sets?       @relation("role_brain_change_sets_predecessor", fields: [predecessor_change_set_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "role_brain_change_sets_predecessor_fkey")
+  successor_change_set                                                               role_brain_change_sets?       @relation("role_brain_change_sets_predecessor")
   intake_transcripts                                                                 intake_transcripts            @relation(fields: [transcript_id], references: [id], onUpdate: NoAction, map: "role_brain_change_sets_transcript_fkey")
 
-  @@unique([role_brain_id, transcript_id, base_version_id], map: "role_brain_change_sets_tuple_key")
+  @@unique([role_brain_id, transcript_id, base_version_id, attempt_number], map: "role_brain_change_sets_attempt_key")
+  @@unique([role_brain_id, transcript_id, base_version_id], map: "role_brain_change_sets_one_active_attempt", where: raw("(status = ANY (ARRAY['pending'::text, 'processing'::text]))"))
   @@index([role_brain_id, created_at(sort: Desc), id(sort: Desc)], map: "role_brain_change_sets_brain_created_idx")
   @@schema("app")
 }
