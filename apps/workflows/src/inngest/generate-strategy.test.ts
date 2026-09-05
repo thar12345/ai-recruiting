@@ -251,6 +251,83 @@ describe("Strategy generation workflow", () => {
     expect(generator.generate).not.toHaveBeenCalled();
   });
 
+  it("replays a completed durable delivery without a second provider call", async () => {
+    const store = database();
+    vi.mocked(store.registerStrategyWorkflowRun).mockResolvedValue({
+      jobStatus: "succeeded",
+      outcome: "replayed",
+      versionId: ids.version,
+    });
+    vi.mocked(store.claimStrategyGeneration).mockResolvedValue({
+      errorCode: null,
+      outcome: "replayed",
+      versionId: ids.version,
+    });
+    const generator = successfulGenerator();
+    const fn = createGenerateStrategy(
+      new Inngest({ id: "strategy-replay-test", isDev: true }),
+      store,
+      generator,
+      { claimToken: () => ids.claim },
+    );
+
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [event()],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      jobId: ids.job,
+      outcome: "completed",
+      versionId: ids.version,
+    });
+    expect(store.loadStrategyGenerationInput).not.toHaveBeenCalled();
+    expect(store.completeStrategyGeneration).not.toHaveBeenCalled();
+    expect(generator.generate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["stale_input", "stale"],
+    ["requester_revoked", "cancelled"],
+  ] as const)(
+    "keeps a %s completion controlled after provider success",
+    async (completionOutcome, runOutcome) => {
+      const store = database();
+      vi.mocked(store.completeStrategyGeneration).mockResolvedValue({
+        criterionCount: 0,
+        filterCount: 0,
+        outcome: completionOutcome,
+        sourceCount: 0,
+        versionId: null,
+        versionNumber: null,
+      });
+      const generator = successfulGenerator();
+      const fn = createGenerateStrategy(
+        new Inngest({
+          id: `strategy-${completionOutcome}-completion-test`,
+          isDev: true,
+        }),
+        store,
+        generator,
+        { claimToken: () => ids.claim },
+      );
+
+      const result = await new InngestTestEngine({ function: fn }).execute({
+        events: [event()],
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({
+        jobId: ids.job,
+        outcome: runOutcome,
+        versionId: null,
+      });
+      expect(generator.generate).toHaveBeenCalledOnce();
+      expect(store.completeStrategyGeneration).toHaveBeenCalledOnce();
+      expect(store.failStrategyGeneration).not.toHaveBeenCalled();
+    },
+  );
+
   it("throws the controlled signal when the store schedules a retry", async () => {
     const store = database();
     vi.mocked(store.failStrategyGeneration).mockResolvedValue({

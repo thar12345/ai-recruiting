@@ -32,6 +32,14 @@ function providerRefusal() {
 }
 
 describe("OpenAI Strategy generator", () => {
+  it("keeps the reviewed ceiling within the selected model's documented limit", () => {
+    const documentedTerraMaximumOutputTokens = 128_000;
+    expect(strategyGenerationOpenAIMaxOutputTokens).toBe(65_536);
+    expect(strategyGenerationOpenAIMaxOutputTokens).toBeLessThanOrEqual(
+      documentedTerraMaximumOutputTokens,
+    );
+  });
+
   it("sends the exact prompt-driven, tool-free foreground request", async () => {
     const sender = {
       create: vi

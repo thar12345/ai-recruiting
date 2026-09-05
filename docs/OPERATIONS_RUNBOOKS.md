@@ -675,6 +675,48 @@ separately authorized forward migration. Never delete immutable Strategy,
 conversation, approval, Feedback, AI-run, job, or outbox history and never
 reverse an applied migration; repair with a reviewed forward change.
 
+### Strategy generation provider-readiness record
+
+The inactive generation adapter was rechecked on 2026-09-05 against the
+official [GPT-5.6 Terra model card](https://developers.openai.com/api/docs/models/gpt-5.6-terra),
+[Responses request reference](https://developers.openai.com/api/reference/resources/responses/methods/create),
+and [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs).
+The selected model documents Responses and Structured Outputs support and a
+128,000-token maximum output. Provena's 65,536-token ceiling is within that
+provider limit. The checked generation schema has 159 object properties, 2,595
+structural string code points, 10 or fewer resolved object levels, required
+fields at every object, and `additionalProperties: false`; its tests enforce the
+provider ceilings of 5,000 properties, 120,000 structural string characters and
+10 nesting levels.
+
+The exact request remains one foreground Responses call with the prompt-pinned
+`gpt-5.6-terra` model and template, the immutable schema-v1 strict JSON format,
+`reasoning.effort: low`, `background: false`, `stream: false`, `store: false`,
+`tools: []`, `tool_choice: none`, 65,536 maximum output tokens, a 30-second
+client timeout and abort signal, and zero SDK retries. The business-data input
+is compact JSON and excludes the stored prompt. The checked sparse structural
+fixture serializes to 944 UTF-8 bytes; it demonstrates contract handling, not a
+production latency or token expectation. The ceiling bounds a request and does
+not assert that a maximal Strategy can complete within 30 seconds.
+
+Before A14 enables generation locally, its exact approval record must add the
+selected project entitlement and strict-schema preflight, reported input and
+output tokens, measured duration, estimated cost, and semantic scores for the
+approved synthetic cohort. It must resolve whether the 30-second foreground
+deadline meets the measured distribution. A timeout change requires a reviewed
+adapter and operations change; do not enlarge it during a run. The four checked
+generation fixtures cover sparse evidence, hard exclusions, conflicting Role
+requirements and unknown Company facts. Their review maps each Filter and
+Criterion claim to supporting source text separately from alias and coordinate
+validity.
+
+If generation regresses, clear only
+`A4_STRATEGY_GENERATION_AI_ENABLED`, record any invocation already in flight,
+and leave the Strategy-agent gate unchanged unless its own evidence fails.
+Preserve pending intent, immutable versions, approvals, AI runs and outbox
+history. Clearing the switch cannot cancel a provider request that has already
+started; fenced completion still decides whether that result is current.
+
 ### Strategy generation safe-state triage
 
 A4 generation composition selects OpenAI only when

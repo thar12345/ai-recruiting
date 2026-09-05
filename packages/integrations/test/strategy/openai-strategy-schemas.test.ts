@@ -27,6 +27,40 @@ function expectDeeplyFrozen(value: unknown, seen = new Set<object>()): void {
   Object.values(value).forEach((item) => expectDeeplyFrozen(item, seen));
 }
 
+function providerSchemaSize(schema: Record<string, unknown>) {
+  let objectPropertyCount = 0;
+  let structuralStringCodePointCount = 0;
+  visitJson(schema, (node) => {
+    if (node.type === "object" && node.properties !== undefined) {
+      const names = Object.keys(node.properties as Record<string, unknown>);
+      objectPropertyCount += names.length;
+      structuralStringCodePointCount += names.reduce(
+        (total, name) => total + [...name].length,
+        0,
+      );
+    }
+    if (node.$defs !== undefined) {
+      structuralStringCodePointCount += Object.keys(
+        node.$defs as Record<string, unknown>,
+      ).reduce((total, name) => total + [...name].length, 0);
+    }
+    if (Array.isArray(node.enum)) {
+      structuralStringCodePointCount += node.enum.reduce(
+        (total: number, value: unknown) =>
+          total + (typeof value === "string" ? [...value].length : 0),
+        0,
+      );
+    }
+    if (typeof node.const === "string") {
+      structuralStringCodePointCount += [...node.const].length;
+    }
+  });
+  return Object.freeze({
+    objectPropertyCount,
+    structuralStringCodePointCount,
+  });
+}
+
 function maximumObjectDepth(
   schema: Record<string, unknown>,
   resolveReferences: boolean,
@@ -121,4 +155,20 @@ describe("reviewed OpenAI Strategy schemas", () => {
       maximumObjectDepth(strategyAgentOpenAIJsonSchema, true),
     ).toBeLessThanOrEqual(10);
   });
+
+  it.each([
+    ["generation", strategyGenerationOpenAIJsonSchema],
+    ["agent", strategyAgentOpenAIJsonSchema],
+  ] as const)(
+    "keeps the %s schema below the provider size limits",
+    (_name, schema) => {
+      const measured = providerSchemaSize(schema);
+      expect(measured.objectPropertyCount).toBeGreaterThan(0);
+      expect(measured.objectPropertyCount).toBeLessThanOrEqual(5_000);
+      expect(measured.structuralStringCodePointCount).toBeGreaterThan(0);
+      expect(measured.structuralStringCodePointCount).toBeLessThanOrEqual(
+        120_000,
+      );
+    },
+  );
 });
