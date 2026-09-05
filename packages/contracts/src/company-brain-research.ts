@@ -117,7 +117,7 @@ const itemJsonSchema = Object.freeze({
   type: "object",
 } as const);
 
-/** Immutable schema stored with the Company Brain prompt and sent to OpenAI. */
+/** Immutable schema stored with the prompt and used to validate provider output. */
 export const companyBrainResearchJsonSchema = Object.freeze({
   $defs: {
     item: itemJsonSchema,
