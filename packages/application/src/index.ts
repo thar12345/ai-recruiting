@@ -89,6 +89,7 @@ export {
   type StrategyConversationTurnSnapshot,
 } from "./strategy-agent.ts";
 export {
+  normalizeStrategyGenerationProviderOutput,
   requestStrategyGeneration,
   retryStrategyGeneration,
   runStrategyGeneration,

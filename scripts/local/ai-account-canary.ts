@@ -2,16 +2,17 @@ import { constants } from "node:fs";
 import { open, rename } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
-import type {
-  ExactStrategyAgentInput,
-  ExactStrategyGenerationInput,
+import {
+  normalizeStrategyGenerationProviderOutput,
+  type ExactStrategyAgentInput,
+  type ExactStrategyGenerationInput,
 } from "@provena/application";
+import type { StrategyGenerationOutputV1 } from "@provena/contracts";
 import {
   companyBrainResearchOutputSchema,
   roleBrainDiffOutputSchema,
   roleBrainGenerationOutputSchema,
   strategyAgentOutcomeV1Schema,
-  strategyGenerationOutputV1Schema,
 } from "@provena/contracts";
 import {
   companyBrainSections,
@@ -27,6 +28,8 @@ import {
   resolutionCanaryCases,
   resolutionCanaryRunPlan,
   runCanary,
+  strategyResolutionCanaryCases,
+  strategyResolutionCanaryRunPlan,
   type CanaryCaseId,
   type CanaryCasePlan,
   type CanaryDependencies,
@@ -42,6 +45,8 @@ import {
   localAiCanaryPredecessorEvidenceSha256,
   localAiCanaryPromptPins,
   localAiCanaryResolutionEvidencePath,
+  localAiCanaryResolutionEvidenceSha256,
+  localAiCanaryStrategyResolutionEvidencePath,
   readLocalAiCanaryCredential,
   type LocalAiCanaryContext,
   type LocalAiCanaryPhase,
@@ -185,18 +190,16 @@ export function companySemanticReview(
 }
 
 function generationSemantic(
-  output: unknown,
+  output: StrategyGenerationOutputV1,
   input: ExactStrategyGenerationInput,
 ): boolean {
-  const parsed = strategyGenerationOutputV1Schema.safeParse(output);
-  if (!parsed.success) return false;
   const sources = new Map(
     [...input.roleBrain.items, ...input.companyBrain.items].map((item) => [
       item.sourceKey,
       item.contentChecksum,
     ]),
   );
-  return parsed.data.grounding.entries.every((entry) =>
+  return output.grounding.entries.every((entry) =>
     entry.sources.every(
       (source) => sources.get(source.sourceKey) === source.contentChecksum,
     ),
@@ -317,15 +320,17 @@ async function createSystemInvoker(
           ),
       );
     }
-    if (caseId === "strategy-generation-synthetic-v1") {
+    if (caseId.startsWith("strategy-generation-")) {
       const outcome = await generation.generate(context.generationInput);
-      const accepted =
-        outcome.outcome === "succeeded" &&
-        strategyGenerationOutputV1Schema.safeParse(outcome.output).success;
+      const output =
+        outcome.outcome === "succeeded"
+          ? normalizeStrategyGenerationProviderOutput(outcome.output)
+          : null;
+      const accepted = output !== null;
       return normalized(
         outcome,
         accepted,
-        accepted && generationSemantic(outcome.output, context.generationInput),
+        accepted && generationSemantic(output, context.generationInput),
       );
     }
     const outcome = await agent.respond(context.agentInput);
@@ -346,6 +351,7 @@ function evidenceContents(
   formatVersion:
     | "local-ai-account-canary-continuation-v1"
     | "local-ai-account-canary-resolution-v1"
+    | "local-ai-account-canary-strategy-resolution-v1"
     | "local-ai-account-canary-v1",
   predecessorEvidence?: Readonly<{ path: string; sha256: string }>,
 ): string {
@@ -442,15 +448,25 @@ function systemDependencies(
                 sha256: localAiCanaryPredecessorEvidenceSha256,
               },
             )
-          : evidenceWriter(
-              localAiCanaryResolutionEvidencePath,
-              resolutionCanaryCases,
-              "local-ai-account-canary-resolution-v1",
-              {
-                path: "docs/LOCAL_AI_ACCOUNT_CANARY_CONTINUATION_EVIDENCE.json",
-                sha256: localAiCanaryContinuationEvidenceSha256,
-              },
-            ),
+          : phase === "resolution"
+            ? evidenceWriter(
+                localAiCanaryResolutionEvidencePath,
+                resolutionCanaryCases,
+                "local-ai-account-canary-resolution-v1",
+                {
+                  path: "docs/LOCAL_AI_ACCOUNT_CANARY_CONTINUATION_EVIDENCE.json",
+                  sha256: localAiCanaryContinuationEvidenceSha256,
+                },
+              )
+            : evidenceWriter(
+                localAiCanaryStrategyResolutionEvidencePath,
+                strategyResolutionCanaryCases,
+                "local-ai-account-canary-strategy-resolution-v1",
+                {
+                  path: "docs/LOCAL_AI_ACCOUNT_CANARY_RESOLUTION_EVIDENCE.json",
+                  sha256: localAiCanaryResolutionEvidenceSha256,
+                },
+              ),
   });
 }
 
@@ -465,7 +481,8 @@ export async function runCanaryCli(
     (mode !== "preview" &&
       mode !== "execute" &&
       mode !== "continue" &&
-      mode !== "resolve") ||
+      mode !== "resolve" &&
+      mode !== "resolve-strategy") ||
     (mode === "preview" && parsedArguments.length !== 1) ||
     (mode === "execute" &&
       (parsedArguments.length !== 5 ||
@@ -475,10 +492,13 @@ export async function runCanaryCli(
         parsedArguments[1] !== "--confirm-reviewed-a14-continuation")) ||
     (mode === "resolve" &&
       (parsedArguments.length !== 5 ||
-        parsedArguments[1] !== "--confirm-reviewed-a14-resolution"))
+        parsedArguments[1] !== "--confirm-reviewed-a14-resolution")) ||
+    (mode === "resolve-strategy" &&
+      (parsedArguments.length !== 5 ||
+        parsedArguments[1] !== "--confirm-reviewed-a14-strategy-resolution"))
   ) {
     console.error(
-      "Usage: pnpm local:ai:canary -- preview | execute --confirm-reviewed-a14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-a14-continuation <commit> workspace-owner workflows-openai-project | resolve --confirm-reviewed-a14-resolution <commit> workspace-owner workflows-openai-project",
+      "Usage: pnpm local:ai:canary -- preview | execute --confirm-reviewed-a14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-a14-continuation <commit> workspace-owner workflows-openai-project | resolve --confirm-reviewed-a14-resolution <commit> workspace-owner workflows-openai-project | resolve-strategy --confirm-reviewed-a14-strategy-resolution <commit> workspace-owner workflows-openai-project",
     );
     return 2;
   }
@@ -489,7 +509,9 @@ export async function runCanaryCli(
       ? "continuation"
       : mode === "resolve"
         ? "resolution"
-        : "initial";
+        : mode === "resolve-strategy"
+          ? "strategy_resolution"
+          : "initial";
   const result = await runCanary(
     live ? "execute" : "preview",
     expectedCommit,
@@ -502,7 +524,9 @@ export async function runCanaryCli(
       ? continuationCanaryRunPlan
       : phase === "resolution"
         ? resolutionCanaryRunPlan
-        : initialCanaryRunPlan,
+        : phase === "strategy_resolution"
+          ? strategyResolutionCanaryRunPlan
+          : initialCanaryRunPlan,
   );
   console.log(JSON.stringify(result, null, 2));
   return result.status === "passed" || result.status === "preview" ? 0 : 1;

@@ -8,6 +8,7 @@ import {
   continuationCanaryRunPlan,
   resolutionCanaryRunPlan,
   runCanary,
+  strategyResolutionCanaryRunPlan,
   type CanaryCaseId,
   type CanaryDependencies,
   type CanaryInvocation,
@@ -144,6 +145,23 @@ describe("local AI account canary core", () => {
     });
   });
 
+  it("reserves observed resolution usage and only the untouched Strategy calls", () => {
+    assert.deepEqual(
+      strategyResolutionCanaryRunPlan.cases.map(({ id }) => id),
+      ["strategy-generation-normalized-v2", "strategy-agent-synthetic-v1"],
+    );
+    assert.deepEqual(strategyResolutionCanaryRunPlan.reservation, {
+      a14Usd: 1.327104,
+      a15LogicalJobs: 6,
+      a15MaximumProviderExecutions: 36,
+      a15Usd: 33.8540544,
+      capUsd: 45,
+      priorObservedUsd: 0.0599004,
+      priorUnknownMaximumUsd: 2.1472,
+      totalUsd: 37.3882588,
+    });
+  });
+
   it("requires the exact predecessor evidence before a continuation", async () => {
     const harness = dependencies(
       ready({ predecessorVerified: false, remainingBudgetUsd: 45 }),
@@ -197,6 +215,23 @@ describe("local AI account canary core", () => {
     assert(!harness.caseIds.includes("company-brain-public-openai-v1"));
     assert(!harness.caseIds.includes("role-brain-initial-synthetic-v1"));
     assert(!harness.caseIds.includes("role-brain-diff-synthetic-v1"));
+  });
+
+  it("resolves Strategy with a new generation case and the untouched agent case", async () => {
+    const harness = dependencies(ready({ remainingBudgetUsd: 45 }));
+    const result = await runCanary(
+      "execute",
+      commit,
+      authorization,
+      harness.value,
+      strategyResolutionCanaryRunPlan,
+    );
+    assert.equal(result.status, "passed");
+    assert.deepEqual(harness.caseIds, [
+      "strategy-generation-normalized-v2",
+      "strategy-agent-synthetic-v1",
+    ]);
+    assert(!harness.caseIds.includes("strategy-generation-synthetic-v1"));
   });
 
   for (const [name, state, expected] of [

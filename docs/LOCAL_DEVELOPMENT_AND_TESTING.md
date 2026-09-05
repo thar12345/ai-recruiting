@@ -238,6 +238,43 @@ SHA-256 digest. It writes
 request and cannot replay either completed Role call or either prior public
 Company request.
 
+The resolution passed both Company cases through the production grounding
+contract. The public case reported 13,286 input tokens, 822 output tokens and
+one web-search call; honest unknown reported 8,920 input tokens, 185 output
+tokens and one web-search call. Strategy generation then returned provider
+output that passed OpenAI's structural schema but failed the application input
+contract, so the cohort stopped before the Strategy agent call. The immutable
+resolution report records US$0.0453716 of estimated usage and retains no raw
+provider output.
+
+Review found that Strategy generation applied the canonical persisted-output
+schema before the domain normalizer. The provider schema cannot require the
+same canonical grounding-entry order, while the existing domain normalizer
+already validates exact coverage, unique sources, Brain-only lineage and every
+content invariant before emitting that order. The application and canary now
+share this production normalization boundary; invalid content or lineage still
+fails closed.
+
+The Strategy resolution contains exactly two sequential calls: a new versioned
+Strategy generation case and the previously untouched Strategy agent case. It
+reserves the first failed Company's unknown usage at US$2.1472, all observed
+usage at US$0.0599004, these two direct calls at US$1.327104, and all six A15
+logical jobs at US$33.8540544. The US$37.3882588 worst case remains below the
+US$45 H3 cap.
+
+After the normalization fix and Strategy-resolution tooling are committed and
+their checks pass, keep consumers stopped and run exactly:
+
+```sh
+pnpm local:ai:canary -- resolve-strategy --confirm-reviewed-a14-strategy-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+This preflight requires the resolution evidence file to match its fixed SHA-256
+digest. It creates
+`docs/LOCAL_AI_ACCOUNT_CANARY_STRATEGY_RESOLUTION_EVIDENCE.json` before the new
+generation request and cannot replay any prior Role, Company or Strategy
+generation case.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt

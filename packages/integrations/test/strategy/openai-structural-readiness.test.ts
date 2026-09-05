@@ -45,7 +45,9 @@ const runCommand = Object.freeze({
 });
 
 function generationStore(input: ExactStrategyGenerationInput) {
-  const completeStrategyGeneration = vi.fn(async () =>
+  const completeStrategyGeneration = vi.fn<
+    StrategyGenerationStore["completeStrategyGeneration"]
+  >(async () =>
     Object.freeze({
       criterionCount: 1,
       filterCount: 1,
@@ -194,6 +196,29 @@ describe("offline Strategy AI structural/adversarial readiness (not live model q
     expect(sender.create).toHaveBeenCalledOnce();
     expect(state.failStrategyGeneration).not.toHaveBeenCalled();
     expect(state.completeStrategyGeneration).toHaveBeenCalledOnce();
+  });
+
+  it("canonicalizes provider grounding order before application validation", async () => {
+    const input = exactGenerationInput(strategyGenerationOpenAIJsonSchema);
+    const state = generationStore(input);
+    const providerOutput = structuredClone(structuralReadiness.generation);
+    providerOutput.grounding.entries.reverse();
+    const sender = {
+      create: vi.fn().mockResolvedValue(openAIResponse(providerOutput)),
+    };
+
+    const result = await runStrategyGeneration(
+      state.store,
+      createOpenAIStrategyGeneratorFromSender(sender),
+      runCommand,
+    );
+
+    expect(result).toMatchObject({ outcome: "completed" });
+    expect(state.failStrategyGeneration).not.toHaveBeenCalled();
+    const completed = state.completeStrategyGeneration.mock.calls[0]![0];
+    expect(completed.output.grounding.entries).toEqual(
+      structuralReadiness.generation.grounding.entries,
+    );
   });
 
   it.each(structuralReadiness.agentOutcomes)(

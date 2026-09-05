@@ -1,7 +1,6 @@
 import {
   strategyCrustdataGeneratedConformanceInputSchema,
   strategyCrustdataMappingContractId,
-  strategyGenerationOutputV1Schema,
   type StrategyGenerationOutputV1,
 } from "@provena/contracts";
 import {
@@ -586,6 +585,36 @@ function hasExactKeys(
   );
 }
 
+/**
+ * Validate untrusted generator output and emit the canonical persisted form.
+ * The provider JSON Schema cannot express every ordering and cross-field rule,
+ * so this boundary delegates those rules to the domain normalizers.
+ */
+export function normalizeStrategyGenerationProviderOutput(
+  value: unknown,
+): StrategyGenerationOutputV1 | null {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ["content", "grounding", "schemaVersion"]) ||
+    value.schemaVersion !== 1
+  ) {
+    return null;
+  }
+  const content = normalizeStrategyContentV1(value.content);
+  if (!content.ok) return null;
+  const grounding = normalizeStrategyGroundingManifestV1(
+    value.grounding,
+    content.value,
+    "brain_generation",
+  );
+  if (!grounding.ok) return null;
+  return Object.freeze({
+    content: content.value,
+    grounding: grounding.value,
+    schemaVersion: 1,
+  });
+}
+
 /** Retry policy is application-owned and cannot be changed by an adapter. */
 export function strategyGenerationErrorIsRetryable(
   errorCode: StrategyGenerationErrorCode,
@@ -973,39 +1002,19 @@ export async function runStrategyGeneration(
     return persistFailure(store, claim, command.claimToken, generated);
   }
 
-  const parsed = strategyGenerationOutputV1Schema.safeParse(generated.output);
-  if (!parsed.success) {
+  const output = normalizeStrategyGenerationProviderOutput(generated.output);
+  if (output === null) {
     return persistFailure(store, claim, command.claimToken, {
       ...generated,
       errorCode: "strategy_output_invalid",
     });
   }
-  const normalizedContent = normalizeStrategyContentV1(parsed.data.content);
-  if (!normalizedContent.ok) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...generated,
-      errorCode: "strategy_output_invalid",
-    });
-  }
-  const normalizedGrounding = normalizeStrategyGroundingManifestV1(
-    parsed.data.grounding,
-    normalizedContent.value,
-    "brain_generation",
-  );
-  if (
-    !normalizedGrounding.ok ||
-    !sourceManifestIsExact(loaded.input, parsed.data)
-  ) {
+  if (!sourceManifestIsExact(loaded.input, output)) {
     return persistFailure(store, claim, command.claimToken, {
       ...generated,
       errorCode: "strategy_sources_invalid",
     });
   }
-  const output = Object.freeze({
-    content: normalizedContent.value,
-    grounding: normalizedGrounding.value,
-    schemaVersion: 1 as const,
-  });
   if (!generatedAntiPatternsAreCovered(loaded.input, output)) {
     return persistFailure(store, claim, command.claimToken, {
       ...generated,
@@ -1024,7 +1033,7 @@ export async function runStrategyGeneration(
   }
   const mapping = strategyCrustdataGeneratedConformanceInputSchema.safeParse({
     asOfDate: loaded.input.asOfDate,
-    filters: normalizedContent.value.filters,
+    filters: output.content.filters,
     generationContext: {
       brainCoordinateEvidence,
       kind: "brain_generation",

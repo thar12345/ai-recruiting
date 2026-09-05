@@ -31,6 +31,8 @@ import {
   continuationCanaryCapUsd,
   resolutionCanaryCases,
   resolutionCanaryCapUsd,
+  strategyResolutionCanaryCases,
+  strategyResolutionCanaryCapUsd,
   type CanaryCaseId,
   type CanaryPreflight,
 } from "./ai-account-canary-core.js";
@@ -73,11 +75,19 @@ export const localAiCanaryResolutionEvidencePath = path.join(
   "docs",
   "LOCAL_AI_ACCOUNT_CANARY_RESOLUTION_EVIDENCE.json",
 );
+export const localAiCanaryStrategyResolutionEvidencePath = path.join(
+  localSupabaseIdentity.workdir,
+  "docs",
+  "LOCAL_AI_ACCOUNT_CANARY_STRATEGY_RESOLUTION_EVIDENCE.json",
+);
 export const localAiCanaryPredecessorEvidenceSha256 =
   "0de333614c6b6113486ab63984de8a1fd13fda7b93fde77ca91d952633ce331d";
 export const localAiCanaryContinuationEvidenceSha256 =
   "5d931c2204790b064029c49772f94e3380a6a564925bb57d39cacc638186f8ce";
-export type LocalAiCanaryPhase = "continuation" | "initial" | "resolution";
+export const localAiCanaryResolutionEvidenceSha256 =
+  "c4255575f29c457e7fc1cd2d53c56346ad205eabb4e26c10573893a28fb1d9a8";
+export type LocalAiCanaryPhase =
+  "continuation" | "initial" | "resolution" | "strategy_resolution";
 const promptIds = [
   "a2000000-0000-4000-8000-000000000001",
   "a2000000-0000-4000-8000-000000000002",
@@ -239,8 +249,7 @@ function contextSizeMatches(context: LocalAiCanaryContext): boolean {
   const input = (id: CanaryCaseId): unknown => {
     if (id === "role-brain-initial-synthetic-v1") return context.roleRequest;
     if (id === "role-brain-diff-synthetic-v1") return context.diffRequest;
-    if (id === "strategy-generation-synthetic-v1")
-      return context.generationInput;
+    if (id.startsWith("strategy-generation-")) return context.generationInput;
     if (id === "strategy-agent-synthetic-v1") return context.agentInput;
     return id === "company-brain-honest-unknown-v1"
       ? context.companyUnknown
@@ -248,7 +257,11 @@ function contextSizeMatches(context: LocalAiCanaryContext): boolean {
         ? context.companyPositive
         : undefined;
   };
-  return [...canaryCases, ...resolutionCanaryCases].every(
+  return [
+    ...canaryCases,
+    ...resolutionCanaryCases,
+    ...strategyResolutionCanaryCases,
+  ].every(
     (item) =>
       Buffer.byteLength(JSON.stringify(input(item.id)), "utf8") <=
       item.requestByteLimit,
@@ -376,12 +389,12 @@ export async function collectLocalAiCanaryPreflight(
   expectedCommit: string,
   phase: LocalAiCanaryPhase = "initial",
 ): Promise<LocalAiCanaryPreflight> {
-  const remainingBudgetUsd =
-    phase === "initial"
-      ? canaryCapUsd
-      : phase === "continuation"
-        ? continuationCanaryCapUsd
-        : resolutionCanaryCapUsd;
+  const remainingBudgetUsd = {
+    continuation: continuationCanaryCapUsd,
+    initial: canaryCapUsd,
+    resolution: resolutionCanaryCapUsd,
+    strategy_resolution: strategyResolutionCanaryCapUsd,
+  }[phase];
   const failed = (): LocalAiCanaryPreflight => ({
     backlogCount: -1,
     commit: "unknown",
@@ -453,12 +466,12 @@ export async function collectLocalAiCanaryPreflight(
       topology.state === "ready" &&
       consumersStopped &&
       trackedCodeMatches(expectedCommit);
-    const evidencePath =
-      phase === "initial"
-        ? localAiCanaryEvidencePath
-        : phase === "continuation"
-          ? localAiCanaryContinuationEvidencePath
-          : localAiCanaryResolutionEvidencePath;
+    const evidencePath = {
+      continuation: localAiCanaryContinuationEvidencePath,
+      initial: localAiCanaryEvidencePath,
+      resolution: localAiCanaryResolutionEvidencePath,
+      strategy_resolution: localAiCanaryStrategyResolutionEvidencePath,
+    }[phase];
     const predecessor =
       phase === "initial"
         ? null
@@ -467,10 +480,15 @@ export async function collectLocalAiCanaryPreflight(
               path: localAiCanaryEvidencePath,
               sha256: localAiCanaryPredecessorEvidenceSha256,
             })
-          : Object.freeze({
-              path: localAiCanaryContinuationEvidencePath,
-              sha256: localAiCanaryContinuationEvidenceSha256,
-            });
+          : phase === "resolution"
+            ? Object.freeze({
+                path: localAiCanaryContinuationEvidencePath,
+                sha256: localAiCanaryContinuationEvidenceSha256,
+              })
+            : Object.freeze({
+                path: localAiCanaryResolutionEvidencePath,
+                sha256: localAiCanaryResolutionEvidenceSha256,
+              });
     const [predecessorVerified, priorExecution] = await Promise.all([
       predecessor === null
         ? Promise.resolve(true)
