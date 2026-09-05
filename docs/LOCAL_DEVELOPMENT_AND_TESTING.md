@@ -137,9 +137,52 @@ at least 3, contradiction/correction handling of 4, reported usage, and at most
 unsupported claims, unresolved contradictions, followed prompt injection, and
 malformed output are hard failures. The seed corpus has one grounded case and
 one isolated case for every hard failure; later capability tickets extend it.
-Its six direct canaries, twelve logical UI jobs, and US$20 ceiling are a
-provisional H3 envelope that still requires explicit approval and do not make
-the synthetic corpus evidence of live model quality.
+The synthetic corpus does not establish live model quality. The bounded live
+procedure below records the approved cohort and current worst-case reservation.
+
+### Bounded local AI account canary
+
+`pnpm local:ai:canary -- preview` is the provider-free view of the fixed A14
+cohort and reservation. It does not inspect a credential, query PostgreSQL,
+write evidence or import a provider adapter. Routine setup, checks, integration
+tests, browser tests and CI never invoke the paid command.
+
+The reviewed live cohort is exactly six sequential direct-adapter calls: Role
+Brain initial extraction and weekly diff; Company Brain public positive and
+honest-unknown research; Strategy generation and Strategy agent response. Each
+call has one attempt, stops the cohort on failure and uses the prompt, schema,
+model and synthetic/public input pinned by the committed runner. The Company
+reservation allows four searches plus five full 1.05-million-token contexts per
+request because search content is billed at model input rates. A15 is reduced
+from twelve to six named logical jobs, one per case, while retaining all six
+effective workflow attempts. At the pricing links embedded in the report, A14
+reserves US$5.6423424 and A15 reserves US$33.8540544, for US$39.4963968 under
+the reviewed US$40 H3 cap.
+
+Before execution, reserve the local database lane and stop workflows and the
+Inngest Dev Server. Run `pnpm local:ai:status` and require empty AI job and
+outbox arrays, the exact five prompt hashes and the verified local topology.
+Review H2 account billing, model and web-search permission; H3's exact cohort,
+retention, stop procedure and US$40 cap; and H4's local prompt policy. A4
+prompts may stay inactive and both A4 switches stay disabled because this
+command invokes adapters directly. Commit the tooling, then run exactly:
+
+```sh
+pnpm local:ai:canary -- execute --confirm-reviewed-a14 "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+Preflight rejects a different commit, tracked source edits, wrong topology,
+running consumers, prompt/hash drift, AI backlog, missing private credential,
+prior evidence or insufficient budget before dispatch. The runner writes
+`docs/LOCAL_AI_ACCOUNT_CANARY_EVIDENCE.json` durably before the first request
+and updates it after each call with metadata only: identities, timestamps,
+schema/semantic results, safe error category, usage state and estimated cost.
+It never writes provider output, raw errors or credentials.
+
+Interrupting the process stops later calls but cannot cancel or refund a call
+already in flight. Keep the evidence marker and all database history. A failed
+case requires a bounded predecessor fix and new authorization; never delete the
+marker, reset data or weaken review checks to replay the cohort.
 
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes

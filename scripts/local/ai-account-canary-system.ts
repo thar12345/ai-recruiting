@@ -25,6 +25,7 @@ import {
   normalizeOpenAiCredential,
 } from "./ai-config.js";
 import {
+  canaryCapUsd,
   canaryCases,
   type CanaryCaseId,
   type CanaryPreflight,
@@ -67,12 +68,26 @@ const promptIds = [
 ] as const;
 // prettier-ignore
 const promptExpectations = Object.freeze([
-  ["role_brain_generation", promptIds[0], "gpt-5.6-luna", "153196663c4799b3fc9543e49ef11cacbd42b11beaa5f1969517caa13593d865", "b4d204033933f6d7feed38d963e08158bce6e956bb46a97255a6f3d242de62ee", "b08b3070693d53f47c048eb4288228dacf846f3f57d0dbe195ceaa1a82361270"],
-  ["role_brain_weekly_diff", promptIds[1], "gpt-5.6-luna", "ae43df6c438a030e05a0e493e75c6b14d469940b940e1b4a66f97f6409dfda82", "ee51a9433748ad72951a020a4bdffcaedb7eeaa59cf17c038a88a065354dcc31", "185557d94aeced4a2893162ec2163668b150cb2c1e1324a934c75de17eea37ef"],
-  ["company_brain_generation", promptIds[2], "gpt-5.6-luna", "bd7be4d5304fa6ffd5265231b17adeb9c6bfc57b0636e20af947cf0f1897b87f", "664bf18066a414334589bbdc48a53d805664f292ccb1f07c641425b1f38da5be", "61a553c1306b5316445e61bb83662d808133cdfdd761349dc3318b1d9ac19351"],
-  ["strategy_generation", promptIds[3], "gpt-5.6-terra", "a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf", "ac3a0b3216c0f4e343c9c345b1c1ac039f6f91b606bed141f39f85a9b3058315", "8cd309bbb43ecf09a1bb88ab29e88c5f5e3a4caac4448de0a355ab67fbbdfa51"],
-  ["strategy_agent_response", promptIds[4], "gpt-5.6-terra", "a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395", "d81cabfce075265b06ea50f3dc455ca77bee0b558dbd42192ba37526bab9388b", "981da1523bd6b18826f322ece04d7397e2226125e2ec06b01fb699413c7f9d4f"],
+  ["role_brain_generation", promptIds[0], "gpt-5.6-luna", "153196663c4799b3fc9543e49ef11cacbd42b11beaa5f1969517caa13593d865", "1ea9c939e35483279bcfe5b9416c367b7b1bdcbc318d36d36eedcdc1956bdbcd", "b08b3070693d53f47c048eb4288228dacf846f3f57d0dbe195ceaa1a82361270"],
+  ["role_brain_weekly_diff", promptIds[1], "gpt-5.6-luna", "ae43df6c438a030e05a0e493e75c6b14d469940b940e1b4a66f97f6409dfda82", "ae43df6c438a030e05a0e493e75c6b14d469940b940e1b4a66f97f6409dfda82", "185557d94aeced4a2893162ec2163668b150cb2c1e1324a934c75de17eea37ef"],
+  ["company_brain_generation", promptIds[2], "gpt-5.6-luna", "bd7be4d5304fa6ffd5265231b17adeb9c6bfc57b0636e20af947cf0f1897b87f", "bd7be4d5304fa6ffd5265231b17adeb9c6bfc57b0636e20af947cf0f1897b87f", "61a553c1306b5316445e61bb83662d808133cdfdd761349dc3318b1d9ac19351"],
+  ["strategy_generation", promptIds[3], "gpt-5.6-terra", "a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf", "a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf", "8cd309bbb43ecf09a1bb88ab29e88c5f5e3a4caac4448de0a355ab67fbbdfa51"],
+  ["strategy_agent_response", promptIds[4], "gpt-5.6-terra", "a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395", "a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395", "981da1523bd6b18826f322ece04d7397e2226125e2ec06b01fb699413c7f9d4f"],
 ] as const);
+export const localAiCanaryPromptPins = Object.freeze(
+  promptExpectations.map(
+    ([capability, id, model, schemaHash, schemaJsonHash, templateHash]) =>
+      Object.freeze({
+        capability,
+        id,
+        model,
+        schemaHash,
+        schemaJsonHash,
+        templateHash,
+        version: 1,
+      }),
+  ),
+);
 // prettier-ignore
 const roleLines = Object.freeze([
   { lineNumber: 1, speakerLabel: "CPL", text: "The Head of Sales can be based anywhere in Canada." },
@@ -215,7 +230,7 @@ function contextSizeMatches(context: LocalAiCanaryContext): boolean {
   return canaryCases.every(
     (item) =>
       Buffer.byteLength(JSON.stringify(input(item.id)), "utf8") <=
-      item.inputTokenLimit,
+      item.requestByteLimit,
   );
 }
 
@@ -280,6 +295,19 @@ async function priorEvidence(): Promise<boolean> {
   }
 }
 
+function trackedCodeMatches(commit: string): boolean {
+  try {
+    execFileSync(
+      "git",
+      ["diff", "--quiet", commit, "--", ".", ":(exclude)supabase/config.toml"],
+      { cwd: localSupabaseIdentity.workdir, stdio: "ignore" },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export type LocalAiCanaryPreflight = CanaryPreflight &
   Readonly<{ context?: LocalAiCanaryContext }>;
 
@@ -293,7 +321,7 @@ export async function collectLocalAiCanaryPreflight(
     credentialVerified: false,
     priorExecution: false,
     promptsVerified: false,
-    remainingBudgetUsd: 20,
+    remainingBudgetUsd: canaryCapUsd,
     targetVerified: false,
   });
   const prepared = prepareLocalSupabaseSession();
@@ -352,7 +380,10 @@ export async function collectLocalAiCanaryPreflight(
       promptsMatch(prompts) &&
       contextSizeMatches(context);
     const targetVerified =
-      "state" in topology && topology.state === "ready" && consumersStopped;
+      "state" in topology &&
+      topology.state === "ready" &&
+      consumersStopped &&
+      trackedCodeMatches(expectedCommit);
     const priorExecution = await priorEvidence();
     const safeForCredential =
       targetVerified &&
@@ -377,7 +408,7 @@ export async function collectLocalAiCanaryPreflight(
       credentialVerified,
       priorExecution,
       promptsVerified,
-      remainingBudgetUsd: 20,
+      remainingBudgetUsd: canaryCapUsd,
       targetVerified,
     };
   } catch {

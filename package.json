@@ -27,6 +27,7 @@
     "local:ai:status": "tsx scripts/local/ai-status.ts",
     "local:ai:configure": "tsx scripts/local/ai-config.ts",
     "local:ai:prompts": "tsx scripts/local/ai-prompts.ts",
+    "local:ai:canary": "node --conditions=react-server --import tsx scripts/local/ai-account-canary.ts",
     "lint": "pnpm lint:code && pnpm lint:dependencies && pnpm lint:architecture",
     "lint:architecture": "tsx scripts/architecture/verify-boundaries.ts && pnpm lint:migration-authority && pnpm lint:schema-compatibility && pnpm lint:environment",
     "lint:code": "pnpm --filter @provena/web lint && pnpm --filter @provena/workflows lint && eslint packages \"scripts/**/*.ts\" --max-warnings=0",
@@ -71,8 +72,10 @@
   },
   "dependencies": {
     "@provena/application": "workspace:*",
+    "@provena/contracts": "workspace:*",
     "@provena/database": "workspace:*",
     "@provena/domain": "workspace:*",
+    "@provena/integrations": "workspace:*",
     "@provena/testkit": "workspace:*"
   },
   "devDependencies": {

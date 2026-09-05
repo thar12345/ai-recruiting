@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   canaryCases,
+  canaryCapUsd,
   canaryReservation,
   runCanary,
   type CanaryDependencies,
@@ -36,7 +37,7 @@ function ready(overrides: Partial<CanaryPreflight> = {}): CanaryPreflight {
     credentialVerified: true,
     priorExecution: false,
     promptsVerified: true,
-    remainingBudgetUsd: 20,
+    remainingBudgetUsd: canaryCapUsd,
     targetVerified: true,
     ...overrides,
   });
@@ -60,13 +61,26 @@ function dependencies(
 }
 
 describe("local AI account canary core", () => {
-  it("reserves all direct calls and all six attempts for twelve UI jobs", () => {
+  it("reserves all direct calls and all six attempts for six UI jobs", () => {
     assert.equal(canaryCases.length, 6);
-    assert.equal(canaryReservation.a15LogicalJobs, 12);
-    assert.equal(canaryReservation.a15MaximumProviderExecutions, 72);
+    assert.equal(canaryReservation.a15LogicalJobs, 6);
+    assert.equal(canaryReservation.a15MaximumProviderExecutions, 36);
     assert.equal(
       Number((canaryReservation.a14Usd + canaryReservation.a15Usd).toFixed(6)),
-      18.70935,
+      39.496397,
+    );
+    assert(canaryReservation.a14Usd + canaryReservation.a15Usd < canaryCapUsd);
+    assert.deepEqual(
+      canaryCases
+        .filter(({ capability }) => capability === "company_brain_generation")
+        .map(({ inputTokenLimit, requestByteLimit }) => ({
+          inputTokenLimit,
+          requestByteLimit,
+        })),
+      [
+        { inputTokenLimit: 5_250_000, requestByteLimit: 4_096 },
+        { inputTokenLimit: 5_250_000, requestByteLimit: 4_096 },
+      ],
     );
   });
 
@@ -93,7 +107,7 @@ describe("local AI account canary core", () => {
       "credential_unavailable",
     ],
     ["prior execution", { priorExecution: true }, "cohort_already_attempted"],
-    ["exhausted budget", { remainingBudgetUsd: 18 }, "budget_exhausted"],
+    ["exhausted budget", { remainingBudgetUsd: 39 }, "budget_exhausted"],
   ] as const) {
     it(`blocks ${name} before dispatch`, async () => {
       const harness = dependencies(ready(state));

@@ -18,12 +18,18 @@ importers:
       '@provena/application':
         specifier: workspace:*
         version: link:packages/application
+      '@provena/contracts':
+        specifier: workspace:*
+        version: link:packages/contracts
       '@provena/database':
         specifier: workspace:*
         version: link:packages/database
       '@provena/domain':
         specifier: workspace:*
         version: link:packages/domain
+      '@provena/integrations':
+        specifier: workspace:*
+        version: link:packages/integrations
       '@provena/testkit':
         specifier: workspace:*
         version: link:packages/testkit

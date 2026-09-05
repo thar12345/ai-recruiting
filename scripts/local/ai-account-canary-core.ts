@@ -7,62 +7,69 @@ export interface CanaryCasePlan {
   readonly inputTokenLimit: number;
   readonly model: CanaryModel;
   readonly outputTokenLimit: number;
+  readonly requestByteLimit: number;
   readonly toolCallLimit: number;
 }
 
 export const canaryCases = Object.freeze([
   {
-    a15Jobs: 2,
+    a15Jobs: 1,
     capability: "role_brain_generation",
     id: "role-brain-initial-synthetic-v1",
     inputTokenLimit: 4_096,
     model: "gpt-5.6-luna",
     outputTokenLimit: 8_000,
+    requestByteLimit: 4_096,
     toolCallLimit: 0,
   },
   {
-    a15Jobs: 2,
+    a15Jobs: 1,
     capability: "role_brain_weekly_diff",
     id: "role-brain-diff-synthetic-v1",
     inputTokenLimit: 4_096,
     model: "gpt-5.6-luna",
     outputTokenLimit: 8_000,
+    requestByteLimit: 4_096,
     toolCallLimit: 0,
   },
   {
-    a15Jobs: 2,
+    a15Jobs: 1,
     capability: "company_brain_generation",
     id: "company-brain-public-openai-v1",
-    inputTokenLimit: 4_096,
+    inputTokenLimit: 5_250_000,
     model: "gpt-5.6-luna",
     outputTokenLimit: 4_000,
+    requestByteLimit: 4_096,
     toolCallLimit: 4,
   },
   {
-    a15Jobs: 2,
+    a15Jobs: 1,
     capability: "company_brain_generation",
     id: "company-brain-honest-unknown-v1",
-    inputTokenLimit: 4_096,
+    inputTokenLimit: 5_250_000,
     model: "gpt-5.6-luna",
     outputTokenLimit: 4_000,
+    requestByteLimit: 4_096,
     toolCallLimit: 4,
   },
   {
-    a15Jobs: 2,
+    a15Jobs: 1,
     capability: "strategy_generation",
     id: "strategy-generation-synthetic-v1",
     inputTokenLimit: 32_768,
     model: "gpt-5.6-terra",
     outputTokenLimit: 65_536,
+    requestByteLimit: 32_768,
     toolCallLimit: 0,
   },
   {
-    a15Jobs: 2,
+    a15Jobs: 1,
     capability: "strategy_agent_response",
     id: "strategy-agent-synthetic-v1",
     inputTokenLimit: 40_960,
     model: "gpt-5.6-terra",
     outputTokenLimit: 32_768,
+    requestByteLimit: 40_960,
     toolCallLimit: 0,
   },
 ] as const satisfies readonly CanaryCasePlan[]);
@@ -118,10 +125,21 @@ export interface CanaryDependencies {
 }
 
 const prices = Object.freeze({
-  "gpt-5.6-luna": { input: 0.2, output: 1.2 },
-  "gpt-5.6-terra": { input: 2, output: 12 },
+  "gpt-5.6-luna": {
+    longInput: 0.4,
+    longOutput: 1.8,
+    shortInput: 0.2,
+    shortOutput: 1.2,
+  },
+  "gpt-5.6-terra": {
+    longInput: 4,
+    longOutput: 18,
+    shortInput: 2,
+    shortOutput: 12,
+  },
 } as const);
-const capUsd = 20;
+export const canaryCapUsd = 40;
+const longContextThreshold = 272_000;
 const workflowAttempts = 6;
 
 function cost(
@@ -131,8 +149,11 @@ function cost(
   toolCalls: number,
 ): number {
   const price = prices[model];
+  const longContext = inputTokens > longContextThreshold;
   return (
-    (inputTokens * price.input + outputTokens * price.output) / 1_000_000 +
+    (inputTokens * (longContext ? price.longInput : price.shortInput) +
+      outputTokens * (longContext ? price.longOutput : price.shortOutput)) /
+      1_000_000 +
     toolCalls * 0.01
   );
 }
@@ -190,7 +211,7 @@ function emptyReport(
     pricing,
     reservation: Object.freeze({
       ...canaryReservation,
-      capUsd,
+      capUsd: canaryCapUsd,
       totalUsd: canaryReservation.a14Usd + canaryReservation.a15Usd,
     }),
     startedAt: null,
