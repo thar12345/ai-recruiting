@@ -15,6 +15,7 @@ const ids = {
   aiRunId: "00000000-0000-4000-8000-000000000901",
   baseVersionId: "00000000-0000-4000-8000-000000000701",
   changeSetId: "00000000-0000-4000-8000-000000000902",
+  claimToken: "00000000-0000-4000-8000-000000000903",
   companyId: "00000000-0000-4000-8000-000000000401",
   correlationId: "00000000-0000-4000-8000-000000000801",
   jobId: "00000000-0000-4000-8000-000000000803",
@@ -47,6 +48,7 @@ function database(
           versionNumber: 1,
         },
         changeSetId: ids.changeSetId,
+        claimToken: ids.claimToken,
         companyId: ids.companyId,
         jobId: ids.jobId,
         model: "gpt-5.6-luna",
@@ -217,6 +219,7 @@ describe("weekly Role Brain diff workflow", () => {
     expect(port.failRoleBrainDiff).toHaveBeenCalledWith({
       aiRunId: ids.aiRunId,
       changeSetId: ids.changeSetId,
+      claimToken: ids.claimToken,
       errorCode: "provider_rate_limited",
       jobId: ids.jobId,
       retryable: true,

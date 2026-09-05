@@ -1,6 +1,15 @@
 begin;
 
-select plan(49);
+select plan(63);
+
+select ok(
+  exists (
+    select 1 from app.schema_revisions
+    where revision = '20260904130000'
+      and minimum_runtime_revision = '20260904130000'
+  ),
+  'diff workers require the fenced claim and completion signatures'
+);
 
 select ok(
   exists (
@@ -74,7 +83,7 @@ select ok(
 
 select ok(
   pg_catalog.pg_get_functiondef(
-    'private.fail_role_brain_diff(uuid,uuid,uuid,text,boolean)'::pg_catalog.regprocedure
+    'private.fail_role_brain_diff_legacy_20260904100000(uuid,uuid,uuid,text,boolean)'::pg_catalog.regprocedure
   ) like all(array[
     '%provider_credits_exhausted%', '%provider_incomplete%',
     '%provider_permission_denied%'
@@ -90,9 +99,9 @@ select is(
       'private.decide_role_brain_diff_proposal(uuid,uuid,uuid,uuid,uuid,text,bigint,uuid)',
       'private.apply_role_brain_diff(uuid,uuid,uuid,uuid,bigint,uuid)',
       'private.load_role_brain_diff_workspace(uuid,uuid,uuid)',
-      'private.claim_role_brain_diff(uuid)',
-      'private.complete_role_brain_diff(uuid,uuid,uuid,uuid,jsonb,jsonb,integer,integer,bigint)',
-      'private.fail_role_brain_diff(uuid,uuid,uuid,text,boolean)',
+      'private.claim_role_brain_diff(uuid,uuid,integer)',
+      'private.complete_role_brain_diff(uuid,uuid,uuid,uuid,uuid,jsonb,jsonb,integer,integer,bigint)',
+      'private.fail_role_brain_diff(uuid,uuid,uuid,uuid,text,boolean)',
       'private.dead_letter_role_brain_diff(uuid)'
     ]) as signature(value)
     join pg_catalog.pg_proc as function_row
@@ -126,9 +135,9 @@ select is(
   (
     select pg_catalog.count(*)::integer
     from pg_catalog.unnest(array[
-      'private.claim_role_brain_diff(uuid)',
-      'private.complete_role_brain_diff(uuid,uuid,uuid,uuid,jsonb,jsonb,integer,integer,bigint)',
-      'private.fail_role_brain_diff(uuid,uuid,uuid,text,boolean)',
+      'private.claim_role_brain_diff(uuid,uuid,integer)',
+      'private.complete_role_brain_diff(uuid,uuid,uuid,uuid,uuid,jsonb,jsonb,integer,integer,bigint)',
+      'private.fail_role_brain_diff(uuid,uuid,uuid,uuid,text,boolean)',
       'private.dead_letter_role_brain_diff(uuid)'
     ]) as signature(value)
     where pg_catalog.has_function_privilege(
@@ -137,6 +146,27 @@ select is(
   ),
   4,
   'worker receives only the weekly-diff execution surface'
+);
+
+select ok(
+  not pg_catalog.has_function_privilege(
+    'provena_worker',
+    'private.claim_role_brain_diff_legacy_20260902200000(uuid)', 'EXECUTE'
+  ) and not pg_catalog.has_function_privilege(
+    'provena_worker',
+    'private.complete_role_brain_diff_legacy_20260902200000(uuid,uuid,uuid,uuid,jsonb,jsonb,integer,integer,bigint)',
+    'EXECUTE'
+  ) and not pg_catalog.has_function_privilege(
+    'provena_worker',
+    'private.fail_role_brain_diff_legacy_20260904100000(uuid,uuid,uuid,text,boolean)',
+    'EXECUTE'
+  ),
+  'worker cannot invoke any unfenced weekly-diff signature'
+);
+
+select ok(
+  pg_catalog.to_regclass('app.job_runs_role_brain_diff_lease_idx') is not null,
+  'processing diff leases have a dedicated recovery index'
 );
 
 select ok(
@@ -428,18 +458,63 @@ select is(
 
 select outcome as diff_claim_outcome,
   pg_catalog.jsonb_array_length(base_items_json)::text as diff_base_count,
-  pg_catalog.jsonb_array_length(transcript_lines_json)::text as diff_line_count
-from private.claim_role_brain_diff(:'diff_job_id'::uuid) \gset
+  pg_catalog.jsonb_array_length(transcript_lines_json)::text as diff_line_count,
+  claim_token::text as diff_claim_token
+from private.claim_role_brain_diff(
+  :'diff_job_id'::uuid,
+  '00000000-0000-4000-8000-000000001991'::uuid,
+  120
+) \gset
 
 select is(:'diff_claim_outcome'::text, 'claimed'::text, 'the worker can claim the queued diff');
 select is(:'diff_base_count'::integer, 2, 'the claim contains the exact current Brain items');
 select is(:'diff_line_count'::integer, 3, 'the claim contains only the selected weekly transcript lines');
+select is(
+  :'diff_claim_token'::uuid,
+  '00000000-0000-4000-8000-000000001991'::uuid,
+  'the claim returns the exact stored worker fence'
+);
+select results_eq(
+  pg_catalog.format(
+    'select claim_token, execution_attempt_count from app.job_runs where id = %L::uuid',
+    :'diff_job_id'
+  ),
+  $$values ('00000000-0000-4000-8000-000000001991'::uuid, 1)$$,
+  'the job stores one bounded leased execution'
+);
+
+select is(
+  (select outcome from private.claim_role_brain_diff(
+    :'diff_job_id'::uuid,
+    '00000000-0000-4000-8000-000000001989'::uuid, 120
+  ) limit 1),
+  'lease_active',
+  'redelivery keeps a live execution retryable without replacing its fence'
+);
+select is(
+  (select outcome from private.dead_letter_role_brain_diff(:'diff_job_id'::uuid)),
+  'replayed',
+  'workflow failure cannot dead-letter a claimant with a live lease'
+);
+
+select is(
+  (select outcome from private.complete_role_brain_diff(
+    :'diff_job_id'::uuid, :'diff_ai_run_id'::uuid,
+    :'diff_change_set_id'::uuid,
+    '00000000-0000-4000-8000-000000001990'::uuid,
+    '00000000-0000-4000-8000-000000001952'::uuid,
+    '{"proposals":[]}'::jsonb, '[]'::jsonb, 0, 0, 0
+  )),
+  'stale',
+  'a completion with a different live claim token loses the fence'
+);
 
 select outcome as diff_complete_outcome, proposal_count as diff_proposal_count
 from private.complete_role_brain_diff(
   :'diff_job_id'::uuid,
   :'diff_ai_run_id'::uuid,
   :'diff_change_set_id'::uuid,
+  :'diff_claim_token'::uuid,
   '00000000-0000-4000-8000-000000001952',
   '{"proposals":[]}'::jsonb,
   pg_catalog.jsonb_build_array(
@@ -787,12 +862,18 @@ from private.request_role_brain_diff(
   '00000000-0000-4000-8000-000000001915'
 ) \gset
 
-select outcome from private.claim_role_brain_diff(:'rejected_job_id'::uuid) \gset rejected_
+select outcome, claim_token::text
+from private.claim_role_brain_diff(
+  :'rejected_job_id'::uuid,
+  '00000000-0000-4000-8000-000000001992'::uuid,
+  120
+) \gset rejected_
 
 select outcome from private.complete_role_brain_diff(
   :'rejected_job_id'::uuid,
   :'rejected_ai_run_id'::uuid,
   :'rejected_change_set_id'::uuid,
+  :'rejected_claim_token'::uuid,
   '00000000-0000-4000-8000-000000001953',
   '{"proposals":[]}'::jsonb,
   pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
@@ -884,7 +965,8 @@ from private.request_role_brain_diff(
   '00000000-0000-4000-8000-000000001919'
 ) \gset
 select is((select outcome from private.claim_role_brain_diff(
-    :'stale_job_id'::uuid) limit 1), 'claimed',
+    :'stale_job_id'::uuid,
+    '00000000-0000-4000-8000-000000001993'::uuid, 120) limit 1), 'claimed',
   'the diff claims the exact requested Brain and transcript pins');
 
 insert into app.role_brain_versions (
@@ -907,6 +989,7 @@ where id = '00000000-0000-4000-8000-000000001941';
 select is((select outcome from private.complete_role_brain_diff(
     :'stale_job_id'::uuid, :'stale_ai_run_id'::uuid,
     :'stale_change_set_id'::uuid,
+    '00000000-0000-4000-8000-000000001993'::uuid,
     '00000000-0000-4000-8000-000000001954',
     '{"proposals":[]}'::jsonb, '[]'::jsonb, 10, 5, 0
   )), 'stale',
@@ -920,8 +1003,8 @@ select results_eq(
     join app.job_runs as job_row on job_row.subject_id = set_row.id
     join app.ai_runs as run_row on run_row.id = set_row.ai_run_id
     where set_row.id = %L::uuid$$, :'stale_change_set_id'),
-  $$values ('stale'::text, 'processing'::text, 'processing'::text, 0)$$,
-  'stale completion retains the claimed recovery boundary without proposals'
+  $$values ('stale'::text, 'cancelled'::text, 'cancelled'::text, 0)$$,
+  'stale completion terminalizes every claimed row without proposals'
 );
 select results_eq(
   $$select current_version_id, latest_approved_version_id
@@ -930,6 +1013,95 @@ select results_eq(
   $$values ('00000000-0000-4000-8000-000000001973'::uuid,
     '00000000-0000-4000-8000-000000001971'::uuid)$$,
   'late completion preserves the winning edit and prior approved pointer'
+);
+
+insert into app.intake_transcripts (
+  id, role_id, version_number, source_kind, raw_text, captured_at,
+  content_checksum, created_by_member_id
+) values (
+  '00000000-0000-4000-8000-000000001955',
+  '00000000-0000-4000-8000-000000001931', 5, 'granola_paste',
+  'Synthetic comparison with an abandoned worker.', '2026-09-05 12:00:00+00',
+  pg_catalog.repeat('7', 64), '00000000-0000-4000-8000-000000001911'
+);
+insert into app.transcript_lines (
+  id, transcript_id, line_number, speaker_label, text, content_checksum
+) values (
+  '00000000-0000-4000-8000-000000001968',
+  '00000000-0000-4000-8000-000000001955', 1, 'Hiring manager',
+  'The abandoned attempt must remain attributable.',
+  pg_catalog.repeat('8', 64)
+);
+select lock_version::text as recovery_brain_lock
+from app.role_brains
+where id = '00000000-0000-4000-8000-000000001941' \gset
+select outcome as recovery_request_outcome, change_set_id::text as recovery_set_id,
+  job_id::text as recovery_job_id, ai_run_id::text as recovery_ai_run_id
+from private.request_role_brain_diff(
+  '00000000-0000-4000-8000-000000001911',
+  '00000000-0000-4000-8000-000000001901',
+  '00000000-0000-4000-8000-000000001931',
+  '00000000-0000-4000-8000-000000001955',
+  '00000000-0000-4000-8000-000000001973',
+  :'recovery_brain_lock'::bigint,
+  '00000000-0000-4000-8000-000000001920',
+  '00000000-0000-4000-8000-000000001921'
+) \gset
+select is(
+  :'recovery_request_outcome'::text, 'created',
+  'an exact current base can queue the abandoned-attempt fixture'
+);
+select is(
+  (select outcome from private.claim_role_brain_diff(
+    :'recovery_job_id'::uuid,
+    '00000000-0000-4000-8000-000000001994'::uuid, 120
+  ) limit 1),
+  'claimed',
+  'the abandoned-attempt fixture owns one live claim'
+);
+update app.job_runs set lease_expires_at = pg_catalog.transaction_timestamp()
+  - interval '1 second'
+where id = :'recovery_job_id'::uuid;
+select is(
+  (select outcome from private.complete_role_brain_diff(
+    :'recovery_job_id'::uuid, :'recovery_ai_run_id'::uuid,
+    :'recovery_set_id'::uuid,
+    '00000000-0000-4000-8000-000000001994'::uuid,
+    '00000000-0000-4000-8000-000000001955'::uuid,
+    '{"proposals":[]}'::jsonb, '[]'::jsonb, 0, 0, 0
+  )),
+  'stale',
+  'an expired matching claimant terminalizes its abandoned attempt'
+);
+select results_eq(
+  pg_catalog.format($$select set_row.status::text, job_row.status::text,
+      run_row.status::text, job_row.claim_token,
+      brain_row.current_version_id, brain_row.latest_approved_version_id
+    from app.role_brain_change_sets as set_row
+    join app.job_runs as job_row on job_row.subject_id = set_row.id
+    join app.ai_runs as run_row on run_row.id = set_row.ai_run_id
+    join app.role_brains as brain_row on brain_row.id = set_row.role_brain_id
+    where set_row.id = %L::uuid$$, :'recovery_set_id'),
+  $$values ('failed'::text, 'failed'::text, 'failed'::text, null::uuid,
+    '00000000-0000-4000-8000-000000001973'::uuid,
+    '00000000-0000-4000-8000-000000001971'::uuid)$$,
+  'expiry terminalizes all attempt rows and preserves both Brain pointers'
+);
+select is(
+  (select outcome from private.claim_role_brain_diff(
+    :'recovery_job_id'::uuid,
+    '00000000-0000-4000-8000-000000001995'::uuid, 120
+  ) limit 1),
+  'stale',
+  'redelivery observes the immutable terminal attempt'
+);
+select is(
+  (select outcome from private.claim_role_brain_diff(
+    :'recovery_job_id'::uuid,
+    '00000000-0000-4000-8000-000000001996'::uuid, 120
+  ) limit 1),
+  'stale',
+  'a second recoverer observes the same immutable terminal attempt'
 );
 
 select * from finish();

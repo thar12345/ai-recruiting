@@ -69,6 +69,7 @@ export type RoleBrainDiffClaim = Readonly<{
     versionNumber: number;
   }>;
   changeSetId: string;
+  claimToken: string;
   companyId: string;
   jobId: string;
   model: string;
@@ -90,12 +91,15 @@ export type RoleBrainDiffClaim = Readonly<{
 }>;
 
 export type ClaimRoleBrainDiffPortResult =
-  | Readonly<{ outcome: "already_completed" | "not_found" | "stale" }>
+  | Readonly<{
+      outcome: "already_completed" | "lease_active" | "not_found" | "stale";
+    }>
   | Readonly<{ claim: RoleBrainDiffClaim; outcome: "claimed" }>;
 
 export type CompleteRoleBrainDiffCommand = Readonly<{
   aiRunId: string;
   changeSetId: string;
+  claimToken: string;
   costMinor: number;
   inputTokenCount: number;
   jobId: string;
@@ -239,6 +243,7 @@ export interface RoleBrainDiffPort {
   ) => Promise<ApplyRoleBrainDiffPortResult>;
   readonly claimRoleBrainDiff: (
     jobId: string,
+    claimToken: string,
   ) => Promise<ClaimRoleBrainDiffPortResult>;
   readonly completeRoleBrainDiff: (
     command: CompleteRoleBrainDiffCommand,
@@ -255,6 +260,7 @@ export interface RoleBrainDiffPort {
     command: Readonly<{
       aiRunId: string;
       changeSetId: string;
+      claimToken: string;
       errorCode: RoleBrainDiffErrorCode;
       jobId: string;
       retryable: boolean;
@@ -302,9 +308,15 @@ export async function runRoleBrainDiff(
   port: RoleBrainDiffPort,
   extractor: RoleBrainDiffExtractorPort,
   jobId: string,
+  claimToken: string,
 ): Promise<RunRoleBrainDiffResult> {
-  if (!uuidPattern.test(jobId)) return safeRunResult(jobId, "not_found");
-  const claimed = await port.claimRoleBrainDiff(jobId);
+  if (!uuidPattern.test(jobId) || !uuidPattern.test(claimToken)) {
+    return safeRunResult(jobId, "not_found");
+  }
+  const claimed = await port.claimRoleBrainDiff(jobId, claimToken);
+  if (claimed.outcome === "lease_active") {
+    return safeRunResult(jobId, "retryable_failure");
+  }
   if (claimed.outcome !== "claimed") {
     return safeRunResult(jobId, claimed.outcome);
   }
@@ -330,6 +342,7 @@ export async function runRoleBrainDiff(
     await port.failRoleBrainDiff({
       aiRunId: claim.aiRunId,
       changeSetId: claim.changeSetId,
+      claimToken: claim.claimToken,
       errorCode: extracted.errorCode,
       jobId,
       retryable: extracted.retryable,
@@ -345,6 +358,7 @@ export async function runRoleBrainDiff(
     await port.failRoleBrainDiff({
       aiRunId: claim.aiRunId,
       changeSetId: claim.changeSetId,
+      claimToken: claim.claimToken,
       errorCode: "role_brain_diff_output_invalid",
       jobId,
       retryable: false,
@@ -363,6 +377,7 @@ export async function runRoleBrainDiff(
     await port.failRoleBrainDiff({
       aiRunId: claim.aiRunId,
       changeSetId: claim.changeSetId,
+      claimToken: claim.claimToken,
       errorCode: "role_brain_diff_evidence_invalid",
       jobId,
       retryable: false,
@@ -374,6 +389,7 @@ export async function runRoleBrainDiff(
   const completed = await port.completeRoleBrainDiff({
     aiRunId: claim.aiRunId,
     changeSetId: claim.changeSetId,
+    claimToken: claim.claimToken,
     costMinor: extracted.costMinor,
     inputTokenCount: extracted.inputTokenCount,
     jobId,

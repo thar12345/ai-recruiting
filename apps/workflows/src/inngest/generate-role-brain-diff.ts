@@ -1,4 +1,5 @@
 import { eventType, type Inngest } from "inngest";
+import { randomUUID } from "node:crypto";
 
 import {
   runRoleBrainDiff,
@@ -42,6 +43,7 @@ export function createGenerateRoleBrainDiff(
           database,
           extractor,
           event.data.recordId,
+          randomUUID(),
         );
         if (attempt.outcome === "retryable_failure") {
           throw new Error("role_brain_diff_retryable");

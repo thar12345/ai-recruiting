@@ -390,7 +390,11 @@ labelled as a weekly sync and can be compared with that exact current version;
 the panel shows grounded before/after/removal proposals, records one accept or
 reject decision per proposal, and applies the reviewed set atomically. Draft or
 stale approval keeps the Sourcing, Candidates, and Outreach controls disabled;
-exact current approval unlocks them, and an applied weekly change relocks them.
+weekly diff workers use bounded leased claims, reject late completions, and
+terminalize a superseded transcript or expired execution without changing Brain
+pointers. Exact-terminal retry remains unavailable until its protected command
+and card state land. Exact current approval unlocks the controls, and an applied
+weekly change relocks them.
 This UI fallback does not guard direct sub-route URLs, and Role lifecycle remains
 Draft. Google-only login, session guards,
 current-Member reauthorization, real

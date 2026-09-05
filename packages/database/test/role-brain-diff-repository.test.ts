@@ -11,6 +11,7 @@ const ids = {
   aiRunId: "00000000-0000-4000-8000-000000000901",
   baseVersionId: "00000000-0000-4000-8000-000000000701",
   changeSetId: "00000000-0000-4000-8000-000000000902",
+  claimToken: "00000000-0000-4000-8000-000000000905",
   companyId: "00000000-0000-4000-8000-000000000401",
   correlationId: "00000000-0000-4000-8000-000000000801",
   evidenceLineId: "00000000-0000-4000-8000-000000000602",
@@ -82,6 +83,7 @@ describe("Role Brain diff repository", () => {
         baseVersionId: ids.baseVersionId,
         baseVersionNumber: 1,
         changeSetId: ids.changeSetId,
+        claimToken: ids.claimToken,
         companyId: ids.companyId,
         jobId: ids.jobId,
         model: "gpt-test",
@@ -105,11 +107,15 @@ describe("Role Brain diff repository", () => {
     ]);
 
     await expect(
-      createRoleBrainDiffRepository(execute).claimRoleBrainDiff(ids.jobId),
+      createRoleBrainDiffRepository(execute).claimRoleBrainDiff(
+        ids.jobId,
+        ids.claimToken,
+      ),
     ).resolves.toMatchObject({
       claim: {
         baseVersion: { id: ids.baseVersionId, versionNumber: 1 },
         changeSetId: ids.changeSetId,
+        claimToken: ids.claimToken,
         transcript: { id: ids.transcriptId },
       },
       outcome: "claimed",

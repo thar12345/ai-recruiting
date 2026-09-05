@@ -331,8 +331,14 @@ applied version. Attempt lineage is immutable, advances by exactly one from a
 failed or dead-lettered predecessor, and permits only one pending or processing
 attempt for the tuple. Generation can make the set reviewable or terminal but
 never changes either Brain version pointer. A base that is no longer current
-marks the set stale rather than rebasing it. The recovery commands that create a
-successor land after this additive storage seam.
+marks the set stale rather than rebasing it. A worker claim carries a stored
+120-second UUID fence and at most six executions. Redelivery keeps a live lease
+retryable and terminalizes an expired claim; a newer transcript terminalizes
+the pinned comparison as stale, and completion or failure with an old token
+changes no row. The Role, Brain,
+change set, job, and AI rows use the same lock order as transcript intake so a
+concurrent upload has one deterministic winner. The protected Member command
+that creates a successor lands after these worker fences.
 
 Ordered `role_brain_change_proposals` rows contain a fixed Brain section, an
 `add`, `change`, or `remove` operation, the existing stable key/checksum where

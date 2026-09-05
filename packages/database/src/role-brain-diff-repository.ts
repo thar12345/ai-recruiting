@@ -169,6 +169,7 @@ const claimKeys = [
   "baseVersionId",
   "baseVersionNumber",
   "changeSetId",
+  "claimToken",
   "companyId",
   "jobId",
   "model",
@@ -191,6 +192,7 @@ function mapClaim(value: unknown): ClaimRoleBrainDiffPortResult {
   const row = rows[0]!;
   if (
     row.outcome === "already_completed" ||
+    row.outcome === "lease_active" ||
     row.outcome === "not_found" ||
     row.outcome === "stale"
   ) {
@@ -199,6 +201,7 @@ function mapClaim(value: unknown): ClaimRoleBrainDiffPortResult {
   const jobId = readUuid(row.jobId);
   const aiRunId = readUuid(row.aiRunId);
   const changeSetId = readUuid(row.changeSetId);
+  const claimToken = readUuid(row.claimToken);
   const roleId = readUuid(row.roleId);
   const companyId = readUuid(row.companyId);
   const roleBrainId = readUuid(row.roleBrainId);
@@ -211,6 +214,7 @@ function mapClaim(value: unknown): ClaimRoleBrainDiffPortResult {
     jobId === null ||
     aiRunId === null ||
     changeSetId === null ||
+    claimToken === null ||
     roleId === null ||
     companyId === null ||
     roleBrainId === null ||
@@ -283,6 +287,7 @@ function mapClaim(value: unknown): ClaimRoleBrainDiffPortResult {
         versionNumber: baseVersionNumber,
       }),
       changeSetId,
+      claimToken,
       companyId,
       jobId,
       model: row.model,
@@ -659,10 +664,13 @@ export function createRoleBrainDiffRepository(
         throw createError();
       }
     },
-    async claimRoleBrainDiff(jobId: string) {
+    async claimRoleBrainDiff(jobId: string, claimToken: string) {
       try {
         const canonical = normalizeUuid(jobId);
-        if (canonical === null) return Object.freeze({ outcome: "not_found" });
+        const canonicalToken = normalizeUuid(claimToken);
+        if (canonical === null || canonicalToken === null) {
+          return Object.freeze({ outcome: "not_found" });
+        }
         const rows = await execute`
           select outcome, job_id as "jobId", ai_run_id as "aiRunId",
             change_set_id as "changeSetId", role_id as "roleId",
@@ -673,8 +681,11 @@ export function createRoleBrainDiffRepository(
             prompt_template as "promptTemplate",
             output_schema_json as "outputSchema", schema_version as "schemaVersion",
             base_items_json as "baseItems",
-            transcript_lines_json as "transcriptLines"
-          from private.claim_role_brain_diff(${canonical}::uuid)
+            transcript_lines_json as "transcriptLines",
+            claim_token as "claimToken"
+          from private.claim_role_brain_diff(
+            ${canonical}::uuid, ${canonicalToken}::uuid, 120::integer
+          )
         `;
         return mapClaim(rows);
       } catch {
@@ -687,6 +698,7 @@ export function createRoleBrainDiffRepository(
           command.jobId,
           command.aiRunId,
           command.changeSetId,
+          command.claimToken,
           command.transcriptId,
         ].map(normalizeUuid);
         if (
@@ -704,7 +716,8 @@ export function createRoleBrainDiffRepository(
           select outcome, proposal_count as "proposalCount"
           from private.complete_role_brain_diff(
             ${values[0]}::uuid, ${values[1]}::uuid, ${values[2]}::uuid,
-            ${values[3]}::uuid, ${JSON.stringify(command.output)}::jsonb,
+            ${values[3]}::uuid, ${values[4]}::uuid,
+            ${JSON.stringify(command.output)}::jsonb,
             ${JSON.stringify(command.proposals)}::jsonb,
             ${command.inputTokenCount}::integer,
             ${command.outputTokenCount}::integer, ${command.costMinor}::bigint
@@ -779,6 +792,7 @@ export function createRoleBrainDiffRepository(
           command.jobId,
           command.aiRunId,
           command.changeSetId,
+          command.claimToken,
         ].map(normalizeUuid);
         if (values.some((value) => value === null)) {
           return Object.freeze({ outcome: "not_found" as const });
@@ -786,6 +800,7 @@ export function createRoleBrainDiffRepository(
         const rows = await execute`
           select outcome from private.fail_role_brain_diff(
             ${values[0]}::uuid, ${values[1]}::uuid, ${values[2]}::uuid,
+            ${values[3]}::uuid,
             ${command.errorCode satisfies RoleBrainDiffErrorCode}::text,
             ${command.retryable}::boolean
           )

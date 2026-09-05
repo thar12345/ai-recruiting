@@ -16,6 +16,7 @@ const ids = Object.freeze({
   aiRunId: "00000000-0000-4000-8000-000000000003",
   baseVersionId: "00000000-0000-4000-8000-000000000004",
   changeSetId: "00000000-0000-4000-8000-000000000005",
+  claimToken: "00000000-0000-4000-8000-000000000017",
   companyId: "00000000-0000-4000-8000-000000000006",
   correlationId: "00000000-0000-4000-8000-000000000007",
   idempotencyKey: "00000000-0000-4000-8000-000000000008",
@@ -44,6 +45,7 @@ const claim = Object.freeze({
     versionNumber: 1,
   }),
   changeSetId: ids.changeSetId,
+  claimToken: ids.claimToken,
   companyId: ids.companyId,
   jobId: ids.jobId,
   model: "test-model",
@@ -99,6 +101,23 @@ function extractor(output: unknown): RoleBrainDiffExtractorPort {
 }
 
 describe("runRoleBrainDiff", () => {
+  it("keeps a live leased execution retryable without calling the provider", async () => {
+    const extractDiff = vi.fn();
+    await expect(
+      runRoleBrainDiff(
+        port({
+          claimRoleBrainDiff: vi
+            .fn()
+            .mockResolvedValue({ outcome: "lease_active" }),
+        }),
+        { extractDiff },
+        ids.jobId,
+        ids.claimToken,
+      ),
+    ).resolves.toMatchObject({ outcome: "retryable_failure" });
+    expect(extractDiff).not.toHaveBeenCalled();
+  });
+
   it("grounds and persists a synthetic reviewable proposal set", async () => {
     const completeRoleBrainDiff = vi.fn().mockResolvedValue({
       outcome: "completed",
@@ -126,6 +145,7 @@ describe("runRoleBrainDiff", () => {
           ],
         }),
         ids.jobId,
+        ids.claimToken,
       ),
     ).resolves.toEqual({
       changeSetId: ids.changeSetId,
@@ -136,6 +156,7 @@ describe("runRoleBrainDiff", () => {
     expect(completeRoleBrainDiff).toHaveBeenCalledWith(
       expect.objectContaining({
         changeSetId: ids.changeSetId,
+        claimToken: ids.claimToken,
         proposals: [
           expect.objectContaining({
             targetStableKey: "must_have:1",
@@ -158,10 +179,12 @@ describe("runRoleBrainDiff", () => {
       }),
       extractor({ proposals: [{ transcriptText: "not allowed" }] }),
       ids.jobId,
+      ids.claimToken,
     );
     expect(result.outcome).toBe("failed");
     expect(failRoleBrainDiff).toHaveBeenCalledWith(
       expect.objectContaining({
+        claimToken: ids.claimToken,
         errorCode: "role_brain_diff_output_invalid",
         retryable: false,
       }),
@@ -184,6 +207,7 @@ describe("runRoleBrainDiff", () => {
         }),
       },
       ids.jobId,
+      ids.claimToken,
     );
     expect(result).toEqual({
       changeSetId: ids.changeSetId,
@@ -210,6 +234,7 @@ describe("runRoleBrainDiff", () => {
         }),
         extractor({ proposals: [] }),
         ids.jobId,
+        ids.claimToken,
       ),
     ).resolves.toEqual({
       changeSetId: ids.changeSetId,
@@ -257,11 +282,13 @@ describe("runRoleBrainDiff", () => {
           }),
           extractor({ proposals: [proposal] }),
           ids.jobId,
+          ids.claimToken,
         ),
       ).resolves.toMatchObject({ outcome: "failed", proposalCount: 0 });
       expect(completeRoleBrainDiff).not.toHaveBeenCalled();
       expect(failRoleBrainDiff).toHaveBeenCalledWith(
         expect.objectContaining({
+          claimToken: ids.claimToken,
           errorCode: "role_brain_diff_evidence_invalid",
           retryable: false,
         }),

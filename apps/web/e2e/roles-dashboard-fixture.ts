@@ -613,9 +613,12 @@ export async function createRoleBrainWeeklyDiffFixture(
           if (request?.outcome !== "created") {
             fail("weekly diff request was not created");
           }
+          const claimToken = randomUUID();
           const claimed = await owner.query<{ outcome: string }>(
-            `select outcome from private.claim_role_brain_diff($1::uuid)`,
-            [request.job_id],
+            `select outcome from private.claim_role_brain_diff(
+               $1::uuid, $2::uuid, 120::integer
+             )`,
+            [request.job_id, claimToken],
           );
           if (claimed.rows[0]?.outcome !== "claimed") {
             fail("weekly diff request was not claimed");
@@ -623,10 +626,15 @@ export async function createRoleBrainWeeklyDiffFixture(
           if (input.state === "failed") {
             const failed = await owner.query<{ outcome: string }>(
               `select outcome from private.fail_role_brain_diff(
-                 $1::uuid, $2::uuid, $3::uuid,
+                 $1::uuid, $2::uuid, $3::uuid, $4::uuid,
                  'provider_rate_limited', false
                )`,
-              [request.job_id, request.ai_run_id, request.change_set_id],
+              [
+                request.job_id,
+                request.ai_run_id,
+                request.change_set_id,
+                claimToken,
+              ],
             );
             if (failed.rows[0]?.outcome !== "failed") {
               fail("weekly diff request did not enter the failed state");
@@ -682,13 +690,14 @@ export async function createRoleBrainWeeklyDiffFixture(
                 ];
           const completed = await owner.query<{ outcome: string }>(
             `select outcome from private.complete_role_brain_diff(
-               $1::uuid, $2::uuid, $3::uuid, $4::uuid,
-               '{"proposals":[]}'::jsonb, $5::jsonb, 10, 5, 0
+               $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
+               '{"proposals":[]}'::jsonb, $6::jsonb, 10, 5, 0
              )`,
             [
               request.job_id,
               request.ai_run_id,
               request.change_set_id,
+              claimToken,
               transcriptId,
               JSON.stringify(proposals),
             ],

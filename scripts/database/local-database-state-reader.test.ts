@@ -11,9 +11,9 @@ import {
 import { verifyLocalDatabaseState } from "./local-database-state.js";
 import type { MigrationFile } from "./migration-contract.js";
 
-const version = "20260904120000";
-const minimumRuntimeVersion = "20260904110000";
-const name = "add_role_brain_diff_attempt_lineage";
+const version = "20260904130000";
+const minimumRuntimeVersion = "20260904130000";
+const name = "fence_role_brain_diff_workers";
 const statements = ["select 1", "select 'é'"] as const;
 const plantedSecret = "planted-sensitive-database-value";
 
