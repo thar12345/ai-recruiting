@@ -191,7 +191,9 @@ export function planReviewedPromptLifecycle(
         action: prompt.lifecycle === "active" ? "already_active" : "activate",
         capability: expected.capability,
         promptId: expected.id,
-        retirePromptIds: Object.freeze(active.map((row) => row.id).sort()),
+        retirePromptIds: Object.freeze(
+          active.map((row) => row.id).filter((id) => id !== expected.id),
+        ),
       }),
     );
   }

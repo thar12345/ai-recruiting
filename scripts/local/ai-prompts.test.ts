@@ -131,13 +131,10 @@ test("plans exact activation, replacement, and idempotent active state", () => {
       },
     ],
   );
-  assert.equal(
-    planReviewedPromptLifecycle(
-      [promptRow(expected, "active")],
-      [expected],
-    )?.[0]?.action,
-    "already_active",
-  );
+  const active = promptRow(expected, "active");
+  const replayPlan = planReviewedPromptLifecycle([active], [expected])?.[0];
+  assert.equal(replayPlan?.action, "already_active");
+  assert.deepEqual(replayPlan?.retirePromptIds, []);
 });
 
 test("rejects retired, changed, missing, and conflicting prompt state", () => {
