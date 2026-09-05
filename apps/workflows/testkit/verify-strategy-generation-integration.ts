@@ -994,7 +994,7 @@ async function exerciseStrategyWorkflow(
   }
 
   const agentMessage =
-    "Adjust the first positive review criterion for this Strategy.";
+    "Yes, raise the first positive review criterion for this Strategy.";
   const submitted = await submitStrategyAgentMessage(web, {
     actorAuthUserId: fixture.authUserId,
     actorMemberId: fixture.memberId,
@@ -1070,6 +1070,27 @@ async function exerciseStrategyWorkflow(
     responseResult.proposalStatus !== "pending" ||
     typeof responseResult.sourceCount !== "number" ||
     responseResult.sourceCount < 1 ||
+    harness.strategyAgent.invocationCount() !== 1
+  ) {
+    fail();
+  }
+
+  const responseReplay = await harness.responderEngine.execute({
+    events: [
+      {
+        data: agentEnvelope.data,
+        name: "provena/strategy-agent.respond.requested.v1",
+      },
+    ],
+  });
+  const responseReplayResult = requireRecord(responseReplay.result);
+  if (
+    responseReplay.error !== undefined ||
+    responseReplayResult.outcome !== "completed" ||
+    responseReplayResult.assistantMessageId !==
+      responseResult.assistantMessageId ||
+    responseReplayResult.proposalId !== responseResult.proposalId ||
+    responseReplayResult.proposalStatus !== "pending" ||
     harness.strategyAgent.invocationCount() !== 1
   ) {
     fail();

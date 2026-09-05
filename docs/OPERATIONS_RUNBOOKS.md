@@ -847,6 +847,54 @@ best-effort and the outbox row remains authoritative.
    counts appear in logs. Use the test-only local integration journey to verify
    a code correction; never inject its fake into the production route.
 
+### Strategy agent provider-readiness record
+
+The inactive Strategy agent was rechecked on 2026-09-05 against the official
+[GPT-5.6 Terra model card](https://developers.openai.com/api/docs/models/gpt-5.6-terra),
+[Responses request reference](https://developers.openai.com/api/reference/resources/responses/methods/create),
+and [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs).
+The selected model documents Responses and Structured Outputs support and a
+128,000-token maximum output. Provena's 32,768-token agent ceiling is within
+that provider limit. The agent schema is covered by the same checked strictness,
+property-count, structural-string and ten-level depth limits as generation.
+
+The exact request is one foreground Responses call with the prompt-pinned model
+and template, immutable schema-v1 strict JSON format, `reasoning.effort: low`,
+`background: false`, `stream: false`, `store: false`, `tools: []`,
+`tool_choice: none`, a 30-second client timeout and abort signal, and zero SDK
+retries. The complete pinned conversation, Strategy-version history, current
+Strategy and Brain inputs are sent as compact JSON without the stored prompt.
+They are never truncated, summarized or replaced with a newer base. Submission
+fails explicitly when the lossless envelope exceeds 250,000 code points,
+900,000 UTF-8 bytes, 1,000 messages or 1,000 Strategy versions.
+
+The checked four-outcome cohort covers a grounded answer with injection text
+treated as data, visible pushback on a Role Brain disagreement, an evidence-free
+scope refusal, and a complete Criteria after-state proposal. The offline review
+separately rejects an invented source, a valid source that does not support its
+claim, and any attempted approval embedded in Member text. A response and its
+replay leave the Strategy pointer unchanged. Only the protected exact-base
+confirmation command can append one version and one Feedback Event; warning
+proposals also require explicit contradiction acknowledgement. Confirmation
+preserves the prior grounding of unchanged items, including direct-edit
+reasons, and attributes only changed or new items to the originating Member
+message.
+
+Before A14 enables the agent locally, its exact approval record must add project
+entitlement and strict-schema preflight, reported input and output tokens,
+measured duration, estimated cost and semantic scores for the approved
+synthetic cohort. It must exercise the independent agent gate, inactive and
+retired prompt refusal, safe provider failures and exact terminal retry through
+the checked fake-backed dispatch route. Direct Strategy editing and approval
+must remain usable while agent execution is unavailable.
+
+If agent behavior regresses, pause `respond-to-strategy-message-v1`, record any
+invocation already in flight, clear only `A4_STRATEGY_AGENT_AI_ENABLED`, deploy
+the unavailable composition and resume the consumer. Leave the generation gate
+unchanged unless its own evidence fails. Preserve conversation, proposal,
+decision, version, Feedback, job, AI-run and outbox history; fenced completion
+still decides whether an already-started result is current.
+
 ### Strategy agent safe-state triage
 
 The built workflows route selects OpenAI for this capability only when
