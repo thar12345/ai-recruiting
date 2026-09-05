@@ -121,9 +121,13 @@ and application preserves the prior approved pointer and relocks the tabs.
 Missing configuration, provider credits, refusal, timeout, invalid output, and
 exhausted retries are controlled visible states. Local and CI tests use
 synthetic transcripts and fake provider responses. Initial extraction uses a
-two-minute database lease and exact claim token. Superseded pending work and
-expired claims are retained as terminal history; an active Member can use the
-visible Retry action to retire the exact old attempt and create fresh intent.
+two-minute database lease and exact claim token. Guarded local A14 canaries and
+the A15 live-workflow acceptance run exercised initial generation and weekly
+diff with synthetic transcripts through the reviewed provider adapters and
+production application use cases. Those manual runs did not activate a hosted
+path or persist product data. Superseded pending work and expired claims are
+retained as terminal history; an active Member can use the visible Retry action
+to retire the exact old attempt and create fresh intent.
 Weekly diff attempts retain exact transcript/base lineage. Their protected retry
 command creates at most one IDs-only, causally linked successor from an exact
 failed or dead-lettered attempt; its card action is not live yet.
@@ -156,13 +160,15 @@ and late-completion paths converge without changing a newer pointer. Production
 composition selects the reviewed OpenAI Strategy generator and agent ports
 independently only when that capability's exact-`1`, default-off gate and the
 shared workflows-only key are both present; every other branch injects the same
-unavailable port. The latest reviewed prompt rows remain inactive, and no hosted gate
-or provider account was activated. Guarded local A14 Strategy generation
-canaries have contacted the reviewed provider account; the Strategy-agent
-v1 canary passed its provider schema but failed checked semantic review, and the
-guarded v2 continuation passed both schema and exact semantic review. Only test
-factories inject deterministic fakes. The
-Role Sourcing page is now a live A4 exception. An active Member loads
+unavailable port. The latest reviewed prompt rows remain inactive, and no
+hosted gate or provider account was activated. Guarded local A14 canaries and
+the A15 live-workflow acceptance run contacted the reviewed provider account
+with synthetic inputs. The final Strategy generation and Strategy-agent cases
+passed the production application schema, grounding and semantic checks;
+earlier failed canary evidence remains immutable. These manual calls did not
+activate prompts, persist product data or run through a hosted workflow. Only
+test factories inject deterministic fakes. The Role Sourcing page is now a live
+A4 exception. An active Member loads
 the exact persisted Strategy workspace, can queue generation from the exact
 approved/current Brain pair, and can retry only the exact eligible terminal job;
 the actions carry no prompt control and wake the already-persisted A4 outbox
@@ -237,10 +243,13 @@ machine section when new research is unknown, and loses to any intervening
 edit through exact pointer/lock fencing. All-human work skips without an AI
 run, and no-change results retain usage evidence without a redundant version.
 Local and CI tests use synthetic evaluation cases and injected fake provider
-responses, never paid calls. This stack did not deploy A3, activate a hosted
-provider account, call OpenAI live, or add Crunchbase. The Companies home remains
-deterministic preview data, but its Warp and Nimbus rows are labelled and
-non-navigable so they cannot masquerade as persisted Company detail.
+responses. Guarded local A14 canaries and the A15 live-workflow acceptance run
+performed paid Company Brain requests with synthetic public-grounding and
+honest-unknown inputs; both final cases passed the production application
+schema, grounding and semantic checks. They did not deploy A3, activate a hosted
+provider account, persist product data or add Crunchbase. The Companies home
+remains deterministic preview data, but its Warp and Nimbus rows are labelled
+and non-navigable so they cannot masquerade as persisted Company detail.
 
 ### Company suppression, Auth, and Settings
 

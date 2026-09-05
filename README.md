@@ -186,8 +186,11 @@ operational summaries. Initial extraction pins `gpt-5.6-luna`, sends the full
 bounded transcript in one foreground request with truncation disabled, and
 projects the unsupported `uniqueItems` keyword out of the provider schema while
 retaining duplicate-evidence enforcement at the runtime boundary. This request
-has provider-free compatibility coverage; account acceptance remains pending the
-separately authorized canary. Initial extraction claims carry a database-enforced
+has provider-free compatibility coverage. Guarded local A14 canaries and the A15
+live-workflow acceptance run also passed initial generation and weekly diff with
+synthetic transcripts through the reviewed provider adapters and production
+application use cases. They did not activate a hosted path or persist product
+data. Initial extraction claims carry a database-enforced
 two-minute lease and token through completion or failure. A superseded pending
 request or expired claim is retained as terminal history; the visible Retry action
 atomically retires that exact attempt before creating one fresh durable request.
@@ -223,12 +226,13 @@ the reviewed OpenAI generator or agent independently only when that
 capability's exact-`1`, default-off gate and the shared workflows-only key are
 both present; otherwise it injects the same unavailable port. The reviewed
 Strategy generation prompt v3 and Strategy-agent prompt v2 remain inactive;
-their immutable predecessors remain stored. No hosted gate
-or provider account was activated. Guarded local A14 Strategy generation
-canaries have contacted the reviewed provider account; the Strategy-agent
-v1 canary passed its provider schema but failed checked semantic review, and the
-guarded v2 continuation passed both schema and exact semantic review. The live
-Role Sourcing page loads that persisted
+their immutable predecessors remain stored. No hosted gate or provider account
+was activated. Guarded local A14 canaries and the A15 live-workflow acceptance
+run contacted the reviewed provider account with synthetic inputs. The final
+Strategy generation and Strategy-agent cases passed the production application
+schema, grounding and semantic checks; earlier failed canary evidence remains
+immutable. These manual calls did not activate prompts, persist product data or
+run through a hosted workflow. The live Role Sourcing page loads that persisted
 workspace through an active-Member-pair-checked read and submits exact generation
 or eligible retry
 commands without accepting a prompt. It distinguishes queued, processing,
@@ -382,11 +386,14 @@ keeps supported machine facts when a new result is unknown, and treats an
 intervening edit as stale. Active Members can request due refreshes, retry an
 exact terminal refresh, and explicitly re-research unedited legacy sections.
 All-human and no-change outcomes create no redundant Brain version. These A3
-paths are checked with synthetic data and injected provider fakes; no hosted A3
-rollout, provider-account activation, live OpenAI request, or Crunchbase
-integration was performed by this stack. `/companies` remains a deterministic,
-clearly labelled preview; its sample rows do not navigate into the persisted
-detail route.
+paths are checked with synthetic data and injected provider fakes. Guarded local
+A14 canaries and the A15 live-workflow acceptance run performed paid Company
+Brain requests with synthetic public-grounding and honest-unknown inputs; both
+final cases passed the production application schema, grounding and semantic
+checks. No hosted A3 rollout, provider-account activation, persisted product
+data or Crunchbase integration was performed by these runs. `/companies`
+remains a deterministic, clearly labelled preview; its sample rows do not
+navigate into the persisted detail route.
 The activity column is explicitly unavailable pending B-A1-READ. The live
 Overview keeps unread setup facts unavailable rather than treating fixture
 values as stored truth. Its publish checklist contains only JD, Slack channel,
