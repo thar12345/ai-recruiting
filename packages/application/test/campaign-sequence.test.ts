@@ -187,6 +187,12 @@ describe("preparing a sequence for storage", () => {
   it("stores the sanitised body and only the first step's subject", () => {
     const prepared = prepareCampaignSequence(sanitizer(), twoSteps);
     expect(prepared).toEqual({
+      // What the sanitiser saw, for a caller that has to judge the copy rather
+      // than only store it. The drafting agent's grounding check reads these.
+      bodies: [
+        { links: [], model: [] },
+        { links: [], model: [] },
+      ],
       ok: true,
       steps: [
         {

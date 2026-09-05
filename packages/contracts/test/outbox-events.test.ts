@@ -30,6 +30,7 @@ function envelope(
 describe("outbox event registry", () => {
   it("registers only the events checked slices produce or consume", () => {
     expect(outboxEventNames).toEqual([
+      "provena/campaign-copy.draft.requested.v1",
       "provena/company-brain.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-command.execute.requested.v1",
@@ -42,6 +43,50 @@ describe("outbox event registry", () => {
       "provena/strategy.generate.requested.v1",
       "provena/webhook.process.requested.v1",
     ]);
+  });
+
+  it("routes campaign copy drafting through the generic lane on identifiers alone", () => {
+    const payload = envelope({
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(
+      validateOutboxEvent(
+        "provena/campaign-copy.draft.requested.v1",
+        1,
+        payload,
+      ),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+
+    // Registering the name is the whole routing decision: the generic
+    // dispatcher claims every registered name the A2 and A3 sets do not.
+    expect(genericOutboxEventNames).toContain(
+      "provena/campaign-copy.draft.requested.v1",
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      "provena/campaign-copy.draft.requested.v1",
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      "provena/campaign-copy.draft.requested.v1",
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      // The requested days, the step count and the redraft complaint are
+      // reloaded in the claim; a strict envelope is what keeps them out.
+      { ...payload, requestedDayOffsets: [0, 3] },
+      { ...payload, redraftReason: "Too formal." },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          "provena/campaign-copy.draft.requested.v1",
+          1,
+          invalid,
+        ),
+      ).toMatchObject({ ok: false });
+    }
   });
 
   it("requires the exact A2 Role Brain generation identifiers", () => {
@@ -246,6 +291,7 @@ describe("outbox event registry", () => {
       "provena/strategy.generate.requested.v1",
     ]);
     expect(genericOutboxEventNames).toEqual([
+      "provena/campaign-copy.draft.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-command.execute.requested.v1",
       "provena/provider.reconcile.requested.v1",

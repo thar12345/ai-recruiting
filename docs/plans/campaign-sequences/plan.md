@@ -571,7 +571,7 @@ fire before the adapter exists, and each half is reviewable on its own.
 
 - [ ] Each of the six states renders its own named message and keeps the manual path open.
 - [ ] Invalid output and failed grounding persist **no version**.
-- [ ] A second draft request while one is in flight is refused by the partial unique index.
+- [ ] A second draft request while one is in flight is refused by the one-active unique index.
 - [ ] `store: false` and `maxRetries: 0` are asserted on the request object.
 - [ ] `route.test.ts`'s `function_count` and its sorted id/trigger list are updated.
 - [ ] A redraft without a reason is refused by the extended `feedback_events_reason_check`.

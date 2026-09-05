@@ -12,6 +12,7 @@ values
   ('ai_run_sources'),
   ('ai_runs'),
   ('audit_events'),
+  ('campaign_copy_drafts'),
   ('campaign_memberships'),
   ('campaign_publication_batches'),
   ('campaign_steps'),
@@ -130,7 +131,7 @@ select is(
     )
     from expected_v1_product_tables as expected
   ),
-  'the application schema contains exactly the 101 accepted product tables'
+  'the application schema contains exactly the 102 accepted product tables'
 );
 
 select is(
@@ -472,6 +473,8 @@ insert into expected_v1_critical_checks (table_name, constraint_name)
 values
   ('ai_prompt_versions', 'ai_prompt_versions_lifecycle_check'),
   ('candidacies', 'candidacies_tier_check'),
+  ('campaign_copy_drafts', 'campaign_copy_drafts_error_code_check'),
+  ('campaign_copy_drafts', 'campaign_copy_drafts_outcome_check'),
   ('campaign_memberships', 'campaign_memberships_status_fields_check'),
   ('campaign_steps', 'campaign_steps_body_markup_check'),
   ('campaign_steps', 'campaign_steps_subject_check'),

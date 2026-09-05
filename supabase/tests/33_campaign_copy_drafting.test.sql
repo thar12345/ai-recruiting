@@ -1,0 +1,1382 @@
+-- An agent drafts a Role's sequence. Every outcome the five commands
+-- distinguish is asserted here, and every shape the draft row may not take is
+-- asserted twice -- once through the command, which names the refusal, and once
+-- through a direct insert, which is what a hand-crafted request would reach.
+begin;
+
+select plan(58);
+
+select ok(
+  exists (
+    select 1
+    from app.schema_revisions as revision
+    where revision.revision = '20260904130000'
+      and revision.minimum_runtime_revision = '20260827114317'
+      and revision.release_sha is null
+  ),
+  'campaign copy drafting records an additive schema revision'
+);
+
+-- ---------------------------------------------------------------------------
+-- The functions this migration installs
+-- ---------------------------------------------------------------------------
+
+select is(
+  (
+    select pg_catalog.array_agg(
+      function_row.proname
+      || ':' || pg_catalog.pg_get_userbyid(function_row.proowner)
+      || ':' || function_row.prosecdef::text
+      || ':' || pg_catalog.array_to_string(function_row.proconfig, ',')
+      order by function_row.proname
+    )
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid in (
+      pg_catalog.to_regprocedure('private.claim_campaign_copy_draft(uuid)'),
+      pg_catalog.to_regprocedure(
+        'private.complete_campaign_copy_draft(uuid,uuid,jsonb,jsonb,jsonb,'
+        || 'integer,integer,bigint)'
+      ),
+      pg_catalog.to_regprocedure(
+        'private.dead_letter_campaign_copy_draft(uuid)'
+      ),
+      pg_catalog.to_regprocedure(
+        'private.fail_campaign_copy_draft(uuid,uuid,text,boolean)'
+      ),
+      pg_catalog.to_regprocedure(
+        'private.request_campaign_copy_draft(uuid,uuid,uuid,text,uuid,smallint,'
+        || 'jsonb,text,uuid,uuid)'
+      )
+    )
+  ),
+  array[
+    'claim_campaign_copy_draft:provena_migrator:true:search_path=""',
+    'complete_campaign_copy_draft:provena_migrator:true:search_path=""',
+    'dead_letter_campaign_copy_draft:provena_migrator:true:search_path=""',
+    'fail_campaign_copy_draft:provena_migrator:true:search_path=""',
+    'request_campaign_copy_draft:provena_migrator:true:search_path=""'
+  ]::text[],
+  'every new function is migrator-owned, definer, with an empty search path'
+);
+
+-- Asking for a draft is a CPL action; running one is the worker's. Neither
+-- identity may reach the other's half.
+select ok(
+  pg_catalog.has_function_privilege(
+    'provena_web',
+    'private.request_campaign_copy_draft(uuid,uuid,uuid,text,uuid,smallint,'
+    || 'jsonb,text,uuid,uuid)',
+    'EXECUTE'
+  ),
+  'the web runtime may ask for a draft'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from pg_catalog.unnest(
+      array[
+        'private.claim_campaign_copy_draft(uuid)',
+        'private.complete_campaign_copy_draft(uuid,uuid,jsonb,jsonb,jsonb,'
+        || 'integer,integer,bigint)',
+        'private.dead_letter_campaign_copy_draft(uuid)',
+        'private.fail_campaign_copy_draft(uuid,uuid,text,boolean)'
+      ]
+    ) as signatures(signature)
+    where pg_catalog.has_function_privilege(
+      'provena_worker', signatures.signature, 'EXECUTE'
+    )
+  ),
+  4,
+  'the worker runtime runs the claim, completion, failure and dead-letter'
+);
+
+select ok(
+  not exists (
+    select 1
+    from pg_catalog.unnest(
+      array[
+        'public', 'anon', 'authenticated', 'service_role', 'authenticator',
+        'supabase_auth_admin', 'provena_backup'
+      ]
+    ) as role_names(role_name)
+    cross join pg_catalog.unnest(
+      array[
+        'private.claim_campaign_copy_draft(uuid)',
+        'private.complete_campaign_copy_draft(uuid,uuid,jsonb,jsonb,jsonb,'
+        || 'integer,integer,bigint)',
+        'private.dead_letter_campaign_copy_draft(uuid)',
+        'private.fail_campaign_copy_draft(uuid,uuid,text,boolean)',
+        'private.request_campaign_copy_draft(uuid,uuid,uuid,text,uuid,smallint,'
+        || 'jsonb,text,uuid,uuid)'
+      ]
+    ) as signatures(signature)
+    where pg_catalog.has_function_privilege(
+      role_names.role_name, signatures.signature, 'EXECUTE'
+    )
+  ),
+  'no other identity executes any drafting command'
+);
+
+select ok(
+  pg_catalog.has_function_privilege(
+    'provena_web', 'private.claim_campaign_copy_draft(uuid)', 'EXECUTE'
+  ) is false,
+  'the web runtime cannot claim a draft'
+);
+
+select ok(
+  pg_catalog.has_function_privilege(
+    'provena_worker',
+    'private.request_campaign_copy_draft(uuid,uuid,uuid,text,uuid,smallint,'
+    || 'jsonb,text,uuid,uuid)',
+    'EXECUTE'
+  ) is false,
+  'the worker cannot ask for a draft on a Member''s behalf'
+);
+
+-- ---------------------------------------------------------------------------
+-- The table
+-- ---------------------------------------------------------------------------
+
+select ok(
+  (
+    select relation.relrowsecurity
+    from pg_catalog.pg_class as relation
+    where relation.oid = pg_catalog.to_regclass('app.campaign_copy_drafts')
+  ),
+  'row-level security is enabled on the draft table'
+);
+
+select ok(
+  not exists (
+    select 1
+    from pg_catalog.unnest(
+      array[
+        'public', 'anon', 'authenticated', 'service_role', 'authenticator',
+        'supabase_auth_admin', 'provena_web', 'provena_worker'
+      ]
+    ) as role_names(role_name)
+    where pg_catalog.has_table_privilege(
+      role_names.role_name, 'app.campaign_copy_drafts', 'SELECT'
+    )
+  ),
+  'no runtime identity reads the draft table directly'
+);
+
+select ok(
+  pg_catalog.has_table_privilege(
+    'provena_backup', 'app.campaign_copy_drafts', 'SELECT'
+  )
+  and exists (
+    select 1
+    from pg_catalog.pg_policy as policy
+    where policy.polrelid = pg_catalog.to_regclass('app.campaign_copy_drafts')
+      and policy.polname = 'campaign_copy_drafts_backup_select'
+  ),
+  'the backup group exports the draft table through a read-all policy'
+);
+
+select ok(
+  exists (
+    select 1
+    from pg_catalog.pg_index as index_row
+    inner join pg_catalog.pg_attribute as indexed_column
+      on indexed_column.attrelid = index_row.indrelid
+      and indexed_column.attnum = index_row.indkey[0]
+    inner join pg_catalog.pg_attrdef as generation_row
+      on generation_row.adrelid = indexed_column.attrelid
+      and generation_row.adnum = indexed_column.attnum
+    where index_row.indexrelid
+        = pg_catalog.to_regclass('app.campaign_copy_drafts_one_active_key')
+      and index_row.indisunique
+      and index_row.indnatts = 1
+      and indexed_column.attname = 'active_campaign_id'
+      and indexed_column.attgenerated::text = 's'
+      and pg_catalog.pg_get_expr(
+        generation_row.adbin, generation_row.adrelid
+      ) like '%campaign_id%'
+      and pg_catalog.pg_get_expr(
+        generation_row.adbin, generation_row.adrelid
+      ) like '%pending%'
+      and pg_catalog.pg_get_expr(
+        generation_row.adbin, generation_row.adrelid
+      ) like '%processing%'
+  ),
+  'one draft per campaign may be in flight, by unique index over the '
+    || 'generated in-flight column'
+);
+
+select is(
+  (
+    select prompt_row.provider || ':' || prompt_row.model_default
+      || ':' || (prompt_row.output_schema_json -> 'properties' -> 'steps'
+        ->> 'maxItems')
+    from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'campaign_copy_generation'
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is null
+  ),
+  'openai:gpt-5.6-luna:3',
+  'exactly one active prompt version carries the reviewed model and schema'
+);
+
+-- ---------------------------------------------------------------------------
+-- Fixtures
+-- ---------------------------------------------------------------------------
+
+insert into auth.users (id)
+values
+  ('00000000-0000-4000-8000-000000006001'),
+  ('00000000-0000-4000-8000-000000006002');
+
+set local role provena_migrator;
+
+insert into app.members (id, auth_user_id, email, display_name)
+values (
+  '00000000-0000-4000-8000-000000006011',
+  '00000000-0000-4000-8000-000000006001',
+  'drafting-fixture@example.com',
+  'Drafting CPL'
+);
+
+insert into app.members (
+  id, auth_user_id, email, display_name, status, revoked_at
+)
+values (
+  '00000000-0000-4000-8000-000000006012',
+  '00000000-0000-4000-8000-000000006002',
+  'drafting-revoked@example.com',
+  'Drafting Revoked',
+  'revoked',
+  pg_catalog.transaction_timestamp()
+);
+
+insert into app.companies (
+  id, name, slug, primary_domain, time_zone, created_by_member_id
+)
+values (
+  '00000000-0000-4000-8000-000000006021',
+  'Drafting Fixture',
+  'drafting-fixture',
+  'warp.example',
+  'America/New_York',
+  '00000000-0000-4000-8000-000000006011'
+);
+
+-- One Role per state the request command distinguishes, so no assertion has to
+-- undo another one's setup.
+insert into app.roles (
+  id, company_id, title, status, time_zone, created_by_member_id
+)
+select
+  role_id,
+  '00000000-0000-4000-8000-000000006021',
+  role_title,
+  'active'::app.role_status,
+  'America/New_York',
+  '00000000-0000-4000-8000-000000006011'
+from (
+  values
+    ('00000000-0000-4000-8000-000000006031'::uuid, 'Drafting Role'),
+    ('00000000-0000-4000-8000-000000006032'::uuid, 'Unapproved Role'),
+    ('00000000-0000-4000-8000-000000006033'::uuid, 'Launched Role'),
+    ('00000000-0000-4000-8000-000000006034'::uuid, 'No Company Brain Role')
+) as fixture_roles(role_id, role_title);
+
+insert into app.role_brains (id, role_id)
+select brain_id, role_id
+from (
+  values
+    (
+      '00000000-0000-4000-8000-000000006041'::uuid,
+      '00000000-0000-4000-8000-000000006031'::uuid
+    ),
+    (
+      '00000000-0000-4000-8000-000000006042'::uuid,
+      '00000000-0000-4000-8000-000000006032'::uuid
+    ),
+    (
+      '00000000-0000-4000-8000-000000006043'::uuid,
+      '00000000-0000-4000-8000-000000006033'::uuid
+    ),
+    (
+      '00000000-0000-4000-8000-000000006044'::uuid,
+      '00000000-0000-4000-8000-000000006034'::uuid
+    )
+) as fixture_brains(brain_id, role_id);
+
+insert into app.role_brain_versions (
+  id, role_brain_id, version_number, source, schema_version,
+  content_checksum, section_coverage_json, created_by_member_id
+)
+select
+  version_id, brain_id, 1, 'human_edit'::app.brain_version_source, 1,
+  'drafting-fixture-checksum', '{}'::jsonb,
+  '00000000-0000-4000-8000-000000006011'
+from (
+  values
+    (
+      '00000000-0000-4000-8000-000000006051'::uuid,
+      '00000000-0000-4000-8000-000000006041'::uuid
+    ),
+    (
+      '00000000-0000-4000-8000-000000006053'::uuid,
+      '00000000-0000-4000-8000-000000006043'::uuid
+    ),
+    (
+      '00000000-0000-4000-8000-000000006054'::uuid,
+      '00000000-0000-4000-8000-000000006044'::uuid
+    )
+) as fixture_versions(version_id, brain_id);
+
+-- The Unapproved Role's Brain has a version nobody approved, which is the one
+-- state the approval refusal is about.
+insert into app.role_brain_versions (
+  id, role_brain_id, version_number, source, schema_version,
+  content_checksum, section_coverage_json, created_by_member_id
+)
+values (
+  '00000000-0000-4000-8000-000000006052',
+  '00000000-0000-4000-8000-000000006042',
+  1,
+  'human_edit'::app.brain_version_source,
+  1,
+  'drafting-fixture-checksum',
+  '{}'::jsonb,
+  '00000000-0000-4000-8000-000000006011'
+);
+
+update app.role_brains as brain_row
+set current_version_id = pointer.version_id,
+  latest_approved_version_id = pointer.approved_id
+from (
+  values
+    (
+      '00000000-0000-4000-8000-000000006041'::uuid,
+      '00000000-0000-4000-8000-000000006051'::uuid,
+      '00000000-0000-4000-8000-000000006051'::uuid
+    ),
+    (
+      '00000000-0000-4000-8000-000000006042'::uuid,
+      '00000000-0000-4000-8000-000000006052'::uuid,
+      null::uuid
+    ),
+    (
+      '00000000-0000-4000-8000-000000006043'::uuid,
+      '00000000-0000-4000-8000-000000006053'::uuid,
+      '00000000-0000-4000-8000-000000006053'::uuid
+    ),
+    (
+      '00000000-0000-4000-8000-000000006044'::uuid,
+      '00000000-0000-4000-8000-000000006054'::uuid,
+      '00000000-0000-4000-8000-000000006054'::uuid
+    )
+) as pointer(brain_id, version_id, approved_id)
+where brain_row.id = pointer.brain_id;
+
+-- The items the claim reloads and the grounding validator judges against.
+insert into app.role_brain_items (
+  id, role_brain_version_id, stable_key, section, display_text, ordinal,
+  origin_kind
+)
+values
+  (
+    '00000000-0000-4000-8000-000000006061',
+    '00000000-0000-4000-8000-000000006051',
+    'must-have-1', 'must_have', 'Owns a build system end to end', 0,
+    'ai_extracted'
+  ),
+  (
+    '00000000-0000-4000-8000-000000006062',
+    '00000000-0000-4000-8000-000000006051',
+    'anti-pattern-1', 'anti_pattern', 'Agency-only background', 0,
+    'ai_extracted'
+  ),
+  (
+    '00000000-0000-4000-8000-000000006063',
+    '00000000-0000-4000-8000-000000006051',
+    'salary-1', 'salary_band', '220,000 to 260,000 USD', 0, 'ai_extracted'
+  );
+
+insert into app.company_brains (id, company_id)
+values (
+  '00000000-0000-4000-8000-000000006071',
+  '00000000-0000-4000-8000-000000006021'
+);
+
+insert into app.company_brain_versions (
+  id, company_brain_id, version_number, source, schema_version,
+  content_checksum, section_coverage_json, created_by_member_id
+)
+values (
+  '00000000-0000-4000-8000-000000006072',
+  '00000000-0000-4000-8000-000000006071',
+  1,
+  'human_edit'::app.brain_version_source,
+  1,
+  'drafting-company-checksum',
+  '{}'::jsonb,
+  '00000000-0000-4000-8000-000000006011'
+);
+
+insert into app.company_brain_items (
+  id, company_brain_version_id, section, display_text, ordinal
+)
+values (
+  '00000000-0000-4000-8000-000000006073',
+  '00000000-0000-4000-8000-000000006072',
+  'what_they_do',
+  'Builds developer tooling.',
+  0
+);
+
+update app.company_brains as brain_row
+set current_version_id = '00000000-0000-4000-8000-000000006072'
+where brain_row.id = '00000000-0000-4000-8000-000000006071';
+
+insert into app.job_description_versions (
+  id, role_id, version_number, source_kind, source_url, effective_text,
+  fetch_status, fetched_at, content_checksum, created_by_member_id
+)
+values (
+  '00000000-0000-4000-8000-000000006081',
+  '00000000-0000-4000-8000-000000006031',
+  1,
+  'url',
+  'https://warp.example/careers',
+  'Warp is hiring a Staff Platform Engineer.',
+  'succeeded'::app.work_status,
+  pg_catalog.transaction_timestamp(),
+  'drafting-jd-checksum',
+  '00000000-0000-4000-8000-000000006011'
+);
+
+update app.roles as role_row
+set current_job_description_id = '00000000-0000-4000-8000-000000006081'
+where role_row.id = '00000000-0000-4000-8000-000000006031';
+
+-- The Launched Role's campaign is sending, so its copy is settled.
+insert into app.campaigns (
+  id, company_id, role_id, status, created_by_member_id
+)
+values (
+  '00000000-0000-4000-8000-000000006091',
+  '00000000-0000-4000-8000-000000006021',
+  '00000000-0000-4000-8000-000000006033',
+  'draft'::app.campaign_status,
+  '00000000-0000-4000-8000-000000006011'
+);
+
+insert into app.campaign_versions (
+  id, campaign_id, company_id, version_number, schema_version,
+  created_by_member_id, origin, content_hash
+)
+values (
+  '00000000-0000-4000-8000-000000006092',
+  '00000000-0000-4000-8000-000000006091',
+  '00000000-0000-4000-8000-000000006021',
+  1,
+  1,
+  '00000000-0000-4000-8000-000000006011',
+  'cpl_edited',
+  private.campaign_sequence_content_hash('[]'::jsonb)
+);
+
+-- `campaigns_launch_requires_client_review_check` demands that a launched or
+-- paused campaign carries a client-review pointer equal to the launched
+-- version, so the attestation is set in the same statement rather than left
+-- null. A launched campaign nobody reviewed is a state the table forbids.
+update app.campaigns as campaign_row
+set status = 'launched'::app.campaign_status,
+  current_version_id = '00000000-0000-4000-8000-000000006092',
+  launched_version_id = '00000000-0000-4000-8000-000000006092',
+  launched_at = pg_catalog.transaction_timestamp(),
+  client_reviewed_version_id = '00000000-0000-4000-8000-000000006092',
+  client_reviewed_by_member_id = '00000000-0000-4000-8000-000000006011',
+  client_reviewed_at = pg_catalog.transaction_timestamp()
+where campaign_row.id = '00000000-0000-4000-8000-000000006091';
+
+-- ---------------------------------------------------------------------------
+-- Who may ask for a draft, and against what
+-- ---------------------------------------------------------------------------
+
+select is(
+  (
+    select refused.outcome
+    from private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000006012',
+      '00000000-0000-4000-8000-000000006002',
+      '00000000-0000-4000-8000-000000006031',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      '00000000-0000-4000-8000-0000000060a1',
+      '00000000-0000-4000-8000-0000000060f1'
+    ) as refused
+  ),
+  'actor_forbidden',
+  'a revoked Member cannot ask for a draft'
+);
+
+select is(
+  (
+    select refused.outcome
+    from private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000006011',
+      '00000000-0000-4000-8000-000000006001',
+      '00000000-0000-4000-8000-0000000060ff',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      '00000000-0000-4000-8000-0000000060a2',
+      '00000000-0000-4000-8000-0000000060f2'
+    ) as refused
+  ),
+  'role_not_found',
+  'a Role that is not there cannot be drafted for'
+);
+
+-- PRD V1-OUT-27. Nothing is written against a Brain nobody approved.
+select is(
+  (
+    select refused.outcome
+    from private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000006011',
+      '00000000-0000-4000-8000-000000006001',
+      '00000000-0000-4000-8000-000000006032',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      '00000000-0000-4000-8000-0000000060a3',
+      '00000000-0000-4000-8000-0000000060f3'
+    ) as refused
+  ),
+  'role_brain_not_approved',
+  'an unapproved Role Brain shuts the door rather than the tab'
+);
+
+-- PRD E5. A Company whose Brain is still being researched waits rather than
+-- getting a thin draft.
+update app.company_brains as brain_row
+set current_version_id = null
+where brain_row.id = '00000000-0000-4000-8000-000000006071';
+
+select is(
+  (
+    select refused.outcome
+    from private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000006011',
+      '00000000-0000-4000-8000-000000006001',
+      '00000000-0000-4000-8000-000000006031',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      '00000000-0000-4000-8000-0000000060a4',
+      '00000000-0000-4000-8000-0000000060f4'
+    ) as refused
+  ),
+  'company_brain_pending',
+  'a Company Brain with no current version blocks drafting with a wait'
+);
+
+update app.company_brains as brain_row
+set current_version_id = '00000000-0000-4000-8000-000000006072'
+where brain_row.id = '00000000-0000-4000-8000-000000006071';
+
+select is(
+  (
+    select refused.outcome
+    from private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000006011',
+      '00000000-0000-4000-8000-000000006001',
+      '00000000-0000-4000-8000-000000006033',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      '00000000-0000-4000-8000-0000000060a5',
+      '00000000-0000-4000-8000-0000000060f5'
+    ) as refused
+  ),
+  'campaign_locked',
+  'a launched campaign is sending, so its copy is settled'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from pg_catalog.unnest(
+      array[
+        -- No day zero, so the sequence would start after the candidate was
+        -- surfaced.
+        '[3, 7]'::jsonb,
+        -- One step is not a sequence, and four is more than one may hold.
+        '[0]'::jsonb,
+        '[0, 3, 7, 10]'::jsonb,
+        -- Two emails on the same day have no order.
+        '[0, 0]'::jsonb,
+        -- Past the fortnight a sequence stops being a note.
+        '[0, 21]'::jsonb,
+        -- A day that is not a whole number of days.
+        '[0, 3.5]'::jsonb,
+        -- Not an array at all.
+        '{"first": 0}'::jsonb
+      ]
+    ) as offsets(requested)
+    cross join lateral private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000006011',
+      '00000000-0000-4000-8000-000000006001',
+      '00000000-0000-4000-8000-000000006031',
+      'sequence', null, null, offsets.requested, 'manual',
+      '00000000-0000-4000-8000-0000000060a6',
+      '00000000-0000-4000-8000-0000000060f6'
+    ) as refused
+    where refused.outcome = 'invalid_request'
+  ),
+  7,
+  'every day-offset set a sequence may not take is refused'
+);
+
+select is(
+  (
+    select refused.outcome
+    from private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000006011',
+      '00000000-0000-4000-8000-000000006001',
+      '00000000-0000-4000-8000-000000006031',
+      'step', null, null, '[0, 3]'::jsonb, 'manual',
+      '00000000-0000-4000-8000-0000000060a7',
+      '00000000-0000-4000-8000-0000000060f7'
+    ) as refused
+  ),
+  'invalid_request',
+  'a step redraft that names no step is refused'
+);
+
+-- ---------------------------------------------------------------------------
+-- A draft is asked for
+-- ---------------------------------------------------------------------------
+
+create temporary table requested_draft on commit drop as
+select *
+from private.request_campaign_copy_draft(
+  '00000000-0000-4000-8000-000000006011',
+  '00000000-0000-4000-8000-000000006001',
+  '00000000-0000-4000-8000-000000006031',
+  'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+  '00000000-0000-4000-8000-0000000060b1',
+  '00000000-0000-4000-8000-0000000060f8'
+) as created;
+
+select is(
+  (select created.outcome from requested_draft as created),
+  'created',
+  'an active Member asks for a draft on an approved Role'
+);
+
+select is(
+  (
+    select draft_row.status
+      || ':' || draft_row.scope
+      || ':' || draft_row.trigger_kind
+      || ':' || draft_row.requested_step_count::text
+      || ':' || draft_row.requested_day_offsets::text
+      || ':' || draft_row.role_brain_version_id::text
+      || ':' || draft_row.company_brain_version_id::text
+      || ':' || draft_row.job_description_version_id::text
+      || ':' || coalesce(draft_row.error_code, 'none')
+      || ':' || coalesce(draft_row.produced_version_id::text, 'none')
+    from app.campaign_copy_drafts as draft_row
+    join requested_draft as created on created.draft_id = draft_row.id
+  ),
+  'pending:sequence:manual:2:{0,3}'
+  || ':00000000-0000-4000-8000-000000006051'
+  || ':00000000-0000-4000-8000-000000006072'
+  || ':00000000-0000-4000-8000-000000006081:none:none',
+  'the draft records what was asked for and the exact sources it will read'
+);
+
+select is(
+  (
+    select job_row.job_type || ':' || job_row.workload_lane
+      || ':' || job_row.subject_type || ':' || job_row.status::text
+      || ':' || run_row.capability || ':' || run_row.status::text
+      || ':' || (
+        select pg_catalog.count(*)::text
+        from app.ai_run_sources as source_row
+        where source_row.ai_run_id = run_row.id
+      )
+    from requested_draft as created
+    join app.job_runs as job_row on job_row.id = created.job_id
+    join app.ai_runs as run_row on run_row.id = created.ai_run_id
+  ),
+  'draft-campaign-copy-v1:bulk:campaign_copy_draft:pending'
+  || ':campaign_copy_generation:pending:3',
+  'the job run, the AI run and its three sources are written with the draft'
+);
+
+-- The contract is categorical: an event carries identifiers only. The days the
+-- CPL chose are on the draft row and are reloaded in the claim.
+select is(
+  (
+    select event_row.event_type
+      || ':' || (event_row.payload_json ->> 'recordId')
+      || ':' || (
+        select pg_catalog.string_agg(key_name, ',' order by key_name)
+        from pg_catalog.jsonb_object_keys(event_row.payload_json) as key_name
+      )
+    from requested_draft as created
+    join app.outbox_events as event_row
+      on event_row.id = created.outbox_event_id
+  ),
+  'provena/campaign-copy.draft.requested.v1:'
+  || (select created.job_id::text from requested_draft as created)
+  || ':candidacyId,causationId,companyId,correlationId,outboxEventId,recordId,'
+  || 'roleId,schemaVersion',
+  'the event carries the job identifier and nothing the claim can reload'
+);
+
+select is(
+  (
+    select audit_row.action || ':' || audit_row.actor_kind::text
+      || ':' || (audit_row.after_json ->> 'requestedStepCount')
+    from requested_draft as created
+    join app.audit_events as audit_row
+      on audit_row.resource_id = created.draft_id
+    where audit_row.action = 'campaign.copy_draft_requested'
+  ),
+  'campaign.copy_draft_requested:member:2',
+  'the audit records who asked and against what, and never the copy'
+);
+
+select is(
+  (
+    select replayed.outcome || ':' || (replayed.draft_id = created.draft_id)::text
+      || ':' || replayed.was_replayed::text
+    from requested_draft as created
+    cross join lateral private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000006011',
+      '00000000-0000-4000-8000-000000006001',
+      '00000000-0000-4000-8000-000000006031',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      '00000000-0000-4000-8000-0000000060b1',
+      '00000000-0000-4000-8000-0000000060f8'
+    ) as replayed
+  ),
+  'replayed:true:true',
+  'a reused idempotency key answers with the draft it already created'
+);
+
+select is(
+  (
+    select refused.outcome
+    from private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000006011',
+      '00000000-0000-4000-8000-000000006001',
+      '00000000-0000-4000-8000-000000006031',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      '00000000-0000-4000-8000-0000000060b2',
+      '00000000-0000-4000-8000-0000000060f9'
+    ) as refused
+  ),
+  'draft_in_flight',
+  'a second press while one draft is running is refused, not raced'
+);
+
+-- ---------------------------------------------------------------------------
+-- Claiming
+-- ---------------------------------------------------------------------------
+
+select is(
+  (
+    select claimed.outcome
+    from private.claim_campaign_copy_draft(
+      '00000000-0000-4000-8000-0000000060fe'
+    ) as claimed
+  ),
+  'not_found',
+  'a job that is not there cannot be claimed'
+);
+
+create temporary table claimed_draft on commit drop as
+select claimed.*
+from requested_draft as created
+cross join lateral private.claim_campaign_copy_draft(created.job_id) as claimed;
+
+select is(
+  (
+    select claimed.outcome
+      || ':' || claimed.scope
+      || ':' || claimed.requested_day_offsets::text
+      || ':' || claimed.role_title
+      || ':' || claimed.company_name
+      || ':' || claimed.company_domain
+      || ':' || claimed.job_description_source_url
+      || ':' || claimed.schema_version::text
+    from claimed_draft as claimed
+    limit 1
+  ),
+  'claimed:sequence:{0,3}:Drafting Role:Drafting Fixture:warp.example'
+  || ':https://warp.example/careers:1',
+  'the claim reloads the requested days and the identity the prompt names'
+);
+
+select is(
+  (
+    select pg_catalog.string_agg(
+      claimed.source_kind || '/' || claimed.source_section
+      || '=' || claimed.source_text,
+      '|' order by claimed.source_kind, claimed.source_section
+    )
+    from claimed_draft as claimed
+  ),
+  'company_brain/what_they_do=Builds developer tooling.'
+  || '|role_brain/anti_pattern=Agency-only background'
+  || '|role_brain/must_have=Owns a build system end to end'
+  || '|role_brain/salary_band=220,000 to 260,000 USD',
+  'the claim reloads both Brains'' items as the source lines the prompt quotes'
+);
+
+select is(
+  (
+    select job_row.status::text || ':' || run_row.status::text
+      || ':' || draft_row.status
+    from requested_draft as created
+    join app.job_runs as job_row on job_row.id = created.job_id
+    join app.ai_runs as run_row on run_row.id = created.ai_run_id
+    join app.campaign_copy_drafts as draft_row on draft_row.id = created.draft_id
+  ),
+  'processing:processing:processing',
+  'the claim moves the job, the AI run and the draft to processing together'
+);
+
+select is(
+  (
+    select claimed.outcome
+    from requested_draft as created
+    cross join lateral private.claim_campaign_copy_draft(created.job_id)
+      as claimed
+  ),
+  'stale',
+  'a second claim of the same delivery finds nothing to run'
+);
+
+-- ---------------------------------------------------------------------------
+-- Failing
+-- ---------------------------------------------------------------------------
+
+select throws_ok(
+  format(
+    $fail$select private.fail_campaign_copy_draft(%L::uuid, %L::uuid,
+      'not_a_registered_code', false)$fail$,
+    (select created.job_id from requested_draft as created),
+    (select created.ai_run_id from requested_draft as created)
+  ),
+  '22023',
+  'Campaign copy failure input is invalid.',
+  'a code outside the allow-list is refused rather than stored'
+);
+
+select throws_ok(
+  format(
+    $fail$select private.fail_campaign_copy_draft(%L::uuid, %L::uuid,
+      'workflow_retries_exhausted', false)$fail$,
+    (select created.job_id from requested_draft as created),
+    (select created.ai_run_id from requested_draft as created)
+  ),
+  '22023',
+  'Campaign copy failure input is invalid.',
+  'the dead-letter code belongs to the workflow and no attempt may record it'
+);
+
+select is(
+  (
+    select failed.outcome
+    from requested_draft as created
+    cross join lateral private.fail_campaign_copy_draft(
+      created.job_id, created.ai_run_id, 'provider_timeout', true
+    ) as failed
+  ),
+  'failed',
+  'a retryable failure is recorded'
+);
+
+select is(
+  (
+    select job_row.status::text || ':' || coalesce(job_row.error_code, 'none')
+      || ':' || draft_row.status
+      || ':' || coalesce(draft_row.error_code, 'none')
+    from requested_draft as created
+    join app.job_runs as job_row on job_row.id = created.job_id
+    join app.campaign_copy_drafts as draft_row on draft_row.id = created.draft_id
+  ),
+  'pending:provider_timeout:processing:none',
+  'a retryable attempt returns the job to pending and leaves the draft in flight'
+);
+
+-- The next attempt claims it again, and this one is refused terminally.
+select is(
+  (
+    select claimed.outcome
+    from requested_draft as created
+    cross join lateral private.claim_campaign_copy_draft(created.job_id)
+      as claimed
+    limit 1
+  ),
+  'claimed',
+  'the next attempt claims the same draft'
+);
+
+select is(
+  (
+    select failed.outcome
+    from requested_draft as created
+    cross join lateral private.fail_campaign_copy_draft(
+      created.job_id, created.ai_run_id, 'campaign_copy_grounding_invalid', false
+    ) as failed
+  ),
+  'failed',
+  'a grounding refusal is recorded terminally'
+);
+
+select is(
+  (
+    select job_row.status::text || ':' || draft_row.status
+      || ':' || draft_row.error_code
+      || ':' || coalesce(draft_row.produced_version_id::text, 'none')
+      || ':' || (draft_row.completed_at is not null)::text
+    from requested_draft as created
+    join app.job_runs as job_row on job_row.id = created.job_id
+    join app.campaign_copy_drafts as draft_row on draft_row.id = created.draft_id
+  ),
+  'failed:failed:campaign_copy_grounding_invalid:none:true',
+  'failed grounding persists no version and names why'
+);
+
+select is(
+  (
+    select replayed.outcome
+    from requested_draft as created
+    cross join lateral private.fail_campaign_copy_draft(
+      created.job_id, created.ai_run_id, 'provider_refused', false
+    ) as replayed
+  ),
+  'replayed',
+  'a second failure for a settled draft changes nothing'
+);
+
+-- ---------------------------------------------------------------------------
+-- Completing
+-- ---------------------------------------------------------------------------
+
+create temporary table second_draft on commit drop as
+select *
+from private.request_campaign_copy_draft(
+  '00000000-0000-4000-8000-000000006011',
+  '00000000-0000-4000-8000-000000006001',
+  '00000000-0000-4000-8000-000000006031',
+  'sequence', null, null, '[0, 3]'::jsonb, 'auto',
+  '00000000-0000-4000-8000-0000000060b3',
+  '00000000-0000-4000-8000-0000000060fa'
+) as created;
+
+select is(
+  (select created.outcome from second_draft as created),
+  'created',
+  'a settled draft leaves the campaign free to be drafted again'
+);
+
+select is(
+  (
+    select claimed.outcome
+    from second_draft as created
+    cross join lateral private.claim_campaign_copy_draft(created.job_id)
+      as claimed
+    limit 1
+  ),
+  'claimed',
+  'the second draft is claimed'
+);
+
+create temporary table completed_draft on commit drop as
+select completed.*
+from second_draft as created
+cross join lateral private.complete_campaign_copy_draft(
+  created.job_id,
+  created.ai_run_id,
+  '[{"dayOffset":0,"subject":"A role at Warp","body":"<p>Opening.</p>",
+     "variables":[]},
+    {"dayOffset":3,"subject":null,"body":"<p>Following up.</p>",
+     "variables":[]}]'::jsonb,
+  '[{"stepNumber":1,"text":"Synthetic Ventures"}]'::jsonb,
+  '{"steps":[]}'::jsonb,
+  120, 240, 6
+) as completed;
+
+select is(
+  (
+    select completed.outcome || ':' || completed.version_number::text
+      || ':' || completed.step_count::text
+    from completed_draft as completed
+  ),
+  'completed:1:2',
+  'the completion appends the campaign''s first version with both steps'
+);
+
+select is(
+  (
+    select version_row.origin
+      || ':' || version_row.role_brain_version_id::text
+      || ':' || version_row.company_brain_version_id::text
+      || ':' || version_row.job_description_version_id::text
+      || ':' || (version_row.ai_run_id = created.ai_run_id)::text
+      || ':' || (version_row.content_hash = private.campaign_sequence_content_hash(
+        '[{"dayOffset":0,"subject":"A role at Warp","body":"<p>Opening.</p>"},
+          {"dayOffset":3,"body":"<p>Following up.</p>"}]'::jsonb
+      ))::text
+    from completed_draft as completed
+    cross join second_draft as created
+    join app.campaign_versions as version_row
+      on version_row.id = completed.version_id
+  ),
+  'agent_drafted:00000000-0000-4000-8000-000000006051'
+  || ':00000000-0000-4000-8000-000000006072'
+  || ':00000000-0000-4000-8000-000000006081:true:true',
+  'the version records the agent as its author and the sources it was written against'
+);
+
+select is(
+  (
+    select pg_catalog.string_agg(
+      step_row.position::text || '/' || step_row.day_offset::text
+      || '/' || coalesce(step_row.subject_template, 'none'),
+      '|' order by step_row.position
+    )
+    from completed_draft as completed
+    join app.campaign_steps as step_row
+      on step_row.campaign_version_id = completed.version_id
+  ),
+  '1/0/A role at Warp|2/3/none',
+  'position is the rank by day offset and only the first step carries a subject'
+);
+
+select is(
+  (
+    select campaign_row.current_version_id::text
+      || ':' || draft_row.status
+      || ':' || draft_row.produced_version_id::text
+      || ':' || draft_row.unverified_spans_json::text
+      || ':' || job_row.status::text || ':' || run_row.status::text
+    from completed_draft as completed
+    cross join second_draft as created
+    join app.campaign_copy_drafts as draft_row on draft_row.id = created.draft_id
+    join app.campaigns as campaign_row on campaign_row.id = draft_row.campaign_id
+    join app.job_runs as job_row on job_row.id = created.job_id
+    join app.ai_runs as run_row on run_row.id = created.ai_run_id
+  ),
+  (select completed.version_id::text from completed_draft as completed)
+  || ':succeeded:'
+  || (select completed.version_id::text from completed_draft as completed)
+  || ':[{"text": "Synthetic Ventures", "stepNumber": 1}]:succeeded:succeeded',
+  'the campaign points at the new version and the spans are kept as provenance'
+);
+
+select is(
+  (
+    select replayed.outcome || ':' || (replayed.version_id = completed.version_id)::text
+    from second_draft as created
+    cross join completed_draft as completed
+    cross join lateral private.complete_campaign_copy_draft(
+      created.job_id,
+      created.ai_run_id,
+      '[{"dayOffset":0,"subject":"Different","body":"<p>Different.</p>"},
+        {"dayOffset":3,"body":"<p>Also different.</p>"}]'::jsonb,
+      '[]'::jsonb, '{"steps":[]}'::jsonb, 1, 1, 1
+    ) as replayed
+  ),
+  'replayed:true',
+  'a replayed completion answers with the version it wrote and appends no second one'
+);
+
+-- A draft whose copy matches the current version must not append a version,
+-- because appending one would move the pointer away from the version a client
+-- signed off and shut the launch gate over a no-op.
+create temporary table third_draft on commit drop as
+select *
+from private.request_campaign_copy_draft(
+  '00000000-0000-4000-8000-000000006011',
+  '00000000-0000-4000-8000-000000006001',
+  '00000000-0000-4000-8000-000000006031',
+  'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+  '00000000-0000-4000-8000-0000000060b4',
+  '00000000-0000-4000-8000-0000000060fb'
+) as created;
+
+select is(
+  (
+    select claimed.outcome
+    from third_draft as created
+    cross join lateral private.claim_campaign_copy_draft(created.job_id)
+      as claimed
+    limit 1
+  ),
+  'claimed',
+  'the third draft is claimed'
+);
+
+select is(
+  (
+    select unchanged.outcome || ':' || unchanged.version_number::text
+    from third_draft as created
+    cross join lateral private.complete_campaign_copy_draft(
+      created.job_id,
+      created.ai_run_id,
+      '[{"dayOffset":0,"subject":"A role at Warp","body":"<p>Opening.</p>",
+         "variables":[]},
+        {"dayOffset":3,"subject":null,"body":"<p>Following up.</p>",
+         "variables":[]}]'::jsonb,
+      '[]'::jsonb, '{"steps":[]}'::jsonb, 10, 20, 1
+    ) as unchanged
+  ),
+  'unchanged:1',
+  'copy identical to the current version appends nothing'
+);
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from app.campaign_versions as version_row
+    join app.campaigns as campaign_row
+      on campaign_row.id = version_row.campaign_id
+    where campaign_row.role_id = '00000000-0000-4000-8000-000000006031'
+  ),
+  1,
+  'the Role still holds exactly one version after an unchanged draft'
+);
+
+-- ---------------------------------------------------------------------------
+-- Dead-lettering
+-- ---------------------------------------------------------------------------
+
+create temporary table fourth_draft on commit drop as
+select *
+from private.request_campaign_copy_draft(
+  '00000000-0000-4000-8000-000000006011',
+  '00000000-0000-4000-8000-000000006001',
+  '00000000-0000-4000-8000-000000006031',
+  'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+  '00000000-0000-4000-8000-0000000060b5',
+  '00000000-0000-4000-8000-0000000060fc'
+) as created;
+
+select is(
+  (
+    select dead.outcome
+    from fourth_draft as created
+    cross join lateral private.dead_letter_campaign_copy_draft(created.job_id)
+      as dead
+  ),
+  'dead_lettered',
+  'the retry budget running out dead-letters the draft'
+);
+
+select is(
+  (
+    select draft_row.status || ':' || draft_row.error_code
+      || ':' || job_row.status::text || ':' || job_row.error_code
+      || ':' || run_row.status::text
+    from fourth_draft as created
+    join app.campaign_copy_drafts as draft_row on draft_row.id = created.draft_id
+    join app.job_runs as job_row on job_row.id = created.job_id
+    join app.ai_runs as run_row on run_row.id = created.ai_run_id
+  ),
+  'dead_lettered:workflow_retries_exhausted:dead_lettered'
+  || ':workflow_retries_exhausted:dead_lettered',
+  'the sixth visible state is written on the draft, the job and the AI run'
+);
+
+select is(
+  (
+    select replayed.outcome
+    from fourth_draft as created
+    cross join lateral private.dead_letter_campaign_copy_draft(created.job_id)
+      as replayed
+  ),
+  'replayed',
+  'a second dead-letter for a settled draft changes nothing'
+);
+
+-- ---------------------------------------------------------------------------
+-- What a hand-crafted insert reaches
+-- ---------------------------------------------------------------------------
+
+-- Every refusal the commands name is also a constraint, so a writer that
+-- reaches PostgreSQL directly is refused identically. One spare job and AI run
+-- pair serves all of them: the four that break a check never reach an index,
+-- and the fifth is a valid row whose only fault is that the campaign already
+-- has a draft in flight.
+create temporary table pending_draft on commit drop as
+select *
+from private.request_campaign_copy_draft(
+  '00000000-0000-4000-8000-000000006011',
+  '00000000-0000-4000-8000-000000006001',
+  '00000000-0000-4000-8000-000000006031',
+  'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+  '00000000-0000-4000-8000-0000000060b6',
+  '00000000-0000-4000-8000-0000000060fd'
+) as created;
+
+select is(
+  (select created.outcome from pending_draft as created),
+  'created',
+  'a fresh draft is in flight for the direct-insert assertions to meet'
+);
+
+insert into app.job_runs (
+  id, job_type, workload_lane, subject_type, subject_id, attempt_number,
+  idempotency_key, input_json, correlation_id
+)
+values (
+  '00000000-0000-4000-8000-0000000060c1',
+  'draft-campaign-copy-v1',
+  'bulk',
+  'campaign_copy_draft',
+  '00000000-0000-4000-8000-0000000060c3',
+  1,
+  'drafting-spare-job',
+  '{}'::jsonb,
+  '00000000-0000-4000-8000-0000000060fd'
+);
+
+insert into app.ai_runs (
+  id, capability, prompt_version_id, provider, model, idempotency_key,
+  input_manifest_json
+)
+select
+  '00000000-0000-4000-8000-0000000060c2',
+  'campaign_copy_generation',
+  prompt_row.id,
+  prompt_row.provider,
+  prompt_row.model_default,
+  'drafting-spare-run',
+  '{}'::jsonb
+from app.ai_prompt_versions as prompt_row
+where prompt_row.capability = 'campaign_copy_generation'
+  and prompt_row.retired_at is null;
+
+create temporary table direct_draft_columns on commit drop as
+select
+  draft_row.campaign_id,
+  draft_row.role_id,
+  draft_row.company_id,
+  draft_row.role_brain_version_id,
+  draft_row.company_brain_version_id,
+  draft_row.created_by_member_id as member_id
+from pending_draft as created
+join app.campaign_copy_drafts as draft_row on draft_row.id = created.draft_id;
+
+select throws_ok(
+  $insert$
+    insert into app.campaign_copy_drafts (
+      campaign_id, role_id, company_id, scope, requested_step_count,
+      requested_day_offsets, job_run_id, ai_run_id, role_brain_version_id,
+      company_brain_version_id, status, error_code, trigger_kind,
+      correlation_id, created_by_member_id, completed_at
+    )
+    select
+      columns_row.campaign_id, columns_row.role_id, columns_row.company_id,
+      'sequence', 2, array[0, 3]::smallint[],
+      '00000000-0000-4000-8000-0000000060c1',
+      '00000000-0000-4000-8000-0000000060c2',
+      columns_row.role_brain_version_id, columns_row.company_brain_version_id,
+      'failed', 'not_a_registered_code', 'manual',
+      '00000000-0000-4000-8000-0000000060fd', columns_row.member_id,
+      pg_catalog.transaction_timestamp()
+    from direct_draft_columns as columns_row
+  $insert$,
+  '23514',
+  null,
+  'a code the rest of the stack does not know cannot be stored'
+);
+
+select throws_ok(
+  $insert$
+    insert into app.campaign_copy_drafts (
+      campaign_id, role_id, company_id, scope, requested_step_count,
+      requested_day_offsets, job_run_id, ai_run_id, role_brain_version_id,
+      company_brain_version_id, status, trigger_kind, correlation_id,
+      created_by_member_id, completed_at
+    )
+    select
+      columns_row.campaign_id, columns_row.role_id, columns_row.company_id,
+      'sequence', 2, array[0, 3]::smallint[],
+      '00000000-0000-4000-8000-0000000060c1',
+      '00000000-0000-4000-8000-0000000060c2',
+      columns_row.role_brain_version_id, columns_row.company_brain_version_id,
+      'succeeded', 'manual',
+      '00000000-0000-4000-8000-0000000060fd', columns_row.member_id,
+      pg_catalog.transaction_timestamp()
+    from direct_draft_columns as columns_row
+  $insert$,
+  '23514',
+  null,
+  'a succeeded draft that names no version is refused'
+);
+
+select throws_ok(
+  $insert$
+    insert into app.campaign_copy_drafts (
+      campaign_id, role_id, company_id, scope, requested_step_count,
+      requested_day_offsets, job_run_id, ai_run_id, role_brain_version_id,
+      company_brain_version_id, trigger_kind, correlation_id,
+      created_by_member_id
+    )
+    select
+      columns_row.campaign_id, columns_row.role_id, columns_row.company_id,
+      'sequence', 2, array[3, 7]::smallint[],
+      '00000000-0000-4000-8000-0000000060c1',
+      '00000000-0000-4000-8000-0000000060c2',
+      columns_row.role_brain_version_id, columns_row.company_brain_version_id,
+      'manual', '00000000-0000-4000-8000-0000000060fd', columns_row.member_id
+    from direct_draft_columns as columns_row
+  $insert$,
+  '23514',
+  null,
+  'a sequence that does not start on day zero is refused'
+);
+
+select throws_ok(
+  $insert$
+    insert into app.campaign_copy_drafts (
+      campaign_id, role_id, company_id, scope, base_step_position,
+      requested_step_count, requested_day_offsets, job_run_id, ai_run_id,
+      role_brain_version_id, company_brain_version_id, trigger_kind,
+      correlation_id, created_by_member_id
+    )
+    select
+      columns_row.campaign_id, columns_row.role_id, columns_row.company_id,
+      'step', 2, 2, array[0, 3]::smallint[],
+      '00000000-0000-4000-8000-0000000060c1',
+      '00000000-0000-4000-8000-0000000060c2',
+      columns_row.role_brain_version_id, columns_row.company_brain_version_id,
+      'manual', '00000000-0000-4000-8000-0000000060fd', columns_row.member_id
+    from direct_draft_columns as columns_row
+  $insert$,
+  '23514',
+  null,
+  'a step redraft that names no base version is refused'
+);
+
+select throws_ok(
+  $insert$
+    insert into app.campaign_copy_drafts (
+      campaign_id, role_id, company_id, scope, requested_step_count,
+      requested_day_offsets, job_run_id, ai_run_id, role_brain_version_id,
+      company_brain_version_id, trigger_kind, correlation_id,
+      created_by_member_id
+    )
+    select
+      columns_row.campaign_id, columns_row.role_id, columns_row.company_id,
+      'sequence', 2, array[0, 3]::smallint[],
+      '00000000-0000-4000-8000-0000000060c1',
+      '00000000-0000-4000-8000-0000000060c2',
+      columns_row.role_brain_version_id, columns_row.company_brain_version_id,
+      'manual', '00000000-0000-4000-8000-0000000060fd', columns_row.member_id
+    from direct_draft_columns as columns_row
+  $insert$,
+  '23505',
+  null,
+  'a second in-flight draft for the same campaign is refused by the index'
+);
+
+rollback;

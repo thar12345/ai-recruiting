@@ -55,6 +55,11 @@ function databaseHandle(
     }),
     approve: vi.fn().mockResolvedValue({ outcome: "forbidden" }),
     claim: vi.fn().mockResolvedValue([]),
+    claimCampaignCopyDraft: vi.fn(),
+    completeCampaignCopyDraft: vi.fn(),
+    deadLetterCampaignCopyDraft: vi.fn(),
+    failCampaignCopyDraft: vi.fn(),
+    requestCampaignCopyDraft: vi.fn(),
     claimCompanyBrainGeneration: vi.fn().mockResolvedValue({
       outcome: "not_found",
       versionId: null,

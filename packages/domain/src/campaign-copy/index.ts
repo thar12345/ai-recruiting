@@ -12,6 +12,14 @@ export {
   type CampaignSourceParser,
 } from "./body.ts";
 export {
+  groundCampaignCopyDraft,
+  type CampaignCopyDraftedStep,
+  type CampaignCopyDraftSources,
+  type CampaignCopyGroundingResult,
+  type CampaignCopyGroundingViolation,
+  type CampaignCopyUnverifiedSpan,
+} from "./grounding.ts";
+export {
   campaignCopyConformanceCases,
   type CampaignCopyConformanceCase,
   type CampaignCopyConformanceExpectation,

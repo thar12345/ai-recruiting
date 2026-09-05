@@ -18,6 +18,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.campaign_copy_drafts",
+      "disposition": "exported"
+    },
+    {
       "name": "app.campaign_memberships",
       "disposition": "exported"
     },

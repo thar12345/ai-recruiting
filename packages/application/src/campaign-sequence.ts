@@ -18,6 +18,7 @@ import {
   campaignMinimumStepCount,
   deriveCampaignStepPositions,
   validateCampaignSequenceShape,
+  type CampaignBodyModel,
   type CampaignCopyRefusal,
   type CampaignSequenceRefusal,
   type CampaignSequenceStep,
@@ -341,9 +342,22 @@ function refused(
 type SanitizedStep = Readonly<{
   dayOffset: number;
   html: string;
+  links: readonly string[];
+  model: CampaignBodyModel;
   refusals: readonly CampaignCopyRefusal[];
   subject: string | null;
   variables: readonly CampaignVariableName[];
+}>;
+
+/**
+ * What the sanitiser saw, for a caller that has to judge the copy rather than
+ * only store it. The drafting agent's grounding check needs the body's links
+ * and its document model, and re-parsing the canonical HTML to get them would
+ * be a second parser answering about a string the first one already read.
+ */
+export type CampaignSanitizedBody = Readonly<{
+  links: readonly string[];
+  model: CampaignBodyModel;
 }>;
 
 /**
@@ -369,7 +383,11 @@ export function prepareCampaignSequence(
   sanitizer: CampaignBodySanitizerPort,
   steps: readonly CampaignSequenceStepDraft[],
 ):
-  | Readonly<{ ok: true; steps: readonly CampaignSequencePortStep[] }>
+  | Readonly<{
+      bodies: readonly CampaignSanitizedBody[];
+      ok: true;
+      steps: readonly CampaignSequencePortStep[];
+    }>
   | Readonly<{ ok: false; refusal: SaveCampaignSequenceRefused }> {
   const sanitized: readonly SanitizedStep[] = Object.freeze(
     steps.map((draft): SanitizedStep => {
@@ -380,6 +398,8 @@ export function prepareCampaignSequence(
         // step that exists rather than a blank one and reports the day and
         // subject problems alongside the markup ones.
         html: result.ok ? result.html : draft.body,
+        links: result.ok ? result.links : Object.freeze([]),
+        model: result.ok ? result.model : Object.freeze([]),
         refusals: result.ok ? Object.freeze([]) : result.refusals,
         subject: normalizeSubject(draft.subject),
         variables: result.ok ? result.variables : Object.freeze([]),
@@ -428,6 +448,11 @@ export function prepareCampaignSequence(
   }
 
   return Object.freeze({
+    bodies: Object.freeze(
+      sanitized.map((entry) =>
+        Object.freeze({ links: entry.links, model: entry.model }),
+      ),
+    ),
     ok: true,
     steps: Object.freeze(
       sanitized.map((entry) =>
