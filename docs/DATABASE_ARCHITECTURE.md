@@ -848,12 +848,14 @@ One published Candidacy in a Campaign.
 | `role_id`, `person_id`       | `uuid`                   | Copied ownership/provenance scope                       |
 | `status`                     | `campaign_member_status` | Operational projection                                  |
 | `selected_contact_method_id` | `uuid?`                  | Must be verified personal email before email enrollment |
-| `personalized_hook`          | `text?`                  | Grounded candidate-specific variable                    |
-| `personalization_ai_run_id`  | `uuid?`                  | Provenance                                              |
+| `personalized_hook`          | `text?`                  | Baseline column; **nothing writes it** — see below      |
+| `personalization_ai_run_id`  | `uuid?`                  | Baseline column; **nothing writes it** — see below      |
 | `published_at`               | `timestamptz`            | Required                                                |
 | `enrichment_completed_at`    | `timestamptz?`           | Operational                                             |
 | `linkedin_only_at`           | `timestamptz?`           | Operational                                             |
 | `blocked_reason`             | `text?`                  | Suppression, gate, or provider failure                  |
+
+`personalized_hook` and `personalization_ai_run_id` are precreated baseline columns that no command writes and no read returns. Per-candidate personalization was cut from V1 on 2026-09-05 (PRD V1-OUT-29): one sequence is drafted per Role and every member receives the same body, so a Membership carries no copy of its own. They are kept rather than dropped because the requirement may return, but a slice building on this table should not read them as a contract it has to satisfy.
 
 Composite FKs bind Campaign to Role, Candidacy to Role/Person, and the selected Contact Method to Person; the publication batch and version must belong to the same Campaign. Indexes: `(campaign_id, status)`, `(candidacy_id)`. Creating a Membership and transitioning the Candidacy to `published` are one transaction. Enrichment starts only from the resulting outbox event.
 
@@ -1586,7 +1588,7 @@ The database can retain the facts for each option, but these semantics cannot be
 6. **Ninety-day “contacted” definition:** Successful first send is recommended; decide whether publishing, provider enrollment, failed attempts, or LinkedIn export count.
 7. **Person dedupe/merge:** Set normalization and confidence rules for LinkedIn URLs, provider IDs, and duplicate emails. Automatic fuzzy name/company merges are unsafe.
 8. **Crust enrichment cohort:** Lock eligibility, error treatment, personal-vs-work classification, verifier, and exact first-~100 cohort before evaluating the 70% Clay threshold.
-9. **Instantly contract:** Confirm DFY domain ordering, inbox/warmup state, per-lead personalized copy, daily cap behavior, stop-on-reply, event IDs, bounce/unsubscribe events, and thread-send support on the selected plan.
+9. **Instantly contract:** Confirm DFY domain ordering, inbox/warmup state, daily cap behavior, stop-on-reply, event IDs, bounce/unsubscribe events, and thread-send support on the selected plan. **Per-lead personalized copy is no longer among the requirements** — one body per step serves every member (V1-OUT-29), so what has to be confirmed is that a campaign can carry fixed step copy with `{first_name}` merged per lead, not that per-lead bodies can be pushed.
 10. **Reply rate:** Choose unique Candidates replying versus replies/messages, whether LinkedIn and email combine, and whether OOO/auto-replies count.
 11. **Approval-rate cohorts:** The PRD's literal north stars use all submitted/surfaced records, while the Jooba-style provisional bars may reflect decided/reviewed-only quality. Lock cohort maturity, observation time, first-decision rules, resurfaced/Skip treatment, and which diagnostic is compared with each bar before publishing a benchmark.
 12. **Business time:** Confirm local week start, Role/Company time zone ownership, holiday calendar, and whether the <5-business-day target pauses for missing client inputs.

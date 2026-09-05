@@ -8,6 +8,25 @@ Production-intent wireframes for Provena OS V1 — an internal AI-native recruit
 ## About the Design Files
 `Provena OS Wireframes.dc.html` is a design reference created in HTML (open it in a browser with `support.js` and `uploads/` alongside). It is NOT production code — recreate these screens in the target codebase's environment (e.g. React) using its own component patterns. In this copy the dev-facing **BUILD NOTES are visible** under every screen: routes, API behavior, gating rules, interaction specs. Read them — they are the implementation contract.
 
+## Where the Outreach wireframe is now out of date
+
+The sequence slice shipped on 2026-09-05 and deliberately diverges from screen
+`2i`. The wireframe is a generated export and is not hand-edited, so the
+differences are listed here instead; where this section and the wireframe
+disagree about Outreach, this section is current.
+
+| Wireframe shows | Shipped |
+| --- | --- |
+| 2–4 steps with a `⋮⋮` reorder handle | 2 or 3 steps, ordered _by_ day offset — no reorder control, so position and schedule cannot disagree |
+| `{hook}` and `{current_company}` | Cut. The closed registry is `{first_name}`, `{sender_first_name}`, `{sender_title}`, `{role_title}`, `{company_name}`; an unregistered variable is refused at save |
+| A preview picker over candidates | A picker over the Role's **mailboxes**. One body serves every member, so switching sender changes the From line, the composed closing and `{sender_first_name}` and nothing else |
+| A "Client reviewed" checkbox that clears on edit | A pointer at an exact version. Nothing clears it: a save appends a version, the pointer stops matching, and the gate shuts by arithmetic |
+| No drafting controls | **Draft the sequence** / **Write it myself** before anything is written, **Redraft** afterwards, six named failure states, and a version history sheet |
+
+Per-candidate personalization (PRD V1-OUT-29) is cut from V1, which is what most
+of the above follows from. Everything else on `2i` — the sending setup card, the
+publish flow, the Launch gate — is unchanged and still authoritative.
+
 ## Fidelity
 **High-fidelity.** Layout, hierarchy, copy, and interaction states are
 intentional; recreate them faithfully. For production styling,
