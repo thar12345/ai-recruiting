@@ -4,12 +4,13 @@ vi.mock("server-only", () => ({}));
 
 import { createOpenAIRoleBrainDiffExtractorFromSender } from "../src/role-brain/openai-role-brain-diff.js";
 
-function response(outputText: string) {
+function response(outputText: string, overrides: Record<string, unknown> = {}) {
   return {
     error: null,
     incomplete_details: null,
     output: [],
     output_text: outputText,
+    status: "completed",
     usage: {
       input_tokens: 20,
       input_tokens_details: { cache_write_tokens: 0, cached_tokens: 0 },
@@ -17,6 +18,7 @@ function response(outputText: string) {
       output_tokens_details: { reasoning_tokens: 0 },
       total_tokens: 30,
     },
+    ...overrides,
   } as never;
 }
 
@@ -116,7 +118,8 @@ describe("OpenAI Role Brain weekly diff adapter", () => {
 
   it.each([
     [401, "provider_authentication_failed", false],
-    [429, "provider_rate_limited", true],
+    [403, "provider_permission_denied", false],
+    [404, "provider_unknown_failure", false],
     [503, "provider_unavailable", true],
   ] as const)(
     "maps status %s to a safe result",
@@ -129,6 +132,54 @@ describe("OpenAI Role Brain weekly diff adapter", () => {
           request,
         ),
       ).resolves.toEqual({ errorCode: code, outcome: "failed", retryable });
+    },
+  );
+
+  it.each([
+    [
+      {
+        body: { error: { code: "project_spend_limit_exceeded" } },
+        status: 429,
+      },
+      "provider_credits_exhausted",
+      false,
+    ],
+    [
+      { error: { code: "slow_down" }, status: 429 },
+      "provider_rate_limited",
+      true,
+    ],
+    [{ status: 429 }, "provider_unknown_failure", false],
+  ] as const)(
+    "distinguishes a thrown 429 provider failure %#",
+    async (thrown, errorCode, retryable) => {
+      const result = await createOpenAIRoleBrainDiffExtractorFromSender({
+        create: vi.fn().mockRejectedValue(thrown),
+      }).extractDiff(request);
+      expect(result).toEqual({ errorCode, outcome: "failed", retryable });
+    },
+  );
+
+  it.each([
+    [
+      { error: { code: "invalid_api_key", message: "private" } },
+      "provider_authentication_failed",
+    ],
+    [{ status: "incomplete" }, "provider_incomplete"],
+  ] satisfies readonly (readonly [Record<string, unknown>, string])[])(
+    "maps a controlled response failure %#",
+    async (overrides, errorCode) => {
+      const result = await createOpenAIRoleBrainDiffExtractorFromSender({
+        create: vi
+          .fn()
+          .mockResolvedValue(response('{"proposals":[]}', overrides)),
+      }).extractDiff(request);
+      expect(result).toMatchObject({
+        errorCode,
+        outcome: "failed",
+        retryable: false,
+      });
+      expect(JSON.stringify(result)).not.toContain("private");
     },
   );
 });

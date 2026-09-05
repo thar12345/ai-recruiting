@@ -392,12 +392,24 @@ export function RoleBrainLiveCard({
     switch (roleBrain.generation?.errorCode) {
       case "configuration_unavailable":
         return t("generation.errors.configuration");
+      case "provider_authentication_failed":
+        return t("generation.errors.authentication");
+      case "provider_credits_exhausted":
+        return t("generation.errors.credits");
+      case "provider_incomplete":
+        return t("generation.errors.incomplete");
+      case "provider_permission_denied":
+        return t("generation.errors.permission");
       case "provider_rate_limited":
         return t("generation.errors.rateLimited");
       case "provider_timeout":
         return t("generation.errors.timeout");
       case "provider_refused":
         return t("generation.errors.refused");
+      case "provider_unavailable":
+        return t("generation.errors.unavailable");
+      case "provider_unknown_failure":
+        return t("generation.errors.unknown");
       case "role_brain_output_invalid":
       case "role_brain_evidence_invalid":
         return t("generation.errors.invalidOutput");
@@ -443,6 +455,28 @@ export function RoleBrainLiveCard({
     diffState === null ? null : t(`diff.errors.${diffState.code}`);
   const diffFailed =
     changeSet?.status === "failed" || changeSet?.status === "dead_lettered";
+  const diffProviderError = (() => {
+    switch (changeSet?.errorCode) {
+      case "configuration_unavailable":
+        return t("diff.providerErrors.configuration");
+      case "provider_authentication_failed":
+        return t("diff.providerErrors.authentication");
+      case "provider_credits_exhausted":
+        return t("diff.providerErrors.credits");
+      case "provider_incomplete":
+        return t("diff.providerErrors.incomplete");
+      case "provider_permission_denied":
+        return t("diff.providerErrors.permission");
+      case "provider_rate_limited":
+        return t("diff.providerErrors.rateLimited");
+      case "provider_unavailable":
+        return t("diff.providerErrors.unavailable");
+      case "provider_unknown_failure":
+        return t("diff.providerErrors.unknown");
+      default:
+        return t("diff.providerErrors.provider");
+    }
+  })();
   const diffStale = changeSet?.status === "stale";
   const allDiffProposalsDecided =
     changeSet?.status === "reviewable" &&
@@ -557,13 +591,7 @@ export function RoleBrainLiveCard({
         {diffFailed ? (
           <Alert variant="destructive">
             <AlertTitle>{t("diff.failedTitle")}</AlertTitle>
-            <AlertDescription>
-              {changeSet?.errorCode === "configuration_unavailable"
-                ? t("diff.providerErrors.configuration")
-                : changeSet?.errorCode === "provider_rate_limited"
-                  ? t("diff.providerErrors.rateLimited")
-                  : t("diff.providerErrors.provider")}
-            </AlertDescription>
+            <AlertDescription>{diffProviderError}</AlertDescription>
           </Alert>
         ) : null}
         {diffStale ? (

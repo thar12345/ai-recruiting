@@ -847,6 +847,30 @@ outbox event, invoke no workflow or provider, and start no Sourcing Run.
 5. Run a no-side-effect capability probe, then one synthetic idempotent action. Invoking `reconcile-provider-v1` (`inngest api invoke-function provena-workflows reconcile-provider-v1 --data '{}'`) is that probe: a run whose output shows `probed: 1` and the row back at `connected` confirms the key.
 6. Reconcile overlapping time windows before restoring normal concurrency. Effects the reconciler could not settle are `provider_failure` operator tasks with dedupe key `provider_effect:<effect>:<mailbox id>`; their claims stay held until a person resolves them.
 
+### OpenAI safe failure classification
+
+The Role Brain, Company Brain, Strategy generation, and Strategy agent adapters
+share one sanitized status/code classifier. It follows the current
+[OpenAI API error guide](https://developers.openai.com/api/docs/guides/error-codes):
+
+| Safe code                        | Evidence used                                                                 | Retry and operator action                                                                                 |
+| -------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `provider_authentication_failed` | HTTP 401 or fulfilled `invalid_api_key`                                       | Terminal. Correct the workflows credential and project selection before using an exact retry control.     |
+| `provider_permission_denied`     | HTTP 403 or fulfilled `permission_denied`                                     | Terminal. Correct project, model, tool, region, or resource access before retrying.                       |
+| `provider_credits_exhausted`     | Allowlisted credit, organization/project spend, or organization usage code    | Terminal. Add credits or change the applicable spend/usage limit before retrying.                         |
+| `provider_rate_limited`          | Allowlisted `rate_limit_exceeded` or `slow_down` code                         | Retryable through the bounded workflow policy. Follow provider backoff guidance and reduce concurrency.   |
+| `provider_timeout`               | Timeout, abort, or HTTP 408                                                   | Retryable through the bounded workflow policy. Investigate persistent network or request-duration faults. |
+| `provider_unavailable`           | Connection failure, HTTP 409, HTTP 5xx, `server_error`, or overload code      | Retryable through the bounded workflow policy. Check provider status before a terminal-job retry.         |
+| `provider_incomplete`            | A fulfilled response is incomplete or carries incomplete details              | Terminal. Review output bounds and request compatibility before retrying.                                 |
+| `provider_refused`               | A structured provider refusal                                                 | Terminal. Review the synthetic input and safety contract; never expose or persist the refusal text.       |
+| `provider_unknown_failure`       | Missing metadata, an unrecognized 429, HTTP 400/404, or an unknown error code | Terminal. Review the pinned model, request/schema, entitlement, and sanitized correlation evidence.       |
+
+Only status and allowlisted machine codes enter this mapping. Provider messages,
+response bodies, prompts, outputs, credentials, and refusal text must not enter
+returned failures, logs, audits, or UI. HTTP 429 alone does not authorize a
+retry: billing and spend-limit 429s require an account change, while an
+unrecognized 429 remains terminal until its machine code is reviewed.
+
 ### Company Brain safe-state triage
 
 The Company page maps internal failures to static, localized categories and

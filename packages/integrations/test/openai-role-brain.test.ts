@@ -4,12 +4,13 @@ vi.mock("server-only", () => ({}));
 
 import { createOpenAIRoleBrainExtractorFromSender } from "../src/role-brain/openai-role-brain.js";
 
-function response(outputText: string) {
+function response(outputText: string, overrides: Record<string, unknown> = {}) {
   return {
     error: null,
     incomplete_details: null,
     output: [],
     output_text: outputText,
+    status: "completed",
     usage: {
       input_tokens: 12,
       input_tokens_details: { cache_write_tokens: 0, cached_tokens: 0 },
@@ -17,6 +18,7 @@ function response(outputText: string) {
       output_tokens_details: { reasoning_tokens: 0 },
       total_tokens: 20,
     },
+    ...overrides,
   } as never;
 }
 
@@ -101,7 +103,9 @@ describe("OpenAI Role Brain adapter", () => {
 
   it.each([
     [401, "provider_authentication_failed", false],
-    [429, "provider_rate_limited", true],
+    [403, "provider_permission_denied", false],
+    [400, "provider_unknown_failure", false],
+    [404, "provider_unknown_failure", false],
     [500, "provider_unavailable", true],
   ] as const)(
     "maps status %s without exposing provider detail",
@@ -120,6 +124,65 @@ describe("OpenAI Role Brain adapter", () => {
           transcriptLines: [],
         }),
       ).resolves.toEqual({ errorCode: code, outcome: "failed", retryable });
+    },
+  );
+
+  it.each([
+    [
+      { body: { error: { code: "credit_balance_exhausted" } }, status: 429 },
+      "provider_credits_exhausted",
+      false,
+    ],
+    [
+      { error: { code: "rate_limit_exceeded" }, status: 429 },
+      "provider_rate_limited",
+      true,
+    ],
+    [{ status: 429 }, "provider_unknown_failure", false],
+  ] as const)(
+    "distinguishes a thrown 429 provider failure %#",
+    async (thrown, errorCode, retryable) => {
+      const sender = { create: vi.fn().mockRejectedValue(thrown) };
+      await expect(
+        createOpenAIRoleBrainExtractorFromSender(sender).extract({
+          model: "gpt-5.6-luna",
+          outputSchema: { type: "object" },
+          promptTemplate: "Prompt",
+          schemaVersion: 1,
+          transcriptLines: [],
+        }),
+      ).resolves.toEqual({ errorCode, outcome: "failed", retryable });
+    },
+  );
+
+  it.each([
+    [
+      { error: { code: "permission_denied", message: "private" } },
+      "provider_permission_denied",
+    ],
+    [{ status: "incomplete" }, "provider_incomplete"],
+    [
+      { incomplete_details: { reason: "max_output_tokens" } },
+      "provider_incomplete",
+    ],
+  ] satisfies readonly (readonly [Record<string, unknown>, string])[])(
+    "maps a controlled response failure %#",
+    async (overrides, errorCode) => {
+      const result = await createOpenAIRoleBrainExtractorFromSender({
+        create: vi.fn().mockResolvedValue(response("{}", overrides)),
+      }).extract({
+        model: "gpt-5.6-luna",
+        outputSchema: { type: "object" },
+        promptTemplate: "Prompt",
+        schemaVersion: 1,
+        transcriptLines: [],
+      });
+      expect(result).toMatchObject({
+        errorCode,
+        outcome: "failed",
+        retryable: false,
+      });
+      expect(JSON.stringify(result)).not.toContain("private");
     },
   );
 });

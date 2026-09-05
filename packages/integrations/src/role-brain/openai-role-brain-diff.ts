@@ -4,11 +4,16 @@ import type {
   RoleBrainDiffExtractorOutcome,
   RoleBrainDiffExtractorPort,
 } from "@provena/application";
-import OpenAI, { APIConnectionTimeoutError, APIError } from "openai";
+import OpenAI from "openai";
 import type {
   Response,
   ResponseCreateParamsNonStreaming,
 } from "openai/resources/responses/responses";
+
+import {
+  classifyOpenAIResponseError,
+  classifyOpenAIThrownError,
+} from "../openai-provider-failure.ts";
 
 type OpenAIResponseSender = Readonly<{
   create: (
@@ -38,27 +43,8 @@ function failure(
 }
 
 function classifyError(error: unknown): RoleBrainDiffExtractorOutcome {
-  if (
-    error instanceof APIConnectionTimeoutError ||
-    (error instanceof Error && error.name === "AbortError")
-  ) {
-    return failure("provider_timeout", true);
-  }
-  const status =
-    error instanceof APIError
-      ? error.status
-      : isRecord(error) && typeof error.status === "number"
-        ? error.status
-        : undefined;
-  if (status === 401 || status === 403) {
-    return failure("provider_authentication_failed", false);
-  }
-  if (status === 408) return failure("provider_timeout", true);
-  if (status === 429) return failure("provider_rate_limited", true);
-  if (status !== undefined && status >= 500) {
-    return failure("provider_unavailable", true);
-  }
-  return failure("provider_unknown_failure", status === undefined);
+  const classified = classifyOpenAIThrownError(error);
+  return failure(classified.errorCode, classified.retryable);
 }
 
 function containsRefusal(response: Response): boolean {
@@ -143,8 +129,19 @@ export function createOpenAIRoleBrainDiffExtractorFromSender(
       if (containsRefusal(response)) {
         return failure("provider_refused", false);
       }
-      if (response.error !== null || response.incomplete_details !== null) {
-        return failure("provider_unavailable", true);
+      if (response.error !== null && response.error !== undefined) {
+        const classified = classifyOpenAIResponseError(response.error);
+        return failure(classified.errorCode, classified.retryable);
+      }
+      if (
+        response.status === "incomplete" ||
+        (response.incomplete_details !== null &&
+          response.incomplete_details !== undefined)
+      ) {
+        return failure("provider_incomplete", false);
+      }
+      if (response.status !== undefined && response.status !== "completed") {
+        return failure("provider_unknown_failure", false);
       }
       let output: unknown;
       try {

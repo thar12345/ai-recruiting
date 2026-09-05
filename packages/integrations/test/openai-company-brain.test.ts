@@ -124,6 +124,16 @@ describe("OpenAI Company Brain adapter", () => {
   it.each([
     [{ status: 401 }, "provider_authentication_failed", false],
     [{ status: 403 }, "provider_permission_denied", false],
+    [
+      { body: { error: { code: "invalid_request_error" } }, status: 400 },
+      "provider_unknown_failure",
+      false,
+    ],
+    [
+      { body: { error: { code: "model_not_found" } }, status: 404 },
+      "provider_unknown_failure",
+      false,
+    ],
     [{ status: 408 }, "provider_timeout", true],
     [
       { error: { code: "credit_balance_exhausted" }, status: 429 },

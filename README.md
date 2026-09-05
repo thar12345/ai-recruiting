@@ -185,9 +185,10 @@ Brain to create reviewable grounded add/change/remove proposals. Active Members
 accept or reject each proposal explicitly; applying accepted proposals creates
 at most one new unapproved human-edit version, while all rejected creates none.
 Generation never changes Brain pointers, and apply preserves the prior approval
-pointer so the tabs relock until explicit reapproval. Missing configuration or
-provider credits produces a safe visible failure without changing the transcript
-or Brain. Tests use deterministic fakes and never call OpenAI. Active Members
+pointer so the tabs relock until explicit reapproval. Missing configuration,
+rejected authentication or permission, exhausted credits, request incompatibility,
+and transient provider failures produce safe visible states without changing the
+transcript or Brain. Tests use deterministic fakes and never call OpenAI. Active Members
 can edit any current Brain section into a new immutable human-authored version,
 with evidence retained or an explicit source-free exemption, and approve only
 the exact current version. Approval supplies the live A2 readiness operand; a

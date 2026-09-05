@@ -5,16 +5,16 @@ import type {
   StrategyGenerationInvocationMetadata,
   StrategyGeneratorOutcome,
 } from "@provena/application";
-import OpenAI, {
-  APIConnectionError,
-  APIConnectionTimeoutError,
-  APIError,
-  APIUserAbortError,
-} from "openai";
+import OpenAI from "openai";
 import type {
   Response,
   ResponseCreateParamsNonStreaming,
 } from "openai/resources/responses/responses";
+
+import {
+  classifyOpenAIResponseError,
+  classifyOpenAIThrownError,
+} from "../openai-provider-failure.ts";
 
 export type OpenAIStrategyResponseSender = Readonly<{
   create: (
@@ -39,23 +39,6 @@ export type OpenAIStrategyRequest = Readonly<{
 const timeoutMilliseconds = 30_000 as const;
 const maximumPersistedTokenCount = 100_000_000;
 const maximumPostgresInteger = 2_147_483_647;
-const creditErrorCodes = new Set([
-  "credit_balance_exhausted",
-  "organization_spend_limit_exceeded",
-  "organization_usage_limit_exceeded",
-  "project_spend_limit_exceeded",
-]);
-const rateErrorCodes = new Set([
-  "rate_limit_exceeded",
-  "request_rate_limit_exceeded",
-  "requests_rate_limit_exceeded",
-  "slow_down",
-  "token_rate_limit_exceeded",
-  "tokens_rate_limit_exceeded",
-]);
-const authenticationErrorCodes = new Set(["invalid_api_key"]);
-const permissionErrorCodes = new Set(["permission_denied"]);
-
 export const unknownStrategyInvocationMetadata = Object.freeze({
   inputTokenCount: 0,
   outputTokenCount: 0,
@@ -134,81 +117,9 @@ export function strategyProviderFailure(
   });
 }
 
-function nestedCode(value: unknown): string | null {
-  if (!isRecord(value)) return null;
-  if (typeof value.code === "string") return value.code;
-  if (isRecord(value.error) && typeof value.error.code === "string") {
-    return value.error.code;
-  }
-  if (
-    isRecord(value.body) &&
-    isRecord(value.body.error) &&
-    typeof value.body.error.code === "string"
-  ) {
-    return value.body.error.code;
-  }
-  return null;
-}
-
-function classifyCode(
-  code: string | null,
-  metadata: StrategyGenerationInvocationMetadata,
-): StrategyGeneratorOutcome | null {
-  if (code !== null && creditErrorCodes.has(code)) {
-    return strategyProviderFailure("provider_credits_exhausted", metadata);
-  }
-  if (code !== null && rateErrorCodes.has(code)) {
-    return strategyProviderFailure("provider_rate_limited", metadata);
-  }
-  if (code !== null && authenticationErrorCodes.has(code)) {
-    return strategyProviderFailure("provider_authentication_failed", metadata);
-  }
-  if (code !== null && permissionErrorCodes.has(code)) {
-    return strategyProviderFailure("provider_permission_denied", metadata);
-  }
-  if (code === "server_error") {
-    return strategyProviderFailure("provider_unavailable", metadata);
-  }
-  return null;
-}
-
 function classifyThrownError(error: unknown): StrategyGeneratorOutcome {
-  if (
-    error instanceof APIConnectionTimeoutError ||
-    error instanceof APIUserAbortError ||
-    (error instanceof Error &&
-      (error.name === "AbortError" || error.name === "TimeoutError"))
-  ) {
-    return strategyProviderFailure("provider_timeout");
-  }
-  if (error instanceof APIConnectionError) {
-    return strategyProviderFailure("provider_unavailable");
-  }
-  const status =
-    error instanceof APIError
-      ? error.status
-      : isRecord(error) && typeof error.status === "number"
-        ? error.status
-        : undefined;
-  if (status === 401) {
-    return strategyProviderFailure("provider_authentication_failed");
-  }
-  if (status === 403) {
-    return strategyProviderFailure("provider_permission_denied");
-  }
-  if (status === 408) {
-    return strategyProviderFailure("provider_timeout");
-  }
-  if (status === 429) {
-    return (
-      classifyCode(nestedCode(error), unknownStrategyInvocationMetadata) ??
-      strategyProviderFailure("provider_unknown_failure")
-    );
-  }
-  if (status !== undefined && status >= 500) {
-    return strategyProviderFailure("provider_unavailable");
-  }
-  return strategyProviderFailure("provider_unknown_failure");
+  const classified = classifyOpenAIThrownError(error);
+  return strategyProviderFailure(classified.errorCode);
 }
 
 function invocationMetadata(
@@ -273,10 +184,8 @@ function classifyResponseError(
   metadata: StrategyGenerationInvocationMetadata,
 ): StrategyGeneratorOutcome | null {
   if (response.error !== null && response.error !== undefined) {
-    return (
-      classifyCode(nestedCode(response.error), metadata) ??
-      strategyProviderFailure("provider_unknown_failure", metadata)
-    );
+    const classified = classifyOpenAIResponseError(response.error);
+    return strategyProviderFailure(classified.errorCode, metadata);
   }
   if (
     response.status === "incomplete" ||

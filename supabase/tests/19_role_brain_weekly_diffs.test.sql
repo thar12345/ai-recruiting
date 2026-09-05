@@ -1,6 +1,6 @@
 begin;
 
-select plan(36);
+select plan(38);
 
 select ok(
   exists (
@@ -9,6 +9,25 @@ select ok(
       and minimum_runtime_revision = '20260827114317'
   ),
   'weekly Role Brain diffs record an additive schema revision'
+);
+
+select ok(
+  exists (
+    select 1 from app.schema_revisions
+    where revision = '20260904100000'
+      and minimum_runtime_revision = '20260827114317'
+  ),
+  'weekly diff provider failures record an additive schema revision'
+);
+
+select ok(
+  pg_catalog.pg_get_functiondef(
+    'private.fail_role_brain_diff(uuid,uuid,uuid,text,boolean)'::pg_catalog.regprocedure
+  ) like all(array[
+    '%provider_credits_exhausted%', '%provider_incomplete%',
+    '%provider_permission_denied%'
+  ]),
+  'weekly diffs accept every newly persisted provider failure code'
 );
 
 select is(

@@ -156,6 +156,8 @@ describe("OpenAI Strategy generator", () => {
     [new APIUserAbortError(), "provider_timeout"],
     [{ status: 401 }, "provider_authentication_failed"],
     [{ status: 403 }, "provider_permission_denied"],
+    [{ status: 400 }, "provider_unknown_failure"],
+    [{ status: 404 }, "provider_unknown_failure"],
     [{ status: 408 }, "provider_timeout"],
     [
       { error: { code: "credit_balance_exhausted" }, status: 429 },

@@ -162,6 +162,55 @@ describe("RoleBrainLiveCard", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    [
+      "provider_authentication_failed",
+      "The OpenAI credential was rejected. Ask an operator to correct the workflows credential before retrying.",
+    ],
+    [
+      "provider_credits_exhausted",
+      "The OpenAI account has no available credits or spend capacity. Add credits or raise the applicable limit before retrying.",
+    ],
+    [
+      "provider_permission_denied",
+      "The OpenAI project does not permit this request. Correct its model or project access before retrying.",
+    ],
+    [
+      "provider_unknown_failure",
+      "OpenAI did not accept the request. Review the configured model, request, and schema before retrying.",
+    ],
+  ] as const)("shows the next action for %s", (errorCode, expectedMessage) => {
+    renderWithIntl(
+      <RoleBrainLiveCard
+        diffIdempotencyKey="88888888-8888-4888-8888-888888888888"
+        generationIdempotencyKey="11111111-1111-4111-8111-111111111111"
+        latestTranscriptId="22222222-2222-4222-8222-222222222222"
+        reviewIdempotencyKey="77777777-7777-4777-8777-777777777777"
+        roleId="33333333-3333-4333-8333-333333333333"
+        roleBrain={{
+          diff: {
+            ...emptyDiff,
+            brainLockVersion: 0,
+            currentVersionId: null,
+            currentVersionTranscriptId: null,
+          },
+          currentVersion: null,
+          generation: {
+            createdAt: "2026-09-02T12:00:00.000Z",
+            errorCode,
+            jobId: "44444444-4444-4444-8444-444444444444",
+            status: "failed",
+            transcriptId: "22222222-2222-4222-8222-222222222222",
+          },
+          latestApprovedVersionId: null,
+          lockVersion: 0,
+        }}
+      />,
+    );
+
+    expect(screen.getByText(expectedMessage)).toBeInTheDocument();
+  });
+
   it("builds an exact-version edit snapshot and approval request", () => {
     const versionId = "44444444-4444-4444-8444-444444444444";
     renderWithIntl(

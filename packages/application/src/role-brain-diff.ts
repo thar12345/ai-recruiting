@@ -12,6 +12,9 @@ import type { RoleBrainActor } from "./role-brain.ts";
 export const roleBrainDiffErrorCodes = [
   "configuration_unavailable",
   "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_incomplete",
+  "provider_permission_denied",
   "provider_rate_limited",
   "provider_refused",
   "provider_timeout",
