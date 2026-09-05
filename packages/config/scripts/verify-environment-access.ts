@@ -31,6 +31,13 @@ const SOURCE_EXTENSIONS = new Set([
 ]);
 
 const IGNORED_DIRECTORIES = new Set([
+  // Agent worktrees live at `.claude/worktrees/<name>`, inside this checkout.
+  // Each is a full copy of the repository on its own branch, so walking into
+  // one makes this check read another branch's source as if it were ours: a
+  // file in flight elsewhere fails the gate here, and a file deleted here
+  // still passes because a sibling worktree still has it. Neither failure
+  // names a worktree, so it reads as a phantom.
+  ".claude",
   ".git",
   ".next",
   ".turbo",
