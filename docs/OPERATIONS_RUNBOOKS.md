@@ -871,6 +871,40 @@ returned failures, logs, audits, or UI. HTTP 429 alone does not authorize a
 retry: billing and spend-limit 429s require an account change, while an
 unrecognized 429 remains terminal until its machine code is reviewed.
 
+### Role Brain extraction provider contract
+
+The initial Role Brain extractor pins prompt version 1 and its full persisted
+schema on each job. The reviewed provider projection keeps that row and its
+hash immutable, but removes `uniqueItems` from the schema sent to OpenAI because
+the current [Structured Outputs supported-schema list](https://developers.openai.com/api/docs/guides/structured-outputs#supported-schemas)
+does not include that keyword. It retains the supported numeric and array
+bounds. Runtime Zod validation still rejects empty, duplicate, excessive, and
+out-of-range evidence; grounding then resolves every line number to the exact
+immutable same-transcript line ID and excerpt. A projection change must not
+rewrite an existing prompt version or job pin.
+
+As checked on September 4, 2026, the public
+[`gpt-5.6-luna` model contract](https://developers.openai.com/api/docs/models/gpt-5.6-luna)
+lists Responses, Structured Outputs, low reasoning effort, a 1,050,000-token
+context window, and a 128,000-token maximum output. The adapter makes one
+foreground, non-streaming request with no tools, `store: false`, disabled
+truncation, an 8,000-output-token ceiling, a 30-second timeout, and zero SDK
+retries. The maximum 900,000-byte/10,000-line stored transcript is passed in
+full. An offline high-escape-density 10,000-line envelope measured 1,037,119
+tokens including the prompt and 8,000-token output reservation under
+`o200k_base`; an ordinary maximum-line envelope measured 247,115. Those checks
+show no current need for truncation or a smaller storage limit, but they do not
+prove the account's tokenizer, entitlement, rate tier, latency, or live request
+acceptance.
+
+The A14 canary request for this capability is exactly one direct call using
+`packages/integrations/test/fixtures/role-brain-generation-evaluation.json`,
+the job-pinned model/prompt/schema, and the request settings above. Record only
+model, prompt/schema hashes, safe outcome, duration, and provider-reported token
+counts. Do not copy transcript or output content into the report. A14 remains
+separately authorized paid work; this compatibility review made no provider
+call.
+
 ### Company Brain safe-state triage
 
 The Company page maps internal failures to static, localized categories and

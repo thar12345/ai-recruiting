@@ -180,7 +180,12 @@ events, and `provision-role-sending-v1` consumes the role-sending events. The
 Role Brain workers reload transcript text inside sensitive
 steps, use OpenAI Structured Outputs with `store: false`, validate every item or
 proposal against same-Role transcript lines, and persist content-free
-operational summaries. A later transcript can be compared with the exact current
+operational summaries. Initial extraction pins `gpt-5.6-luna`, sends the full
+bounded transcript in one foreground request with truncation disabled, and
+projects the unsupported `uniqueItems` keyword out of the provider schema while
+retaining duplicate-evidence enforcement at the runtime boundary. This request
+has provider-free compatibility coverage; account acceptance remains pending the
+separately authorized canary. A later transcript can be compared with the exact current
 Brain to create reviewable grounded add/change/remove proposals. Active Members
 accept or reject each proposal explicitly; applying accepted proposals creates
 at most one new unapproved human-edit version, while all rejected creates none.

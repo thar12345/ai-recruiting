@@ -84,7 +84,8 @@ export type RoleBrainGenerationOutput = z.infer<
 >;
 
 /**
- * JSON Schema persisted with prompt version 1 and sent unchanged to OpenAI.
+ * JSON Schema persisted with prompt version 1. Provider adapters may project
+ * unsupported keywords without changing this immutable prompt-version input.
  * The runtime Zod boundary above remains authoritative for provider responses.
  */
 export const roleBrainGenerationJsonSchema = Object.freeze({

@@ -32,6 +32,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function omitUnsupportedSchemaKeywords(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return Object.freeze(value.map(omitUnsupportedSchemaKeywords));
+  }
+  if (!isRecord(value)) return value;
+
+  return Object.freeze(
+    Object.fromEntries(
+      Object.entries(value)
+        .filter(([key]) => key !== "uniqueItems")
+        .map(([key, child]) => [key, omitUnsupportedSchemaKeywords(child)]),
+    ),
+  );
+}
+
+/** Keep the immutable job pin while omitting an unsupported OpenAI keyword. */
+function projectProviderSchema(
+  schema: unknown,
+): Readonly<Record<string, unknown>> | null {
+  if (!isRecord(schema)) return null;
+  return omitUnsupportedSchemaKeywords(schema) as Readonly<
+    Record<string, unknown>
+  >;
+}
+
 function failure(
   errorCode: Extract<
     RoleBrainExtractorOutcome,
@@ -75,27 +100,31 @@ export function createOpenAIRoleBrainExtractorFromSender(
     async extract(
       request: Parameters<RoleBrainExtractorPort["extract"]>[0],
     ): Promise<RoleBrainExtractorOutcome> {
-      if (!isRecord(request.outputSchema)) {
+      const providerSchema = projectProviderSchema(request.outputSchema);
+      if (providerSchema === null) {
         return failure("configuration_unavailable", false);
       }
       let response: Response;
       try {
         response = await sender.create(
           {
+            background: false,
             input: transcriptInput(request.transcriptLines),
             instructions: request.promptTemplate,
             max_output_tokens: 8_000,
             model: request.model,
             reasoning: { effort: "low" },
             store: false,
+            stream: false,
             text: {
               format: {
                 name: `role_brain_generation_v${request.schemaVersion}`,
-                schema: request.outputSchema,
+                schema: providerSchema,
                 strict: true,
                 type: "json_schema",
               },
             },
+            truncation: "disabled",
           },
           {
             maxRetries: 0,
