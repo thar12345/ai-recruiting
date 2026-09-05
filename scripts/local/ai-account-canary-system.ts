@@ -29,6 +29,8 @@ import {
   canaryCapUsd,
   canaryCases,
   continuationCanaryCapUsd,
+  resolutionCanaryCases,
+  resolutionCanaryCapUsd,
   type CanaryCaseId,
   type CanaryPreflight,
 } from "./ai-account-canary-core.js";
@@ -66,9 +68,16 @@ export const localAiCanaryContinuationEvidencePath = path.join(
   "docs",
   "LOCAL_AI_ACCOUNT_CANARY_CONTINUATION_EVIDENCE.json",
 );
+export const localAiCanaryResolutionEvidencePath = path.join(
+  localSupabaseIdentity.workdir,
+  "docs",
+  "LOCAL_AI_ACCOUNT_CANARY_RESOLUTION_EVIDENCE.json",
+);
 export const localAiCanaryPredecessorEvidenceSha256 =
   "0de333614c6b6113486ab63984de8a1fd13fda7b93fde77ca91d952633ce331d";
-export type LocalAiCanaryPhase = "continuation" | "initial";
+export const localAiCanaryContinuationEvidenceSha256 =
+  "5d931c2204790b064029c49772f94e3380a6a564925bb57d39cacc638186f8ce";
+export type LocalAiCanaryPhase = "continuation" | "initial" | "resolution";
 const promptIds = [
   "a2000000-0000-4000-8000-000000000001",
   "a2000000-0000-4000-8000-000000000002",
@@ -233,11 +242,13 @@ function contextSizeMatches(context: LocalAiCanaryContext): boolean {
     if (id === "strategy-generation-synthetic-v1")
       return context.generationInput;
     if (id === "strategy-agent-synthetic-v1") return context.agentInput;
-    return id === "company-brain-public-openai-v1"
-      ? context.companyPositive
-      : context.companyUnknown;
+    return id === "company-brain-honest-unknown-v1"
+      ? context.companyUnknown
+      : id.startsWith("company-brain-")
+        ? context.companyPositive
+        : undefined;
   };
-  return canaryCases.every(
+  return [...canaryCases, ...resolutionCanaryCases].every(
     (item) =>
       Buffer.byteLength(JSON.stringify(input(item.id)), "utf8") <=
       item.requestByteLimit,
@@ -305,10 +316,13 @@ async function priorEvidence(evidencePath: string): Promise<boolean> {
   }
 }
 
-async function predecessorEvidenceMatches(): Promise<boolean> {
+async function evidenceMatches(
+  evidencePath: string,
+  expectedSha256: string,
+): Promise<boolean> {
   let handle: FileHandle | undefined;
   try {
-    const initial = await lstat(localAiCanaryEvidencePath);
+    const initial = await lstat(evidencePath);
     if (
       !initial.isFile() ||
       initial.isSymbolicLink() ||
@@ -318,7 +332,7 @@ async function predecessorEvidenceMatches(): Promise<boolean> {
       return false;
     }
     handle = await open(
-      localAiCanaryEvidencePath,
+      evidencePath,
       constants.O_RDONLY | constants.O_NOFOLLOW,
     );
     const opened = await handle.stat();
@@ -333,8 +347,7 @@ async function predecessorEvidenceMatches(): Promise<boolean> {
     }
     const contents = await handle.readFile();
     return (
-      createHash("sha256").update(contents).digest("hex") ===
-      localAiCanaryPredecessorEvidenceSha256
+      createHash("sha256").update(contents).digest("hex") === expectedSha256
     );
   } catch {
     return false;
@@ -364,7 +377,11 @@ export async function collectLocalAiCanaryPreflight(
   phase: LocalAiCanaryPhase = "initial",
 ): Promise<LocalAiCanaryPreflight> {
   const remainingBudgetUsd =
-    phase === "continuation" ? continuationCanaryCapUsd : canaryCapUsd;
+    phase === "initial"
+      ? canaryCapUsd
+      : phase === "continuation"
+        ? continuationCanaryCapUsd
+        : resolutionCanaryCapUsd;
   const failed = (): LocalAiCanaryPreflight => ({
     backlogCount: -1,
     commit: "unknown",
@@ -437,13 +454,27 @@ export async function collectLocalAiCanaryPreflight(
       consumersStopped &&
       trackedCodeMatches(expectedCommit);
     const evidencePath =
-      phase === "continuation"
-        ? localAiCanaryContinuationEvidencePath
-        : localAiCanaryEvidencePath;
-    const [predecessorVerified, priorExecution] = await Promise.all([
       phase === "initial"
+        ? localAiCanaryEvidencePath
+        : phase === "continuation"
+          ? localAiCanaryContinuationEvidencePath
+          : localAiCanaryResolutionEvidencePath;
+    const predecessor =
+      phase === "initial"
+        ? null
+        : phase === "continuation"
+          ? Object.freeze({
+              path: localAiCanaryEvidencePath,
+              sha256: localAiCanaryPredecessorEvidenceSha256,
+            })
+          : Object.freeze({
+              path: localAiCanaryContinuationEvidencePath,
+              sha256: localAiCanaryContinuationEvidenceSha256,
+            });
+    const [predecessorVerified, priorExecution] = await Promise.all([
+      predecessor === null
         ? Promise.resolve(true)
-        : predecessorEvidenceMatches(),
+        : evidenceMatches(predecessor.path, predecessor.sha256),
       priorEvidence(evidencePath),
     ]);
     const safeForCredential =

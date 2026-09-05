@@ -6,6 +6,7 @@ import {
   canaryCapUsd,
   canaryReservation,
   continuationCanaryRunPlan,
+  resolutionCanaryRunPlan,
   runCanary,
   type CanaryCaseId,
   type CanaryDependencies,
@@ -121,6 +122,28 @@ describe("local AI account canary core", () => {
     });
   });
 
+  it("reserves both observed cohorts and replaces only the rejected Company review", () => {
+    assert.deepEqual(
+      resolutionCanaryRunPlan.cases.map(({ id }) => id),
+      [
+        "company-brain-public-openai-grounding-v2",
+        "company-brain-honest-unknown-v1",
+        "strategy-generation-synthetic-v1",
+        "strategy-agent-synthetic-v1",
+      ],
+    );
+    assert.deepEqual(resolutionCanaryRunPlan.reservation, {
+      a14Usd: 5.621504,
+      a15LogicalJobs: 6,
+      a15MaximumProviderExecutions: 36,
+      a15Usd: 33.8540544,
+      capUsd: 45,
+      priorObservedUsd: 0.0145288,
+      priorUnknownMaximumUsd: 2.1472,
+      totalUsd: 41.6372872,
+    });
+  });
+
   it("requires the exact predecessor evidence before a continuation", async () => {
     const harness = dependencies(
       ready({ predecessorVerified: false, remainingBudgetUsd: 45 }),
@@ -153,6 +176,27 @@ describe("local AI account canary core", () => {
       canaryCases.slice(2).map(({ id }) => id),
     );
     assert.equal(harness.records.length, 6);
+  });
+
+  it("resolves with exactly four cases and never replays either prior public case", async () => {
+    const harness = dependencies(ready({ remainingBudgetUsd: 45 }));
+    const result = await runCanary(
+      "execute",
+      commit,
+      authorization,
+      harness.value,
+      resolutionCanaryRunPlan,
+    );
+    assert.equal(result.status, "passed");
+    assert.deepEqual(harness.caseIds, [
+      "company-brain-public-openai-grounding-v2",
+      "company-brain-honest-unknown-v1",
+      "strategy-generation-synthetic-v1",
+      "strategy-agent-synthetic-v1",
+    ]);
+    assert(!harness.caseIds.includes("company-brain-public-openai-v1"));
+    assert(!harness.caseIds.includes("role-brain-initial-synthetic-v1"));
+    assert(!harness.caseIds.includes("role-brain-diff-synthetic-v1"));
   });
 
   for (const [name, state, expected] of [

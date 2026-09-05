@@ -207,6 +207,37 @@ fixed SHA-256 digest. It writes
 `docs/LOCAL_AI_ACCOUNT_CANARY_CONTINUATION_EVIDENCE.json` before the first new
 request and never replays either completed Role Brain call.
 
+That continuation stopped at its first call after OpenAI returned schema-valid
+Company Brain output. The canary rejected the output because its private
+semantic check compared citation URLs byte for byte, while the production
+grounding contract safely normalizes equivalent URLs before comparing them. The
+immutable continuation report records 13,249 input tokens, 875 output tokens,
+one web-search call, and an estimated US$0.0136998. The honest-unknown Company
+case and both Strategy calls remain untouched. The replacement check now calls
+the exact production grounding function, retaining its source, scope, content,
+and personal-data validation.
+
+The reviewed resolution again has exactly four sequential calls: a new
+versioned replacement for public Company grounding, the untouched honest-unknown
+Company case, Strategy generation, and Strategy agent response. It reserves the
+first failed Company's unknown usage at US$2.1472, both cohorts' observed usage
+at US$0.0145288, the four direct calls at US$5.621504, and all six A15 logical
+jobs at US$33.8540544. The US$41.6372872 worst case remains below the renewed
+US$45 H3 cap.
+
+After the grounding fix and resolution tooling are committed and their checks
+pass, keep consumers stopped and run exactly:
+
+```sh
+pnpm local:ai:canary -- resolve --confirm-reviewed-a14-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+Resolution preflight requires the continuation evidence file to match its fixed
+SHA-256 digest. It writes
+`docs/LOCAL_AI_ACCOUNT_CANARY_RESOLUTION_EVIDENCE.json` before the replacement
+request and cannot replay either completed Role call or either prior public
+Company request.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt

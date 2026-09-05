@@ -13,12 +13,19 @@ import {
   strategyAgentOutcomeV1Schema,
   strategyGenerationOutputV1Schema,
 } from "@provena/contracts";
+import {
+  companyBrainSections,
+  groundCompanyBrainResearch,
+  type ConsultedCompanyBrainSource,
+} from "@provena/domain";
 
 import {
   canaryCases,
   continuationCanaryCases,
   continuationCanaryRunPlan,
   initialCanaryRunPlan,
+  resolutionCanaryCases,
+  resolutionCanaryRunPlan,
   runCanary,
   type CanaryCaseId,
   type CanaryCasePlan,
@@ -30,11 +37,14 @@ import {
 import {
   collectLocalAiCanaryPreflight,
   localAiCanaryContinuationEvidencePath,
+  localAiCanaryContinuationEvidenceSha256,
   localAiCanaryEvidencePath,
   localAiCanaryPredecessorEvidenceSha256,
   localAiCanaryPromptPins,
+  localAiCanaryResolutionEvidencePath,
   readLocalAiCanaryCredential,
   type LocalAiCanaryContext,
+  type LocalAiCanaryPhase,
 } from "./ai-account-canary-system.js";
 
 type ProviderOutcome = Readonly<{
@@ -154,26 +164,23 @@ function diffSemantic(output: unknown): boolean {
   return referencesAreValid && correction && addition;
 }
 
-function companySemantic(
+export function companySemanticReview(
   output: unknown,
-  consultedUrls: ReadonlySet<string>,
+  consultedSources: readonly ConsultedCompanyBrainSource[],
   expectUnknown: boolean,
 ): boolean {
   const parsed = companyBrainResearchOutputSchema.safeParse(output);
+  if (!parsed.success) return false;
+  const grounded = groundCompanyBrainResearch(
+    parsed.data,
+    consultedSources,
+    companyBrainSections,
+  );
   return (
-    parsed.success &&
+    grounded.ok &&
     (expectUnknown
-      ? Object.values(parsed.data).every(
-          (section) => section.coverage === "unknown",
-        )
-      : Object.values(parsed.data).some(
-          (section) => section.coverage === "supported",
-        )) &&
-    Object.values(parsed.data).every((section) =>
-      section.items.every((item) =>
-        item.source_urls.every((url) => consultedUrls.has(url)),
-      ),
-    )
+      ? grounded.value.contentState === "empty"
+      : grounded.value.contentState !== "empty")
   );
 }
 
@@ -299,15 +306,15 @@ async function createSystemInvoker(
       const accepted =
         outcome.outcome === "succeeded" &&
         companyBrainResearchOutputSchema.safeParse(outcome.output).success;
-      const urls = new Set(
-        outcome.outcome === "succeeded"
-          ? outcome.consultedSources.map((source) => source.url)
-          : [],
-      );
       return normalized(
         outcome,
         accepted,
-        accepted && companySemantic(outcome.output, urls, unknown),
+        accepted &&
+          companySemanticReview(
+            outcome.output,
+            outcome.outcome === "succeeded" ? outcome.consultedSources : [],
+            unknown,
+          ),
       );
     }
     if (caseId === "strategy-generation-synthetic-v1") {
@@ -336,7 +343,11 @@ async function createSystemInvoker(
 function evidenceContents(
   report: CanaryReport,
   cases: readonly CanaryCasePlan[],
-  continuation: boolean,
+  formatVersion:
+    | "local-ai-account-canary-continuation-v1"
+    | "local-ai-account-canary-resolution-v1"
+    | "local-ai-account-canary-v1",
+  predecessorEvidence?: Readonly<{ path: string; sha256: string }>,
 ): string {
   const estimatedCostUsd = report.cases.some(
     ({ estimatedCostUsd }) => estimatedCostUsd === null,
@@ -348,17 +359,8 @@ function evidenceContents(
       ...report,
       cohort: cases,
       estimatedCostUsd,
-      formatVersion: continuation
-        ? "local-ai-account-canary-continuation-v1"
-        : "local-ai-account-canary-v1",
-      ...(continuation
-        ? {
-            predecessorEvidence: {
-              path: "docs/LOCAL_AI_ACCOUNT_CANARY_EVIDENCE.json",
-              sha256: localAiCanaryPredecessorEvidenceSha256,
-            },
-          }
-        : {}),
+      formatVersion,
+      ...(predecessorEvidence === undefined ? {} : { predecessorEvidence }),
       promptPins: localAiCanaryPromptPins,
     },
     null,
@@ -369,7 +371,8 @@ function evidenceContents(
 function evidenceWriter(
   evidencePath: string,
   cases: readonly CanaryCasePlan[],
-  continuation: boolean,
+  formatVersion: Parameters<typeof evidenceContents>[2],
+  predecessorEvidence?: Parameters<typeof evidenceContents>[3],
 ): CanaryDependencies["record"] {
   return async (report, initial) => {
     const target = initial
@@ -381,7 +384,9 @@ function evidenceWriter(
       0o644,
     );
     try {
-      await handle.writeFile(evidenceContents(report, cases, continuation));
+      await handle.writeFile(
+        evidenceContents(report, cases, formatVersion, predecessorEvidence),
+      );
       await handle.sync();
     } finally {
       await handle.close();
@@ -392,7 +397,7 @@ function evidenceWriter(
 
 function systemDependencies(
   expectedCommit: string,
-  phase: "continuation" | "initial",
+  phase: LocalAiCanaryPhase,
 ): CanaryDependencies {
   let approvedContext: LocalAiCanaryContext | undefined;
   let approvedCredential: string | undefined;
@@ -421,13 +426,31 @@ function systemDependencies(
       return result;
     },
     record:
-      phase === "continuation"
+      phase === "initial"
         ? evidenceWriter(
-            localAiCanaryContinuationEvidencePath,
-            continuationCanaryCases,
-            true,
+            localAiCanaryEvidencePath,
+            canaryCases,
+            "local-ai-account-canary-v1",
           )
-        : evidenceWriter(localAiCanaryEvidencePath, canaryCases, false),
+        : phase === "continuation"
+          ? evidenceWriter(
+              localAiCanaryContinuationEvidencePath,
+              continuationCanaryCases,
+              "local-ai-account-canary-continuation-v1",
+              {
+                path: "docs/LOCAL_AI_ACCOUNT_CANARY_EVIDENCE.json",
+                sha256: localAiCanaryPredecessorEvidenceSha256,
+              },
+            )
+          : evidenceWriter(
+              localAiCanaryResolutionEvidencePath,
+              resolutionCanaryCases,
+              "local-ai-account-canary-resolution-v1",
+              {
+                path: "docs/LOCAL_AI_ACCOUNT_CANARY_CONTINUATION_EVIDENCE.json",
+                sha256: localAiCanaryContinuationEvidenceSha256,
+              },
+            ),
   });
 }
 
@@ -439,23 +462,34 @@ export async function runCanaryCli(
     arguments_[0] === "--" ? arguments_.slice(1) : arguments_;
   const mode = parsedArguments[0];
   if (
-    (mode !== "preview" && mode !== "execute" && mode !== "continue") ||
+    (mode !== "preview" &&
+      mode !== "execute" &&
+      mode !== "continue" &&
+      mode !== "resolve") ||
     (mode === "preview" && parsedArguments.length !== 1) ||
     (mode === "execute" &&
       (parsedArguments.length !== 5 ||
         parsedArguments[1] !== "--confirm-reviewed-a14")) ||
     (mode === "continue" &&
       (parsedArguments.length !== 5 ||
-        parsedArguments[1] !== "--confirm-reviewed-a14-continuation"))
+        parsedArguments[1] !== "--confirm-reviewed-a14-continuation")) ||
+    (mode === "resolve" &&
+      (parsedArguments.length !== 5 ||
+        parsedArguments[1] !== "--confirm-reviewed-a14-resolution"))
   ) {
     console.error(
-      "Usage: pnpm local:ai:canary -- preview | execute --confirm-reviewed-a14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-a14-continuation <commit> workspace-owner workflows-openai-project",
+      "Usage: pnpm local:ai:canary -- preview | execute --confirm-reviewed-a14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-a14-continuation <commit> workspace-owner workflows-openai-project | resolve --confirm-reviewed-a14-resolution <commit> workspace-owner workflows-openai-project",
     );
     return 2;
   }
-  const live = mode === "execute" || mode === "continue";
+  const live = mode !== "preview";
   const expectedCommit = live ? (parsedArguments[2] ?? null) : null;
-  const continuation = mode === "continue";
+  const phase: LocalAiCanaryPhase =
+    mode === "continue"
+      ? "continuation"
+      : mode === "resolve"
+        ? "resolution"
+        : "initial";
   const result = await runCanary(
     live ? "execute" : "preview",
     expectedCommit,
@@ -463,12 +497,12 @@ export async function runCanaryCli(
       operator: parsedArguments[3] ?? "unconfirmed",
       project: parsedArguments[4] ?? "unconfirmed",
     }),
-    dependencies ??
-      systemDependencies(
-        expectedCommit ?? "",
-        continuation ? "continuation" : "initial",
-      ),
-    continuation ? continuationCanaryRunPlan : initialCanaryRunPlan,
+    dependencies ?? systemDependencies(expectedCommit ?? "", phase),
+    phase === "continuation"
+      ? continuationCanaryRunPlan
+      : phase === "resolution"
+        ? resolutionCanaryRunPlan
+        : initialCanaryRunPlan,
   );
   console.log(JSON.stringify(result, null, 2));
   return result.status === "passed" || result.status === "preview" ? 0 : 1;
