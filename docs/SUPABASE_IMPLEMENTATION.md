@@ -24,8 +24,8 @@ Strategy outbox claims remain disjoint. P4 adds the private conversation,
 messages, captured sources, exact-history turns, durable proposals, Member
 submit/retry/reject/confirm commands, and fenced agent worker path. P5 adds
 fixed, reviewed generation and agent prompt rows but leaves both inactive. A
-later additive refinement adds an inactive generation prompt v2 with the same
-output schema and clearer domain-closure instructions; the
+later additive refinements add inactive generation prompts v2 and v3 with the
+same output schema and progressively exact domain-closure instructions; the
 hosted Google or OpenAI providers are not activated by these migrations. Other
 protected recruiting commands, providers, workflows, and mutations still ship
 with their owning full-stack feature.
@@ -33,9 +33,10 @@ with their owning full-stack feature.
 The P5 seed fixes immutable generation v1 ID
 `a4000000-0000-4000-8000-000000000003` and agent v1 ID
 `a4000000-0000-4000-8000-000000000004`. The refinement fixes reviewed
-generation v2 ID `a4000000-0000-4000-8000-000000000005` and template hash
-`3415c872be59de865333623e66da8f7df7bcbac6350221405b3af022a087895b`.
-All use provider `openai` and model alias `gpt-5.6-terra`; generation v2 reuses
+generation v2 ID `a4000000-0000-4000-8000-000000000005`. The latest refinement
+fixes generation v3 ID `a4000000-0000-4000-8000-000000000006` and template hash
+`ad785936b870d5bf0bd82cce8e3a840728a11c227578c64028f3cbb97c2b1517`.
+All use provider `openai` and model alias `gpt-5.6-terra`; both refinements reuse
 the exact v1 output schema. The seeds defensively check the reviewed prompt
 bytes, exact JSON schemas, and PostgreSQL `jsonb::text` schema hashes before
 inserting, and reject conflicting existing version or ID ownership. These rows
@@ -45,8 +46,8 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 53 uniquely versioned migrations through
-`20260905190000`; the interleaved September 4 sending and A4 migrations retain
+The current checked inventory contains 54 uniquely versioned migrations through
+`20260905202000`; the interleaved September 4 sending and A4 migrations retain
 their distinct revision rows.
 
 ```text
@@ -73,7 +74,8 @@ supabase/
 │   ├── 20260904090000_fix_strategy_agent_grounding.sql
 │   ├── ...                           # Role Brain provider and recovery fixes
 │   ├── 20260904150000_enforce_company_brain_outbox_causation.sql
-│   └── 20260905190000_seed_strategy_generation_prompt_v2.sql
+│   ├── 20260905190000_seed_strategy_generation_prompt_v2.sql
+│   └── 20260905202000_seed_strategy_generation_prompt_v3.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -364,7 +366,7 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260905190000`; the web minimum remains
+The checked maximum is `20260905202000`; the web minimum remains
 `20260904140000`, and the database runtime floor and worker minimum remain
 `20260904130000`. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
@@ -1086,6 +1088,9 @@ Create the reusable infrastructure foundation in this order:
 26. the inactive Strategy generation prompt v2 refinement in
     `20260905190000`, preserving the v1 output schema while making the domain
     closure rules explicit.
+27. the inactive Strategy generation prompt v3 refinement in
+    `20260905202000`, preserving the reviewed schema while defining the exact
+    hard-leaf partition for correlated `all` and `any` groups.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
@@ -1098,8 +1103,9 @@ protected workspace read; P3 adds review/edit/approval and a future-A5 readiness
 seam; P4 adds durable confirmation-only agent chat without sourcing execution;
 P5 adds reviewed prompt provenance without activating either row or a hosted
 provider; P6 corrects confirmation grounding without changing the worker or
-provider boundary. The prompt-v2 refinement is immutable, inactive catalog
-data and changes neither execution gate nor provider composition. Unowned provider
+provider boundary. The prompt-v2 and prompt-v3 refinements are immutable,
+inactive catalog data and change neither execution gate nor provider
+composition. Unowned provider
 integrations, live
 credential-store use, and the remaining protected commands/workflows still ship
 only with their owning slices.

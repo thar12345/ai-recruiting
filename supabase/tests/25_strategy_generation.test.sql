@@ -3243,7 +3243,7 @@ insert into app.ai_prompt_versions (
   prompt_template, output_schema_json, schema_hash, activated_at
 ) values (
   '00000000-0000-4000-9000-000000002651',
-  'strategy_generation', 3, 'pgtap', 'pgtap-strategy-model-v2',
+  'strategy_generation', 11, 'pgtap', 'pgtap-strategy-model-v2',
   'Use only supplied synthetic Brain facts.',
   '{"type":"object"}'::jsonb, pg_catalog.repeat('1', 64),
   pg_catalog.clock_timestamp()

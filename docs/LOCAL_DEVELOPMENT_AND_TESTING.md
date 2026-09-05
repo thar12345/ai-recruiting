@@ -306,6 +306,37 @@ The preflight requires
 It creates `docs/LOCAL_AI_ACCOUNT_CANARY_PROMPT_RESOLUTION_EVIDENCE.json` before
 the new generation request and cannot replay a recorded cohort.
 
+That request passed the provider schema and failed closed in the application
+normalizer with the content-free category
+`strategy_validation:strategy_hard_leaf_partition_invalid`. Its immutable
+report records 3,718 input tokens, 755 output tokens, no tool calls, 11,053 ms,
+and an estimated US$0.016496. The Strategy-agent case was not called. Inspection
+of the checked domain contract found the prompt defect: v2 required every
+correlated predicate leaf in `hardLeafIds`, but leaves beneath an `any` ancestor
+must be omitted. Generation prompt v3 defines the logical hard IDs for ordinary
+and correlated constraints without changing the provider schema or weakening
+application validation.
+
+The partition-resolution cohort contains the new
+`strategy-generation-partitioned-v4` case pinned to generation prompt v3 and,
+only after it passes, the still-untouched Strategy-agent case. It reserves the
+first Company request's unknown usage at US$2.1472, all observed usage at
+US$0.0953744, the two direct calls at US$1.327104, and all six A15 logical jobs
+at US$33.8540544. Its US$37.4237328 worst case remains below the US$45 H3 cap.
+
+After the v3 migration and continuation tooling are committed and their checks
+pass, keep consumers stopped and run exactly:
+
+```sh
+pnpm local:ai:canary -- resolve-partition --confirm-reviewed-a14-partition-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+The preflight requires
+`docs/LOCAL_AI_ACCOUNT_CANARY_PROMPT_RESOLUTION_EVIDENCE.json` to match SHA-256
+`d8bb6081f4130ac67e604e1804feb710111b0106938de316a0f5fe84c61e0b91`.
+It creates `docs/LOCAL_AI_ACCOUNT_CANARY_PARTITION_RESOLUTION_EVIDENCE.json`
+before the request and cannot replay any earlier cohort.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt

@@ -17,6 +17,7 @@ select results_eq(
     select id, version_number
     from app.ai_prompt_versions
     where capability = 'strategy_generation'
+      and version_number <= 2
     order by version_number
   $$,
   $$

@@ -382,6 +382,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 53"]),
     version: "20260905190000",
   }),
+  Object.freeze({
+    filename: "20260905202000_seed_strategy_generation_prompt_v3.sql",
+    name: "seed_strategy_generation_prompt_v3",
+    statements: Object.freeze(["select 54"]),
+    version: "20260905202000",
+  }),
 ]);
 
 test("accepts a pristine hosted project without querying an absent migration ledger", async () => {
@@ -483,7 +489,7 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: "20260905190000",
+                current_revision: "20260905202000",
                 minimum_runtime_revision: "20260904130000",
               },
             ],

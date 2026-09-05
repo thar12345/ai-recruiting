@@ -6,6 +6,7 @@ import {
   canaryCapUsd,
   canaryReservation,
   continuationCanaryRunPlan,
+  partitionResolutionCanaryRunPlan,
   promptResolutionCanaryRunPlan,
   resolutionCanaryRunPlan,
   runCanary,
@@ -180,6 +181,23 @@ describe("local AI account canary core", () => {
     });
   });
 
+  it("reserves the partition failure usage and only the untouched Strategy calls", () => {
+    assert.deepEqual(
+      partitionResolutionCanaryRunPlan.cases.map(({ id }) => id),
+      ["strategy-generation-partitioned-v4", "strategy-agent-synthetic-v1"],
+    );
+    assert.deepEqual(partitionResolutionCanaryRunPlan.reservation, {
+      a14Usd: 1.327104,
+      a15LogicalJobs: 6,
+      a15MaximumProviderExecutions: 36,
+      a15Usd: 33.8540544,
+      capUsd: 45,
+      priorObservedUsd: 0.0953744,
+      priorUnknownMaximumUsd: 2.1472,
+      totalUsd: 37.4237328,
+    });
+  });
+
   it("requires the exact predecessor evidence before a continuation", async () => {
     const harness = dependencies(
       ready({ predecessorVerified: false, remainingBudgetUsd: 45 }),
@@ -267,6 +285,23 @@ describe("local AI account canary core", () => {
       "strategy-agent-synthetic-v1",
     ]);
     assert(!harness.caseIds.includes("strategy-generation-normalized-v2"));
+  });
+
+  it("resolves the hard-leaf partition with a fresh generation case", async () => {
+    const harness = dependencies(ready({ remainingBudgetUsd: 45 }));
+    const result = await runCanary(
+      "execute",
+      commit,
+      authorization,
+      harness.value,
+      partitionResolutionCanaryRunPlan,
+    );
+    assert.equal(result.status, "passed");
+    assert.deepEqual(harness.caseIds, [
+      "strategy-generation-partitioned-v4",
+      "strategy-agent-synthetic-v1",
+    ]);
+    assert(!harness.caseIds.includes("strategy-generation-grounded-v3"));
   });
 
   for (const [name, state, expected] of [

@@ -387,3 +387,83 @@ it("rejects prompt resolution without its exact confirmation", async (context) =
   assert.equal(exitCode, 2);
   assert.equal(preflightCalls, 0);
 });
+
+it("routes partition resolution to its fresh bounded cohort", async (context) => {
+  context.mock.method(console, "log", () => undefined);
+  const caseIds: CanaryCaseId[] = [];
+  const dependencies: CanaryDependencies = {
+    createInvoker: async () => async (caseId) => {
+      caseIds.push(caseId);
+      return {
+        errorCategory: null,
+        schemaAccepted: true,
+        semanticAccepted: true,
+        usage: {
+          inputTokens: 1,
+          outputTokens: 1,
+          status: "reported",
+          toolCalls: 0,
+        },
+      };
+    },
+    now: () => new Date(0),
+    preflight: async () => ({
+      backlogCount: 0,
+      commit,
+      commitMatches: true,
+      context: {},
+      credentialVerified: true,
+      predecessorVerified: true,
+      priorExecution: false,
+      promptsVerified: true,
+      remainingBudgetUsd: 45,
+      targetVerified: true,
+    }),
+    record: async () => undefined,
+  };
+
+  const exitCode = await runCanaryCli(
+    [
+      "resolve-partition",
+      "--confirm-reviewed-a14-partition-resolution",
+      commit,
+      "workspace-owner",
+      "workflows-openai-project",
+    ],
+    dependencies,
+  );
+
+  assert.equal(exitCode, 0);
+  assert.deepEqual(caseIds, [
+    "strategy-generation-partitioned-v4",
+    "strategy-agent-synthetic-v1",
+  ]);
+});
+
+it("rejects partition resolution without its exact confirmation", async (context) => {
+  context.mock.method(console, "error", () => undefined);
+  let preflightCalls = 0;
+  const exitCode = await runCanaryCli(
+    [
+      "resolve-partition",
+      "--confirm-reviewed-a14-prompt-resolution",
+      commit,
+      "workspace-owner",
+      "workflows-openai-project",
+    ],
+    {
+      createInvoker: async () => {
+        throw new Error("unreachable");
+      },
+      now: () => new Date(0),
+      preflight: async () => {
+        preflightCalls += 1;
+        throw new Error("unreachable");
+      },
+      record: async () => undefined,
+    },
+  );
+
+  assert.equal(exitCode, 2);
+  assert.equal(preflightCalls, 0);
+});

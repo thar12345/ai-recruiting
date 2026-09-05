@@ -221,12 +221,14 @@ injected test fake, the A4 worker persists one immutable schema-v2 unapproved
 Strategy without approval or Feedback. The production workflow route selects
 the reviewed OpenAI generator or agent independently only when that
 capability's exact-`1`, default-off gate and the shared workflows-only key are
-both present; otherwise it injects the same unavailable port. The refined
-reviewed Strategy generation prompt v2 and the Strategy-agent prompt remain
-inactive; the immutable generation v1 predecessor remains stored. No hosted
-gate or provider account was activated, and this stack made no A4 provider
-call. The live Role Sourcing page loads that persisted workspace through an
-active-Member-pair-checked read and submits exact generation or eligible retry
+both present; otherwise it injects the same unavailable port. The reviewed
+Strategy generation prompt v3 and the Strategy-agent prompt remain inactive;
+the immutable generation v1 and v2 predecessors remain stored. No hosted gate
+or provider account was activated. Guarded local A14 Strategy generation
+canaries have contacted the reviewed provider account; the Strategy-agent
+canary remains uncalled. The live Role Sourcing page loads that persisted
+workspace through an active-Member-pair-checked read and submits exact generation
+or eligible retry
 commands without accepting a prompt. It distinguishes queued, processing,
 retrying, unreviewed, stale, legacy, inactive, failed, dead-lettered, and
 transport-unavailable states and shows stored version, Brain, prompt, model,

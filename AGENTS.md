@@ -156,10 +156,11 @@ and late-completion paths converge without changing a newer pointer. Production
 composition selects the reviewed OpenAI Strategy generator and agent ports
 independently only when that capability's exact-`1`, default-off gate and the
 shared workflows-only key are both present; every other branch injects the same
-unavailable port. The reviewed prompt rows remain inactive, no hosted gate or
-provider account was activated, and this stack made no A4 provider call. Only
-test factories inject deterministic fakes. The Role Sourcing page is now a live
-A4 exception. An active Member loads
+unavailable port. The reviewed prompt rows remain inactive, and no hosted gate
+or provider account was activated. Guarded local A14 Strategy generation
+canaries have contacted the reviewed provider account; the Strategy-agent
+canary remains uncalled. Only test factories inject deterministic fakes. The
+Role Sourcing page is now a live A4 exception. An active Member loads
 the exact persisted Strategy workspace, can queue generation from the exact
 approved/current Brain pair, and can retry only the exact eligible terminal job;
 the actions carry no prompt control and wake the already-persisted A4 outbox

@@ -25,6 +25,8 @@ import {
   continuationCanaryCases,
   continuationCanaryRunPlan,
   initialCanaryRunPlan,
+  partitionResolutionCanaryCases,
+  partitionResolutionCanaryRunPlan,
   promptResolutionCanaryCases,
   promptResolutionCanaryRunPlan,
   resolutionCanaryCases,
@@ -44,8 +46,10 @@ import {
   localAiCanaryContinuationEvidencePath,
   localAiCanaryContinuationEvidenceSha256,
   localAiCanaryEvidencePath,
+  localAiCanaryPartitionResolutionEvidencePath,
   localAiCanaryPredecessorEvidenceSha256,
   localAiCanaryPromptResolutionEvidencePath,
+  localAiCanaryPromptResolutionEvidenceSha256,
   localAiCanaryPromptPins,
   localAiCanaryResolutionEvidencePath,
   localAiCanaryResolutionEvidenceSha256,
@@ -359,6 +363,7 @@ function evidenceContents(
   cases: readonly CanaryCasePlan[],
   formatVersion:
     | "local-ai-account-canary-continuation-v1"
+    | "local-ai-account-canary-partition-resolution-v1"
     | "local-ai-account-canary-resolution-v1"
     | "local-ai-account-canary-prompt-resolution-v1"
     | "local-ai-account-canary-strategy-resolution-v1"
@@ -478,15 +483,25 @@ function systemDependencies(
                     sha256: localAiCanaryResolutionEvidenceSha256,
                   },
                 )
-              : evidenceWriter(
-                  localAiCanaryPromptResolutionEvidencePath,
-                  promptResolutionCanaryCases,
-                  "local-ai-account-canary-prompt-resolution-v1",
-                  {
-                    path: "docs/LOCAL_AI_ACCOUNT_CANARY_STRATEGY_RESOLUTION_EVIDENCE.json",
-                    sha256: localAiCanaryStrategyResolutionEvidenceSha256,
-                  },
-                ),
+              : phase === "prompt_resolution"
+                ? evidenceWriter(
+                    localAiCanaryPromptResolutionEvidencePath,
+                    promptResolutionCanaryCases,
+                    "local-ai-account-canary-prompt-resolution-v1",
+                    {
+                      path: "docs/LOCAL_AI_ACCOUNT_CANARY_STRATEGY_RESOLUTION_EVIDENCE.json",
+                      sha256: localAiCanaryStrategyResolutionEvidenceSha256,
+                    },
+                  )
+                : evidenceWriter(
+                    localAiCanaryPartitionResolutionEvidencePath,
+                    partitionResolutionCanaryCases,
+                    "local-ai-account-canary-partition-resolution-v1",
+                    {
+                      path: "docs/LOCAL_AI_ACCOUNT_CANARY_PROMPT_RESOLUTION_EVIDENCE.json",
+                      sha256: localAiCanaryPromptResolutionEvidenceSha256,
+                    },
+                  ),
   });
 }
 
@@ -503,7 +518,8 @@ export async function runCanaryCli(
       mode !== "continue" &&
       mode !== "resolve" &&
       mode !== "resolve-strategy" &&
-      mode !== "resolve-prompt") ||
+      mode !== "resolve-prompt" &&
+      mode !== "resolve-partition") ||
     (mode === "preview" && parsedArguments.length !== 1) ||
     (mode === "execute" &&
       (parsedArguments.length !== 5 ||
@@ -519,10 +535,13 @@ export async function runCanaryCli(
         parsedArguments[1] !== "--confirm-reviewed-a14-strategy-resolution")) ||
     (mode === "resolve-prompt" &&
       (parsedArguments.length !== 5 ||
-        parsedArguments[1] !== "--confirm-reviewed-a14-prompt-resolution"))
+        parsedArguments[1] !== "--confirm-reviewed-a14-prompt-resolution")) ||
+    (mode === "resolve-partition" &&
+      (parsedArguments.length !== 5 ||
+        parsedArguments[1] !== "--confirm-reviewed-a14-partition-resolution"))
   ) {
     console.error(
-      "Usage: pnpm local:ai:canary -- preview | execute --confirm-reviewed-a14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-a14-continuation <commit> workspace-owner workflows-openai-project | resolve --confirm-reviewed-a14-resolution <commit> workspace-owner workflows-openai-project | resolve-strategy --confirm-reviewed-a14-strategy-resolution <commit> workspace-owner workflows-openai-project | resolve-prompt --confirm-reviewed-a14-prompt-resolution <commit> workspace-owner workflows-openai-project",
+      "Usage: pnpm local:ai:canary -- preview | execute --confirm-reviewed-a14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-a14-continuation <commit> workspace-owner workflows-openai-project | resolve --confirm-reviewed-a14-resolution <commit> workspace-owner workflows-openai-project | resolve-strategy --confirm-reviewed-a14-strategy-resolution <commit> workspace-owner workflows-openai-project | resolve-prompt --confirm-reviewed-a14-prompt-resolution <commit> workspace-owner workflows-openai-project | resolve-partition --confirm-reviewed-a14-partition-resolution <commit> workspace-owner workflows-openai-project",
     );
     return 2;
   }
@@ -537,7 +556,9 @@ export async function runCanaryCli(
           ? "strategy_resolution"
           : mode === "resolve-prompt"
             ? "prompt_resolution"
-            : "initial";
+            : mode === "resolve-partition"
+              ? "partition_resolution"
+              : "initial";
   const result = await runCanary(
     live ? "execute" : "preview",
     expectedCommit,
@@ -554,7 +575,9 @@ export async function runCanaryCli(
           ? strategyResolutionCanaryRunPlan
           : phase === "prompt_resolution"
             ? promptResolutionCanaryRunPlan
-            : initialCanaryRunPlan,
+            : phase === "partition_resolution"
+              ? partitionResolutionCanaryRunPlan
+              : initialCanaryRunPlan,
   );
   console.log(JSON.stringify(result, null, 2));
   return result.status === "passed" || result.status === "preview" ? 0 : 1;
