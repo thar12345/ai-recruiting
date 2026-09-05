@@ -167,9 +167,11 @@ fenced worker performs bounded, source-grounded OpenAI public-web research when
 the workflows-only key is configured; missing configuration persists a safe
 terminal state. Draft intake can persist pasted text
 or text extracted by the hardened, server-only public-HTTPS JD adapter after a
-read-only idempotency preflight and before its write transaction.
-The checked Role Brain slice accepts pasted text or validated `.txt`, `.md`, and
-`.vtt` uploads, stores immutable transcript versions and stable source lines,
+read-only idempotency preflight and before its write transaction. JD retrieval
+is deterministic HTTP processing and never calls OpenAI. Role Brain generation
+continues to accept only persisted transcript lines; stored JD text is not added
+to its prompt. The checked Role Brain slice accepts pasted text or validated
+`.txt`, `.md`, and `.vtt` uploads, stores immutable transcript versions and stable source lines,
 and asynchronously extracts a nine-section grounded draft. Four mutually
 exclusive dispatchers drain registered outbox events every minute: the A2 lane
 publishes exactly the two Role Brain events, the A3 lane publishes exactly the

@@ -1079,6 +1079,11 @@ test.describe("live Roles register", () => {
       companySlug: fixture.companySlug,
       roleId,
     });
+    const reloadedEvidence = await readCreatedDraftRoleEvidence(roleId);
+    expect(reloadedEvidence.jobDescription).toEqual(jobDescription);
+    expect(reloadedEvidence.role.currentJobDescriptionId).toBe(
+      jobDescription.id,
+    );
 
     expect(
       await readRoleIntakeArtifactCounts({
