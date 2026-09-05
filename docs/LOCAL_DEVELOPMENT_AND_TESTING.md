@@ -275,6 +275,37 @@ digest. It creates
 generation request and cannot replay any prior Role, Company or Strategy
 generation case.
 
+That request passed OpenAI's structural output schema but still failed the
+application domain normalizer. The immutable report records 3,507 input tokens,
+997 output tokens, no tool calls, 10,731 ms and an estimated US$0.018978. Raw
+provider output was never persisted, so the evidence cannot identify one exact
+failed rule. Review confirmed that employment correlation, zero-based ordinals,
+hard-exclusion partitioning and exact grounding coverage cannot be expressed by
+the provider JSON Schema. The replacement keeps those application invariants
+strict, adds a reviewed inactive generation prompt v2 that states each closure
+rule explicitly, and records only a fixed domain validation category if another
+attempt fails.
+
+The prompt resolution again contains exactly two sequential calls: the new
+`strategy-generation-grounded-v3` case pinned to generation prompt v2, followed
+only on success by the untouched Strategy-agent case. It reserves the first
+Company request's unknown usage at US$2.1472, all observed usage at
+US$0.0788784, the two direct calls at US$1.327104 and all six A15 logical jobs
+at US$33.8540544. The US$37.4072368 worst case remains below the US$45 H3 cap.
+
+After this immutable prompt refinement and continuation tooling are committed
+and their checks pass, keep consumers stopped and run exactly:
+
+```sh
+pnpm local:ai:canary -- resolve-prompt --confirm-reviewed-a14-prompt-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+The preflight requires
+`docs/LOCAL_AI_ACCOUNT_CANARY_STRATEGY_RESOLUTION_EVIDENCE.json` to match SHA-256
+`2af9952a574e185e7fc1cd2d53c56346ad205eabb4e26c10573893a28fb1d9a8`.
+It creates `docs/LOCAL_AI_ACCOUNT_CANARY_PROMPT_RESOLUTION_EVIDENCE.json` before
+the new generation request and cannot replay a recorded cohort.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt

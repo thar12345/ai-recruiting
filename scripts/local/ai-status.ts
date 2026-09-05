@@ -38,7 +38,7 @@ export const localAiPromptExpectations = Object.freeze([
   expectedPrompt("role_brain_generation", "a2", "1", "luna"),
   expectedPrompt("role_brain_weekly_diff", "a2", "2", "luna"),
   expectedPrompt("company_brain_generation", "a3", "1", "luna"),
-  expectedPrompt("strategy_generation", "a4", "3", "terra"),
+  expectedPrompt("strategy_generation", "a4", "5", "terra"),
   expectedPrompt("strategy_agent_response", "a4", "4", "terra"),
 ]);
 const aiJobTypes = [
@@ -373,9 +373,9 @@ async function readDatabase(now: Date): Promise<DatabaseSnapshot> {
       'select pg_catalog.max(revision) as "currentRevision", pg_catalog.max(minimum_runtime_revision) as "minimumRuntimeRevision" from app.schema_revisions',
     );
     const prompts = await client.query(
-      "select id::text, capability, model_default as model, case when capability = 'role_brain_generation' then schema_hash = $2 else schema_hash = pg_catalog.encode(extensions.digest(pg_catalog.convert_to(output_schema_json::text, 'UTF8'), 'sha256'), 'hex') end as \"hashMatch\", case when retired_at is not null then 'retired' when activated_at is not null then 'active' else 'inactive' end as lifecycle from app.ai_prompt_versions where capability = any($1::text[]) order by capability",
+      "select id::text, capability, model_default as model, case when capability = 'role_brain_generation' then schema_hash = $2 else schema_hash = pg_catalog.encode(extensions.digest(pg_catalog.convert_to(output_schema_json::text, 'UTF8'), 'sha256'), 'hex') end as \"hashMatch\", case when retired_at is not null then 'retired' when activated_at is not null then 'active' else 'inactive' end as lifecycle from app.ai_prompt_versions where id = any($1::uuid[]) order by capability",
       [
-        localAiPromptExpectations.map(([capability]) => capability),
+        localAiPromptExpectations.map(([, id]) => id),
         roleBrainGenerationSchemaHash,
       ],
     );

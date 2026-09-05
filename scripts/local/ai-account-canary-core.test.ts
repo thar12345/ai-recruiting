@@ -6,6 +6,7 @@ import {
   canaryCapUsd,
   canaryReservation,
   continuationCanaryRunPlan,
+  promptResolutionCanaryRunPlan,
   resolutionCanaryRunPlan,
   runCanary,
   strategyResolutionCanaryRunPlan,
@@ -162,6 +163,23 @@ describe("local AI account canary core", () => {
     });
   });
 
+  it("reserves the failed generation usage and a new prompt-bound cohort", () => {
+    assert.deepEqual(
+      promptResolutionCanaryRunPlan.cases.map(({ id }) => id),
+      ["strategy-generation-grounded-v3", "strategy-agent-synthetic-v1"],
+    );
+    assert.deepEqual(promptResolutionCanaryRunPlan.reservation, {
+      a14Usd: 1.327104,
+      a15LogicalJobs: 6,
+      a15MaximumProviderExecutions: 36,
+      a15Usd: 33.8540544,
+      capUsd: 45,
+      priorObservedUsd: 0.0788784,
+      priorUnknownMaximumUsd: 2.1472,
+      totalUsd: 37.4072368,
+    });
+  });
+
   it("requires the exact predecessor evidence before a continuation", async () => {
     const harness = dependencies(
       ready({ predecessorVerified: false, remainingBudgetUsd: 45 }),
@@ -232,6 +250,23 @@ describe("local AI account canary core", () => {
       "strategy-agent-synthetic-v1",
     ]);
     assert(!harness.caseIds.includes("strategy-generation-synthetic-v1"));
+  });
+
+  it("resolves the prompt with a new generation case and the untouched agent case", async () => {
+    const harness = dependencies(ready({ remainingBudgetUsd: 45 }));
+    const result = await runCanary(
+      "execute",
+      commit,
+      authorization,
+      harness.value,
+      promptResolutionCanaryRunPlan,
+    );
+    assert.equal(result.status, "passed");
+    assert.deepEqual(harness.caseIds, [
+      "strategy-generation-grounded-v3",
+      "strategy-agent-synthetic-v1",
+    ]);
+    assert(!harness.caseIds.includes("strategy-generation-normalized-v2"));
   });
 
   for (const [name, state, expected] of [

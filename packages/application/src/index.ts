@@ -101,6 +101,7 @@ export {
   type CompleteStrategyGenerationResult,
   type ExactStrategyGenerationInput,
   type LoadStrategyGenerationInputResult,
+  type NormalizeStrategyGenerationProviderOutputResult,
   type RecoveredStrategyWork,
   type RegisterStrategyWorkflowResult,
   type RequestedStrategyGeneration,

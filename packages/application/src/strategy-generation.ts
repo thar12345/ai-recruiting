@@ -21,6 +21,7 @@ import {
   type StrategyRadiusFilterLeafV1,
   type StrategySameEmploymentGroupV1,
   type StrategySameEmploymentHardConstraintV1,
+  type StrategyValidationErrorCode,
 } from "@provena/domain";
 
 export const strategyGenerationErrorCodes = Object.freeze([
@@ -592,28 +593,52 @@ function hasExactKeys(
  */
 export function normalizeStrategyGenerationProviderOutput(
   value: unknown,
-): StrategyGenerationOutputV1 | null {
+): NormalizeStrategyGenerationProviderOutputResult {
   if (
     !isRecord(value) ||
     !hasExactKeys(value, ["content", "grounding", "schemaVersion"]) ||
     value.schemaVersion !== 1
   ) {
-    return null;
+    return Object.freeze({
+      errorCode: "strategy_generation_envelope_invalid" as const,
+      ok: false as const,
+    });
   }
   const content = normalizeStrategyContentV1(value.content);
-  if (!content.ok) return null;
+  if (!content.ok) {
+    return Object.freeze({
+      errorCode: content.error.code,
+      ok: false as const,
+    });
+  }
   const grounding = normalizeStrategyGroundingManifestV1(
     value.grounding,
     content.value,
     "brain_generation",
   );
-  if (!grounding.ok) return null;
+  if (!grounding.ok) {
+    return Object.freeze({
+      errorCode: grounding.error.code,
+      ok: false as const,
+    });
+  }
   return Object.freeze({
-    content: content.value,
-    grounding: grounding.value,
-    schemaVersion: 1,
+    ok: true as const,
+    value: Object.freeze({
+      content: content.value,
+      grounding: grounding.value,
+      schemaVersion: 1,
+    }),
   });
 }
+
+export type NormalizeStrategyGenerationProviderOutputResult =
+  | Readonly<{
+      errorCode:
+        "strategy_generation_envelope_invalid" | StrategyValidationErrorCode;
+      ok: false;
+    }>
+  | Readonly<{ ok: true; value: StrategyGenerationOutputV1 }>;
 
 /** Retry policy is application-owned and cannot be changed by an adapter. */
 export function strategyGenerationErrorIsRetryable(
@@ -1002,13 +1027,16 @@ export async function runStrategyGeneration(
     return persistFailure(store, claim, command.claimToken, generated);
   }
 
-  const output = normalizeStrategyGenerationProviderOutput(generated.output);
-  if (output === null) {
+  const normalizedOutput = normalizeStrategyGenerationProviderOutput(
+    generated.output,
+  );
+  if (!normalizedOutput.ok) {
     return persistFailure(store, claim, command.claimToken, {
       ...generated,
       errorCode: "strategy_output_invalid",
     });
   }
+  const output = normalizedOutput.value;
   if (!sourceManifestIsExact(loaded.input, output)) {
     return persistFailure(store, claim, command.claimToken, {
       ...generated,

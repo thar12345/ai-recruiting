@@ -25,6 +25,8 @@ import {
   continuationCanaryCases,
   continuationCanaryRunPlan,
   initialCanaryRunPlan,
+  promptResolutionCanaryCases,
+  promptResolutionCanaryRunPlan,
   resolutionCanaryCases,
   resolutionCanaryRunPlan,
   runCanary,
@@ -43,10 +45,12 @@ import {
   localAiCanaryContinuationEvidenceSha256,
   localAiCanaryEvidencePath,
   localAiCanaryPredecessorEvidenceSha256,
+  localAiCanaryPromptResolutionEvidencePath,
   localAiCanaryPromptPins,
   localAiCanaryResolutionEvidencePath,
   localAiCanaryResolutionEvidenceSha256,
   localAiCanaryStrategyResolutionEvidencePath,
+  localAiCanaryStrategyResolutionEvidenceSha256,
   readLocalAiCanaryCredential,
   type LocalAiCanaryContext,
   type LocalAiCanaryPhase,
@@ -91,12 +95,13 @@ function normalized(
   outcome: ProviderOutcome,
   schemaAccepted: boolean,
   semanticAccepted: boolean,
+  successfulErrorCategory: string | null = null,
 ): CanaryInvocation {
   return Object.freeze({
     errorCategory:
       outcome.outcome === "failed"
         ? safeErrorCategory(outcome.errorCode ?? "provider_failure")
-        : null,
+        : successfulErrorCategory,
     schemaAccepted,
     semanticAccepted,
     usage: usageOf(outcome),
@@ -322,15 +327,19 @@ async function createSystemInvoker(
     }
     if (caseId.startsWith("strategy-generation-")) {
       const outcome = await generation.generate(context.generationInput);
-      const output =
+      const result =
         outcome.outcome === "succeeded"
           ? normalizeStrategyGenerationProviderOutput(outcome.output)
           : null;
+      const output = result?.ok === true ? result.value : null;
       const accepted = output !== null;
       return normalized(
         outcome,
         accepted,
         accepted && generationSemantic(output, context.generationInput),
+        result !== null && !result.ok
+          ? `strategy_validation:${result.errorCode}`
+          : null,
       );
     }
     const outcome = await agent.respond(context.agentInput);
@@ -351,6 +360,7 @@ function evidenceContents(
   formatVersion:
     | "local-ai-account-canary-continuation-v1"
     | "local-ai-account-canary-resolution-v1"
+    | "local-ai-account-canary-prompt-resolution-v1"
     | "local-ai-account-canary-strategy-resolution-v1"
     | "local-ai-account-canary-v1",
   predecessorEvidence?: Readonly<{ path: string; sha256: string }>,
@@ -458,15 +468,25 @@ function systemDependencies(
                   sha256: localAiCanaryContinuationEvidenceSha256,
                 },
               )
-            : evidenceWriter(
-                localAiCanaryStrategyResolutionEvidencePath,
-                strategyResolutionCanaryCases,
-                "local-ai-account-canary-strategy-resolution-v1",
-                {
-                  path: "docs/LOCAL_AI_ACCOUNT_CANARY_RESOLUTION_EVIDENCE.json",
-                  sha256: localAiCanaryResolutionEvidenceSha256,
-                },
-              ),
+            : phase === "strategy_resolution"
+              ? evidenceWriter(
+                  localAiCanaryStrategyResolutionEvidencePath,
+                  strategyResolutionCanaryCases,
+                  "local-ai-account-canary-strategy-resolution-v1",
+                  {
+                    path: "docs/LOCAL_AI_ACCOUNT_CANARY_RESOLUTION_EVIDENCE.json",
+                    sha256: localAiCanaryResolutionEvidenceSha256,
+                  },
+                )
+              : evidenceWriter(
+                  localAiCanaryPromptResolutionEvidencePath,
+                  promptResolutionCanaryCases,
+                  "local-ai-account-canary-prompt-resolution-v1",
+                  {
+                    path: "docs/LOCAL_AI_ACCOUNT_CANARY_STRATEGY_RESOLUTION_EVIDENCE.json",
+                    sha256: localAiCanaryStrategyResolutionEvidenceSha256,
+                  },
+                ),
   });
 }
 
@@ -482,7 +502,8 @@ export async function runCanaryCli(
       mode !== "execute" &&
       mode !== "continue" &&
       mode !== "resolve" &&
-      mode !== "resolve-strategy") ||
+      mode !== "resolve-strategy" &&
+      mode !== "resolve-prompt") ||
     (mode === "preview" && parsedArguments.length !== 1) ||
     (mode === "execute" &&
       (parsedArguments.length !== 5 ||
@@ -495,10 +516,13 @@ export async function runCanaryCli(
         parsedArguments[1] !== "--confirm-reviewed-a14-resolution")) ||
     (mode === "resolve-strategy" &&
       (parsedArguments.length !== 5 ||
-        parsedArguments[1] !== "--confirm-reviewed-a14-strategy-resolution"))
+        parsedArguments[1] !== "--confirm-reviewed-a14-strategy-resolution")) ||
+    (mode === "resolve-prompt" &&
+      (parsedArguments.length !== 5 ||
+        parsedArguments[1] !== "--confirm-reviewed-a14-prompt-resolution"))
   ) {
     console.error(
-      "Usage: pnpm local:ai:canary -- preview | execute --confirm-reviewed-a14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-a14-continuation <commit> workspace-owner workflows-openai-project | resolve --confirm-reviewed-a14-resolution <commit> workspace-owner workflows-openai-project | resolve-strategy --confirm-reviewed-a14-strategy-resolution <commit> workspace-owner workflows-openai-project",
+      "Usage: pnpm local:ai:canary -- preview | execute --confirm-reviewed-a14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-a14-continuation <commit> workspace-owner workflows-openai-project | resolve --confirm-reviewed-a14-resolution <commit> workspace-owner workflows-openai-project | resolve-strategy --confirm-reviewed-a14-strategy-resolution <commit> workspace-owner workflows-openai-project | resolve-prompt --confirm-reviewed-a14-prompt-resolution <commit> workspace-owner workflows-openai-project",
     );
     return 2;
   }
@@ -511,7 +535,9 @@ export async function runCanaryCli(
         ? "resolution"
         : mode === "resolve-strategy"
           ? "strategy_resolution"
-          : "initial";
+          : mode === "resolve-prompt"
+            ? "prompt_resolution"
+            : "initial";
   const result = await runCanary(
     live ? "execute" : "preview",
     expectedCommit,
@@ -526,7 +552,9 @@ export async function runCanaryCli(
         ? resolutionCanaryRunPlan
         : phase === "strategy_resolution"
           ? strategyResolutionCanaryRunPlan
-          : initialCanaryRunPlan,
+          : phase === "prompt_resolution"
+            ? promptResolutionCanaryRunPlan
+            : initialCanaryRunPlan,
   );
   console.log(JSON.stringify(result, null, 2));
   return result.status === "passed" || result.status === "preview" ? 0 : 1;

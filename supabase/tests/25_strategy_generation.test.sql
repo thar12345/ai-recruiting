@@ -476,7 +476,7 @@ insert into app.ai_prompt_versions (
 ) values (
   '00000000-0000-4000-9000-000000002581',
   'strategy_generation',
-  2,
+  10,
   'pgtap',
   'pgtap-strategy-model',
   'Use only supplied synthetic Brain facts.',
