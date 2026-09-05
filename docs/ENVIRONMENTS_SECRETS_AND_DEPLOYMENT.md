@@ -199,6 +199,15 @@ loaded the value or authorize queued work, so follow the local backlog and
 restart procedure before execution. The two A4 switches remain independent,
 exact-`1` controls and stay blank until their prompt lifecycle is approved.
 
+After H4 approval, prompt activation in the verified local project is a narrow
+configuration exception. `pnpm local:ai:prompts -- preview` is read-only. The
+activation form accepts only the checked A4 IDs and changes only their one-way
+lifecycle timestamps under the local lifecycle lock. It neither writes an
+environment file nor enables either A4 switch. New prompt definitions and all
+hosted prompt activation still require reviewed forward migrations. Follow the
+exact command, IDs, hashes, evidence and rollback procedure in the
+[A4 provider activation preflight](./OPERATIONS_RUNBOOKS.md#a4-provider-activation-preflight).
+
 `pnpm local:setup` validates both web and worker projections, writes
 `.env.local`, `apps/web/.env.local`, and `apps/workflows/.env.local` with mode
 `0600` when absent, and preserves existing files. The root file supports

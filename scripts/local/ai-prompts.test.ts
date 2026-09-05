@@ -2,16 +2,31 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
+import type { ActiveLocalSupabaseRuntime } from "../database/local-supabase-session.js";
+import { localSupabaseIdentity } from "../database/supabase-identity.js";
 import {
+  manageReviewedLocalPrompts,
   planReviewedPromptLifecycle,
   reviewedLocalStrategyPrompts,
   runPromptLifecycleTransaction,
   selectReviewedLocalPrompts,
+  type LocalPromptLifecycleDependencies,
   type PromptLifecycleRepository,
   type ReviewedPromptExpectation,
 } from "./ai-prompts.js";
 
 const expected = reviewedLocalStrategyPrompts[0]!;
+const runtime: ActiveLocalSupabaseRuntime = {
+  desktop: false,
+  docker: {
+    createNetwork: () => true,
+    inspectNetwork: () => ({ state: "absent" }),
+    inspectProjectContainers: () => ({ state: "absent" }),
+    removeProjectContainers: () => true,
+  },
+  identity: localSupabaseIdentity,
+  runSupabase: () => ({ signal: null, status: 0, stdout: "" }),
+};
 
 function state(
   result: Awaited<ReturnType<typeof runPromptLifecycleTransaction>>,
@@ -230,4 +245,35 @@ test("rolls back schema, prompt, update, and ownership failures", async () => {
   );
   assert.deepEqual(result, { failure: "local_ownership_lost" });
   assert(lost.calls.includes("rollback"));
+});
+
+test("holds verified local ownership through commit and cleanup", async () => {
+  const repository = new FakeRepository();
+  let topologyChecks = 0;
+  let disposed = 0;
+  const dependencies: LocalPromptLifecycleDependencies = {
+    createRepository: () => repository,
+    prepareSession: () => ({
+      session: {
+        dispose: () => {
+          disposed += 1;
+          return true;
+        },
+        runtime,
+      },
+    }),
+    verifyTopology: async () => {
+      topologyChecks += 1;
+      return { state: "ready" };
+    },
+  };
+  const result = await manageReviewedLocalPrompts(
+    "preview",
+    [expected],
+    dependencies,
+  );
+  assert("state" in result);
+  assert.equal(result.state, "previewed");
+  assert.equal(topologyChecks, 2);
+  assert.equal(disposed, 1);
 });

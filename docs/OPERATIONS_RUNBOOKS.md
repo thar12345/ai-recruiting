@@ -535,11 +535,55 @@ For every incident:
 
 ### A4 provider activation preflight
 
-This is a future, separately authorized release procedure. The checked default
-has `A4_STRATEGY_GENERATION_AI_ENABLED` and
+Hosted provider activation is a future, separately authorized release
+procedure. The H4 exception below permits reviewed lifecycle DML only in the
+verified local project; it does not authorize provider execution or change the
+hosted procedure. The checked default has `A4_STRATEGY_GENERATION_AI_ENABLED` and
 `A4_STRATEGY_AGENT_AI_ENABLED` absent or blank and both reviewed prompt rows
 inactive. A gate is an execution/spend switch, not a submission switch; clearing
 it does not undo committed intent or restore a consumed daily bucket.
+
+#### Reviewed local prompt lifecycle
+
+H4 designates the operator allowed to activate the checked prompt IDs locally.
+A stateful run also requires H1-H3 for the exact worktree, local project,
+provider account and cost envelope. Keep both A4 switches blank while reviewing
+or changing prompt lifecycle; the command makes no provider request.
+
+Run the read-only preview first:
+
+```bash
+pnpm local:ai:prompts -- preview
+```
+
+The command acquires the repository's local lifecycle lock and verifies the
+worktree-owned Docker topology, schema revision, capability, prompt ID, version,
+provider, model, template hash, stored schema hash, recomputed schema hash and
+single-active lifecycle state. Record its content-free output with the exact
+commit and local project evidence. A mismatch, retired target, active conflict,
+lost ownership or database failure leaves prompt state unchanged.
+
+Activate only the reviewed capability needed for the approved run:
+
+```bash
+pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000003 --confirm-reviewed-local
+pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000004 --confirm-reviewed-local
+```
+
+The first ID is Strategy generation and the second is the Strategy agent. Each
+invocation runs one serializable transaction. It retires any current active
+version for that capability and activates the reviewed inactive target, or
+reports the exact target as already active without changing timestamps. It
+cannot accept an arbitrary prompt ID, edit prompt content, clear a timestamp,
+unretire a version or bypass the immutable trigger. `pnpm local:setup`, database
+reset, CI and application startup never invoke it. A new prompt definition must
+arrive inactive through a forward migration before this command can select it.
+
+Pause execution by clearing the affected A4 exact-`1` switch and stopping its
+local consumer if necessary; this does not cancel an in-flight request or undo
+durable intent. Activation and retirement are one-way. Reusing a retired
+version requires a new immutable prompt version and another reviewed activation.
+Never clear `activated_at`, restore an old model value or edit AI-run history.
 
 Before enabling either capability, the release owner must record all of the
 following against the exact commit and environment:
@@ -561,19 +605,20 @@ following against the exact commit and environment:
    and correlation identities—never prompt, input, output, refusal, or provider
    error text.
 5. The exact inactive prompt IDs, model, template digest, schema digest, and
-   lifecycle state match the checked migration. A forward migration, never an
-   ad-hoc row edit, performs any later activation.
+   lifecycle state match the checked migration. In a hosted environment, a
+   forward migration, never an ad-hoc row edit or the local command, performs
+   any later activation.
 
-Enable one capability at a time. First set only its GitHub environment variable
-to exact `1`, deploy with its prompt still inactive, and prove a synthetic
-request remains `prompt_unavailable` with zero provider calls. Only then may a
-separately approved forward migration activate that exact prompt. Monitor the
-first bounded synthetic requests and stop by clearing the capability gate at
-the first unexpected call, schema/source failure, sensitive log, or spend
-signal. Authentication, permission, credits, refusal, incomplete, rate limit,
-timeout, unavailable, invalid output/source, and unknown failures remain finite
-safe codes; do not copy provider text into an incident record or bypass exact
-retry controls.
+For a hosted environment, enable one capability at a time. First set only its
+GitHub environment variable to exact `1`, deploy with its prompt still inactive,
+and prove a synthetic request remains `prompt_unavailable` with zero provider
+calls. Only then may a separately approved forward migration activate that
+exact prompt. Monitor the first bounded synthetic requests and stop by clearing
+the capability gate at the first unexpected call, schema/source failure,
+sensitive log, or spend signal. Authentication, permission, credits, refusal,
+incomplete, rate limit, timeout, unavailable, invalid output/source, and unknown
+failures remain finite safe codes; do not copy provider text into an incident
+record or bypass exact retry controls.
 
 ### A4 Strategy release packet
 

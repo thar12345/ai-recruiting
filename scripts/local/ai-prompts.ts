@@ -279,20 +279,33 @@ export async function runPromptLifecycleTransaction(
 }
 
 class PgPromptLifecycleRepository implements PromptLifecycleRepository {
-  readonly #client = new Client({
-    application_name: "provena_local_ai_prompt_lifecycle",
-    connectionString: resolveLocalDatabaseConnectionUrl(),
-    connectionTimeoutMillis: 10_000,
-    query_timeout: 30_000,
-  });
+  readonly #client: Client;
+  readonly #savepoint: boolean;
+
+  constructor(heldTransactionClient?: Client) {
+    this.#client =
+      heldTransactionClient ??
+      new Client({
+        application_name: "provena_local_ai_prompt_lifecycle",
+        connectionString: resolveLocalDatabaseConnectionUrl(),
+        connectionTimeoutMillis: 10_000,
+        query_timeout: 30_000,
+      });
+    this.#savepoint = heldTransactionClient !== undefined;
+  }
 
   async begin(readOnly: boolean): Promise<void> {
-    await this.#client.connect();
-    await this.#client.query(
-      readOnly
-        ? "begin isolation level repeatable read read only"
-        : "begin isolation level serializable",
-    );
+    if (this.#savepoint) {
+      if (readOnly) throw new Error(failureMessage);
+      await this.#client.query("savepoint provena_prompt_lifecycle");
+    } else {
+      await this.#client.connect();
+      await this.#client.query(
+        readOnly
+          ? "begin isolation level repeatable read read only"
+          : "begin isolation level serializable",
+      );
+    }
     await this.#client.query("set local role provena_migrator");
     await this.#client.query("set local lock_timeout = '1s'");
     await this.#client.query("set local statement_timeout = '30s'");
@@ -346,20 +359,36 @@ class PgPromptLifecycleRepository implements PromptLifecycleRepository {
   }
 
   async commit(): Promise<void> {
-    await this.#client.query("commit");
+    await this.#client.query(
+      this.#savepoint ? "release savepoint provena_prompt_lifecycle" : "commit",
+    );
   }
 
   async rollback(): Promise<void> {
-    await this.#client.query("rollback");
+    await this.#client.query(
+      this.#savepoint
+        ? "rollback to savepoint provena_prompt_lifecycle"
+        : "rollback",
+    );
   }
 
   async close(): Promise<void> {
-    await this.#client.end();
+    if (!this.#savepoint) await this.#client.end();
   }
 }
 
+export function createLocalPromptLifecycleRepository(): PromptLifecycleRepository {
+  return new PgPromptLifecycleRepository();
+}
+
+export function createLocalPromptLifecycleSavepointRepository(
+  heldTransactionClient: Client,
+): PromptLifecycleRepository {
+  return new PgPromptLifecycleRepository(heldTransactionClient);
+}
+
 const systemDependencies: LocalPromptLifecycleDependencies = Object.freeze({
-  createRepository: () => new PgPromptLifecycleRepository(),
+  createRepository: () => createLocalPromptLifecycleRepository(),
   prepareSession: () => prepareLocalSupabaseSession(),
   verifyTopology: (runtime: ActiveLocalSupabaseRuntime) =>
     verifyLocalSupabaseTopology(runtime),
