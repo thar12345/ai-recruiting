@@ -29,6 +29,20 @@ const readyPrompts = localAiPromptExpectations.map(
     model,
   }),
 );
+test("tracks the final reviewed Strategy prompt identities", () => {
+  assert.deepEqual(localAiPromptExpectations.slice(-2), [
+    [
+      "strategy_generation",
+      "a4000000-0000-4000-8000-000000000006",
+      "gpt-5.6-terra",
+    ],
+    [
+      "strategy_agent_response",
+      "a4000000-0000-4000-8000-000000000007",
+      "gpt-5.6-terra",
+    ],
+  ]);
+});
 function databaseSnapshot(
   currentRevision = "20260904090000",
   prompts = readyPrompts,

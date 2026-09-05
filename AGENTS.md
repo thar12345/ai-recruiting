@@ -127,7 +127,10 @@ diff with synthetic transcripts through the reviewed provider adapters and
 production application use cases. Those manual runs did not activate a hosted
 path or persist product data. Superseded pending work and expired claims are
 retained as terminal history; an active Member can use the visible Retry action
-to retire the exact old attempt and create fresh intent.
+to retire the exact old attempt and create fresh intent. The provider-free
+workflow runtime separately verifies transcript storage, initial generation,
+reload, exact approval and duplicate delivery through PostgreSQL, the A2
+dispatcher and the worker with an injected fake.
 Weekly diff attempts retain exact transcript/base lineage. Their protected retry
 command creates at most one IDs-only, causally linked successor from an exact
 failed or dead-lettered attempt; its card action is not live yet.

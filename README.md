@@ -265,10 +265,12 @@ suppression persists through active-Member-pair-checked protected functions for
 apply, revoke, and the matching read. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
-server and exercises Strategy generation, direct edit, confirmation-only agent
-application, exact-current approval, and content-bearing readiness through the
-real local database with test-only fakes. The non-ready integration assertion is
-content-free. The
+server. It also exercises transcript storage, initial Role Brain generation and
+approval, weekly Role Brain diff, Company Brain retry, Strategy generation,
+direct edit, confirmation-only agent application, exact-current approval, and
+content-bearing readiness through the real local database with test-only fakes.
+Duplicate deliveries add no Role Brain version, and the non-ready Strategy
+assertion is content-free. The
 web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
 continuing Member authorization, logout, and an authoritative Settings
 allowlist around the remaining fixture-backed surfaces. The hosted Google

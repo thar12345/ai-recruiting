@@ -531,7 +531,8 @@ For every incident:
    affected dispatcher once, bound concurrency to prevent a provider burst, and
    watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the
    registry, generic dispatch, no-key provisioning and reconcile, and
-   real-database A4 paths with test-only fakes locally.
+   real-database Role Brain generation/diff, Company Brain retry, and A4 paths
+   with test-only fakes locally.
 
 ### A4 provider activation preflight
 
