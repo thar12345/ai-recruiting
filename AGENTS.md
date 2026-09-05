@@ -140,6 +140,18 @@ finish"; every one of them keeps writing the sequence by hand open.
 the stored copy so the two fail independently. Without `OPENAI_API_KEY` the
 worker fails closed as `configuration_unavailable` and nothing is spent.
 
+That button is rarely the way a draft is asked for. Approving a Role Brain
+requests the first one in the approval's own transaction, through
+`private.request_campaign_copy_draft_for_role`: the two commit together or
+neither does, the request is `trigger_kind = 'auto'` and the actor is the
+approving Member. It is asked for once. A repeated approval replays rather than
+asking twice, a Role that already has a sequence is never redrafted over, and a
+Company whose Brain is still being researched is refused with
+`company_brain_pending` — the approval stands, nothing is drafted, and the
+Sequence card says what it is waiting on instead of showing a thin draft. That
+single call inside `private.approve_role_brain` is this project's one cross-lane
+change; everything it decides lives in the function it calls.
+
 A second or third mailbox can be added after setup while the domain is
 provisioning, warming or ready. A mailbox's person can be corrected until it has
 sent, after which the card says why it cannot. An order the provider refused for
@@ -238,8 +250,9 @@ and requires an explicit exemption for a source-free fact. Exact-current
 approval is append-only and supplies the A2 Brain readiness operand. Draft or
 stale approval locks the existing Sourcing, Candidates, and Outreach tab
 controls; exact current approval unlocks them, and a later edit relocks them.
-Approval does not activate the Draft Role or call a provider or Engineer B
-command. Direct sub-route enforcement is not implemented by this fallback.
+Approval does not activate the Draft Role and calls no provider or Engineer B
+command; it does append the one campaign-copy drafting request described above.
+Direct sub-route enforcement is not implemented by this fallback.
 
 ### Strategy workspace and agent (A4)
 

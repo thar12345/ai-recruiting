@@ -205,7 +205,11 @@ schema rejects or grounding refuses persists no version. The card names six
 failure states — configuration missing, out of credit, refusal, timeout, invalid
 output and retries exhausted — with everything else reading as one "could not
 finish", and each keeps writing the sequence by hand open. Without
-`OPENAI_API_KEY` the worker fails closed and nothing is spent.
+`OPENAI_API_KEY` the worker fails closed and nothing is spent. Approving a Role
+Brain asks for the first draft in the approval's own transaction, so the two
+commit together or neither does; it asks once, never over copy that already
+exists, and a Company still being researched leaves the approval standing while
+the card says what drafting is waiting on.
 
 The constraint trigger `roles_archive_stops_campaign` stops a Role's
 campaign if the Role is archived and leaves its domain and mailboxes attached,
@@ -263,8 +267,9 @@ can edit any current Brain section into a new immutable human-authored version,
 with evidence retained or an explicit source-free exemption, and approve only
 the exact current version. Approval supplies the live A2 readiness operand; a
 later edit makes the current version unapproved and relocks the existing tab
-gate. Approval does not activate the Draft Role or invoke any provider or
-Engineer B command.
+gate. Approval does not activate the Draft Role and invokes no provider or
+Engineer B command; it does append the one campaign-copy drafting request
+described above.
 Every existing and newly created Role now has a Strategy root. Protected
 commands can persist generation or explicit-retry intent only when the Role
 Brain is exactly approved and the current Company Brain has supported schema-v2

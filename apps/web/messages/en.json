@@ -1945,7 +1945,8 @@
           "drafting": "Drafting from Role Brain v{roleBrain, number} · Company Brain v{companyBrain, number} · JD v{jobDescription, number}",
           "draftingWithoutJd": "Drafting from Role Brain v{roleBrain, number} · Company Brain v{companyBrain, number}",
           "draftingUnversioned": "Drafting the sequence",
-          "draftFailed": "Drafting failed — {reason}"
+          "draftFailed": "Drafting failed — {reason}",
+          "awaitingCompanyBrain": "Waiting on the company brain before drafting"
         },
         "statuses": {
           "needsReview": "Needs review",
@@ -1953,6 +1954,7 @@
           "live": "Live",
           "paused": "Paused",
           "working": "Working",
+          "waiting": "Waiting",
           "failed": "Failed"
         },
         "drafting": {
@@ -2036,6 +2038,10 @@
         "empty": {
           "title": "Nothing written yet",
           "description": "Nothing has been written for this role. A sequence is two or three emails: the first on day 0, the last no later than day 14."
+        },
+        "awaitingCompanyBrain": {
+          "title": "Drafting is waiting on the company brain",
+          "description": "Approving the Role Brain asked for a first draft, and the company's own brain is still being researched. Drafting starts from both, so it waits rather than writing without one. You can write the sequence yourself in the meantime."
         },
         "brainLocked": {
           "title": "The Role Brain is not approved yet",

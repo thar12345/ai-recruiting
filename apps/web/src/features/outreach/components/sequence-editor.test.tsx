@@ -95,6 +95,7 @@ function view(
     campaignLockVersion: "4",
     clientReview: { kind: "not_reviewed" } as const,
     clientReviewedVersionId: null,
+    companyBrainPending: false,
     draft: null,
     currentVersion: Object.freeze({
       authorName: "Sam Whitfield",

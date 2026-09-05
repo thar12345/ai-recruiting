@@ -46,6 +46,10 @@ export async function loadCampaignSequenceData(
     // cannot be answered leaves the stored copy standing and simply offers no
     // drafting action, the way a sending read that fails does not hide it.
     let draft: CampaignCopyDraftStateSnapshot | null = null;
+    // A read that could not answer says nothing about the Company Brain, and
+    // the card must not claim drafting is waiting on research it never looked
+    // for, so the wait is false unless the read said so.
+    let companyBrainPending = false;
     try {
       const draftState = await loadCampaignCopyDraftState(
         database,
@@ -53,8 +57,10 @@ export async function loadCampaignSequenceData(
         roleId,
       );
       draft = draftState.ok ? draftState.draft : null;
+      companyBrainPending = draftState.ok && draftState.companyBrainPending;
     } catch {
       draft = null;
+      companyBrainPending = false;
     }
     await database.close();
 
@@ -65,6 +71,7 @@ export async function loadCampaignSequenceData(
       view: toCampaignSequenceView(
         result.snapshot,
         draft,
+        companyBrainPending,
         roleId,
         new Date(),
         campaignBodySanitizer,

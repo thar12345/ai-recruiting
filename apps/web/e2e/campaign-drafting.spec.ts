@@ -240,6 +240,52 @@ test.describe("drafting a Role's sequence", () => {
       page.getByRole("form", { name: sequence.editor.formLabel }),
     ).toBeVisible();
   });
+
+  // PRD E5, CS7. Approving the Brain asked for a draft and the Company's own
+  // research is not finished, so the card says what is being waited on. Both
+  // actions stay: the page is a snapshot, research that finished a moment ago
+  // is invisible to it, and the command names its own refusal.
+  test("says drafting is waiting on the Company Brain, and withdraws neither action", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createOutreachFixture(
+      "warming",
+      syntheticSession.ids.memberId,
+      { approveRoleBrain: true },
+    );
+
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+
+    const status = page.getByRole("status");
+    await expect(status).toHaveCount(1);
+    await expect(status).toContainText(sequence.awaitingCompanyBrain.title);
+    await expect(
+      status.getByText(sequence.awaitingCompanyBrain.description, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sequence.summary.awaitingCompanyBrain, { exact: true }),
+    ).toBeVisible();
+    // Exact: the card's description, the alert's title and the Candidates card
+    // all say "waiting" too, and only the pill is the status this asserts.
+    await expect(
+      page.getByText(sequence.statuses.waiting, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sequence.drafting.start }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: sequence.drafting.writeItMyself }),
+    ).toBeVisible();
+
+    await expectNoAccessibilityViolations({
+      attachmentName: "campaign-drafting-awaiting-company-brain-axe-results",
+      page,
+      testInfo,
+    });
+  });
 });
 
 /**

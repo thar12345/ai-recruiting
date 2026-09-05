@@ -87,6 +87,7 @@ function view(
     campaignLockVersion: "4",
     clientReview: { kind: "not_reviewed" } as const,
     clientReviewedVersionId: olderVersionId,
+    companyBrainPending: false,
     currentVersion: null,
     currentVersionId: versionId,
     draft: null,

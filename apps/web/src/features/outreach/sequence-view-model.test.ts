@@ -44,10 +44,12 @@ function project(
   roleIdValue: string,
   nowValue: Date,
   draftValue: CampaignCopyDraftStateSnapshot | null = null,
+  companyBrainPending = false,
 ) {
   return toCampaignSequenceView(
     snapshotValue,
     draftValue,
+    companyBrainPending,
     roleIdValue,
     nowValue,
     sanitizer,
@@ -124,6 +126,65 @@ describe("the collapsed sequence line", () => {
         kind: "not_written",
       });
     }
+  });
+
+  // PRD E5, CS7. Approving the Brain asked for a draft and the Company's own
+  // research answered with a wait, so the line says what is being waited on
+  // rather than reporting a Role nobody has started.
+  it("says drafting is waiting when the Company Brain is still being researched", () => {
+    expect(
+      project(
+        snapshot({ currentVersion: null, currentVersionId: null }),
+        roleId,
+        now,
+        null,
+        true,
+      ).summaryLine,
+    ).toEqual({ kind: "awaiting_company_brain" });
+  });
+
+  // With no approved Brain the Company's research is not what drafting waits
+  // on, and the card already says what is.
+  it("does not blame the Company Brain when no Role Brain is approved", () => {
+    expect(
+      project(
+        snapshot({
+          currentVersion: null,
+          currentVersionId: null,
+          roleBrainApproved: false,
+        }),
+        roleId,
+        now,
+        null,
+        true,
+      ).summaryLine,
+    ).toEqual({ kind: "not_written" });
+  });
+
+  // A draft that is running, or one that failed and was never answered, is
+  // what the CPL came back for. The wait is only the state of a Role nothing
+  // has been asked for.
+  it("leads with a draft in flight rather than with the wait", () => {
+    expect(
+      project(
+        snapshot({ currentVersion: null, currentVersionId: null }),
+        roleId,
+        now,
+        draftState({ status: "pending" }),
+        true,
+      ).summaryLine,
+    ).toEqual({
+      companyBrainVersionNumber: 1,
+      jobDescriptionVersionNumber: 3,
+      kind: "drafting",
+      roleBrainVersionNumber: 2,
+    });
+  });
+
+  it("carries the wait onto the view for the card to explain", () => {
+    expect(
+      project(snapshot(), roleId, now, null, true).companyBrainPending,
+    ).toBe(true);
   });
 
   it("reports a written sequence that no client has seen", () => {

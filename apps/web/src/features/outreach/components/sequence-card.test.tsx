@@ -100,6 +100,7 @@ function view(
     campaignLockVersion: "4",
     clientReview: { kind: "not_reviewed" } as const,
     clientReviewedVersionId: null,
+    companyBrainPending: false,
     currentVersion: version(),
     currentVersionId: versionId,
     draft: null,
@@ -128,6 +129,29 @@ describe("the collapsed sequence line", () => {
     expect(
       screen.queryByText(sequence.statuses.needsReview),
     ).not.toBeInTheDocument();
+  });
+
+  // PRD E5, CS7. Approving the Brain asked for a draft; the Company's own
+  // research is not finished, so the line says what is being waited on and the
+  // pill pairs its colour with a word.
+  it("says drafting is waiting on the Company Brain", () => {
+    renderWithIntl(
+      <SequenceCard
+        preview={previewContext}
+        view={view(
+          { kind: "awaiting_company_brain" },
+          {
+            companyBrainPending: true,
+            currentVersion: null,
+            currentVersionId: null,
+          },
+        )}
+      />,
+    );
+    expect(
+      screen.getByText(sequence.summary.awaitingCompanyBrain),
+    ).toBeVisible();
+    expect(screen.getByText(sequence.statuses.waiting)).toBeVisible();
   });
 
   it("names the steps, their days and that no client has seen them", () => {
@@ -632,6 +656,36 @@ describe("nothing written yet", () => {
 
     expect(
       screen.getByRole("form", { name: sequence.editor.formLabel }),
+    ).toBeVisible();
+  });
+
+  // PRD E5, CS7. The page is a snapshot: research that finished a moment ago
+  // is not visible to it, and the command names its own refusal, so the wait is
+  // explained and both actions stay.
+  it("explains the wait without withdrawing either action", () => {
+    renderWithIntl(
+      <SequenceCard
+        preview={previewContext}
+        view={view(
+          { kind: "awaiting_company_brain" },
+          {
+            companyBrainPending: true,
+            currentVersion: null,
+            currentVersionId: null,
+          },
+        )}
+      />,
+    );
+
+    expect(screen.getByText(sequence.awaitingCompanyBrain.title)).toBeVisible();
+    expect(
+      screen.getByText(sequence.awaitingCompanyBrain.description),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: sequence.drafting.start }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: sequence.drafting.writeItMyself }),
     ).toBeVisible();
   });
 });

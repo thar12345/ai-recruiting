@@ -72,6 +72,7 @@ const actor = Object.freeze({
 
 const draftStateRow = {
   baseStepPosition: null,
+  companyBrainPending: false,
   companyBrainVersionNumber: 1,
   completedAt: null,
   createdAt: new Date("2026-09-04T11:00:00.000Z"),
@@ -629,6 +630,7 @@ describe("the drafting state the card reads", () => {
     await expect(
       port.loadCampaignCopyDraftState(actor, ids.role),
     ).resolves.toStrictEqual({
+      companyBrainPending: false,
       draft: {
         baseStepPosition: null,
         companyBrainVersionNumber: 1,
@@ -651,6 +653,7 @@ describe("the drafting state the card reads", () => {
     const { port } = stateRepository([
       {
         baseStepPosition: null,
+        companyBrainPending: true,
         companyBrainVersionNumber: null,
         completedAt: null,
         createdAt: null,
@@ -668,7 +671,24 @@ describe("the drafting state the card reads", () => {
 
     await expect(
       port.loadCampaignCopyDraftState(actor, ids.role),
-    ).resolves.toStrictEqual({ draft: null, outcome: "loaded" });
+    ).resolves.toStrictEqual({
+      companyBrainPending: true,
+      draft: null,
+      outcome: "loaded",
+    });
+  });
+
+  // PRD E5. The wait is the only reason an approved Brain leaves no draft
+  // behind, so a row that does not say either way is a result the card cannot
+  // read rather than one it should guess at.
+  it("refuses a loaded row that does not say whether the Company Brain is pending", async () => {
+    const { port } = stateRepository([
+      { ...draftStateRow, companyBrainPending: null },
+    ]);
+
+    await expect(
+      port.loadCampaignCopyDraftState(actor, ids.role),
+    ).rejects.toThrow(safeDatabaseError);
   });
 
   it.each(["actor_forbidden", "role_not_found"])(

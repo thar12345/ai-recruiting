@@ -89,6 +89,7 @@ export function toCampaignDraftFailure(
  */
 export type CampaignSequenceSummaryLine =
   | Readonly<{ kind: "not_written" }>
+  | Readonly<{ kind: "awaiting_company_brain" }>
   | Readonly<{
       companyBrainVersionNumber: number | null;
       jobDescriptionVersionNumber: number | null;
@@ -177,6 +178,13 @@ export type CampaignSequenceVersionView = Readonly<{
 
 export type CampaignSequenceView = Readonly<{
   campaignId: string | null;
+  /**
+   * PRD E5. Approving the Role Brain asked for a draft and the Company's own
+   * Brain is still being researched, so the request was refused with a wait.
+   * The offer to draft stays: research that finished a moment ago is not
+   * visible to a page already rendered, and a refusal names itself.
+   */
+  companyBrainPending: boolean;
   /** Decimal string: a bigint cannot cross the server/client boundary. */
   campaignLockVersion: string | null;
   /**
@@ -241,6 +249,7 @@ function toIsoString(value: Date | null): string | null {
 function toSummaryLine(
   snapshot: CampaignSequenceSnapshot,
   draft: CampaignCopyDraftStateSnapshot | null,
+  companyBrainPending: boolean,
 ): CampaignSequenceSummaryLine {
   const version = snapshot.currentVersion;
   if (snapshot.status === "paused") {
@@ -279,7 +288,13 @@ function toSummaryLine(
   // migration stopped creating one, and the rows it already created are
   // immutable, so both a null pointer and an empty version mean the same thing.
   if (version === null || version.steps.length === 0) {
-    return Object.freeze({ kind: "not_written" });
+    // Approving the Brain asked for a draft, and PRD E5 answered with a wait.
+    // Only an approved Brain says this: with an unapproved one the Company's
+    // research is not what drafting is waiting for, and the card already says
+    // what is.
+    return snapshot.roleBrainApproved && companyBrainPending
+      ? Object.freeze({ kind: "awaiting_company_brain" })
+      : Object.freeze({ kind: "not_written" });
   }
   if (
     snapshot.clientReviewedVersionId !== null &&
@@ -407,6 +422,7 @@ function toClientReview(
 export function toCampaignSequenceView(
   snapshot: CampaignSequenceSnapshot,
   draft: CampaignCopyDraftStateSnapshot | null,
+  companyBrainPending: boolean,
   roleId: string,
   now: Date,
   sanitizer: CampaignBodySanitizerPort,
@@ -424,6 +440,7 @@ export function toCampaignSequenceView(
     campaignLockVersion: snapshot.lockVersion?.toString() ?? null,
     clientReview: toClientReview(snapshot, reviewedVersion),
     clientReviewedVersionId: snapshot.clientReviewedVersionId,
+    companyBrainPending,
     currentVersion: toVersionView(sanitizer, snapshot.currentVersion),
     currentVersionId: snapshot.currentVersionId,
     draft:
@@ -442,7 +459,7 @@ export function toCampaignSequenceView(
     generatedAt: now.toISOString(),
     roleBrainApproved: snapshot.roleBrainApproved,
     roleId,
-    summaryLine: toSummaryLine(snapshot, draft),
+    summaryLine: toSummaryLine(snapshot, draft, companyBrainPending),
   });
 }
 

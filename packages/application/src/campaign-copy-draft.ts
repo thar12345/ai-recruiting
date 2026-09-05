@@ -239,6 +239,13 @@ export type CampaignCopyDraftStateSnapshot = Readonly<{
 export type LoadCampaignCopyDraftStatePortResult =
   | Readonly<{ outcome: "actor_forbidden" | "role_not_found" }>
   | Readonly<{
+      /**
+       * PRD E5. Approving a Role Brain asks for a draft, and a Company whose
+       * Brain is still being researched is refused with a wait rather than
+       * given a thin draft. It is a fact about the Company read now, not about
+       * the draft, so it arrives beside one that may not exist.
+       */
+      companyBrainPending: boolean;
       draft: CampaignCopyDraftStateSnapshot | null;
       outcome: "loaded";
     }>;
@@ -251,7 +258,11 @@ export interface CampaignCopyDraftStatePort {
 }
 
 export type LoadCampaignCopyDraftStateResult =
-  | Readonly<{ draft: CampaignCopyDraftStateSnapshot | null; ok: true }>
+  | Readonly<{
+      companyBrainPending: boolean;
+      draft: CampaignCopyDraftStateSnapshot | null;
+      ok: true;
+    }>
   | Readonly<{ ok: false }>;
 
 /**
@@ -275,7 +286,11 @@ export async function loadCampaignCopyDraftState(
   }
   const result = await port.loadCampaignCopyDraftState(actor, roleId);
   return result.outcome === "loaded"
-    ? Object.freeze({ draft: result.draft, ok: true })
+    ? Object.freeze({
+        companyBrainPending: result.companyBrainPending,
+        draft: result.draft,
+        ok: true,
+      })
     : Object.freeze({ ok: false });
 }
 

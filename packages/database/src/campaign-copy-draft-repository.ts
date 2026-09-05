@@ -641,6 +641,7 @@ export function createCampaignCopyDraftRepository(
 
 const draftStateKeys = [
   "baseStepPosition",
+  "companyBrainPending",
   "companyBrainVersionNumber",
   "completedAt",
   "createdAt",
@@ -678,14 +679,22 @@ function mapDraftState(value: unknown): LoadCampaignCopyDraftStatePortResult {
   if (row.outcome === "actor_forbidden" || row.outcome === "role_not_found") {
     return Object.freeze({ outcome: row.outcome });
   }
-  if (row.outcome !== "loaded") {
+  if (
+    row.outcome !== "loaded" ||
+    typeof row.companyBrainPending !== "boolean"
+  ) {
     throw new Error("Invalid campaign copy draft state result.");
   }
+  const companyBrainPending = row.companyBrainPending;
   // A Role nothing has ever drafted answers `loaded` with every draft column
   // null, which is the absence of a draft rather than a broken row.
   const draftId = readUuid(row.draftId);
   if (draftId === null && row.draftId === null) {
-    return Object.freeze({ draft: null, outcome: "loaded" });
+    return Object.freeze({
+      companyBrainPending,
+      draft: null,
+      outcome: "loaded",
+    });
   }
 
   const createdAt = readTimestamp(row.createdAt);
@@ -721,6 +730,7 @@ function mapDraftState(value: unknown): LoadCampaignCopyDraftStatePortResult {
   }
 
   return Object.freeze({
+    companyBrainPending,
     draft: Object.freeze({
       baseStepPosition: row.baseStepPosition as number | null,
       companyBrainVersionNumber,
@@ -775,7 +785,8 @@ export function createCampaignCopyDraftStateRepository(
             produced_version_id as "producedVersionId",
             role_brain_version_number as "roleBrainVersionNumber",
             company_brain_version_number as "companyBrainVersionNumber",
-            job_description_version_number as "jobDescriptionVersionNumber"
+            job_description_version_number as "jobDescriptionVersionNumber",
+            company_brain_pending as "companyBrainPending"
           from private.load_campaign_copy_draft_state(
             ${actorMemberId}::pg_catalog.uuid,
             ${actorAuthUserId}::pg_catalog.uuid,

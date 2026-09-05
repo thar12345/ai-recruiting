@@ -6,6 +6,7 @@ import {
   CheckCircle2Icon,
   ChevronDownIcon,
   CircleAlertIcon,
+  ClockIcon,
   LoaderCircleIcon,
   LockIcon,
   PauseIcon,
@@ -87,6 +88,8 @@ function useSummaryText(): (line: CampaignSequenceSummaryLine) => string {
     switch (line.kind) {
       case "not_written":
         return t("summary.notWritten");
+      case "awaiting_company_brain":
+        return t("summary.awaitingCompanyBrain");
       case "drafting":
         // The provenance line is the point of this row: it says which versions
         // the copy is being written against. A Role with no readable job
@@ -158,6 +161,13 @@ function SequenceStateBadge({
   switch (line.kind) {
     case "not_written":
       return null;
+    case "awaiting_company_brain":
+      return (
+        <Badge variant="info">
+          <ClockIcon data-icon="inline-start" aria-hidden="true" />
+          {t("statuses.waiting")}
+        </Badge>
+      );
     case "drafting":
       return (
         <Badge variant="info">
@@ -259,6 +269,7 @@ export function SequenceCard({
   // leads with its line and stays out of the way.
   const opensExpanded =
     view.summaryLine.kind === "not_written" ||
+    view.summaryLine.kind === "awaiting_company_brain" ||
     view.summaryLine.kind === "unreviewed" ||
     view.summaryLine.kind === "draft_failed" ||
     view.summaryLine.kind === "drafting" ||
@@ -346,6 +357,16 @@ export function SequenceCard({
                 </AlertDescription>
               </Alert>
             )}
+
+            {view.summaryLine.kind === "awaiting_company_brain" ? (
+              <Alert variant="info" role="status">
+                <ClockIcon aria-hidden="true" />
+                <AlertTitle>{t("awaitingCompanyBrain.title")}</AlertTitle>
+                <AlertDescription>
+                  {t("awaitingCompanyBrain.description")}
+                </AlertDescription>
+              </Alert>
+            ) : null}
 
             {view.roleBrainApproved ? null : (
               <Alert variant="info" role="status">
