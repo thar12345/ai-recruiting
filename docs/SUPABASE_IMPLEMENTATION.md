@@ -354,12 +354,12 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-At the A4 P6 stack head, the checked maximum and web minimum revisions are
-`20260904090000`; proposal confirmation needs that revision's corrected
-mixed-source grounding planner. The worker minimum is `20260904080000` for the
-combined release contract; worker execution does not call the corrected helper.
-The database compatibility floor remains the additive foundation revision
-`20260827114317`.
+At the A06a stack head, the checked maximum and worker minimum revisions are
+`20260904110000`; Role Brain completion and failure require that revision's
+claim-token and lease signatures. The web minimum remains `20260904090000`.
+Because the migration revokes the unfenced worker signatures, the database
+compatibility floor also advances to `20260904110000`; pause A2 work during a
+schema/runtime rollout or rollback.
 These are repository compatibility declarations, not evidence that a migration
 was applied to a hosted project.
 

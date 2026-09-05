@@ -185,7 +185,11 @@ bounded transcript in one foreground request with truncation disabled, and
 projects the unsupported `uniqueItems` keyword out of the provider schema while
 retaining duplicate-evidence enforcement at the runtime boundary. This request
 has provider-free compatibility coverage; account acceptance remains pending the
-separately authorized canary. A later transcript can be compared with the exact current
+separately authorized canary. Initial extraction claims carry a database-enforced
+two-minute lease and token through completion or failure. A superseded pending
+request or expired claim is retained as terminal history; the visible Retry action
+atomically retires that exact attempt before creating one fresh durable request.
+A later transcript can be compared with the exact current
 Brain to create reviewable grounded add/change/remove proposals. Active Members
 accept or reject each proposal explicitly; applying accepted proposals creates
 at most one new unapproved human-edit version, while all rejected creates none.

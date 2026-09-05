@@ -222,6 +222,14 @@ When the SDK supports two concurrency clauses, enforce both the total and keyed 
 - `409` is reconciled against provider state before retrying.
 - unknown errors retry only behind an idempotent step and alert after the retry budget.
 
+Initial Role Brain extraction is additionally fenced by a 120-second database lease and opaque claim token carried through claim, completion, and failure.
+Retryable Inngest executions may reclaim the same pending logical job only after
+the prior fenced failure returns. A newer transcript retires unclaimed work
+without a provider call. An expired processing claim is never reset in place:
+the protected Member request retires it and creates one lineage-linked successor,
+up to six recovery generations. The read projection exposes superseded and
+expired attempts as controlled retry states before that atomic recovery write.
+
 Every provider call has an `AbortSignal` and explicit timeout. Initial HTTP timeouts are 10 seconds for interactive provider calls and 30 seconds for search/AI requests; longer operations must be asynchronous provider jobs or separate durable steps.
 
 ## Transactional outbox dispatcher

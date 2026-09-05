@@ -346,6 +346,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 47"]),
     version: "20260904100000",
   }),
+  Object.freeze({
+    filename: "20260904110000_recover_role_brain_generation.sql",
+    name: "recover_role_brain_generation",
+    statements: Object.freeze(["select 48"]),
+    version: "20260904110000",
+  }),
 ]);
 
 test("accepts a pristine hosted project without querying an absent migration ledger", async () => {
@@ -447,8 +453,8 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: "20260828115502",
-                minimum_runtime_revision: "20260827114317",
+                current_revision: "20260904110000",
+                minimum_runtime_revision: "20260904110000",
               },
             ],
           };
@@ -509,7 +515,7 @@ test("limits the migrator role to the protected migration-state read", async () 
           rows: [
             {
               current_revision: inventory.at(-1)?.version,
-              minimum_runtime_revision: "20260827114317",
+              minimum_runtime_revision: "20260904110000",
             },
           ],
         };

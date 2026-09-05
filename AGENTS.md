@@ -120,7 +120,11 @@ an all-rejected set creates none. Diff generation never changes Brain pointers,
 and application preserves the prior approved pointer and relocks the tabs.
 Missing configuration, provider credits, refusal, timeout, invalid output, and
 exhausted retries are controlled visible states. Local and CI tests use
-synthetic transcripts and fake provider responses. Four mutually exclusive
+synthetic transcripts and fake provider responses. Initial extraction uses a
+two-minute database lease and exact claim token. Superseded pending work and
+expired claims are retained as terminal history; an active Member can use the
+visible Retry action to retire the exact old attempt and create fresh intent.
+Four mutually exclusive
 dispatchers now drain the registered outbox lanes: A2 publishes exactly the two
 Role Brain events, A3 publishes exactly the Company Brain event, A4 publishes
 exactly the Strategy generation and Strategy-agent response events, and the

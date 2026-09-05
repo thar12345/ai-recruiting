@@ -450,6 +450,8 @@
               "unavailable": "OpenAI is temporarily unavailable. Try again after the service recovers.",
               "unknown": "OpenAI did not accept the request. Review the configured model, request, and schema before retrying.",
               "invalidOutput": "The response did not contain valid grounded evidence. No draft was saved.",
+              "superseded": "A newer transcript is ready. Retry to retire the older request and extract from the latest transcript.",
+              "expired": "The extraction stopped responding. Retry to retire that attempt and start a fresh request.",
               "provider": "The AI provider is temporarily unavailable. Try again later."
             },
             "requestErrors": {

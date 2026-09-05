@@ -11,6 +11,7 @@ const ids = {
   actorAuthUserId: "00000000-0000-4000-8000-000000000201",
   actorMemberId: "00000000-0000-4000-8000-000000000101",
   aiRunId: "00000000-0000-4000-8000-000000000901",
+  claimToken: "00000000-0000-4000-8000-000000000903",
   companyId: "00000000-0000-4000-8000-000000000401",
   correlationId: "00000000-0000-4000-8000-000000000801",
   idempotencyKey: "00000000-0000-4000-8000-000000000802",
@@ -45,6 +46,7 @@ function generationClaim() {
   return {
     claim: {
       aiRunId: ids.aiRunId,
+      claimToken: ids.claimToken,
       companyId: ids.companyId,
       jobId: ids.jobId,
       model: "gpt-5.6-luna",
@@ -125,7 +127,7 @@ describe("Role Brain generation application", () => {
 
   it("persists a grounded draft and returns only safe summary fields", async () => {
     await expect(
-      runRoleBrainGeneration(port, extractor, ids.jobId),
+      runRoleBrainGeneration(port, extractor, ids.jobId, ids.claimToken),
     ).resolves.toEqual({
       itemCount: 1,
       jobId: ids.jobId,
@@ -149,13 +151,13 @@ describe("Role Brain generation application", () => {
       .mockResolvedValueOnce({ outcome: "already_completed" });
 
     await expect(
-      runRoleBrainGeneration(port, extractor, ids.jobId),
+      runRoleBrainGeneration(port, extractor, ids.jobId, ids.claimToken),
     ).resolves.toMatchObject({
       outcome: "completed",
       versionId: ids.versionId,
     });
     await expect(
-      runRoleBrainGeneration(port, extractor, ids.jobId),
+      runRoleBrainGeneration(port, extractor, ids.jobId, ids.claimToken),
     ).resolves.toEqual({
       itemCount: 0,
       jobId: ids.jobId,
@@ -176,10 +178,11 @@ describe("Role Brain generation application", () => {
       outputTokenCount: 10,
     });
     await expect(
-      runRoleBrainGeneration(port, extractor, ids.jobId),
+      runRoleBrainGeneration(port, extractor, ids.jobId, ids.claimToken),
     ).resolves.toMatchObject({ outcome: "failed" });
     expect(port.failRoleBrainGeneration).toHaveBeenCalledWith({
       aiRunId: ids.aiRunId,
+      claimToken: ids.claimToken,
       errorCode: "role_brain_evidence_invalid",
       jobId: ids.jobId,
       retryable: false,
@@ -223,10 +226,11 @@ describe("Role Brain generation application", () => {
       });
 
       await expect(
-        runRoleBrainGeneration(port, extractor, ids.jobId),
+        runRoleBrainGeneration(port, extractor, ids.jobId, ids.claimToken),
       ).resolves.toMatchObject({ outcome: "failed", versionId: null });
       expect(port.failRoleBrainGeneration).toHaveBeenCalledWith({
         aiRunId: ids.aiRunId,
+        claimToken: ids.claimToken,
         errorCode,
         jobId: ids.jobId,
         retryable: false,
@@ -242,7 +246,7 @@ describe("Role Brain generation application", () => {
       retryable: true,
     });
     await expect(
-      runRoleBrainGeneration(port, extractor, ids.jobId),
+      runRoleBrainGeneration(port, extractor, ids.jobId, ids.claimToken),
     ).resolves.toMatchObject({ outcome: "retryable_failure" });
   });
 });

@@ -125,6 +125,7 @@ function mapRequest(
 
 const claimKeys = [
   "aiRunId",
+  "claimToken",
   "companyId",
   "jobId",
   "lineId",
@@ -163,6 +164,7 @@ function mapClaim(value: unknown): ClaimRoleBrainGenerationPortResult {
   const aiRunId = readUuid(first.aiRunId);
   const roleId = readUuid(first.roleId);
   const companyId = readUuid(first.companyId);
+  const claimToken = readUuid(first.claimToken);
   const roleBrainId = readUuid(first.roleBrainId);
   const transcriptId = readUuid(first.transcriptId);
   const promptVersionId = readUuid(first.promptVersionId);
@@ -171,6 +173,7 @@ function mapClaim(value: unknown): ClaimRoleBrainGenerationPortResult {
     aiRunId === null ||
     roleId === null ||
     companyId === null ||
+    claimToken === null ||
     roleBrainId === null ||
     transcriptId === null ||
     promptVersionId === null ||
@@ -218,6 +221,7 @@ function mapClaim(value: unknown): ClaimRoleBrainGenerationPortResult {
   return Object.freeze({
     claim: Object.freeze({
       aiRunId,
+      claimToken,
       companyId,
       jobId,
       model: first.model,
@@ -305,10 +309,11 @@ export function createRoleBrainGenerationRepository(
         throw createError();
       }
     },
-    async claimRoleBrainGeneration(jobId: string) {
+    async claimRoleBrainGeneration(jobId: string, claimToken: string) {
       try {
         const canonicalJobId = normalizeUuid(jobId);
-        if (canonicalJobId === null)
+        const canonicalClaimToken = normalizeUuid(claimToken);
+        if (canonicalJobId === null || canonicalClaimToken === null)
           return Object.freeze({ outcome: "not_found" });
         const rows = await execute`
           select outcome, job_id as "jobId", ai_run_id as "aiRunId",
@@ -318,8 +323,11 @@ export function createRoleBrainGenerationRepository(
             prompt_template as "promptTemplate",
             output_schema_json as "outputSchema", schema_version as "schemaVersion",
             line_id as "lineId", line_number as "lineNumber",
-            speaker_label as "speakerLabel", line_text as "lineText"
-          from private.claim_role_brain_generation(${canonicalJobId}::uuid)
+            speaker_label as "speakerLabel", line_text as "lineText",
+            claim_token as "claimToken"
+          from private.claim_role_brain_generation(
+            ${canonicalJobId}::uuid, ${canonicalClaimToken}::uuid, 120
+          )
         `;
         return mapClaim(rows);
       } catch {
@@ -332,10 +340,12 @@ export function createRoleBrainGenerationRepository(
       try {
         const jobId = normalizeUuid(command.jobId);
         const aiRunId = normalizeUuid(command.aiRunId);
+        const claimToken = normalizeUuid(command.claimToken);
         const transcriptId = normalizeUuid(command.transcriptId);
         if (
           jobId === null ||
           aiRunId === null ||
+          claimToken === null ||
           transcriptId === null ||
           !Number.isSafeInteger(command.inputTokenCount) ||
           command.inputTokenCount < 0 ||
@@ -350,7 +360,8 @@ export function createRoleBrainGenerationRepository(
           select outcome, version_id as "versionId",
             version_number as "versionNumber", item_count as "itemCount"
           from private.complete_role_brain_generation(
-            ${jobId}::uuid, ${aiRunId}::uuid, ${transcriptId}::uuid,
+            ${jobId}::uuid, ${aiRunId}::uuid, ${claimToken}::uuid,
+            ${transcriptId}::uuid,
             ${JSON.stringify(command.output)}::jsonb,
             ${JSON.stringify(command.draft)}::jsonb,
             ${command.inputTokenCount}::integer,
@@ -394,6 +405,7 @@ export function createRoleBrainGenerationRepository(
     async failRoleBrainGeneration(
       command: Readonly<{
         aiRunId: string;
+        claimToken: string;
         errorCode: RoleBrainGenerationErrorCode;
         jobId: string;
         retryable: boolean;
@@ -402,12 +414,13 @@ export function createRoleBrainGenerationRepository(
       try {
         const jobId = normalizeUuid(command.jobId);
         const aiRunId = normalizeUuid(command.aiRunId);
-        if (jobId === null || aiRunId === null) {
+        const claimToken = normalizeUuid(command.claimToken);
+        if (jobId === null || aiRunId === null || claimToken === null) {
           return Object.freeze({ outcome: "not_found" });
         }
         const rows = await execute`
           select outcome from private.fail_role_brain_generation(
-            ${jobId}::uuid, ${aiRunId}::uuid,
+            ${jobId}::uuid, ${aiRunId}::uuid, ${claimToken}::uuid,
             ${command.errorCode satisfies RoleBrainGenerationErrorCode}::text,
             ${command.retryable}::boolean
           )

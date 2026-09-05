@@ -413,6 +413,10 @@ export function RoleBrainLiveCard({
       case "role_brain_output_invalid":
       case "role_brain_evidence_invalid":
         return t("generation.errors.invalidOutput");
+      case "stale_superseded":
+        return t("generation.errors.superseded");
+      case "claim_lease_expired":
+        return t("generation.errors.expired");
       default:
         return t("generation.errors.provider");
     }

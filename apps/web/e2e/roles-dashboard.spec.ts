@@ -380,7 +380,7 @@ test.describe("live Roles register", () => {
     }
   });
 
-  test("queues grounded Role Brain extraction without requiring a live OpenAI call", async ({
+  test("recovers superseded Role Brain extraction without a live OpenAI call", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -418,6 +418,38 @@ test.describe("live Roles register", () => {
       brainCard.getByText(role.overview.brain.generation.processingTitle),
     ).toBeVisible();
     await page.reload();
+    await expect(
+      brainCard.getByText(role.overview.brain.generation.processingTitle),
+    ).toBeVisible();
+
+    await transcriptCard
+      .getByRole("tab", { name: role.overview.transcript.methods.upload })
+      .click();
+    await transcriptCard
+      .getByLabel(role.overview.transcript.uploadLabel)
+      .setInputFiles({
+        buffer: Buffer.from(
+          "Manager: Distributed systems and incident response are required.",
+          "utf8",
+        ),
+        mimeType: "text/markdown",
+        name: "recovery-transcript.md",
+      });
+    await submitServerAction(
+      page,
+      transcriptCard.getByRole("button", {
+        name: role.overview.transcript.saveUpload,
+      }),
+    );
+    await expect(
+      brainCard.getByText(role.overview.brain.generation.errors.superseded),
+    ).toBeVisible();
+    await submitServerAction(
+      page,
+      brainCard.getByRole("button", {
+        name: role.overview.brain.generation.retry,
+      }),
+    );
     await expect(
       brainCard.getByText(role.overview.brain.generation.processingTitle),
     ).toBeVisible();

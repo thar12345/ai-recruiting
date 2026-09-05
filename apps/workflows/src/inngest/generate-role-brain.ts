@@ -1,4 +1,5 @@
 import { eventType, type Inngest } from "inngest";
+import { randomUUID } from "node:crypto";
 
 import {
   runRoleBrainGeneration,
@@ -44,6 +45,7 @@ export function createGenerateRoleBrain(
             database,
             extractor,
             event.data.recordId,
+            randomUUID(),
           );
           if (attempt.outcome === "retryable_failure") {
             throw new Error("role_brain_generation_retryable");

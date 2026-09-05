@@ -905,6 +905,16 @@ counts. Do not copy transcript or output content into the report. A14 remains
 separately authorized paid work; this compatibility review made no provider
 call.
 
+Initial extraction claims expire after 120 seconds. `stale_superseded` means a newer immutable transcript won before provider work; `claim_lease_expired` means
+the exact processing token can no longer complete. In either state, use the Role
+Brain Retry control once. It locks the active Member, Role, Company, Brain,
+latest transcript, prompt, and old job; retires the old Job and AI Run; and then
+persists one fresh request. Never edit timestamps, clear claim tokens, replay an
+old completion, or mark either row successful. Six lineage-linked recovery
+generations are the hard limit. During rollback, pause the A2 dispatcher and
+generator before applying a compatible forward runtime because revision
+`20260904110000` advances the database runtime floor.
+
 ### Company Brain safe-state triage
 
 The Company page maps internal failures to static, localized categories and
