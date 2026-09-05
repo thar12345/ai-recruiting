@@ -1,14 +1,17 @@
 "use client";
 
+import { useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   CheckCircle2Icon,
   ChevronDownIcon,
   CircleAlertIcon,
+  LoaderCircleIcon,
   LockIcon,
   PauseIcon,
   PenLineIcon,
   SendIcon,
+  TriangleAlertIcon,
 } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -36,6 +39,10 @@ import {
 } from "@/components/ui/empty";
 import { ClientReviewSection } from "@/features/outreach/components/client-review-section";
 import { PauseCampaignForm } from "@/features/outreach/components/pause-campaign-form";
+import {
+  DraftSequenceButton,
+  RedraftButton,
+} from "@/features/outreach/components/sequence-draft-controls";
 import { SequenceEditor } from "@/features/outreach/components/sequence-editor";
 import { SequenceHistorySheet } from "@/features/outreach/components/sequence-history-sheet";
 import type { CampaignPreviewContext } from "@/features/outreach/sequence-preview-model";
@@ -80,6 +87,31 @@ function useSummaryText(): (line: CampaignSequenceSummaryLine) => string {
     switch (line.kind) {
       case "not_written":
         return t("summary.notWritten");
+      case "drafting":
+        // The provenance line is the point of this row: it says which versions
+        // the copy is being written against. A Role with no readable job
+        // description still drafts, so that half is dropped rather than
+        // reported as a version nobody has.
+        if (
+          line.roleBrainVersionNumber === null ||
+          line.companyBrainVersionNumber === null
+        ) {
+          return t("summary.draftingUnversioned");
+        }
+        return line.jobDescriptionVersionNumber === null
+          ? t("summary.draftingWithoutJd", {
+              companyBrain: line.companyBrainVersionNumber,
+              roleBrain: line.roleBrainVersionNumber,
+            })
+          : t("summary.drafting", {
+              companyBrain: line.companyBrainVersionNumber,
+              jobDescription: line.jobDescriptionVersionNumber,
+              roleBrain: line.roleBrainVersionNumber,
+            });
+      case "draft_failed":
+        return t("summary.draftFailed", {
+          reason: t(`drafting.reasons.${line.failure}`),
+        });
       case "unreviewed":
         return t("summary.unreviewed", {
           count: line.stepCount,
@@ -126,6 +158,24 @@ function SequenceStateBadge({
   switch (line.kind) {
     case "not_written":
       return null;
+    case "drafting":
+      return (
+        <Badge variant="info">
+          <LoaderCircleIcon
+            data-icon="inline-start"
+            aria-hidden="true"
+            className="animate-spin motion-reduce:animate-none"
+          />
+          {t("statuses.working")}
+        </Badge>
+      );
+    case "draft_failed":
+      return (
+        <Badge variant="destructive">
+          <TriangleAlertIcon data-icon="inline-start" aria-hidden="true" />
+          {t("statuses.failed")}
+        </Badge>
+      );
     case "unreviewed":
       return (
         <Badge variant="warning">
@@ -192,16 +242,26 @@ export function SequenceCard({
   const summaryText = useSummaryText();
   const version = view.currentVersion;
   const hasSteps = version !== null && version.steps.length > 0;
+  const drafting = view.draft?.inFlight === true;
+  const failure = view.draft?.failure ?? null;
+  // `screens.md` SC1. Nothing written is two actions, not an empty form: with
+  // auto-drafting on Brain approval a CPL reaches this only after a failed
+  // draft or on a Role that predates the feature, and both readings of "what
+  // now" are offered rather than one being assumed.
+  const [writingManually, setWritingManually] = useState(false);
   // PRD V1-OUT-27. Nothing is written against a Brain nobody approved, and the
   // command refuses it at the door, so the card explains rather than offering
   // an editor whose save could only be refused.
-  const editable = view.roleBrainApproved && view.summaryLine.kind !== "live";
+  const editable =
+    view.roleBrainApproved && view.summaryLine.kind !== "live" && !drafting;
   // A sequence still waiting for a client, or one nobody has written, is the
   // one a CPL came to the tab to act on. Once it is reviewed or live the card
   // leads with its line and stays out of the way.
   const opensExpanded =
     view.summaryLine.kind === "not_written" ||
     view.summaryLine.kind === "unreviewed" ||
+    view.summaryLine.kind === "draft_failed" ||
+    view.summaryLine.kind === "drafting" ||
     view.summaryLine.kind === "paused_for_editing";
   const paused = view.summaryLine.kind === "paused_for_editing";
 
@@ -248,6 +308,45 @@ export function SequenceCard({
               </Alert>
             ) : null}
 
+            {drafting ? (
+              <Alert variant="info" role="status">
+                <LoaderCircleIcon
+                  aria-hidden="true"
+                  className="animate-spin motion-reduce:animate-none"
+                />
+                <AlertTitle>{t("drafting.inFlightTitle")}</AlertTitle>
+                <AlertDescription>
+                  {t("drafting.inFlightDescription")}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            {failure === null ? null : (
+              <Alert variant="destructive" role="alert">
+                <TriangleAlertIcon aria-hidden="true" />
+                <AlertTitle>{t("drafting.failureTitle")}</AlertTitle>
+                <AlertDescription className="flex flex-col gap-2">
+                  <span>{t(`drafting.errors.${failure}`)}</span>
+                  <span>{t("drafting.manualPath")}</span>
+                  {view.roleBrainApproved ? (
+                    hasSteps ? (
+                      <RedraftButton
+                        dayOffsets={version.steps.map((step) => step.dayOffset)}
+                        roleId={view.roleId}
+                        versionId={version.id}
+                      />
+                    ) : (
+                      <DraftSequenceButton
+                        label={t("drafting.retry")}
+                        roleId={view.roleId}
+                        variant="outline"
+                      />
+                    )
+                  ) : null}
+                </AlertDescription>
+              </Alert>
+            )}
+
             {view.roleBrainApproved ? null : (
               <Alert variant="info" role="status">
                 <LockIcon aria-hidden="true" />
@@ -291,8 +390,44 @@ export function SequenceCard({
               </div>
             ) : null}
 
-            {editable ? (
-              <SequenceEditor preview={preview} view={view} />
+            {editable && (hasSteps || writingManually) ? (
+              <div className="flex flex-col gap-3">
+                {hasSteps ? (
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <RedraftButton
+                      dayOffsets={version.steps.map((step) => step.dayOffset)}
+                      roleId={view.roleId}
+                      versionId={version.id}
+                    />
+                  </div>
+                ) : null}
+                <SequenceEditor preview={preview} view={view} />
+              </div>
+            ) : editable ? (
+              <Empty className="min-h-36 border">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <CircleAlertIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>{t("drafting.startTitle")}</EmptyTitle>
+                  <EmptyDescription>
+                    {t("drafting.startDescription")}
+                  </EmptyDescription>
+                </EmptyHeader>
+                <div className="flex flex-wrap items-start justify-center gap-2">
+                  <DraftSequenceButton
+                    label={t("drafting.start")}
+                    roleId={view.roleId}
+                  />
+                  <Button
+                    onClick={() => setWritingManually(true)}
+                    type="button"
+                    variant="outline"
+                  >
+                    {t("drafting.writeItMyself")}
+                  </Button>
+                </div>
+              </Empty>
             ) : hasSteps ? (
               <ul className="flex list-none flex-col gap-2 p-0">
                 {version.steps.map((step) => (

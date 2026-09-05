@@ -1,13 +1,24 @@
 import type {
   CampaignCopyDraftFailureCode,
   CampaignCopyDraftPort,
+  CampaignCopyDraftScope,
   CampaignCopyDraftSourceLine,
+  CampaignCopyDraftStatePort,
+  CampaignCopyDraftStateSnapshot,
+  CampaignCopyDraftStatus,
+  CampaignCopyDraftTriggerKind,
   ClaimCampaignCopyDraftPortResult,
   CompleteCampaignCopyDraftCommand,
   CompleteCampaignCopyDraftPortResult,
+  LoadCampaignCopyDraftStatePortResult,
   RequestCampaignCopyDraftCommand,
   RequestCampaignCopyDraftPortResult,
 } from "@provena/application";
+import {
+  campaignRedraftComplaints,
+  type CampaignRedraftComplaint,
+  type CampaignRedraftFeedback,
+} from "@provena/domain";
 
 export type CampaignCopyDraftQueryExecutor = (
   query: TemplateStringsArray,
@@ -38,6 +49,22 @@ const failureCodes: ReadonlySet<string> = new Set([
   "provider_timeout",
   "provider_unavailable",
   "provider_unknown_failure",
+]);
+
+/**
+ * The chip vocabulary, restated where a value is read back rather than trusted
+ * from the row. The command's own allow-list is what stops an unknown chip
+ * being stored; this is what stops one that predates a change being handed to
+ * a prompt as though it were current.
+ */
+const complaintCodes: ReadonlySet<string> = new Set(campaignRedraftComplaints);
+
+const draftStatuses: ReadonlySet<string> = new Set([
+  "dead_lettered",
+  "failed",
+  "pending",
+  "processing",
+  "succeeded",
 ]);
 
 const sourceKinds: ReadonlySet<string> = new Set([
@@ -179,6 +206,9 @@ const claimKeys = [
   "outputSchema",
   "promptTemplate",
   "promptVersionId",
+  "redraftComplaints",
+  "redraftNote",
+  "redraftWanted",
   "requestedDayOffsets",
   "roleId",
   "roleTitle",
@@ -228,6 +258,32 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
   );
   const jobDescriptionText = readNullableText(first.jobDescriptionText);
   const dayOffsets = first.requestedDayOffsets;
+  const redraftNote = readNullableText(first.redraftNote);
+  const redraftWanted = readNullableText(first.redraftWanted);
+  const redraftComplaints = first.redraftComplaints;
+  if (
+    redraftNote === undefined ||
+    redraftWanted === undefined ||
+    (redraftComplaints !== null &&
+      (!Array.isArray(redraftComplaints) ||
+        redraftComplaints.length === 0 ||
+        redraftComplaints.some(
+          (complaint) =>
+            typeof complaint !== "string" || !complaintCodes.has(complaint),
+        )))
+  ) {
+    throw new Error("Invalid campaign copy draft claim result.");
+  }
+  const redraftFeedback: CampaignRedraftFeedback | null =
+    redraftComplaints === null && redraftNote === null
+      ? null
+      : Object.freeze({
+          complaints: Object.freeze(
+            (redraftComplaints ?? []) as CampaignRedraftComplaint[],
+          ),
+          note: redraftNote,
+          wanted: redraftWanted,
+        });
   if (
     jobId === null ||
     draftId === null ||
@@ -276,6 +332,8 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
       row.promptVersionId !== promptVersionId ||
       row.model !== first.model ||
       row.promptTemplate !== first.promptTemplate ||
+      row.redraftNote !== first.redraftNote ||
+      row.redraftWanted !== first.redraftWanted ||
       row.schemaVersion !== 1 ||
       row.scope !== first.scope
     ) {
@@ -324,6 +382,7 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
       outputSchema: first.outputSchema,
       promptTemplate: first.promptTemplate,
       promptVersionId,
+      redraftFeedback,
       requestedDayOffsets: Object.freeze(dayOffsets as number[]),
       roleId,
       roleTitle: first.roleTitle,
@@ -430,6 +489,13 @@ export function createCampaignCopyDraftRepository(
             ${command.baseStepPosition}::pg_catalog.int2,
             ${JSON.stringify([...command.requestedDayOffsets])}::pg_catalog.jsonb,
             ${command.triggerKind}::pg_catalog.text,
+            ${
+              command.feedback === null
+                ? null
+                : JSON.stringify([...command.feedback.complaints])
+            }::pg_catalog.jsonb,
+            ${command.feedback?.note ?? null}::pg_catalog.text,
+            ${command.feedback?.wanted ?? null}::pg_catalog.text,
             ${identifiers[3]}::pg_catalog.uuid,
             ${identifiers[4]}::pg_catalog.uuid
           )
@@ -459,6 +525,9 @@ export function createCampaignCopyDraftRepository(
             company_domain as "companyDomain",
             job_description_source_url as "jobDescriptionSourceUrl",
             job_description_text as "jobDescriptionText",
+            redraft_complaints as "redraftComplaints",
+            redraft_note as "redraftNote",
+            redraft_wanted as "redraftWanted",
             source_kind as "sourceKind", source_ordinal as "sourceOrdinal",
             source_section as "sourceSection", source_text as "sourceText"
           from private.claim_campaign_copy_draft(${canonicalJobId}::pg_catalog.uuid)
@@ -563,6 +632,157 @@ export function createCampaignCopyDraftRepository(
             "Invalid campaign copy draft dead-letter result.",
           ) as "dead_lettered" | "not_found" | "replayed",
         });
+      } catch {
+        throw createError();
+      }
+    },
+  });
+}
+
+const draftStateKeys = [
+  "baseStepPosition",
+  "companyBrainVersionNumber",
+  "completedAt",
+  "createdAt",
+  "draftId",
+  "errorCode",
+  "jobDescriptionVersionNumber",
+  "outcome",
+  "producedVersionId",
+  "roleBrainVersionNumber",
+  "scope",
+  "status",
+  "triggerKind",
+] as const;
+
+function readVersionNumber(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  return Number.isSafeInteger(value) && (value as number) > 0
+    ? (value as number)
+    : undefined;
+}
+
+function readTimestamp(value: unknown): Date | null | undefined {
+  if (value === null) return null;
+  if (!(value instanceof Date) || Number.isNaN(value.getTime()))
+    return undefined;
+  return value;
+}
+
+function mapDraftState(value: unknown): LoadCampaignCopyDraftStatePortResult {
+  const rows = exactRows(value, draftStateKeys);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid campaign copy draft state result.");
+  }
+  const row = rows[0]!;
+  if (row.outcome === "actor_forbidden" || row.outcome === "role_not_found") {
+    return Object.freeze({ outcome: row.outcome });
+  }
+  if (row.outcome !== "loaded") {
+    throw new Error("Invalid campaign copy draft state result.");
+  }
+  // A Role nothing has ever drafted answers `loaded` with every draft column
+  // null, which is the absence of a draft rather than a broken row.
+  const draftId = readUuid(row.draftId);
+  if (draftId === null && row.draftId === null) {
+    return Object.freeze({ draft: null, outcome: "loaded" });
+  }
+
+  const createdAt = readTimestamp(row.createdAt);
+  const completedAt = readTimestamp(row.completedAt);
+  const errorCode = readNullableText(row.errorCode);
+  const producedVersionId =
+    row.producedVersionId === null ? null : readUuid(row.producedVersionId);
+  const roleBrainVersionNumber = readVersionNumber(row.roleBrainVersionNumber);
+  const companyBrainVersionNumber = readVersionNumber(
+    row.companyBrainVersionNumber,
+  );
+  const jobDescriptionVersionNumber = readVersionNumber(
+    row.jobDescriptionVersionNumber,
+  );
+  if (
+    draftId === null ||
+    createdAt === null ||
+    createdAt === undefined ||
+    completedAt === undefined ||
+    errorCode === undefined ||
+    (row.producedVersionId !== null && producedVersionId === null) ||
+    roleBrainVersionNumber === undefined ||
+    companyBrainVersionNumber === undefined ||
+    jobDescriptionVersionNumber === undefined ||
+    typeof row.status !== "string" ||
+    !draftStatuses.has(row.status) ||
+    (row.scope !== "sequence" && row.scope !== "step") ||
+    (row.triggerKind !== "auto" && row.triggerKind !== "manual") ||
+    (row.baseStepPosition !== null &&
+      !Number.isSafeInteger(row.baseStepPosition))
+  ) {
+    throw new Error("Invalid campaign copy draft state result.");
+  }
+
+  return Object.freeze({
+    draft: Object.freeze({
+      baseStepPosition: row.baseStepPosition as number | null,
+      companyBrainVersionNumber,
+      completedAt,
+      createdAt,
+      draftId,
+      errorCode,
+      jobDescriptionVersionNumber,
+      producedVersionId,
+      roleBrainVersionNumber,
+      scope: row.scope satisfies CampaignCopyDraftScope,
+      status: row.status as CampaignCopyDraftStatus,
+      triggerKind: row.triggerKind satisfies CampaignCopyDraftTriggerKind,
+    }) satisfies CampaignCopyDraftStateSnapshot,
+    outcome: "loaded",
+  });
+}
+
+/**
+ * The Sequence card's read of the latest draft.
+ *
+ * It is a second, narrow repository beside the drafting commands because the
+ * web runtime executes it and the worker runtime executes those; keeping them
+ * apart is what lets `createDatabase` refuse each to the other runtime.
+ */
+export function createCampaignCopyDraftStateRepository(
+  execute: CampaignCopyDraftQueryExecutor,
+  createError: ErrorFactory = () =>
+    new Error("Campaign copy drafting database unavailable."),
+): CampaignCopyDraftStatePort {
+  return Object.freeze({
+    async loadCampaignCopyDraftState(
+      actor: Readonly<{ actorAuthUserId: string; actorMemberId: string }>,
+      roleId: string,
+    ) {
+      try {
+        const actorMemberId = normalizeUuid(actor.actorMemberId);
+        const actorAuthUserId = normalizeUuid(actor.actorAuthUserId);
+        const canonicalRoleId = normalizeUuid(roleId);
+        if (
+          actorMemberId === null ||
+          actorAuthUserId === null ||
+          canonicalRoleId === null
+        ) {
+          return Object.freeze({ outcome: "role_not_found" as const });
+        }
+        const rows = await execute`
+          select outcome, draft_id as "draftId", status, error_code as "errorCode",
+            scope, base_step_position as "baseStepPosition",
+            trigger_kind as "triggerKind", created_at as "createdAt",
+            completed_at as "completedAt",
+            produced_version_id as "producedVersionId",
+            role_brain_version_number as "roleBrainVersionNumber",
+            company_brain_version_number as "companyBrainVersionNumber",
+            job_description_version_number as "jobDescriptionVersionNumber"
+          from private.load_campaign_copy_draft_state(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${canonicalRoleId}::pg_catalog.uuid
+          )
+        `;
+        return mapDraftState(rows);
       } catch {
         throw createError();
       }

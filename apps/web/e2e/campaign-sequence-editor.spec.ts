@@ -8,6 +8,7 @@ import {
   createOutreachFixture,
   readCurrentSequenceSteps,
 } from "./outreach-fixture";
+import { chooseManualPath } from "./outreach-page";
 
 const sequence = englishMessages.Product.Outreach.sequence;
 
@@ -53,6 +54,11 @@ test.describe("writing a Role's campaign sequence", () => {
   async function openEditor(page: Page, roleId: string): Promise<void> {
     const response = await page.goto(`/roles/${roleId}/outreach`);
     expect(response?.status()).toBe(200);
+    // A campaign nobody has written opens on the drafting choice rather than
+    // on the editor, so a specification that writes by hand takes the manual
+    // path first. A campaign that already has copy renders the editor
+    // directly, and the button is not there to press.
+    await chooseManualPath(page);
     // The count settles the route before anything is read off it, and keeps a
     // page that really did render two editors failing rather than picking one.
     await waitForEditor(page);

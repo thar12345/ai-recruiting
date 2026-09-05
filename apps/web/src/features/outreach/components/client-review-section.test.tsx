@@ -88,6 +88,7 @@ function view(clientReview: CampaignClientReviewView): CampaignSequenceView {
         : reviewedVersionId,
     currentVersion: version(versionId, 5, "We are hiring two engineers."),
     currentVersionId: versionId,
+    draft: null,
     generatedAt: "2026-09-04T12:00:00.000Z",
     roleBrainApproved: true,
     roleId,

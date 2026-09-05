@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const actions = vi.hoisted(() => ({
+  requestCampaignCopyDraftAction: vi.fn(),
   saveCampaignSequenceAction: vi.fn(),
 }));
 vi.mock("@/features/outreach/sequence-actions", () => actions);
@@ -94,6 +95,7 @@ function view(
     campaignLockVersion: "4",
     clientReview: { kind: "not_reviewed" } as const,
     clientReviewedVersionId: null,
+    draft: null,
     currentVersion: Object.freeze({
       authorName: "Sam Whitfield",
       createdAt: "2026-09-02T15:00:00.000Z",
@@ -529,5 +531,57 @@ describe("the paused card's resume", () => {
       expect(actions.saveCampaignSequenceAction).toHaveBeenCalled(),
     );
     expect(reviewActions.resumeCampaignAction).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `screens.md` SC7 and SC24. A step carries its own redraft, and the form it
+ * opens names which step it is about before the agent is asked for anything.
+ */
+describe("redrafting one step", () => {
+  it("offers each stored step its own redraft", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+
+    for (const position of [1, 2, 3]) {
+      expect(
+        within(stepCard(position)).getByRole("button", {
+          name: sequence.redraft.step,
+        }),
+      ).toBeVisible();
+    }
+  });
+
+  it("names the step the form is about", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+
+    fireEvent.click(
+      within(stepCard(2)).getByRole("button", { name: sequence.redraft.step }),
+    );
+
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("Redraft step 2")).toBeVisible();
+    expect(dialog.getByText(sequence.redraft.complaintsLabel)).toBeVisible();
+    expect(
+      dialog.getByRole("checkbox", {
+        name: sequence.redraft.complaints.tooGeneric,
+      }),
+    ).toBeVisible();
+  });
+
+  it("withdraws the action while there are unsaved edits", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+
+    fireEvent.change(
+      within(stepCard(2)).getByRole("spinbutton", {
+        name: sequence.editor.dayLabel,
+      }),
+      { target: { value: "4" } },
+    );
+
+    expect(
+      within(stepCard(2)).queryByRole("button", {
+        name: sequence.redraft.step,
+      }),
+    ).not.toBeInTheDocument();
   });
 });

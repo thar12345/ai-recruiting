@@ -16,6 +16,7 @@ import {
   groundCampaignCopyDraft,
   type CampaignCopyDraftedStep,
   type CampaignCopyUnverifiedSpan,
+  type CampaignRedraftFeedback,
 } from "@provena/domain";
 
 import type { CampaignBodySanitizerPort } from "./campaign-copy.ts";
@@ -70,6 +71,12 @@ export type RequestCampaignCopyDraftCommand = CampaignSequenceActor &
     /** The version a redraft is measured against; null for a first draft. */
     baseVersionId: string | null;
     correlationId: string;
+    /**
+     * PRD V1-OUT-39. What the CPL said was wrong, for a redraft. Null for a
+     * first draft, which has no copy to object to; required once there is a
+     * base version, and refused by the command when it is absent.
+     */
+    feedback: CampaignRedraftFeedback | null;
     idempotencyKey: string;
     /** What the CPL chose. Stored, and reloaded in the claim. */
     requestedDayOffsets: readonly number[];
@@ -125,6 +132,8 @@ export type CampaignCopyDraftClaim = Readonly<{
   outputSchema: unknown;
   promptTemplate: string;
   promptVersionId: string;
+  /** Reloaded here, never carried in the event. Null for a first draft. */
+  redraftFeedback: CampaignRedraftFeedback | null;
   requestedDayOffsets: readonly number[];
   roleId: string;
   roleTitle: string;
@@ -189,6 +198,87 @@ export interface CampaignCopyDraftPort {
   ) => Promise<RequestCampaignCopyDraftPortResult>;
 }
 
+export const campaignCopyDraftStatuses = [
+  "dead_lettered",
+  "failed",
+  "pending",
+  "processing",
+  "succeeded",
+] as const;
+
+export type CampaignCopyDraftStatus =
+  (typeof campaignCopyDraftStatuses)[number];
+
+/**
+ * The latest draft on a Role, as the Sequence card needs it.
+ *
+ * `screens.md` A. The two drafting rows of the collapsed card are facts about
+ * the latest draft rather than about the stored sequence, so they are loaded
+ * beside it and the two halves fail independently.
+ *
+ * `errorCode` is a string rather than the code union because it is read back
+ * from a database a later migration may teach a new code. The view model names
+ * the codes it knows and reports anything else as a failure it cannot name,
+ * which is the honest reading of a value written by a newer schema.
+ */
+export type CampaignCopyDraftStateSnapshot = Readonly<{
+  baseStepPosition: number | null;
+  companyBrainVersionNumber: number | null;
+  completedAt: Date | null;
+  createdAt: Date;
+  draftId: string;
+  errorCode: string | null;
+  jobDescriptionVersionNumber: number | null;
+  producedVersionId: string | null;
+  roleBrainVersionNumber: number | null;
+  scope: CampaignCopyDraftScope;
+  status: CampaignCopyDraftStatus;
+  triggerKind: CampaignCopyDraftTriggerKind;
+}>;
+
+export type LoadCampaignCopyDraftStatePortResult =
+  | Readonly<{ outcome: "actor_forbidden" | "role_not_found" }>
+  | Readonly<{
+      draft: CampaignCopyDraftStateSnapshot | null;
+      outcome: "loaded";
+    }>;
+
+export interface CampaignCopyDraftStatePort {
+  readonly loadCampaignCopyDraftState: (
+    actor: CampaignSequenceActor,
+    roleId: string,
+  ) => Promise<LoadCampaignCopyDraftStatePortResult>;
+}
+
+export type LoadCampaignCopyDraftStateResult =
+  | Readonly<{ draft: CampaignCopyDraftStateSnapshot | null; ok: true }>
+  | Readonly<{ ok: false }>;
+
+/**
+ * Read the latest draft's state for one Role.
+ *
+ * A Role nothing has ever drafted is `ok` with a null draft rather than a
+ * refusal: having no draft is a state the card draws. Only a Member who may
+ * not act on this Role, and a Role that does not exist, are not ok.
+ */
+export async function loadCampaignCopyDraftState(
+  port: CampaignCopyDraftStatePort,
+  actor: CampaignSequenceActor,
+  roleId: string,
+): Promise<LoadCampaignCopyDraftStateResult> {
+  if (
+    !uuidPattern.test(actor.actorAuthUserId) ||
+    !uuidPattern.test(actor.actorMemberId) ||
+    !uuidPattern.test(roleId)
+  ) {
+    return Object.freeze({ ok: false });
+  }
+  const result = await port.loadCampaignCopyDraftState(actor, roleId);
+  return result.outcome === "loaded"
+    ? Object.freeze({ draft: result.draft, ok: true })
+    : Object.freeze({ ok: false });
+}
+
 export type CampaignCopyDraftOutcome =
   | Readonly<{
       costMinor: number;
@@ -214,6 +304,7 @@ export type CampaignCopyDraftRequest = Readonly<{
   model: string;
   outputSchema: unknown;
   promptTemplate: string;
+  redraftFeedback: CampaignRedraftFeedback | null;
   requestedDayOffsets: readonly number[];
   roleTitle: string;
   schemaVersion: number;
@@ -303,6 +394,12 @@ function validRequest(command: RequestCampaignCopyDraftCommand): boolean {
     command.baseVersionId !== null &&
     !uuidPattern.test(command.baseVersionId)
   ) {
+    return false;
+  }
+  // A first draft has no copy to object to; a redraft states what was wrong
+  // before the agent runs. Both directions are refused here and again by the
+  // command, because a hand-crafted post reaches only the second.
+  if ((command.baseVersionId === null) !== (command.feedback === null)) {
     return false;
   }
   const offsets = command.requestedDayOffsets;
@@ -447,6 +544,7 @@ export async function runCampaignCopyDraft(
       model: claim.model,
       outputSchema: claim.outputSchema,
       promptTemplate: claim.promptTemplate,
+      redraftFeedback: claim.redraftFeedback,
       requestedDayOffsets: claim.requestedDayOffsets,
       roleTitle: claim.roleTitle,
       schemaVersion: claim.schemaVersion,

@@ -1,5 +1,8 @@
 import type {
   CampaignBodySanitizerPort,
+  CampaignCopyDraftErrorCode,
+  CampaignCopyDraftScope,
+  CampaignCopyDraftStateSnapshot,
   CampaignSequenceHistorySnapshot,
   CampaignSequenceSnapshot,
   CampaignVersionOrigin,
@@ -20,15 +23,79 @@ import type { CampaignBodyModel } from "@provena/domain";
  */
 
 /**
+ * Why a draft stopped, as the card names it. `architecture.md` §5.5.
+ *
+ * Six states are distinct because each one asks the CPL for something
+ * different: top up an account, wait, fix configuration, or give up on the
+ * agent and write it. Everything else -- a rejected key, a forbidden project, a
+ * rate limit, an outage, an unexplained error, and this slice's own grounding
+ * failure -- collapses into one "could not finish", because the CPL's next move
+ * is the same for all of them and a sixth-and-a-half state would not change it.
+ */
+export const campaignDraftFailures = [
+  "configuration",
+  "credits",
+  "exhausted",
+  "invalidOutput",
+  "refused",
+  "timeout",
+  "unknown",
+] as const;
+
+export type CampaignDraftFailure = (typeof campaignDraftFailures)[number];
+
+/**
+ * Every stored error code, mapped once.
+ *
+ * A record rather than a `switch` with a `default:` arm, because a `default:`
+ * silently swallows a code somebody forgot: this is exhaustive over
+ * `CampaignCopyDraftErrorCode`, so adding a code to `@provena/application`
+ * without deciding what the card says is a type error. The lookup below still
+ * falls back for a value a newer migration wrote, which is the one case the
+ * compiler genuinely cannot know about.
+ */
+const failureByErrorCode = {
+  campaign_copy_grounding_invalid: "unknown",
+  campaign_copy_output_invalid: "invalidOutput",
+  configuration_unavailable: "configuration",
+  provider_authentication_failed: "unknown",
+  provider_credits_exhausted: "credits",
+  provider_permission_denied: "unknown",
+  provider_rate_limited: "unknown",
+  provider_refused: "refused",
+  provider_timeout: "timeout",
+  provider_unavailable: "unknown",
+  provider_unknown_failure: "unknown",
+  workflow_retries_exhausted: "exhausted",
+} as const satisfies Readonly<
+  Record<CampaignCopyDraftErrorCode, CampaignDraftFailure>
+>;
+
+const failureLookup: ReadonlyMap<string, CampaignDraftFailure> = new Map(
+  Object.entries(failureByErrorCode),
+);
+
+export function toCampaignDraftFailure(
+  errorCode: string | null,
+): CampaignDraftFailure {
+  return (
+    (errorCode === null ? undefined : failureLookup.get(errorCode)) ?? "unknown"
+  );
+}
+
+/**
  * The one line the collapsed card reads, decided here so the card and any
  * future register cannot phrase the same state differently. `screens.md` A.
- *
- * The two drafting rows of that table -- a draft in flight and a draft that
- * failed -- are absent because nothing drafts yet. The drafting agent adds
- * them, and this union is where they go.
  */
 export type CampaignSequenceSummaryLine =
   | Readonly<{ kind: "not_written" }>
+  | Readonly<{
+      companyBrainVersionNumber: number | null;
+      jobDescriptionVersionNumber: number | null;
+      kind: "drafting";
+      roleBrainVersionNumber: number | null;
+    }>
+  | Readonly<{ failure: CampaignDraftFailure; kind: "draft_failed" }>
   | Readonly<{
       dayOffsets: readonly number[];
       kind: "unreviewed";
@@ -121,6 +188,7 @@ export type CampaignSequenceView = Readonly<{
   clientReview: CampaignClientReviewView;
   currentVersion: CampaignSequenceVersionView | null;
   currentVersionId: string | null;
+  draft: CampaignSequenceDraftView | null;
   /**
    * When the view was projected. Times on the card are formatted against this
    * rather than the client's clock, so the server render and the hydrated
@@ -134,6 +202,25 @@ export type CampaignSequenceView = Readonly<{
   roleBrainApproved: boolean;
   roleId: string;
   summaryLine: CampaignSequenceSummaryLine;
+}>;
+
+/**
+ * The latest draft, as the expanded card needs it.
+ *
+ * It is beside the sequence rather than inside it because the two are loaded
+ * separately and fail independently: a draft state that cannot be read leaves
+ * the stored copy standing, and the card simply offers no drafting action.
+ */
+export type CampaignSequenceDraftView = Readonly<{
+  /** ISO; formatted against `generatedAt`, never the client's clock. */
+  createdAt: string;
+  /** Null while it is still running, or when it succeeded. */
+  failure: CampaignDraftFailure | null;
+  id: string;
+  inFlight: boolean;
+  scope: CampaignCopyDraftScope;
+  /** The step a single-step redraft was about. */
+  stepPosition: number | null;
 }>;
 
 export type CampaignSequenceData =
@@ -153,6 +240,7 @@ function toIsoString(value: Date | null): string | null {
  */
 function toSummaryLine(
   snapshot: CampaignSequenceSnapshot,
+  draft: CampaignCopyDraftStateSnapshot | null,
 ): CampaignSequenceSummaryLine {
   const version = snapshot.currentVersion;
   if (snapshot.status === "paused") {
@@ -164,6 +252,27 @@ function toSummaryLine(
       launchedAt: toIsoString(snapshot.launchedAt),
       stepCount: version.steps.length,
       versionNumber: version.versionNumber,
+    });
+  }
+  // A draft in flight is what the CPL came back to find out about, and a
+  // failure is what they have to act on, so both are said before the state of
+  // the copy underneath them. A failure the CPL has already worked around --
+  // they wrote the copy themselves afterwards -- is not reported at all.
+  if (
+    draft !== null &&
+    (draft.status === "pending" || draft.status === "processing")
+  ) {
+    return Object.freeze({
+      companyBrainVersionNumber: draft.companyBrainVersionNumber,
+      jobDescriptionVersionNumber: draft.jobDescriptionVersionNumber,
+      kind: "drafting",
+      roleBrainVersionNumber: draft.roleBrainVersionNumber,
+    });
+  }
+  if (isUnresolvedFailure(draft, version)) {
+    return Object.freeze({
+      failure: toCampaignDraftFailure(draft.errorCode),
+      kind: "draft_failed",
     });
   }
   // A version with no steps is a version nobody has written copy for. CS1's
@@ -189,6 +298,23 @@ function toSummaryLine(
     kind: "unreviewed",
     stepCount: version.steps.length,
   });
+}
+
+/**
+ * A failed draft the CPL has not moved past. A version saved after the draft
+ * was asked for is them having written it themselves, and the card leads with
+ * the copy rather than with a failure they have already answered.
+ */
+function isUnresolvedFailure(
+  draft: CampaignCopyDraftStateSnapshot | null,
+  version: CampaignSequenceSnapshot["currentVersion"],
+): draft is CampaignCopyDraftStateSnapshot {
+  return (
+    draft !== null &&
+    (draft.status === "failed" || draft.status === "dead_lettered") &&
+    (version === null ||
+      draft.createdAt.getTime() > version.createdAt.getTime())
+  );
 }
 
 /**
@@ -280,6 +406,7 @@ function toClientReview(
 
 export function toCampaignSequenceView(
   snapshot: CampaignSequenceSnapshot,
+  draft: CampaignCopyDraftStateSnapshot | null,
   roleId: string,
   now: Date,
   sanitizer: CampaignBodySanitizerPort,
@@ -288,6 +415,10 @@ export function toCampaignSequenceView(
     sanitizer,
     snapshot.clientReviewedVersion,
   );
+  const version = snapshot.currentVersion;
+  const inFlight =
+    draft !== null &&
+    (draft.status === "pending" || draft.status === "processing");
   return Object.freeze({
     campaignId: snapshot.campaignId,
     campaignLockVersion: snapshot.lockVersion?.toString() ?? null,
@@ -295,10 +426,23 @@ export function toCampaignSequenceView(
     clientReviewedVersionId: snapshot.clientReviewedVersionId,
     currentVersion: toVersionView(sanitizer, snapshot.currentVersion),
     currentVersionId: snapshot.currentVersionId,
+    draft:
+      draft === null
+        ? null
+        : Object.freeze({
+            createdAt: draft.createdAt.toISOString(),
+            failure: isUnresolvedFailure(draft, version)
+              ? toCampaignDraftFailure(draft.errorCode)
+              : null,
+            id: draft.draftId,
+            inFlight,
+            scope: draft.scope,
+            stepPosition: draft.baseStepPosition,
+          }),
     generatedAt: now.toISOString(),
     roleBrainApproved: snapshot.roleBrainApproved,
     roleId,
-    summaryLine: toSummaryLine(snapshot),
+    summaryLine: toSummaryLine(snapshot, draft),
   });
 }
 

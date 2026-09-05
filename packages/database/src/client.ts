@@ -2,6 +2,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   ApprovedStrategyForSourcingStore,
   CampaignCopyDraftPort,
+  CampaignCopyDraftStatePort,
   CampaignReviewPort,
   CampaignSequencePort,
   CandidatePipelinePort,
@@ -51,7 +52,10 @@ import {
   WEB_MIN_SCHEMA_REVISION,
   WORKER_MIN_SCHEMA_REVISION,
 } from "./schema-compatibility.ts";
-import { createCampaignCopyDraftRepository } from "./campaign-copy-draft-repository.ts";
+import {
+  createCampaignCopyDraftRepository,
+  createCampaignCopyDraftStateRepository,
+} from "./campaign-copy-draft-repository.ts";
 import { createCampaignReviewRepository } from "./campaign-review-repository.ts";
 import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
@@ -122,6 +126,7 @@ export interface Database
   extends
     ApprovedStrategyForSourcingStore,
     CampaignCopyDraftPort,
+    CampaignCopyDraftStatePort,
     CampaignReviewPort,
     CampaignSequencePort,
     CandidatePipelinePort,
@@ -326,6 +331,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const campaignCopyDraft = createCampaignCopyDraftRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const campaignCopyDraftState = createCampaignCopyDraftStateRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -954,6 +963,14 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return provisioning.recordSendingInboxOrderFailed(...arguments_);
+    },
+    loadCampaignCopyDraftState: async (
+      ...arguments_: Parameters<
+        CampaignCopyDraftStatePort["loadCampaignCopyDraftState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return campaignCopyDraftState.loadCampaignCopyDraftState(...arguments_);
     },
     loadCampaignSequence: async (
       ...arguments_: Parameters<CampaignSequencePort["loadCampaignSequence"]>

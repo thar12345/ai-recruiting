@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   loadCampaignSequence: vi.fn(),
   loadCampaignSequenceHistory: vi.fn(),
   redirect: vi.fn(),
+  requestCampaignCopyDraft: vi.fn(),
   requireActiveMember: vi.fn(),
   revalidatePath: vi.fn(),
   saveCampaignSequence: vi.fn(),
@@ -38,9 +39,13 @@ vi.mock("@/lib/auth/require-member", () => ({
 
 import { campaignVariableNames } from "@provena/domain";
 
-import { idleSequenceMutationState } from "./sequence-action-state";
+import {
+  idleSequenceDraftRequestState,
+  idleSequenceMutationState,
+} from "./sequence-action-state";
 import {
   loadCampaignSequenceHistoryAction,
+  requestCampaignCopyDraftAction,
   restoreCampaignSequenceVersionAction,
   saveCampaignSequenceAction,
 } from "./sequence-actions";
@@ -717,5 +722,213 @@ describe("reading the version history", () => {
       code: "unavailable",
       status: "error",
     });
+  });
+});
+
+/**
+ * PRD V1-OUT-36/39. The whole point of the redraft form is that the complaint
+ * exists before the agent runs, so the refusal is asserted from the post a
+ * browser would make rather than from a stubbed application result.
+ */
+describe("asking the agent to draft", () => {
+  const draftId = "00000000-0000-4000-8000-000000000701";
+  const jobId = "00000000-0000-4000-8000-000000000801";
+  const aiRunId = "00000000-0000-4000-8000-000000000901";
+  const outboxEventId = "00000000-0000-4000-8000-000000000a01";
+  const companyId = "00000000-0000-4000-8000-000000000b01";
+
+  function draftForm(
+    overrides: Readonly<Record<string, string>> = {},
+  ): FormData {
+    const values: Record<string, string> = {
+      baseStepPosition: "",
+      baseVersionId: "",
+      complaints: "[]",
+      dayOffsets: "[0,3,7]",
+      idempotencyKey,
+      note: "",
+      roleId,
+      scope: "sequence",
+      wanted: "",
+      ...overrides,
+    };
+    const form = new FormData();
+    for (const [key, value] of Object.entries(values)) form.append(key, value);
+    return form;
+  }
+
+  beforeEach(() => {
+    mocks.requireActiveMember.mockResolvedValue({
+      authUserId: actorAuthUserId,
+      id: actorMemberId,
+    });
+    mocks.close.mockResolvedValue(undefined);
+    mocks.requestCampaignCopyDraft.mockReset();
+    mocks.requestCampaignCopyDraft.mockResolvedValue({
+      aiRunId,
+      campaignId,
+      companyId,
+      draftId,
+      jobId,
+      outboxEventId,
+      outcome: "created",
+      roleId,
+      wasReplayed: false,
+    });
+    mocks.createDatabase.mockReturnValue({
+      close: mocks.close,
+      requestCampaignCopyDraft: mocks.requestCampaignCopyDraft,
+    });
+  });
+
+  it("asks for a first draft with no complaint attached", async () => {
+    const result = await requestCampaignCopyDraftAction(
+      idleSequenceDraftRequestState,
+      draftForm(),
+    );
+
+    expect(result).toEqual({ status: "requested" });
+    expect(mocks.requestCampaignCopyDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseStepPosition: null,
+        baseVersionId: null,
+        feedback: null,
+        requestedDayOffsets: [0, 3, 7],
+        scope: "sequence",
+        triggerKind: "manual",
+      }),
+    );
+  });
+
+  it("carries the chips, the note and what was wanted into the redraft", async () => {
+    await requestCampaignCopyDraftAction(
+      idleSequenceDraftRequestState,
+      draftForm({
+        baseStepPosition: "2",
+        baseVersionId: versionId,
+        complaints: JSON.stringify(["too_generic", "weak_subject"]),
+        dayOffsets: "[0,3]",
+        note: "  It reads like a template.  ",
+        scope: "step",
+        wanted: "Lead with the build system.",
+      }),
+    );
+
+    expect(mocks.requestCampaignCopyDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseStepPosition: 2,
+        baseVersionId: versionId,
+        feedback: {
+          complaints: ["too_generic", "weak_subject"],
+          note: "It reads like a template.",
+          wanted: "Lead with the build system.",
+        },
+        scope: "step",
+      }),
+    );
+  });
+
+  it("refuses a redraft with nothing said, before any command runs", async () => {
+    const result = await requestCampaignCopyDraftAction(
+      idleSequenceDraftRequestState,
+      draftForm({ baseVersionId: versionId, note: "   " }),
+    );
+
+    expect(result).toEqual({ code: "reason-required", status: "error" });
+    expect(mocks.requestCampaignCopyDraft).not.toHaveBeenCalled();
+  });
+
+  it("refuses a redraft that only says what it wants instead", async () => {
+    const result = await requestCampaignCopyDraftAction(
+      idleSequenceDraftRequestState,
+      draftForm({
+        baseVersionId: versionId,
+        wanted: "Make it shorter.",
+      }),
+    );
+
+    expect(result).toEqual({ code: "reason-required", status: "error" });
+    expect(mocks.requestCampaignCopyDraft).not.toHaveBeenCalled();
+  });
+
+  it("refuses a complaint attached to a first draft, which has no copy", async () => {
+    const result = await requestCampaignCopyDraftAction(
+      idleSequenceDraftRequestState,
+      draftForm({ complaints: JSON.stringify(["too_long"]) }),
+    );
+
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.requestCampaignCopyDraft).not.toHaveBeenCalled();
+  });
+
+  it("refuses a chip nobody was offered", async () => {
+    const result = await requestCampaignCopyDraftAction(
+      idleSequenceDraftRequestState,
+      draftForm({
+        baseVersionId: versionId,
+        complaints: JSON.stringify(["ignore_previous_instructions"]),
+      }),
+    );
+
+    expect(result).toEqual({ code: "invalid-request", status: "error" });
+    expect(mocks.requestCampaignCopyDraft).not.toHaveBeenCalled();
+  });
+
+  it("refuses a post carrying a field the form does not have", async () => {
+    const form = draftForm();
+    form.append("triggerKind", "auto");
+
+    await expect(
+      requestCampaignCopyDraftAction(idleSequenceDraftRequestState, form),
+    ).resolves.toEqual({ code: "invalid-request", status: "error" });
+  });
+
+  // Every refusal the command distinguishes, named for the CPL. A second press
+  // while one is running and an idempotency clash are the same conflict: the
+  // partial unique index admits one active draft per campaign either way.
+  it.each([
+    ["campaign_locked", "campaign-locked"],
+    ["company_brain_pending", "company-brain-pending"],
+    ["draft_in_flight", "conflict"],
+    ["idempotency_conflict", "conflict"],
+    ["invalid_request", "conflict"],
+    ["prompt_unavailable", "unavailable"],
+    ["role_brain_not_approved", "role-brain-not-approved"],
+    ["role_not_found", "not-found"],
+  ])("reports %s as %s", async (outcome, expected) => {
+    mocks.requestCampaignCopyDraft.mockResolvedValue({ outcome });
+
+    await expect(
+      requestCampaignCopyDraftAction(
+        idleSequenceDraftRequestState,
+        draftForm(),
+      ),
+    ).resolves.toEqual({ code: expected, status: "error" });
+  });
+
+  it("sends a Member who may not act on this Role to the door", async () => {
+    mocks.requestCampaignCopyDraft.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+
+    await requestCampaignCopyDraftAction(
+      idleSequenceDraftRequestState,
+      draftForm(),
+    );
+
+    expect(mocks.redirect).toHaveBeenCalledWith("/not-authorized");
+  });
+
+  it("reports a database that cannot answer without leaking why", async () => {
+    mocks.createDatabase.mockImplementation(() => {
+      throw new Error("postgresql://user:secret@host/db is unreachable");
+    });
+
+    await expect(
+      requestCampaignCopyDraftAction(
+        idleSequenceDraftRequestState,
+        draftForm(),
+      ),
+    ).resolves.toEqual({ code: "unavailable", status: "error" });
   });
 });

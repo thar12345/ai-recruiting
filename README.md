@@ -161,8 +161,7 @@ readable there, and restorable: restoring appends a version whose origin is
 `restored` and whose `restored_from_version_id` names its source, written
 through the same `save_campaign_sequence`, so the earlier versions stand where
 they are and the client-review pointer is cleared as it is by any other save.
-The confirmation says both before anything is written. Nothing drafts a
-sequence yet, so the drafting states of that card are not built.
+The confirmation says both before anything is written.
 
 The client-review tick is live. An active Member attests an exact version
 through `private.set_campaign_client_review`, and the Launch card's
@@ -192,6 +191,21 @@ sender, the candidate first name is a fixed obviously-sample value, the
 follow-ups show the `Re:` subject they will inherit for display only, and the
 preview is marked as showing unsaved copy while the editor is dirty. Nothing
 here sends, and `Re:` is composed for display rather than implemented.
+
+An agent drafts that sequence, and a redraft carries its reason. Asking writes
+the draft, the AI run, the job run and one outbox row in one transaction and
+contacts no provider; a redraft is refused without a complaint, which is a
+closed set of chips, free text, or both, stored as a `copy_redraft` feedback row
+against the exact version and step it is about. The complaint never travels in
+the event: `draft-campaign-copy-v1` reloads it and every source inside the
+claim, then makes one OpenAI Responses request with strict Structured Outputs,
+`store: false`, no SDK retry, a thirty-second deadline and no tools. The result
+goes through the same sanitiser and policy a manual save uses, and output the
+schema rejects or grounding refuses persists no version. The card names six
+failure states — configuration missing, out of credit, refusal, timeout, invalid
+output and retries exhausted — with everything else reading as one "could not
+finish", and each keeps writing the sequence by hand open. Without
+`OPENAI_API_KEY` the worker fails closed and nothing is spent.
 
 The constraint trigger `roles_archive_stops_campaign` stops a Role's
 campaign if the Role is archived and leaves its domain and mailboxes attached,

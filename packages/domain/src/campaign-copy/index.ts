@@ -59,3 +59,13 @@ export {
   type CampaignSequenceStep,
   type PositionedCampaignStep,
 } from "./sequence.ts";
+export {
+  campaignRedraftComplaints,
+  campaignRedraftTextMaximumCharacters,
+  normalizeCampaignRedraftFeedback,
+  type CampaignRedraftComplaint,
+  type CampaignRedraftFeedback,
+  type CampaignRedraftFeedbackInput,
+  type CampaignRedraftFeedbackRefusal,
+  type CampaignRedraftFeedbackResult,
+} from "./redraft.ts";

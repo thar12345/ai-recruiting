@@ -76,9 +76,7 @@ anything the browser posted, and writes them through the same
 set, so there is no second write path, the earlier versions stand where they
 are, and the client-review pointer is cleared exactly as any other save clears
 it. The confirmation says both before anything is written, and a restore is
-refused on a launched campaign by the same door that refuses a save. Nothing
-drafts a sequence yet, so the drafting and draft-failed states of that card are
-not built.
+refused on a launched campaign by the same door that refuses a save.
 `apps/web/e2e/campaign-copy-conformance.spec.ts` is the second executor of the
 copy conformance table: it drives the real editor in Chromium, and skips only
 the markup-budget row, which is spent on a source string the editor never
@@ -117,6 +115,30 @@ sender, the candidate first name is a fixed obviously-sample value, the
 follow-ups show the `Re:` subject they will inherit for display only, and the
 preview is marked as showing unsaved copy while the editor is dirty. Nothing
 here sends, and `Re:` is composed for display rather than implemented.
+
+An agent drafts that sequence, and a redraft carries the reason it was asked
+for. An active Member presses Draft the sequence, or Redraft on a step or the
+whole sequence, and `private.request_campaign_copy_draft` writes the draft row,
+the AI run, the job run and one outbox row in a single transaction and contacts
+no provider. A redraft is refused without a reason: the complaint is a closed
+set of chips, free text, or both, stored as a `copy_redraft` row on
+`app.feedback_events` against the exact campaign version — and, for one step,
+the exact step — it is about. What the CPL wants instead is stored beside it and
+is deliberately not a reason on its own. None of it travels in the event, which
+carries identifiers only; `draft-campaign-copy-v1` reloads the complaint and
+every source inside the claim, calls OpenAI's Responses API with strict
+Structured Outputs, `store: false`, no SDK retry, a thirty-second deadline and
+no tools, and puts the result through the same sanitiser and policy a manual
+save uses. Output the schema rejects, and copy the grounding validator refuses —
+an invented link, a compensation figure, an anti-pattern, a claim to know the
+recipient — persist no version; proper nouns the sources lack are recorded on
+the draft row rather than refused. The card names six failure states of its own
+— configuration missing, provider out of credit, refusal, timeout, invalid
+output and retries exhausted — and everything else reads as one "could not
+finish"; every one of them keeps writing the sequence by hand open.
+`private.load_campaign_copy_draft_state` is what the card reads, separately from
+the stored copy so the two fail independently. Without `OPENAI_API_KEY` the
+worker fails closed as `configuration_unavailable` and nothing is spent.
 
 A second or third mailbox can be added after setup while the domain is
 provisioning, warming or ready. A mailbox's person can be corrected until it has
@@ -347,16 +369,17 @@ render a placeholder from a constant until their slices land.
 
 Hosted Auth, Member bootstrap, and provider-account activation remain
 environment-owned release decisions. The checked A2 Role Brain, A3 Company
-Brain, and default-off A4 Strategy generator/agent adapters are the only AI
-execution paths that can make a provider network request. A4 requires an
-independent exact-`1` gate per capability plus the shared key, and its inactive
-prompts still block new intent, so checked default composition makes no A4 call.
-The only other checked provider network paths are the no-order Instantly
-verification/simulation route, `provision-role-sending-v1`'s domain and mailbox
-orders, and the `reconcile-provider-v1` probe and warm-up sync. Nothing sends
-email, and no Slack, HeyReach, webhook, or enrichment integration is wired.
-Other product mutations remain inactive until their feature-owned vertical
-slices land.
+Brain, default-off A4 Strategy generator/agent, and campaign-copy drafting
+adapters are the only AI execution paths that can make a provider network
+request. A4 requires an independent exact-`1` gate per capability plus the
+shared key, and its inactive prompts still block new intent, so checked default
+composition makes no A4 call. The only other checked provider network paths are
+the no-order Instantly verification/simulation route,
+`provision-role-sending-v1`'s domain and mailbox orders, the
+`reconcile-provider-v1` probe and warm-up sync, and `draft-campaign-copy-v1`'s
+single Responses request. Nothing sends email, and no Slack, HeyReach, webhook,
+or enrichment integration is wired. Other product mutations remain inactive
+until their feature-owned vertical slices land.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

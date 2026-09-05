@@ -349,7 +349,7 @@ select is(
     "connection_status": ["pending", "connected", "degraded", "disconnected", "revoked"],
     "contact_verification": ["unverified", "verified", "invalid", "risky"],
     "domain_status": ["requested", "provisioning", "warming", "ready", "failed", "retired"],
-    "feedback_kind": ["cpl_rejection", "client_pass", "strategy_edit", "reply_label_correction", "manual_note", "triage_decline", "candidate_not_interested"],
+    "feedback_kind": ["cpl_rejection", "client_pass", "strategy_edit", "reply_label_correction", "manual_note", "triage_decline", "candidate_not_interested", "copy_redraft"],
     "inbox_warmup_status": ["not_started", "warming", "ready", "paused", "failed", "retired"],
     "member_status": ["active", "revoked"],
     "message_channel": ["email", "linkedin", "slack"],

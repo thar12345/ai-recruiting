@@ -89,6 +89,7 @@ function view(
     clientReviewedVersionId: olderVersionId,
     currentVersion: null,
     currentVersionId: versionId,
+    draft: null,
     generatedAt: now.toISOString(),
     roleBrainApproved: true,
     roleId,

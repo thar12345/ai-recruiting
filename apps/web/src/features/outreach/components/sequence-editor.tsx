@@ -39,6 +39,10 @@ import {
   type CampaignPreviewStep,
 } from "@/features/outreach/components/sequence-preview";
 import {
+  RedraftDialog,
+  RedraftTrigger,
+} from "@/features/outreach/components/sequence-draft-controls";
+import {
   SequenceStepFields,
   sequenceStepFieldInputId,
   type SequenceStepField,
@@ -383,6 +387,10 @@ export function SequenceEditor({
   const fieldId = useId();
   const feedbackId = useId();
   const storedSteps = view.currentVersion?.steps ?? [];
+  // What a redraft is measured against: the stored version's shape, not the
+  // one on screen. The agent rewrites what is saved.
+  const storedStepCount = storedSteps.length;
+  const storedDayOffsets = storedSteps.map((step) => step.dayOffset);
 
   const [steps, setSteps] = useState<readonly EditorStep[]>(() =>
     storedSteps.length >= campaignMinimumStepCount
@@ -413,6 +421,12 @@ export function SequenceEditor({
   >({});
   const [dirty, setDirty] = useState(false);
   const [linkStepKey, setLinkStepKey] = useState<string | null>(null);
+  // One dialog for the whole editor rather than one per step: a mounted dialog
+  // is a focus trap, and three of them fight the editor for the focus it moves
+  // to the step a refusal names.
+  const [redraftStepPosition, setRedraftStepPosition] = useState<number | null>(
+    null,
+  );
   const [linkHref, setLinkHref] = useState("");
   const savedRange = useRef<Range | null>(null);
   // Which of the paused card's two buttons was pressed. A ref rather than
@@ -820,6 +834,20 @@ export function SequenceEditor({
                 captureBody(entry.step);
               }}
               position={entry.position}
+              redraft={
+                // A step can only be redrafted against the version that is
+                // stored. With unsaved edits on screen the agent would rewrite
+                // copy the CPL is no longer looking at, so the action waits
+                // until the edit is saved or abandoned.
+                !dirty &&
+                view.currentVersionId !== null &&
+                entry.position <= storedStepCount ? (
+                  <RedraftTrigger
+                    label={t("redraft.step")}
+                    onClick={() => setRedraftStepPosition(entry.position)}
+                  />
+                ) : null
+              }
               removable={steps.length > campaignMinimumStepCount}
               subject={subject}
               subjectIssue={stepIssue(entry.position, "subject")}
@@ -848,6 +876,19 @@ export function SequenceEditor({
         </div>
 
         <SequenceFeedback id={feedbackId} state={state} />
+
+        {view.currentVersionId === null ? null : (
+          <RedraftDialog
+            dayOffsets={storedDayOffsets}
+            onOpenChange={(open) => {
+              if (!open) setRedraftStepPosition(null);
+            }}
+            open={redraftStepPosition !== null}
+            roleId={view.roleId}
+            stepPosition={redraftStepPosition}
+            versionId={view.currentVersionId}
+          />
+        )}
 
         <Dialog
           onOpenChange={(open) => {

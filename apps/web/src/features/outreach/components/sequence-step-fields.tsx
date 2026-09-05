@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useId, type RefObject } from "react";
+import { memo, useId, type ReactNode, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 
 import { LinkIcon, ListIcon, Trash2Icon } from "lucide-react";
@@ -110,6 +110,7 @@ export function SequenceStepFields({
   onSubjectChange,
   onToggleBulletList,
   position,
+  redraft,
   removable,
   subject,
   subjectIssue,
@@ -129,6 +130,11 @@ export function SequenceStepFields({
   onToggleBulletList: () => void;
   /** The derived position, so the card is numbered the way a refusal is. */
   position: number;
+  /**
+   * `screens.md` SC7. The step's own redraft action, passed as a slot so these
+   * fields stay presentational and never reach a Server Action themselves.
+   */
+  redraft: ReactNode;
   removable: boolean;
   /** The whole sequence's subject; only the first step may carry one. */
   subject: string;
@@ -148,12 +154,15 @@ export function SequenceStepFields({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <FieldTitle>{t("steps.stepLabel", { step: position })}</FieldTitle>
-        {removable ? (
-          <Button onClick={onRemove} size="sm" type="button" variant="ghost">
-            <Trash2Icon data-icon="inline-start" aria-hidden="true" />
-            {t("editor.removeStep")}
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {redraft}
+          {removable ? (
+            <Button onClick={onRemove} size="sm" type="button" variant="ghost">
+              <Trash2Icon data-icon="inline-start" aria-hidden="true" />
+              {t("editor.removeStep")}
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <Field>

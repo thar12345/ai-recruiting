@@ -1,6 +1,10 @@
 import "server-only";
 
-import { loadCampaignSequence } from "@provena/application";
+import {
+  loadCampaignCopyDraftState,
+  loadCampaignSequence,
+  type CampaignCopyDraftStateSnapshot,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
@@ -33,11 +37,25 @@ export async function loadCampaignSequenceData(
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    const result = await loadCampaignSequence(
-      database,
-      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
-      roleId,
-    );
+    const session = {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+    };
+    const result = await loadCampaignSequence(database, session, roleId);
+    // The drafting state is a second, independent read. A draft state that
+    // cannot be answered leaves the stored copy standing and simply offers no
+    // drafting action, the way a sending read that fails does not hide it.
+    let draft: CampaignCopyDraftStateSnapshot | null = null;
+    try {
+      const draftState = await loadCampaignCopyDraftState(
+        database,
+        session,
+        roleId,
+      );
+      draft = draftState.ok ? draftState.draft : null;
+    } catch {
+      draft = null;
+    }
     await database.close();
 
     if (!result.ok) return Object.freeze({ status: "not_found" });
@@ -46,6 +64,7 @@ export async function loadCampaignSequenceData(
       status: "ready",
       view: toCampaignSequenceView(
         result.snapshot,
+        draft,
         roleId,
         new Date(),
         campaignBodySanitizer,

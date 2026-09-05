@@ -98,3 +98,30 @@ export type SequenceHistoryState =
 export const idleSequenceHistoryState = Object.freeze({
   status: "idle",
 } as const satisfies SequenceHistoryState);
+
+/**
+ * What asking for a draft tells the CPL who asked. `screens.md` SC3 and SC24.
+ *
+ * It is a union of its own rather than a case of `SequenceMutationState`,
+ * because a draft request and a save fail for different reasons and share no
+ * refusal: a save can conflict with another Member's version, and a request can
+ * find one already running.
+ */
+export type SequenceDraftErrorCode =
+  | "campaign-locked"
+  | "company-brain-pending"
+  | "conflict"
+  | "invalid-request"
+  | "not-found"
+  | "reason-required"
+  | "role-brain-not-approved"
+  | "unavailable";
+
+export type SequenceDraftRequestState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ code: SequenceDraftErrorCode; status: "error" }>
+  | Readonly<{ status: "requested" }>;
+
+export const idleSequenceDraftRequestState = Object.freeze({
+  status: "idle",
+} as const satisfies SequenceDraftRequestState);

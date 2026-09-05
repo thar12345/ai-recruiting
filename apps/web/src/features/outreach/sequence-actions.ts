@@ -7,13 +7,17 @@ import { randomUUID } from "node:crypto";
 import {
   loadCampaignSequence,
   loadCampaignSequenceHistory,
+  requestCampaignCopyDraft,
   saveCampaignSequence,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import {
   campaignBodyMaximumCharacters,
+  campaignMaximumDayOffset,
   campaignMaximumStepCount,
+  campaignMinimumStepCount,
+  normalizeCampaignRedraftFeedback,
 } from "@provena/domain";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
 import { revalidatePath } from "next/cache";
@@ -21,6 +25,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import type {
+  SequenceDraftErrorCode,
+  SequenceDraftRequestState,
   SequenceHistoryState,
   SequenceMutationState,
 } from "@/features/outreach/sequence-action-state";
@@ -458,4 +464,173 @@ export async function restoreCampaignSequenceVersionAction(
     versionId: result.versionId,
     versionNumber: result.versionNumber,
   });
+}
+
+/**
+ * PRD V1-OUT-36/39. Ask the agent for a draft, or for a redraft.
+ *
+ * The complaint is posted here and stored by the command; it never reaches the
+ * event, because a CPL's objection to copy quotes the copy and Inngest persists
+ * what an event carries. What the browser posts is checked twice on the way in:
+ * the domain normaliser refuses a redraft with no reason, and the command
+ * refuses it again, because a hand-crafted post reaches only the second.
+ */
+const draftInputSchema = z
+  .object({
+    /** Empty for a whole-sequence draft; a step's position for a redraft. */
+    baseStepPosition: z.union([z.literal(""), z.enum(["1", "2", "3"])]),
+    /** Empty for the first draft, which has no copy to object to. */
+    baseVersionId: z.union([z.literal(""), z.uuid()]),
+    complaints: z
+      .string()
+      .max(512)
+      .transform((value, context) => {
+        try {
+          return JSON.parse(value) as unknown;
+        } catch {
+          context.addIssue({
+            code: "custom",
+            message: "complaints must be JSON",
+          });
+          return z.NEVER;
+        }
+      })
+      .pipe(z.array(z.string().max(64)).max(6)),
+    dayOffsets: z
+      .string()
+      .max(64)
+      .transform((value, context) => {
+        try {
+          return JSON.parse(value) as unknown;
+        } catch {
+          context.addIssue({
+            code: "custom",
+            message: "dayOffsets must be JSON",
+          });
+          return z.NEVER;
+        }
+      })
+      .pipe(
+        z
+          .array(z.number().int().min(0).max(campaignMaximumDayOffset))
+          .min(campaignMinimumStepCount)
+          .max(campaignMaximumStepCount),
+      ),
+    idempotencyKey: z.uuid(),
+    // Wide enough that the domain's own bound is always what refuses a
+    // complaint, so the CPL is told the limit rather than that the post failed.
+    note: z.string().max(8_000),
+    roleId: z.uuid(),
+    scope: z.enum(["sequence", "step"]),
+    wanted: z.string().max(8_000),
+  })
+  .strict();
+
+const draftErrors = {
+  campaign_copy_draft_conflict: "conflict",
+  campaign_copy_draft_role_not_found: "not-found",
+  campaign_copy_draft_unavailable: "unavailable",
+  campaign_locked: "campaign-locked",
+  company_brain_pending: "company-brain-pending",
+  role_brain_not_approved: "role-brain-not-approved",
+} as const satisfies Readonly<Record<string, SequenceDraftErrorCode>>;
+
+function draftState(
+  value: Exclude<SequenceDraftRequestState, { status: "idle" }>,
+): SequenceDraftRequestState {
+  return Object.freeze(value);
+}
+
+export async function requestCampaignCopyDraftAction(
+  _previousState: SequenceDraftRequestState,
+  formData: FormData,
+): Promise<SequenceDraftRequestState> {
+  const actor = await requireActiveMember();
+  const input = draftInputSchema.safeParse(
+    exactFormData(
+      formData,
+      new Set([
+        "baseStepPosition",
+        "baseVersionId",
+        "complaints",
+        "dayOffsets",
+        "idempotencyKey",
+        "note",
+        "roleId",
+        "scope",
+        "wanted",
+      ]),
+    ),
+  );
+  if (!input.success) {
+    return draftState({ code: "invalid-request", status: "error" });
+  }
+
+  const baseVersionId =
+    input.data.baseVersionId === "" ? null : input.data.baseVersionId;
+  const hasComplaint =
+    input.data.complaints.length > 0 ||
+    input.data.note.trim() !== "" ||
+    input.data.wanted.trim() !== "";
+  // A first draft carries no complaint, and a redraft carries one. Neither
+  // direction is repaired here: a post that disagrees with itself is one no
+  // form produces.
+  if (baseVersionId === null && hasComplaint) {
+    return draftState({ code: "invalid-request", status: "error" });
+  }
+
+  let feedback = null;
+  if (baseVersionId !== null) {
+    const normalized = normalizeCampaignRedraftFeedback({
+      complaints: input.data.complaints,
+      note: input.data.note,
+      wanted: input.data.wanted,
+    });
+    if (!normalized.ok) {
+      return draftState({
+        code:
+          normalized.refusal.code === "reason_missing"
+            ? "reason-required"
+            : "invalid-request",
+        status: "error",
+      });
+    }
+    feedback = normalized.feedback;
+  }
+
+  const result = await executeSequenceCommand((database) =>
+    requestCampaignCopyDraft(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      baseStepPosition:
+        input.data.baseStepPosition === ""
+          ? null
+          : Number(input.data.baseStepPosition),
+      baseVersionId,
+      correlationId: randomUUID(),
+      feedback,
+      idempotencyKey: input.data.idempotencyKey,
+      requestedDayOffsets: input.data.dayOffsets,
+      roleId: input.data.roleId,
+      scope: input.data.scope,
+      // Approving a Role Brain queues the automatic one; every request that
+      // reaches this action is a person pressing a button.
+      triggerKind: "manual",
+    }),
+  );
+  if (result === null) {
+    return draftState({ code: "unavailable", status: "error" });
+  }
+  if (!result.ok) {
+    if (result.error.code === "campaign_copy_draft_forbidden") {
+      redirect("/not-authorized");
+    }
+    return draftState({
+      code: draftErrors[result.error.code],
+      status: "error",
+    });
+  }
+
+  revalidatePath(`/roles/${input.data.roleId}/outreach`);
+  return draftState({ status: "requested" });
 }

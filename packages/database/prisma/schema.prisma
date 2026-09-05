@@ -201,6 +201,7 @@ model campaign_steps {
   created_at               DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   ai_runs                  ai_runs?                   @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   campaign_versions        campaign_versions          @relation(fields: [campaign_version_id], references: [id], onUpdate: NoAction)
+  feedback_events          feedback_events[]
   sequence_step_executions sequence_step_executions[]
 
   @@unique([id, campaign_version_id], map: "campaign_steps_id_version_key")
@@ -243,6 +244,7 @@ model campaign_versions {
   campaigns_campaigns_client_reviewed_version_idTocampaign_versions                                 campaigns[]                    @relation("campaigns_client_reviewed_version_idTocampaign_versions")
   campaigns_campaigns_current_version_id_id_company_idTocampaign_versions                           campaigns[]                    @relation("campaigns_current_version_id_id_company_idTocampaign_versions")
   campaigns_campaigns_launched_version_id_id_company_idTocampaign_versions                          campaigns[]                    @relation("campaigns_launched_version_id_id_company_idTocampaign_versions")
+  feedback_events                                                                                   feedback_events[]
 
   @@unique([campaign_id, version_number], map: "campaign_versions_campaign_version_key")
   @@unique([id, campaign_id, company_id], map: "campaign_versions_id_campaign_company_key")
@@ -826,10 +828,14 @@ model feedback_events {
   source_type                     String
   source_id                       String                            @db.Uuid
   strategy_edit_schema_version    Int?
+  campaign_version_id             String?                           @db.Uuid
+  campaign_step_id                String?                           @db.Uuid
   campaign_copy_drafts            campaign_copy_drafts[]
   members                         members?                          @relation(fields: [actor_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   people                          people?                           @relation(fields: [actor_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   provider_connections            provider_connections?             @relation(fields: [actor_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  campaign_steps                  campaign_steps?                   @relation(fields: [campaign_step_id, campaign_version_id], references: [id, campaign_version_id], onDelete: Restrict, onUpdate: NoAction, map: "feedback_events_campaign_step_fkey")
+  campaign_versions               campaign_versions?                @relation(fields: [campaign_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "feedback_events_campaign_version_fkey")
   candidacies                     candidacies?                      @relation(fields: [candidacy_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "feedback_events_candidacy_id_fkey")
   roles                           roles                             @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "feedback_events_company_role_fkey")
   external_actors                 external_actors?                  @relation(fields: [external_actor_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -3150,6 +3156,7 @@ enum feedback_kind {
   manual_note
   triage_decline
   candidate_not_interested
+  copy_redraft
 
   @@schema("app")
 }

@@ -254,6 +254,9 @@ function databaseHandle(
     loadRoleIdentity: vi.fn().mockResolvedValue({
       outcome: "not_found",
     }),
+    loadCampaignCopyDraftState: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     loadCampaignSequence: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

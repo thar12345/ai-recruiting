@@ -14,6 +14,7 @@ const request = Object.freeze({
   model: "synthetic-model",
   outputSchema: {},
   promptTemplate: "synthetic prompt",
+  redraftFeedback: null,
   requestedDayOffsets: Object.freeze([0, 3]),
   roleTitle: "Staff Platform Engineer",
   schemaVersion: 1,

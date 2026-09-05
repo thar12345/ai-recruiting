@@ -9,6 +9,7 @@ import {
 import englishMessages from "../messages/en.json";
 import { test } from "./authenticated-test";
 import { createOutreachFixture } from "./outreach-fixture";
+import { chooseManualPath } from "./outreach-page";
 
 /**
  * The conformance table's second executor: a real browser, driving the real
@@ -138,6 +139,11 @@ function refusalNeedles(
 
 async function openEditor(page: Page, roleId: string): Promise<void> {
   await page.goto(`/roles/${roleId}/outreach`);
+  // A campaign nobody has written opens on the drafting choice rather than
+  // on the editor, so a specification that writes by hand takes the manual
+  // path first. A campaign that already has copy renders the editor
+  // directly, and the button is not there to press.
+  await chooseManualPath(page);
   // The count settles the route before any case is placed, and keeps a page
   // that really did render two editors failing rather than picking one.
   await expect(sequenceEditor(page)).toHaveCount(1);

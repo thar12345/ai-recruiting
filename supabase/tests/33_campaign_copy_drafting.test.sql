@@ -45,7 +45,7 @@ select is(
       ),
       pg_catalog.to_regprocedure(
         'private.request_campaign_copy_draft(uuid,uuid,uuid,text,uuid,smallint,'
-        || 'jsonb,text,uuid,uuid)'
+        || 'jsonb,text,jsonb,text,text,uuid,uuid)'
       )
     )
   ),
@@ -65,7 +65,7 @@ select ok(
   pg_catalog.has_function_privilege(
     'provena_web',
     'private.request_campaign_copy_draft(uuid,uuid,uuid,text,uuid,smallint,'
-    || 'jsonb,text,uuid,uuid)',
+    || 'jsonb,text,jsonb,text,text,uuid,uuid)',
     'EXECUTE'
   ),
   'the web runtime may ask for a draft'
@@ -108,7 +108,7 @@ select ok(
         'private.dead_letter_campaign_copy_draft(uuid)',
         'private.fail_campaign_copy_draft(uuid,uuid,text,boolean)',
         'private.request_campaign_copy_draft(uuid,uuid,uuid,text,uuid,smallint,'
-        || 'jsonb,text,uuid,uuid)'
+        || 'jsonb,text,jsonb,text,text,uuid,uuid)'
       ]
     ) as signatures(signature)
     where pg_catalog.has_function_privilege(
@@ -129,7 +129,7 @@ select ok(
   pg_catalog.has_function_privilege(
     'provena_worker',
     'private.request_campaign_copy_draft(uuid,uuid,uuid,text,uuid,smallint,'
-    || 'jsonb,text,uuid,uuid)',
+    || 'jsonb,text,jsonb,text,text,uuid,uuid)',
     'EXECUTE'
   ) is false,
   'the worker cannot ask for a draft on a Member''s behalf'
@@ -508,7 +508,7 @@ select is(
       '00000000-0000-4000-8000-000000006012',
       '00000000-0000-4000-8000-000000006002',
       '00000000-0000-4000-8000-000000006031',
-      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
       '00000000-0000-4000-8000-0000000060a1',
       '00000000-0000-4000-8000-0000000060f1'
     ) as refused
@@ -524,7 +524,7 @@ select is(
       '00000000-0000-4000-8000-000000006011',
       '00000000-0000-4000-8000-000000006001',
       '00000000-0000-4000-8000-0000000060ff',
-      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
       '00000000-0000-4000-8000-0000000060a2',
       '00000000-0000-4000-8000-0000000060f2'
     ) as refused
@@ -541,7 +541,7 @@ select is(
       '00000000-0000-4000-8000-000000006011',
       '00000000-0000-4000-8000-000000006001',
       '00000000-0000-4000-8000-000000006032',
-      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
       '00000000-0000-4000-8000-0000000060a3',
       '00000000-0000-4000-8000-0000000060f3'
     ) as refused
@@ -563,7 +563,7 @@ select is(
       '00000000-0000-4000-8000-000000006011',
       '00000000-0000-4000-8000-000000006001',
       '00000000-0000-4000-8000-000000006031',
-      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
       '00000000-0000-4000-8000-0000000060a4',
       '00000000-0000-4000-8000-0000000060f4'
     ) as refused
@@ -583,7 +583,7 @@ select is(
       '00000000-0000-4000-8000-000000006011',
       '00000000-0000-4000-8000-000000006001',
       '00000000-0000-4000-8000-000000006033',
-      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
       '00000000-0000-4000-8000-0000000060a5',
       '00000000-0000-4000-8000-0000000060f5'
     ) as refused
@@ -617,7 +617,7 @@ select is(
       '00000000-0000-4000-8000-000000006011',
       '00000000-0000-4000-8000-000000006001',
       '00000000-0000-4000-8000-000000006031',
-      'sequence', null, null, offsets.requested, 'manual',
+      'sequence', null, null, offsets.requested, 'manual', null, null, null,
       '00000000-0000-4000-8000-0000000060a6',
       '00000000-0000-4000-8000-0000000060f6'
     ) as refused
@@ -634,7 +634,7 @@ select is(
       '00000000-0000-4000-8000-000000006011',
       '00000000-0000-4000-8000-000000006001',
       '00000000-0000-4000-8000-000000006031',
-      'step', null, null, '[0, 3]'::jsonb, 'manual',
+      'step', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
       '00000000-0000-4000-8000-0000000060a7',
       '00000000-0000-4000-8000-0000000060f7'
     ) as refused
@@ -653,7 +653,7 @@ from private.request_campaign_copy_draft(
   '00000000-0000-4000-8000-000000006011',
   '00000000-0000-4000-8000-000000006001',
   '00000000-0000-4000-8000-000000006031',
-  'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+  'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
   '00000000-0000-4000-8000-0000000060b1',
   '00000000-0000-4000-8000-0000000060f8'
 ) as created;
@@ -748,7 +748,7 @@ select is(
       '00000000-0000-4000-8000-000000006011',
       '00000000-0000-4000-8000-000000006001',
       '00000000-0000-4000-8000-000000006031',
-      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
       '00000000-0000-4000-8000-0000000060b1',
       '00000000-0000-4000-8000-0000000060f8'
     ) as replayed
@@ -764,7 +764,7 @@ select is(
       '00000000-0000-4000-8000-000000006011',
       '00000000-0000-4000-8000-000000006001',
       '00000000-0000-4000-8000-000000006031',
-      'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+      'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
       '00000000-0000-4000-8000-0000000060b2',
       '00000000-0000-4000-8000-0000000060f9'
     ) as refused
@@ -965,7 +965,7 @@ from private.request_campaign_copy_draft(
   '00000000-0000-4000-8000-000000006011',
   '00000000-0000-4000-8000-000000006001',
   '00000000-0000-4000-8000-000000006031',
-  'sequence', null, null, '[0, 3]'::jsonb, 'auto',
+  'sequence', null, null, '[0, 3]'::jsonb, 'auto', null, null, null,
   '00000000-0000-4000-8000-0000000060b3',
   '00000000-0000-4000-8000-0000000060fa'
 ) as created;
@@ -1097,7 +1097,7 @@ from private.request_campaign_copy_draft(
   '00000000-0000-4000-8000-000000006011',
   '00000000-0000-4000-8000-000000006001',
   '00000000-0000-4000-8000-000000006031',
-  'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+  'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
   '00000000-0000-4000-8000-0000000060b4',
   '00000000-0000-4000-8000-0000000060fb'
 ) as created;
@@ -1154,7 +1154,7 @@ from private.request_campaign_copy_draft(
   '00000000-0000-4000-8000-000000006011',
   '00000000-0000-4000-8000-000000006001',
   '00000000-0000-4000-8000-000000006031',
-  'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+  'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
   '00000000-0000-4000-8000-0000000060b5',
   '00000000-0000-4000-8000-0000000060fc'
 ) as created;
@@ -1211,7 +1211,7 @@ from private.request_campaign_copy_draft(
   '00000000-0000-4000-8000-000000006011',
   '00000000-0000-4000-8000-000000006001',
   '00000000-0000-4000-8000-000000006031',
-  'sequence', null, null, '[0, 3]'::jsonb, 'manual',
+  'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
   '00000000-0000-4000-8000-0000000060b6',
   '00000000-0000-4000-8000-0000000060fd'
 ) as created;

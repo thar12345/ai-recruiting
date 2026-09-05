@@ -1941,13 +1941,82 @@
           "reviewedUnattributed": "{count, plural, one {# step} other {# steps}} · client-reviewed {date}",
           "live": "{count, plural, one {# step} other {# steps}} · live since {date} · v{version, number}",
           "liveUndated": "{count, plural, one {# step} other {# steps}} · live · v{version, number}",
-          "pausedForEditing": "Paused to edit — nothing is sending"
+          "pausedForEditing": "Paused to edit — nothing is sending",
+          "drafting": "Drafting from Role Brain v{roleBrain, number} · Company Brain v{companyBrain, number} · JD v{jobDescription, number}",
+          "draftingWithoutJd": "Drafting from Role Brain v{roleBrain, number} · Company Brain v{companyBrain, number}",
+          "draftingUnversioned": "Drafting the sequence",
+          "draftFailed": "Drafting failed — {reason}"
         },
         "statuses": {
           "needsReview": "Needs review",
           "clientReviewed": "Client reviewed",
           "live": "Live",
-          "paused": "Paused"
+          "paused": "Paused",
+          "working": "Working",
+          "failed": "Failed"
+        },
+        "drafting": {
+          "start": "Draft the sequence",
+          "writeItMyself": "Write it myself",
+          "startTitle": "Nothing written yet",
+          "startDescription": "An agent can write the first version from the approved Role Brain, the Company Brain and the job description — or you can write it yourself.",
+          "inFlightTitle": "Drafting the sequence",
+          "inFlightDescription": "This keeps running if you leave the page. Come back to read it.",
+          "failureTitle": "Drafting failed",
+          "retry": "Try again",
+          "manualPath": "You can write the sequence yourself instead. Nothing else about this role waits on the agent.",
+          "reasons": {
+            "configuration": "drafting is not configured",
+            "credits": "the provider has no credit left",
+            "exhausted": "it was retried and kept failing",
+            "invalidOutput": "the result was not usable",
+            "refused": "the provider declined the request",
+            "timeout": "the provider did not answer in time",
+            "unknown": "it could not finish"
+          },
+          "errors": {
+            "configuration": "Copy drafting is not configured, so nothing was requested from a provider. Nothing has been changed.",
+            "credits": "The drafting provider has no available credits. Nothing has been changed; try again once the account is topped up.",
+            "exhausted": "Drafting was retried until the attempts ran out. Nothing has been changed.",
+            "invalidOutput": "The drafted copy did not meet Provena's rules for a sequence, so no version was saved. Nothing has been changed.",
+            "refused": "The drafting provider declined this request. Nothing has been changed.",
+            "timeout": "The drafting provider did not answer in time. Nothing has been changed; trying again usually works.",
+            "unknown": "Drafting could not finish. Nothing has been changed."
+          }
+        },
+        "redraft": {
+          "all": "Redraft all",
+          "step": "Redraft",
+          "titleSequence": "Redraft the whole sequence",
+          "titleStep": "Redraft step {step, number}",
+          "description": "Say what is wrong with the copy before the agent rewrites it.",
+          "complaintsLabel": "What is wrong",
+          "complaints": {
+            "inaccurate": "Something is inaccurate",
+            "tooGeneric": "Too generic",
+            "tooLong": "Too long",
+            "weakSubject": "Weak subject line",
+            "wrongEmphasis": "Wrong emphasis",
+            "wrongTone": "Wrong tone"
+          },
+          "noteLabel": "In your own words",
+          "noteDescription": "Optional once you have picked something above, and enough on its own if you have not.",
+          "wantedLabel": "What you want instead",
+          "wantedDescription": "Optional. On its own this is not a reason, because it does not say what is wrong with the copy that is there.",
+          "submit": "Redraft",
+          "submitPending": "Requesting…",
+          "cancel": "Cancel",
+          "close": "Close the redraft form",
+          "errors": {
+            "reasonRequired": "Say what is wrong first: pick at least one, or write a line of your own.",
+            "conflict": "A draft is already running for this role. Wait for it to finish, then read it before asking for another.",
+            "campaignLocked": "This campaign is launched or paused, so its copy is settled. Pause it to edit, or resume it.",
+            "companyBrainPending": "The company brain is still being researched. Drafting waits for it rather than writing without it.",
+            "invalidRequest": "That request could not be read. Reload the page and try again.",
+            "notFound": "This role has no stored record, so nothing can be drafted for it.",
+            "roleBrainNotApproved": "Copy is drafted against an approved role brain. Approve one on the role's overview first.",
+            "unavailable": "The request could not be stored. Nothing has been changed; try again."
+          }
         },
         "version": {
           "line": "Version {version, number} · {origin} · {author} · {date}",

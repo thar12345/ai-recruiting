@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type {
+  CampaignCopyDraftStateSnapshot,
   CampaignSequenceSnapshot,
   CampaignVersionSnapshot,
 } from "@provena/application";
@@ -9,7 +10,10 @@ import type {
 import type { CampaignBodySanitizerPort } from "@provena/application";
 import { sanitizeCampaignBodyTree } from "@provena/domain";
 
+import { campaignCopyDraftErrorCodes } from "@provena/application";
+
 import {
+  toCampaignDraftFailure,
   toCampaignSequenceHistoryView,
   toCampaignSequenceView,
 } from "@/features/outreach/sequence-view-model";
@@ -39,9 +43,11 @@ function project(
   snapshotValue: CampaignSequenceSnapshot,
   roleIdValue: string,
   nowValue: Date,
+  draftValue: CampaignCopyDraftStateSnapshot | null = null,
 ) {
   return toCampaignSequenceView(
     snapshotValue,
+    draftValue,
     roleIdValue,
     nowValue,
     sanitizer,
@@ -460,5 +466,158 @@ describe("the client-review row", () => {
         now,
       ).clientReview,
     ).toStrictEqual({ kind: "unavailable" });
+  });
+});
+
+function draftState(
+  overrides: Partial<CampaignCopyDraftStateSnapshot> = {},
+): CampaignCopyDraftStateSnapshot {
+  return Object.freeze({
+    baseStepPosition: null,
+    companyBrainVersionNumber: 1,
+    completedAt: null,
+    createdAt: new Date("2026-09-04T11:00:00.000Z"),
+    draftId: "66666666-6666-4666-8666-666666666666",
+    errorCode: null,
+    jobDescriptionVersionNumber: 3,
+    producedVersionId: null,
+    roleBrainVersionNumber: 2,
+    scope: "sequence",
+    status: "processing",
+    triggerKind: "manual",
+    ...overrides,
+  });
+}
+
+/**
+ * `architecture.md` §5.5. Six codes are visible states and the rest collapse
+ * into one. Every code the application knows about is mapped here, so a code
+ * added without deciding what the card says is caught by this table rather than
+ * by a CPL reading a message about something else.
+ */
+describe("what a failed draft is called", () => {
+  const expected = {
+    campaign_copy_grounding_invalid: "unknown",
+    campaign_copy_output_invalid: "invalidOutput",
+    configuration_unavailable: "configuration",
+    provider_authentication_failed: "unknown",
+    provider_credits_exhausted: "credits",
+    provider_permission_denied: "unknown",
+    provider_rate_limited: "unknown",
+    provider_refused: "refused",
+    provider_timeout: "timeout",
+    provider_unavailable: "unknown",
+    provider_unknown_failure: "unknown",
+    workflow_retries_exhausted: "exhausted",
+  } as const;
+
+  it("names every code the drafting commands may store", () => {
+    expect(Object.keys(expected).sort()).toEqual(
+      [...campaignCopyDraftErrorCodes].sort(),
+    );
+    for (const [code, failure] of Object.entries(expected)) {
+      expect(toCampaignDraftFailure(code)).toBe(failure);
+    }
+  });
+
+  it("reports a code a newer schema wrote as one it cannot name", () => {
+    expect(toCampaignDraftFailure("provider_ate_the_homework")).toBe("unknown");
+    expect(toCampaignDraftFailure(null)).toBe("unknown");
+  });
+
+  it("gives the six visible states six distinct names", () => {
+    const visible = new Set(
+      Object.values(expected).filter((failure) => failure !== "unknown"),
+    );
+    expect(visible.size).toBe(6);
+  });
+});
+
+describe("the drafting rows of the collapsed line", () => {
+  it("says which versions a running draft is reading", () => {
+    const view = project(snapshot(), roleId, now, draftState());
+
+    expect(view.summaryLine).toEqual({
+      companyBrainVersionNumber: 1,
+      jobDescriptionVersionNumber: 3,
+      kind: "drafting",
+      roleBrainVersionNumber: 2,
+    });
+    expect(view.draft?.inFlight).toBe(true);
+    expect(view.draft?.failure).toBeNull();
+  });
+
+  it("leads with a draft in flight rather than with the copy underneath it", () => {
+    const view = project(
+      snapshot(),
+      roleId,
+      now,
+      draftState({ status: "pending" }),
+    );
+
+    expect(view.summaryLine.kind).toBe("drafting");
+  });
+
+  it("keeps a launched campaign's line, because it is sending either way", () => {
+    const view = project(
+      snapshot({
+        launchedAt: new Date("2026-09-03T09:00:00.000Z"),
+        launchedVersionId: versionId,
+        status: "launched",
+      }),
+      roleId,
+      now,
+      draftState(),
+    );
+
+    expect(view.summaryLine.kind).toBe("live");
+  });
+
+  it.each(["dead_lettered", "failed"] as const)(
+    "reports a %s draft the CPL has not worked around",
+    (status) => {
+      const view = project(
+        snapshot({ currentVersion: null, currentVersionId: null }),
+        roleId,
+        now,
+        draftState({
+          completedAt: new Date("2026-09-04T11:05:00.000Z"),
+          errorCode: "provider_credits_exhausted",
+          status,
+        }),
+      );
+
+      expect(view.summaryLine).toEqual({
+        failure: "credits",
+        kind: "draft_failed",
+      });
+      expect(view.draft?.failure).toBe("credits");
+    },
+  );
+
+  it("stops reporting a failure the CPL answered by writing the copy", () => {
+    const view = project(
+      // The stored version was saved after the draft was asked for, so the
+      // agent's failure is no longer the state of the card.
+      snapshot({
+        currentVersion: version({
+          createdAt: new Date("2026-09-04T12:30:00.000Z"),
+        }),
+      }),
+      roleId,
+      now,
+      draftState({
+        completedAt: new Date("2026-09-04T11:05:00.000Z"),
+        errorCode: "provider_timeout",
+        status: "failed",
+      }),
+    );
+
+    expect(view.summaryLine.kind).toBe("unreviewed");
+    expect(view.draft?.failure).toBeNull();
+  });
+
+  it("carries no draft at all when none has ever run", () => {
+    expect(project(snapshot(), roleId, now).draft).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 // The editor the card now renders reaches the Server Action module, which is
 // `server-only`. Mocking the module keeps this file about what the card shows.
 const actions = vi.hoisted(() => ({
+  requestCampaignCopyDraftAction: vi.fn(),
   saveCampaignSequenceAction: vi.fn(),
 }));
 vi.mock("@/features/outreach/sequence-actions", () => actions);
@@ -23,6 +24,7 @@ import {
   SequenceUnavailableCard,
 } from "./sequence-unavailable-card";
 import type {
+  CampaignDraftFailure,
   CampaignSequenceSummaryLine,
   CampaignSequenceVersionView,
   CampaignSequenceView,
@@ -100,6 +102,7 @@ function view(
     clientReviewedVersionId: null,
     currentVersion: version(),
     currentVersionId: versionId,
+    draft: null,
     generatedAt: now.toISOString(),
     roleBrainApproved: true,
     roleId,
@@ -440,5 +443,195 @@ describe("the sequence card when its own read failed", () => {
     renderWithIntl(<SequenceMissingRoleCard />);
     expect(screen.getByText(sequence.missingRoleTitle)).toBeVisible();
     expect(screen.getByText(sequence.missingRoleDescription)).toBeVisible();
+  });
+});
+
+/**
+ * `screens.md` SC3 and `architecture.md` §5.5. Six distinct states, each naming
+ * what to do next and each keeping the manual path open.
+ *
+ * The table is the test: a case missing from it is a state nobody checked, and
+ * the distinctness assertion below is what stops two of them quietly rendering
+ * the same sentence, which is how a mapping regression would otherwise look.
+ */
+describe("the six drafting failures", () => {
+  const failures = [
+    "configuration",
+    "credits",
+    "exhausted",
+    "invalidOutput",
+    "refused",
+    "timeout",
+  ] as const;
+
+  function failedView(failure: CampaignDraftFailure) {
+    return view(
+      { failure, kind: "draft_failed" },
+      {
+        currentVersion: null,
+        currentVersionId: null,
+        draft: {
+          createdAt: "2026-09-04T11:00:00.000Z",
+          failure,
+          id: "66666666-6666-4666-8666-666666666666",
+          inFlight: false,
+          scope: "sequence",
+          stepPosition: null,
+        },
+      },
+    );
+  }
+
+  it.each(failures)(
+    "names %s on its own, and keeps writing it open",
+    (failure) => {
+      renderWithIntl(
+        <SequenceCard preview={previewContext} view={failedView(failure)} />,
+      );
+
+      const alert = within(screen.getByRole("alert"));
+      expect(alert.getByText(sequence.drafting.errors[failure])).toBeVisible();
+      expect(alert.getByText(sequence.drafting.manualPath)).toBeVisible();
+      expect(
+        screen.getByText(
+          `Drafting failed — ${sequence.drafting.reasons[failure]}`,
+        ),
+      ).toBeVisible();
+      expect(screen.getByText(sequence.statuses.failed)).toBeVisible();
+    },
+  );
+
+  it("gives every one of the six a message of its own", () => {
+    const messages = failures.map(
+      (failure) => sequence.drafting.errors[failure],
+    );
+    expect(new Set(messages).size).toBe(failures.length);
+    const reasons = failures.map(
+      (failure) => sequence.drafting.reasons[failure],
+    );
+    expect(new Set(reasons).size).toBe(failures.length);
+    // The seventh is deliberately not one of the six: everything the CPL can do
+    // nothing about collapses into it.
+    expect(messages).not.toContain(sequence.drafting.errors.unknown);
+  });
+
+  it("offers a retry that carries no complaint when there is no copy yet", () => {
+    renderWithIntl(
+      <SequenceCard preview={previewContext} view={failedView("timeout")} />,
+    );
+
+    expect(
+      within(screen.getByRole("alert")).getByRole("button", {
+        name: sequence.drafting.retry,
+      }),
+    ).toBeVisible();
+  });
+
+  it("asks for a reason instead when there is copy to object to", () => {
+    renderWithIntl(
+      <SequenceCard
+        preview={previewContext}
+        view={view(
+          { failure: "timeout", kind: "draft_failed" },
+          {
+            draft: {
+              createdAt: "2026-09-04T11:00:00.000Z",
+              failure: "timeout",
+              id: "66666666-6666-4666-8666-666666666666",
+              inFlight: false,
+              scope: "sequence",
+              stepPosition: null,
+            },
+          },
+        )}
+      />,
+    );
+
+    const alert = within(screen.getByRole("alert"));
+    expect(
+      alert.getByRole("button", { name: sequence.redraft.all }),
+    ).toBeVisible();
+    expect(
+      alert.queryByRole("button", { name: sequence.drafting.retry }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("a draft in flight", () => {
+  const drafting = view(
+    {
+      companyBrainVersionNumber: 1,
+      jobDescriptionVersionNumber: 3,
+      kind: "drafting",
+      roleBrainVersionNumber: 2,
+    },
+    {
+      currentVersion: null,
+      currentVersionId: null,
+      draft: {
+        createdAt: "2026-09-04T11:00:00.000Z",
+        failure: null,
+        id: "66666666-6666-4666-8666-666666666666",
+        inFlight: true,
+        scope: "sequence",
+        stepPosition: null,
+      },
+    },
+  );
+
+  it("names the versions it is reading, and says the CPL may leave", () => {
+    renderWithIntl(<SequenceCard preview={previewContext} view={drafting} />);
+
+    expect(
+      screen.getByText(
+        "Drafting from Role Brain v2 · Company Brain v1 · JD v3",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(sequence.statuses.working)).toBeVisible();
+    const status = within(screen.getByRole("status"));
+    expect(
+      status.getByText(sequence.drafting.inFlightDescription),
+    ).toBeVisible();
+  });
+
+  it("offers no editor while the agent is writing", () => {
+    renderWithIntl(<SequenceCard preview={previewContext} view={drafting} />);
+
+    expect(
+      screen.queryByRole("form", { name: sequence.editor.formLabel }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("nothing written yet", () => {
+  const empty = view(
+    { kind: "not_written" },
+    { currentVersion: null, currentVersionId: null },
+  );
+
+  it("offers two actions rather than an empty form", () => {
+    renderWithIntl(<SequenceCard preview={previewContext} view={empty} />);
+
+    expect(
+      screen.getByRole("button", { name: sequence.drafting.start }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: sequence.drafting.writeItMyself }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("form", { name: sequence.editor.formLabel }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("reveals the editor once the CPL says they will write it", () => {
+    renderWithIntl(<SequenceCard preview={previewContext} view={empty} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.drafting.writeItMyself }),
+    );
+
+    expect(
+      screen.getByRole("form", { name: sequence.editor.formLabel }),
+    ).toBeVisible();
   });
 });

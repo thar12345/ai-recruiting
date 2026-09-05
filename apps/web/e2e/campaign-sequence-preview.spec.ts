@@ -4,6 +4,7 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { createOutreachFixture } from "./outreach-fixture";
+import { chooseManualPath } from "./outreach-page";
 
 const sequence = englishMessages.Product.Outreach.sequence;
 const preview = sequence.preview;
@@ -46,6 +47,11 @@ test.describe("previewing a Role's campaign sequence", () => {
   async function openEditor(page: Page, roleId: string): Promise<void> {
     const response = await page.goto(`/roles/${roleId}/outreach`);
     expect(response?.status()).toBe(200);
+    // A campaign nobody has written opens on the drafting choice rather than
+    // on the editor, so a specification that writes by hand takes the manual
+    // path first. A campaign that already has copy renders the editor
+    // directly, and the button is not there to press.
+    await chooseManualPath(page);
     // Settle the route on a count before reading anything off it, and keep a
     // page that really did render two previews failing rather than picking one.
     await expect(previewRegion(page)).toHaveCount(1);
