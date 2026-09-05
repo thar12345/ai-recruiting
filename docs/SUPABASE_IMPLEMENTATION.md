@@ -39,8 +39,8 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 51 uniquely versioned migrations through
-`20260904140000`; the interleaved September 4 sending and A4 migrations retain
+The current checked inventory contains 52 uniquely versioned migrations through
+`20260904150000`; the interleaved September 4 sending and A4 migrations retain
 their distinct revision rows.
 
 ```text
@@ -64,7 +64,9 @@ supabase/
 │   ├── 20260904070001_activate_strategy_agent.sql
 │   ├── 20260904080000_launch_gate_requires_sequence.sql
 │   ├── 20260904080001_seed_strategy_openai_prompts.sql
-│   └── 20260904090000_fix_strategy_agent_grounding.sql
+│   ├── 20260904090000_fix_strategy_agent_grounding.sql
+│   ├── ...                           # Role Brain provider and recovery fixes
+│   └── 20260904150000_enforce_company_brain_outbox_causation.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -354,8 +356,9 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and web minimum are `20260904140000`; the database runtime
-floor and worker minimum remain `20260904130000`. Role Brain diff claims,
+The checked maximum is `20260904150000`; the web minimum remains
+`20260904140000`, and the database runtime floor and worker minimum remain
+`20260904130000`. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
 The web runtime also requires the exact-terminal retry command and recovery
 projection. The worker-fencing revision revokes prior unfenced

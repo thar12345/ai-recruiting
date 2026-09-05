@@ -1033,6 +1033,17 @@ a forward workflow release. Preserve pending intent and immutable versions;
 resume or terminalize jobs through reviewed recovery commands rather than row
 edits or deletion.
 
+The provider-free lifecycle acceptance uses disposable local rows with machine
+research timestamps set more than one month in the past; it never waits for or
+weakens the production due interval. It runs the real protected scheduler,
+refresh command, A3 dispatcher, fenced generator and completion functions with
+an injected fake research port. The acceptance must prove one intent per UTC
+bucket, exact causal retry publication, supported-machine preservation on an
+unknown refresh, all-human skip, canonical no-change, post-claim human-edit
+loss, and expired-lease recovery. Run it only through `pnpm test:integration`
+or `pnpm check:foundation`, which serialize the shared local database and leave
+no synthetic Company rows behind.
+
 ## Runbook: unintended or unsettled domain order
 
 `provision-role-sending-v1` places paid, irreversible Instantly orders: a Google done-for-you domain with its mailboxes on `provena/role-sending.setup.requested.v1`, and one extra mailbox on `provena/role-sending.mailbox.requested.v1`. Each order is one provider effect (`instantly_dfy_order` or `instantly_extra_accounts_order`) keyed on the outbox event, so a redispatch replays the completed effect rather than ordering again; the function itself is the only thing that can place a new one.

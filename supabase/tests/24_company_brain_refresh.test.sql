@@ -1,6 +1,6 @@
 begin;
 
-select plan(52);
+select plan(64);
 
 select ok(
   exists (
@@ -9,6 +9,20 @@ select ok(
       and minimum_runtime_revision = '20260827114317'
   ),
   'Company Brain refresh records an additive schema revision'
+);
+
+select ok(
+  exists (
+    select 1 from pg_catalog.pg_proc
+    where oid = 'private.enforce_company_brain_outbox_causation()'::regprocedure
+      and proowner = 'provena_migrator'::regrole and prosecdef
+      and provolatile = 'v' and proconfig = array['search_path=""']::text[]
+  ) and exists (
+    select 1 from pg_catalog.pg_trigger
+    where tgrelid = 'app.outbox_events'::regclass
+      and tgname = 'company_brain_outbox_causation_consistency'
+      and tgenabled = 'O' and not tgisinternal
+  ), 'Company Brain outbox causation is enforced by an empty-path trigger'
 );
 
 select ok(
@@ -109,6 +123,11 @@ insert into app.companies (
     '00000000-0000-4000-8000-000000005023', 'Legacy Company',
     'legacy-company', 'active', 'UTC',
     '00000000-0000-4000-8000-000000005011'
+  ),
+  (
+    '00000000-0000-4000-8000-000000005024', 'Scheduled Company',
+    'scheduled-company', 'active', 'UTC',
+    '00000000-0000-4000-8000-000000005011'
   );
 
 insert into app.company_brains (id, company_id) values
@@ -123,20 +142,42 @@ insert into app.company_brains (id, company_id) values
   (
     '00000000-0000-4000-8000-000000005033',
     '00000000-0000-4000-8000-000000005023'
+  ),
+  (
+    '00000000-0000-4000-8000-000000005034',
+    '00000000-0000-4000-8000-000000005024'
   );
 
 insert into app.outbox_events (
   id, aggregate_type, aggregate_id, event_type, payload_json,
   payload_schema_version, idempotency_key, correlation_id, status,
   published_at
-) values (
-  '00000000-0000-4000-8000-000000005061', 'company_brain',
-  '00000000-0000-4000-8000-000000005031',
-  'provena/company-brain.generate.requested.v1',
-  '{"schemaVersion":1,"correlationId":"00000000-0000-4000-8000-000000005081","causationId":null,"outboxEventId":"00000000-0000-4000-8000-000000005061","companyId":"00000000-0000-4000-8000-000000005021","roleId":null,"candidacyId":null,"recordId":"00000000-0000-4000-8000-000000005071"}'::jsonb,
-  1, 'a3-refresh-initial',
-  '00000000-0000-4000-8000-000000005081', 'succeeded',
-  pg_catalog.transaction_timestamp() - interval '2 months'
+) values
+  (
+    '00000000-0000-4000-8000-000000005061', 'company_brain',
+    '00000000-0000-4000-8000-000000005031',
+    'provena/company-brain.generate.requested.v1',
+    '{"schemaVersion":1,"correlationId":"00000000-0000-4000-8000-000000005081","causationId":null,"outboxEventId":"00000000-0000-4000-8000-000000005061","companyId":"00000000-0000-4000-8000-000000005021","roleId":null,"candidacyId":null,"recordId":"00000000-0000-4000-8000-000000005071"}'::jsonb,
+    1, 'a3-refresh-initial',
+    '00000000-0000-4000-8000-000000005081', 'succeeded',
+    pg_catalog.transaction_timestamp() - interval '2 months'
+  ),
+  (
+    '00000000-0000-4000-8000-000000005062', 'company_brain',
+    '00000000-0000-4000-8000-000000005034',
+    'provena/company-brain.generate.requested.v1',
+    '{"schemaVersion":1,"correlationId":"00000000-0000-4000-8000-000000005082","causationId":null,"outboxEventId":"00000000-0000-4000-8000-000000005062","companyId":"00000000-0000-4000-8000-000000005024","roleId":null,"candidacyId":null,"recordId":"00000000-0000-4000-8000-000000005072"}'::jsonb,
+    1, 'a3-scheduled-initial',
+    '00000000-0000-4000-8000-000000005082', 'succeeded',
+    pg_catalog.transaction_timestamp() - interval '2 months'
+  );
+
+select throws_ok(
+  $$update app.outbox_events
+    set causation_id = '00000000-0000-4000-8000-000000005061'
+    where id = '00000000-0000-4000-8000-000000005061'$$,
+  '23514', 'Company Brain outbox causation is inconsistent.',
+  'a canonical causation column cannot disagree with its envelope'
 );
 
 insert into app.job_runs (
@@ -144,36 +185,62 @@ insert into app.job_runs (
   attempt_number, idempotency_key, input_json, output_summary_json,
   correlation_id, started_at, heartbeat_at, completed_at,
   execution_attempt_count, trigger_kind, workflow_outbox_event_id
-) values (
-  '00000000-0000-4000-8000-000000005071',
-  'generate-company-brain-v1', 'interactive', 'company_brain',
-  '00000000-0000-4000-8000-000000005031', 'succeeded', 1,
-  'a3-refresh-initial-job',
-  '{"companyId":"00000000-0000-4000-8000-000000005021","companyBrainId":"00000000-0000-4000-8000-000000005031"}'::jsonb,
-  '{"versionId":"00000000-0000-4000-8000-000000005041"}'::jsonb,
-  '00000000-0000-4000-8000-000000005081',
-  pg_catalog.transaction_timestamp() - interval '2 months',
-  pg_catalog.transaction_timestamp() - interval '2 months',
-  pg_catalog.transaction_timestamp() - interval '2 months',
-  1, 'initial', '00000000-0000-4000-8000-000000005061'
-);
+) values
+  (
+    '00000000-0000-4000-8000-000000005071',
+    'generate-company-brain-v1', 'interactive', 'company_brain',
+    '00000000-0000-4000-8000-000000005031', 'succeeded', 1,
+    'a3-refresh-initial-job',
+    '{"companyId":"00000000-0000-4000-8000-000000005021","companyBrainId":"00000000-0000-4000-8000-000000005031"}'::jsonb,
+    '{"versionId":"00000000-0000-4000-8000-000000005041"}'::jsonb,
+    '00000000-0000-4000-8000-000000005081',
+    pg_catalog.transaction_timestamp() - interval '2 months',
+    pg_catalog.transaction_timestamp() - interval '2 months',
+    pg_catalog.transaction_timestamp() - interval '2 months',
+    1, 'initial', '00000000-0000-4000-8000-000000005061'
+  ),
+  (
+    '00000000-0000-4000-8000-000000005072',
+    'generate-company-brain-v1', 'interactive', 'company_brain',
+    '00000000-0000-4000-8000-000000005034', 'succeeded', 1,
+    'a3-scheduled-initial-job',
+    '{"companyId":"00000000-0000-4000-8000-000000005024","companyBrainId":"00000000-0000-4000-8000-000000005034"}'::jsonb,
+    '{"versionId":"00000000-0000-4000-8000-000000005044"}'::jsonb,
+    '00000000-0000-4000-8000-000000005082',
+    pg_catalog.transaction_timestamp() - interval '2 months',
+    pg_catalog.transaction_timestamp() - interval '2 months',
+    pg_catalog.transaction_timestamp() - interval '2 months',
+    1, 'initial', '00000000-0000-4000-8000-000000005062'
+  );
 
 insert into app.ai_runs (
   id, capability, prompt_version_id, provider, model, status,
   idempotency_key, input_manifest_json, output_json, output_schema_version,
   started_at, completed_at, job_run_id, execution_attempt_number,
   usage_measurement_status, cost_calculation_status
-) values (
-  '00000000-0000-4000-8000-000000005091',
-  'company_brain_generation',
-  (select id from app.ai_prompt_versions
-    where capability = 'company_brain_generation' and activated_at is not null),
-  'openai', 'gpt-5-mini', 'succeeded', 'a3-refresh-initial-run',
-  '{}'::jsonb, '{}'::jsonb, 1,
-  pg_catalog.transaction_timestamp() - interval '2 months',
-  pg_catalog.transaction_timestamp() - interval '2 months',
-  '00000000-0000-4000-8000-000000005071', 1, 'reported', 'unknown'
-);
+) values
+  (
+    '00000000-0000-4000-8000-000000005091',
+    'company_brain_generation',
+    (select id from app.ai_prompt_versions
+      where capability = 'company_brain_generation' and activated_at is not null),
+    'openai', 'gpt-5-mini', 'succeeded', 'a3-refresh-initial-run',
+    '{}'::jsonb, '{}'::jsonb, 1,
+    pg_catalog.transaction_timestamp() - interval '2 months',
+    pg_catalog.transaction_timestamp() - interval '2 months',
+    '00000000-0000-4000-8000-000000005071', 1, 'reported', 'unknown'
+  ),
+  (
+    '00000000-0000-4000-8000-000000005092',
+    'company_brain_generation',
+    (select id from app.ai_prompt_versions
+      where capability = 'company_brain_generation' and activated_at is not null),
+    'openai', 'gpt-5-mini', 'succeeded', 'a3-scheduled-initial-run',
+    '{}'::jsonb, '{}'::jsonb, 1,
+    pg_catalog.transaction_timestamp() - interval '2 months',
+    pg_catalog.transaction_timestamp() - interval '2 months',
+    '00000000-0000-4000-8000-000000005072', 1, 'reported', 'unknown'
+  );
 
 insert into app.company_brain_versions (
   id, company_brain_id, version_number, source, schema_version,
@@ -217,6 +284,19 @@ insert into app.company_brain_versions (
       'selling_point', pg_catalog.jsonb_build_object('coverage','unknown','provenance','legacy_unverified','researched_at',null,'human_edit_reason',null)
     ),
     null, '00000000-0000-4000-8000-000000005011'
+  ),
+  (
+    '00000000-0000-4000-8000-000000005044',
+    '00000000-0000-4000-8000-000000005034', 1, 'ai', 2,
+    pg_catalog.repeat('f', 64),
+    pg_catalog.jsonb_build_object(
+      'what_they_do', pg_catalog.jsonb_build_object('coverage','supported','provenance','ai_researched','researched_at',pg_catalog.transaction_timestamp() - interval '2 months','human_edit_reason',null),
+      'stage_and_funding', pg_catalog.jsonb_build_object('coverage','unknown','provenance','ai_researched','researched_at',pg_catalog.transaction_timestamp() - interval '2 months','human_edit_reason',null),
+      'competitor', pg_catalog.jsonb_build_object('coverage','unknown','provenance','ai_researched','researched_at',pg_catalog.transaction_timestamp() - interval '2 months','human_edit_reason',null),
+      'talent_source', pg_catalog.jsonb_build_object('coverage','unknown','provenance','ai_researched','researched_at',pg_catalog.transaction_timestamp() - interval '2 months','human_edit_reason',null),
+      'selling_point', pg_catalog.jsonb_build_object('coverage','unknown','provenance','ai_researched','researched_at',pg_catalog.transaction_timestamp() - interval '2 months','human_edit_reason',null)
+    ),
+    '00000000-0000-4000-8000-000000005092', null
   );
 
 insert into app.company_brain_items (
@@ -232,6 +312,12 @@ insert into app.company_brain_items (
     '00000000-0000-4000-8000-000000005052',
     '00000000-0000-4000-8000-000000005041', 'competitor',
     'Human competitor.', 0, 'competitor:human', 'web_researched', null
+  ),
+  (
+    '00000000-0000-4000-8000-000000005053',
+    '00000000-0000-4000-8000-000000005044', 'what_they_do',
+    'Scheduled machine description.', 0, 'what_they_do:scheduled',
+    'web_researched', null
   );
 
 insert into app.company_brain_sources (
@@ -253,18 +339,28 @@ insert into app.company_brain_sources (
     'https://example.com/human', 'Human source', 'example.com',
     pg_catalog.transaction_timestamp() - interval '2 months',
     pg_catalog.repeat('d', 64)
+  ),
+  (
+    '00000000-0000-4000-8000-000000005103',
+    '00000000-0000-4000-8000-000000005044',
+    '00000000-0000-4000-8000-000000005053',
+    'https://example.com/scheduled', 'Scheduled source', 'example.com',
+    pg_catalog.transaction_timestamp() - interval '2 months',
+    pg_catalog.repeat('e', 64)
   );
 
 update app.company_brains set
   current_version_id = case id
     when '00000000-0000-4000-8000-000000005031' then '00000000-0000-4000-8000-000000005041'::uuid
     when '00000000-0000-4000-8000-000000005032' then '00000000-0000-4000-8000-000000005042'::uuid
-    else '00000000-0000-4000-8000-000000005043'::uuid end,
+    when '00000000-0000-4000-8000-000000005033' then '00000000-0000-4000-8000-000000005043'::uuid
+    else '00000000-0000-4000-8000-000000005044'::uuid end,
   lock_version = 1
 where id in (
   '00000000-0000-4000-8000-000000005031',
   '00000000-0000-4000-8000-000000005032',
-  '00000000-0000-4000-8000-000000005033'
+  '00000000-0000-4000-8000-000000005033',
+  '00000000-0000-4000-8000-000000005034'
 );
 
 select is(
@@ -452,10 +548,33 @@ select is(
   )), 'active_job_exists', 'a second active refresh is rejected'
 );
 
+create temporary table scheduled_refresh_result as
+select * from private.enqueue_due_company_brain_refreshes(
+  25, '00000000-0000-4000-8000-000000005126'
+);
+
+select is((select pg_catalog.count(*) from scheduled_refresh_result), 1::bigint,
+  'the scheduler selects the due machine Brain but skips active and human Brains');
+
+select ok(
+  exists (
+    select 1 from scheduled_refresh_result result
+    join app.job_runs job_row on job_row.id = result.job_id
+    join app.outbox_events event_row on event_row.id = result.outbox_event_id
+    where result.company_brain_id = '00000000-0000-4000-8000-000000005034'
+      and job_row.trigger_kind = 'scheduled_refresh'
+      and job_row.workload_lane = 'bulk'
+      and job_row.base_company_brain_version_id =
+        '00000000-0000-4000-8000-000000005044'
+      and job_row.base_company_brain_lock_version = 1
+      and event_row.payload_json ->> 'recordId' = job_row.id::text
+  ), 'scheduled intent captures the exact due Brain and IDs-only envelope'
+);
+
 select is(
   (select pg_catalog.count(*) from private.enqueue_due_company_brain_refreshes(
-    25, '00000000-0000-4000-8000-000000005126'
-  )), 0::bigint, 'the scheduler duplicates neither an active nor human Brain'
+    25, '00000000-0000-4000-8000-000000005127'
+  )), 0::bigint, 'duplicate scheduler delivery creates no second UTC-bucket intent'
 );
 
 update app.outbox_events set status = 'succeeded',
@@ -856,6 +975,92 @@ select ok(
   'successive terminal retries advance the same bounded monthly chain'
 );
 
+update app.outbox_events set status = 'succeeded',
+  published_at = pg_catalog.transaction_timestamp()
+where id = (select outbox_event_id from chained_successor);
+
+select is(
+  (select outcome from private.register_company_brain_workflow_run(
+    (select job_id from chained_successor),
+    (select outbox_event_id from chained_successor), 'refresh-edit-race'
+  )), 'registered', 'an exact terminal retry registers before its race'
+);
+
+create temporary table edit_race_claim as
+select * from private.claim_company_brain_generation(
+  (select job_id from chained_successor),
+  (select outbox_event_id from chained_successor),
+  '00000000-0000-4000-8000-000000005174', 120, 'refresh-edit-race'
+);
+
+select is((select outcome from edit_race_claim), 'claimed',
+  'the exact retry claims against its captured current version');
+
+insert into app.company_brain_versions (
+  id, company_brain_id, version_number, parent_version_id, source,
+  schema_version, content_checksum, section_coverage_json,
+  created_by_member_id
+) values (
+  '00000000-0000-4000-8000-000000005045',
+  '00000000-0000-4000-8000-000000005031', 3,
+  (select current_version_id from app.company_brains
+    where id = '00000000-0000-4000-8000-000000005031'),
+  'human_edit', 2, pg_catalog.repeat('9', 64),
+  '{
+    "what_they_do":{"coverage":"unknown","provenance":"cpl_edited","researched_at":null,"human_edit_reason":"CPL cleared"},
+    "stage_and_funding":{"coverage":"unknown","provenance":"cpl_edited","researched_at":null,"human_edit_reason":"CPL cleared"},
+    "competitor":{"coverage":"unknown","provenance":"cpl_edited","researched_at":null,"human_edit_reason":"CPL cleared"},
+    "talent_source":{"coverage":"unknown","provenance":"cpl_edited","researched_at":null,"human_edit_reason":"CPL cleared"},
+    "selling_point":{"coverage":"unknown","provenance":"cpl_edited","researched_at":null,"human_edit_reason":"CPL cleared"}
+  }'::jsonb,
+  '00000000-0000-4000-8000-000000005011'
+);
+
+update app.company_brains set
+  current_version_id = '00000000-0000-4000-8000-000000005045',
+  lock_version = 3
+where id = '00000000-0000-4000-8000-000000005031';
+
+select is(
+  (select outcome from private.complete_company_brain_generation(
+    (select job_id from chained_successor),
+    (select ai_run_id from edit_race_claim),
+    '00000000-0000-4000-8000-000000005174', '{}'::jsonb,
+    '{
+      "canonicalContent":"late refresh",
+      "contentState":"partial",
+      "coverage":{"what_they_do":"supported","stage_and_funding":"unknown","competitor":"unknown","talent_source":"unknown","selling_point":"unknown"},
+      "items":[{"ordinal":0,"origin":"web_researched","section":"what_they_do","sourceUrls":["https://example.com/late"],"stableKey":"what_they_do:late","text":"Late machine description."}],
+      "sources":[{"checksumInput":"late-source","publisher":"example.com","title":"Late source","url":"https://example.com/late"}]
+    }'::jsonb,
+    9, 4, 'reported', 'response-late', 1
+  )), 'stale_superseded',
+  'a human pointer change wins over late researched completion'
+);
+
+select ok(
+  (select current_version_id = '00000000-0000-4000-8000-000000005045'
+    and lock_version = 3 from app.company_brains
+    where id = '00000000-0000-4000-8000-000000005031')
+  and (select pg_catalog.count(*) = 3 from app.company_brain_versions
+    where company_brain_id = '00000000-0000-4000-8000-000000005031'),
+  'late completion appends no version and leaves the human pointer exact'
+);
+
+select ok(
+  exists (
+    select 1 from app.job_runs job_row join app.ai_runs run_row
+      on run_row.job_run_id = job_row.id
+    where job_row.id = (select job_id from chained_successor)
+      and job_row.status = 'cancelled'
+      and job_row.error_code = 'stale_superseded'
+      and run_row.status = 'cancelled'
+      and run_row.error_code = 'stale_superseded'
+      and run_row.input_token_count = 9
+      and run_row.output_token_count = 4
+  ), 'the losing refresh retains bounded terminal usage evidence'
+);
+
 select is(
   (select outcome from private.register_company_brain_workflow_run(
     '00000000-0000-4000-8000-000000005162',
@@ -881,6 +1086,45 @@ select ok(
     select 1 from app.ai_runs where job_run_id =
       '00000000-0000-4000-8000-000000005162'
   ), 'all-human claim finalizes skipped without a provider execution'
+);
+
+update app.job_runs set
+  lease_expires_at = pg_catalog.transaction_timestamp() - interval '1 second'
+where id = (select job_id from legacy_refresh_result);
+
+create temporary table expired_refresh_recovery as
+select * from private.recover_company_brain_generations(25);
+
+select is(
+  (select outcome from expired_refresh_recovery
+    where job_id = (select job_id from legacy_refresh_result)),
+  'requeued_expired', 'an expired legacy refresh lease receives one recovery event'
+);
+
+select ok(
+  exists (
+    select 1 from app.job_runs job_row
+    where job_row.id = (select job_id from legacy_refresh_result)
+      and job_row.status = 'pending'
+      and job_row.error_code = 'claim_lease_expired'
+  ) and exists (
+    select 1 from app.ai_runs run_row
+    where run_row.id = (select ai_run_id from legacy_refresh_claim)
+      and run_row.status = 'cancelled'
+  ), 'lease recovery clears the job fence and retains the abandoned AI run'
+);
+
+select ok(
+  exists (
+    select 1 from expired_refresh_recovery recovery
+    join app.outbox_events event_row on event_row.id = recovery.outbox_event_id
+    where recovery.job_id = (select job_id from legacy_refresh_result)
+      and event_row.status = 'pending'
+      and event_row.causation_id =
+        (select outbox_event_id from legacy_refresh_result)
+      and event_row.payload_json ->> 'causationId' =
+        (select outbox_event_id::text from legacy_refresh_result)
+  ), 'refresh lease recovery preserves causal publication history'
 );
 
 select * from finish();

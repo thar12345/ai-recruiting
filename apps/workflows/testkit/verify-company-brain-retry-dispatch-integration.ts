@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 
 import {
   dispatchCompanyBrainOutboxBatch,
+  requestCompanyBrainRefresh,
   retryCompanyBrainGeneration,
+  runCompanyBrainGeneration,
   type OutboxEventPublisherPort,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
+import { FakeCompanyBrainResearch } from "@provena/testkit";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
@@ -162,16 +165,57 @@ async function removeFixture(
     );
     await owner.query(
       `delete from app.audit_events
-       where member_id = $1::uuid or correlation_id = $2::uuid`,
-      [fixture.memberId, fixture.correlationId],
+       where member_id = $1::uuid
+         or correlation_id in (
+           select correlation_id from app.job_runs
+           where subject_id = $2::uuid
+         )
+         or resource_id in (
+           select id from app.company_brain_versions
+           where company_brain_id = $2::uuid
+         )`,
+      [fixture.memberId, fixture.brainId],
     );
     await owner.query(
       `delete from app.idempotency_records
-       where scope = $1::text and idempotency_key = $2::text`,
-      [
-        `company_brain_initial_retry:${fixture.companyId}`,
-        fixture.idempotencyKey,
-      ],
+       where scope like 'company_brain%'
+         and response_json ->> 'companyBrainId' = $1::text`,
+      [fixture.brainId],
+    );
+    await owner.query(
+      `delete from app.company_brain_sources
+       where company_brain_version_id in (
+         select id from app.company_brain_versions
+         where company_brain_id = $1::uuid
+       )`,
+      [fixture.brainId],
+    );
+    await owner.query(
+      `delete from app.company_brain_items
+       where company_brain_version_id in (
+         select id from app.company_brain_versions
+         where company_brain_id = $1::uuid
+       )`,
+      [fixture.brainId],
+    );
+    await owner.query(
+      `delete from app.company_brain_versions
+       where company_brain_id = $1::uuid`,
+      [fixture.brainId],
+    );
+    await owner.query(
+      `delete from app.ai_run_sources where ai_run_id in (
+         select id from app.ai_runs where job_run_id in (
+           select id from app.job_runs where subject_id = $1::uuid
+         )
+       )`,
+      [fixture.brainId],
+    );
+    await owner.query(
+      `delete from app.ai_runs where job_run_id in (
+         select id from app.job_runs where subject_id = $1::uuid
+       )`,
+      [fixture.brainId],
     );
     await owner.query(
       `delete from app.outbox_events
@@ -265,6 +309,135 @@ async function exerciseRetryDispatch(
     fail();
   }
 
+  const initialRunId = randomUUID();
+  const registered = await worker.registerCompanyBrainWorkflowRun({
+    jobId: requested.recovery.jobId,
+    outboxEventId: requested.recovery.outboxEventId,
+    workflowRunId: initialRunId,
+  });
+  if (registered.outcome !== "registered") fail();
+  const initial = await runCompanyBrainGeneration(
+    worker,
+    new FakeCompanyBrainResearch("full"),
+    {
+      claimToken: randomUUID(),
+      jobId: requested.recovery.jobId,
+      outboxEventId: requested.recovery.outboxEventId,
+      workflowRunId: initialRunId,
+    },
+  );
+  if (initial.outcome !== "completed" || initial.versionId === null) fail();
+
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `update app.ai_runs set completed_at = pg_catalog.transaction_timestamp()
+         - interval '2 months'
+       where job_run_id = $1::uuid and status = 'succeeded'`,
+      [requested.recovery.jobId],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+  const firstRefresh = await requestCompanyBrainRefresh(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    companyId: fixture.companyId,
+    correlationId: randomUUID(),
+    expectedCurrentVersionId: initial.versionId,
+    expectedLockVersion: 1,
+    expectedTerminalRefreshJobId: null,
+    idempotencyKey: randomUUID(),
+  });
+  if (!firstRefresh.ok) fail();
+  const firstRefreshDispatch = await dispatchCompanyBrainOutboxBatch(
+    { alerts: worker, dispatch: worker, publisher },
+    {
+      batchSize: 1,
+      claimToken: randomUUID(),
+      leaseSeconds: 300,
+      now: new Date(),
+      workerId: `local-a3-refresh-${randomUUID()}`,
+    },
+  );
+  if (firstRefreshDispatch.outcomes[0]?.outcome !== "published") fail();
+  const failedRunId = randomUUID();
+  await worker.registerCompanyBrainWorkflowRun({
+    jobId: firstRefresh.refresh.jobId,
+    outboxEventId: firstRefresh.refresh.outboxEventId,
+    workflowRunId: failedRunId,
+  });
+  const failedRefresh = await runCompanyBrainGeneration(
+    worker,
+    new FakeCompanyBrainResearch({
+      errorCode: "provider_refused",
+      kind: "failure",
+      retryable: false,
+    }),
+    {
+      claimToken: randomUUID(),
+      jobId: firstRefresh.refresh.jobId,
+      outboxEventId: firstRefresh.refresh.outboxEventId,
+      workflowRunId: failedRunId,
+    },
+  );
+  if (failedRefresh.outcome !== "failed") fail();
+
+  const retriedRefresh = await requestCompanyBrainRefresh(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    companyId: fixture.companyId,
+    correlationId: randomUUID(),
+    expectedCurrentVersionId: initial.versionId,
+    expectedLockVersion: 1,
+    expectedTerminalRefreshJobId: firstRefresh.refresh.jobId,
+    idempotencyKey: randomUUID(),
+  });
+  if (!retriedRefresh.ok) fail();
+  const retryDispatch = await dispatchCompanyBrainOutboxBatch(
+    { alerts: worker, dispatch: worker, publisher },
+    {
+      batchSize: 1,
+      claimToken: randomUUID(),
+      leaseSeconds: 300,
+      now: new Date(),
+      workerId: `local-a3-refresh-retry-${randomUUID()}`,
+    },
+  );
+  const retryPublication = publications.at(-1);
+  if (
+    retryDispatch.outcomes[0]?.outcome !== "published" ||
+    retryPublication?.envelope.causationId !==
+      firstRefresh.refresh.outboxEventId
+  ) {
+    fail();
+  }
+  const retryRunId = randomUUID();
+  await worker.registerCompanyBrainWorkflowRun({
+    jobId: retriedRefresh.refresh.jobId,
+    outboxEventId: retriedRefresh.refresh.outboxEventId,
+    workflowRunId: retryRunId,
+  });
+  const completedRefresh = await runCompanyBrainGeneration(
+    worker,
+    new FakeCompanyBrainResearch("partial"),
+    {
+      claimToken: randomUUID(),
+      jobId: retriedRefresh.refresh.jobId,
+      outboxEventId: retriedRefresh.refresh.outboxEventId,
+      workflowRunId: retryRunId,
+    },
+  );
+  if (
+    completedRefresh.outcome !== "completed" ||
+    completedRefresh.versionId !== initial.versionId
+  ) {
+    fail();
+  }
+
   const state = await owner.query<{
     readonly job_count: number;
     readonly outbox_status: string;
@@ -284,10 +457,10 @@ async function exerciseRetryDispatch(
   );
   const row = state.rows[0];
   if (
-    row?.job_count !== 2 ||
+    row?.job_count !== 4 ||
     row.outbox_status !== "succeeded" ||
     row.prior_status !== "succeeded" ||
-    row.version_count !== 0
+    row.version_count !== 1
   ) {
     fail();
   }
