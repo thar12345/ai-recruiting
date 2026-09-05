@@ -192,6 +192,82 @@ describe("runRoleBrainDiff", () => {
       proposalCount: 0,
     });
   });
+
+  it("persists an explicit no-change result without inventing a proposal", async () => {
+    const completeRoleBrainDiff = vi.fn().mockResolvedValue({
+      outcome: "completed",
+      proposalCount: 0,
+    });
+
+    await expect(
+      runRoleBrainDiff(
+        port({
+          claimRoleBrainDiff: vi.fn().mockResolvedValue({
+            claim,
+            outcome: "claimed",
+          }),
+          completeRoleBrainDiff,
+        }),
+        extractor({ proposals: [] }),
+        ids.jobId,
+      ),
+    ).resolves.toEqual({
+      changeSetId: ids.changeSetId,
+      jobId: ids.jobId,
+      outcome: "completed",
+      proposalCount: 0,
+    });
+    expect(completeRoleBrainDiff).toHaveBeenCalledWith(
+      expect.objectContaining({ proposals: [] }),
+    );
+  });
+
+  it.each([
+    {
+      evidenceLineNumbers: [1],
+      operation: "change" as const,
+      proposedDisplayText: "Seven years",
+      section: "must_have" as const,
+      targetOrdinal: 2,
+    },
+    {
+      evidenceLineNumbers: [2],
+      operation: "remove" as const,
+      proposedDisplayText: null,
+      section: "must_have" as const,
+      targetOrdinal: 1,
+    },
+  ])(
+    "fails a schema-valid source or target mismatch before persistence %#",
+    async (proposal) => {
+      const completeRoleBrainDiff = vi.fn();
+      const failRoleBrainDiff = vi
+        .fn()
+        .mockResolvedValue({ outcome: "failed" });
+
+      await expect(
+        runRoleBrainDiff(
+          port({
+            claimRoleBrainDiff: vi.fn().mockResolvedValue({
+              claim,
+              outcome: "claimed",
+            }),
+            completeRoleBrainDiff,
+            failRoleBrainDiff,
+          }),
+          extractor({ proposals: [proposal] }),
+          ids.jobId,
+        ),
+      ).resolves.toMatchObject({ outcome: "failed", proposalCount: 0 });
+      expect(completeRoleBrainDiff).not.toHaveBeenCalled();
+      expect(failRoleBrainDiff).toHaveBeenCalledWith(
+        expect.objectContaining({
+          errorCode: "role_brain_diff_evidence_invalid",
+          retryable: false,
+        }),
+      );
+    },
+  );
 });
 
 describe("Role Brain diff member use cases", () => {

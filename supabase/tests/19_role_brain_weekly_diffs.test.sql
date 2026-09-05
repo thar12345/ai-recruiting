@@ -1,6 +1,6 @@
 begin;
 
-select plan(38);
+select plan(43);
 
 select ok(
   exists (
@@ -96,6 +96,16 @@ select ok(
     'SELECT,INSERT,UPDATE,DELETE'
   ),
   'runtime roles receive no direct weekly-diff table access'
+);
+
+select results_eq(
+  $$select version_number, provider, model_default,
+      output_schema_json #>> '{properties,proposals,items,properties,evidenceLineNumbers,uniqueItems}',
+      activated_at is not null and retired_at is null
+    from app.ai_prompt_versions
+    where capability = 'role_brain_weekly_diff'$$,
+  $$values (1, 'openai'::text, 'gpt-5.6-luna'::text, 'true'::text, true)$$,
+  'weekly diffs pin the reviewed model and immutable runtime schema'
 );
 
 insert into auth.users (id)
@@ -782,6 +792,83 @@ select is(
   ),
   2,
   'all-rejected review leaves immutable Brain history unchanged'
+);
+
+insert into app.intake_transcripts (
+  id, role_id, version_number, source_kind, raw_text, captured_at,
+  content_checksum, created_by_member_id
+) values (
+  '00000000-0000-4000-8000-000000001954',
+  '00000000-0000-4000-8000-000000001931', 4, 'granola_paste',
+  'Synthetic comparison that will lose its base.', '2026-09-04 12:00:00+00',
+  pg_catalog.repeat('4', 64), '00000000-0000-4000-8000-000000001911'
+);
+insert into app.transcript_lines (
+  id, transcript_id, line_number, speaker_label, text, content_checksum
+) values (
+  '00000000-0000-4000-8000-000000001967',
+  '00000000-0000-4000-8000-000000001954', 1, 'Hiring manager',
+  'This comparison must not overwrite a later Brain edit.',
+  pg_catalog.repeat('5', 64)
+);
+select change_set_id::text as stale_change_set_id,
+  job_id::text as stale_job_id, ai_run_id::text as stale_ai_run_id
+from private.request_role_brain_diff(
+  '00000000-0000-4000-8000-000000001911',
+  '00000000-0000-4000-8000-000000001901',
+  '00000000-0000-4000-8000-000000001931',
+  '00000000-0000-4000-8000-000000001954',
+  :'applied_version_id'::uuid, 2,
+  '00000000-0000-4000-8000-000000001918',
+  '00000000-0000-4000-8000-000000001919'
+) \gset
+select is((select outcome from private.claim_role_brain_diff(
+    :'stale_job_id'::uuid) limit 1), 'claimed',
+  'the diff claims the exact requested Brain and transcript pins');
+
+insert into app.role_brain_versions (
+  id, role_brain_id, version_number, parent_version_id, source,
+  schema_version, content_checksum, section_coverage_json,
+  transcript_id, created_by_member_id
+) values (
+  '00000000-0000-4000-8000-000000001973',
+  '00000000-0000-4000-8000-000000001941', 3,
+  :'applied_version_id'::uuid, 'human_edit', 1, pg_catalog.repeat('6', 64),
+  '{"must_have":"not_covered","nice_to_have":"not_covered","anti_pattern":"not_covered","target_company":"not_covered","target_background":"not_covered","salary_band":"not_covered","location_rule":"not_covered","seniority":"not_covered","selling_point":"not_covered"}'::jsonb,
+  '00000000-0000-4000-8000-000000001954',
+  '00000000-0000-4000-8000-000000001911'
+);
+update app.role_brains set
+  current_version_id = '00000000-0000-4000-8000-000000001973',
+  lock_version = lock_version + 1
+where id = '00000000-0000-4000-8000-000000001941';
+
+select is((select outcome from private.complete_role_brain_diff(
+    :'stale_job_id'::uuid, :'stale_ai_run_id'::uuid,
+    :'stale_change_set_id'::uuid,
+    '00000000-0000-4000-8000-000000001954',
+    '{"proposals":[]}'::jsonb, '[]'::jsonb, 10, 5, 0
+  )), 'stale',
+  'a Brain edit that wins after claim fences late diff completion');
+select results_eq(
+  pg_catalog.format($$select set_row.status::text, job_row.status::text,
+      run_row.status::text,
+      (select count(*)::integer from app.role_brain_change_proposals
+        where change_set_id = set_row.id)
+    from app.role_brain_change_sets as set_row
+    join app.job_runs as job_row on job_row.subject_id = set_row.id
+    join app.ai_runs as run_row on run_row.id = set_row.ai_run_id
+    where set_row.id = %L::uuid$$, :'stale_change_set_id'),
+  $$values ('stale'::text, 'processing'::text, 'processing'::text, 0)$$,
+  'stale completion retains the claimed recovery boundary without proposals'
+);
+select results_eq(
+  $$select current_version_id, latest_approved_version_id
+    from app.role_brains
+    where id = '00000000-0000-4000-8000-000000001941'$$,
+  $$values ('00000000-0000-4000-8000-000000001973'::uuid,
+    '00000000-0000-4000-8000-000000001971'::uuid)$$,
+  'late completion preserves the winning edit and prior approved pointer'
 );
 
 select * from finish();

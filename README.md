@@ -189,8 +189,10 @@ separately authorized canary. Initial extraction claims carry a database-enforce
 two-minute lease and token through completion or failure. A superseded pending
 request or expired claim is retained as terminal history; the visible Retry action
 atomically retires that exact attempt before creating one fresh durable request.
-A later transcript can be compared with the exact current
-Brain to create reviewable grounded add/change/remove proposals. Active Members
+A later transcript can be compared with the exact current Brain through the same
+foreground, non-stored, non-truncating request contract and provider-only schema
+projection. Duplicate evidence remains rejected at the runtime boundary. The
+worker creates reviewable grounded add/change/remove proposals. Active Members
 accept or reject each proposal explicitly; applying accepted proposals creates
 at most one new unapproved human-edit version, while all rejected creates none.
 Generation never changes Brain pointers, and apply preserves the prior approval

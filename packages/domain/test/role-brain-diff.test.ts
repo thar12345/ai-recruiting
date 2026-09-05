@@ -156,6 +156,61 @@ describe("groundRoleBrainDiff", () => {
       error: { code: "role_brain_diff_duplicate_target", kind: "validation" },
       ok: false,
     });
+
+    expect(
+      groundRoleBrainDiff(
+        changeSetId,
+        output([
+          {
+            evidenceLineNumbers: [2],
+            operation: "add",
+            proposedDisplayText: "Toronto based",
+            section: "location_rule",
+            targetOrdinal: null,
+          },
+          {
+            evidenceLineNumbers: [2],
+            operation: "add",
+            proposedDisplayText: "Ｔｏｒｏｎｔｏ ｂａｓｅｄ",
+            section: "location_rule",
+            targetOrdinal: null,
+          },
+        ]),
+        base,
+        lines,
+      ),
+    ).toEqual({
+      error: {
+        code: "role_brain_diff_duplicate_addition",
+        kind: "validation",
+      },
+      ok: false,
+    });
+  });
+
+  it("rejects duplicate evidence even when every line exists", () => {
+    expect(
+      groundRoleBrainDiff(
+        changeSetId,
+        output([
+          {
+            evidenceLineNumbers: [1, 1],
+            operation: "change",
+            proposedDisplayText: "Seven years of TypeScript",
+            section: "must_have",
+            targetOrdinal: 1,
+          },
+        ]),
+        base,
+        lines,
+      ),
+    ).toEqual({
+      error: {
+        code: "role_brain_diff_duplicate_evidence",
+        kind: "validation",
+      },
+      ok: false,
+    });
   });
 });
 
@@ -221,5 +276,40 @@ describe("Role Brain diff decisions and projection", () => {
         stableKey: `location_rule:weekly:${changeSetId}:3`,
       }),
     ]);
+  });
+
+  it("leaves the exact base unchanged when every proposal is rejected", () => {
+    const grounded = groundRoleBrainDiff(
+      changeSetId,
+      output([
+        {
+          evidenceLineNumbers: [1],
+          operation: "change",
+          proposedDisplayText: "Seven years of TypeScript",
+          section: "must_have",
+          targetOrdinal: 1,
+        },
+        {
+          evidenceLineNumbers: [2],
+          operation: "remove",
+          proposedDisplayText: null,
+          section: "location_rule",
+          targetOrdinal: 1,
+        },
+      ]),
+      base,
+      lines,
+    );
+    if (!grounded.ok) throw new Error("fixture did not ground");
+
+    expect(
+      applyAcceptedRoleBrainDiff(
+        base,
+        grounded.value.map((proposal) => ({
+          ...proposal,
+          decision: "rejected" as const,
+        })),
+      ),
+    ).toEqual(base);
   });
 });

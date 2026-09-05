@@ -147,6 +147,48 @@ describe("weekly Role Brain diff workflow", () => {
         ],
       }),
     );
+    expect(port.applyRoleBrainDiff).not.toHaveBeenCalled();
+    expect(port.decideRoleBrainDiff).not.toHaveBeenCalled();
+  });
+
+  it("persists a no-change completion without applying or approving anything", async () => {
+    const port = database({
+      completeRoleBrainDiff: vi.fn().mockResolvedValue({
+        outcome: "completed",
+        proposalCount: 0,
+      }),
+    });
+    const extractor: RoleBrainDiffExtractorPort = {
+      extractDiff: vi.fn().mockResolvedValue({
+        costMinor: 0,
+        inputTokenCount: 10,
+        outcome: "succeeded",
+        output: { proposals: [] },
+        outputTokenCount: 5,
+      }),
+    };
+    const fn = createGenerateRoleBrainDiff(
+      new Inngest({ id: "role-brain-no-change-test", isDev: true }),
+      port,
+      extractor,
+    );
+
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [event],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      changeSetId: ids.changeSetId,
+      jobId: ids.jobId,
+      outcome: "completed",
+      proposalCount: 0,
+    });
+    expect(port.completeRoleBrainDiff).toHaveBeenCalledWith(
+      expect.objectContaining({ proposals: [] }),
+    );
+    expect(port.applyRoleBrainDiff).not.toHaveBeenCalled();
+    expect(port.decideRoleBrainDiff).not.toHaveBeenCalled();
   });
 
   it("fails the sensitive step so Inngest retries a credit or rate limit", async () => {

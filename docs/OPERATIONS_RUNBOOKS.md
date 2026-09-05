@@ -905,6 +905,17 @@ counts. Do not copy transcript or output content into the report. A14 remains
 separately authorized paid work; this compatibility review made no provider
 call.
 
+Weekly Role Brain comparison uses the same model and request settings. Its
+provider-only projection removes `uniqueItems` from the pinned schema while Zod
+and grounding continue to reject duplicate evidence, duplicate targets,
+equivalent additions, unknown ordinals, and cross-transcript line numbers. A
+successful worker completion may only create a reviewable or explicit no-change
+change set; Member decisions and apply remain separate protected commands. If a
+Brain edit wins after claim, completion makes the change set stale without
+proposals or pointer changes. The claimed Job and AI Run remain processing in
+this state until A07a supplies fenced expiry and recovery; do not edit them or
+replay the stale completion manually.
+
 Initial extraction claims expire after 120 seconds. `stale_superseded` means a newer immutable transcript won before provider work; `claim_lease_expired` means
 the exact processing token can no longer complete. In either state, use the Role
 Brain Retry control once. It locks the active Member, Role, Company, Brain,

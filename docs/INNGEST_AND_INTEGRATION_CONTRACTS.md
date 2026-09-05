@@ -230,6 +230,14 @@ the protected Member request retires it and creates one lineage-linked successor
 up to six recovery generations. The read projection exposes superseded and
 expired attempts as controlled retry states before that atomic recovery write.
 
+The weekly Role Brain diff worker also sends one foreground, non-streaming,
+non-stored request with disabled truncation. Its provider projection removes
+unsupported `uniqueItems` while the immutable prompt pin and runtime duplicate
+checks remain unchanged. Generation can persist only reviewable proposals; it
+cannot decide, apply, approve, or move a Brain pointer. If the base changes after
+claim, completion marks the change set stale and cannot persist proposals. Its
+claimed Job and AI Run recovery remains the explicit A07a boundary.
+
 Every provider call has an `AbortSignal` and explicit timeout. Initial HTTP timeouts are 10 seconds for interactive provider calls and 30 seconds for search/AI requests; longer operations must be asynchronous provider jobs or separate durable steps.
 
 ## Transactional outbox dispatcher
