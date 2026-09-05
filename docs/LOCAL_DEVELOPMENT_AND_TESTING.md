@@ -337,6 +337,36 @@ The preflight requires
 It creates `docs/LOCAL_AI_ACCOUNT_CANARY_PARTITION_RESOLUTION_EVIDENCE.json`
 before the request and cannot replay any earlier cohort.
 
+The partition-resolution generation case passed provider schema and application
+semantic review. The first Strategy-agent canary then passed its provider schema
+but failed the exact semantic review, so the cohort stopped. The immutable report
+records 3,784 input and 636 output tokens for generation at US$0.0152, then 5,725
+input and 410 output tokens for the agent at US$0.01637; neither call used tools.
+No provider output is retained. The checked request requires a representable
+one-level Criteria increase plus citations to both the requesting Member message
+and the existing Strategy item. Agent prompt v1 did not state that after-state and
+source closure precisely. Inactive agent prompt v2 does, while reusing the exact
+reviewed provider schema and preserving application validation.
+
+The agent-resolution cohort contains only `strategy-agent-grounded-v2`; it never
+replays the accepted Strategy generation request. It reserves the first Company
+request's unknown usage at US$2.1472, all observed usage at US$0.1269444, the one
+direct agent call at US$0.475136, and all six A15 logical jobs at US$33.8540544.
+Its US$36.6033348 worst case remains below the US$45 H3 cap.
+
+After the agent v2 migration and continuation tooling are committed and their
+checks pass, keep consumers stopped and run exactly:
+
+```sh
+pnpm local:ai:canary -- resolve-agent --confirm-reviewed-a14-agent-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+The preflight requires
+`docs/LOCAL_AI_ACCOUNT_CANARY_PARTITION_RESOLUTION_EVIDENCE.json` to match
+SHA-256 `91a38ddac26b71c895afeae0938def244fa001b5b89931dd860e4bec8001daea`.
+It creates `docs/LOCAL_AI_ACCOUNT_CANARY_AGENT_RESOLUTION_EVIDENCE.json` before
+the request and cannot replay any earlier case.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt

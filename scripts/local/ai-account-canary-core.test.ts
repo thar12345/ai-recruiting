@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  agentResolutionCanaryRunPlan,
   canaryCases,
   canaryCapUsd,
   canaryReservation,
@@ -198,6 +199,23 @@ describe("local AI account canary core", () => {
     });
   });
 
+  it("reserves observed partition usage and only the rejected agent call", () => {
+    assert.deepEqual(
+      agentResolutionCanaryRunPlan.cases.map(({ id }) => id),
+      ["strategy-agent-grounded-v2"],
+    );
+    assert.deepEqual(agentResolutionCanaryRunPlan.reservation, {
+      a14Usd: 0.475136,
+      a15LogicalJobs: 6,
+      a15MaximumProviderExecutions: 36,
+      a15Usd: 33.8540544,
+      capUsd: 45,
+      priorObservedUsd: 0.1269444,
+      priorUnknownMaximumUsd: 2.1472,
+      totalUsd: 36.6033348,
+    });
+  });
+
   it("requires the exact predecessor evidence before a continuation", async () => {
     const harness = dependencies(
       ready({ predecessorVerified: false, remainingBudgetUsd: 45 }),
@@ -302,6 +320,20 @@ describe("local AI account canary core", () => {
       "strategy-agent-synthetic-v1",
     ]);
     assert(!harness.caseIds.includes("strategy-generation-grounded-v3"));
+  });
+
+  it("resolves the agent without replaying accepted Strategy generation", async () => {
+    const harness = dependencies(ready({ remainingBudgetUsd: 45 }));
+    const result = await runCanary(
+      "execute",
+      commit,
+      authorization,
+      harness.value,
+      agentResolutionCanaryRunPlan,
+    );
+    assert.equal(result.status, "passed");
+    assert.deepEqual(harness.caseIds, ["strategy-agent-grounded-v2"]);
+    assert(!harness.caseIds.includes("strategy-generation-partitioned-v4"));
   });
 
   for (const [name, state, expected] of [

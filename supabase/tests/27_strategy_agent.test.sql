@@ -493,7 +493,7 @@ insert into app.ai_prompt_versions(
   id,capability,version_number,provider,model_default,prompt_template,
   output_schema_json,schema_hash
 ) values (
-  '00000000-0000-4000-9000-000000002791','strategy_agent_response',2,
+  '00000000-0000-4000-9000-000000002791','strategy_agent_response',12,
   'pgtap','pgtap-strategy-agent','Use only supplied synthetic history.',
   '{"type":"object"}'::jsonb,pg_catalog.repeat('c',64)
 );
@@ -837,7 +837,7 @@ insert into app.ai_prompt_versions(
   id,capability,version_number,provider,model_default,prompt_template,
   output_schema_json,schema_hash,activated_at
 ) values (
-  '00000000-0000-4000-9000-000000002799','strategy_agent_response',3,
+  '00000000-0000-4000-9000-000000002799','strategy_agent_response',13,
   'pgtap','pgtap-strategy-agent-v2','Synthetic replacement prompt.',
   '{"type":"object"}'::jsonb,pg_catalog.repeat('d',64),
   pg_catalog.transaction_timestamp()

@@ -47,14 +47,14 @@ export const reviewedLocalStrategyPrompts: readonly ReviewedPromptExpectation[] 
     }),
     Object.freeze({
       capability: "strategy_agent_response",
-      id: "a4000000-0000-4000-8000-000000000004",
+      id: "a4000000-0000-4000-8000-000000000007",
       model: "gpt-5.6-terra",
       provider: "openai" as const,
       schemaHash:
         "a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395",
       templateHash:
-        "981da1523bd6b18826f322ece04d7397e2226125e2ec06b01fb699413c7f9d4f",
-      version: 1,
+        "4aae4adafd570c893069a8c8eeaacda05b946136b585f582834bd43b6a3e46ee",
+      version: 2,
     }),
   ]);
 

@@ -26,6 +26,8 @@ import {
   normalizeOpenAiCredential,
 } from "./ai-config.js";
 import {
+  agentResolutionCanaryCapUsd,
+  agentResolutionCanaryCases,
   canaryCapUsd,
   canaryCases,
   continuationCanaryCapUsd,
@@ -94,6 +96,11 @@ export const localAiCanaryPartitionResolutionEvidencePath = path.join(
   "docs",
   "LOCAL_AI_ACCOUNT_CANARY_PARTITION_RESOLUTION_EVIDENCE.json",
 );
+export const localAiCanaryAgentResolutionEvidencePath = path.join(
+  localSupabaseIdentity.workdir,
+  "docs",
+  "LOCAL_AI_ACCOUNT_CANARY_AGENT_RESOLUTION_EVIDENCE.json",
+);
 export const localAiCanaryPredecessorEvidenceSha256 =
   "0de333614c6b6113486ab63984de8a1fd13fda7b93fde77ca91d952633ce331d";
 export const localAiCanaryContinuationEvidenceSha256 =
@@ -104,7 +111,10 @@ export const localAiCanaryStrategyResolutionEvidenceSha256 =
   "2af9952a574e185e7dff8d32b1a1da4477bac6a5f6e4cfd493b579ca076b223a";
 export const localAiCanaryPromptResolutionEvidenceSha256 =
   "d8bb6081f4130ac67e604e1804feb710111b0106938de316a0f5fe84c61e0b91";
+export const localAiCanaryPartitionResolutionEvidenceSha256 =
+  "91a38ddac26b71c895afeae0938def244fa001b5b89931dd860e4bec8001daea";
 export type LocalAiCanaryPhase =
+  | "agent_resolution"
   | "continuation"
   | "initial"
   | "partition_resolution"
@@ -116,7 +126,7 @@ const promptIds = [
   "a2000000-0000-4000-8000-000000000002",
   "a3000000-0000-4000-8000-000000000001",
   "a4000000-0000-4000-8000-000000000006",
-  "a4000000-0000-4000-8000-000000000004",
+  "a4000000-0000-4000-8000-000000000007",
 ] as const;
 // prettier-ignore
 const promptExpectations = Object.freeze([
@@ -124,7 +134,7 @@ const promptExpectations = Object.freeze([
   ["role_brain_weekly_diff", promptIds[1], "gpt-5.6-luna", "ae43df6c438a030e05a0e493e75c6b14d469940b940e1b4a66f97f6409dfda82", "ae43df6c438a030e05a0e493e75c6b14d469940b940e1b4a66f97f6409dfda82", "185557d94aeced4a2893162ec2163668b150cb2c1e1324a934c75de17eea37ef", 1],
   ["company_brain_generation", promptIds[2], "gpt-5.6-luna", "bd7be4d5304fa6ffd5265231b17adeb9c6bfc57b0636e20af947cf0f1897b87f", "bd7be4d5304fa6ffd5265231b17adeb9c6bfc57b0636e20af947cf0f1897b87f", "61a553c1306b5316445e61bb83662d808133cdfdd761349dc3318b1d9ac19351", 1],
   ["strategy_generation", promptIds[3], "gpt-5.6-terra", "a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf", "a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf", "ad785936b870d5bf0bd82cce8e3a840728a11c227578c64028f3cbb97c2b1517", 3],
-  ["strategy_agent_response", promptIds[4], "gpt-5.6-terra", "a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395", "a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395", "981da1523bd6b18826f322ece04d7397e2226125e2ec06b01fb699413c7f9d4f", 1],
+  ["strategy_agent_response", promptIds[4], "gpt-5.6-terra", "a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395", "a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395", "4aae4adafd570c893069a8c8eeaacda05b946136b585f582834bd43b6a3e46ee", 2],
 ] as const);
 export const localAiCanaryPromptPins = Object.freeze(
   promptExpectations.map(
@@ -292,7 +302,7 @@ function contextSizeMatches(context: LocalAiCanaryContext): boolean {
     if (id === "role-brain-initial-synthetic-v1") return context.roleRequest;
     if (id === "role-brain-diff-synthetic-v1") return context.diffRequest;
     if (id.startsWith("strategy-generation-")) return context.generationInput;
-    if (id === "strategy-agent-synthetic-v1") return context.agentInput;
+    if (id.startsWith("strategy-agent-")) return context.agentInput;
     return id === "company-brain-honest-unknown-v1"
       ? context.companyUnknown
       : id.startsWith("company-brain-")
@@ -305,6 +315,7 @@ function contextSizeMatches(context: LocalAiCanaryContext): boolean {
     ...strategyResolutionCanaryCases,
     ...promptResolutionCanaryCases,
     ...partitionResolutionCanaryCases,
+    ...agentResolutionCanaryCases,
   ].every(
     (item) =>
       Buffer.byteLength(JSON.stringify(input(item.id)), "utf8") <=
@@ -434,6 +445,7 @@ export async function collectLocalAiCanaryPreflight(
   phase: LocalAiCanaryPhase = "initial",
 ): Promise<LocalAiCanaryPreflight> {
   const remainingBudgetUsd = {
+    agent_resolution: agentResolutionCanaryCapUsd,
     continuation: continuationCanaryCapUsd,
     initial: canaryCapUsd,
     partition_resolution: partitionResolutionCanaryCapUsd,
@@ -513,6 +525,7 @@ export async function collectLocalAiCanaryPreflight(
       consumersStopped &&
       trackedCodeMatches(expectedCommit);
     const evidencePath = {
+      agent_resolution: localAiCanaryAgentResolutionEvidencePath,
       continuation: localAiCanaryContinuationEvidencePath,
       initial: localAiCanaryEvidencePath,
       partition_resolution: localAiCanaryPartitionResolutionEvidencePath,
@@ -543,10 +556,15 @@ export async function collectLocalAiCanaryPreflight(
                     path: localAiCanaryStrategyResolutionEvidencePath,
                     sha256: localAiCanaryStrategyResolutionEvidenceSha256,
                   })
-                : Object.freeze({
-                    path: localAiCanaryPromptResolutionEvidencePath,
-                    sha256: localAiCanaryPromptResolutionEvidenceSha256,
-                  });
+                : phase === "partition_resolution"
+                  ? Object.freeze({
+                      path: localAiCanaryPromptResolutionEvidencePath,
+                      sha256: localAiCanaryPromptResolutionEvidenceSha256,
+                    })
+                  : Object.freeze({
+                      path: localAiCanaryPartitionResolutionEvidencePath,
+                      sha256: localAiCanaryPartitionResolutionEvidenceSha256,
+                    });
     const [predecessorVerified, priorExecution] = await Promise.all([
       predecessor === null
         ? Promise.resolve(true)

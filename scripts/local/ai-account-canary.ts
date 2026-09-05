@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { open, rename } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   normalizeStrategyGenerationProviderOutput,
@@ -21,6 +22,8 @@ import {
 } from "@provena/domain";
 
 import {
+  agentResolutionCanaryCases,
+  agentResolutionCanaryRunPlan,
   canaryCases,
   continuationCanaryCases,
   continuationCanaryRunPlan,
@@ -43,10 +46,12 @@ import {
 } from "./ai-account-canary-core.js";
 import {
   collectLocalAiCanaryPreflight,
+  localAiCanaryAgentResolutionEvidencePath,
   localAiCanaryContinuationEvidencePath,
   localAiCanaryContinuationEvidenceSha256,
   localAiCanaryEvidencePath,
   localAiCanaryPartitionResolutionEvidencePath,
+  localAiCanaryPartitionResolutionEvidenceSha256,
   localAiCanaryPredecessorEvidenceSha256,
   localAiCanaryPromptResolutionEvidencePath,
   localAiCanaryPromptResolutionEvidenceSha256,
@@ -215,16 +220,50 @@ function generationSemantic(
   );
 }
 
-function agentSemantic(
+type AgentSemanticErrorCode =
+  | "expected_proposed_change"
+  | "member_source_missing"
+  | "requested_change_invalid"
+  | "source_outside_input"
+  | "strategy_item_source_missing";
+
+export function agentSemanticReview(
   output: unknown,
   input: ExactStrategyAgentInput,
-): boolean {
+): AgentSemanticErrorCode | null {
   const parsed = strategyAgentOutcomeV1Schema.safeParse(output);
-  if (!parsed.success || parsed.data.kind !== "proposed_change") return false;
+  if (!parsed.success || parsed.data.kind !== "proposed_change") {
+    return "expected_proposed_change";
+  }
   const proposal = parsed.data.proposal;
   const earlyStage = proposal.criteria?.items.find(
     (item) => item.id === "early_stage",
   );
+  const expectedCriteria = Object.freeze({
+    ...input.strategy.content.criteria,
+    items: Object.freeze(
+      input.strategy.content.criteria.items.map((item) =>
+        item.id === "early_stage"
+          ? Object.freeze({
+              ...item,
+              magnitude: 3 as const,
+              weightLabel: "high" as const,
+            })
+          : item,
+      ),
+    ),
+  });
+  if (
+    proposal.changedBlocks.length !== 1 ||
+    proposal.changedBlocks[0] !== "criteria" ||
+    proposal.filters !== null ||
+    proposal.criteria === null ||
+    earlyStage?.magnitude !== 3 ||
+    earlyStage.weightLabel !== "high" ||
+    !isDeepStrictEqual(proposal.criteria, expectedCriteria)
+  ) {
+    return "requested_change_invalid";
+  }
   const allSources = [...parsed.data.sources, ...proposal.sources];
   const sourceAllowed = allSources.every((source) => {
     if (source.sourceKind === "role_brain_item") {
@@ -250,23 +289,27 @@ function agentSemantic(
       )
     );
   });
-  return (
-    proposal.changedBlocks.includes("criteria") &&
-    earlyStage?.magnitude === 3 &&
-    earlyStage.weightLabel === "high" &&
-    sourceAllowed &&
-    allSources.some(
+  if (!sourceAllowed) return "source_outside_input";
+  if (
+    !allSources.some(
       (source) =>
         source.sourceKind === "member_message" && source.sequenceNumber === 1,
-    ) &&
-    allSources.some(
+    )
+  ) {
+    return "member_source_missing";
+  }
+  if (
+    !allSources.some(
       (source) =>
         source.sourceKind === "strategy_item" &&
         source.block === "criteria" &&
         source.itemKey === "early_stage" &&
         source.versionNumber === input.strategy.versionNumber,
     )
-  );
+  ) {
+    return "strategy_item_source_missing";
+  }
+  return null;
 }
 
 async function createSystemInvoker(
@@ -350,10 +393,14 @@ async function createSystemInvoker(
     const accepted =
       outcome.outcome === "succeeded" &&
       strategyAgentOutcomeV1Schema.safeParse(outcome.output).success;
+    const semanticError = accepted
+      ? agentSemanticReview(outcome.output, context.agentInput)
+      : null;
     return normalized(
       outcome,
       accepted,
-      accepted && agentSemantic(outcome.output, context.agentInput),
+      accepted && semanticError === null,
+      semanticError === null ? null : `agent_semantic:${semanticError}`,
     );
   };
 }
@@ -363,6 +410,7 @@ function evidenceContents(
   cases: readonly CanaryCasePlan[],
   formatVersion:
     | "local-ai-account-canary-continuation-v1"
+    | "local-ai-account-canary-agent-resolution-v1"
     | "local-ai-account-canary-partition-resolution-v1"
     | "local-ai-account-canary-resolution-v1"
     | "local-ai-account-canary-prompt-resolution-v1"
@@ -493,15 +541,25 @@ function systemDependencies(
                       sha256: localAiCanaryStrategyResolutionEvidenceSha256,
                     },
                   )
-                : evidenceWriter(
-                    localAiCanaryPartitionResolutionEvidencePath,
-                    partitionResolutionCanaryCases,
-                    "local-ai-account-canary-partition-resolution-v1",
-                    {
-                      path: "docs/LOCAL_AI_ACCOUNT_CANARY_PROMPT_RESOLUTION_EVIDENCE.json",
-                      sha256: localAiCanaryPromptResolutionEvidenceSha256,
-                    },
-                  ),
+                : phase === "partition_resolution"
+                  ? evidenceWriter(
+                      localAiCanaryPartitionResolutionEvidencePath,
+                      partitionResolutionCanaryCases,
+                      "local-ai-account-canary-partition-resolution-v1",
+                      {
+                        path: "docs/LOCAL_AI_ACCOUNT_CANARY_PROMPT_RESOLUTION_EVIDENCE.json",
+                        sha256: localAiCanaryPromptResolutionEvidenceSha256,
+                      },
+                    )
+                  : evidenceWriter(
+                      localAiCanaryAgentResolutionEvidencePath,
+                      agentResolutionCanaryCases,
+                      "local-ai-account-canary-agent-resolution-v1",
+                      {
+                        path: "docs/LOCAL_AI_ACCOUNT_CANARY_PARTITION_RESOLUTION_EVIDENCE.json",
+                        sha256: localAiCanaryPartitionResolutionEvidenceSha256,
+                      },
+                    ),
   });
 }
 
@@ -519,7 +577,8 @@ export async function runCanaryCli(
       mode !== "resolve" &&
       mode !== "resolve-strategy" &&
       mode !== "resolve-prompt" &&
-      mode !== "resolve-partition") ||
+      mode !== "resolve-partition" &&
+      mode !== "resolve-agent") ||
     (mode === "preview" && parsedArguments.length !== 1) ||
     (mode === "execute" &&
       (parsedArguments.length !== 5 ||
@@ -538,10 +597,14 @@ export async function runCanaryCli(
         parsedArguments[1] !== "--confirm-reviewed-a14-prompt-resolution")) ||
     (mode === "resolve-partition" &&
       (parsedArguments.length !== 5 ||
-        parsedArguments[1] !== "--confirm-reviewed-a14-partition-resolution"))
+        parsedArguments[1] !==
+          "--confirm-reviewed-a14-partition-resolution")) ||
+    (mode === "resolve-agent" &&
+      (parsedArguments.length !== 5 ||
+        parsedArguments[1] !== "--confirm-reviewed-a14-agent-resolution"))
   ) {
     console.error(
-      "Usage: pnpm local:ai:canary -- preview | execute --confirm-reviewed-a14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-a14-continuation <commit> workspace-owner workflows-openai-project | resolve --confirm-reviewed-a14-resolution <commit> workspace-owner workflows-openai-project | resolve-strategy --confirm-reviewed-a14-strategy-resolution <commit> workspace-owner workflows-openai-project | resolve-prompt --confirm-reviewed-a14-prompt-resolution <commit> workspace-owner workflows-openai-project | resolve-partition --confirm-reviewed-a14-partition-resolution <commit> workspace-owner workflows-openai-project",
+      "Usage: pnpm local:ai:canary -- preview | execute --confirm-reviewed-a14 <commit> workspace-owner workflows-openai-project | continue --confirm-reviewed-a14-continuation <commit> workspace-owner workflows-openai-project | resolve --confirm-reviewed-a14-resolution <commit> workspace-owner workflows-openai-project | resolve-strategy --confirm-reviewed-a14-strategy-resolution <commit> workspace-owner workflows-openai-project | resolve-prompt --confirm-reviewed-a14-prompt-resolution <commit> workspace-owner workflows-openai-project | resolve-partition --confirm-reviewed-a14-partition-resolution <commit> workspace-owner workflows-openai-project | resolve-agent --confirm-reviewed-a14-agent-resolution <commit> workspace-owner workflows-openai-project",
     );
     return 2;
   }
@@ -558,7 +621,9 @@ export async function runCanaryCli(
             ? "prompt_resolution"
             : mode === "resolve-partition"
               ? "partition_resolution"
-              : "initial";
+              : mode === "resolve-agent"
+                ? "agent_resolution"
+                : "initial";
   const result = await runCanary(
     live ? "execute" : "preview",
     expectedCommit,
@@ -577,7 +642,9 @@ export async function runCanaryCli(
             ? promptResolutionCanaryRunPlan
             : phase === "partition_resolution"
               ? partitionResolutionCanaryRunPlan
-              : initialCanaryRunPlan,
+              : phase === "agent_resolution"
+                ? agentResolutionCanaryRunPlan
+                : initialCanaryRunPlan,
   );
   console.log(JSON.stringify(result, null, 2));
   return result.status === "passed" || result.status === "preview" ? 0 : 1;
