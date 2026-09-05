@@ -74,12 +74,12 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The eighteen-function list contains the triggerless PII-free canary, the
+The twenty-function list contains the triggerless PII-free canary, the
 mutually exclusive generic, A2, A3, and A4 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator, the fenced
-Strategy generator and Strategy agent, their five SDK-registered terminal
-failure handlers, the Company Brain refresh scheduler, `reconcile-provider-v1`,
-and `provision-role-sending-v1`. The route builds the Instantly adapter from
+Strategy generator and Strategy agent, `draft-campaign-copy-v1`, their six
+SDK-registered terminal failure handlers, the Company Brain refresh scheduler,
+`reconcile-provider-v1`, and `provision-role-sending-v1`. The route builds the Instantly adapter from
 `lib/sending-infrastructure.ts` once per request and hands the reconciler and
 provisioner `null` when `INSTANTLY_API_KEY` is absent. `pnpm test:integration`
 verifies that exact registry through the local Inngest server, invokes the

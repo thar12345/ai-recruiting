@@ -96,11 +96,11 @@ uses injected fakes. No hosted A3 rollout or live OpenAI call was performed by
 the implementation stack.
 
 The generic, A2, A3, and A4 dispatchers are mutually exclusive. The complete
-checked Inngest route registers eighteen functions, including the four
+checked Inngest route registers twenty functions, including the four
 dispatchers, the two Role Brain generators, Company Brain generator, Strategy
-generator and Strategy agent, their five SDK failure handlers, the Company
-refresh scheduler, Instantly reconciler and sending provisioner, and
-infrastructure canary. A4 owns
+generator and Strategy agent, the campaign copy drafter, their six SDK failure
+handlers, the Company refresh scheduler, Instantly reconciler and sending
+provisioner, and infrastructure canary. A4 owns
 exactly two IDs-only events: Strategy generation and agent response. Its workers
 reload pinned inputs inside sensitive steps and are exercised against the real
 local database only with injected test fakes. Production composition selects
