@@ -12,6 +12,7 @@ import {
   resolutionCanaryRunPlan,
   runCanary,
   strategyResolutionCanaryRunPlan,
+  workflowAcceptanceRunPlan,
   type CanaryCaseId,
   type CanaryDependencies,
   type CanaryInvocation,
@@ -94,6 +95,30 @@ describe("local AI account canary core", () => {
         { inputTokenLimit: 5_250_000, requestByteLimit: 4_096 },
       ],
     );
+  });
+
+  it("reserves the final six workflows after all observed A14 usage", () => {
+    assert.deepEqual(
+      workflowAcceptanceRunPlan.cases.map(({ id }) => id),
+      [
+        "role-brain-initial-synthetic-v1",
+        "role-brain-diff-synthetic-v1",
+        "company-brain-public-openai-grounding-v2",
+        "company-brain-honest-unknown-v1",
+        "strategy-generation-partitioned-v4",
+        "strategy-agent-grounded-v2",
+      ],
+    );
+    assert.deepEqual(workflowAcceptanceRunPlan.reservation, {
+      a14Usd: 0,
+      a15LogicalJobs: 6,
+      a15MaximumProviderExecutions: 36,
+      a15Usd: 33.8540544,
+      capUsd: 45,
+      priorObservedUsd: 0.1432784,
+      priorUnknownMaximumUsd: 2.1472,
+      totalUsd: 36.1445328,
+    });
   });
 
   it("keeps preview provider-free even when a credential is available", async () => {

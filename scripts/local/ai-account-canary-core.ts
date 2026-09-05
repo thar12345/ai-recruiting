@@ -121,6 +121,14 @@ export const agentResolutionCanaryCases = Object.freeze([
     id: "strategy-agent-grounded-v2" as const,
   }),
 ] satisfies readonly CanaryCasePlan[]);
+export const workflowAcceptanceCases = Object.freeze([
+  canaryCases[0]!,
+  canaryCases[1]!,
+  resolutionCanaryCases[0]!,
+  canaryCases[3]!,
+  partitionResolutionCanaryCases[0]!,
+  agentResolutionCanaryCases[0]!,
+] satisfies readonly CanaryCasePlan[]);
 export interface CanaryUsage {
   readonly inputTokens: number;
   readonly outputTokens: number;
@@ -206,6 +214,7 @@ export const strategyResolutionCanaryCapUsd = 45;
 export const promptResolutionCanaryCapUsd = 45;
 export const partitionResolutionCanaryCapUsd = 45;
 export const agentResolutionCanaryCapUsd = 45;
+export const workflowAcceptanceCapUsd = 45;
 const longContextThreshold = 272_000;
 const workflowAttempts = 6;
 
@@ -273,6 +282,9 @@ const partitionResolutionPriorObservedUsd = roundedUsd(
 );
 const agentResolutionPriorObservedUsd = roundedUsd(
   partitionResolutionPriorObservedUsd + 0.031_57,
+);
+const workflowAcceptancePriorObservedUsd = roundedUsd(
+  agentResolutionPriorObservedUsd + 0.016_334,
 );
 const priorUnknownMaximumUsd = cost(
   canaryCases[2].model,
@@ -470,6 +482,25 @@ export const agentResolutionCanaryRunPlan = Object.freeze({
       agentResolutionPriorObservedUsd +
         priorUnknownMaximumUsd +
         agentResolutionA14Usd +
+        canaryReservation.a15Usd,
+    ),
+  }),
+} satisfies CanaryRunPlan);
+export const workflowAcceptanceRunPlan = Object.freeze({
+  cases: workflowAcceptanceCases,
+  requiresPredecessorEvidence: true,
+  reservation: Object.freeze({
+    a14Usd: 0,
+    a15LogicalJobs: canaryReservation.a15LogicalJobs,
+    a15MaximumProviderExecutions:
+      canaryReservation.a15MaximumProviderExecutions,
+    a15Usd: canaryReservation.a15Usd,
+    capUsd: workflowAcceptanceCapUsd,
+    priorObservedUsd: workflowAcceptancePriorObservedUsd,
+    priorUnknownMaximumUsd,
+    totalUsd: roundedUsd(
+      workflowAcceptancePriorObservedUsd +
+        priorUnknownMaximumUsd +
         canaryReservation.a15Usd,
     ),
   }),

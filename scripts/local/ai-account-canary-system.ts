@@ -39,6 +39,7 @@ import {
   resolutionCanaryCapUsd,
   strategyResolutionCanaryCases,
   strategyResolutionCanaryCapUsd,
+  workflowAcceptanceCapUsd,
   type CanaryCaseId,
   type CanaryPreflight,
 } from "./ai-account-canary-core.js";
@@ -101,6 +102,11 @@ export const localAiCanaryAgentResolutionEvidencePath = path.join(
   "docs",
   "LOCAL_AI_ACCOUNT_CANARY_AGENT_RESOLUTION_EVIDENCE.json",
 );
+export const localAiWorkflowAcceptanceEvidencePath = path.join(
+  localSupabaseIdentity.workdir,
+  "docs",
+  "LOCAL_AI_WORKFLOW_ACCEPTANCE_EVIDENCE.json",
+);
 export const localAiCanaryPredecessorEvidenceSha256 =
   "0de333614c6b6113486ab63984de8a1fd13fda7b93fde77ca91d952633ce331d";
 export const localAiCanaryContinuationEvidenceSha256 =
@@ -113,6 +119,8 @@ export const localAiCanaryPromptResolutionEvidenceSha256 =
   "d8bb6081f4130ac67e604e1804feb710111b0106938de316a0f5fe84c61e0b91";
 export const localAiCanaryPartitionResolutionEvidenceSha256 =
   "91a38ddac26b71c895afeae0938def244fa001b5b89931dd860e4bec8001daea";
+export const localAiCanaryAgentResolutionEvidenceSha256 =
+  "575f5f688e281fb492ea9c0c5771695f4e0316bc0413973bef79ece5faa8ae98";
 export type LocalAiCanaryPhase =
   | "agent_resolution"
   | "continuation"
@@ -120,7 +128,8 @@ export type LocalAiCanaryPhase =
   | "partition_resolution"
   | "prompt_resolution"
   | "resolution"
-  | "strategy_resolution";
+  | "strategy_resolution"
+  | "workflow_acceptance";
 const promptIds = [
   "a2000000-0000-4000-8000-000000000001",
   "a2000000-0000-4000-8000-000000000002",
@@ -452,6 +461,7 @@ export async function collectLocalAiCanaryPreflight(
     prompt_resolution: promptResolutionCanaryCapUsd,
     resolution: resolutionCanaryCapUsd,
     strategy_resolution: strategyResolutionCanaryCapUsd,
+    workflow_acceptance: workflowAcceptanceCapUsd,
   }[phase];
   const failed = (): LocalAiCanaryPreflight => ({
     backlogCount: -1,
@@ -532,6 +542,7 @@ export async function collectLocalAiCanaryPreflight(
       prompt_resolution: localAiCanaryPromptResolutionEvidencePath,
       resolution: localAiCanaryResolutionEvidencePath,
       strategy_resolution: localAiCanaryStrategyResolutionEvidencePath,
+      workflow_acceptance: localAiWorkflowAcceptanceEvidencePath,
     }[phase];
     const predecessor =
       phase === "initial"
@@ -561,10 +572,15 @@ export async function collectLocalAiCanaryPreflight(
                       path: localAiCanaryPromptResolutionEvidencePath,
                       sha256: localAiCanaryPromptResolutionEvidenceSha256,
                     })
-                  : Object.freeze({
-                      path: localAiCanaryPartitionResolutionEvidencePath,
-                      sha256: localAiCanaryPartitionResolutionEvidenceSha256,
-                    });
+                  : phase === "agent_resolution"
+                    ? Object.freeze({
+                        path: localAiCanaryPartitionResolutionEvidencePath,
+                        sha256: localAiCanaryPartitionResolutionEvidenceSha256,
+                      })
+                    : Object.freeze({
+                        path: localAiCanaryAgentResolutionEvidencePath,
+                        sha256: localAiCanaryAgentResolutionEvidenceSha256,
+                      });
     const [predecessorVerified, priorExecution] = await Promise.all([
       predecessor === null
         ? Promise.resolve(true)

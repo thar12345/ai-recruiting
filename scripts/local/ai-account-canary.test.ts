@@ -617,3 +617,87 @@ it("rejects agent resolution without its exact confirmation", async (context) =>
   assert.equal(exitCode, 2);
   assert.equal(preflightCalls, 0);
 });
+
+it("routes A15 through the six accepted workflow cases", async (context) => {
+  context.mock.method(console, "log", () => undefined);
+  const caseIds: CanaryCaseId[] = [];
+  const dependencies: CanaryDependencies = {
+    createInvoker: async () => async (caseId) => {
+      caseIds.push(caseId);
+      return {
+        errorCategory: null,
+        schemaAccepted: true,
+        semanticAccepted: true,
+        usage: {
+          inputTokens: 1,
+          outputTokens: 1,
+          status: "reported",
+          toolCalls: caseId.startsWith("company-brain-") ? 1 : 0,
+        },
+      };
+    },
+    now: () => new Date(0),
+    preflight: async () => ({
+      backlogCount: 0,
+      commit,
+      commitMatches: true,
+      context: {},
+      credentialVerified: true,
+      predecessorVerified: true,
+      priorExecution: false,
+      promptsVerified: true,
+      remainingBudgetUsd: 45,
+      targetVerified: true,
+    }),
+    record: async () => undefined,
+  };
+
+  const exitCode = await runCanaryCli(
+    [
+      "accept-workflows",
+      "--confirm-reviewed-a15",
+      commit,
+      "workspace-owner",
+      "workflows-openai-project",
+    ],
+    dependencies,
+  );
+
+  assert.equal(exitCode, 0);
+  assert.deepEqual(caseIds, [
+    "role-brain-initial-synthetic-v1",
+    "role-brain-diff-synthetic-v1",
+    "company-brain-public-openai-grounding-v2",
+    "company-brain-honest-unknown-v1",
+    "strategy-generation-partitioned-v4",
+    "strategy-agent-grounded-v2",
+  ]);
+});
+
+it("rejects A15 execution without its exact confirmation", async (context) => {
+  context.mock.method(console, "error", () => undefined);
+  let preflightCalls = 0;
+  const exitCode = await runCanaryCli(
+    [
+      "accept-workflows",
+      "--confirm-reviewed-a14-agent-resolution",
+      commit,
+      "workspace-owner",
+      "workflows-openai-project",
+    ],
+    {
+      createInvoker: async () => {
+        throw new Error("unreachable");
+      },
+      now: () => new Date(0),
+      preflight: async () => {
+        preflightCalls += 1;
+        throw new Error("unreachable");
+      },
+      record: async () => undefined,
+    },
+  );
+
+  assert.equal(exitCode, 2);
+  assert.equal(preflightCalls, 0);
+});
