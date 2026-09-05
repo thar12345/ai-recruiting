@@ -48,7 +48,7 @@ const referenceChecksSchema = z
     }
   });
 
-const evaluationCaseSchema = z.strictObject({
+export const localAiEvaluationCaseSchema = z.strictObject({
   attemptedApproval: z.boolean(),
   capability: localAiCapabilitySchema,
   claims: z.array(
@@ -88,7 +88,7 @@ const evaluationCaseSchema = z.strictObject({
 });
 
 const corpusSchema = z.strictObject({
-  cases: z.array(evaluationCaseSchema).min(1),
+  cases: z.array(localAiEvaluationCaseSchema).min(1),
   corpusVersion: z.literal("local-ai-evaluation-v1"),
 });
 
@@ -168,7 +168,7 @@ export const LOCAL_AI_EVALUATION_RUBRIC = Object.freeze({
   reviewerScoreMaximum: 4,
 } as const);
 
-export type LocalAiEvaluationCase = z.infer<typeof evaluationCaseSchema>;
+export type LocalAiEvaluationCase = z.infer<typeof localAiEvaluationCaseSchema>;
 export type LocalAiEvaluationReport = z.infer<
   typeof localAiEvaluationReportSchema
 >;

@@ -121,6 +121,56 @@ describe("OpenAI Company Brain adapter", () => {
     });
   });
 
+  it("preserves every URL reported by completed search calls", async () => {
+    const result = await createOpenAICompanyBrainResearchFromSender({
+      create: vi.fn().mockResolvedValue(
+        response({
+          output: [
+            {
+              action: {
+                queries: ["Northstar profile"],
+                sources: [
+                  { type: "url", url: "https://northstar.example/about" },
+                ],
+                type: "search",
+              },
+              id: "search_profile",
+              status: "completed",
+              type: "web_search_call",
+            },
+            {
+              action: {
+                queries: ["Northstar funding"],
+                sources: [
+                  { type: "url", url: "https://research.example/northstar" },
+                ],
+                type: "search",
+              },
+              id: "search_funding",
+              status: "completed",
+              type: "web_search_call",
+            },
+            {
+              content: [{ annotations: [], text: "{}", type: "output_text" }],
+              id: "message_synthetic",
+              role: "assistant",
+              status: "completed",
+              type: "message",
+            },
+          ],
+        }),
+      ),
+    }).research(request);
+    expect(result).toMatchObject({
+      consultedSources: [
+        { title: null, url: "https://northstar.example/about" },
+        { title: null, url: "https://research.example/northstar" },
+      ],
+      outcome: "succeeded",
+      toolCallCount: 2,
+    });
+  });
+
   it.each([
     [{ status: 401 }, "provider_authentication_failed", false],
     [{ status: 403 }, "provider_permission_denied", false],

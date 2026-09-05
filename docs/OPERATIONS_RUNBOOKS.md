@@ -926,6 +926,33 @@ generations are the hard limit. During rollback, pause the A2 dispatcher and
 generator before applying a compatible forward runtime because revision
 `20260904110000` advances the database runtime floor.
 
+### Company Brain provider compatibility and canary fixture
+
+As checked on September 5, 2026, the public
+[`gpt-5.6-luna` model contract](https://developers.openai.com/api/docs/models/gpt-5.6-luna)
+lists the Responses endpoint, Structured Outputs, low reasoning effort, and web
+search. OpenAI's
+[web-search contract](https://developers.openai.com/api/docs/guides/tools-web-search)
+requires `tool_choice: "required"` when a search must run and exposes the full
+consulted URL set through `web_search_call.action.sources`. The Company Brain
+adapter pins both settings and makes one foreground, non-streaming request with
+`store: false`, no SDK retry, a 30-second timeout, at most four tool calls, and
+at most 4,000 output tokens. Grounding accepts supported items only when every
+cited URL occurs in that completed provider source set. Account access, tool
+permission, latency, quality, and live schema acceptance remain H2/A14 evidence.
+
+A14's proposed public, nonsensitive Company fixture is **Example Domain** with
+domain `example.com`. Permit only `https://example.com/` and IANA's
+[`Example Domains`](https://www.iana.org/help/example-domains) page as the
+expected positive source family. The positive target is limited to a supported
+`what_they_do` fact that the domain is maintained for documentation examples;
+stage/funding, competitors, talent sources, and selling points should remain
+unknown unless the consulted pages directly support them. This purpose-built
+public identity contains no client, candidate, Member, contact, or personal
+data, needs no fixture deployment, and still requires H2/H3 approval before a
+paid call. The checked `.example` fixtures remain offline ambiguity and honest-
+unknown cases; they cannot supply positive live retrieval evidence.
+
 ### Company Brain safe-state triage
 
 The Company page maps internal failures to static, localized categories and

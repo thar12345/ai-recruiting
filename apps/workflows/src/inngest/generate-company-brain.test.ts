@@ -55,7 +55,10 @@ function database(): CompanyBrainGenerationPort {
       versionId: ids.version,
     }),
     deadLetterCompanyBrainGeneration: vi.fn(),
-    failCompanyBrainGeneration: vi.fn(),
+    failCompanyBrainGeneration: vi.fn().mockResolvedValue({
+      jobStatus: "failed",
+      outcome: "failed",
+    }),
     heartbeatCompanyBrainGeneration: vi
       .fn()
       .mockResolvedValue({ outcome: "extended" }),
@@ -123,5 +126,58 @@ describe("Company Brain generation workflow", () => {
     });
     expect(result.result).toMatchObject({ outcome: "already_terminal" });
     expect(db.claimCompanyBrainGeneration).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "configuration_unavailable",
+    "provider_credits_exhausted",
+    "provider_incomplete",
+    "provider_permission_denied",
+    "provider_refused",
+  ] as const)("persists terminal safe failure %s", async (errorCode) => {
+    const db = database();
+    const research = new FakeCompanyBrainResearch({
+      errorCode,
+      kind: "failure",
+      retryable: false,
+    });
+    const fn = createGenerateCompanyBrain(
+      new Inngest({ id: `company-brain-${errorCode}-test`, isDev: true }),
+      db,
+      research,
+      { claimToken: () => ids.claim },
+    );
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [event()],
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ outcome: "failed" });
+    expect(db.failCompanyBrainGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({ errorCode }),
+    );
+    expect(db.completeCompanyBrainGeneration).not.toHaveBeenCalled();
+  });
+
+  it("does not research stale Company scope", async () => {
+    const db = database();
+    vi.mocked(db.claimCompanyBrainGeneration).mockResolvedValue({
+      errorCode: null,
+      outcome: "stale_superseded",
+      versionId: null,
+    });
+    const research = new FakeCompanyBrainResearch("full");
+    const fn = createGenerateCompanyBrain(
+      new Inngest({ id: "company-brain-stale-test", isDev: true }),
+      db,
+      research,
+      { claimToken: () => ids.claim },
+    );
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [event()],
+    });
+    expect(result.result).toMatchObject({ outcome: "stale" });
+    expect(research.requests).toHaveLength(0);
+    expect(db.failCompanyBrainGeneration).not.toHaveBeenCalled();
+    expect(db.completeCompanyBrainGeneration).not.toHaveBeenCalled();
   });
 });

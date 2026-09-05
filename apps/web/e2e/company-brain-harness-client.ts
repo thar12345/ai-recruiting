@@ -6,6 +6,7 @@ import { providerFreeTestEnvironment } from "@provena/config/provider-free-test"
 const harnessFailureMessage = "Synthetic Company Brain worker failed.";
 
 export type CompanyBrainHarnessScenario =
+  | "configuration_unavailable"
   | "empty"
   | "full"
   | "partial"
