@@ -118,10 +118,7 @@ describe("local AI account canary core", () => {
       { operator: "someone-else", project: "another-project" },
       harness.value,
     );
-    assert.deepEqual(result.blockers, [
-      "authorization_missing",
-      "commit_mismatch",
-    ]);
+    assert.deepEqual(result.blockers, ["authorization_missing"]);
     assert.equal(harness.calls(), 0);
   });
 

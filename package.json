@@ -70,8 +70,10 @@
     "pnpm": "11.24.0"
   },
   "dependencies": {
+    "@provena/application": "workspace:*",
     "@provena/database": "workspace:*",
-    "@provena/domain": "workspace:*"
+    "@provena/domain": "workspace:*",
+    "@provena/testkit": "workspace:*"
   },
   "devDependencies": {
     "@next/env": "16.3.3",

@@ -219,13 +219,15 @@ export async function runCanary(
   dependencies: CanaryDependencies,
 ): Promise<CanaryReport> {
   if (mode === "preview") return emptyReport("preview", authorization, []);
-  const state = await dependencies.preflight();
-  const blockers = [
-    ...(expectedCommit === null ||
+  if (
+    expectedCommit === null ||
     authorization.operator !== "workspace-owner" ||
     authorization.project !== "workflows-openai-project"
-      ? ["authorization_missing"]
-      : []),
+  ) {
+    return emptyReport("blocked", authorization, ["authorization_missing"]);
+  }
+  const state = await dependencies.preflight();
+  const blockers = [
     ...(!state.targetVerified ? ["target_unverified"] : []),
     ...(!state.commitMatches || state.commit !== expectedCommit
       ? ["commit_mismatch"]

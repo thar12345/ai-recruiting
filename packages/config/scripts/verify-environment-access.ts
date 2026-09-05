@@ -140,6 +140,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/local/health.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/ai-prompts.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/ai-status.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/ai-account-canary-system.ts", new Set(["getuid"])],
   ["scripts/local/verify-ai-prompt-lifecycle.ts", new Set(["exitCode"])],
   [
     "scripts/local/ai-config.ts",
