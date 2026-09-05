@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
+import {
+  planReviewedPromptLifecycle,
+  reviewedLocalStrategyPrompts,
+  runPromptLifecycleTransaction,
+  selectReviewedLocalPrompts,
+  type PromptLifecycleRepository,
+  type ReviewedPromptExpectation,
+} from "./ai-prompts.js";
+
+const expected = reviewedLocalStrategyPrompts[0]!;
+
+function state(
+  result: Awaited<ReturnType<typeof runPromptLifecycleTransaction>>,
+) {
+  assert("state" in result);
+  return result.state;
+}
+
+function promptRow(
+  prompt: ReviewedPromptExpectation,
+  lifecycle: "active" | "inactive" | "retired",
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    capability: prompt.capability,
+    id: prompt.id,
+    lifecycle,
+    model: prompt.model,
+    provider: prompt.provider,
+    schemaHash: prompt.schemaHash,
+    schemaJsonHash: prompt.schemaHash,
+    templateHash: prompt.templateHash,
+    version: prompt.version,
+    ...overrides,
+  };
+}
+
+class FakeRepository implements PromptLifecycleRepository {
+  readonly calls: string[] = [];
+  activateResult = true;
+  closeFailure = false;
+  retireResult = true;
+  revision: unknown = MAX_SCHEMA_REVISION;
+  rows: readonly unknown[] = [promptRow(expected, "inactive")];
+
+  async begin(readOnly: boolean): Promise<void> {
+    this.calls.push(`begin:${String(readOnly)}`);
+  }
+  async readSchemaRevision(): Promise<unknown> {
+    this.calls.push("revision");
+    return this.revision;
+  }
+  async loadPrompts(
+    _capabilities: readonly string[],
+    lockRows: boolean,
+  ): Promise<readonly unknown[]> {
+    this.calls.push(`load:${String(lockRows)}`);
+    return this.rows;
+  }
+  async retire(ids: readonly string[]): Promise<boolean> {
+    this.calls.push(`retire:${ids.join(",")}`);
+    return this.retireResult;
+  }
+  async activate(ids: readonly string[]): Promise<boolean> {
+    this.calls.push(`activate:${ids.join(",")}`);
+    return this.activateResult;
+  }
+  async commit(): Promise<void> {
+    this.calls.push("commit");
+  }
+  async rollback(): Promise<void> {
+    this.calls.push("rollback");
+  }
+  async close(): Promise<void> {
+    this.calls.push("close");
+    if (this.closeFailure) throw new Error("synthetic close failure");
+  }
+}
+
+test("selects only reviewed prompt IDs and requires explicit activation confirmation", () => {
+  const firstId = reviewedLocalStrategyPrompts[0]?.id ?? "";
+  assert.equal(
+    selectReviewedLocalPrompts(["--", "preview"])?.expectations.length,
+    2,
+  );
+  assert.deepEqual(
+    selectReviewedLocalPrompts(["preview", firstId])?.expectations.map(
+      (prompt) => prompt.id,
+    ),
+    [firstId],
+  );
+  assert.equal(
+    selectReviewedLocalPrompts([
+      "activate",
+      firstId,
+      "--confirm-reviewed-local",
+    ])?.mode,
+    "activate",
+  );
+  for (const invalid of [
+    [],
+    ["activate", firstId],
+    ["activate", "unknown", "--confirm-reviewed-local"],
+    ["preview", firstId, firstId],
+    ["preview", "--confirm-reviewed-local"],
+  ]) {
+    assert.equal(selectReviewedLocalPrompts(invalid), null);
+  }
+});
+
+test("plans exact activation, replacement, and idempotent active state", () => {
+  const priorId = "b4000000-0000-4000-8000-000000000001";
+  assert.deepEqual(
+    planReviewedPromptLifecycle(
+      [
+        promptRow(expected, "inactive"),
+        promptRow(expected, "active", { id: priorId }),
+      ],
+      [expected],
+    ),
+    [
+      {
+        action: "activate",
+        capability: expected.capability,
+        promptId: expected.id,
+        retirePromptIds: [priorId],
+      },
+    ],
+  );
+  assert.equal(
+    planReviewedPromptLifecycle(
+      [promptRow(expected, "active")],
+      [expected],
+    )?.[0]?.action,
+    "already_active",
+  );
+});
+
+test("rejects retired, changed, missing, and conflicting prompt state", () => {
+  for (const rows of [
+    [],
+    [promptRow(expected, "retired")],
+    [promptRow(expected, "inactive", { templateHash: "changed" })],
+    [
+      promptRow(expected, "inactive"),
+      promptRow(expected, "active", {
+        id: "b4000000-0000-4000-8000-000000000001",
+      }),
+      promptRow(expected, "active", {
+        id: "b4000000-0000-4000-8000-000000000002",
+      }),
+    ],
+  ]) {
+    assert.equal(planReviewedPromptLifecycle(rows, [expected]), null);
+  }
+});
+
+test("previews read-only and activates replacements atomically", async () => {
+  const preview = new FakeRepository();
+  assert.equal(
+    state(
+      await runPromptLifecycleTransaction(
+        "preview",
+        [expected],
+        async () => true,
+        () => preview,
+      ),
+    ),
+    "previewed",
+  );
+  assert.deepEqual(preview.calls, [
+    "begin:true",
+    "revision",
+    "load:false",
+    "commit",
+    "close",
+  ]);
+
+  const activation = new FakeRepository();
+  const priorId = "b4000000-0000-4000-8000-000000000001";
+  activation.rows = [
+    promptRow(expected, "inactive"),
+    promptRow(expected, "active", { id: priorId }),
+  ];
+  assert.equal(
+    state(
+      await runPromptLifecycleTransaction(
+        "activate",
+        [expected],
+        async () => true,
+        () => activation,
+      ),
+    ),
+    "activated",
+  );
+  assert.deepEqual(activation.calls.slice(3, 6), [
+    `retire:${priorId}`,
+    `activate:${expected.id}`,
+    "commit",
+  ]);
+});
+
+test("rolls back schema, prompt, update, and ownership failures", async () => {
+  for (const arrange of [
+    (repository: FakeRepository) => (repository.revision = "wrong"),
+    (repository: FakeRepository) => (repository.rows = []),
+    (repository: FakeRepository) => (repository.activateResult = false),
+  ]) {
+    const repository = new FakeRepository();
+    arrange(repository);
+    assert(
+      "failure" in
+        (await runPromptLifecycleTransaction(
+          "activate",
+          [expected],
+          async () => true,
+          () => repository,
+        )),
+    );
+    assert(repository.calls.includes("rollback"));
+    assert.equal(repository.calls.includes("commit"), false);
+  }
+  const lost = new FakeRepository();
+  const result = await runPromptLifecycleTransaction(
+    "activate",
+    [expected],
+    async () => false,
+    () => lost,
+  );
+  assert.deepEqual(result, { failure: "local_ownership_lost" });
+  assert(lost.calls.includes("rollback"));
+});
