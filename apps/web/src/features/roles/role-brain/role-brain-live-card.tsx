@@ -62,6 +62,7 @@ import {
   applyRoleBrainDiffAction,
   decideRoleBrainDiffAction,
   requestRoleBrainDiffAction,
+  retryRoleBrainDiffAction,
 } from "@/features/roles/role-brain/diff-actions";
 import { idleRoleBrainReviewActionState } from "@/features/roles/role-brain/review-action-state";
 import {
@@ -176,6 +177,17 @@ export type RoleBrainLiveView = Readonly<{
         | "stale";
       transcriptId: string;
     }> | null;
+    recovery: Readonly<{
+      action:
+        | "fresh_newer_transcript"
+        | "fresh_obsolete_base"
+        | "none"
+        | "retry_exact"
+        | "retry_exhausted";
+      attemptNumber: number | null;
+      latestTranscriptId: string | null;
+      retryChangeSetId: string | null;
+    }>;
     roleId: string;
   }>;
 }>;
@@ -318,6 +330,10 @@ export function RoleBrainLiveCard({
   );
   const [diffRequestState, diffRequestAction, diffRequestPending] =
     useActionState(requestRoleBrainDiffAction, idleRoleBrainDiffActionState);
+  const [diffRetryState, diffRetryAction, diffRetryPending] = useActionState(
+    retryRoleBrainDiffAction,
+    idleRoleBrainDiffActionState,
+  );
   const [diffDecisionState, diffDecisionAction, diffDecisionPending] =
     useActionState(decideRoleBrainDiffAction, idleRoleBrainDiffActionState);
   const [diffApplyState, diffApplyAction, diffApplyPending] = useActionState(
@@ -351,12 +367,19 @@ export function RoleBrainLiveCard({
   useEffect(() => {
     if (
       diffRequestState.status === "success" ||
+      diffRetryState.status === "success" ||
       diffDecisionState.status === "success" ||
       diffApplyState.status === "success"
     ) {
       router.refresh();
     }
-  }, [diffApplyState, diffDecisionState, diffRequestState, router]);
+  }, [
+    diffApplyState,
+    diffDecisionState,
+    diffRequestState,
+    diffRetryState,
+    router,
+  ]);
 
   useEffect(() => {
     if (!backgroundActive) {
@@ -377,12 +400,14 @@ export function RoleBrainLiveCard({
     terminalFailureStates.has(roleBrain.generation.status);
   const canRequest =
     latestTranscriptId !== null && !generationActive && current === null;
+  const diffRecovery = roleBrain.diff.recovery;
   const canRequestDiff =
-    latestTranscriptId !== null &&
-    current !== null &&
-    latestTranscriptId !== roleBrain.diff.currentVersionTranscriptId &&
-    changeSet?.transcriptId !== latestTranscriptId &&
-    !diffActive;
+    (diffRecovery.action === "fresh_newer_transcript" ||
+      diffRecovery.action === "fresh_obsolete_base") &&
+    diffRecovery.latestTranscriptId !== null;
+  const canRetryDiff =
+    diffRecovery.action === "retry_exact" &&
+    diffRecovery.retryChangeSetId !== null;
   const isApproved =
     current !== null && roleBrain.latestApprovedVersionId === current.id;
   const approvalBadgeVariant = isApproved
@@ -450,15 +475,18 @@ export function RoleBrainLiveCard({
   const diffState =
     diffRequestState.status === "error"
       ? diffRequestState
-      : diffDecisionState.status === "error"
-        ? diffDecisionState
-        : diffApplyState.status === "error"
-          ? diffApplyState
-          : null;
+      : diffRetryState.status === "error"
+        ? diffRetryState
+        : diffDecisionState.status === "error"
+          ? diffDecisionState
+          : diffApplyState.status === "error"
+            ? diffApplyState
+            : null;
   const diffActionError =
     diffState === null ? null : t(`diff.errors.${diffState.code}`);
   const diffFailed =
-    changeSet?.status === "failed" || changeSet?.status === "dead_lettered";
+    diffRecovery.action !== "retry_exhausted" &&
+    (changeSet?.status === "failed" || changeSet?.status === "dead_lettered");
   const diffProviderError = (() => {
     switch (changeSet?.errorCode) {
       case "configuration_unavailable":
@@ -602,6 +630,16 @@ export function RoleBrainLiveCard({
           <Alert>
             <AlertTitle>{t("diff.staleTitle")}</AlertTitle>
             <AlertDescription>{t("diff.staleDescription")}</AlertDescription>
+          </Alert>
+        ) : null}
+        {diffRecovery.action === "retry_exhausted" ? (
+          <Alert variant="destructive">
+            <AlertTitle>{t("diff.recovery.exhaustedTitle")}</AlertTitle>
+            <AlertDescription>
+              {t("diff.recovery.exhaustedDescription", {
+                attempt: diffRecovery.attemptNumber ?? 6,
+              })}
+            </AlertDescription>
           </Alert>
         ) : null}
         {diffActionError !== null ? (
@@ -879,7 +917,7 @@ export function RoleBrainLiveCard({
               <input
                 type="hidden"
                 name="transcriptId"
-                value={latestTranscriptId ?? ""}
+                value={diffRecovery.latestTranscriptId ?? ""}
               />
               <input
                 type="hidden"
@@ -902,8 +940,50 @@ export function RoleBrainLiveCard({
               </Button>
             </form>
           ) : null}
+          {canRetryDiff ? (
+            <form action={diffRetryAction}>
+              <input type="hidden" name="roleId" value={roleId} />
+              <input
+                type="hidden"
+                name="predecessorChangeSetId"
+                value={diffRecovery.retryChangeSetId ?? ""}
+              />
+              <input
+                type="hidden"
+                name="expectedCurrentVersionId"
+                value={current.id}
+              />
+              <input
+                type="hidden"
+                name="expectedLockVersion"
+                value={roleBrain.diff.brainLockVersion}
+              />
+              <input
+                type="hidden"
+                name="idempotencyKey"
+                value={diffIdempotencyKey}
+              />
+              <Button type="submit" disabled={diffRetryPending}>
+                <RefreshCwIcon aria-hidden="true" />
+                {diffRetryPending
+                  ? t("diff.recovery.retrying")
+                  : t("diff.recovery.retry")}
+              </Button>
+            </form>
+          ) : null}
           {canRequestDiff ? (
-            <p className="text-muted-foreground">{t("diff.help")}</p>
+            <p className="text-muted-foreground">
+              {diffRecovery.action === "fresh_obsolete_base"
+                ? t("diff.recovery.obsoleteBase")
+                : t("diff.help")}
+            </p>
+          ) : null}
+          {canRetryDiff ? (
+            <p className="text-muted-foreground">
+              {t("diff.recovery.retryHelp", {
+                attempt: (diffRecovery.attemptNumber ?? 0) + 1,
+              })}
+            </p>
           ) : null}
           <p className="text-muted-foreground">
             {isApproved ? t("versionNote") : t("approveHelp")}

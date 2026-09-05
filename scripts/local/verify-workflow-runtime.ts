@@ -23,7 +23,8 @@ import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology
  * Strategy fake. The outbox rows carry UUIDs only; the fixtures use generated
  * identifiers and a synthetic Company, Role, domain and mailbox on
  * `example.invalid`, and every row the lane writes is removed before it
- * exits.
+ * exits. A provider-free A2 check also carries a protected weekly-diff request
+ * through its real dispatcher and worker without changing Brain pointers.
  */
 
 const failureMessage = "The local workflow runtime smoke test failed.";
@@ -41,6 +42,8 @@ const strategyIntegrationScript =
   "apps/workflows/testkit/verify-strategy-generation-integration.ts";
 const companyBrainRetryIntegrationModule =
   "./apps/workflows/testkit/verify-company-brain-retry-dispatch-integration.ts";
+const roleBrainDiffIntegrationModule =
+  "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
 const requiredOwnedPorts = [3_001, 8_288] as const;
 
 /** Function id and trigger count, as the deploy workflows assert them. */
@@ -823,6 +826,34 @@ async function verifyCompanyBrainRetryDispatch(): Promise<void> {
   if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
 }
 
+/** Run protected A2 intent through the dispatcher and provider-free worker. */
+async function verifyRoleBrainDiff(): Promise<void> {
+  const child = spawn(
+    process.execPath,
+    [
+      "--conditions=react-server",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "--eval",
+      `const check = await import("${roleBrainDiffIntegrationModule}"); await check.verifyRoleBrainDiffIntegration();`,
+    ],
+    {
+      cwd: repositoryRoot,
+      detached: process.platform !== "win32",
+      env: providerFreeTestEnvironment(),
+      stdio: "ignore",
+    },
+  );
+  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
+  if (result === null) {
+    await stopChild(child);
+    throw new Error(failureMessage);
+  }
+  const [exitCode, signal] = result;
+  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
+}
+
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
   const children: ChildProcess[] = [];
   try {
@@ -830,6 +861,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     // Run direct database/function checks before the dev server's minute
     // triggers can claim either synthetic outbox row.
     await verifyCompanyBrainRetryDispatch();
+    await verifyRoleBrainDiff();
     await verifyStrategyGeneration();
     const workflows = startPnpm(["--filter", "@provena/workflows", "start"]);
     children.push(workflows);

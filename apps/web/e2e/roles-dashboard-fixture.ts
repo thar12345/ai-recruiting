@@ -613,6 +613,64 @@ export async function createRoleBrainWeeklyDiffFixture(
           if (request?.outcome !== "created") {
             fail("weekly diff request was not created");
           }
+          if (input.state === "stale") {
+            const replacementVersionId = randomUUID();
+            await owner.query(
+              `insert into app.role_brain_versions (
+                 id, role_brain_id, version_number, parent_version_id, source,
+                 schema_version, content_checksum, section_coverage_json,
+                 created_by_member_id
+               )
+               select $1::uuid, role_brain_id, 2, id, 'human_edit',
+                 schema_version, pg_catalog.repeat('d', 64),
+                 pg_catalog.jsonb_build_object(
+                   'must_have', 'covered',
+                   'nice_to_have', 'not_covered',
+                   'anti_pattern', 'not_covered',
+                   'target_company', 'not_covered',
+                   'target_background', 'not_covered',
+                   'salary_band', 'not_covered',
+                   'location_rule', 'not_covered',
+                   'seniority', 'not_covered',
+                   'selling_point', 'not_covered'
+                 ), $2::uuid
+               from app.role_brain_versions where id = $3::uuid`,
+              [replacementVersionId, input.memberId, base.versionId],
+            );
+            await owner.query(
+              `insert into app.role_brain_items (
+                 role_brain_version_id, stable_key, section, display_text,
+                 ordinal, origin_kind, created_by_member_id,
+                 evidence_exemption_reason
+               ) values (
+                 $1::uuid, 'must_have:replacement', 'must_have',
+                 'Updated synthetic requirement', 0, 'human_authored',
+                 $2::uuid, 'Synthetic obsolete-base fixture.'
+               )`,
+              [replacementVersionId, input.memberId],
+            );
+            await owner.query(
+              `update app.role_brains
+               set current_version_id = $1::uuid, lock_version = lock_version + 1
+               where id = $2::uuid`,
+              [replacementVersionId, brainId],
+            );
+            const stale = await owner.query<{ outcome: string }>(
+              `select outcome from private.claim_role_brain_diff(
+                 $1::uuid, $2::uuid, 120::integer
+               )`,
+              [request.job_id, randomUUID()],
+            );
+            if (stale.rows[0]?.outcome !== "stale") {
+              fail("obsolete-base weekly diff was not terminalized");
+            }
+            await owner.query("commit");
+            return Object.freeze({
+              baseVersionId: base.versionId,
+              changeSetId: request.change_set_id,
+              transcriptId,
+            });
+          }
           const claimToken = randomUUID();
           const claimed = await owner.query<{ outcome: string }>(
             `select outcome from private.claim_role_brain_diff(
@@ -704,16 +762,6 @@ export async function createRoleBrainWeeklyDiffFixture(
           );
           if (completed.rows[0]?.outcome !== "completed") {
             fail("weekly diff request was not completed");
-          }
-          if (input.state === "stale") {
-            await owner.query(
-              `update app.role_brain_change_sets
-               set status = 'stale', completed_at = pg_catalog.transaction_timestamp(),
-                 error_code = 'role_brain_diff_stale',
-                 updated_at = pg_catalog.transaction_timestamp()
-               where id = $1::uuid`,
-              [request.change_set_id],
-            );
           }
           await owner.query("commit");
           return Object.freeze({

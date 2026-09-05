@@ -481,6 +481,14 @@
             "reject": "Reject",
             "apply": "Apply reviewed changes",
             "applying": "Applying…",
+            "recovery": {
+              "retry": "Retry weekly comparison",
+              "retrying": "Queueing retry…",
+              "retryHelp": "Attempt {attempt, number} will compare the same transcript with the same Role Brain version. Earlier attempts remain in history.",
+              "obsoleteBase": "The earlier comparison used an obsolete Role Brain version. This starts a fresh comparison from the current version and still requires review.",
+              "exhaustedTitle": "Weekly comparison retries exhausted",
+              "exhaustedDescription": "All {attempt, number} allowed attempts for this transcript and Role Brain version have ended. Add a newer transcript or update the Role Brain before comparing again."
+            },
             "operations": {
               "add": "Add",
               "change": "Change",
@@ -505,7 +513,9 @@
             "errors": {
               "conflict": "The Role Brain or review state changed. Reload and try again.",
               "not_found": "This weekly comparison is no longer available.",
+              "not_retryable": "This comparison can no longer be retried. Reload to see the current recovery action.",
               "pending": "Review every suggestion before applying the change set.",
+              "retry_exhausted": "All allowed attempts have been used for this exact comparison.",
               "stale": "The Role Brain changed after this comparison was created. Start a new comparison.",
               "transcript_not_newer": "Add a newer weekly transcript before comparing again.",
               "unavailable": "Weekly comparison is temporarily unavailable. Nothing was changed."

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   decideRoleBrainDiff: vi.fn(),
   redirect: vi.fn(),
   requestRoleBrainDiff: vi.fn(),
+  retryRoleBrainDiff: vi.fn(),
   requireActiveMember: vi.fn(),
   revalidatePath: vi.fn(),
   scheduleCommittedA2OutboxWake: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock("@provena/application", () => ({
   applyRoleBrainDiff: mocks.applyRoleBrainDiff,
   decideRoleBrainDiff: mocks.decideRoleBrainDiff,
   requestRoleBrainDiff: mocks.requestRoleBrainDiff,
+  retryRoleBrainDiff: mocks.retryRoleBrainDiff,
 }));
 vi.mock("@provena/config/web-server", () => ({
   loadWebServerConfig: () => ({ databaseUrl: "postgresql://test-only" }),
@@ -39,6 +41,7 @@ import {
   applyRoleBrainDiffAction,
   decideRoleBrainDiffAction,
   requestRoleBrainDiffAction,
+  retryRoleBrainDiffAction,
 } from "./diff-actions";
 import { idleRoleBrainDiffActionState } from "./diff-action-state";
 
@@ -119,6 +122,40 @@ describe("Role Brain weekly diff actions", () => {
       requestRoleBrainDiffAction(idleRoleBrainDiffActionState, form),
     ).resolves.toEqual({ code: "conflict", status: "error" });
     expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("queues one exact terminal successor and wakes its committed outbox row", async () => {
+    mocks.retryRoleBrainDiff.mockResolvedValue({
+      diff: {
+        jobId: "00000000-0000-4000-8000-000000000804",
+        outboxEventId: ids.outboxEventId,
+      },
+      ok: true,
+    });
+    const form = new FormData();
+    form.set("roleId", ids.roleId);
+    form.set("predecessorChangeSetId", ids.changeSetId);
+    form.set("expectedCurrentVersionId", ids.currentVersionId);
+    form.set("expectedLockVersion", "4");
+    form.set("idempotencyKey", ids.idempotencyKey);
+
+    await expect(
+      retryRoleBrainDiffAction(idleRoleBrainDiffActionState, form),
+    ).resolves.toEqual({ action: "retried", status: "success" });
+    expect(mocks.retryRoleBrainDiff).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({
+        actorAuthUserId: ids.actorAuthUserId,
+        actorMemberId: ids.actorMemberId,
+        expectedCurrentVersionId: ids.currentVersionId,
+        expectedLockVersion: 4,
+        predecessorChangeSetId: ids.changeSetId,
+        roleId: ids.roleId,
+      }),
+    );
+    expect(mocks.scheduleCommittedA2OutboxWake).toHaveBeenCalledWith(
+      expect.objectContaining({ outboxEventId: ids.outboxEventId }),
+    );
   });
 
   it("sends one optimistic proposal decision and maps stale state", async () => {

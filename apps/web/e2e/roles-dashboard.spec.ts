@@ -716,7 +716,7 @@ test.describe("live Roles register", () => {
   test("renders controlled failed and stale weekly comparison states", async ({
     page,
     syntheticSession,
-  }) => {
+  }, testInfo) => {
     const fixture = await createRolesDashboardFixture({
       authUserId: syntheticSession.ids.authUserId,
       memberId: syntheticSession.ids.memberId,
@@ -733,6 +733,15 @@ test.describe("live Roles register", () => {
     ).toBeVisible();
     await expect(
       page.getByText(role.overview.brain.diff.providerErrors.rateLimited),
+    ).toBeVisible();
+    await submitServerAction(
+      page,
+      page.getByRole("button", {
+        name: role.overview.brain.diff.recovery.retry,
+      }),
+    );
+    await expect(
+      page.getByText(role.overview.brain.diff.processingTitle),
     ).toBeVisible();
 
     const staleFixture = await createRolesDashboardFixture({
@@ -752,6 +761,25 @@ test.describe("live Roles register", () => {
     await expect(
       page.getByText(role.overview.brain.diff.staleDescription),
     ).toBeVisible();
+    await expect(
+      page.getByText(role.overview.brain.diff.recovery.obsoleteBase),
+    ).toBeVisible();
+    await submitServerAction(
+      page,
+      page.getByRole("button", {
+        name: role.overview.brain.diff.compare,
+      }),
+    );
+    await expect(
+      page.getByText(role.overview.brain.diff.processingTitle),
+    ).toBeVisible();
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-brain-diff-recovery-mobile-axe-results",
+      page,
+      testInfo,
+    });
   });
 
   test("falls back from an unsafe JD URL, creates one atomic Draft, and reopens it safely", async ({
