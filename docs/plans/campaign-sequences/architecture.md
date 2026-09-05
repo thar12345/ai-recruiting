@@ -1684,6 +1684,8 @@ implementer reading B7 would otherwise allow bold, and one reading `screens.md`
 would ship a promise Provena cannot currently keep. The remaining five are
 recorded here only; they cost nothing if read in the original.
 
-Per the requirements' own convention — _"fold this back into the PRD when the
-slice lands"_ — all seven fold upward when the slice ships, rather than being
-back-fitted now.
+**All seven have now folded upward.** The slice shipped on 2026-09-05, and
+`docs/PRD.md` carries each one where it belongs: items 1, 3, 4 and 7 in §3.4's
+amended requirements, item 2 in §3.9's V1-SCR-10, item 5 in V1-OUT-28's
+amendment, and item 6 in V1-OUT-12's. This register stays as the record of why
+each differs, not as work outstanding.

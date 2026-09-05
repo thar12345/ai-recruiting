@@ -2,13 +2,13 @@
 
 | Field                    | Value                                                                             |
 | ------------------------ | --------------------------------------------------------------------------------- |
-| Status                   | `Active`                                                                          |
+| Status                   | `Done`                                                                            |
 | Owner                    | Tharsihan (Engineer B)                                                            |
 | Tracking                 | Linear project **Campaign/Sequences**, team `Provena`                             |
 | Target                   | V1 — PRD §3.4 "Campaigns", as rewritten in [`requirements.md`](./requirements.md) |
 | Target branch            | `main`                                                                            |
 | Verified repository base | `56e17178c42f418e8e89ae779911d58b36ce5bfb`                                        |
-| Last verified            | `2026-09-04`                                                                      |
+| Last verified            | `2026-09-05`                                                                      |
 | Review cadence           | At every phase gate, and after any A2/A3 or sending-slice change to a shared seam |
 
 The architecture is [`architecture.md`](./architecture.md); it is the authority
@@ -698,17 +698,30 @@ slice.
 
 ## Progress log
 
-| Date         | Event                                                                                                                                                                              |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `2026-09-04` | Architecture settled; all seven decisions recorded; this plan written                                                                                                              |
-| `2026-09-04` | CS3a landed on `20260904100000`: schema, `save_campaign_sequence`, `load_campaign_sequence`, the loader, the view model and the read-only card. The fixture Sequence card is gone. |
+| Date         | Event                                                                                                                                                                                                                                                                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `2026-09-04` | Architecture settled; all seven decisions recorded; this plan written                                                                                                                                                                                                                                                                                      |
+| `2026-09-04` | CS3a landed on `20260904100000`: schema, `save_campaign_sequence`, `load_campaign_sequence`, the loader, the view model and the read-only card. The fixture Sequence card is gone.                                                                                                                                                                         |
+| `2026-09-05` | CS1, CS2, CS3b, CS3c, CS4 and CS5 landed. The manual product works end to end: write a sequence, save, reload, version history, restore, per-sender preview, client review, pause and resume. No AI involved.                                                                                                                                              |
+| `2026-09-05` | CS6a landed as #261 on `20260904130000`. **PRO-92 resolved**: a partial unique index on `campaign_id` and the composite FKs containing it cannot both project, so the one-active rule moved to a unique index over a stored generated column that holds the campaign only while the draft is in flight. The guarantee is identical and the index is total. |
+| `2026-09-05` | CS6b landed as #264 on `20260904140000`. The enum swap had to drop four objects that read `kind`, not two: A4 had since added `feedback_events_strategy_edit_schema_check` and the partial unique index `feedback_events_strategy_edit_v1_version_key`. All four are restored unchanged and A4's suites pass against the result.                           |
+| `2026-09-05` | CS7 landed on `20260904150000`. Approving a Role Brain asks for the first draft in the approval's own transaction. The seam is one `perform` — three added lines, none removed, diffed against A2's original — and the full A2 review suite passes untouched.                                                                                              |
 
 ---
 
 ## Completion and archive
 
-Done when CS0–CS7 are merged, every phase gate is green, the manual checks in
-each slice's **Loop-in** have been performed, and `architecture.md` §11's
-divergences have been folded into `requirements.md`, `screens.md` and
-`docs/PRD.md` §3.4. Then mark this plan `Done` and move the lasting decisions
-into the PRD.
+**CS0–CS7 are merged and every phase gate is green.** `architecture.md` §11's
+divergences have been folded into `docs/PRD.md` — §2's Campaign object, §3.4's
+nine amended requirements, §3.9's V1-SCR-10, and the two §3.3 cross-references
+that pointed at the personalization requirement V1 cut. `requirements.md` and
+`screens.md` carried their own amendments in place when the decisions were
+taken. `docs/DATABASE_ARCHITECTURE.md` gained `app.campaign_copy_drafts` and
+the seven drafting functions.
+
+**What remains is Tharsihan's, and only his:** the manual checks in
+["Manual checks — the morning list"](#manual-checks--the-morning-list). Eight
+Loop-ins, of which one cannot be delegated at all — reading the drafted copy as
+if you were the candidate and deciding whether it is worth sending. No
+automated check substitutes for it, and the whole of Phase 6 rests on the
+answer.
