@@ -69,10 +69,10 @@ export type RoleIdentity = Readonly<{
     slug: string;
   }>;
   setup: Readonly<{
-    hiringManagerEmail: string;
-    hiringManagerName: string;
+    hiringManagerEmail: string | null;
+    hiringManagerName: string | null;
     jobDescription: Readonly<{
-      sourceKind: "pasted_text" | "url";
+      sourceKind: "pasted_text" | "uploaded_file" | "url";
       sourceUrl: string | null;
       versionId: string;
     }> | null;

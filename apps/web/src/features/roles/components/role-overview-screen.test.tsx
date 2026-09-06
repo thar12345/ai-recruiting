@@ -38,6 +38,90 @@ function renderOverview(readiness: ReturnType<typeof projectRoleReadiness>) {
 }
 
 describe("RoleOverviewScreen publish checklist", () => {
+  it.each([
+    { name: null, email: null, label: "Not provided" },
+    { name: "Sam Lee", email: null, label: "Sam Lee" },
+    { name: null, email: "sam@acme.example", label: "sam@acme.example" },
+  ])(
+    "renders stored hiring-manager details without inventing missing values",
+    ({ name, email, label }) => {
+      renderWithIntl(
+        <RoleOverviewScreen
+          companyBrainAvailability="available"
+          companyName="Acme"
+          companySlug="acme"
+          detailsAvailability="unavailable"
+          readiness={projectRoleReadiness({
+            brainApproval: unavailable,
+            jobDescription: { availability: "available", met: false },
+            slackChannel: { availability: "available", met: false },
+            warmedInbox: unavailable,
+          })}
+          setup={{
+            hiringManagerName: name,
+            hiringManagerEmail: email,
+            jobDescription: null,
+            schedulingUrl: null,
+            slackChannelConfigured: false,
+            weeklyApprovalTarget: 5,
+          }}
+        />,
+      );
+
+      const hiringManager = screen
+        .getByText("Hiring manager", { exact: true })
+        .closest("dl");
+      expect(hiringManager).not.toBeNull();
+      expect(
+        within(hiringManager!).getByText(label, { exact: true }),
+      ).toBeVisible();
+      expect(within(hiringManager!).queryByRole("button")).toBeNull();
+      expect(screen.getByText("Ready", { exact: true })).toBeVisible();
+    },
+  );
+
+  it.each([
+    { sourceKind: "pasted_text", label: "Pasted job description" },
+    { sourceKind: "uploaded_file", label: "Uploaded job description" },
+  ] as const)(
+    "labels a stored $sourceKind JD without an invented link",
+    ({ sourceKind, label }) => {
+      renderWithIntl(
+        <RoleOverviewScreen
+          companyName="Acme"
+          companySlug="acme"
+          detailsAvailability="unavailable"
+          readiness={projectRoleReadiness({
+            brainApproval: unavailable,
+            jobDescription: { availability: "available", met: true },
+            slackChannel: { availability: "available", met: false },
+            warmedInbox: unavailable,
+          })}
+          setup={{
+            hiringManagerName: null,
+            hiringManagerEmail: null,
+            jobDescription: {
+              sourceKind,
+              sourceUrl: null,
+              versionId: "00000000-0000-4000-8000-000000000601",
+            },
+            schedulingUrl: null,
+            slackChannelConfigured: false,
+            weeklyApprovalTarget: 5,
+          }}
+        />,
+      );
+
+      expect(screen.getByText(label, { exact: true })).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Open Job description" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("listitem", { name: "Job description: Complete" }),
+      ).toBeVisible();
+    },
+  );
+
   it("renders successfully parsed persisted intake details without fixture values", () => {
     renderWithIntl(
       <RoleOverviewScreen

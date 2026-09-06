@@ -281,6 +281,7 @@
           "configured": "Configured",
           "notProvided": "Not provided",
           "pastedJobDescription": "Pasted job description",
+          "uploadedJobDescription": "Uploaded job description",
           "openLink": "Open {label}",
           "editProperty": "Edit {label}",
           "valueLabel": "{label} value",

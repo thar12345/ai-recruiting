@@ -366,8 +366,8 @@ function mapIdentity(
     companyId === null ||
     companyName === null ||
     companySlug === null ||
-    hiringManagerName === null ||
-    hiringManagerEmail === null ||
+    (row.hiringManagerName !== null && hiringManagerName === null) ||
+    (row.hiringManagerEmail !== null && hiringManagerEmail === null) ||
     weeklyApprovalTarget === null ||
     (schedulingUrl !== null && !schedulingUrl.startsWith("https://")) ||
     typeof slackChannelConfigured !== "boolean" ||
@@ -375,6 +375,7 @@ function mapIdentity(
       (jobDescriptionSourceKind === null) ||
     (jobDescriptionSourceKind !== null &&
       jobDescriptionSourceKind !== "url" &&
+      jobDescriptionSourceKind !== "uploaded_file" &&
       jobDescriptionSourceKind !== "pasted_text") ||
     (jobDescriptionSourceKind === "url" && jobDescriptionSourceUrl === null) ||
     (jobDescriptionSourceKind !== "url" && jobDescriptionSourceUrl !== null)
@@ -390,7 +391,8 @@ function mapIdentity(
         jobDescriptionVersionId === null
           ? null
           : Object.freeze({
-              sourceKind: jobDescriptionSourceKind as "pasted_text" | "url",
+              sourceKind: jobDescriptionSourceKind as
+                "pasted_text" | "uploaded_file" | "url",
               sourceUrl: jobDescriptionSourceUrl,
               versionId: jobDescriptionVersionId,
             }),

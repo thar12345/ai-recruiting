@@ -134,10 +134,10 @@ type RoleProperty = {
 };
 
 export type PersistedRoleSetup = Readonly<{
-  hiringManagerEmail: string;
-  hiringManagerName: string;
+  hiringManagerEmail: string | null;
+  hiringManagerName: string | null;
   jobDescription: Readonly<{
-    sourceKind: "pasted_text" | "url";
+    sourceKind: "pasted_text" | "uploaded_file" | "url";
     sourceUrl: string | null;
     versionId: string;
   }> | null;
@@ -186,10 +186,16 @@ function RolePropertiesCard({
           {
             id: "hiring-manager",
             label: t("overview.properties.fields.hiringManager"),
-            value: t("overview.properties.hiringManagerValue", {
-              name: setup.hiringManagerName,
-              email: setup.hiringManagerEmail,
-            }),
+            value:
+              setup.hiringManagerName !== null &&
+              setup.hiringManagerEmail !== null
+                ? t("overview.properties.hiringManagerValue", {
+                    name: setup.hiringManagerName,
+                    email: setup.hiringManagerEmail,
+                  })
+                : (setup.hiringManagerName ??
+                  setup.hiringManagerEmail ??
+                  t("overview.properties.notProvided")),
             inputType: "text",
             editable: false,
           },
@@ -200,7 +206,9 @@ function RolePropertiesCard({
               setup.jobDescription?.sourceUrl ??
               (setup.jobDescription === null
                 ? t("overview.properties.notProvided")
-                : t("overview.properties.pastedJobDescription")),
+                : setup.jobDescription.sourceKind === "uploaded_file"
+                  ? t("overview.properties.uploadedJobDescription")
+                  : t("overview.properties.pastedJobDescription")),
             inputType: "url",
             editable: false,
             ...(setup.jobDescription?.sourceUrl === null ||
