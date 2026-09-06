@@ -145,6 +145,38 @@ describe("Role Brain generation application", () => {
     );
   });
 
+  it("excludes blank stored rows from provider input and grounding", async () => {
+    const claimed = generationClaim();
+    vi.mocked(port.claimRoleBrainGeneration).mockResolvedValue({
+      ...claimed,
+      claim: {
+        ...claimed.claim,
+        transcript: {
+          ...claimed.claim.transcript,
+          lines: [
+            ...claimed.claim.transcript.lines,
+            {
+              id: "00000000-0000-4000-8000-000000000702",
+              lineNumber: 2,
+              speakerLabel: null,
+              text: "",
+            },
+          ],
+        },
+      },
+    });
+
+    await expect(
+      runRoleBrainGeneration(port, extractor, ids.jobId, ids.claimToken),
+    ).resolves.toMatchObject({ outcome: "completed" });
+    expect(extractor.extract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        transcriptLines: claimed.claim.transcript.lines,
+      }),
+    );
+    expect(port.completeRoleBrainGeneration).toHaveBeenCalledOnce();
+  });
+
   it("completes one immutable version once when a delivery is replayed", async () => {
     vi.mocked(port.claimRoleBrainGeneration)
       .mockResolvedValueOnce(generationClaim())

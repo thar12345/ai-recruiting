@@ -275,6 +275,12 @@ function safeRunResult(
   });
 }
 
+function evidenceBearingTranscriptLines(
+  lines: RoleBrainGenerationClaim["transcript"]["lines"],
+): RoleBrainGenerationClaim["transcript"]["lines"] {
+  return Object.freeze(lines.filter((line) => line.text.trim() !== ""));
+}
+
 /** Run one sensitive extraction attempt; callers must not persist its inputs. */
 export async function runRoleBrainGeneration(
   port: RoleBrainGenerationPort,
@@ -291,6 +297,19 @@ export async function runRoleBrainGeneration(
   }
 
   const { claim } = claimed;
+  const transcriptLines = evidenceBearingTranscriptLines(
+    claim.transcript.lines,
+  );
+  if (transcriptLines.length === 0) {
+    await port.failRoleBrainGeneration({
+      aiRunId: claim.aiRunId,
+      claimToken: claim.claimToken,
+      errorCode: "role_brain_evidence_invalid",
+      jobId,
+      retryable: false,
+    });
+    return safeRunResult(jobId, "failed");
+  }
   let extracted: RoleBrainExtractorOutcome;
   try {
     extracted = await extractor.extract({
@@ -298,7 +317,7 @@ export async function runRoleBrainGeneration(
       outputSchema: claim.outputSchema,
       promptTemplate: claim.promptTemplate,
       schemaVersion: claim.schemaVersion,
-      transcriptLines: claim.transcript.lines,
+      transcriptLines,
     });
   } catch {
     extracted = Object.freeze({
@@ -333,10 +352,7 @@ export async function runRoleBrainGeneration(
     });
     return safeRunResult(jobId, "failed");
   }
-  const grounded = groundRoleBrainGeneration(
-    parsed.data,
-    claim.transcript.lines,
-  );
+  const grounded = groundRoleBrainGeneration(parsed.data, transcriptLines);
   if (!grounded.ok) {
     await port.failRoleBrainGeneration({
       aiRunId: claim.aiRunId,
