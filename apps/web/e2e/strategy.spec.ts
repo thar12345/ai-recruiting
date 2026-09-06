@@ -10,6 +10,7 @@ import { syntheticStrategyContent } from "@provena/testkit";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, test } from "./authenticated-test";
+import { waitForLandmark, workspaceMain } from "./landmarks";
 import {
   advanceStrategyFixtureRoleBrain,
   createStrategyFixture,
@@ -25,6 +26,23 @@ import {
 const strategy = englishMessages.Product.Role.sourcing.strategy;
 const agent = strategy.agent;
 const preview = englishMessages.Product.Role.sourcing.preview;
+
+/**
+ * The Strategy panel's own heading, which is what says the route has streamed
+ * into the page rather than sitting in React's hidden streaming container --
+ * see `landmarks.ts`. A Role with no Strategy version titles the panel plainly;
+ * one with a version numbers it, so cases that have generated say which.
+ */
+function strategyHeading(page: Page, version?: number): Locator {
+  return page.getByRole("heading", {
+    exact: true,
+    level: 2,
+    name:
+      version === undefined
+        ? strategy.title
+        : strategy.versionTitle.replace("{version, number}", String(version)),
+  });
+}
 
 async function expectNoHorizontalOverflow(
   page: Page,
@@ -324,9 +342,15 @@ test.describe("persisted Strategy workspace", () => {
       versionId: null,
     });
     await page.reload();
-    await expect(page.getByText(strategy.states.failed.title)).toBeVisible();
+    // `page.reload` resolves on `load` exactly as `page.goto` does, so the
+    // panel is waited for again here. See `landmarks.ts`.
+    await waitForLandmark(strategyHeading(page));
+    const workspace = workspaceMain(page);
     await expect(
-      page.getByText("provider_refused", { exact: true }),
+      workspace.getByText(strategy.states.failed.title),
+    ).toBeVisible();
+    await expect(
+      workspace.getByText("provider_refused", { exact: true }),
     ).toBeVisible();
 
     const retry = page.getByRole("button", {
@@ -335,9 +359,14 @@ test.describe("persisted Strategy workspace", () => {
     });
     await retry.focus();
     await retry.press("Enter");
-    await expect(page.getByText(strategy.states.retrying.title)).toBeVisible();
+    await expect(
+      workspace.getByText(strategy.states.retrying.title),
+    ).toBeVisible();
     await page.reload();
-    await expect(page.getByText(strategy.states.retrying.title)).toBeVisible();
+    await waitForLandmark(strategyHeading(page));
+    await expect(
+      workspace.getByText(strategy.states.retrying.title),
+    ).toBeVisible();
 
     const completed = await settleLatestStrategyJob(fixture.roleId, "success");
     expect(completed).toMatchObject({
@@ -353,12 +382,12 @@ test.describe("persisted Strategy workspace", () => {
       }),
     ).toBeVisible({ timeout: 10_000 });
     await expect(
-      page.getByText(strategy.states.generatedUnreviewed.label, {
+      workspace.getByText(strategy.states.generatedUnreviewed.label, {
         exact: true,
       }),
     ).toBeVisible();
     await expect(
-      page.getByText(strategy.states.generatedUnreviewed.description, {
+      workspace.getByText(strategy.states.generatedUnreviewed.description, {
         exact: true,
       }),
     ).toBeVisible();
@@ -474,8 +503,11 @@ test.describe("persisted Strategy workspace", () => {
       page.getByText(strategy.review.a5.readyLabel, { exact: true }),
     ).toBeVisible();
     await page.reload();
+    await waitForLandmark(strategyHeading(page, 2));
     await expect(
-      page.getByText(strategy.review.a5.readyLabel, { exact: true }),
+      workspaceMain(page).getByText(strategy.review.a5.readyLabel, {
+        exact: true,
+      }),
     ).toBeVisible();
     const approvedEvidence = await readStrategyFixtureEvidence(fixture);
     expect(approvedEvidence).toMatchObject({
@@ -632,11 +664,18 @@ test.describe("persisted Strategy workspace", () => {
       prerequisite: "unapproved",
     });
     await page.goto(`/roles/${locked.roleId}/sourcing`);
+    // The Strategy panel is a `Card`, which carries no landmark role, so the
+    // page's `main` is the closest scope and the panel's own heading is what
+    // proves the route is live. See `landmarks.ts`.
+    await waitForLandmark(strategyHeading(page));
+    const lockedWorkspace = workspaceMain(page);
     await expect(
-      page.getByText(strategy.unavailable.roleBrainTitle, { exact: true }),
+      lockedWorkspace.getByText(strategy.unavailable.roleBrainTitle, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: strategy.actions.generate }),
+      lockedWorkspace.getByRole("button", { name: strategy.actions.generate }),
     ).toHaveCount(0);
 
     const inactive = await createStrategyFixture(syntheticSession.ids, {
@@ -644,11 +683,17 @@ test.describe("persisted Strategy workspace", () => {
       roleStatus: "archived",
     });
     await page.goto(`/roles/${inactive.roleId}/sourcing`);
+    await waitForLandmark(strategyHeading(page));
+    const inactiveWorkspace = workspaceMain(page);
     await expect(
-      page.getByText(strategy.unavailable.inactiveTitle, { exact: true }),
+      inactiveWorkspace.getByText(strategy.unavailable.inactiveTitle, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: strategy.actions.generate }),
+      inactiveWorkspace.getByRole("button", {
+        name: strategy.actions.generate,
+      }),
     ).toHaveCount(0);
 
     await page.goto(`/roles/${randomUUID()}/sourcing`);
@@ -1095,11 +1140,15 @@ test.describe("persisted Strategy workspace", () => {
     );
     expect(advancedRoleBrainVersionId).not.toBe(fixture.roleBrainVersionId);
     await page.reload();
+    await waitForLandmark(strategyHeading(page, 1));
+    const staleWorkspace = workspaceMain(page);
     await expect(
-      page.getByText(strategy.states.stale.title, { exact: true }),
+      staleWorkspace.getByText(strategy.states.stale.title, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText(strategy.review.a5.notReadyLabel, { exact: true }),
+      staleWorkspace.getByText(strategy.review.a5.notReadyLabel, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       log.getByText(agent.proposal.outcomes.derivedStale, { exact: true }),

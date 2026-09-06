@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { outreachTab, waitForLandmark } from "./landmarks";
 import {
   createOutreachFixture,
   readLatestCampaignCopyDraft,
@@ -92,6 +93,7 @@ test.describe("drafting a Role's sequence", () => {
 
       await page.goto(`/roles/${fixture.roleId}/outreach`);
 
+      const tab = await waitForLandmark(outreachTab(page));
       const alert = statedAlert(page);
       await expect(alert).toHaveCount(1);
       await expect(alert).toBeVisible();
@@ -107,12 +109,12 @@ test.describe("drafting a Role's sequence", () => {
 
       // `screens.md` A: the collapsed line names the reason in the CPL's terms.
       await expect(
-        page.getByText(`Drafting failed — ${failure.reason}`, { exact: true }),
+        tab.getByText(`Drafting failed — ${failure.reason}`, { exact: true }),
       ).toBeVisible();
       // Exact: the card's description and the alert's title both end in
       // "failed", and only the pill is the status this asserts.
       await expect(
-        page.getByText(sequence.statuses.failed, { exact: true }),
+        tab.getByText(sequence.statuses.failed, { exact: true }),
       ).toBeVisible();
     });
   }
@@ -191,15 +193,16 @@ test.describe("drafting a Role's sequence", () => {
 
     await page.goto(`/roles/${fixture.roleId}/outreach`);
 
+    const tab = await waitForLandmark(outreachTab(page));
     const status = page.getByRole("status");
     await expect(status).toHaveCount(1);
     await expect(status).toContainText(sequence.drafting.inFlightTitle);
     await expect(
       status.getByText(sequence.drafting.inFlightDescription, { exact: true }),
     ).toBeVisible();
-    await expect(page.getByText(sequence.statuses.working)).toBeVisible();
+    await expect(tab.getByText(sequence.statuses.working)).toBeVisible();
     await expect(
-      page.getByText("Drafting from Role Brain v1 · Company Brain v1", {
+      tab.getByText("Drafting from Role Brain v1 · Company Brain v1", {
         exact: false,
       }),
     ).toBeVisible();
@@ -257,6 +260,7 @@ test.describe("drafting a Role's sequence", () => {
 
     await page.goto(`/roles/${fixture.roleId}/outreach`);
 
+    const tab = await waitForLandmark(outreachTab(page));
     const status = page.getByRole("status");
     await expect(status).toHaveCount(1);
     await expect(status).toContainText(sequence.awaitingCompanyBrain.title);
@@ -266,12 +270,12 @@ test.describe("drafting a Role's sequence", () => {
       }),
     ).toBeVisible();
     await expect(
-      page.getByText(sequence.summary.awaitingCompanyBrain, { exact: true }),
+      tab.getByText(sequence.summary.awaitingCompanyBrain, { exact: true }),
     ).toBeVisible();
     // Exact: the card's description, the alert's title and the Candidates card
     // all say "waiting" too, and only the pill is the status this asserts.
     await expect(
-      page.getByText(sequence.statuses.waiting, { exact: true }),
+      tab.getByText(sequence.statuses.waiting, { exact: true }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: sequence.drafting.start }),
@@ -305,7 +309,8 @@ test.describe("asking for a redraft", () => {
     );
     await page.goto(`/roles/${fixture.roleId}/outreach`);
 
-    await page.getByRole("button", { name: sequence.redraft.all }).click();
+    const tab = await waitForLandmark(outreachTab(page));
+    await tab.getByRole("button", { name: sequence.redraft.all }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toHaveCount(1);
     await expect(dialog).toContainText(sequence.redraft.titleSequence);
@@ -343,7 +348,8 @@ test.describe("asking for a redraft", () => {
     );
     await page.goto(`/roles/${fixture.roleId}/outreach`);
 
-    await page.getByRole("button", { name: sequence.redraft.all }).click();
+    const tab = await waitForLandmark(outreachTab(page));
+    await tab.getByRole("button", { name: sequence.redraft.all }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toHaveCount(1);
 
@@ -365,7 +371,7 @@ test.describe("asking for a redraft", () => {
     // The form closes on the answer rather than on the click, so its absence is
     // what says the request was accepted.
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByText(sequence.statuses.working)).toBeVisible();
+    await expect(tab.getByText(sequence.statuses.working)).toBeVisible();
 
     const stored = await readLatestCampaignCopyDraft(fixture.roleId);
     expect(stored).toEqual({
@@ -436,9 +442,10 @@ test.describe("asking for a redraft", () => {
     // A draft in flight leaves no editor and no Redraft all, so the second
     // press is refused by the card offering nothing to press rather than by a
     // message. That is the partial unique index showing through the screen.
-    await expect(page.getByText(sequence.statuses.working)).toBeVisible();
+    const tab = await waitForLandmark(outreachTab(page));
+    await expect(tab.getByText(sequence.statuses.working)).toBeVisible();
     await expect(
-      page.getByRole("button", { name: sequence.redraft.all }),
+      tab.getByRole("button", { name: sequence.redraft.all }),
     ).toHaveCount(0);
   });
 });

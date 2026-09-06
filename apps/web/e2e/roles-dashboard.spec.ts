@@ -5,6 +5,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { roleOverview, waitForLandmark } from "./landmarks";
 import {
   createRoleBrainReviewFixture,
   createRoleBrainWeeklyDiffFixture,
@@ -134,11 +135,15 @@ test.describe("live Roles register", () => {
     ).toBeVisible();
     await page.getByRole("link", { name: fixture.draftRoleTitle }).click();
     await expect(page).toHaveURL(`/roles/${fixture.draftRoleId}`);
+    // `toHaveURL` resolves before the route's markup is in the page, and a
+    // client-side navigation streams exactly as `page.goto` does, so the
+    // landmark is waited for before anything is read. See `landmarks.ts`.
+    const overview = await waitForLandmark(roleOverview(page));
     await expect(
       page.getByText(role.header.status.draft, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText(role.overview.properties.fields.clientReview, {
+      overview.getByText(role.overview.properties.fields.clientReview, {
         exact: true,
       }),
     ).toHaveCount(0);
@@ -728,11 +733,14 @@ test.describe("live Roles register", () => {
       state: "failed",
     });
     await page.goto(`/roles/${fixture.draftRoleId}`);
+    const failedOverview = await waitForLandmark(roleOverview(page));
     await expect(
-      page.getByText(role.overview.brain.diff.failedTitle),
+      failedOverview.getByText(role.overview.brain.diff.failedTitle),
     ).toBeVisible();
     await expect(
-      page.getByText(role.overview.brain.diff.providerErrors.rateLimited),
+      failedOverview.getByText(
+        role.overview.brain.diff.providerErrors.rateLimited,
+      ),
     ).toBeVisible();
     await submitServerAction(
       page,
@@ -755,11 +763,12 @@ test.describe("live Roles register", () => {
       state: "stale",
     });
     await page.goto(`/roles/${staleFixture.draftRoleId}`);
+    const staleOverview = await waitForLandmark(roleOverview(page));
     await expect(
-      page.getByText(role.overview.brain.diff.staleTitle),
+      staleOverview.getByText(role.overview.brain.diff.staleTitle),
     ).toBeVisible();
     await expect(
-      page.getByText(role.overview.brain.diff.staleDescription),
+      staleOverview.getByText(role.overview.brain.diff.staleDescription),
     ).toBeVisible();
     await expect(
       page.getByText(role.overview.brain.diff.recovery.obsoleteBase),
