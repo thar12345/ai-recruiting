@@ -2,7 +2,8 @@
 
 **Status:** Managed setup and maintenance completed successfully with all CLI
 version checks and Chromium launch. Docker is blocked by platform permissions.
-Agent-phase GitHub authentication and an end-to-end CI repair still need
+Setup-phase GitHub PR and Actions reads passed with the operator's token.
+Agent-phase access, an authorized push and an end-to-end CI repair still need
 verification.<br>
 **Last updated:** September 6, 2026
 
@@ -73,6 +74,11 @@ behind the managed proxy; loopback is excluded. Setup does a frozen install with
 build scripts, verifies Inngest and Chromium, and installs the tools below.
 It runs no database reset, account login or deployment.
 
+System-package installation uses the image's existing signed Ubuntu sources
+through a setup-process-only `APT_CONFIG`. This avoids an observed HTTP 403 from
+the image's unrelated LLVM source during Playwright dependency installation.
+The original APT source files and signature verification remain intact.
+
 ### Repository CLI inventory
 
 Repository pins take precedence over unrelated global installations on the Mac.
@@ -100,9 +106,10 @@ authority. Update those pins alongside the workflows/lockfile.
 
 ## GitHub authentication for the active task
 
-The tested cloud setup and maintenance had `gh` installed but unauthenticated:
-the checkout's GitHub connection did not let `gh` read Actions. Verify again in
-an actual agent task before assuming setup and agent phases are identical.
+Initially, the checkout's GitHub connection did not let `gh` read Actions.
+After the operator entered `GH_TOKEN`, setup diagnostics read open PR #294 and
+both successful Actions runs for its current head. Verify again in an actual
+agent task before assuming setup and agent phases are identical.
 
 GitHub recommends `GH_TOKEN` for headless and fine-grained PAT use. However,
 Codex **Secrets** are removed before the agent starts. Adding a PAT there alone
@@ -111,8 +118,10 @@ to files, git remotes or cached credential stores to bypass that boundary.
 See [GitHub CLI authentication](https://cli.github.com/manual/gh_auth_login) and
 [Codex environment variables and secrets](https://learn.chatgpt.com/docs/environments/cloud-environment).
 
-The settings-based option is an **operator-approved**, short-lived,
-repository-scoped PAT in an ordinary **Environment variable** named `GH_TOKEN`.
+The settings-based option is an **operator-approved**, repository-scoped PAT
+in an ordinary **Environment variable** named `GH_TOKEN`. Prefer an expiration
+and renew it when needed; an operator can explicitly choose **No expiration**
+for access that remains active until revoked, if organization policy permits.
 It remains available to the agent and its commands and does not receive the
 Secrets field's extra protection. Everyone with access to the environment must
 be trusted with that authority. The operator must explicitly accept this before
@@ -125,7 +134,7 @@ After accepting that arrangement, the operator performs these steps:
    **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
    Credential creation and handling are operator steps; never paste the value
    into chat or ask an agent to read an existing token.
-2. Name it `Provena Codex active tasks`, use the shortest practical expiry,
+2. Name it `Provena Codex active tasks`, choose the operator-approved expiration,
    choose resource owner `provena-eng`, and select only `provena-os`.
 3. For CI reads, grant **Actions: Read-only** and **Pull requests: Read-only**.
    Metadata read is automatic. To let the agent push fixes and create/update

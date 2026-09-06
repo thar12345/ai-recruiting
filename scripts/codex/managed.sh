@@ -36,6 +36,14 @@ provena_provider_free
 # Vercel matches the deployment workflows; Sentry matches the application's lockfile.
 # Keep operational CLIs outside application dependencies and install no account credentials.
 mkdir -p /opt/provena-tools
+# This app needs Ubuntu packages only. An unrelated image source (for example LLVM)
+# must not break apt-get inside Playwright. Keep source files and signature checks intact.
+[[ -r /etc/apt/sources.list.d/ubuntu.sources ]] || provena_fail 'Managed Ubuntu package sources are missing.'
+cat > /opt/provena-tools/apt.conf <<'APT'
+Dir::Etc::sourcelist "/etc/apt/sources.list.d/ubuntu.sources";
+Dir::Etc::sourceparts "-";
+APT
+export APT_CONFIG=/opt/provena-tools/apt.conf
 printf '%s\n' '{"private":true,"allowScripts":{"@sentry/cli":true,"esbuild":true,"fsevents":false}}' > /opt/provena-tools/package.json
 npm install --prefix /opt/provena-tools --no-save --package-lock=false --no-audit --no-fund --strict-allow-scripts \
   vercel@59.3.0 @sentry/cli@2.58.6
@@ -65,8 +73,8 @@ done
 pnpm exec supabase --version </dev/null | cat
 pnpm exec inngest version </dev/null | cat
 pnpm --filter @provena/web exec node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch({ channel: "chromium", headless: true }); console.log("CHROMIUM_SMOKE_PASSED " + browser.version()); await browser.close();'
-if timeout 15 gh auth status --active --hostname github.com >/dev/null 2>&1; then
-  echo 'GITHUB_CLI_AUTH_CONFIGURED: verify Actions access in the agent phase.'
+if timeout 15 gh api --hostname github.com repos/provena-eng/provena-os/actions/runs --method GET -f per_page=1 >/dev/null 2>&1; then
+  echo 'GITHUB_ACTIONS_READ_CONFIGURED: verify access and authorized pushes in the agent phase.'
 else
   echo 'GITHUB_ACTIONS_READ_UNAVAILABLE: agent-phase GitHub authentication still needs configuration.'
 fi
