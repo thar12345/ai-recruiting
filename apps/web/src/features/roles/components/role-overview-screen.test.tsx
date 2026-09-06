@@ -38,6 +38,35 @@ function renderOverview(readiness: ReturnType<typeof projectRoleReadiness>) {
 }
 
 describe("RoleOverviewScreen publish checklist", () => {
+  it("shows a generated Company Brain independently of deferred Role details", () => {
+    renderWithIntl(
+      <RoleOverviewScreen
+        companyBrainAvailability="available"
+        companyName="Acme"
+        companySlug="acme"
+        detailsAvailability="unavailable"
+        readiness={projectRoleReadiness({
+          brainApproval: unavailable,
+          jobDescription: unavailable,
+          slackChannel: unavailable,
+          warmedInbox: unavailable,
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Ready", { exact: true })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Company research, positioning, competitors, and reusable candidate sell-points.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "Company Brain status is not available for this role.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders the exact ordered checklist with distinct accessible states", () => {
     renderOverview(
       projectRoleReadiness({
