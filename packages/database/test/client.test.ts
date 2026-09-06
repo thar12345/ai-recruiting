@@ -650,6 +650,43 @@ describe("runtime database client", () => {
       }),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     await expect(
+      database.loadCampaignSequence(
+        {
+          actorAuthUserId: memberIdentity.authUserId,
+          actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        },
+        "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      ),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.saveCampaignSequence({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        correlationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        expectedCurrentVersionId: null,
+        expectedLockVersion: null,
+        idempotencyKey: "save-sequence-1",
+        origin: "cpl_edited",
+        provenance: null,
+        restoredFromVersionId: null,
+        roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        steps: [
+          {
+            body: "<p>Opening.</p>",
+            dayOffset: 0,
+            subject: "quick one",
+            variables: [],
+          },
+          {
+            body: "<p>Following up.</p>",
+            dayOffset: 3,
+            subject: null,
+            variables: [],
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
       database.loadSendingConnectionSummary(
         {
           actorAuthUserId: memberIdentity.authUserId,
@@ -926,7 +963,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260904090000",
+        currentRevision: "20260904150000",
         minimumRuntimeRevision: "20260827114317",
       },
     ]);
@@ -935,7 +972,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260904090000",
+      currentRevision: "20260904150000",
       minimumRuntimeRevision: "20260827114317",
       status: "compatible",
     });

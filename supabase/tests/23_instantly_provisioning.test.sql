@@ -338,14 +338,16 @@ values (
 
 insert into app.campaign_versions (
   id, campaign_id, company_id, version_number, schema_version,
-  created_by_member_id
+  created_by_member_id, origin, content_hash
 )
 values (
   '00000000-0000-4000-8000-000000002371',
   '00000000-0000-4000-8000-000000002361',
   '00000000-0000-4000-8000-000000002321',
   1, 1,
-  '00000000-0000-4000-8000-000000002311'
+  '00000000-0000-4000-8000-000000002311',
+  'cpl_edited',
+  private.campaign_sequence_content_hash('[]'::jsonb)
 );
 
 -- The ceiling the loader relies on is the table's: with the deferred trigger

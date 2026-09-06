@@ -1582,7 +1582,10 @@ export async function verifyModernStrategyRecoveryFixture(
            and record_row.response_json->>'outcome'='created'
        ) as idempotency_valid,
        (
-         select pg_catalog.count(*)=6
+         -- Seven, not six: approving the Role Brain also asks for the Role's
+         -- first sequence, and that request audits itself under the approval's
+         -- own correlation id.
+         select pg_catalog.count(*)=7
          from app.audit_events audit_row,expected
          where audit_row.correlation_id=any(array[
            (expected.value#>>'{roleBrain,approvalCorrelationId}')::uuid,
@@ -1597,6 +1600,14 @@ export async function verifyModernStrategyRecoveryFixture(
            and audit_row.resource_type='role_brain_version'
            and audit_row.resource_id=
              (expected.value#>>'{roleBrain,versionId}')::uuid
+           and audit_row.actor_kind='member'
+           and audit_row.member_id=(expected.value#>>'{actorMemberId}')::uuid
+           and audit_row.correlation_id=
+             (expected.value#>>'{roleBrain,approvalCorrelationId}')::uuid
+       ) and exists (
+         select 1 from app.audit_events audit_row,expected
+         where audit_row.action='campaign.copy_draft_requested'
+           and audit_row.resource_type='campaign_copy_draft'
            and audit_row.actor_kind='member'
            and audit_row.member_id=(expected.value#>>'{actorMemberId}')::uuid
            and audit_row.correlation_id=

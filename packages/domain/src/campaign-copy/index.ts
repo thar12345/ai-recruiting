@@ -12,6 +12,14 @@ export {
   type CampaignSourceParser,
 } from "./body.ts";
 export {
+  groundCampaignCopyDraft,
+  type CampaignCopyDraftedStep,
+  type CampaignCopyDraftSources,
+  type CampaignCopyGroundingResult,
+  type CampaignCopyGroundingViolation,
+  type CampaignCopyUnverifiedSpan,
+} from "./grounding.ts";
+export {
   campaignCopyConformanceCases,
   type CampaignCopyConformanceCase,
   type CampaignCopyConformanceExpectation,
@@ -51,3 +59,13 @@ export {
   type CampaignSequenceStep,
   type PositionedCampaignStep,
 } from "./sequence.ts";
+export {
+  campaignRedraftComplaints,
+  campaignRedraftTextMaximumCharacters,
+  normalizeCampaignRedraftFeedback,
+  type CampaignRedraftComplaint,
+  type CampaignRedraftFeedback,
+  type CampaignRedraftFeedbackInput,
+  type CampaignRedraftFeedbackRefusal,
+  type CampaignRedraftFeedbackResult,
+} from "./redraft.ts";

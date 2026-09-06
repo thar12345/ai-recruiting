@@ -24,16 +24,133 @@ adding a mailbox to a domain the Role already has, correcting the person an
 unsent mailbox sends as, retiring a refused domain, and the launch gate read and
 write PostgreSQL through `private.setup_role_sending`,
 `private.add_role_sending_mailbox`, `private.update_sending_inbox_identity`,
-`private.retire_role_sending` and `private.launch_campaign`.
+`private.retire_role_sending` and `private.launch_campaign`. A Role's campaign
+sequence is stored: `private.save_campaign_sequence` appends an immutable
+version and `private.load_campaign_sequence` reads it back. Its client-review
+attestation, pause and resume are stored too, through
+`private.set_campaign_client_review`, `private.pause_campaign` and
+`private.resume_campaign`.
 
 A Role owns one live sending domain and up to three mailboxes on it, each
 mailbox carrying the person it sends as: a required first name, last name and
 title. Nothing is sent to Instantly as an account signature; Provena composes
 the closing itself, and `composeSenderClosing` in `packages/domain` is the one
 function that produces it: the sender's name, then the title and the Company as
-`Head of Talent @ Warp`, with no closing word. Sequence copy generation is not
-built, so nothing consumes that composer yet apart from the fixture-backed
-candidate preview.
+`Head of Talent @ Warp`, with no closing word. The sequence preview is the one
+thing that consumes that composer; no send path does, because nothing sends.
+
+A Role's campaign sequence persists. A version holds two or three steps, the
+first on day 0, offsets strictly increasing to at most day 14, `position` the
+rank by day offset, and a subject on the first step alone; those set-wide rules
+are the deferrable constraint trigger `campaign_steps_sequence_shape_check`,
+and the row rules are checks on `app.campaign_steps`. `private.save_campaign_sequence`
+appends one immutable version and repoints the campaign, which is what clears
+the client-review pointer; a save whose content hash matches the current version
+writes nothing, a replayed idempotency key answers with the version it wrote,
+and a stale lock version or current-version pointer is refused as a conflict. It
+re-checks that the Role Brain is approved rather than trusting the tab's lock,
+refuses a launched campaign, contacts no provider and appends no outbox row.
+`is_breakup` was dropped: being last is what makes a step the breakup. Bodies
+are sanitised by `packages/domain/src/campaign-copy` before they reach the
+command, and a coarse markup check in the database refuses a tag outside `p`,
+`br`, `a`, `ul` and `li` as a backstop. The Sequence card on the Role Outreach
+tab reads the stored sequence and, once the Role Brain is approved and the
+campaign is not launched, is the editor: an active Member writes two or three
+steps by hand and saves them through `saveCampaignSequenceAction`, and every
+save appends a version. The body is a hand-built `contenteditable` with a link
+and a bullet-list button; the stored copy crosses as the sanitiser's document
+model and is rendered as elements, because this deployable may not inject or
+parse markup. A save posts the canonical form when the browser can produce one
+and the document's own markup when it cannot, and the server sanitiser is the
+authority either way: an unregistered variable, a link that is not `https:` or
+`mailto:`, a missing subject on the first step and two steps on the same day are
+refused by name against the field at fault, and a stale lock version is refused
+as a conflict that names whoever saved first and overwrites nothing. Every
+version the campaign has had is listed in the card's history sheet through
+`private.load_campaign_sequence_versions`, which reads the newest fifty and says
+when it left older ones behind; a version is readable there, and restorable.
+Restoring appends rather than rewinds: the Server Action takes a version
+identifier, re-reads that version's steps from the database rather than trusting
+anything the browser posted, and writes them through the same
+`save_campaign_sequence` with origin `restored` and `restored_from_version_id`
+set, so there is no second write path, the earlier versions stand where they
+are, and the client-review pointer is cleared exactly as any other save clears
+it. The confirmation says both before anything is written, and a restore is
+refused on a launched campaign by the same door that refuses a save.
+`apps/web/e2e/campaign-copy-conformance.spec.ts` is the second executor of the
+copy conformance table: it drives the real editor in Chromium, and skips only
+the markup-budget row, which is spent on a source string the editor never
+holds. The launch gate reads the stored copy through
+`private.campaign_sequence_is_sendable`, the same function the Outreach tab's
+sending summary reports, so the screen names the gate the command would.
+
+The client-review tick is live and is a pointer at an exact version, never a
+boolean. `private.set_campaign_client_review` records or withdraws member,
+timestamp and version together, and refuses with `campaign_live` while the
+campaign is launched or paused because
+`campaigns_launch_requires_client_review_check` would reject that write.
+Nothing clears the tick when copy changes: a save appends a version, the
+reviewed pointer stops equalling the current one, and the launch gate shuts by
+arithmetic. Re-ticking over edited copy opens a dialog first, showing an inline
+diff of the changed lines against the version the client last saw;
+`diffCampaignSequenceVersions` in `packages/domain` computes it from the typed
+step model, it is never stored, and it deliberately does not classify a change
+as trivial or significant. `private.pause_campaign` stops a launched campaign
+and moves the status alone; saving while paused is an ordinary save, and
+`private.resume_campaign` then moves the status, `launched_version_id` and the
+three review columns in one update, which is the only ordering that constraint
+permits. Resuming onto copy nobody attested is refused as
+`client_review_required`. Nothing sends, so pausing stops nothing that was
+running.
+
+Beside the editor, the Sequence card previews each step as it will arrive.
+The stored or unsaved body is resolved against the closed variable registry and
+mapped from the sanitiser's document model to elements; a picker across the
+Role's mailboxes changes the From line, `{sender_first_name}` and the composed
+closing and nothing else, because one body serves every mailbox. The closing
+comes from `composeSenderClosing` and renders as two greyed lines labelled as
+composed by Provena, so a signature typed into the body reads as an obvious
+duplicate. A Role with no mailbox yet previews against a labelled placeholder
+sender, the candidate first name is a fixed obviously-sample value, the
+follow-ups show the `Re:` subject they will inherit for display only, and the
+preview is marked as showing unsaved copy while the editor is dirty. Nothing
+here sends, and `Re:` is composed for display rather than implemented.
+
+An agent drafts that sequence, and a redraft carries the reason it was asked
+for. An active Member presses Draft the sequence, or Redraft on a step or the
+whole sequence, and `private.request_campaign_copy_draft` writes the draft row,
+the AI run, the job run and one outbox row in a single transaction and contacts
+no provider. A redraft is refused without a reason: the complaint is a closed
+set of chips, free text, or both, stored as a `copy_redraft` row on
+`app.feedback_events` against the exact campaign version — and, for one step,
+the exact step — it is about. What the CPL wants instead is stored beside it and
+is deliberately not a reason on its own. None of it travels in the event, which
+carries identifiers only; `draft-campaign-copy-v1` reloads the complaint and
+every source inside the claim, calls OpenAI's Responses API with strict
+Structured Outputs, `store: false`, no SDK retry, a thirty-second deadline and
+no tools, and puts the result through the same sanitiser and policy a manual
+save uses. Output the schema rejects, and copy the grounding validator refuses —
+an invented link, a compensation figure, an anti-pattern, a claim to know the
+recipient — persist no version; proper nouns the sources lack are recorded on
+the draft row rather than refused. The card names six failure states of its own
+— configuration missing, provider out of credit, refusal, timeout, invalid
+output and retries exhausted — and everything else reads as one "could not
+finish"; every one of them keeps writing the sequence by hand open.
+`private.load_campaign_copy_draft_state` is what the card reads, separately from
+the stored copy so the two fail independently. Without `OPENAI_API_KEY` the
+worker fails closed as `configuration_unavailable` and nothing is spent.
+
+That button is rarely the way a draft is asked for. Approving a Role Brain
+requests the first one in the approval's own transaction, through
+`private.request_campaign_copy_draft_for_role`: the two commit together or
+neither does, the request is `trigger_kind = 'auto'` and the actor is the
+approving Member. It is asked for once. A repeated approval replays rather than
+asking twice, a Role that already has a sequence is never redrafted over, and a
+Company whose Brain is still being researched is refused with
+`company_brain_pending` — the approval stands, nothing is drafted, and the
+Sequence card says what it is waiting on instead of showing a thin draft. That
+single call inside `private.approve_role_brain` is this project's one cross-lane
+change; everything it decides lives in the function it calls.
 
 A second or third mailbox can be added after setup while the domain is
 provisioning, warming or ready. A mailbox's person can be corrected until it has
@@ -133,8 +250,9 @@ and requires an explicit exemption for a source-free fact. Exact-current
 approval is append-only and supplies the A2 Brain readiness operand. Draft or
 stale approval locks the existing Sourcing, Candidates, and Outreach tab
 controls; exact current approval unlocks them, and a later edit relocks them.
-Approval does not activate the Draft Role or call a provider or Engineer B
-command. Direct sub-route enforcement is not implemented by this fallback.
+Approval does not activate the Draft Role and calls no provider or Engineer B
+command; it does append the one campaign-copy drafting request described above.
+Direct sub-route enforcement is not implemented by this fallback.
 
 ### Strategy workspace and agent (A4)
 
@@ -264,16 +382,17 @@ render a placeholder from a constant until their slices land.
 
 Hosted Auth, Member bootstrap, and provider-account activation remain
 environment-owned release decisions. The checked A2 Role Brain, A3 Company
-Brain, and default-off A4 Strategy generator/agent adapters are the only AI
-execution paths that can make a provider network request. A4 requires an
-independent exact-`1` gate per capability plus the shared key, and its inactive
-prompts still block new intent, so checked default composition makes no A4 call.
-The only other checked provider network paths are the no-order Instantly
-verification/simulation route, `provision-role-sending-v1`'s domain and mailbox
-orders, and the `reconcile-provider-v1` probe and warm-up sync. Nothing sends
-email, and no Slack, HeyReach, webhook, or enrichment integration is wired.
-Other product mutations remain inactive until their feature-owned vertical
-slices land.
+Brain, default-off A4 Strategy generator/agent, and campaign-copy drafting
+adapters are the only AI execution paths that can make a provider network
+request. A4 requires an independent exact-`1` gate per capability plus the
+shared key, and its inactive prompts still block new intent, so checked default
+composition makes no A4 call. The only other checked provider network paths are
+the no-order Instantly verification/simulation route,
+`provision-role-sending-v1`'s domain and mailbox orders, the
+`reconcile-provider-v1` probe and warm-up sync, and `draft-campaign-copy-v1`'s
+single Responses request. Nothing sends email, and no Slack, HeyReach, webhook,
+or enrichment integration is wired. Other product mutations remain inactive
+until their feature-owned vertical slices land.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
@@ -419,10 +538,17 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
   `git diff --check`, and verify changed links, paths, commands, and status claims.
 
 `pnpm check` does not include Playwright, the local database/workflow lane, or
-backup recovery. `pnpm check:foundation` resets local Supabase data. The local
-Supabase, web, workflow, and Inngest services use fixed ports and shared Docker
-state; serialize destructive database or server-backed tests when multiple agents
-share a checkout. Stop only processes you started.
+backup recovery. `pnpm check:foundation` resets local Supabase data.
+`pnpm db:reset` is not an equivalent reset: it replays migrations and seeds but
+does not provision the local web and worker logins, so the web app has no role
+to connect as and no authenticated page renders. That presents as a broad,
+unrelated collapse — Playwright landing on `/` instead of `/roles`, headings
+missing across the Auth, Settings, and Outreach suites at once — rather than as
+a database problem. `pnpm local:health` fails at exactly that point and
+`pnpm local:setup` restores it. The local Supabase, web, workflow, and Inngest
+services use fixed ports and shared Docker state; serialize destructive database
+or server-backed tests when multiple agents share a checkout. Stop only
+processes you started.
 
 ## Security and authority
 

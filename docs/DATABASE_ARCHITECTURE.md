@@ -148,7 +148,7 @@ The catalog is intentionally normalized and represents the full PRD-capable V1. 
 | Brains and AI                  | `company_brains`, `company_brain_versions`, `company_brain_items`, `company_brain_sources`, `role_brains`, `role_brain_versions`, `role_brain_items`, `role_brain_item_evidence`, `role_brain_approvals`, `ai_prompt_versions`, `ai_runs`, `ai_run_sources`                                                                                                                                                                                                                                                                                                                                   |
 | Sourcing and review            | `strategies`, `strategy_versions`, `strategy_criteria`, `strategy_content_sources`, `strategy_approvals`, `strategy_ai_submission_policies`, `strategy_ai_submission_buckets`, `strategy_generation_jobs`, `strategy_expansion_proposals`, `strategy_feedback_reviews`, `strategy_feedback_review_inputs`, `sourcing_runs`, `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights`, `candidacies`, `sourcing_run_results`, `candidate_evaluations`, `criterion_evaluations`, `review_actions`, `review_bulk_operations`, `candidate_state_events`, `feedback_events` |
 | Contact safety                 | `contact_methods`, `enrichment_attempts`, `company_suppressions`, `company_suppression_identifiers`, `suppression_events`, `contact_safety_subjects`, `contact_safety_checks`                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Outreach                       | `sending_policy`, `sending_domains`, `sending_inboxes`, `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_publication_batches`, `campaign_memberships`, `sequence_enrollments`, `sequence_step_executions`                                                                                                                                                                                                                                                                                                                                                                        |
+| Outreach                       | `sending_policy`, `sending_domains`, `sending_inboxes`, `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_copy_drafts`, `campaign_publication_batches`, `campaign_memberships`, `sequence_enrollments`, `sequence_step_executions`                                                                                                                                                                                                                                                                                                                                                |
 | Messaging and client decisions | `conversations`, `messages`, `message_participants`, `message_delivery_events`, `replies`, `reply_label_events`, `triage_edge_cases`, `message_drafts`, `message_draft_sources`, `submissions`, `submission_decisions`                                                                                                                                                                                                                                                                                                                                                                        |
 | Integrations                   | `provider_connections`, `slack_installations`, `slack_channels`, `provider_object_mappings`, `integration_sync_cursors`, `oauth_states`                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Reliability                    | `webhook_dedupe_keys`, `webhook_inbox`, `outbox_events`, `idempotency_records`, `job_runs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -771,13 +771,64 @@ The client-review gate (V1-OUT-28) adds nullable `client_reviewed_version_id`, `
 
 #### `campaign_versions`
 
-Immutable sequence header, and nothing about who is sending. Columns: `id`, `campaign_id`, copied `company_id`, `version_number`, nullable `parent_version_id`, `schema_version`, nullable `ai_run_id`, `created_by_member_id`, `created_at`. UQ `(campaign_id, version_number)` and `(id, campaign_id)`. Composite FKs require the Campaign to belong to the copied Company; parent versions stay in the same Campaign.
+Immutable sequence header, and nothing about who is sending. Columns: `id`, `campaign_id`, copied `company_id`, `version_number`, nullable `parent_version_id`, `schema_version`, nullable `ai_run_id`, `created_by_member_id`, `created_at`, and since `20260904100000` `origin`, nullable `restored_from_version_id`, `content_hash`, and the three nullable provenance pointers `role_brain_version_id`, `company_brain_version_id` and `job_description_version_id`. UQ `(campaign_id, version_number)` and `(id, campaign_id)`. Composite FKs require the Campaign to belong to the copied Company; parent versions and the restored-from version stay in the same Campaign.
+
+`origin` is one of `agent_drafted`, `cpl_edited` or `restored`, and `restored_from_version_id` is set exactly when the origin is `restored`: restoring appends a version rather than rewinding to one, so the lineage stays readable and the client-review pointer clears like any other change. `content_hash` is the sha256 of the normalised content — the ordered day offset, subject and sanitised body, and nothing else — which is what lets a save that changed nothing write nothing and leave the review tick intact. The provenance pointers sit on the version rather than being derived from `ai_run_sources`, because a CPL-edited version has no AI run but still descends from a draft, and "this copy was written against Role Brain v2" must stay answerable for a version a human last touched.
+
+A version with no steps is legal and means "no sequence written yet": `setup_role_sending` created one until `20260904080000`, and this table is immutable, so those rows cannot be removed.
 
 `sending_inbox_id`, `sender_display_name` and `signature_text` were dropped on 2026-09-01. Identity moved to the mailbox (see `sending_inboxes`), and the inbox pointer went with it: a Role sends across all its mailboxes for volume, so there is no single inbox a campaign version could name without the stored answer being a stale subset of the real one.
 
 #### `campaign_steps`
 
-Immutable steps belonging to a Campaign version. Columns: `id`, `campaign_version_id`, `position`, `day_offset`, `subject_template`, `body_template`, `template_variables_json`, `is_breakup`, nullable `ai_run_id`, `created_at`. UQ `(campaign_version_id, position)`. Checks require nonnegative offsets and strictly increasing order. A V1 sequence is 2–3 steps and the breakup is derived from being the last one rather than stored, so `is_breakup` is written by nothing and read by nothing. Draft versions may temporarily be incomplete: what refuses an incomplete one is `launch_campaign`'s `sequence_version` gate, which since `20260904080000` requires the current version to carry at least two steps, a nonblank body on each, and a nonblank subject on the first. The 2–3 ceiling itself is not enforced yet; it lands with the sequence-save command.
+Immutable steps belonging to a Campaign version. Columns: `id`, `campaign_version_id`, `position`, `day_offset`, nullable `subject_template`, `body_template`, `template_variables_json`, nullable `ai_run_id`, `created_at`. UQ `(campaign_version_id, position)` and `(campaign_version_id, day_offset)`. `is_breakup` was dropped on `20260904100000`: a V1 sequence is 2–3 steps and the breakup is derived from being the last one, so a stored flag was a second answer that could contradict the first.
+
+Row checks require a nonnegative offset, a nonblank body of at most 10,000 characters, and markup that opens no tag outside `p`, `br`, `a`, `ul` and `li`. That last one is a coarse backstop against a bypassed sanitiser, not a replacement for it: PostgreSQL has no HTML parser, so the database is the authority on sequence shape and `packages/domain/src/campaign-copy` is the authority on attributes, schemes, nesting and entities. `campaign_steps_subject_check` requires a nonblank subject of at most 200 characters on `position = 1` and none at all on a follow-up, because steps two and three reply on the first email's thread (V1-OUT-32).
+
+The invariants about a version's whole step set — two or three steps, the first on day 0, offsets strictly increasing to at most day 14, and `position` equal to the rank by day offset — cannot be row checks, so they are the deferrable initially deferred constraint trigger `campaign_steps_sequence_shape_check`, which judges the finished set at commit. `launch_campaign`'s `sequence_version` gate still reads the copy independently through `private.campaign_sequence_is_sendable`: neither check alone is trusted with a launch.
+
+#### `campaign_copy_drafts`
+
+One request for drafted copy, and what became of it. Columns: `id`,
+`campaign_id`, copied `role_id` and `company_id`, `scope`, nullable
+`base_version_id` and `base_step_position`, `requested_step_count`,
+`requested_day_offsets`, `job_run_id`, `ai_run_id`, nullable
+`feedback_event_id`, `role_brain_version_id`, `company_brain_version_id`,
+nullable `job_description_version_id`, `status`, nullable `error_code`, nullable
+`produced_version_id`, `unverified_spans_json`, `trigger_kind`, `lock_version`,
+`correlation_id`, `created_by_member_id`, `created_at`, `updated_at` and
+nullable `completed_at`. `job_run_id` and `ai_run_id` are each unique: a draft
+is one job and one AI run, never a second attempt hidden inside the same row.
+Composite FKs require the base and produced versions to belong to the same
+Campaign, so a draft can never point at another Role's copy.
+
+`scope` is `sequence` or `step`, and `base_step_position` is set only for a
+step-scoped redraft against a stored version. `trigger_kind` distinguishes a
+draft a CPL asked for from the `auto` one an approved Role Brain asks for
+(V1-OUT-9). `status` runs `pending` → `processing` → `succeeded`, `failed` or
+`dead_lettered`, and `error_code` is one of twelve the allow-list admits. The
+card names six of them — configuration missing, out of credit, refusal, timeout,
+invalid output and retries exhausted — and reads the other six as one "could not
+finish", because a CPL can act on those six and cannot act on the difference
+between a rate limit and a permission denial. A code cannot be edited into a
+shipped function, so adding one needs a migration that replaces the allow-list.
+
+**One draft per campaign may be in flight**, carried by a unique index over
+`active_campaign_id` — a stored generated column holding the campaign only while
+the status is `pending` or `processing`. The guarantee is the one a partial
+unique index on `campaign_id` would give, because a finished draft holds null and
+nulls never collide, but the index is total and so projects. Prisma has no
+concept of "only some rows": it reads a partial unique index as a total one and
+then infers that every composite foreign key containing that column is
+one-to-one, which is false and leaves the projection unbuildable. Nothing reads
+the column (PRO-92).
+
+`unverified_spans_json` is the grounding validator's reviewable half. Four
+prohibitions fail the draft outright — an invented link, a compensation figure,
+a named anti-pattern, and any claim to know the recipient — and persist no
+version at all; proper nouns the sources do not contain are recorded here
+instead, because a name absent from a Brain is as often a true detail phrased
+differently as it is an invention, and refusing on it would refuse good copy.
 
 #### `campaign_publication_batches`
 
@@ -797,12 +848,14 @@ One published Candidacy in a Campaign.
 | `role_id`, `person_id`       | `uuid`                   | Copied ownership/provenance scope                       |
 | `status`                     | `campaign_member_status` | Operational projection                                  |
 | `selected_contact_method_id` | `uuid?`                  | Must be verified personal email before email enrollment |
-| `personalized_hook`          | `text?`                  | Grounded candidate-specific variable                    |
-| `personalization_ai_run_id`  | `uuid?`                  | Provenance                                              |
+| `personalized_hook`          | `text?`                  | Baseline column; **nothing writes it** — see below      |
+| `personalization_ai_run_id`  | `uuid?`                  | Baseline column; **nothing writes it** — see below      |
 | `published_at`               | `timestamptz`            | Required                                                |
 | `enrichment_completed_at`    | `timestamptz?`           | Operational                                             |
 | `linkedin_only_at`           | `timestamptz?`           | Operational                                             |
 | `blocked_reason`             | `text?`                  | Suppression, gate, or provider failure                  |
+
+`personalized_hook` and `personalization_ai_run_id` are precreated baseline columns that no command writes and no read returns. Per-candidate personalization was cut from V1 on 2026-09-05 (PRD V1-OUT-29): one sequence is drafted per Role and every member receives the same body, so a Membership carries no copy of its own. They are kept rather than dropped because the requirement may return, but a slice building on this table should not read them as a contract it has to satisfy.
 
 Composite FKs bind Campaign to Role, Candidacy to Role/Person, and the selected Contact Method to Person; the publication batch and version must belong to the same Campaign. Indexes: `(campaign_id, status)`, `(candidacy_id)`. Creating a Membership and transitioning the Candidacy to `published` are one transaction. Enrichment starts only from the resulting outbox event.
 
@@ -1085,7 +1138,7 @@ Application validation improves errors; PostgreSQL constraints protect truth. Th
 22. Archiving a Role stops its Campaign in the same transaction and leaves the domain and mailboxes attached, so un-archiving restores sending without an operator step. Pausing a Role changes nothing about sending.
 23. A Campaign launches only if at least one of its Role's mailboxes can send. Capacity is `sending_policy.inbox_daily_send_cap` times that count; a refusal reports the mailbox closest to ready rather than a bare no.
 
-Cross-table conditions that cannot be expressed by a normal `CHECK` belong in narrow, tested transaction functions—not arbitrary triggers scattered through the schema. Three sending invariants are the deliberate exception, each for a stated reason: `sending_domains_role_company_check` and `sending_inboxes_domain_limit_check` guard shapes that no single command owns, and `roles_archive_stops_campaign` enforces a consequence of an archive command that belongs to a different slice and does not exist yet. A rule that holds only when a caller remembers to invoke it is not a rule; each of the three is narrow, named, and tested in pgTAP.
+Cross-table conditions that cannot be expressed by a normal `CHECK` belong in narrow, tested transaction functions—not arbitrary triggers scattered through the schema. Four invariants are the deliberate exception, each for a stated reason: `sending_domains_role_company_check`, `sending_inboxes_domain_limit_check` and `campaign_steps_sequence_shape_check` guard shapes that no single command owns, and `roles_archive_stops_campaign` enforces a consequence of an archive command that belongs to a different slice and does not exist yet. A rule that holds only when a caller remembers to invoke it is not a rule; each of the four is narrow, named, and tested in pgTAP.
 
 As owning features activate behavior, the protected function surface in `private` should include:
 
@@ -1093,6 +1146,11 @@ As owning features activate behavior, the protected function surface in `private
 - `create_company`
 - `setup_role_sending`
 - `launch_campaign`
+- `save_campaign_sequence`
+- `request_campaign_copy_draft`
+- `set_campaign_client_review`
+- `pause_campaign`
+- `resume_campaign`
 - `set_role_approval_target`
 - `transition_candidacy`
 - `approve_role_brain`
@@ -1133,6 +1191,64 @@ As owning features activate behavior, the protected function surface in `private
 - `private.recover_strategy_work`
 
 These functions accept expected versions/states for optimistic concurrency and write Audit or state events. `set_member_status` also prevents removal of the final active Member. The web role receives only the Strategy edit and approval commands; the worker role receives only the readiness read. The lock helper has no runtime grant and is reserved for invocation inside the future protected A5 start command.
+
+`save_campaign_sequence(actor_member_id, actor_auth_user_id, role_id, expected_lock_version, expected_current_version_id, steps jsonb, origin, restored_from_version_id, provenance jsonb, idempotency_key, correlation_id)` appends one immutable version and repoints the Campaign at it. `steps` is an array of two or three `{dayOffset, subject, body, variables}` entries whose bodies arrive already sanitised; the command re-checks everything the database can and writes `position` as the rank by day offset rather than as the caller gave it. Outcomes are `saved`, `unchanged`, `replayed`, `conflict`, `campaign_locked`, `invalid_request`, `role_brain_not_approved`, `role_not_found` and `actor_forbidden`. `unchanged` is the `content_hash` comparison: a save that changed nothing appends nothing and leaves the client-review pointer where it was. `campaign_locked` refuses a `launched` Campaign, whose copy is settled until it is paused (V1-OUT-12). The approved Role Brain is re-checked here rather than left to the Outreach tab's lock, because a lock is a screen and this is the door. It opens the Role a draft Campaign if none exists, contacts no provider and appends no outbox row: writing copy is not an order.
+
+`load_campaign_sequence(actor_member_id, actor_auth_user_id, role_id)` reads the Campaign, its current version and that version's steps as one jsonb document, separately from `load_role_outreach_summary` so the two halves of the Outreach tab fail independently. Since `20260904110000` it also carries the version the client last reviewed, as the same document, whenever that pointer names something other than the current version — the re-tick dialog diffs against it, and a version nobody has to be told about is not sent twice.
+
+`set_campaign_client_review(actor_member_id, actor_auth_user_id, role_id, expected_lock_version, expected_version_id, reviewed, correlation_id)` records or withdraws the attestation of PRD V1-OUT-28 against an exact version. `campaigns_client_review_completeness_check` is why all three columns move together; the pointer design is why nothing clears them. A save appends a version, the reviewed pointer stops equalling the current one, and the launch gate shuts by arithmetic. Outcomes are `reviewed`, `withdrawn`, `conflict`, `campaign_live`, `campaign_archived`, `sequence_not_sendable`, `campaign_not_found`, `role_not_found`, `invalid_request` and `actor_forbidden`. `campaign_live` is not a policy the command chose: on a `launched` or `paused` Campaign, `campaigns_launch_requires_client_review_check` would reject the write, so the command names it instead of letting a constraint violation reach the caller. Any active Member may attest; V1 has no reviewer tier.
+
+`pause_campaign(actor_member_id, actor_auth_user_id, campaign_id, expected_lock_version, correlation_id)` stops a `launched` Campaign so its copy can be edited (V1-OUT-12). It moves the status alone: `launched_version_id` and the three review columns stay where they are, which is what keeps the launch check satisfied across the write. Outcomes are `paused`, `not_launched`, `conflict`, `campaign_not_found`, `invalid_request` and `actor_forbidden`. Nothing stores a reason — a paused Campaign whose current version is ahead of its launched one is one being edited, so the state is already in the data.
+
+`resume_campaign(actor_member_id, actor_auth_user_id, campaign_id, expected_lock_version, expected_version_id, review jsonb, correlation_id)` sends again from the version now current. It is the only command that may move the review pointer on a Campaign that is not a draft, and it moves `status`, `launched_version_id` and the three review columns in one `update` — the only ordering `campaigns_launch_requires_client_review_check` permits. `review` is null when the CPL is resuming exactly what was already live and `{"clientReviewed": true}` when they are attesting copy they changed; resuming onto a version nobody attested is refused as `client_review_required`. Outcomes are `resumed`, `client_review_required`, `not_paused`, `sequence_not_sendable`, `conflict`, `campaign_not_found`, `invalid_request` and `actor_forbidden`. Saving while paused needs no combined command: an ordinary `save_campaign_sequence` moves `current_version_id` alone, which the launch check says nothing about, so the screen's one button is the save followed by the resume.
+
+`load_campaign_sequence_versions(actor_member_id, actor_auth_user_id, role_id, limit)` reads every version the Campaign has had, newest first, each as the same jsonb document `load_campaign_sequence` builds for the current one, with the Campaign's current, launched and client-reviewed pointers beside them. It is bounded — the caller asks for one more than it will show and reports the overflow — because `app.campaign_versions` is immutable and a Role edited for months would otherwise return every body it has ever stored. The steps travel with each version so one read serves both reading a version and restoring it, which is what lets the restore path take a version identifier from the browser and nothing else. There is no restore command: restoring is `save_campaign_sequence` with `origin = 'restored'` and `restored_from_version_id` set, so it appends and clears the client-review pointer like any other save rather than rewinding.
+
+`request_campaign_copy_draft(actor_member_id, actor_auth_user_id, role_id, scope, base_version_id, base_step_position, requested_day_offsets jsonb, trigger_kind, complaints jsonb, note, wanted, role_brain_version_id, correlation_id)` writes the
+draft row, its AI run, its job run and one `provena/campaign-copy.draft.requested.v1`
+outbox row in a single transaction, and contacts no provider. A redraft is
+refused without a reason: the complaint is a closed set of chips, free text, or
+both, stored as a `copy_redraft` row on `app.feedback_events` against the exact
+version — and, for a step-scoped redraft, the exact step — it is about. What the
+CPL wants instead is stored beside it and is deliberately not a reason on its
+own. `company_brain_pending` refuses a Company whose Brain is still being
+researched, which is PRD E5's wait rather than a thin draft. None of the
+complaint travels in the event, which carries identifiers only, because Inngest
+persists step inputs and a complaint about copy quotes copy.
+
+`request_campaign_copy_draft_for_role(actor_member_id, actor_auth_user_id, role_id, correlation_id)`
+is the same request with the decisions an unattended caller cannot be asked for
+already made: the sequence scope, the default three steps at day 0, 3 and 7, and
+an idempotency key that is the approved Brain version itself, so a repeated
+approval replays rather than asking twice. It returns `sequence_exists` for a
+Role whose campaign already carries steps — copy that exists is rewritten
+through the redraft path, which states a reason first. It is reachable only from
+inside `approve_role_brain`, which runs as this function's own owner; no runtime
+role receives it.
+
+`approve_role_brain` gained one `perform` of that function after its audit, and
+nothing else — the body is otherwise byte-for-byte A2's. The two commit together
+or neither does, so there is no window in which a Role has an approved Brain and
+nothing to say a draft was asked for. The outcome is deliberately discarded at
+the seam, because approval reports whether the Brain was approved and nothing
+else: a Company still being researched must not turn an approval into a refusal.
+Nothing is caught, so a genuine failure inside the request propagates and rolls
+the approval back rather than half-committing.
+
+`claim_campaign_copy_draft`, `complete_campaign_copy_draft`,
+`fail_campaign_copy_draft` and `dead_letter_campaign_copy_draft` are the
+worker's half, fenced on the claim token and the lock version exactly as the
+Role Brain lane's are. The claim reloads the complaint and every source rather
+than trusting the event. Completion puts the drafted copy through
+`save_campaign_sequence`, so there is one definition of legal copy and the agent
+is not a privileged writer; output the schema rejects or the grounding validator
+refuses persists no version.
+
+`load_campaign_copy_draft_state(actor_member_id, actor_auth_user_id, role_id)`
+is what the Sequence card reads, separately from `load_campaign_sequence` so the
+stored copy and the drafting state fail independently. It and
+`request_campaign_copy_draft` are the only two of the seven the web role may
+execute; the four worker functions and the for-Role request are its own owner's.
 
 `setup_role_sending(actor_member_id, actor_auth_user_id, role_id, domain_name, inboxes jsonb, idempotency_key, correlation_id)` performs the whole of a Role's sending setup in one transaction and replaced `private.order_sending_domain` on 2026-09-01. A domain with no mailbox cannot send and a mailbox needs a domain to exist on, so the two are ordered together rather than in two commands with a broken state between them. `inboxes` is an array of one to three `{localPart, firstName, lastName, title}` entries; every field must be nonblank and each name and the title at most 60 characters, because a mailbox with no person is exactly the state the model exists to prevent. Outcomes are `set_up`, `already_set_up`, `role_already_set_up`, `role_not_found`, `domain_already_ordered`, `inbox_required`, `too_many_inboxes`, `invalid_request`, and `actor_forbidden` — named rather than raised, so a caller can distinguish “this Role is already done” from “this domain is someone else’s” without decoding a constraint violation. It also attaches the Role to the Campaign that exists, or opens a draft one with a null `current_version_id` if none does (V1-OUT-7); since `20260904080000` it writes no `campaign_versions` row, because ordering a domain is not writing copy and the empty version 1 it used to create satisfied the `sequence_version` launch gate on every Role. It writes durable intent, one `provena/role-sending.setup.requested.v1` outbox row carrying the registry envelope (`schemaVersion`, `correlationId`, `causationId`, `outboxEventId` equal to the row's own id, `companyId`, `roleId`, `candidacyId`, and `recordId` naming the sending domain; the mailbox ids are loaded by domain, not carried), and one Audit row, and contacts no provider; re-running the same idempotency key returns the first result rather than ordering a second domain.
 
@@ -1472,7 +1588,7 @@ The database can retain the facts for each option, but these semantics cannot be
 6. **Ninety-day “contacted” definition:** Successful first send is recommended; decide whether publishing, provider enrollment, failed attempts, or LinkedIn export count.
 7. **Person dedupe/merge:** Set normalization and confidence rules for LinkedIn URLs, provider IDs, and duplicate emails. Automatic fuzzy name/company merges are unsafe.
 8. **Crust enrichment cohort:** Lock eligibility, error treatment, personal-vs-work classification, verifier, and exact first-~100 cohort before evaluating the 70% Clay threshold.
-9. **Instantly contract:** Confirm DFY domain ordering, inbox/warmup state, per-lead personalized copy, daily cap behavior, stop-on-reply, event IDs, bounce/unsubscribe events, and thread-send support on the selected plan.
+9. **Instantly contract:** Confirm DFY domain ordering, inbox/warmup state, daily cap behavior, stop-on-reply, event IDs, bounce/unsubscribe events, and thread-send support on the selected plan. **Per-lead personalized copy is no longer among the requirements** — one body per step serves every member (V1-OUT-29), so what has to be confirmed is that a campaign can carry fixed step copy with `{first_name}` merged per lead, not that per-lead bodies can be pushed.
 10. **Reply rate:** Choose unique Candidates replying versus replies/messages, whether LinkedIn and email combine, and whether OOO/auto-replies count.
 11. **Approval-rate cohorts:** The PRD's literal north stars use all submitted/surfaced records, while the Jooba-style provisional bars may reflect decided/reviewed-only quality. Lock cohort maturity, observation time, first-decision rules, resurfaced/Skip treatment, and which diagnostic is compared with each bar before publishing a benchmark.
 12. **Business time:** Confirm local week start, Role/Company time zone ownership, holiday calendar, and whether the <5-business-day target pauses for missing client inputs.

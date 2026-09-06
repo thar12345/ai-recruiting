@@ -192,7 +192,7 @@ values
 
 insert into app.campaign_versions (
   id, campaign_id, company_id, version_number, schema_version,
-  created_by_member_id
+  created_by_member_id, origin, content_hash
 )
 values
   (
@@ -200,14 +200,18 @@ values
     '00000000-0000-4000-8000-000000000b61',
     '00000000-0000-4000-8000-000000000b21',
     1, 1,
-    '00000000-0000-4000-8000-000000000b11'
+    '00000000-0000-4000-8000-000000000b11',
+    'cpl_edited',
+    private.campaign_sequence_content_hash('[]'::jsonb)
   ),
   (
     '00000000-0000-4000-8000-000000000b72',
     '00000000-0000-4000-8000-000000000b62',
     '00000000-0000-4000-8000-000000000b21',
     1, 1,
-    '00000000-0000-4000-8000-000000000b11'
+    '00000000-0000-4000-8000-000000000b11',
+    'cpl_edited',
+    private.campaign_sequence_content_hash('[]'::jsonb)
   );
 
 insert into app.sending_inboxes (

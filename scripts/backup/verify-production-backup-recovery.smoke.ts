@@ -127,19 +127,25 @@ const companyBrainCoverage = {
   },
 } as const;
 
+// Approving the Role Brain also asks for the Role's first sequence, so eight of
+// these carry that request as well: its campaign and draft row, the AI run and
+// the three sources it pins, the job run, the outbox row, the idempotency
+// record, and the audit event.
 const fixtureRowIncrements = Object.freeze({
-  "app.ai_run_sources": 5n,
-  "app.ai_runs": 2n,
-  "app.audit_events": 6n,
+  "app.ai_run_sources": 7n,
+  "app.ai_runs": 3n,
+  "app.audit_events": 7n,
+  "app.campaign_copy_drafts": 1n,
+  "app.campaigns": 1n,
   "app.companies": 2n,
   "app.company_brain_items": 1n,
   "app.company_brain_versions": 1n,
   "app.company_brains": 1n,
   "app.feedback_events": 1n,
-  "app.idempotency_records": 4n,
-  "app.job_runs": 2n,
+  "app.idempotency_records": 5n,
+  "app.job_runs": 3n,
   "app.members": 2n,
-  "app.outbox_events": 2n,
+  "app.outbox_events": 3n,
   "app.role_brain_approvals": 1n,
   "app.role_brain_items": 1n,
   "app.role_brain_versions": 2n,
@@ -1481,6 +1487,49 @@ async function runSmoke(): Promise<void> {
             await source.query("delete from app.strategies where id=$1::uuid", [
               modernStrategyId,
             ]);
+            // Approving the Role Brain above asks for the Role's first
+            // sequence, and that request creates the campaign it drafts into
+            // along with its draft, AI run, job run and outbox row. None of it
+            // existed when this teardown was written, and all of it stands
+            // between the Role and its own delete.
+            await source.query(
+              `delete from app.outbox_events
+               where id in (
+                 select job_row.workflow_outbox_event_id
+                 from app.campaign_copy_drafts as draft_row
+                 join app.job_runs as job_row on job_row.id = draft_row.job_run_id
+                 where draft_row.role_id = $1::uuid
+               )`,
+              [modernRoleId],
+            );
+            const draftedRuns = await source.query<{
+              readonly ai_run_id: string;
+              readonly job_run_id: string;
+            }>(
+              `delete from app.campaign_copy_drafts
+               where role_id = $1::uuid
+               returning ai_run_id, job_run_id`,
+              [modernRoleId],
+            );
+            for (const run of draftedRuns.rows) {
+              // Referential triggers are off here, so children have to go
+              // first by hand: an orphaned source row survives the delete and
+              // then fails the next restore rather than this teardown.
+              await source.query(
+                "delete from app.ai_run_sources where ai_run_id=$1::uuid",
+                [run.ai_run_id],
+              );
+              await source.query("delete from app.ai_runs where id=$1::uuid", [
+                run.ai_run_id,
+              ]);
+              await source.query("delete from app.job_runs where id=$1::uuid", [
+                run.job_run_id,
+              ]);
+            }
+            await source.query(
+              "delete from app.campaigns where role_id=$1::uuid",
+              [modernRoleId],
+            );
             await source.query(
               `delete from app.role_brain_approvals
                where role_brain_version_id=$1::uuid`,

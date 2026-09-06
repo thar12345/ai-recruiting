@@ -71,3 +71,78 @@ export function normalizeCampaignBody(
 ): CampaignBodySanitizationResult {
   return sanitizeCampaignBodyTree(toSourceNodes(editorContent.childNodes));
 }
+
+/**
+ * Void elements, which are written without a closing tag. Only `br` can reach
+ * this from an editor's document, but a paste can leave any of them behind and
+ * writing `<img></img>` would make the server's parser read the next sibling
+ * as the image's child.
+ */
+const voidTagNames: ReadonlySet<string> = new Set([
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "source",
+  "track",
+  "wbr",
+]);
+
+function escapeMarkupText(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function escapeMarkupAttribute(value: string): string {
+  return escapeMarkupText(value).replaceAll('"', "&quot;");
+}
+
+function writeSourceNodes(
+  nodes: readonly CampaignSourceNode[],
+  into: string[],
+): void {
+  for (const node of nodes) {
+    if (node.kind === "text") {
+      into.push(escapeMarkupText(node.text));
+      continue;
+    }
+
+    const attributes = node.attributes
+      .map(
+        (attribute) =>
+          ` ${attribute.name}="${escapeMarkupAttribute(attribute.value)}"`,
+      )
+      .join("");
+    into.push(`<${node.tagName}${attributes}>`);
+    if (voidTagNames.has(node.tagName)) continue;
+    writeSourceNodes(node.children, into);
+    into.push(`</${node.tagName}>`);
+  }
+}
+
+/**
+ * Write the editor's document back out as markup, for the server to parse.
+ *
+ * A save posts this rather than the canonical form, because a body the browser
+ * refused has no canonical form and the refusal a CPL reads has to be the
+ * server's. Round-tripping through markup is what lets one parser stay the
+ * authority: what parse5 reads back is a document a browser had already parsed,
+ * so the two never disagree about markup neither of them wrote.
+ *
+ * Only attribute values are escaped beyond the three characters text needs;
+ * everything a policy would strip is left alone, because deciding that is the
+ * sanitiser's job and this is the transport.
+ */
+export function serializeEditorMarkup(editorContent: ParentNode): string {
+  const written: string[] = [];
+  writeSourceNodes(toSourceNodes(editorContent.childNodes), written);
+  return written.join("");
+}

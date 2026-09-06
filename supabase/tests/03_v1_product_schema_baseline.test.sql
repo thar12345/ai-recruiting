@@ -12,6 +12,7 @@ values
   ('ai_run_sources'),
   ('ai_runs'),
   ('audit_events'),
+  ('campaign_copy_drafts'),
   ('campaign_memberships'),
   ('campaign_publication_batches'),
   ('campaign_steps'),
@@ -130,7 +131,7 @@ select is(
     )
     from expected_v1_product_tables as expected
   ),
-  'the application schema contains exactly the 101 accepted product tables'
+  'the application schema contains exactly the 102 accepted product tables'
 );
 
 select is(
@@ -348,7 +349,7 @@ select is(
     "connection_status": ["pending", "connected", "degraded", "disconnected", "revoked"],
     "contact_verification": ["unverified", "verified", "invalid", "risky"],
     "domain_status": ["requested", "provisioning", "warming", "ready", "failed", "retired"],
-    "feedback_kind": ["cpl_rejection", "client_pass", "strategy_edit", "reply_label_correction", "manual_note", "triage_decline", "candidate_not_interested"],
+    "feedback_kind": ["cpl_rejection", "client_pass", "strategy_edit", "reply_label_correction", "manual_note", "triage_decline", "candidate_not_interested", "copy_redraft"],
     "inbox_warmup_status": ["not_started", "warming", "ready", "paused", "failed", "retired"],
     "member_status": ["active", "revoked"],
     "message_channel": ["email", "linkedin", "slack"],
@@ -472,7 +473,13 @@ insert into expected_v1_critical_checks (table_name, constraint_name)
 values
   ('ai_prompt_versions', 'ai_prompt_versions_lifecycle_check'),
   ('candidacies', 'candidacies_tier_check'),
+  ('campaign_copy_drafts', 'campaign_copy_drafts_error_code_check'),
+  ('campaign_copy_drafts', 'campaign_copy_drafts_outcome_check'),
   ('campaign_memberships', 'campaign_memberships_status_fields_check'),
+  ('campaign_steps', 'campaign_steps_body_markup_check'),
+  ('campaign_steps', 'campaign_steps_subject_check'),
+  ('campaign_versions', 'campaign_versions_origin_check'),
+  ('campaign_versions', 'campaign_versions_restored_from_check'),
   ('campaigns', 'campaigns_launch_check'),
   ('contact_safety_checks', 'contact_safety_checks_override_check'),
   ('contact_safety_checks', 'contact_safety_checks_recent_contact_outcome_check'),

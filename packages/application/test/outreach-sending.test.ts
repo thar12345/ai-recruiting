@@ -69,6 +69,7 @@ function snapshot(
       id: "33333333-3333-4333-8333-333333333333",
       launchedVersionId: null,
       lockVersion: BigInt(0),
+      sequenceIsSendable: true,
       status: "draft",
     }),
     companyId: "44444444-4444-4444-8444-444444444444",

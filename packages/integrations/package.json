@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./campaign-copy/ingress": "./src/campaign-copy/ingress.ts",
+    "./campaign-copy/openai": "./src/campaign-copy/openai-campaign-copy.ts",
     "./company-brain/openai": "./src/company-brain/openai-company-brain.ts",
     "./jd-extraction": {
       "types": "./src/jd-extraction/index.ts",

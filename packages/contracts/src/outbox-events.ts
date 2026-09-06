@@ -56,6 +56,30 @@ export const companyBrainGenerationRequestedEnvelopeSchema =
     })
     .strict();
 
+/**
+ * `private.request_campaign_copy_draft` is the producer for this event.
+ * `recordId` is the drafting `app.job_runs.id`.
+ *
+ * Nothing else may travel. Not the requested day offsets, not the step count,
+ * and above all not the redraft complaint: an event never carries a message
+ * body, and a complaint about copy quotes copy. Inngest persists step inputs and
+ * outputs too, so the worker reloads all of it inside the claim.
+ */
+export const campaignCopyDraftRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type CampaignCopyDraftRequestedEnvelope = z.infer<
+  typeof campaignCopyDraftRequestedEnvelopeSchema
+>;
+
 /** Role Brain extraction carries only the durable generation and aggregate IDs. */
 export const roleBrainGenerationRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
@@ -146,6 +170,7 @@ export type RoleSendingMailboxRequestedEnvelope = z.infer<
 >;
 
 export type OutboxEventName =
+  | "provena/campaign-copy.draft.requested.v1"
   | "provena/company-brain.generate.requested.v1"
   | "provena/outbox.scan.requested.v1"
   | "provena/provider-command.execute.requested.v1"
@@ -173,6 +198,11 @@ export type OutboxEventRegistryEntry = Readonly<{
 export const outboxEventRegistry: Readonly<
   Record<OutboxEventName, OutboxEventRegistryEntry>
 > = Object.freeze({
+  "provena/campaign-copy.draft.requested.v1": Object.freeze({
+    lane: "bulk",
+    schema: campaignCopyDraftRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/company-brain.generate.requested.v1": Object.freeze({
     lane: "bulk",
     schema: companyBrainGenerationRequestedEnvelopeSchema,

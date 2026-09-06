@@ -20,8 +20,8 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
  * sends as.
  *
  * The rows are written directly rather than through the product commands on
- * purpose: publishing candidates and marking a sequence client-reviewed belong
- * to other slices, and this fixture must be able to reach the states they
+ * purpose: publishing candidates, approving a Role Brain and marking a sequence
+ * client-reviewed belong to other slices, and this fixture must be able to reach the states they
  * produce without pretending to own them. The client-review columns are set
  * consistently because `campaigns_launch_requires_client_review_check` refuses
  * a launched campaign whose launched version was never reviewed.
@@ -131,7 +131,15 @@ async function withOwnerClient<T>(
 export async function createOutreachFixture(
   state: OutreachFixtureState,
   memberId: string,
+  options: Readonly<{
+    approveRoleBrain?: boolean;
+    researchCompanyBrain?: boolean;
+  }> = {},
 ): Promise<OutreachFixture> {
+  const approveRoleBrain = options.approveRoleBrain ?? false;
+  const researchCompanyBrain = options.researchCompanyBrain ?? false;
+  const roleBrainId = randomUUID();
+  const roleBrainVersionId = randomUUID();
   const suffix = randomUUID().slice(0, 8);
   const companyId = randomUUID();
   const roleId = randomUUID();
@@ -177,6 +185,34 @@ export async function createOutreachFixture(
   // the card must date rather than pass off as current.
   const lastHealthSyncAt =
     state === "warming_stale_sync" ? hoursAgo(3) : minutesAgo(5);
+  // A published or launched campaign has copy by construction: the launch gate
+  // refuses a version with no steps. The earlier states carry none, which is
+  // what the Sequence card's "no sequence yet" line is for. The rows are
+  // written directly because `private.save_campaign_sequence` also requires an
+  // approved Role Brain, and Brain approval belongs to another slice.
+  const steps: readonly Readonly<{
+    body: string;
+    dayOffset: number;
+    subject: string | null;
+  }>[] = isPublished
+    ? [
+        {
+          body: "<p>Hi {first_name}, Warp is hiring one senior SDR.</p>",
+          dayOffset: 0,
+          subject: "quick one, {first_name}",
+        },
+        {
+          body: "<p>Floating this back up, {first_name}.</p>",
+          dayOffset: 3,
+          subject: null,
+        },
+        {
+          body: "<p>Closing the loop before we move forward.</p>",
+          dayOffset: 7,
+          subject: null,
+        },
+      ]
+    : [];
 
   await withOwnerClient("provena_e2e_outreach_create", async (owner) => {
     await owner.query("begin");
@@ -200,6 +236,43 @@ export async function createOutreachFixture(
          )`,
         [roleId, companyId, `sarah@${domainName}`, memberId],
       );
+
+      // `private.save_campaign_sequence` refuses a Role whose Brain nobody
+      // approved, and approving one belongs to A2. The rows are written here
+      // because the sequence editor cannot be reached at all without them.
+      if (approveRoleBrain) {
+        await owner.query(
+          `insert into app.role_brains (id, role_id)
+           values ($1::uuid, $2::uuid)`,
+          [roleBrainId, roleId],
+        );
+        await owner.query(
+          `insert into app.role_brain_versions (
+             id, role_brain_id, version_number, source, schema_version,
+             content_checksum, section_coverage_json, created_by_member_id
+           )
+           values (
+             $1::uuid, $2::uuid, 1, 'human_edit'::app.brain_version_source, 1,
+             'outreach-fixture-checksum', '{}'::jsonb, $3::uuid
+           )`,
+          [roleBrainVersionId, roleBrainId, memberId],
+        );
+        await owner.query(
+          `update app.role_brains
+           set current_version_id = $2::uuid,
+               latest_approved_version_id = $2::uuid
+           where id = $1::uuid`,
+          [roleBrainId, roleBrainVersionId],
+        );
+      }
+
+      // `private.request_campaign_copy_draft` refuses a Company whose Brain is
+      // still being researched, so a specification that asks for a draft or a
+      // redraft needs one that finished. Writing it belongs to A3; these rows
+      // stand in for it, through the same helper the drafting seed uses.
+      if (researchCompanyBrain) {
+        await ensureCompanyBrain(owner, companyId, memberId);
+      }
 
       if (isLive) {
         await owner.query(
@@ -321,11 +394,31 @@ export async function createOutreachFixture(
         await owner.query(
           `insert into app.campaign_versions (
              id, campaign_id, company_id, version_number, schema_version,
-             created_by_member_id
+             created_by_member_id, origin, content_hash
            )
-           values ($1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid)`,
-          [versionId, campaignId, companyId, memberId],
+           values (
+             $1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid, 'cpl_edited',
+             private.campaign_sequence_content_hash($5::jsonb)
+           )`,
+          [versionId, campaignId, companyId, memberId, JSON.stringify(steps)],
         );
+        if (steps.length > 0) {
+          await owner.query(
+            `insert into app.campaign_steps (
+               campaign_version_id, position, day_offset,
+               subject_template, body_template, template_variables_json
+             )
+             select
+               $1::uuid,
+               (row_number() over (order by (entry.value ->> 'dayOffset')::int))::smallint,
+               ((entry.value ->> 'dayOffset')::int)::smallint,
+               entry.value ->> 'subject',
+               entry.value ->> 'body',
+               '[]'::jsonb
+             from jsonb_array_elements($2::jsonb) as entry`,
+            [versionId, JSON.stringify(steps)],
+          );
+        }
 
         if (isLive) {
           await owner.query(
@@ -554,4 +647,568 @@ async function countIntents(
       fail(error);
     }
   });
+}
+
+export type StoredSequenceStep = Readonly<{
+  body: string;
+  dayOffset: number;
+  position: number;
+  subject: string | null;
+}>;
+
+/**
+ * The steps of the version a Role's campaign currently points at, straight off
+ * the rows. The browser conformance cases compare what a real editor stored
+ * against the same table the parse5 sanitiser answers to, and only the stored
+ * value can settle that.
+ */
+export async function readCurrentSequenceSteps(
+  roleId: string,
+): Promise<readonly StoredSequenceStep[]> {
+  return withOwnerClient("provena_e2e_sequence_read", async (owner) => {
+    const result = await owner.query<{
+      body: string;
+      dayOffset: number;
+      position: number;
+      subject: string | null;
+    }>(
+      `select
+         step_row.body_template as "body",
+         step_row.day_offset as "dayOffset",
+         step_row.position as "position",
+         step_row.subject_template as "subject"
+       from app.campaigns as campaign_row
+       join app.campaign_steps as step_row
+         on step_row.campaign_version_id = campaign_row.current_version_id
+       where campaign_row.role_id = $1::uuid
+       order by step_row.position`,
+      [roleId],
+    );
+    return Object.freeze(result.rows.map((row) => Object.freeze(row)));
+  });
+}
+
+/**
+ * The rows another CPL's save would have left behind: one more immutable
+ * version, the campaign repointed at it, and the lock version moved on. The
+ * author is the same synthetic Member the test signs in as, because adding a
+ * second Member would outlive the fixture's own teardown; what SC12 turns on
+ * is that the editor's stale lock version is refused and names whoever wrote
+ * the version now stored.
+ */
+export async function appendConcurrentSequenceVersion(
+  roleId: string,
+  memberId: string,
+): Promise<void> {
+  const steps = [
+    {
+      body: "<p>Someone else wrote this.</p>",
+      dayOffset: 0,
+      subject: "theirs",
+    },
+    { body: "<p>And this.</p>", dayOffset: 4, subject: null },
+  ];
+  await withOwnerClient("provena_e2e_sequence_concurrent", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      await owner.query("set constraints all deferred");
+      const versionId = randomUUID();
+      const campaign = await owner.query<{
+        campaignId: string;
+        companyId: string;
+        next: number;
+      }>(
+        `select
+           campaign_row.id as "campaignId",
+           campaign_row.company_id as "companyId",
+           (
+             select coalesce(pg_catalog.max(version_row.version_number), 0) + 1
+             from app.campaign_versions as version_row
+             where version_row.campaign_id = campaign_row.id
+           ) as "next"
+         from app.campaigns as campaign_row
+         where campaign_row.role_id = $1::uuid
+         for update`,
+        [roleId],
+      );
+      const row = campaign.rows[0];
+      if (row === undefined) throw new Error("The Role has no campaign yet.");
+
+      await owner.query(
+        `insert into app.campaign_versions (
+           id, campaign_id, company_id, version_number, schema_version,
+           created_by_member_id, origin, content_hash
+         )
+         values (
+           $1::uuid, $2::uuid, $3::uuid, $4::integer, 1, $5::uuid, 'cpl_edited',
+           private.campaign_sequence_content_hash($6::jsonb)
+         )`,
+        [
+          versionId,
+          row.campaignId,
+          row.companyId,
+          row.next,
+          memberId,
+          JSON.stringify(steps),
+        ],
+      );
+      await owner.query(
+        `insert into app.campaign_steps (
+           campaign_version_id, position, day_offset,
+           subject_template, body_template, template_variables_json
+         )
+         select
+           $1::uuid,
+           (row_number() over (order by (entry.value ->> 'dayOffset')::int))::smallint,
+           ((entry.value ->> 'dayOffset')::int)::smallint,
+           entry.value ->> 'subject',
+           entry.value ->> 'body',
+           '[]'::jsonb
+         from jsonb_array_elements($2::jsonb) as entry`,
+        [versionId, JSON.stringify(steps)],
+      );
+      await owner.query(
+        `update app.campaigns
+         set current_version_id = $2::uuid,
+             lock_version = lock_version + 1,
+             client_reviewed_version_id = null,
+             client_reviewed_by_member_id = null,
+             client_reviewed_at = null
+         where id = $1::uuid`,
+        [row.campaignId, versionId],
+      );
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
+/**
+ * The rows a client sign-off would have left behind: the review pointer aimed
+ * at the version the campaign is currently on.
+ *
+ * Nothing in the product writes this yet -- the tick is CS4 -- so a
+ * specification that wants to prove a save clears it has to put it there. It
+ * is the pointer alone that matters: the launch gate and the card both read
+ * "reviewed" as the reviewed pointer equalling the current one, so a later save
+ * clears the tick by no longer matching.
+ */
+export async function markSequenceClientReviewed(
+  roleId: string,
+  memberId: string,
+): Promise<void> {
+  await withOwnerClient("provena_e2e_sequence_reviewed", async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      // The attestation goes through the command that owns it rather than
+      // through the three columns directly. A fixture may take a shortcut
+      // through the interface; it may not take one around the invariant, and
+      // a second writer of this pointer would drift from the constraint the
+      // command respects. It also means this helper starts failing if the
+      // command ever refuses the state a specification is setting up, which is
+      // the failure a specification wants to see.
+      const reviewed = await owner.query<{ outcome: string }>(
+        `select recorded.outcome
+         from app.members as member_row
+         cross join app.campaigns as campaign_row
+         cross join lateral private.set_campaign_client_review(
+           member_row.id,
+           member_row.auth_user_id,
+           campaign_row.role_id,
+           null::pg_catalog.int8,
+           campaign_row.current_version_id,
+           true,
+           pg_catalog.gen_random_uuid()
+         ) as recorded
+         where member_row.id = $2::uuid
+           and campaign_row.role_id = $1::uuid
+           and campaign_row.current_version_id is not null`,
+        [roleId, memberId],
+      );
+      const outcome = reviewed.rows[0]?.outcome;
+      if (outcome === undefined) {
+        throw new Error("The Role has no campaign on a version yet.");
+      }
+      if (outcome !== "reviewed") {
+        throw new Error(
+          `set_campaign_client_review refused the fixture: ${outcome}.`,
+        );
+      }
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(error);
+    }
+  });
+}
+
+/**
+ * The rows a drafting request leaves behind, so the card's drafting and
+ * draft-failed states can be reached without a provider.
+ *
+ * It writes exactly what `private.request_campaign_copy_draft` writes for a
+ * request in flight, and for a failed one differs only in the draft row's own
+ * terminal columns -- the status, the error code and the completion time --
+ * because those three are the whole of what the card reads. The job and AI runs
+ * stay `pending`, which is the state the command itself writes and therefore
+ * one the database is known to accept.
+ *
+ * The Brains are created here when the fixture did not create them: a draft row
+ * names the exact Role Brain and Company Brain versions it was written against,
+ * and both columns are `not null`.
+ */
+export async function seedCampaignCopyDraft(
+  roleId: string,
+  memberId: string,
+  outcome: Readonly<{
+    errorCode: string | null;
+    status: "failed" | "pending";
+  }>,
+): Promise<void> {
+  const draftId = randomUUID();
+  const jobRunId = randomUUID();
+  const aiRunId = randomUUID();
+  const correlationId = randomUUID();
+
+  await withOwnerClient("provena_e2e_campaign_copy_draft", async (owner) => {
+    await owner.query("begin");
+    try {
+      // The same door every other fixture in this file goes through: the
+      // connection's own role has no write grant on the product tables, so the
+      // seed borrows the migrator's for the length of the transaction.
+      await owner.query("set local role provena_migrator");
+      const role = await owner.query<{ companyId: string }>(
+        `select role_row.company_id as "companyId"
+         from app.roles as role_row
+         where role_row.id = $1::uuid`,
+        [roleId],
+      );
+      const companyId = role.rows[0]?.companyId;
+      if (companyId === undefined) {
+        throw new Error("The drafting fixture found no Role to draft for.");
+      }
+
+      const roleBrainVersionId = await ensureApprovedRoleBrain(
+        owner,
+        roleId,
+        memberId,
+      );
+      const companyBrainVersionId = await ensureCompanyBrain(
+        owner,
+        companyId,
+        memberId,
+      );
+
+      const prompt = await owner.query<{
+        id: string;
+        model: string;
+        provider: string;
+      }>(
+        `select prompt_row.id, prompt_row.model_default as "model",
+           prompt_row.provider
+         from app.ai_prompt_versions as prompt_row
+         where prompt_row.capability = 'campaign_copy_generation'
+           and prompt_row.activated_at is not null
+           and prompt_row.retired_at is null`,
+      );
+      const promptVersion = prompt.rows[0];
+      if (promptVersion === undefined) {
+        throw new Error("No active campaign copy prompt version is seeded.");
+      }
+
+      const campaign = await owner.query<{ id: string }>(
+        `select campaign_row.id
+         from app.campaigns as campaign_row
+         where campaign_row.role_id = $1::uuid`,
+        [roleId],
+      );
+      let campaignId = campaign.rows[0]?.id;
+      if (campaignId === undefined) {
+        campaignId = randomUUID();
+        await owner.query(
+          `insert into app.campaigns (
+             id, company_id, role_id, status, created_by_member_id
+           )
+           values ($1::uuid, $2::uuid, $3::uuid, 'draft', $4::uuid)`,
+          [campaignId, companyId, roleId, memberId],
+        );
+      }
+
+      await owner.query(
+        `insert into app.ai_runs (
+           id, capability, prompt_version_id, provider, model, status,
+           idempotency_key, input_manifest_json
+         )
+         values (
+           $1::uuid, 'campaign_copy_generation', $2::uuid, $3, $4,
+           'pending'::app.work_status, $5, '{}'::jsonb
+         )`,
+        [
+          aiRunId,
+          promptVersion.id,
+          promptVersion.provider,
+          promptVersion.model,
+          aiRunId,
+        ],
+      );
+      await owner.query(
+        `insert into app.job_runs (
+           id, job_type, workload_lane, subject_type, subject_id, status,
+           attempt_number, idempotency_key, input_json, correlation_id
+         )
+         values (
+           $1::uuid, 'draft-campaign-copy-v1', 'bulk', 'campaign_copy_draft',
+           $2::uuid, 'pending'::app.work_status, 1, $1::text, '{}'::jsonb,
+           $3::uuid
+         )`,
+        [jobRunId, draftId, correlationId],
+      );
+
+      // `requested_day_offsets` is `smallint[]`; a jsonb literal reaches the
+      // column rather than the command's own parameter and fails on type.
+      await owner.query(
+        `insert into app.campaign_copy_drafts (
+           id, campaign_id, role_id, company_id, scope, requested_step_count,
+           requested_day_offsets, job_run_id, ai_run_id, role_brain_version_id,
+           company_brain_version_id, status, error_code, completed_at,
+           trigger_kind, correlation_id, created_by_member_id
+         )
+         values (
+           $1::uuid, $2::uuid, $3::uuid, $4::uuid, 'sequence', 3,
+           array[0, 3, 7]::smallint[], $5::uuid, $6::uuid, $7::uuid, $8::uuid,
+           $9, $10,
+           case when $9 = 'failed' then transaction_timestamp() end,
+           'manual', $11::uuid, $12::uuid
+         )`,
+        [
+          draftId,
+          campaignId,
+          roleId,
+          companyId,
+          jobRunId,
+          aiRunId,
+          roleBrainVersionId,
+          companyBrainVersionId,
+          outcome.status,
+          outcome.errorCode,
+          correlationId,
+          memberId,
+        ],
+      );
+      await owner.query("commit");
+    } catch (cause) {
+      await owner.query("rollback").catch(() => undefined);
+      fail(cause);
+    }
+  });
+}
+
+export type StoredSequenceVersion = Readonly<{
+  origin: string;
+  restoredFromVersionId: string | null;
+  versionNumber: number;
+}>;
+
+/**
+ * Every version the Role's campaign has, newest first, with the origin each
+ * one records and the version a restore says it came from. Restoring appends,
+ * so what settles that is the rows: an earlier version still standing where it
+ * was, and a new one above it that names it.
+ */
+export async function readSequenceVersions(
+  roleId: string,
+): Promise<readonly StoredSequenceVersion[]> {
+  return withOwnerClient("provena_e2e_sequence_versions", async (owner) => {
+    const result = await owner.query<{
+      origin: string;
+      restoredFromVersionId: string | null;
+      versionNumber: number;
+    }>(
+      `select
+         version_row.origin as "origin",
+         version_row.restored_from_version_id as "restoredFromVersionId",
+         version_row.version_number as "versionNumber"
+       from app.campaigns as campaign_row
+       join app.campaign_versions as version_row
+         on version_row.campaign_id = campaign_row.id
+       where campaign_row.role_id = $1::uuid
+       order by version_row.version_number desc`,
+      [roleId],
+    );
+    return Object.freeze(result.rows.map((row) => Object.freeze(row)));
+  });
+}
+
+async function ensureApprovedRoleBrain(
+  owner: Client,
+  roleId: string,
+  memberId: string,
+): Promise<string> {
+  const existing = await owner.query<{ versionId: string | null }>(
+    `select brain_row.latest_approved_version_id as "versionId"
+     from app.role_brains as brain_row
+     where brain_row.role_id = $1::uuid`,
+    [roleId],
+  );
+  const found = existing.rows[0]?.versionId;
+  if (found !== undefined && found !== null) return found;
+
+  const brainId = existing.rows.length > 0 ? null : randomUUID();
+  const versionId = randomUUID();
+  if (brainId !== null) {
+    await owner.query(
+      `insert into app.role_brains (id, role_id) values ($1::uuid, $2::uuid)`,
+      [brainId, roleId],
+    );
+  }
+  await owner.query(
+    `insert into app.role_brain_versions (
+       id, role_brain_id, version_number, source, schema_version,
+       content_checksum, section_coverage_json, created_by_member_id
+     )
+     select
+       $1::uuid, brain_row.id,
+       coalesce(
+         (
+           select max(version_row.version_number) + 1
+           from app.role_brain_versions as version_row
+           where version_row.role_brain_id = brain_row.id
+         ),
+         1
+       ),
+       'human_edit'::app.brain_version_source, 1,
+       'drafting-fixture-checksum', '{}'::jsonb, $3::uuid
+     from app.role_brains as brain_row
+     where brain_row.role_id = $2::uuid`,
+    [versionId, roleId, memberId],
+  );
+  await owner.query(
+    `update app.role_brains
+     set current_version_id = $1::uuid, latest_approved_version_id = $1::uuid
+     where role_id = $2::uuid`,
+    [versionId, roleId],
+  );
+  return versionId;
+}
+
+async function ensureCompanyBrain(
+  owner: Client,
+  companyId: string,
+  memberId: string,
+): Promise<string> {
+  const existing = await owner.query<{ versionId: string | null }>(
+    `select brain_row.current_version_id as "versionId"
+     from app.company_brains as brain_row
+     where brain_row.company_id = $1::uuid`,
+    [companyId],
+  );
+  const found = existing.rows[0]?.versionId;
+  if (found !== undefined && found !== null) return found;
+
+  const brainId = existing.rows.length > 0 ? null : randomUUID();
+  const versionId = randomUUID();
+  if (brainId !== null) {
+    await owner.query(
+      `insert into app.company_brains (id, company_id)
+       values ($1::uuid, $2::uuid)`,
+      [brainId, companyId],
+    );
+  }
+  await owner.query(
+    `insert into app.company_brain_versions (
+       id, company_brain_id, version_number, source, schema_version,
+       content_checksum, section_coverage_json, created_by_member_id
+     )
+     select
+       $1::uuid, brain_row.id,
+       coalesce(
+         (
+           select max(version_row.version_number) + 1
+           from app.company_brain_versions as version_row
+           where version_row.company_brain_id = brain_row.id
+         ),
+         1
+       ),
+       'human_edit'::app.brain_version_source, 1,
+       'drafting-fixture-checksum', '{}'::jsonb, $3::uuid
+     from app.company_brains as brain_row
+     where brain_row.company_id = $2::uuid`,
+    [versionId, companyId, memberId],
+  );
+  await owner.query(
+    `update app.company_brains
+     set current_version_id = $1::uuid
+     where company_id = $2::uuid`,
+    [versionId, companyId],
+  );
+  return versionId;
+}
+
+export type StoredCampaignCopyDraft = Readonly<{
+  complaints: readonly string[];
+  note: string | null;
+  scope: string;
+  status: string;
+  stepPosition: number | null;
+  wanted: string | null;
+}>;
+
+/**
+ * The latest drafting request on a Role, with the complaint it carries. What a
+ * redraft is for is that the reason exists before the agent runs, so the
+ * specification reads the stored row rather than trusting the screen.
+ */
+export async function readLatestCampaignCopyDraft(
+  roleId: string,
+): Promise<StoredCampaignCopyDraft | null> {
+  return withOwnerClient(
+    "provena_e2e_campaign_copy_draft_read",
+    async (owner) => {
+      const result = await owner.query<{
+        complaints: string[] | null;
+        note: string | null;
+        scope: string;
+        status: string;
+        stepPosition: number | null;
+        wanted: string | null;
+      }>(
+        `select
+         draft_row.scope as "scope",
+         draft_row.status as "status",
+         draft_row.base_step_position as "stepPosition",
+         feedback_row.reason_text as "note",
+         feedback_row.structured_feedback_json ->> 'wantedInstead' as "wanted",
+         (
+           select array_agg(entry.value #>> '{}' order by entry.ordinality)
+           from jsonb_array_elements(
+             coalesce(
+               feedback_row.structured_feedback_json -> 'complaints',
+               '[]'::jsonb
+             )
+           ) with ordinality as entry(value, ordinality)
+         ) as "complaints"
+       from app.campaign_copy_drafts as draft_row
+       left join app.feedback_events as feedback_row
+         on feedback_row.id = draft_row.feedback_event_id
+       where draft_row.role_id = $1::uuid
+       order by draft_row.created_at desc, draft_row.id desc
+       limit 1`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (row === undefined) return null;
+      return Object.freeze({
+        complaints: Object.freeze(row.complaints ?? []),
+        note: row.note,
+        scope: row.scope,
+        status: row.status,
+        stepPosition: row.stepPosition,
+        wanted: row.wanted,
+      });
+    },
+  );
 }

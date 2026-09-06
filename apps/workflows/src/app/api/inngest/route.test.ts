@@ -47,17 +47,21 @@ vi.mock("@provena/database", () => ({
   sendingSyncStoreFor: vi.fn(),
   createDatabase: vi.fn(() => ({
     claim: vi.fn(),
+    claimCampaignCopyDraft: vi.fn(),
     claimRoleBrainGeneration: vi.fn(),
     claimRoleBrainDiff: vi.fn(),
     claimCompanyBrainGeneration: vi.fn(),
     claimCompanyBrainOutboxEvents: vi.fn(),
     close: vi.fn().mockResolvedValue(undefined),
+    completeCampaignCopyDraft: vi.fn(),
     completeRoleBrainGeneration: vi.fn(),
     completeRoleBrainDiff: vi.fn(),
     completeCompanyBrainGeneration: vi.fn(),
+    deadLetterCampaignCopyDraft: vi.fn(),
     deadLetterCompanyBrainGeneration: vi.fn(),
     deadLetterRoleBrainDiff: vi.fn(),
     deadLetterRoleBrainGeneration: vi.fn(),
+    failCampaignCopyDraft: vi.fn(),
     failRoleBrainGeneration: vi.fn(),
     failRoleBrainDiff: vi.fn(),
     failCompanyBrainGeneration: vi.fn(),
@@ -109,6 +113,15 @@ vi.mock("@provena/integrations/strategy/openai-agent", () => ({
   createOpenAIStrategyAgent: vi.fn(() => strategyAdapterMocks.agent),
 }));
 
+vi.mock("@provena/integrations/campaign-copy/openai", () => ({
+  createOpenAICampaignCopyDrafter: vi.fn(),
+  unavailableCampaignCopyDrafter: { draft: vi.fn() },
+}));
+
+vi.mock("@provena/integrations/campaign-copy/ingress", () => ({
+  campaignBodySanitizer: { sanitizeBody: vi.fn() },
+}));
+
 vi.mock("../../../observability", () => {
   const logger = {
     debug: vi.fn(),
@@ -129,7 +142,7 @@ import { GET, PUT } from "./route";
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 
 describe("Inngest serve route", () => {
-  it("exposes the canary plus the exact isolated A2/A3/A4 jobs, provider reconciler, and sending provisioner in local mode", async () => {
+  it("exposes the canary plus the exact isolated A2/A3/A4 jobs, the drafting agent, the provider reconciler, and the sending provisioner in local mode", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
         headers: { Accept: "application/json" },
@@ -140,7 +153,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 18,
+      function_count: 20,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -172,7 +185,7 @@ describe("Inngest serve route", () => {
     expect(createOpenAIStrategyAgent).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the eighteen function ids the deploy workflows assert", async () => {
+  it("registers exactly the twenty function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -205,6 +218,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
         ["provena-workflows-dispatch-a4-strategy-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],
+        ["provena-workflows-draft-campaign-copy-v1", 1],
+        ["provena-workflows-draft-campaign-copy-v1-failure", 1],
         ["provena-workflows-enqueue-due-company-brain-refreshes-v1", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
         ["provena-workflows-generate-company-brain-v1-failure", 1],

@@ -266,7 +266,7 @@ values
 
 insert into app.campaign_versions (
   id, campaign_id, company_id, version_number, schema_version,
-  created_by_member_id
+  created_by_member_id, origin, content_hash
 )
 select
   version_id,
@@ -274,7 +274,9 @@ select
   '00000000-0000-4000-8000-000000002921',
   version_number,
   1,
-  '00000000-0000-4000-8000-000000002911'
+  '00000000-0000-4000-8000-000000002911',
+  'cpl_edited',
+  private.campaign_sequence_content_hash('[]'::jsonb)
 from (
   values
     (
@@ -340,15 +342,6 @@ from (
       '00000000-0000-4000-8000-0000000029a2'::uuid, 1::smallint, 0::smallint,
       'A single step', '<p>The only step there is.</p>'
     ),
-    -- Version 3: two steps, but the first carries whitespace for a subject.
-    (
-      '00000000-0000-4000-8000-0000000029a3'::uuid, 1::smallint, 0::smallint,
-      '   ', '<p>Opening with nothing in the subject line.</p>'
-    ),
-    (
-      '00000000-0000-4000-8000-0000000029a3'::uuid, 2::smallint, 3::smallint,
-      'Following up', '<p>Following up.</p>'
-    ),
     -- Version 4: the least a campaign can send.
     (
       '00000000-0000-4000-8000-0000000029a4'::uuid, 1::smallint, 0::smallint,
@@ -356,7 +349,7 @@ from (
     ),
     (
       '00000000-0000-4000-8000-0000000029a4'::uuid, 2::smallint, 3::smallint,
-      'Re: opening the conversation', '<p>Following up.</p>'
+      null, '<p>Following up.</p>'
     ),
     -- Version 5: three steps.
     (
@@ -365,21 +358,21 @@ from (
     ),
     (
       '00000000-0000-4000-8000-0000000029a5'::uuid, 2::smallint, 3::smallint,
-      'Re: opening the conversation', '<p>Following up.</p>'
+      null, '<p>Following up.</p>'
     ),
     (
       '00000000-0000-4000-8000-0000000029a5'::uuid, 3::smallint, 7::smallint,
-      'Re: opening the conversation', '<p>Closing the loop.</p>'
+      null, '<p>Closing the loop.</p>'
     ),
     -- Version 6: two steps that begin at position 2, so the version has no
     -- first step to carry a subject.
     (
       '00000000-0000-4000-8000-0000000029a6'::uuid, 2::smallint, 0::smallint,
-      'Opening the conversation', '<p>Opening the conversation.</p>'
+      null, '<p>Opening the conversation.</p>'
     ),
     (
       '00000000-0000-4000-8000-0000000029a6'::uuid, 3::smallint, 3::smallint,
-      'Re: opening the conversation', '<p>Following up.</p>'
+      null, '<p>Following up.</p>'
     ),
     (
       '00000000-0000-4000-8000-0000000029b2'::uuid, 1::smallint, 0::smallint,
@@ -387,7 +380,7 @@ from (
     ),
     (
       '00000000-0000-4000-8000-0000000029b2'::uuid, 2::smallint, 3::smallint,
-      'Re: opening the conversation', '<p>Following up.</p>'
+      null, '<p>Following up.</p>'
     ),
     (
       '00000000-0000-4000-8000-0000000029b3'::uuid, 1::smallint, 0::smallint,
@@ -395,7 +388,7 @@ from (
     ),
     (
       '00000000-0000-4000-8000-0000000029b3'::uuid, 2::smallint, 3::smallint,
-      'Re: opening the conversation', '<p>Following up.</p>'
+      null, '<p>Following up.</p>'
     )
 ) as fixture_steps(
   version_id, step_position, step_day_offset, step_subject, step_body
@@ -542,23 +535,22 @@ select is(
   'one step is not a sequence'
 );
 
-update app.campaigns
-set current_version_id = '00000000-0000-4000-8000-0000000029a3'
-where id = '00000000-0000-4000-8000-000000002961';
-
-select is(
-  (
-    select blocked.unmet_gates
-    from private.launch_campaign(
-      '00000000-0000-4000-8000-000000002911',
-      '00000000-0000-4000-8000-000000002901',
-      '00000000-0000-4000-8000-000000002961',
-      null::bigint,
-      '00000000-0000-4000-8000-0000000029f1'
-    ) as blocked
-  ),
-  array['sequence_version', 'client_review', 'published_members'],
-  'a first step with a blank subject line is not sendable'
+-- Version 3 held a first step whose subject was whitespace, and reached the
+-- gate as unsendable. Since 20260904100000 that row cannot be written at all,
+-- so the coverage moves to the constraint that stops it. The gate still counts
+-- the subject: neither check alone is trusted with a launch.
+select throws_ok(
+  $$insert into app.campaign_steps (
+      campaign_version_id, position, day_offset,
+      subject_template, body_template, template_variables_json
+    )
+    values (
+      '00000000-0000-4000-8000-0000000029a3', 1, 0,
+      '   ', '<p>Opening with nothing in the subject line.</p>', '{}'::jsonb
+    )$$,
+  '23514',
+  null,
+  'a blank opening subject cannot be written, so the gate never sees one'
 );
 
 update app.campaigns
