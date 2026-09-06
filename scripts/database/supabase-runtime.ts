@@ -82,7 +82,7 @@ export type LocalSupabaseSpawn = (
 export interface LocalSupabaseRuntimeDependencies {
   readonly createSupabaseHome: () => IsolatedSupabaseHome;
   readonly dockerEndpointPlatform: NodeJS.Platform;
-  readonly hostProbeSupported: () => boolean;
+  readonly hostProbeSupported: (endpoint: string) => boolean;
   readonly spawn: LocalSupabaseSpawn;
   readonly supabaseEnvironment: (
     identity: LocalSupabaseIdentity,
@@ -382,7 +382,7 @@ export function prepareLocalSupabaseRuntime(
   }
 
   let dockerEndpointPlatform: NodeJS.Platform;
-  let hostProbeSupported: () => boolean;
+  let hostProbeSupported: (endpoint: string) => boolean;
   let spawn: LocalSupabaseSpawn;
   try {
     dockerEndpointPlatform = dependencies.dockerEndpointPlatform;
@@ -450,8 +450,8 @@ export function prepareLocalSupabaseRuntime(
   const hostProbeReceiver = Object.freeze(Object.create(null) as object);
   const dockerDependencies: LocalDockerPreflightDependencies = Object.freeze({
     endpointPlatform: dockerEndpointPlatform,
-    hostProbeSupported: () =>
-      Reflect.apply(hostProbeSupported, hostProbeReceiver, []),
+    hostProbeSupported: (endpoint: string) =>
+      Reflect.apply(hostProbeSupported, hostProbeReceiver, [endpoint]),
     spawn: (
       endpoint: string | undefined,
       arguments_: readonly string[],

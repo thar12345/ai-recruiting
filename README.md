@@ -74,6 +74,23 @@ want to stop it while preserving its Docker volumes. It also releases this
 worktree's own Docker network, so running many worktrees does not exhaust
 Docker's address pool.
 
+### Codex cloud development
+
+Use `bash scripts/codex/setup.sh` as the Codex environment setup script and
+`bash scripts/codex/maintenance.sh` as its maintenance script. Select Node
+`24.19.0` in the environment settings. Setup installs the pinned tools and
+Chromium, starts Docker/Supabase, resets disposable data, and provisions the
+runtime logins. Maintenance checks the resumed stack without resetting data.
+
+Linux containers are supported only when the selected socket belongs to a
+`dockerd` process in the caller's network, mount, and PID namespaces. A mounted
+host socket or remote Docker endpoint is not a supported replacement. Missing
+Docker can be installed in a root-owned disposable Ubuntu 24.04 container; the
+platform must still permit nested Docker. Native Linux development VMs can use
+their existing Engine. See [Codex cloud setup](./docs/CODEX_CLOUD_ENVIRONMENT.md)
+for environment settings, failure recovery, and acceptance checks. No managed
+Codex environment has been activated by these repository scripts.
+
 ## How development works
 
 Features are implemented vertically: domain rules and any required schema
