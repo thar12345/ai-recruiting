@@ -54,7 +54,7 @@ test("tracks the final reviewed Strategy prompt identities", () => {
   assert.deepEqual(localAiPromptExpectations.slice(-2), [
     [
       "strategy_generation",
-      "a4000000-0000-4000-8000-000000000008",
+      "a4000000-0000-4000-8000-000000000009",
       "gpt-5.6-terra",
     ],
     [

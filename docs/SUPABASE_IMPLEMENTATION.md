@@ -23,10 +23,10 @@ lock helper for future A5 composition. The generic, A2, singleton A3, and A4
 Strategy outbox claims remain disjoint. P4 adds the private conversation,
 messages, captured sources, exact-history turns, durable proposals, Member
 submit/retry/reject/confirm commands, and fenced agent worker path. P5 adds
-fixed, reviewed generation and agent prompt rows but leaves both inactive. A
-later additive refinements add inactive generation prompts v2 through v4 and
-agent prompt v2 with their same output schemas and progressively exact closure
-instructions; the
+fixed, reviewed generation and agent prompt rows but leaves both inactive.
+Later additive refinements add inactive generation prompts v2 through v5 and
+agent prompt v2 with their same output schemas and more precise validity and
+recruiting guidance; the
 hosted Google or OpenAI providers are not activated by these migrations. Other
 protected recruiting commands, providers, workflows, and mutations still ship
 with their owning full-stack feature.
@@ -35,9 +35,15 @@ The P5 seed fixes immutable generation v1 ID
 `a4000000-0000-4000-8000-000000000003` and agent v1 ID
 `a4000000-0000-4000-8000-000000000004`. The refinement fixes reviewed
 generation v2 ID `a4000000-0000-4000-8000-000000000005`. Generation v3 uses ID
-`a4000000-0000-4000-8000-000000000006`; the latest generation refinement fixes
-v4 ID `a4000000-0000-4000-8000-000000000008` and template hash
+`a4000000-0000-4000-8000-000000000006`; generation v4 fixes
+ID `a4000000-0000-4000-8000-000000000008` and template hash
 `4774f995d994da30d861ea93cc3062f7063d799ab4880c4fdfa9475b776c9147`.
+The latest generation refinement is v5, ID
+`a4000000-0000-4000-8000-000000000009`, template hash
+`ce99d56d96c2fcceb5093503f52bf08ea8943a35dc86e9d36264cbe039048cbb`.
+It changes recruiting guidance to favor broad relevant retrieval, grounded
+occupational synonyms, explicit alternatives, and complete positive criteria.
+It adds no new rejection threshold, schema shape, or provider field.
 The agent refinement fixes v2 ID `a4000000-0000-4000-8000-000000000007` and
 template hash
 `4aae4adafd570c893069a8c8eeaacda05b946136b585f582834bd43b6a3e46ee`.
@@ -51,8 +57,8 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 63 uniquely versioned migrations through
-`20260906000000`; the interleaved September 4 sending, A4, campaign, and Role
+The current checked inventory contains 64 uniquely versioned migrations through
+`20260906064416`; the interleaved September 4 sending, A4, campaign, and Role
 Brain recovery migrations retain
 their distinct revision rows.
 
@@ -86,7 +92,8 @@ supabase/
 │   ├── 20260905190000_seed_strategy_generation_prompt_v2.sql
 │   ├── 20260905202000_seed_strategy_generation_prompt_v3.sql
 │   ├── 20260905211702_seed_strategy_agent_prompt_v2.sql
-│   └── 20260906000000_seed_strategy_generation_prompt_v4.sql
+│   ├── 20260906000000_seed_strategy_generation_prompt_v4.sql
+│   └── 20260906064416_seed_strategy_generation_prompt_v5.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -393,7 +400,7 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260906000000`; the web minimum is
+The checked maximum is `20260906064416`; the web minimum is
 `20260904210000`, and the database runtime floor and worker minimum are
 `20260904200000`. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
@@ -1124,6 +1131,10 @@ Create the reusable infrastructure foundation in this order:
 29. the inactive Strategy generation prompt v4 refinement in
     `20260906000000`, preserving the reviewed schema while requiring complete
     anti-pattern coverage and exact coordinate and source grounding.
+30. the inactive Strategy generation prompt v5 in `20260906064416`, keeping
+    the same output schema and correctness checks while improving recall and
+    positive rubric coverage. Existing Strategies and historical canaries are
+    not rewritten.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
