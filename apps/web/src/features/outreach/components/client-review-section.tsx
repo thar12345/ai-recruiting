@@ -94,6 +94,7 @@ export function ClientReviewSection({
             checked={ticked}
             disabled={pending}
             id={checkboxId}
+            nativeButton
             onCheckedChange={(next) => {
               // A re-tick is shown the diff first; a first tick has nothing to
               // compare against and a withdrawal is not an attestation.
@@ -103,6 +104,7 @@ export function ClientReviewSection({
               }
               formRef.current?.requestSubmit();
             }}
+            render={<button type="button" />}
           />
           <FieldContent>
             <FieldLabel htmlFor={checkboxId}>
