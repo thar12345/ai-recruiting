@@ -424,7 +424,7 @@ Auth, and business-integration commands only when those capabilities exist.
 | `pnpm dev:workflows`                                            | run only `apps/workflows` on 3001 with `INNGEST_DEV=1`                                         |
 | `pnpm dev:inngest`                                              | run pinned Inngest Dev Server against `http://127.0.0.1:3001/api/inngest`                      |
 | `pnpm supabase:start`                                           | start checked-in local Supabase stack                                                          |
-| `pnpm supabase:stop`                                            | stop local stack without deleting volumes                                                      |
+| `pnpm supabase:stop`                                            | stop local stack and release its Docker network without deleting volumes                       |
 | `pnpm supabase:status`                                          | print local service status; never print secrets in CI logs                                     |
 | `pnpm db:migration:new -- <name>`                               | create timestamped Supabase SQL migration                                                      |
 | `pnpm db:reset`                                                 | destroy/recreate the local DB from migrations and ordered seed files; provisions no login role |
@@ -739,14 +739,15 @@ the full-stack feature that owns them.
 
 ## Troubleshooting
 
-| Symptom                       | Safe action                                                                                                                                     |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Supabase containers fail      | `pnpm supabase:status`, inspect Docker capacity/ports, then `pnpm supabase:stop` and `pnpm supabase:start`; do not delete unrelated Docker data |
-| Migration reset fails         | fix the first failing checked-in migration against a clean local stack; never skip it                                                           |
-| Prisma drift                  | inspect temporary introspection diff, update migration or reviewed Prisma projection, regenerate                                                |
-| Workflow runtime fails        | confirm ports 3001, 8288, 8289, 50052, and 50053 are free, run `pnpm local:health`, then rerun `pnpm test:integration`                          |
-| Playwright Auth setup fails   | verify ports 3100/3101 and the loopback Supabase topology, run `pnpm local:setup`, then rerun; the fixture cleans only its exact synthetic rows |
-| Unrelated suites fail at once | run `pnpm local:health`; a bare `pnpm db:reset` leaves the runtime logins unprovisioned, and `pnpm local:setup` restores them                   |
+| Symptom                                     | Safe action                                                                                                                                     |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Supabase containers fail                    | `pnpm supabase:status`, inspect Docker capacity/ports, then `pnpm supabase:stop` and `pnpm supabase:start`; do not delete unrelated Docker data |
+| Migration reset fails                       | fix the first failing checked-in migration against a clean local stack; never skip it                                                           |
+| Prisma drift                                | inspect temporary introspection diff, update migration or reviewed Prisma projection, regenerate                                                |
+| Workflow runtime fails                      | confirm ports 3001, 8288, 8289, 50052, and 50053 are free, run `pnpm local:health`, then rerun `pnpm test:integration`                          |
+| Playwright Auth setup fails                 | verify ports 3100/3101 and the loopback Supabase topology, run `pnpm local:setup`, then rerun; the fixture cleans only its exact synthetic rows |
+| Unrelated suites fail at once               | run `pnpm local:health`; a bare `pnpm db:reset` leaves the runtime logins unprovisioned, and `pnpm local:setup` restores them                   |
+| `supabase:start` reports `failure: network` | Docker refused this worktree's network; see the Docker address pool section below                                                               |
 
 The last row covers a failure whose shape hides its cause. `pnpm db:reset`
 replays migrations and seeds but never provisions the web and worker logins,
@@ -761,6 +762,46 @@ at once. `pnpm local:health` fails at exactly that moment and passes again after
 
 Inngest, inbox/outbox, and provider troubleshooting is added with the
 implementation that makes those failure modes possible.
+
+### Docker address pool exhaustion
+
+Each worktree derives its own local Supabase project ID from its physical path,
+so each one owns a separate `supabase_network_provena-os-*` Docker network.
+`pnpm supabase:stop` releases the network it owns, by exact ID, only after it
+has proven its own containers absent and only while nothing is attached to it;
+volumes are untouched, and a network Docker declines to release is simply
+reclaimed by the next stop.
+
+A network left behind by an earlier tool version, an interrupted stop, or a
+deleted worktree still consumes one of Docker's predefined address pools. Enough
+of them and every Supabase stack on the machine fails to start, because
+`docker network create` answers `all predefined address pools have been fully
+subnetted`. `pnpm supabase:start` reports that as `failure: network` and names
+this section.
+
+Recover in this order, and never with a blanket prune:
+
+1. Run `pnpm supabase:stop` in each idle worktree. That is the guarded path: it
+   holds that worktree's lifecycle lock and touches only its own exact network.
+2. List what is left with
+   `docker network ls --filter name=supabase_network_provena-os- --format '{{.Name}}'`,
+   and confirm a candidate is genuinely unused with
+   `docker network inspect <name> --format '{{json .Containers}}'`, which must
+   print `{}`.
+3. Only for a network whose worktree no longer exists, remove that one exact
+   name with `docker network rm <name>`. Docker refuses a network that is still
+   in use, but it cannot tell you whether another agent's stack is mid-start on
+   it, so check that the worktree is really gone first.
+
+There is deliberately no repository command that sweeps every matching network:
+a candidate cannot be matched back to a worktree, so it cannot be checked out or
+locked, and a stack that has created its network but not yet attached its
+containers is indistinguishable from a leak.
+
+Raising Docker's `default-address-pools` in Docker Desktop's Docker Engine
+settings (for example a `/16` base split into `/24` subnets) is the durable fix
+on a machine that runs many worktrees at once; `docker info` reports the current
+value as `DefaultAddressPools`.
 
 ## Current clean-clone acceptance
 

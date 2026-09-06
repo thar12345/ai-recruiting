@@ -96,6 +96,7 @@ const lifecycleFailures: Readonly<
   ]),
   start: new Set<LocalSupabaseLifecycleCliFailure>([
     ...sharedLifecycleFailures,
+    "network",
     "start",
   ]),
   status: new Set<LocalSupabaseLifecycleCliFailure>(sharedLifecycleFailures),
@@ -134,6 +135,19 @@ const stopCompleteMessage =
 const testPassedMessage = "Local Supabase database tests passed.";
 const unsafeMessage =
   "Local Supabase has an unsafe or unexpected Docker topology; run pnpm supabase:stop before continuing.";
+const failureRemedies: Readonly<
+  Partial<Record<LocalSupabaseLifecycleCliFailure, string>>
+> = Object.freeze({
+  network: [
+    "Docker answered but refused to create this worktree's Docker network.",
+    "Every worktree keeps its own supabase_network_provena-os-* network, and",
+    'Docker reports "all predefined address pools have been fully subnetted"',
+    "once enough of them are left behind, after which no Supabase stack can",
+    "start anywhere on the machine. Run pnpm supabase:stop in the worktrees",
+    "that are idle to release theirs; see the Docker address pool section of",
+    "docs/LOCAL_DEVELOPMENT_AND_TESTING.md for the rest.",
+  ].join("\n"),
+});
 
 const genericFailureMessages: Readonly<
   Record<LocalSupabaseLifecycleCliCommand, string>
@@ -349,6 +363,8 @@ function fail(
   failure?: LocalSupabaseLifecycleCliFailure,
 ): number {
   write(dependencies.stderr, failureMessage(command, failure));
+  const remedy = failure === undefined ? undefined : failureRemedies[failure];
+  if (remedy !== undefined) write(dependencies.stderr, remedy);
   return 1;
 }
 

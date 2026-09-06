@@ -70,7 +70,9 @@ pnpm dev
 ```
 
 Stopping `pnpm dev` leaves Supabase running. Use `pnpm supabase:stop` when you
-want to stop it while preserving its Docker volumes.
+want to stop it while preserving its Docker volumes. It also releases this
+worktree's own Docker network, so running many worktrees does not exhaust
+Docker's address pool.
 
 ## How development works
 

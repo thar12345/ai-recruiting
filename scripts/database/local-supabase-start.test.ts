@@ -129,6 +129,10 @@ function createHarness(options: HarnessOptions = {}) {
       },
       inspectNetwork: () => ({ failure: "docker" as const }),
       inspectProjectContainers: () => ({ failure: "docker" as const }),
+      removeNetwork: (): never => {
+        events.push("remove-network");
+        throw new Error("start must not remove the Docker network");
+      },
       removeProjectContainers: (): boolean => {
         events.push("remove-containers");
         if (options.removeProjectContainers instanceof Error) {
@@ -380,7 +384,7 @@ test("does not start unless network creation returns exact true", async () => {
   });
 
   assert.deepEqual(await startLocalSupabase(harness.dependencies), {
-    failure: "docker",
+    failure: "network",
   });
   assert.deepEqual(harness.events, [
     "prepare",
@@ -1170,7 +1174,7 @@ test("sinks rejected Promises from every nominally synchronous capability", asyn
     await afterRejectedPromiseTurn(() =>
       startLocalSupabase(networkDependencies),
     ),
-    { failure: "docker" },
+    { failure: "network" },
   );
 
   const rejectedStart = createHarness({
@@ -1329,6 +1333,7 @@ test("sinks an earlier accessor rejection before any later capture fails", async
       },
     },
     inspectProjectContainers: { enumerable: true, value: () => null },
+    removeNetwork: { enumerable: true, value: () => true },
     removeProjectContainers: { enumerable: true, value: () => true },
   });
   const dockerDependencies = {

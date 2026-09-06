@@ -93,6 +93,10 @@ function createHarness(options: HarnessOptions = {}) {
       },
       inspectNetwork: () => ({ failure: "docker" as const }),
       inspectProjectContainers: () => ({ failure: "docker" as const }),
+      removeNetwork: (): never => {
+        events.push("remove-network");
+        throw new Error("database tests must not remove the Docker network");
+      },
       removeProjectContainers: (): never => {
         events.push("remove-containers");
         throw new Error("database tests must not remove Docker containers");

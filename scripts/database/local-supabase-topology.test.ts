@@ -214,6 +214,9 @@ function createHarness(t: TestContext, options: HarnessOptions = {}) {
       containerInvocation += 1;
       return value as LocalDockerContainerInspection;
     },
+    removeNetwork: () => {
+      throw new Error("topology verification must not remove networks");
+    },
     removeProjectContainers: () => {
       throw new Error("topology verification must not remove containers");
     },

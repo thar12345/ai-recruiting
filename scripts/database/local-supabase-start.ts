@@ -22,7 +22,7 @@ const readyResult = freezeLocalSupabaseAsyncResult({ state: "ready" as const });
 
 export type LocalSupabaseStartResult = LocalSupabaseLifecycleResult<
   "ready",
-  "start"
+  "network" | "start"
 >;
 
 export type LocalSupabaseStartFailure = Extract<
@@ -41,6 +41,7 @@ const startFailures = new Set<LocalSupabaseStartFailure>([
   "home",
   "identity",
   "lock",
+  "network",
   "probe",
   "session",
   "start",
@@ -191,7 +192,10 @@ async function executeStart(
     return failure(afterNetwork.failure);
   }
   if (afterNetwork.state !== "absent") return failure("topology");
-  if (!networkCreated) return failure("docker");
+  // Distinct from `docker`, which means the daemon itself was unusable. This
+  // says the daemon answered and still refused this worktree's own network,
+  // whose most common cause is an exhausted Docker address pool.
+  if (!networkCreated) return failure("network");
 
   if (!context.identityIsCurrent()) return failure("identity");
   const started = localSupabaseCommandSucceeded(

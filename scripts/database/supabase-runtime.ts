@@ -524,6 +524,7 @@ export function prepareLocalSupabaseRuntime(
       createNetwork: network.createNetwork,
       inspectNetwork: network.inspectNetwork,
       inspectProjectContainers: containers.inspectProjectContainers,
+      removeNetwork: network.removeNetwork,
       removeProjectContainers: containers.removeProjectContainers,
     });
   } catch {
