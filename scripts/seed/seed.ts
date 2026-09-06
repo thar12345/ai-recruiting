@@ -739,12 +739,18 @@ async function seedCampaign(query: QueryRunner, now: Date): Promise<void> {
     [campaignId, companyId, roleId, versionId, memberId, daysAgo(now, 20)],
   );
 
+  // The seed writes the version a Role has before anyone writes copy: it
+  // records where it came from and the hash of the nothing it holds, which is
+  // what `private.save_campaign_sequence` compares a first save against.
   await query(
     `insert into app.campaign_versions (
        id, campaign_id, company_id, version_number, schema_version,
-       created_by_member_id, created_at
+       created_by_member_id, created_at, origin, content_hash
      )
-     values ($1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid, $5::timestamptz)`,
+     values (
+       $1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid, $5::timestamptz,
+       'cpl_edited', private.campaign_sequence_content_hash('[]'::jsonb)
+     )`,
     [versionId, campaignId, companyId, memberId, daysAgo(now, 20)],
   );
 }

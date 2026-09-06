@@ -33,7 +33,7 @@ describe("schema compatibility", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260904130000",
+          currentRevision: "20260904190000",
           minimumRuntimeRevision: MIN_SCHEMA_REVISION,
         },
         WEB_MIN_SCHEMA_REVISION,

@@ -31,6 +31,13 @@ const SOURCE_EXTENSIONS = new Set([
 ]);
 
 const IGNORED_DIRECTORIES = new Set([
+  // Agent worktrees live at `.claude/worktrees/<name>`, inside this checkout.
+  // Each is a full copy of the repository on its own branch, so walking into
+  // one makes this check read another branch's source as if it were ours: a
+  // file in flight elsewhere fails the gate here, and a file deleted here
+  // still passes because a sibling worktree still has it. Neither failure
+  // names a worktree, so it reads as a phantom.
+  ".claude",
   ".git",
   ".next",
   ".turbo",
@@ -136,6 +143,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["scripts/database/local-supabase-cli.ts", new Set(["argv", "exitCode"])],
   ["scripts/database/verify-drift.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/database/verify-pg-catalog-names.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   ["scripts/database/verify-schema-revision.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/health.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/ai-prompts.ts", new Set(["argv", "exitCode"])],
@@ -188,6 +199,9 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
 
 const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["apps/web/e2e/app.spec.ts", new Set(["getComputedStyle", "localStorage"])],
+  // One conformance case carries a script that would open a dialog and stall
+  // the run; the spec neutralises it rather than editing the case.
+  ["apps/web/e2e/campaign-copy-conformance.spec.ts", new Set(["alert"])],
   [
     "apps/web/e2e/design-system.dev.spec.ts",
     new Set(["getComputedStyle", "localStorage"]),
@@ -195,6 +209,13 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
     "apps/web/src/components/ui/sidebar.tsx",
     new Set(["addEventListener", "removeEventListener"]),
+  ],
+  // The sequence editor is a `contenteditable`: the toolbar acts on the live
+  // selection, and `screens.md` SC11 warns before a page with unsaved copy is
+  // left. Neither has a React equivalent.
+  [
+    "apps/web/src/features/outreach/components/sequence-editor.tsx",
+    new Set(["addEventListener", "getSelection", "removeEventListener"]),
   ],
   ["apps/web/src/hooks/use-mobile.ts", new Set(["matchMedia"])],
   ["packages/domain/src/role-brain-transcript.ts", new Set(["crypto"])],

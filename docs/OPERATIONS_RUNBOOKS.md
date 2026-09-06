@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact eighteen-function A2/A3/A4/generic/Instantly registry contract including sending provisioning, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. The web can persist A4 generation/agent intent and perform synchronous Strategy review/approval/proposal resolution. Reviewed A4 OpenAI adapters exist behind independent default-off gates, while inactive prompts still block new intent; no hosted A4 provider was activated or called. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact twenty-function A2/A3/A4/generic/Instantly registry contract including sending provisioning, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. The web can persist A4 generation/agent intent and perform synchronous Strategy review/approval/proposal resolution. Reviewed A4 OpenAI adapters exist behind independent default-off gates, while inactive prompts still block new intent; no hosted A4 provider was activated or called. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
 **Last updated:** September 4, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -522,12 +522,12 @@ For every incident:
    dispatcher in the Inngest dashboard if partial availability makes its runs
    fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the function registry (eighteen functions: the
+5. When service returns, sync the function registry (twenty functions: the
    mutually exclusive generic, A2, A3, and A4 dispatch lanes;
    `provision-role-sending-v1`; `reconcile-provider-v1`;
    `infrastructure-canary`; the two Role Brain generators, Company Brain
-   generator, Strategy generator, and Strategy agent with their five `-failure`
-   handlers; and the Company Brain refresh scheduler), unpause and invoke the
+   generator, Strategy generator, Strategy agent, and `draft-campaign-copy-v1`
+   with their six `-failure` handlers; and the Company Brain refresh scheduler), unpause and invoke the
    affected dispatcher once, bound concurrency to prevent a provider burst, and
    watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the
    registry, generic dispatch, no-key provisioning and reconcile, and
@@ -633,7 +633,7 @@ environment change:
 
 | Control           | Reviewed value                                                                                                                                                                                                                          |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Database window   | Checked head `20260905211702`; web minimum `20260904140000`; worker and database runtime minimum `20260904130000`; application compatibility floor `20260828111059`                                                                     |
+| Database window   | Checked head `20260905211702`; web minimum `20260904200000`; worker and database runtime minimum `20260904190000`; application compatibility floor `20260828111059`                                                                     |
 | Generation gate   | `A4_STRATEGY_GENERATION_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                   |
 | Agent gate        | `A4_STRATEGY_AGENT_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                        |
 | Generation prompt | ID `a4000000-0000-4000-8000-000000000006`, version 3, inactive; template hash `ad785936b870d5bf0bd82cce8e3a840728a11c227578c64028f3cbb97c2b1517`; stored schema hash `a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf` |
@@ -1060,7 +1060,7 @@ persists one fresh request. Never edit timestamps, clear claim tokens, replay an
 old completion, or mark either row successful. Six lineage-linked recovery
 generations are the hard limit. During rollback, pause the A2 dispatcher and
 generator before applying a compatible forward runtime because revision
-`20260904110000` advances the database runtime floor.
+`20260904170000` advances the database runtime floor.
 
 ### Company Brain provider compatibility and canary fixture
 

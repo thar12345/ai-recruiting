@@ -1,7 +1,7 @@
 # Provena OS Local Development and Testing
 
 **Status:** Current local database/application/workflow runbook; checked Auth/Member procedures and the private three-operator development sync are identified below, while unimplemented feature-owned sections remain target contracts<br>
-**Last updated:** September 4, 2026
+**Last updated:** September 5, 2026
 
 The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase and local service emulators provide the generic foundation path.
 
@@ -427,7 +427,7 @@ Auth, and business-integration commands only when those capabilities exist.
 | `pnpm supabase:stop`                                            | stop local stack without deleting volumes                                                      |
 | `pnpm supabase:status`                                          | print local service status; never print secrets in CI logs                                     |
 | `pnpm db:migration:new -- <name>`                               | create timestamped Supabase SQL migration                                                      |
-| `pnpm db:reset`                                                 | destroy/recreate the local DB from migrations and ordered seed files                           |
+| `pnpm db:reset`                                                 | destroy/recreate the local DB from migrations and ordered seed files; provisions no login role |
 | `pnpm db:test`                                                  | run foundation and dormant V1 pgTAP migration, structure, RLS, grant, and invariant contracts  |
 | `pnpm db:drift`                                                 | compare migrations, live local schema, and Prisma projection                                   |
 | `pnpm test:auth-foundation`                                     | race Member binds and final-Member revokes; prove continuing access denial                     |
@@ -438,6 +438,7 @@ Auth, and business-integration commands only when those capabilities exist.
 | `pnpm db:generate`                                              | validate and generate Prisma client                                                            |
 | `pnpm db:generate:check`                                        | regenerate the ignored client twice and verify byte-for-byte determinism                       |
 | `pnpm lint:migration-authority`                                 | reject Prisma migration artifacts and executable Prisma write/introspection paths              |
+| `pnpm lint:pg-catalog-names`                                    | reject a `pg_catalog.<name>` no checked, executed SQL has already proven                       |
 | `pnpm test`                                                     | all fast unit/component tests                                                                  |
 | `pnpm test:integration`                                         | production-mode worker readiness, Inngest registry, and PII-free canary                        |
 | `pnpm backup:recovery:smoke`                                    | create a classified local archive and prove isolated recovery and cleanup                      |
@@ -738,13 +739,25 @@ the full-stack feature that owns them.
 
 ## Troubleshooting
 
-| Symptom                     | Safe action                                                                                                                                     |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Supabase containers fail    | `pnpm supabase:status`, inspect Docker capacity/ports, then `pnpm supabase:stop` and `pnpm supabase:start`; do not delete unrelated Docker data |
-| Migration reset fails       | fix the first failing checked-in migration against a clean local stack; never skip it                                                           |
-| Prisma drift                | inspect temporary introspection diff, update migration or reviewed Prisma projection, regenerate                                                |
-| Workflow runtime fails      | confirm ports 3001, 8288, 8289, 50052, and 50053 are free, run `pnpm local:health`, then rerun `pnpm test:integration`                          |
-| Playwright Auth setup fails | verify ports 3100/3101 and the loopback Supabase topology, run `pnpm local:setup`, then rerun; the fixture cleans only its exact synthetic rows |
+| Symptom                       | Safe action                                                                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Supabase containers fail      | `pnpm supabase:status`, inspect Docker capacity/ports, then `pnpm supabase:stop` and `pnpm supabase:start`; do not delete unrelated Docker data |
+| Migration reset fails         | fix the first failing checked-in migration against a clean local stack; never skip it                                                           |
+| Prisma drift                  | inspect temporary introspection diff, update migration or reviewed Prisma projection, regenerate                                                |
+| Workflow runtime fails        | confirm ports 3001, 8288, 8289, 50052, and 50053 are free, run `pnpm local:health`, then rerun `pnpm test:integration`                          |
+| Playwright Auth setup fails   | verify ports 3100/3101 and the loopback Supabase topology, run `pnpm local:setup`, then rerun; the fixture cleans only its exact synthetic rows |
+| Unrelated suites fail at once | run `pnpm local:health`; a bare `pnpm db:reset` leaves the runtime logins unprovisioned, and `pnpm local:setup` restores them                   |
+
+The last row covers a failure whose shape hides its cause. `pnpm db:reset`
+replays migrations and seeds but never provisions the web and worker logins,
+because only `pnpm local:setup` does. The schema and reference seed are intact,
+yet the web app has no role to connect as: every database-backed server
+component fails, the active-Member check cannot run, and no authenticated page
+renders. It reads as a broken worktree or mass genuine breakage — Playwright
+receiving `/` where it expected `/roles`, the `Roles` heading missing, dozens of
+unexpected failures spread across the Auth, Member-settings, and Outreach suites
+at once. `pnpm local:health` fails at exactly that moment and passes again after
+`pnpm local:setup`, so it is the one-command diagnosis.
 
 Inngest, inbox/outbox, and provider troubleshooting is added with the
 implementation that makes those failure modes possible.

@@ -56,6 +56,8 @@ const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
     ["dispatch-a3-company-brain-outbox-v1", 2],
     ["dispatch-a4-strategy-outbox-v1", 2],
     ["dispatch-outbox-v1", 2],
+    ["draft-campaign-copy-v1", 1],
+    ["draft-campaign-copy-v1-failure", 1],
     ["enqueue-due-company-brain-refreshes-v1", 1],
     ["generate-company-brain-v1", 1],
     ["generate-company-brain-v1-failure", 1],
@@ -916,7 +918,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
       "http://127.0.0.1:3001/api/inngest",
       (body, response) =>
         response.status === 200 &&
-        body.function_count === 18 &&
+        body.function_count === 20 &&
         body.mode === "dev",
       workflows,
       { headers: { Accept: "application/json" } },

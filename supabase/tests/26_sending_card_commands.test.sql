@@ -342,7 +342,7 @@ values (
 
 insert into app.campaign_versions (
   id, campaign_id, company_id, version_number, schema_version,
-  created_by_member_id
+  created_by_member_id, origin, content_hash
 )
 values (
   '00000000-0000-4000-8000-000000002671',
@@ -350,7 +350,9 @@ values (
   '00000000-0000-4000-8000-000000002621',
   1,
   1,
-  '00000000-0000-4000-8000-000000002611'
+  '00000000-0000-4000-8000-000000002611',
+  'cpl_edited',
+  private.campaign_sequence_content_hash('[]'::jsonb)
 );
 
 insert into app.people (id, full_name)

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
 import test from "node:test";
 
 import { Client } from "pg";
@@ -341,60 +342,134 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260904090000",
   }),
   Object.freeze({
-    filename: "20260904100000_expand_role_brain_provider_failures.sql",
-    name: "expand_role_brain_provider_failures",
+    filename: "20260904100000_campaign_sequence_persistence.sql",
+    name: "campaign_sequence_persistence",
     statements: Object.freeze(["select 47"]),
     version: "20260904100000",
   }),
   Object.freeze({
-    filename: "20260904110000_recover_role_brain_generation.sql",
-    name: "recover_role_brain_generation",
+    filename: "20260904110000_campaign_sequence_history.sql",
+    name: "campaign_sequence_history",
     statements: Object.freeze(["select 48"]),
     version: "20260904110000",
   }),
   Object.freeze({
-    filename: "20260904120000_add_role_brain_diff_attempt_lineage.sql",
-    name: "add_role_brain_diff_attempt_lineage",
+    filename: "20260904120000_campaign_client_review.sql",
+    name: "campaign_client_review",
     statements: Object.freeze(["select 49"]),
     version: "20260904120000",
   }),
   Object.freeze({
-    filename: "20260904130000_fence_role_brain_diff_workers.sql",
-    name: "fence_role_brain_diff_workers",
+    filename: "20260904130000_activate_campaign_copy_drafting.sql",
+    name: "activate_campaign_copy_drafting",
     statements: Object.freeze(["select 50"]),
     version: "20260904130000",
   }),
   Object.freeze({
-    filename: "20260904140000_recover_role_brain_diff_attempts.sql",
-    name: "recover_role_brain_diff_attempts",
+    filename: "20260904140000_campaign_redraft_feedback.sql",
+    name: "campaign_redraft_feedback",
     statements: Object.freeze(["select 51"]),
     version: "20260904140000",
   }),
   Object.freeze({
-    filename: "20260904150000_enforce_company_brain_outbox_causation.sql",
-    name: "enforce_company_brain_outbox_causation",
+    filename: "20260904150000_auto_draft_on_brain_approval.sql",
+    name: "auto_draft_on_brain_approval",
     statements: Object.freeze(["select 52"]),
     version: "20260904150000",
   }),
   Object.freeze({
+    filename: "20260904160000_expand_role_brain_provider_failures.sql",
+    name: "expand_role_brain_provider_failures",
+    statements: Object.freeze(["select 53"]),
+    version: "20260904160000",
+  }),
+  Object.freeze({
+    filename: "20260904170000_recover_role_brain_generation.sql",
+    name: "recover_role_brain_generation",
+    statements: Object.freeze(["select 54"]),
+    version: "20260904170000",
+  }),
+  Object.freeze({
+    filename: "20260904180000_add_role_brain_diff_attempt_lineage.sql",
+    name: "add_role_brain_diff_attempt_lineage",
+    statements: Object.freeze(["select 55"]),
+    version: "20260904180000",
+  }),
+  Object.freeze({
+    filename: "20260904190000_fence_role_brain_diff_workers.sql",
+    name: "fence_role_brain_diff_workers",
+    statements: Object.freeze(["select 56"]),
+    version: "20260904190000",
+  }),
+  Object.freeze({
+    filename: "20260904200000_recover_role_brain_diff_attempts.sql",
+    name: "recover_role_brain_diff_attempts",
+    statements: Object.freeze(["select 57"]),
+    version: "20260904200000",
+  }),
+  Object.freeze({
+    filename: "20260904210000_enforce_company_brain_outbox_causation.sql",
+    name: "enforce_company_brain_outbox_causation",
+    statements: Object.freeze(["select 58"]),
+    version: "20260904210000",
+  }),
+  Object.freeze({
     filename: "20260905190000_seed_strategy_generation_prompt_v2.sql",
     name: "seed_strategy_generation_prompt_v2",
-    statements: Object.freeze(["select 53"]),
+    statements: Object.freeze(["select 59"]),
     version: "20260905190000",
   }),
   Object.freeze({
     filename: "20260905202000_seed_strategy_generation_prompt_v3.sql",
     name: "seed_strategy_generation_prompt_v3",
-    statements: Object.freeze(["select 54"]),
+    statements: Object.freeze(["select 60"]),
     version: "20260905202000",
   }),
   Object.freeze({
     filename: "20260905211702_seed_strategy_agent_prompt_v2.sql",
     name: "seed_strategy_agent_prompt_v2",
-    statements: Object.freeze(["select 55"]),
+    statements: Object.freeze(["select 61"]),
     version: "20260905211702",
   }),
 ]);
+
+// A rebase can merge this inventory without a conflict and still leave it
+// wrong: both sides' entries survive in the right order while an ordinal, a
+// version, or a whole entry is stale. The three checks below are the only
+// thing that reads the array as a whole, and they hold without a database.
+
+test("numbers every checked migration statement contiguously from one", () => {
+  const statements = inventory.flatMap((entry) => entry.statements);
+
+  assert.deepEqual(
+    statements,
+    Array.from(
+      { length: statements.length },
+      (_, index) => `select ${index + 1}`,
+    ),
+  );
+});
+
+test("names every checked migration file after its own version", () => {
+  for (const entry of inventory) {
+    // Pins the version prefix to the filename beside it, so a rename applied
+    // to one and not the other fails here rather than at deploy time.
+    assert.equal(entry.filename, `${entry.version}_${entry.name}.sql`);
+  }
+});
+
+test("covers exactly the checked Supabase migration files on disk", () => {
+  const onDisk = readdirSync(
+    new URL("../../supabase/migrations", import.meta.url),
+  ).filter((filename) => filename.endsWith(".sql"));
+
+  // Sorted comparison, so a conflict resolution that keeps one side and drops
+  // a migration fails whichever side the missing entry came from.
+  assert.deepEqual(
+    inventory.map((entry) => entry.filename).sort(),
+    onDisk.sort(),
+  );
+});
 
 test("accepts a pristine hosted project without querying an absent migration ledger", async () => {
   const descriptors = {

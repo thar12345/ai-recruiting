@@ -17,9 +17,16 @@ import {
   createOpenAICompanyBrainResearch,
   unavailableCompanyBrainResearch,
 } from "@provena/integrations/company-brain/openai";
+import {
+  createOpenAICampaignCopyDrafter,
+  unavailableCampaignCopyDrafter,
+} from "@provena/integrations/campaign-copy/openai";
+import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
+
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
+import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
 import { createGenerateStrategy } from "../../../inngest/generate-strategy";
@@ -66,6 +73,10 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableCompanyBrainResearch
       : createOpenAICompanyBrainResearch(config.openAiApiKey);
+  const campaignCopyDrafter =
+    config.openAiApiKey === undefined
+      ? unavailableCampaignCopyDrafter
+      : createOpenAICampaignCopyDrafter(config.openAiApiKey);
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
@@ -89,6 +100,12 @@ function createHandlers(config: WorkflowsConfig) {
         createRefreshCompanyBrains(client, database),
         createReconcileProvider(client, database, sendingInfrastructure),
         createProvisionRoleSending(client, database, sendingInfrastructure),
+        createDraftCampaignCopy(
+          client,
+          database,
+          campaignCopyDrafter,
+          campaignBodySanitizer,
+        ),
       ],
     }),
   };

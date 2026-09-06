@@ -133,10 +133,85 @@ publication gates are unmet. Retiring is refused once a mailbox has sent and
 while the Role's campaign is launched or paused. No mailbox stores a free-text
 signature and none is sent to Instantly: Provena composes the closing itself, as
 the sender's name over the title and the Company, through the one
-`composeSenderClosing` function in `packages/domain`. Sequence copy generation
-is not built yet, so that composer has no send path to feed. The readiness thresholds and Provena's
+`composeSenderClosing` function in `packages/domain`. The sequence preview is
+the one thing that consumes that composer; no send path does, because nothing
+sends. The readiness thresholds and Provena's
 fifteen-a-day per-mailbox cap are stored rows, so moving either is a settings
-change. The constraint trigger `roles_archive_stops_campaign` stops a Role's
+change.
+
+A Role's campaign sequence persists. A version holds two or three steps, the
+first on day 0, offsets strictly increasing to at most day 14, `position` the
+rank by day offset, and a subject on the first step alone; a deferrable
+constraint trigger judges the finished set at commit. `private.save_campaign_sequence`
+appends one immutable version and repoints the campaign, which is what clears
+the client-review pointer. A save whose content hash matches the current version
+writes nothing, a replayed idempotency key answers with the version it wrote, a
+stale pointer is a conflict, and a launched campaign is refused. It re-checks
+that the Role Brain is approved, contacts no provider and appends no outbox row.
+The Sequence card on the Role Outreach tab reads the stored sequence and, once
+the Role Brain is approved and the campaign is not launched, is the editor: an
+active Member writes two or three steps by hand and saves them, and every save
+appends a version. The body is a hand-built `contenteditable`; the stored copy
+crosses as the sanitiser's document model and is rendered as elements, because
+this deployable may neither inject nor parse markup. The server sanitiser is the
+authority on what may be stored, and its refusals name the step and the offending
+token against the field at fault. Every version the campaign has had is listed
+in the card's history sheet through `private.load_campaign_sequence_versions`,
+readable there, and restorable: restoring appends a version whose origin is
+`restored` and whose `restored_from_version_id` names its source, written
+through the same `save_campaign_sequence`, so the earlier versions stand where
+they are and the client-review pointer is cleared as it is by any other save.
+The confirmation says both before anything is written.
+
+The client-review tick is live. An active Member attests an exact version
+through `private.set_campaign_client_review`, and the Launch card's
+client-review row turns green because the reviewed pointer equals the current
+one. Nothing clears the tick when copy changes: a save appends a version, the
+pointer stops matching, and the gate shuts by arithmetic. Ticking again over
+edited copy opens a dialog first, showing an inline diff of the changed lines
+against the version the client last saw — computed in `packages/domain` from
+the typed step model, never stored, and deliberately not classified as trivial
+or significant, because whether a change is worth another call is the CPL's
+judgement. A live campaign carries one action, `private.pause_campaign`, and
+reads "Paused to edit — nothing is sending" once it is stopped. Saving while
+paused is an ordinary save; `private.resume_campaign` then moves the status,
+the launched version and the three review columns in one write, which is the
+only ordering the launch/review constraint permits. Nothing sends, so pausing
+stops nothing that was running.
+
+Beside the editor, the Sequence card previews each step as it will arrive.
+The stored or unsaved body is resolved against the closed variable registry and
+mapped from the sanitiser's document model to elements; a picker across the
+Role's mailboxes changes the From line, `{sender_first_name}` and the composed
+closing and nothing else, because one body serves every mailbox. The closing
+comes from `composeSenderClosing` and renders as two greyed lines labelled as
+composed by Provena, so a signature typed into the body reads as an obvious
+duplicate. A Role with no mailbox yet previews against a labelled placeholder
+sender, the candidate first name is a fixed obviously-sample value, the
+follow-ups show the `Re:` subject they will inherit for display only, and the
+preview is marked as showing unsaved copy while the editor is dirty. Nothing
+here sends, and `Re:` is composed for display rather than implemented.
+
+An agent drafts that sequence, and a redraft carries its reason. Asking writes
+the draft, the AI run, the job run and one outbox row in one transaction and
+contacts no provider; a redraft is refused without a complaint, which is a
+closed set of chips, free text, or both, stored as a `copy_redraft` feedback row
+against the exact version and step it is about. The complaint never travels in
+the event: `draft-campaign-copy-v1` reloads it and every source inside the
+claim, then makes one OpenAI Responses request with strict Structured Outputs,
+`store: false`, no SDK retry, a thirty-second deadline and no tools. The result
+goes through the same sanitiser and policy a manual save uses, and output the
+schema rejects or grounding refuses persists no version. The card names six
+failure states — configuration missing, out of credit, refusal, timeout, invalid
+output and retries exhausted — with everything else reading as one "could not
+finish", and each keeps writing the sequence by hand open. Without
+`OPENAI_API_KEY` the worker fails closed and nothing is spent. Approving a Role
+Brain asks for the first draft in the approval's own transaction, so the two
+commit together or neither does; it asks once, never over copy that already
+exists, and a Company still being researched leaves the approval standing while
+the card says what drafting is waiting on.
+
+The constraint trigger `roles_archive_stops_campaign` stops a Role's
 campaign if the Role is archived and leaves its domain and mailboxes attached,
 so un-archiving would restore them; no command archives a Role yet, so nothing
 reaches that trigger. The setup command itself appends one `app.outbox_events`
@@ -212,8 +287,9 @@ can edit any current Brain section into a new immutable human-authored version,
 with evidence retained or an explicit source-free exemption, and approve only
 the exact current version. Approval supplies the live A2 readiness operand; a
 later edit makes the current version unapproved and relocks the existing tab
-gate. Approval does not activate the Draft Role or invoke any provider or
-Engineer B command.
+gate. Approval does not activate the Draft Role and invokes no provider or
+Engineer B command; it does append the one campaign-copy drafting request
+described above.
 Every existing and newly created Role now has a Strategy root. Protected
 commands can persist generation or explicit-retry intent only when the Role
 Brain is exactly approved and the current Company Brain has supported schema-v2

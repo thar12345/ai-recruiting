@@ -1,0 +1,588 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const actions = vi.hoisted(() => ({
+  requestCampaignCopyDraftAction: vi.fn(),
+  saveCampaignSequenceAction: vi.fn(),
+}));
+vi.mock("@/features/outreach/sequence-actions", () => actions);
+const reviewActions = vi.hoisted(() => ({
+  pauseCampaignAction: vi.fn(),
+  resumeCampaignAction: vi.fn(),
+  setCampaignClientReviewAction: vi.fn(),
+}));
+vi.mock("@/features/outreach/campaign-review-actions", () => reviewActions);
+
+import englishMessages from "../../../../messages/en.json";
+import { renderWithIntl } from "@/test/render-with-intl";
+
+import { SequenceEditor } from "./sequence-editor";
+import type { SequenceMutationState } from "@/features/outreach/sequence-action-state";
+import type {
+  CampaignSequenceStepView,
+  CampaignSequenceView,
+} from "@/features/outreach/sequence-view-model";
+
+/**
+ * `screens.md` C. The five refusals are the reason this slice exists, so each
+ * is asserted as the sentence a CPL reads, against the field it is about. The
+ * refusals themselves are produced from real copy in `sequence-actions.test.ts`;
+ * what is covered here is that the editor puts each one where it belongs.
+ *
+ * Focus is asserted through `waitFor` rather than read once. The refusal is in
+ * the DOM at commit and focus moves in the effect that runs after it, so there
+ * is a real window -- narrow on a developer's machine, wide enough on a loaded
+ * CI worker -- where the message is visible and focus has not moved yet. The
+ * retry closes that window without weakening the assertion: with the editor's
+ * focus effect removed, every one of these still fails.
+ */
+
+const sequence = englishMessages.Product.Outreach.sequence;
+const roleId = "11111111-1111-4111-8111-111111111111";
+const versionId = "33333333-3333-4333-8333-333333333333";
+
+/**
+ * The preview's own states are covered in `sequence-preview.test.tsx`; here it
+ * is a required prop the card forwards, so one Role's worth of senders is
+ * enough to render it.
+ */
+const previewContext = Object.freeze({
+  companyName: "Warp",
+  roleTitle: "Senior SDR",
+  senders: Object.freeze([
+    Object.freeze({
+      email: "priya@warpcareers.example",
+      firstName: "Priya",
+      id: "55555555-5555-4555-8555-555555555551",
+      lastName: "Nair",
+      title: "Talent Partner",
+    }),
+  ]),
+});
+
+function step(
+  position: number,
+  dayOffset: number,
+  subject: string | null,
+): CampaignSequenceStepView {
+  return Object.freeze({
+    body: Object.freeze([
+      Object.freeze({
+        children: Object.freeze([
+          Object.freeze({ kind: "text" as const, text: `Step ${position}.` }),
+        ]),
+        kind: "paragraph" as const,
+      }),
+    ]),
+    dayOffset,
+    id: `44444444-4444-4444-8444-44444444444${position}`,
+    position,
+    subject,
+    variables: Object.freeze([]),
+  });
+}
+
+function view(
+  steps: readonly CampaignSequenceStepView[] = [
+    step(1, 0, "quick one"),
+    step(2, 3, null),
+    step(3, 7, null),
+  ],
+  paused = false,
+): CampaignSequenceView {
+  return Object.freeze({
+    campaignId: "22222222-2222-4222-8222-222222222222",
+    campaignLockVersion: "4",
+    clientReview: { kind: "not_reviewed" } as const,
+    clientReviewedVersionId: null,
+    companyBrainPending: false,
+    draft: null,
+    currentVersion: Object.freeze({
+      authorName: "Sam Whitfield",
+      createdAt: "2026-09-02T15:00:00.000Z",
+      id: versionId,
+      origin: "cpl_edited" as const,
+      steps,
+      versionNumber: 4,
+    }),
+    currentVersionId: versionId,
+    generatedAt: "2026-09-04T12:00:00.000Z",
+    roleBrainApproved: true,
+    roleId,
+    summaryLine: paused
+      ? Object.freeze({ kind: "paused_for_editing" as const })
+      : Object.freeze({
+          dayOffsets: Object.freeze(steps.map((entry) => entry.dayOffset)),
+          kind: "unreviewed" as const,
+          stepCount: steps.length,
+        }),
+  });
+}
+
+const savedState = Object.freeze({
+  campaignId: "22222222-2222-4222-8222-222222222222",
+  code: "saved" as const,
+  lockVersion: "5",
+  origin: "cpl_edited" as const,
+  status: "success" as const,
+  versionId: "44444444-4444-4444-8444-444444444444",
+  versionNumber: 5,
+});
+
+function editorForm(): HTMLElement {
+  return screen.getByRole("form", { name: sequence.editor.formLabel });
+}
+
+function stepCard(position: number): HTMLElement {
+  return within(editorForm()).getByRole("region", {
+    name: `Step ${String(position)}`,
+  });
+}
+
+async function save(state: SequenceMutationState): Promise<void> {
+  actions.saveCampaignSequenceAction.mockResolvedValue(state);
+  fireEvent.click(screen.getByRole("button", { name: sequence.editor.save }));
+  await waitFor(() =>
+    expect(actions.saveCampaignSequenceAction).toHaveBeenCalled(),
+  );
+}
+
+describe("the sequence editor", () => {
+  beforeEach(() => {
+    actions.saveCampaignSequenceAction.mockReset();
+  });
+
+  // SC7. A follow-up replies on the first email's thread, so its subject is
+  // shown and not offered.
+  it("offers a subject on the first step alone and shows the inherited one", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+
+    expect(
+      within(stepCard(1)).getByLabelText(sequence.editor.subjectLabel),
+    ).toHaveValue("quick one");
+    expect(
+      within(stepCard(2)).queryByLabelText(sequence.editor.subjectLabel),
+    ).not.toBeInTheDocument();
+    expect(within(stepCard(2)).getByText("Re: quick one")).toBeVisible();
+    expect(
+      within(stepCard(2)).getByText(
+        sequence.editor.inheritedSubjectDescription,
+      ),
+    ).toBeVisible();
+  });
+
+  it("renders the stored copy into each step's document", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+    const body = within(stepCard(1)).getByRole("textbox", {
+      name: sequence.editor.bodyLabel,
+    });
+    expect(body).toHaveTextContent("Step 1.");
+    expect(body).toHaveAttribute("contenteditable", "true");
+  });
+
+  // SC8. Three is the ceiling, and the reason is shown rather than left to a
+  // greyed-out control.
+  it("stops offering a fourth step and says why", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+    const addStep = screen.getByRole("button", {
+      name: sequence.editor.addStep,
+    });
+    expect(addStep).toBeDisabled();
+    expect(
+      screen.getByText(
+        "A sequence is at most 3 emails. Remove one to add another.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("adds a third step to a two-step sequence", () => {
+    renderWithIntl(
+      <SequenceEditor
+        preview={previewContext}
+        view={view([step(1, 0, "quick one"), step(2, 3, null)])}
+      />,
+    );
+    // Scoped to the form and named: the preview beside it is a region too, so
+    // a page-wide count would report it and every email inside it as a step.
+    const stepCards = () =>
+      within(
+        screen.getByRole("form", { name: sequence.editor.formLabel }),
+      ).getAllByRole("region", { name: /^Step \d+$/u });
+
+    expect(stepCards()).toHaveLength(2);
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.editor.addStep }),
+    );
+    expect(stepCards()).toHaveLength(3);
+    expect(
+      within(stepCard(3)).getByLabelText(sequence.editor.dayLabel),
+    ).toHaveValue(6);
+  });
+
+  // SC11. A CPL who navigates away mid-edit is warned, and the marker says so
+  // before they get that far.
+  it("marks the sequence unsaved as soon as anything is typed", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+    expect(screen.getByText(sequence.editor.saved)).toBeVisible();
+    fireEvent.change(
+      within(stepCard(1)).getByLabelText(sequence.editor.subjectLabel),
+      { target: { value: "quick one, {first_name}" } },
+    );
+    expect(screen.getByText(sequence.editor.unsaved)).toBeVisible();
+  });
+
+  it("posts the campaign lock version back as the decimal string it arrived as", () => {
+    const { container } = renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view()} />,
+    );
+    expect(
+      container.querySelector<HTMLInputElement>('input[name="lockVersion"]')
+        ?.value,
+    ).toBe("4");
+    expect(
+      container.querySelector<HTMLInputElement>(
+        'input[name="currentVersionId"]',
+      )?.value,
+    ).toBe(versionId);
+  });
+
+  // `screens.md` C, refusal one.
+  it("names the step and the token when a variable does not exist", async () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+    await save({
+      bodyRefusals: [
+        {
+          refusal: {
+            code: "variable_unregistered",
+            registeredVariables: [
+              "{first_name}",
+              "{sender_first_name}",
+              "{sender_title}",
+              "{role_title}",
+              "{company_name}",
+            ],
+            token: "{company}",
+          },
+          stepNumber: 2,
+        },
+      ],
+      code: "refused",
+      shapeRefusals: [],
+      status: "error",
+    });
+
+    const message =
+      "Step 2 uses a variable that doesn't exist: {company}. Available: {first_name}, {sender_first_name}, {sender_title}, {role_title}, {company_name}.";
+    await waitFor(() =>
+      expect(within(stepCard(2)).getByText(message)).toBeVisible(),
+    );
+    expect(within(stepCard(1)).queryByText(message)).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(stepCard(2)).getByRole("textbox", {
+          name: sequence.editor.bodyLabel,
+        }),
+      ).toHaveFocus(),
+    );
+  });
+
+  // Refusal two.
+  it("names the step and the link when a link is not https", async () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+    await save({
+      bodyRefusals: [
+        {
+          refusal: {
+            code: "link_scheme_refused",
+            href: "http://warp.com/product",
+          },
+          stepNumber: 1,
+        },
+      ],
+      code: "refused",
+      shapeRefusals: [],
+      status: "error",
+    });
+
+    await waitFor(() =>
+      expect(
+        within(stepCard(1)).getByText(
+          "Step 1 has a link that isn't https. http://warp.com/product — links must be https:// or mailto:.",
+        ),
+      ).toBeVisible(),
+    );
+  });
+
+  // Refusal three. The stored subject is blank here, so the editor renders the
+  // state the refusal is about rather than showing a filled field beside a
+  // message saying one is missing.
+  it("names the step that needs a subject, on the subject field", async () => {
+    renderWithIntl(
+      <SequenceEditor
+        preview={previewContext}
+        view={view([step(1, 0, ""), step(2, 3, null), step(3, 7, null)])}
+      />,
+    );
+    await save({
+      bodyRefusals: [],
+      code: "refused",
+      shapeRefusals: [{ code: "subject_missing", stepNumber: 1 }],
+      status: "error",
+    });
+
+    await waitFor(() =>
+      expect(
+        within(stepCard(1)).getByText(
+          "Step 1 needs a subject. Only the first email carries one; the follow-ups reply on its thread.",
+        ),
+      ).toBeVisible(),
+    );
+    await waitFor(() =>
+      expect(
+        within(stepCard(1)).getByLabelText(sequence.editor.subjectLabel),
+      ).toHaveFocus(),
+    );
+  });
+
+  // Refusal four. It names both steps, because a CPL cannot fix a collision
+  // knowing only one side of it.
+  it("names both steps when two of them go out on the same day", async () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+    fireEvent.change(
+      within(stepCard(3)).getByLabelText(sequence.editor.dayLabel),
+      { target: { value: "3" } },
+    );
+    await save({
+      bodyRefusals: [],
+      code: "refused",
+      shapeRefusals: [
+        { code: "day_offset_not_after_previous", dayOffset: 3, stepNumber: 3 },
+      ],
+      status: "error",
+    });
+
+    await waitFor(() =>
+      expect(
+        within(stepCard(3)).getByText(
+          "Step 3 is on day 3, the same as step 2. Each step goes out at least a day after the one before it, and no later than day 14.",
+        ),
+      ).toBeVisible(),
+    );
+    await waitFor(() =>
+      expect(
+        within(stepCard(3)).getByLabelText(sequence.editor.dayLabel),
+      ).toHaveFocus(),
+    );
+  });
+
+  // Refusal five. SC12: it says who, and that nothing was overwritten.
+  it("names whose save landed first and says nothing was overwritten", async () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+    await save({ authorName: "Sarah Chen", code: "conflict", status: "error" });
+
+    await waitFor(() =>
+      expect(within(editorForm()).getByRole("alert")).toHaveTextContent(
+        "Sarah Chen saved a change while this was open. Nothing was overwritten. Reload to see their version, then reapply your edits.",
+      ),
+    );
+  });
+
+  it("still reports a conflict when the other author cannot be named", async () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+    await save({ authorName: null, code: "conflict", status: "error" });
+
+    await waitFor(() =>
+      expect(within(editorForm()).getByRole("alert")).toHaveTextContent(
+        sequence.refusals.conflictUnattributed,
+      ),
+    );
+  });
+
+  it("reports a saved version and clears the unsaved marker", async () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+    fireEvent.change(
+      within(stepCard(1)).getByLabelText(sequence.editor.subjectLabel),
+      { target: { value: "a different subject" } },
+    );
+    await save({
+      campaignId: "22222222-2222-4222-8222-222222222222",
+      code: "saved",
+      lockVersion: "5",
+      origin: "cpl_edited",
+      status: "success",
+      versionId: "44444444-4444-4444-8444-444444444444",
+      versionNumber: 5,
+    });
+
+    await waitFor(() =>
+      expect(within(editorForm()).getByRole("status")).toHaveTextContent(
+        "Saved as version 5.",
+      ),
+    );
+    expect(screen.getByText(sequence.editor.saved)).toBeVisible();
+  });
+
+  it("reports a no-op save as leaving the client review untouched", async () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+    await save({
+      campaignId: "22222222-2222-4222-8222-222222222222",
+      code: "unchanged",
+      lockVersion: "4",
+      origin: "cpl_edited",
+      status: "success",
+      versionId: versionId,
+      versionNumber: 4,
+    });
+
+    await waitFor(() =>
+      expect(within(editorForm()).getByRole("status")).toHaveTextContent(
+        sequence.editor.feedback.unchanged,
+      ),
+    );
+  });
+});
+
+/**
+ * `screens.md`'s paused card. Its primary button is two commands rather than
+ * one, and what matters is that the resume is fenced against the pointers the
+ * save just wrote rather than the ones the page was rendered with.
+ */
+describe("the paused card's resume", () => {
+  beforeEach(() => {
+    actions.saveCampaignSequenceAction.mockReset();
+    reviewActions.resumeCampaignAction.mockReset();
+  });
+
+  it("saves, then resumes against the version the save wrote", async () => {
+    actions.saveCampaignSequenceAction.mockResolvedValue(savedState);
+    reviewActions.resumeCampaignAction.mockResolvedValue({
+      code: "resumed",
+      status: "success",
+    });
+    renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.resume.saveAndResume }),
+    );
+    await waitFor(() =>
+      expect(reviewActions.resumeCampaignAction).toHaveBeenCalled(),
+    );
+
+    const [, formData] = reviewActions.resumeCampaignAction.mock.calls[0]!;
+    expect(formData.get("versionId")).toBe(savedState.versionId);
+    expect(formData.get("lockVersion")).toBe("5");
+    expect(formData.get("clientReviewed")).toBe("true");
+    await waitFor(() =>
+      expect(within(editorForm()).getByRole("status")).toHaveTextContent(
+        "Saved as version 5 and resumed.",
+      ),
+    );
+  });
+
+  it("saves without resuming when Save only is pressed", async () => {
+    actions.saveCampaignSequenceAction.mockResolvedValue(savedState);
+    renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.resume.saveOnly }),
+    );
+    await waitFor(() =>
+      expect(actions.saveCampaignSequenceAction).toHaveBeenCalled(),
+    );
+    expect(reviewActions.resumeCampaignAction).not.toHaveBeenCalled();
+  });
+
+  it("says the copy is stored when the save lands and the resume does not", async () => {
+    actions.saveCampaignSequenceAction.mockResolvedValue(savedState);
+    reviewActions.resumeCampaignAction.mockResolvedValue({
+      code: "conflict",
+      status: "error",
+    });
+    renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.resume.saveAndResume }),
+    );
+    await waitFor(() =>
+      expect(within(editorForm()).getByRole("alert")).toHaveTextContent(
+        sequence.review.feedback.conflict,
+      ),
+    );
+  });
+
+  it("does not resume when the save itself was refused", async () => {
+    actions.saveCampaignSequenceAction.mockResolvedValue({
+      code: "campaign-locked",
+      status: "error",
+    });
+    renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.resume.saveAndResume }),
+    );
+    await waitFor(() =>
+      expect(actions.saveCampaignSequenceAction).toHaveBeenCalled(),
+    );
+    expect(reviewActions.resumeCampaignAction).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `screens.md` SC7 and SC24. A step carries its own redraft, and the form it
+ * opens names which step it is about before the agent is asked for anything.
+ */
+describe("redrafting one step", () => {
+  it("offers each stored step its own redraft", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+
+    for (const position of [1, 2, 3]) {
+      expect(
+        within(stepCard(position)).getByRole("button", {
+          name: sequence.redraft.step,
+        }),
+      ).toBeVisible();
+    }
+  });
+
+  it("names the step the form is about", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+
+    fireEvent.click(
+      within(stepCard(2)).getByRole("button", { name: sequence.redraft.step }),
+    );
+
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("Redraft step 2")).toBeVisible();
+    expect(dialog.getByText(sequence.redraft.complaintsLabel)).toBeVisible();
+    expect(
+      dialog.getByRole("checkbox", {
+        name: sequence.redraft.complaints.tooGeneric,
+      }),
+    ).toBeVisible();
+  });
+
+  it("withdraws the action while there are unsaved edits", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+
+    fireEvent.change(
+      within(stepCard(2)).getByRole("spinbutton", {
+        name: sequence.editor.dayLabel,
+      }),
+      { target: { value: "4" } },
+    );
+
+    expect(
+      within(stepCard(2)).queryByRole("button", {
+        name: sequence.redraft.step,
+      }),
+    ).not.toBeInTheDocument();
+  });
+});

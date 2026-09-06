@@ -1,0 +1,91 @@
+import { eventType, type Inngest } from "inngest";
+
+import {
+  runCampaignCopyDraft,
+  type CampaignBodySanitizerPort,
+  type CampaignCopyDraftPort,
+  type CampaignCopyDrafterPort,
+} from "@provena/application";
+import { campaignCopyDraftRequestedEnvelopeSchema } from "@provena/contracts";
+
+export const campaignCopyDraftRequestedEvent = eventType(
+  "provena/campaign-copy.draft.requested.v1",
+  { schema: campaignCopyDraftRequestedEnvelopeSchema, version: "1" },
+);
+
+/**
+ * The sixth visible state, as a named function rather than an inline handler.
+ *
+ * The SDK derives the failure handler's own function from `onFailure` and does
+ * not expose it to a test engine, so the behaviour lives here where a test can
+ * reach it and `onFailure` is one line of wiring.
+ *
+ * An envelope that no longer parses is `not_found`: the run it belonged to
+ * cannot be identified, and guessing at a record id would dead-letter somebody
+ * else's draft.
+ */
+export async function deadLetterCampaignCopyDraft(
+  database: Pick<CampaignCopyDraftPort, "deadLetterCampaignCopyDraft">,
+  eventData: unknown,
+): Promise<Readonly<{ outcome: "dead_lettered" | "not_found" | "replayed" }>> {
+  const original =
+    campaignCopyDraftRequestedEnvelopeSchema.safeParse(eventData);
+  if (!original.success) {
+    return Object.freeze({ outcome: "not_found" as const });
+  }
+  return database.deadLetterCampaignCopyDraft(original.data.recordId);
+}
+
+/**
+ * PRD V1-OUT-33/36. One drafting attempt per delivery.
+ *
+ * The whole attempt sits in one `step.run` because it is a single sensitive
+ * operation: the prompt it builds carries both Brains and the job description,
+ * and Inngest persists step inputs and outputs. Splitting it would put source
+ * text and drafted copy into the run history.
+ *
+ * The per-Role concurrency key is what makes a CPL's second press a no-op
+ * rather than a second version: with the one-active unique index admitting
+ * one active draft per campaign, a displaced delivery finds nothing to claim.
+ */
+export function createDraftCampaignCopy(
+  inngest: Inngest,
+  database: CampaignCopyDraftPort,
+  drafter: CampaignCopyDrafterPort,
+  sanitizer: CampaignBodySanitizerPort,
+) {
+  return inngest.createFunction(
+    {
+      concurrency: [{ limit: 4 }, { key: "event.data.roleId", limit: 1 }],
+      id: "draft-campaign-copy-v1",
+      name: "Draft a Role's campaign sequence",
+      onFailure: async ({ event, step }) =>
+        step.run("dead-letter-campaign-copy-draft", () =>
+          deadLetterCampaignCopyDraft(database, event.data.event.data),
+        ),
+      retries: 5,
+      triggers: [campaignCopyDraftRequestedEvent],
+    },
+    async ({ event, step }) => {
+      const result = await step.run(
+        "draft-and-persist-campaign-copy",
+        async () => {
+          const attempt = await runCampaignCopyDraft(
+            database,
+            drafter,
+            sanitizer,
+            event.data.recordId,
+          );
+          // A retryable failure has already been recorded; throwing is only how
+          // the next attempt is asked for. A terminal one returns, so no retry
+          // is spent on a refusal, invalid output or failed grounding.
+          if (attempt.outcome === "retryable_failure") {
+            throw new Error("campaign_copy_draft_retryable");
+          }
+          return attempt;
+        },
+      );
+      return result;
+    },
+  );
+}

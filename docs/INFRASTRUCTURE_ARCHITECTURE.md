@@ -126,7 +126,7 @@ External provider calls never run inside database transactions. PostgreSQL remai
 Use separate Inngest functions and concurrency controls so expensive work cannot block client-facing actions:
 
 - **Interactive:** Slack decisions, Triage actions, submissions, and operator follow-ups. Optimize for low latency.
-- **Bulk:** sourcing batches, profile evaluation, Company/Role Brain generation, and campaign personalization. Bound by model/provider and Role.
+- **Bulk:** sourcing batches, profile evaluation, Company/Role Brain generation, and campaign copy drafting. Bound by model/provider and Role.
 - **Integration:** provider polling, webhook normalization, exports, and send/stop commands. Bound by provider connection and Company.
 - **Recovery:** outbox/inbox reclamation, cursor reconciliation, and consistency checks. Low priority but continuously observable.
 

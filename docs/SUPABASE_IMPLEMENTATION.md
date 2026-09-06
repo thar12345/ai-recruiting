@@ -50,8 +50,9 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 55 uniquely versioned migrations through
-`20260905211702`; the interleaved September 4 sending and A4 migrations retain
+The current checked inventory contains 61 uniquely versioned migrations through
+`20260905211702`; the interleaved September 4 sending, A4, campaign, and Role
+Brain recovery migrations retain
 their distinct revision rows.
 
 ```text
@@ -76,8 +77,11 @@ supabase/
 │   ├── 20260904080000_launch_gate_requires_sequence.sql
 │   ├── 20260904080001_seed_strategy_openai_prompts.sql
 │   ├── 20260904090000_fix_strategy_agent_grounding.sql
-│   ├── ...                           # Role Brain provider and recovery fixes
-│   ├── 20260904150000_enforce_company_brain_outbox_causation.sql
+│   ├── 20260904100000_campaign_sequence_persistence.sql
+│   ├── ...                           # campaign sequence migrations through 20260904150000
+│   ├── 20260904160000_expand_role_brain_provider_failures.sql
+│   ├── ...                           # Role Brain recovery migrations through 20260904200000
+│   ├── 20260904210000_enforce_company_brain_outbox_causation.sql
 │   ├── 20260905190000_seed_strategy_generation_prompt_v2.sql
 │   ├── 20260905202000_seed_strategy_generation_prompt_v3.sql
 │   └── 20260905211702_seed_strategy_agent_prompt_v2.sql
@@ -299,6 +303,19 @@ Platform administration that cannot run as `provena_migrator`, such as enabling
 a reviewed extension, stays narrowly isolated before `SET ROLE` in the same
 migration.
 
+An empty `search_path` makes qualification mandatory, and qualifying the wrong
+thing fails only when the SQL executes. `least` and `greatest` are expressions
+rather than catalog functions, so `pg_catalog.least(...)` does not resolve and
+the migration fails on first apply; `boolean`, `integer`, `smallint`, `bigint`
+and `decimal` are SQL aliases rather than catalog type names, so
+`::pg_catalog.boolean` fails on first call. Both read as correctly-qualified
+neighbours. `pnpm lint:pg-catalog-names` needs no database and enforces the
+general form instead of a list of traps: every `pg_catalog.<name>` in
+`supabase/migrations` and `packages/database/src` must appear in
+`scripts/database/proven-pg-catalog-names.ts`, whose entries were seeded from
+references that have actually run. A deliberate addition is a one-line edit to
+that file, made after confirming the name resolves against a running database.
+
 The floor is never implicit: additive migrations retain the current effective
 floor. A contract migration uses its own reviewed revision only through the
 separate contract-release process; never lower a recorded floor to make a
@@ -371,9 +388,9 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260905211702`; the web minimum remains
-`20260904140000`, and the database runtime floor and worker minimum remain
-`20260904130000`. Role Brain diff claims,
+The checked maximum is `20260905211702`; the web minimum is
+`20260904200000`, and the database runtime floor and worker minimum are
+`20260904190000`. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
 The web runtime also requires the exact-terminal retry command and recovery
 projection. The worker-fencing revision revokes prior unfenced

@@ -7,7 +7,7 @@ select ok(
     select 1
     from app.schema_revisions
     where revision = '20260905211702'
-      and minimum_runtime_revision = '20260904130000'
+      and minimum_runtime_revision = '20260904190000'
   ),
   'the Strategy-agent source-closure refinement records an additive revision'
 );

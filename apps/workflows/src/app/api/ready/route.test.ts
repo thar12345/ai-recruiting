@@ -55,6 +55,11 @@ function databaseHandle(
     }),
     approve: vi.fn().mockResolvedValue({ outcome: "forbidden" }),
     claim: vi.fn().mockResolvedValue([]),
+    claimCampaignCopyDraft: vi.fn(),
+    completeCampaignCopyDraft: vi.fn(),
+    deadLetterCampaignCopyDraft: vi.fn(),
+    failCampaignCopyDraft: vi.fn(),
+    requestCampaignCopyDraft: vi.fn(),
     claimCompanyBrainGeneration: vi.fn().mockResolvedValue({
       outcome: "not_found",
       versionId: null,
@@ -250,6 +255,15 @@ function databaseHandle(
     loadRoleIdentity: vi.fn().mockResolvedValue({
       outcome: "not_found",
     }),
+    loadCampaignCopyDraftState: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    loadCampaignSequence: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    loadCampaignSequenceHistory: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
     loadApprovedForSourcing: vi
       .fn()
@@ -262,6 +276,33 @@ function databaseHandle(
     loadWorkspace: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
     retireRoleSending: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    pauseCampaign: vi.fn().mockResolvedValue({
+      campaignId: null,
+      lockVersion: null,
+      outcome: "actor_forbidden",
+    }),
+    resumeCampaign: vi.fn().mockResolvedValue({
+      campaignId: null,
+      clientReviewedVersionId: null,
+      launchedVersionId: null,
+      lockVersion: null,
+      outcome: "actor_forbidden",
+    }),
+    saveCampaignSequence: vi.fn().mockResolvedValue({
+      campaignId: null,
+      lockVersion: null,
+      outcome: "actor_forbidden",
+      versionId: null,
+      versionNumber: null,
+    }),
+    setCampaignClientReview: vi.fn().mockResolvedValue({
+      campaignId: null,
+      clientReviewedAt: null,
+      clientReviewedByName: null,
+      clientReviewedVersionId: null,
+      lockVersion: null,
       outcome: "actor_forbidden",
     }),
     setupRoleSending: vi.fn().mockResolvedValue({

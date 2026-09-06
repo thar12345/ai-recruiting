@@ -383,6 +383,15 @@ export type CampaignLaunchInput = Readonly<{
   currentVersionId: string | null;
   inbox: SendingInboxReadiness | null;
   publishedMemberCount: number;
+  /**
+   * Whether the current version holds the least that can be sent: two steps
+   * with a body each and a subject on the first. It is loaded rather than
+   * derived here because the same answer has to come from
+   * `private.campaign_sequence_is_sendable`, which is what
+   * `private.launch_campaign` reads. A version pointer that resolves is not
+   * the same fact and was never a safe stand-in for it.
+   */
+  sequenceIsSendable: boolean;
 }>;
 
 /**
@@ -396,7 +405,7 @@ export function evaluateCampaignLaunch(
 ): CampaignLaunchDecision {
   const unmet: CampaignLaunchGate[] = [];
 
-  if (input.currentVersionId === null) unmet.push("sequence_version");
+  if (!input.sequenceIsSendable) unmet.push("sequence_version");
   if (input.inbox === null) {
     unmet.push("sending_inbox");
   } else {

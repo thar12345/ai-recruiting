@@ -1,6 +1,13 @@
 // Server-side schemas and data contracts are exported from this boundary.
 export {};
 export {
+  campaignCopyDraftJsonSchema,
+  campaignCopyDraftOutputSchema,
+  campaignCopyDraftStepSchema,
+  type CampaignCopyDraftOutput,
+  type CampaignCopyDraftStep,
+} from "./campaign-copy-draft.ts";
+export {
   companyBrainResearchCoverageSchema,
   companyBrainResearchJsonSchema,
   companyBrainResearchOutputSchema,
@@ -13,6 +20,7 @@ export {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
   a4StrategyOutboxEventNames,
+  campaignCopyDraftRequestedEnvelopeSchema,
   companyBrainGenerationRequestedEnvelopeSchema,
   genericOutboxEventNames,
   isOutboxEventName,
@@ -31,6 +39,7 @@ export {
   type OutboxEventRegistryEntry,
   type OutboxEventValidationError,
   type OutboxEventValidationResult,
+  type CampaignCopyDraftRequestedEnvelope,
   type RoleSendingMailboxRequestedEnvelope,
   type RoleSendingSetupRequestedEnvelope,
   type StrategyGenerationRequestedEnvelope,

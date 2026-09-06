@@ -99,9 +99,9 @@ The service that performs the required mailbox verification and the exact way pe
 
 ### Instantly
 
-Provena owns campaign membership, sequence copy, personalization inputs, publication gates, suppression, and message history. Instantly provides DFY domains and inboxes, warmup and safe-to-send state, configurable downward daily caps, scheduled email execution, stop-on-reply behavior, and inbound delivery/reply/bounce events.
+Provena owns campaign membership, sequence copy, publication gates, suppression, and message history. Instantly provides DFY domains and inboxes, warmup and safe-to-send state, configurable downward daily caps, scheduled email execution, stop-on-reply behavior, and inbound delivery/reply/bounce events.
 
-Instantly callbacks update Provena through idempotent inbox records; reconciliation polling repairs missed or delayed events. The selected Instantly plan must be verified against the PRD's domain ordering, per-candidate personalization, event, and reply-thread requirements.
+Instantly callbacks update Provena through idempotent inbox records; reconciliation polling repairs missed or delayed events. The selected Instantly plan must be verified against the PRD's domain ordering, event, and reply-thread requirements. Per-candidate personalization is not among them: V1-OUT-29 was cut on 2026-09-05, and one body per step serves every member.
 
 ### HeyReach
 

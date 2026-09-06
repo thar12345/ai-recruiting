@@ -2,13 +2,13 @@
 
 | Field                    | Value                                                                             |
 | ------------------------ | --------------------------------------------------------------------------------- |
-| Status                   | `Active`                                                                          |
+| Status                   | `Done`                                                                            |
 | Owner                    | Tharsihan (Engineer B)                                                            |
 | Tracking                 | Linear project **Campaign/Sequences**, team `Provena`                             |
 | Target                   | V1 — PRD §3.4 "Campaigns", as rewritten in [`requirements.md`](./requirements.md) |
 | Target branch            | `main`                                                                            |
 | Verified repository base | `56e17178c42f418e8e89ae779911d58b36ce5bfb`                                        |
-| Last verified            | `2026-09-04`                                                                      |
+| Last verified            | `2026-09-05`                                                                      |
 | Review cadence           | At every phase gate, and after any A2/A3 or sending-slice change to a shared seam |
 
 The architecture is [`architecture.md`](./architecture.md); it is the authority
@@ -400,6 +400,12 @@ live and the fixture one is gone.
 - The collapsed line is a discriminated union decided in the view model, mirroring `OutreachSummaryLine`. `lock_version` crosses as a decimal string; times format against a server-stamped `generatedAt`.
 - Two independent loaders, two independent unions: a failed sequence read must not take the sending cards down.
 
+CS3a's two departures from the section above, both recorded rather than
+silently taken. The collapsed-line union carries five members and not seven:
+nothing drafts yet, so the `drafting` and `draft failed` rows arrive with CS6
+rather than as states no data can reach. And `sequence-action-state.ts` is not
+written here; CS3b owns it beside the action it exists to type.
+
 **CS3b — the editor**
 
 **Owned paths:** `sequence-editor.tsx`, `sequence-step-fields.tsx`, `sequence-actions.ts`, and their tests.
@@ -436,11 +442,16 @@ which was reviewed and which launched. Any version can be read and restored.
 result is one click from what they had — so it is a prerequisite for Phase 6
 being comfortable to use, not an optional extra. (V1-OUT-36, `screens.md` §F.)
 
-**Base branch/PR:** `CS3b` · **Depends on:** `CS3b` · **No migration** · Ticket **PRO-47**
+**Base branch/PR:** `CS3b` · **Depends on:** `CS3b` · **Migration** `20260904110000` (pgTAP suite 31) · Ticket **PRO-47**
 
 **Behaviour and boundaries:**
 
 - **There is no `drawer` primitive** — `components/ui/sheet.tsx` is the one to use.
+- The slice needs one migration after all. `private.load_campaign_sequence` returns
+  only the version the campaign currently points at, there is no bulk reader on the
+  port, and no runtime login holds table grants on `app.campaign_versions`, so the
+  version list is `private.load_campaign_sequence_versions` and there is no way to
+  read it without one.
 - `campaign_versions` is immutable and never deleted, so the list is complete by
   construction and needs no soft-delete handling.
 - Restore **appends** a version with `origin = 'restored'` and
@@ -450,12 +461,12 @@ being comfortable to use, not an optional extra. (V1-OUT-36, `screens.md` §F.)
 
 **Acceptance criteria:**
 
-- [ ] The list shows number, author, time, origin, and which version was reviewed and which launched.
-- [ ] Restoring appends a version whose content equals the source exactly.
-- [ ] Restoring clears the review tick, and the confirmation warned first.
-- [ ] Axe clean with the sheet open.
+- [x] The list shows number, author, time, origin, and which version was reviewed and which launched.
+- [x] Restoring appends a version whose content equals the source exactly.
+- [x] Restoring clears the review tick, and the confirmation warned first.
+- [x] Axe clean with the sheet open.
 
-**Validation:** `pnpm --filter @provena/web exec vitest run src/features/outreach/components/sequence-history-drawer.test.tsx`, `pnpm check`, `pnpm test:e2e`.
+**Validation:** `pnpm --filter @provena/web exec vitest run src/features/outreach/components/sequence-history-sheet.test.tsx`, `pnpm check`, `pnpm test:e2e`. The file is named for the primitive it uses; there is no drawer.
 
 **Loop-in:** Save three versions, open History, restore v1. **Correct** is a new **v4** matching v1's content — not a v1 that came back to life — and the review tick cleared.
 
@@ -515,10 +526,10 @@ closing — for a chosen mailbox, and works before any mailbox exists.
 
 **Acceptance criteria:**
 
-- [ ] Every preview state renders: SC13–SC16, F1, F2, F4.
-- [ ] Switching sender changes the From line and closing and leaves the body byte-identical — asserted, since this is the V1-OUT-37 check a CPL performs by hand.
-- [ ] No `dangerouslySetInnerHTML` anywhere; the colour policy test passes.
-- [ ] Axe clean on the expanded editor with the preview open.
+- [x] Every preview state renders: SC13–SC16, F1, F2, F4.
+- [x] Switching sender changes the From line and closing and leaves the body byte-identical — asserted, since this is the V1-OUT-37 check a CPL performs by hand.
+- [x] No `dangerouslySetInnerHTML` anywhere; the colour policy test passes.
+- [x] Axe clean on the expanded editor with the preview open.
 
 **Validation:** `pnpm --filter @provena/web exec vitest run src/features/outreach/components/sequence-preview.test.tsx`, `pnpm check`, `pnpm test:e2e`.
 
@@ -560,7 +571,7 @@ fire before the adapter exists, and each half is reviewable on its own.
 
 - [ ] Each of the six states renders its own named message and keeps the manual path open.
 - [ ] Invalid output and failed grounding persist **no version**.
-- [ ] A second draft request while one is in flight is refused by the partial unique index.
+- [ ] A second draft request while one is in flight is refused by the one-active unique index.
 - [ ] `store: false` and `maxRetries: 0` are asserted on the request object.
 - [ ] `route.test.ts`'s `function_count` and its sorted id/trigger list are updated.
 - [ ] A redraft without a reason is refused by the extended `feedback_events_reason_check`.
@@ -687,16 +698,30 @@ slice.
 
 ## Progress log
 
-| Date         | Event                                                                 |
-| ------------ | --------------------------------------------------------------------- |
-| `2026-09-04` | Architecture settled; all seven decisions recorded; this plan written |
+| Date         | Event                                                                                                                                                                                                                                                                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `2026-09-04` | Architecture settled; all seven decisions recorded; this plan written                                                                                                                                                                                                                                                                                      |
+| `2026-09-04` | CS3a landed on `20260904100000`: schema, `save_campaign_sequence`, `load_campaign_sequence`, the loader, the view model and the read-only card. The fixture Sequence card is gone.                                                                                                                                                                         |
+| `2026-09-05` | CS1, CS2, CS3b, CS3c, CS4 and CS5 landed. The manual product works end to end: write a sequence, save, reload, version history, restore, per-sender preview, client review, pause and resume. No AI involved.                                                                                                                                              |
+| `2026-09-05` | CS6a landed as #261 on `20260904130000`. **PRO-92 resolved**: a partial unique index on `campaign_id` and the composite FKs containing it cannot both project, so the one-active rule moved to a unique index over a stored generated column that holds the campaign only while the draft is in flight. The guarantee is identical and the index is total. |
+| `2026-09-05` | CS6b landed as #264 on `20260904140000`. The enum swap had to drop four objects that read `kind`, not two: A4 had since added `feedback_events_strategy_edit_schema_check` and the partial unique index `feedback_events_strategy_edit_v1_version_key`. All four are restored unchanged and A4's suites pass against the result.                           |
+| `2026-09-05` | CS7 landed on `20260904150000`. Approving a Role Brain asks for the first draft in the approval's own transaction. The seam is one `perform` — three added lines, none removed, diffed against A2's original — and the full A2 review suite passes untouched.                                                                                              |
 
 ---
 
 ## Completion and archive
 
-Done when CS0–CS7 are merged, every phase gate is green, the manual checks in
-each slice's **Loop-in** have been performed, and `architecture.md` §11's
-divergences have been folded into `requirements.md`, `screens.md` and
-`docs/PRD.md` §3.4. Then mark this plan `Done` and move the lasting decisions
-into the PRD.
+**CS0–CS7 are merged and every phase gate is green.** `architecture.md` §11's
+divergences have been folded into `docs/PRD.md` — §2's Campaign object, §3.4's
+nine amended requirements, §3.9's V1-SCR-10, and the two §3.3 cross-references
+that pointed at the personalization requirement V1 cut. `requirements.md` and
+`screens.md` carried their own amendments in place when the decisions were
+taken. `docs/DATABASE_ARCHITECTURE.md` gained `app.campaign_copy_drafts` and
+the seven drafting functions.
+
+**What remains is Tharsihan's, and only his:** the manual checks in
+["Manual checks — the morning list"](#manual-checks--the-morning-list). Eight
+Loop-ins, of which one cannot be delegated at all — reading the drafted copy as
+if you were the candidate and deciding whether it is worth sending. No
+automated check substitutes for it, and the whole of Phase 6 rests on the
+answer.

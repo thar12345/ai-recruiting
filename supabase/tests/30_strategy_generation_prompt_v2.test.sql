@@ -7,7 +7,7 @@ select ok(
     select 1
     from app.schema_revisions
     where revision = '20260905190000'
-      and minimum_runtime_revision = '20260904130000'
+      and minimum_runtime_revision = '20260904190000'
   ),
   'the Strategy prompt refinement records an additive schema revision'
 );

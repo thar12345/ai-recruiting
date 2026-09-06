@@ -32,7 +32,7 @@ alter function private.complete_role_brain_diff(
   uuid, uuid, uuid, uuid, jsonb, jsonb, integer, integer, bigint
 ) rename to complete_role_brain_diff_legacy_20260902200000;
 alter function private.fail_role_brain_diff(uuid, uuid, uuid, text, boolean)
-  rename to fail_role_brain_diff_legacy_20260904100000;
+  rename to fail_role_brain_diff_legacy_20260904160000;
 alter function private.dead_letter_role_brain_diff(uuid)
   rename to dead_letter_role_brain_diff_legacy_20260902200000;
 
@@ -41,7 +41,7 @@ revoke all privileges on function
   private.complete_role_brain_diff_legacy_20260902200000(
     uuid, uuid, uuid, uuid, jsonb, jsonb, integer, integer, bigint
   ),
-  private.fail_role_brain_diff_legacy_20260904100000(
+  private.fail_role_brain_diff_legacy_20260904160000(
     uuid, uuid, uuid, text, boolean
   ),
   private.dead_letter_role_brain_diff_legacy_20260902200000(uuid)
@@ -440,7 +440,7 @@ begin
       'reviewable', 'applied', 'stale', 'failed', 'dead_lettered'
     )) then
     return query select * from
-      private.fail_role_brain_diff_legacy_20260904100000(
+      private.fail_role_brain_diff_legacy_20260904160000(
         p_job_id, p_ai_run_id, p_change_set_id, p_error_code, p_retryable
       );
     return;
@@ -492,7 +492,7 @@ begin
     return;
   end if;
   return query select * from
-    private.fail_role_brain_diff_legacy_20260904100000(
+    private.fail_role_brain_diff_legacy_20260904160000(
       p_job_id, p_ai_run_id, p_change_set_id, p_error_code, p_retryable
     );
   update app.job_runs as job_row set claim_token = null, lease_expires_at = null
@@ -591,7 +591,7 @@ grant execute on function
 to provena_worker;
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20260904130000', '20260904130000', null);
+values ('20260904190000', '20260904190000', null);
 
 reset search_path;
 reset role;

@@ -37,6 +37,7 @@ const actor: OutreachActor = Object.freeze({
 const summaryRow = Object.freeze({
   campaignId,
   campaignLockVersion: 0n,
+  campaignSequenceSendable: true,
   campaignStatus: "draft",
   clientReviewedVersionId: null,
   companyId,

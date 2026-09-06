@@ -1,6 +1,10 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   ApprovedStrategyForSourcingStore,
+  CampaignCopyDraftPort,
+  CampaignCopyDraftStatePort,
+  CampaignReviewPort,
+  CampaignSequencePort,
   CandidatePipelinePort,
   CompanyBrainEditPort,
   CompanyBrainGenerationPort,
@@ -48,6 +52,12 @@ import {
   WEB_MIN_SCHEMA_REVISION,
   WORKER_MIN_SCHEMA_REVISION,
 } from "./schema-compatibility.ts";
+import {
+  createCampaignCopyDraftRepository,
+  createCampaignCopyDraftStateRepository,
+} from "./campaign-copy-draft-repository.ts";
+import { createCampaignReviewRepository } from "./campaign-review-repository.ts";
+import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
 import { createCompanyBrainEditRepository } from "./company-brain-edit-repository.ts";
@@ -115,6 +125,10 @@ export interface CreateDatabaseOptions {
 export interface Database
   extends
     ApprovedStrategyForSourcingStore,
+    CampaignCopyDraftPort,
+    CampaignCopyDraftStatePort,
+    CampaignReviewPort,
+    CampaignSequencePort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
     CompanyBrainGenerationPort,
@@ -309,6 +323,22 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const companyBrainRecovery = createCompanyBrainRecoveryRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const campaignSequence = createCampaignSequenceRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const campaignCopyDraft = createCampaignCopyDraftRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const campaignCopyDraftState = createCampaignCopyDraftStateRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const campaignReview = createCampaignReviewRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -620,6 +650,38 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return providerEffects.claimProviderEffect(...arguments_);
     },
+    claimCampaignCopyDraft: async (
+      ...arguments_: Parameters<CampaignCopyDraftPort["claimCampaignCopyDraft"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return campaignCopyDraft.claimCampaignCopyDraft(...arguments_);
+    },
+    completeCampaignCopyDraft: async (
+      ...arguments_: Parameters<
+        CampaignCopyDraftPort["completeCampaignCopyDraft"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return campaignCopyDraft.completeCampaignCopyDraft(...arguments_);
+    },
+    failCampaignCopyDraft: async (
+      ...arguments_: Parameters<CampaignCopyDraftPort["failCampaignCopyDraft"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return campaignCopyDraft.failCampaignCopyDraft(...arguments_);
+    },
+    deadLetterCampaignCopyDraft: async (
+      ...arguments_: Parameters<
+        CampaignCopyDraftPort["deadLetterCampaignCopyDraft"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return campaignCopyDraft.deadLetterCampaignCopyDraft(...arguments_);
+    },
     claimRoleBrainGeneration: async (
       ...arguments_: Parameters<
         RoleBrainGenerationPort["claimRoleBrainGeneration"]
@@ -902,6 +964,56 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return provisioning.recordSendingInboxOrderFailed(...arguments_);
     },
+    loadCampaignCopyDraftState: async (
+      ...arguments_: Parameters<
+        CampaignCopyDraftStatePort["loadCampaignCopyDraftState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return campaignCopyDraftState.loadCampaignCopyDraftState(...arguments_);
+    },
+    loadCampaignSequence: async (
+      ...arguments_: Parameters<CampaignSequencePort["loadCampaignSequence"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignSequence.loadCampaignSequence(...arguments_);
+    },
+    loadCampaignSequenceHistory: async (
+      ...arguments_: Parameters<
+        CampaignSequencePort["loadCampaignSequenceHistory"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignSequence.loadCampaignSequenceHistory(...arguments_);
+    },
+    pauseCampaign: async (
+      ...arguments_: Parameters<CampaignReviewPort["pauseCampaign"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignReview.pauseCampaign(...arguments_);
+    },
+    resumeCampaign: async (
+      ...arguments_: Parameters<CampaignReviewPort["resumeCampaign"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignReview.resumeCampaign(...arguments_);
+    },
+    setCampaignClientReview: async (
+      ...arguments_: Parameters<CampaignReviewPort["setCampaignClientReview"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignReview.setCampaignClientReview(...arguments_);
+    },
     loadRoleOutreachSetup: async (
       ...arguments_: Parameters<OutreachSendingPort["loadRoleOutreachSetup"]>
     ) => {
@@ -1122,6 +1234,22 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return companyBrainRecovery.startCompanyBrainGeneration(...arguments_);
+    },
+    requestCampaignCopyDraft: async (
+      ...arguments_: Parameters<
+        CampaignCopyDraftPort["requestCampaignCopyDraft"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return campaignCopyDraft.requestCampaignCopyDraft(...arguments_);
+    },
+    saveCampaignSequence: async (
+      ...arguments_: Parameters<CampaignSequencePort["saveCampaignSequence"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignSequence.saveCampaignSequence(...arguments_);
     },
     setupRoleSending: async (
       ...arguments_: Parameters<OutreachSendingPort["setupRoleSending"]>

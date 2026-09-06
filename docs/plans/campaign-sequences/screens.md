@@ -108,7 +108,13 @@ general error costs a hunt through three emails.
 - **Step 3 is on day 3, the same as step 2.** Each step goes out at least a day
   after the one before it, and no later than day 14.
 - **Sarah Chen saved a change while this was open.** Nothing was overwritten.
-  Reload to see her version, then reapply your edits.
+  Reload to see their version, then reapply your edits.
+
+  > **Amended 2026-09-04.** This line previously read _"Reload to see her
+  > version"_. The name in it is a live Member's, so a fixed gendered pronoun
+  > misgenders a real person; the shipped string uses _their_. A second string
+  > covers the case this section did not consider, where the conflicting save
+  > cannot be attributed to a name at all.
 
 ---
 

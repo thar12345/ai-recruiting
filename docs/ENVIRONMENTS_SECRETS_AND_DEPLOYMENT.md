@@ -646,7 +646,7 @@ forward-applied. Contract/drop migration automation and authenticated product
 smoke remain deferred to their owning capabilities.
 
 The current release checks require the canonical Inngest route to expose the
-exact eighteen-function A2/A3/A4/generic/Instantly registry and expected trigger
+exact twenty-function A2/A3/A4/generic/Instantly registry and expected trigger
 counts before cutover. That static release support does not mean A3 or A4 has
 been synced to a hosted Inngest environment: no checked A3/A4 branch in this
 stack was deployed, and no hosted Company Brain research, refresh, or Strategy

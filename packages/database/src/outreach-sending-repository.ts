@@ -64,6 +64,7 @@ const warmupStatuses: ReadonlySet<string> = new Set(inboxWarmupStatuses);
 const summaryKeys = Object.freeze([
   "campaignId",
   "campaignLockVersion",
+  "campaignSequenceSendable",
   "campaignStatus",
   "clientReviewedVersionId",
   "companyId",
@@ -341,6 +342,7 @@ function mapCampaign(
     id,
     launchedVersionId: readNullableUuid(row.launchedVersionId),
     lockVersion: readBigInt(row.campaignLockVersion),
+    sequenceIsSendable: readBoolean(row.campaignSequenceSendable),
     status: readMember<CampaignSnapshot["status"]>(
       row.campaignStatus,
       campaignStatuses,
@@ -673,6 +675,7 @@ export function createOutreachSendingRepository(
             loaded.current_version_id as "currentVersionId",
             loaded.launched_version_id as "launchedVersionId",
             loaded.client_reviewed_version_id as "clientReviewedVersionId",
+            loaded.campaign_sequence_sendable as "campaignSequenceSendable",
             loaded.published_member_count as "publishedMemberCount",
             loaded.policy_minimum_warmup_hours as "policyMinimumWarmupHours",
             loaded.policy_minimum_health_score as "policyMinimumHealthScore",
