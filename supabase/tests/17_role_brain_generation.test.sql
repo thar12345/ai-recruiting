@@ -5,8 +5,8 @@ select plan(47);
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260904170000'
-      and minimum_runtime_revision = '20260904170000'
+    where revision = '20260904180000'
+      and minimum_runtime_revision = '20260904180000'
   ),
   'Role Brain recovery advances the runtime floor for fenced worker calls'
 );
@@ -23,7 +23,7 @@ select ok(
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260904160000'
+    where revision = '20260904170000'
       and minimum_runtime_revision = '20260827114317'
   ),
   'Role Brain provider failures record an additive schema revision'
@@ -32,9 +32,9 @@ select ok(
 select ok(
   pg_catalog.pg_get_functiondef(
     'private.fail_role_brain_generation(uuid,uuid,uuid,text,boolean)'::pg_catalog.regprocedure
-  ) like '%fail_role_brain_generation_legacy_20260904160000%'
+  ) like '%fail_role_brain_generation_legacy_20260904170000%'
   and pg_catalog.pg_get_functiondef(
-    'private.fail_role_brain_generation_legacy_20260904160000(uuid,uuid,text,boolean)'::pg_catalog.regprocedure
+    'private.fail_role_brain_generation_legacy_20260904170000(uuid,uuid,text,boolean)'::pg_catalog.regprocedure
   ) like all(array[
     '%provider_credits_exhausted%', '%provider_incomplete%',
     '%provider_permission_denied%'

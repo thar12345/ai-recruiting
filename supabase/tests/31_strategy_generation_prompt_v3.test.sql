@@ -7,7 +7,7 @@ select ok(
     select 1
     from app.schema_revisions
     where revision = '20260905202000'
-      and minimum_runtime_revision = '20260904190000'
+      and minimum_runtime_revision = '20260904200000'
   ),
   'the hard-leaf partition refinement records an additive schema revision'
 );

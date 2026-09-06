@@ -79,9 +79,9 @@ supabase/
 │   ├── 20260904090000_fix_strategy_agent_grounding.sql
 │   ├── 20260904100000_campaign_sequence_persistence.sql
 │   ├── ...                           # campaign sequence migrations through 20260904150000
-│   ├── 20260904160000_expand_role_brain_provider_failures.sql
-│   ├── ...                           # Role Brain recovery migrations through 20260904200000
-│   ├── 20260904210000_enforce_company_brain_outbox_causation.sql
+│   ├── 20260904170000_expand_role_brain_provider_failures.sql
+│   ├── ...                           # Role Brain recovery migrations through 20260904210000
+│   ├── 20260904220000_enforce_company_brain_outbox_causation.sql
 │   ├── 20260905190000_seed_strategy_generation_prompt_v2.sql
 │   ├── 20260905202000_seed_strategy_generation_prompt_v3.sql
 │   └── 20260905211702_seed_strategy_agent_prompt_v2.sql
@@ -389,8 +389,8 @@ requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
 The checked maximum is `20260905211702`; the web minimum is
-`20260904200000`, and the database runtime floor and worker minimum are
-`20260904190000`. Role Brain diff claims,
+`20260904210000`, and the database runtime floor and worker minimum are
+`20260904200000`. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
 The web runtime also requires the exact-terminal retry command and recovery
 projection. The worker-fencing revision revokes prior unfenced

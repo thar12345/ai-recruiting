@@ -964,7 +964,7 @@ describe("runtime database client", () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
         currentRevision: "20260905211702",
-        minimumRuntimeRevision: "20260904190000",
+        minimumRuntimeRevision: "20260904200000",
       },
     ]);
     const database = createDatabase(connectionString, {
@@ -973,7 +973,7 @@ describe("runtime database client", () => {
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
       currentRevision: "20260905211702",
-      minimumRuntimeRevision: "20260904190000",
+      minimumRuntimeRevision: "20260904200000",
       status: "compatible",
     });
     expect(prismaClient.queryRaw).toHaveBeenCalledOnce();

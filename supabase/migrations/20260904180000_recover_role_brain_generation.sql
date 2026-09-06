@@ -29,7 +29,7 @@ alter function private.claim_role_brain_generation(uuid)
 alter function private.complete_role_brain_generation(uuid, uuid, uuid, jsonb, jsonb, integer, integer, bigint)
   rename to complete_role_brain_generation_legacy_20260902150000;
 alter function private.fail_role_brain_generation(uuid, uuid, text, boolean)
-  rename to fail_role_brain_generation_legacy_20260904160000;
+  rename to fail_role_brain_generation_legacy_20260904170000;
 alter function private.load_role_brain_generation_state(uuid, uuid, uuid)
   rename to load_role_brain_generation_state_legacy_20260902150000;
 
@@ -37,7 +37,7 @@ revoke all privileges on function
   private.request_role_brain_generation_legacy_20260902150000(uuid, uuid, uuid, uuid, uuid, uuid),
   private.claim_role_brain_generation_legacy_20260902150000(uuid),
   private.complete_role_brain_generation_legacy_20260902150000(uuid, uuid, uuid, jsonb, jsonb, integer, integer, bigint),
-  private.fail_role_brain_generation_legacy_20260904160000(uuid, uuid, text, boolean),
+  private.fail_role_brain_generation_legacy_20260904170000(uuid, uuid, text, boolean),
   private.load_role_brain_generation_state_legacy_20260902150000(uuid, uuid, uuid)
 from public, anon, authenticated, service_role, authenticator,
   provena_web, provena_worker, provena_backup;
@@ -482,7 +482,7 @@ begin
   for update;
   if target.status in ('succeeded', 'failed', 'dead_lettered', 'cancelled') then
     return query select * from
-      private.fail_role_brain_generation_legacy_20260904160000(
+      private.fail_role_brain_generation_legacy_20260904170000(
         p_job_id, p_ai_run_id, p_error_code, p_retryable
       );
     return;
@@ -495,7 +495,7 @@ begin
     return;
   end if;
   return query select * from
-    private.fail_role_brain_generation_legacy_20260904160000(
+    private.fail_role_brain_generation_legacy_20260904170000(
       p_job_id, p_ai_run_id, p_error_code, p_retryable
     );
   update app.job_runs as job_row set claim_token = null, lease_expires_at = null
@@ -629,7 +629,7 @@ grant execute on function
 to provena_worker;
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20260904170000', '20260904170000', null);
+values ('20260904180000', '20260904180000', null);
 
 reset search_path;
 reset role;

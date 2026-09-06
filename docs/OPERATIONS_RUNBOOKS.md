@@ -633,7 +633,7 @@ environment change:
 
 | Control           | Reviewed value                                                                                                                                                                                                                          |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Database window   | Checked head `20260905211702`; web minimum `20260904200000`; worker and database runtime minimum `20260904190000`; application compatibility floor `20260828111059`                                                                     |
+| Database window   | Checked head `20260905211702`; web minimum `20260904210000`; worker and database runtime minimum `20260904200000`; application compatibility floor `20260828111059`                                                                     |
 | Generation gate   | `A4_STRATEGY_GENERATION_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                   |
 | Agent gate        | `A4_STRATEGY_AGENT_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                        |
 | Generation prompt | ID `a4000000-0000-4000-8000-000000000006`, version 3, inactive; template hash `ad785936b870d5bf0bd82cce8e3a840728a11c227578c64028f3cbb97c2b1517`; stored schema hash `a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf` |
@@ -1060,7 +1060,7 @@ persists one fresh request. Never edit timestamps, clear claim tokens, replay an
 old completion, or mark either row successful. Six lineage-linked recovery
 generations are the hard limit. During rollback, pause the A2 dispatcher and
 generator before applying a compatible forward runtime because revision
-`20260904170000` advances the database runtime floor.
+`20260904180000` advances the database runtime floor.
 
 ### Company Brain provider compatibility and canary fixture
 

@@ -378,40 +378,40 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260904150000",
   }),
   Object.freeze({
-    filename: "20260904160000_expand_role_brain_provider_failures.sql",
+    filename: "20260904170000_expand_role_brain_provider_failures.sql",
     name: "expand_role_brain_provider_failures",
     statements: Object.freeze(["select 53"]),
-    version: "20260904160000",
-  }),
-  Object.freeze({
-    filename: "20260904170000_recover_role_brain_generation.sql",
-    name: "recover_role_brain_generation",
-    statements: Object.freeze(["select 54"]),
     version: "20260904170000",
   }),
   Object.freeze({
-    filename: "20260904180000_add_role_brain_diff_attempt_lineage.sql",
-    name: "add_role_brain_diff_attempt_lineage",
-    statements: Object.freeze(["select 55"]),
+    filename: "20260904180000_recover_role_brain_generation.sql",
+    name: "recover_role_brain_generation",
+    statements: Object.freeze(["select 54"]),
     version: "20260904180000",
   }),
   Object.freeze({
-    filename: "20260904190000_fence_role_brain_diff_workers.sql",
-    name: "fence_role_brain_diff_workers",
-    statements: Object.freeze(["select 56"]),
+    filename: "20260904190000_add_role_brain_diff_attempt_lineage.sql",
+    name: "add_role_brain_diff_attempt_lineage",
+    statements: Object.freeze(["select 55"]),
     version: "20260904190000",
   }),
   Object.freeze({
-    filename: "20260904200000_recover_role_brain_diff_attempts.sql",
-    name: "recover_role_brain_diff_attempts",
-    statements: Object.freeze(["select 57"]),
+    filename: "20260904200000_fence_role_brain_diff_workers.sql",
+    name: "fence_role_brain_diff_workers",
+    statements: Object.freeze(["select 56"]),
     version: "20260904200000",
   }),
   Object.freeze({
-    filename: "20260904210000_enforce_company_brain_outbox_causation.sql",
+    filename: "20260904210000_recover_role_brain_diff_attempts.sql",
+    name: "recover_role_brain_diff_attempts",
+    statements: Object.freeze(["select 57"]),
+    version: "20260904210000",
+  }),
+  Object.freeze({
+    filename: "20260904220000_enforce_company_brain_outbox_causation.sql",
     name: "enforce_company_brain_outbox_causation",
     statements: Object.freeze(["select 58"]),
-    version: "20260904210000",
+    version: "20260904220000",
   }),
   Object.freeze({
     filename: "20260905190000_seed_strategy_generation_prompt_v2.sql",
@@ -571,7 +571,7 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
             rows: [
               {
                 current_revision: "20260905211702",
-                minimum_runtime_revision: "20260904190000",
+                minimum_runtime_revision: "20260904200000",
               },
             ],
           };
@@ -632,7 +632,7 @@ test("limits the migrator role to the protected migration-state read", async () 
           rows: [
             {
               current_revision: inventory.at(-1)?.version,
-              minimum_runtime_revision: "20260904190000",
+              minimum_runtime_revision: "20260904200000",
             },
           ],
         };

@@ -5,8 +5,8 @@ select plan(73);
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260904200000'
-      and minimum_runtime_revision = '20260904190000'
+    where revision = '20260904210000'
+      and minimum_runtime_revision = '20260904200000'
   ),
   'diff retries add a web-only recovery surface without raising the worker floor'
 );
@@ -14,8 +14,8 @@ select ok(
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260904190000'
-      and minimum_runtime_revision = '20260904190000'
+    where revision = '20260904200000'
+      and minimum_runtime_revision = '20260904200000'
   ),
   'diff workers require the fenced claim and completion signatures'
 );
@@ -23,8 +23,8 @@ select ok(
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260904180000'
-      and minimum_runtime_revision = '20260904170000'
+    where revision = '20260904190000'
+      and minimum_runtime_revision = '20260904180000'
   ),
   'diff attempt lineage is an additive schema revision'
 );
@@ -84,7 +84,7 @@ select ok(
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260904160000'
+    where revision = '20260904170000'
       and minimum_runtime_revision = '20260827114317'
   ),
   'weekly diff provider failures record an additive schema revision'
@@ -92,7 +92,7 @@ select ok(
 
 select ok(
   pg_catalog.pg_get_functiondef(
-    'private.fail_role_brain_diff_legacy_20260904160000(uuid,uuid,uuid,text,boolean)'::pg_catalog.regprocedure
+    'private.fail_role_brain_diff_legacy_20260904170000(uuid,uuid,uuid,text,boolean)'::pg_catalog.regprocedure
   ) like all(array[
     '%provider_credits_exhausted%', '%provider_incomplete%',
     '%provider_permission_denied%'
@@ -171,7 +171,7 @@ select ok(
     'EXECUTE'
   ) and not pg_catalog.has_function_privilege(
     'provena_worker',
-    'private.fail_role_brain_diff_legacy_20260904160000(uuid,uuid,uuid,text,boolean)',
+    'private.fail_role_brain_diff_legacy_20260904170000(uuid,uuid,uuid,text,boolean)',
     'EXECUTE'
   ),
   'worker cannot invoke any unfenced weekly-diff signature'

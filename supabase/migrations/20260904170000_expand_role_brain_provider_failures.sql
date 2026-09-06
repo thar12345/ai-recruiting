@@ -195,7 +195,7 @@ insert into app.schema_revisions (
   minimum_runtime_revision,
   release_sha
 ) values (
-  '20260904160000',
+  '20260904170000',
   '20260827114317',
   null
 );

@@ -64,7 +64,7 @@ before insert or update of event_type, payload_json, causation_id
 on app.outbox_events
 for each row execute function private.enforce_company_brain_outbox_causation();
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20260904210000', '20260904190000', null);
+values ('20260904220000', '20260904200000', null);
 reset search_path;
 reset role;
 commit;
