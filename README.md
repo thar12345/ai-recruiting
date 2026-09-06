@@ -76,11 +76,18 @@ Docker's address pool.
 
 ### Codex cloud development
 
-Use `bash scripts/codex/setup.sh` as the Codex environment setup script and
-`bash scripts/codex/maintenance.sh` as its maintenance script. Select Node
-`24.19.0` in the environment settings. Setup installs the pinned tools and
-Chromium, starts Docker/Supabase, resets disposable data, and provisions the
-runtime logins. Maintenance checks the resumed stack without resetting data.
+The managed Codex runtime tested September 6, 2026 supports the Node/pnpm
+toolchain and Chromium, but denies the Docker namespaces and writable cgroups
+needed by this app. Use `bash scripts/codex/managed.sh` for both setup and
+maintenance after that script is on the default branch. It installs Node
+`24.19.0` through nvm (the package dropdown does not offer that exact version),
+the repository tools, Vercel, Sentry CLI, AWS CLI v2, and GitHub CLI. It does not
+start Supabase or reset data. Unit/static/build checks can run in cloud; full
+database and authenticated browser acceptance run in GitHub CI or locally.
+
+For a Docker-capable runtime, use `bash scripts/codex/setup.sh` and
+`bash scripts/codex/maintenance.sh`. Setup provisions the disposable stack;
+maintenance checks it without resetting data.
 
 Linux containers are supported only when the selected socket belongs to a
 `dockerd` process in the caller's network, mount, and PID namespaces. A mounted
@@ -88,8 +95,9 @@ host socket or remote Docker endpoint is not a supported replacement. Missing
 Docker can be installed in a root-owned disposable Ubuntu 24.04 container; the
 platform must still permit nested Docker. Native Linux development VMs can use
 their existing Engine. See [Codex cloud setup](./docs/CODEX_CLOUD_ENVIRONMENT.md)
-for environment settings, failure recovery, and acceptance checks. No managed
-Codex environment has been activated by these repository scripts.
+for exact settings, CLI inventory, active-task CI repair, authentication, and
+acceptance checks. Installing `gh` does not authenticate it: managed testing
+confirmed that the repository connection alone did not grant it Actions access.
 
 ## How development works
 

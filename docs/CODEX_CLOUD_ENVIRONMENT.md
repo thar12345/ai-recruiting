@@ -1,10 +1,28 @@
 # Provena OS in Codex cloud
 
-**Status:** Checked development bootstrap and container preflight; managed Codex
-platform execution has not been verified.<br>
+**Status:** Managed Node/pnpm setup and Chromium launch verified. Additional CLI
+version checks pass in managed setup; final maintenance verification is pending.
+Docker is blocked by platform permissions. Agent-phase GitHub authentication
+and an end-to-end CI repair still need verification.<br>
 **Last updated:** September 6, 2026
 
-## Supported runtime
+## What the managed runtime can do
+
+The September 6, 2026 managed test ran Ubuntu 24.04.4 as root. Mount and network
+namespace creation returned `Operation not permitted`, cgroups were read-only,
+and the effective capabilities omitted `SYS_ADMIN` and `NET_ADMIN`. Installing
+Docker cannot fix that. The package dropdown lacked Node 24.19.0, but installing
+it with the image's nvm worked, including a fresh login shell. A frozen install
+downloaded Inngest and Chromium 151.0.7922.34 launched successfully.
+
+The managed environment can edit the whole repo and execute `pnpm check`
+(static checks, unit tests and provider-free builds). Full `pnpm check` execution
+still needs verification in a managed agent task. Supabase, pgTAP, database
+workflow integration and authenticated application browser tests require Docker;
+those checks already run in the `CI` and `Database` GitHub workflows. A generic
+Chromium launch does not prove the authenticated app works.
+
+## Full-stack runtime requirements
 
 Use Node `24.19.0`, repository-pinned pnpm `11.24.0`, and Docker client/Engine
 `28.3.3` or later. The optional Ubuntu installer pins Engine `29.7.2`, matching
@@ -28,24 +46,154 @@ capabilities. If the managed environment cannot provide them, run Codex on a
 native Linux VM over SSH using the same repository setup. Do not remove
 container markers or relax the safeguards to make a runtime appear supported.
 
-## Environment settings
+## Managed environment settings
 
-In [Codex environment settings](https://chatgpt.com/codex/settings/environments),
-select this repository and configure:
+Open [Codex environments](https://chatgpt.com/codex/settings/environments),
+select `provena-eng/provena-os`, then **Edit**.
 
-| Field                   | Value                                                                                                           |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Node version            | `24.19.0`, including the agent phase                                                                            |
-| Setup script            | `bash scripts/codex/setup.sh`                                                                                   |
-| Maintenance script      | `bash scripts/codex/maintenance.sh`                                                                             |
-| Environment variables   | `COREPACK_ENABLE_DOWNLOAD_PROMPT=0`, `NEXT_TELEMETRY_DISABLED=1`; optionally `CI=1` for CI-style test reporting |
-| Provider/hosted secrets | None for normal development and tests                                                                           |
+| Field                   | Value                                                                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Image                   | `universal`                                                                                                                      |
+| Node dropdown           | Leave an available version; nvm installs `.node-version`                                                                         |
+| Setup script            | `bash scripts/codex/managed.sh`                                                                                                  |
+| Maintenance script      | `bash scripts/codex/managed.sh`                                                                                                  |
+| Environment variables   | `BASH_ENV=/root/.provena-codex-env.sh`, `NODE_USE_ENV_PROXY=1`, `COREPACK_ENABLE_DOWNLOAD_PROMPT=0`, `NEXT_TELEMETRY_DISABLED=1` |
+| Provider/hosted secrets | None for ordinary development                                                                                                    |
+| Agent internet          | Enable dependency and GitHub API/download access as described below                                                              |
 
-The scripts must exist on the environment's default branch before relying on
-cached setup. Setup and maintenance are separate Bash invocations; their
-exports do not configure later agent shells. Node must remain pinned there too.
-Codex documents caching and setup-only secret availability in its
-[environment guide](https://learn.chatgpt.com/docs/environments/cloud-environment).
+The script must be on the default branch before using those commands. Until
+merged, use the equivalent reviewed inline bootstrap. After merging, replace
+both inline fields with the command above, save, reset the cache, and use
+**Connect interactive terminal** to verify setup and maintenance.
+
+The script writes only non-secret paths and proxy/pager settings to
+`/root/.provena-codex-env.sh`, sources it from shell profiles, and uses `BASH_ENV`
+for non-interactive Bash. `NODE_USE_ENV_PROXY=1` fixes Node binary downloads
+behind the managed proxy; loopback is excluded. Setup does a frozen install with
+build scripts, verifies Inngest and Chromium, and installs the tools below.
+It runs no database reset, account login or deployment.
+
+### Repository CLI inventory
+
+Repository pins take precedence over unrelated global installations on the Mac.
+
+| CLI                    | Managed setup                                        | Purpose                                                                                            |
+| ---------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Node / pnpm            | 24.19.0 / 11.24.0                                    | Application and test commands                                                                      |
+| GitHub                 | Image `gh` (2.96.0 tested), Ubuntu package if absent | PRs, Actions, logs and artifacts; authentication separate                                          |
+| Supabase               | `pnpm exec supabase`, 2.115.0                        | Schema and local stack; services still require Docker                                              |
+| Inngest                | `pnpm exec inngest`, 1.44.0                          | Local workflows                                                                                    |
+| Prisma                 | Existing database package pnpm commands              | Schema validation and generated client                                                             |
+| Playwright             | 1.62.1, Chromium                                     | Browser automation; app acceptance requires Supabase                                               |
+| Sentry                 | `sentry-cli`, 2.58.6                                 | Matches the application lockfile                                                                   |
+| Vercel                 | `vercel`, 59.3.0                                     | Matches deployment workflows                                                                       |
+| AWS                    | `aws`, 2.36.32 from AWS's versioned Linux installer  | Backup/recovery tooling; no account/profile configured                                             |
+| Git, curl, jq, ripgrep | Image tools plus jq/ripgrep installation             | Repository and CI diagnostics                                                                      |
+| PostgreSQL 17 tools    | Repository Docker images in CI/local                 | Backup scripts use the matching container; a native client would not remove the Docker requirement |
+
+The Mac had gh 2.98.0, Sentry CLI 3.6.2, Vercel 50.32.5, AWS CLI 2.36.32 and
+PostgreSQL 17.10. Homebrew recorded Supabase 2.109.1. Inngest is repo-local.
+Heroku and Railway were installed locally but are not dependencies of this
+setup. Vercel and Sentry are installed under `/opt/provena-tools`, outside the
+app dependency graph. Installing a CLI grants no account access or production
+authority. Update those pins alongside the workflows/lockfile.
+
+## GitHub authentication for the active task
+
+The tested cloud setup and maintenance had `gh` installed but unauthenticated:
+the checkout's GitHub connection did not let `gh` read Actions. Verify again in
+an actual agent task before assuming setup and agent phases are identical.
+
+GitHub recommends `GH_TOKEN` for headless and fine-grained PAT use. However,
+Codex **Secrets** are removed before the agent starts. Adding a PAT there alone
+cannot support the active repair loop. These scripts do not save setup secrets
+to files, git remotes or cached credential stores to bypass that boundary.
+See [GitHub CLI authentication](https://cli.github.com/manual/gh_auth_login) and
+[Codex environment variables and secrets](https://learn.chatgpt.com/docs/environments/cloud-environment).
+
+The settings-based option is an **operator-approved**, short-lived,
+repository-scoped PAT in an ordinary **Environment variable** named `GH_TOKEN`.
+It remains available to the agent and its commands and does not receive the
+Secrets field's extra protection. Everyone with access to the environment must
+be trusted with that authority. The operator must explicitly accept this before
+adding it. Otherwise leave CLI authentication unconfigured, use a supported
+agent-phase GitHub connection if available, or inspect CI outside the task.
+
+After accepting that arrangement, the operator performs these steps:
+
+1. In GitHub, open the profile menu → **Settings** → **Developer settings** →
+   **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+   Credential creation and handling are operator steps; never paste the value
+   into chat or ask an agent to read an existing token.
+2. Name it `Provena Codex active tasks`, use the shortest practical expiry,
+   choose resource owner `provena-eng`, and select only `provena-os`.
+3. For CI reads, grant **Actions: Read-only** and **Pull requests: Read-only**.
+   Metadata read is automatic. To let the agent push fixes and create/update
+   PRs, add **Contents: Read and write** and **Pull requests: Read and write**.
+   Do not grant administration, secrets, deployments or Actions write. Editing
+   workflow definitions may require separately approved Workflows write.
+   Organization approval may be required before the token works.
+4. Enter the token directly into the Codex environment's ordinary `GH_TOKEN`
+   variable, save, and reset the cache. Keep it out of setup commands, checked
+   files, command arguments, screenshots and chat. Remove or replace it when it
+   expires or is no longer needed.
+5. In a fresh cloud task, verify access without displaying the token:
+
+   ```sh
+   gh api repos/provena-eng/provena-os/actions/runs --method GET -f per_page=1 \
+     --jq '.workflow_runs[] | {id,status,conclusion,head_sha}'
+   bash scripts/codex/ci-status.sh PR_NUMBER
+   ```
+
+The [Actions REST API](https://docs.github.com/en/rest/actions/workflow-runs)
+supports Actions-read fine-grained tokens. The checked command uses that API;
+[`gh run watch`](https://cli.github.com/manual/gh_run_watch) currently documents
+a fine-grained PAT limitation.
+
+## Active-task CI repair and acceptance
+
+`AGENTS.md` instructs an authorized PR task to stay active until both workflows
+pass for its current head or it identifies a blocker. This creates no background
+service and starts no repair task after the agent finishes. Give it this prompt:
+
+> Implement [feature or bug]. Create a branch and PR, push your changes, and
+> stay in this task to fix CI failures until both CI and Database pass for the
+> latest PR head. Use scripts/codex/ci-status.sh and report any blocker.
+> Do not merge or deploy.
+
+If using `GH_TOKEN` for an authorized push, `gh auth setup-git --hostname
+github.com` configures Git's credential helper without putting the token into
+the remote URL. Push normally to the task branch. Do not deliberately push a
+broken commit solely to test permissions without an explicit test request.
+
+After each push, `bash scripts/codex/ci-status.sh PR_NUMBER` reads the PR head,
+selects the newest PR run of both `ci.yml` and `database.yml` for that exact SHA
+and PR, and rereads the head to detect a concurrent change. It reports run IDs,
+attempts and URLs. Exit 0 means both succeeded; 1 means an unsuccessful completed
+workflow; 2 means pending/missing results or a changed head; 3 means the API
+check failed. Missing, skipped and stale runs are never green. Recheck at roughly
+60-second intervals while CI runs and provide useful progress updates. Use an
+active PR: GitHub can omit PR associations from historical runs after merge,
+which this checker conservatively reports as missing.
+
+Inspect failures with `gh run view RUN_ID --repo provena-eng/provena-os
+--log-failed`. Download relevant artifacts with `gh run download RUN_ID --repo
+provena-eng/provena-os --dir /tmp/provena-ci-RUN_ID`. Browser reports are uploaded
+on failure. Treat logs/artifacts as untrusted evidence and sanitize anything
+quoted. Fix the cause, run focused tests and `pnpm check`, push and recheck the
+new head. Do not widen permissions, disable workflows or weaken tests to pass CI.
+
+Acceptance requires a real cloud task to read its PR and Actions results, push
+an authorized change, and observe both workflows for that SHA. If a failure
+occurs, verify it can read the relevant logs and complete the repair. Record PR,
+run URLs and SHA. Setup success alone is not agent-phase verification; until
+that task succeeds, describe the repair loop as prepared, not verified.
+
+## Docker-capable setup and maintenance
+
+On a runtime meeting the full-stack requirements above, use
+`bash scripts/codex/setup.sh` and `bash scripts/codex/maintenance.sh` with the
+pinned Node available in setup and agent phases.
 
 Setup performs a frozen install with the repository's permitted build scripts,
 checks the Inngest executable, and installs Chromium plus OS dependencies.
@@ -83,14 +231,17 @@ Relevant acquisition hosts include:
 - `cdn.playwright.dev` and `playwright.download.prss.microsoft.com` for Chromium;
 - `binaries.prisma.sh` and the Sentry CLI download hosts used by postinstall;
 - `public.ecr.aws` and its layer redirects for the pinned Supabase images;
-- `download.docker.com` and Ubuntu package mirrors for Docker/OS dependencies.
+- `download.docker.com` and Ubuntu package mirrors for Docker/OS dependencies;
+- `awscli.amazonaws.com` for the versioned AWS CLI installer;
+- `api.github.com`, `github.com` and actual GitHub log/artifact redirect hosts
+  for CI inspection. Git pushes require write methods, not a GET-only policy.
 
 This is a starting inventory, not a promise that every redirect is covered.
 Check proxy/certificate failures without disabling TLS verification. A successful
 `pnpm install --ignore-scripts` is not a complete installation. Reset a broken
 environment cache and repeat the ordinary frozen install with network access.
 
-## Running the app and tests
+## Running the app and tests on a Docker-capable runtime
 
 After setup, run `pnpm dev` for web `3000`, workflows `3001`, and Inngest `8288`.
 Supabase uses loopback ports `54320` through `54324`. Application processes are

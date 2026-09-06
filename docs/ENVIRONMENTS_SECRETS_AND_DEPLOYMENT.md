@@ -23,7 +23,11 @@ the shared hosted staging resources. The checked
 local runtime logins, and verify a same-namespace nested Docker daemon when
 running in Linux containers. They configure no hosted project or provider
 account, copy no operator credentials, and introduce no application environment
-variable. Managed platform availability remains a separate verification step.
+variable. The managed runtime tested September 6, 2026 cannot satisfy that Docker
+preflight. Its separate tooling bootstrap supports code/unit/static/build work;
+database and browser acceptance require GitHub CI or a supported local host.
+Operational CLIs do not confer hosted account access. See the cloud guide for
+the separate, operator-owned agent-phase GitHub credential decision.
 
 Provision these hosted resources:
 
