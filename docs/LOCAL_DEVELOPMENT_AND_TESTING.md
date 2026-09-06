@@ -375,12 +375,18 @@ content-free evidence SHA-256 is
 All six A14 capability requests now have passing account evidence; prompt v2
 remains inactive outside the guarded request.
 
-Strategy generation prompt v4 remains inactive by default and keeps the same
-reviewed provider schema. It adds the application requirements that every Role
+Strategy generation prompt v5 is the latest inactive default, with the same
+reviewed provider schema. It replaces minimum-output guidance with broad relevant
+retrieval, conventional title equivalents, and a complete ranking rubric. It
+retains the application requirements that every Role
 Brain anti-pattern support a negative Criterion and every coordinate or source
 reference match the exact cited Brain item. The application derives criterion
 ordinals and source checksum/kind metadata from the model's array order and
-chosen per-request source alias; unknown aliases still fail closed.
+chosen per-request source alias; unknown aliases still fail closed. The synthetic
+`strategy-generation-recall.test.ts` cohort checks representative output against
+the real application and Crustdata mapping contracts. These are deterministic
+regressions, not paid model evaluations. Historical A14/A15 runs keep their exact
+old prompt pins and do not establish v5 quality.
 
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes

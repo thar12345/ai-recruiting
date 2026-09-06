@@ -419,6 +419,24 @@ and the conflicting
 
 ### Product-relevant filters
 
+The 2026-09-06 Strategy generation review keeps the existing Person Search
+mapping. Generation prompt v5 uses explicit alternative occupational routes,
+grounded conventional title equivalents, and person-location eligibility outside
+those alternatives. It leaves flexible employer characteristics and preferred
+skills in the ranking rubric. More filter leaves are not a quality target:
+additional conjunctions can remove qualified candidates before scoring.
+
+The synthetic cohort in
+`packages/integrations/test/strategy/strategy-generation-recall.test.ts`
+checks the application output contract and mapped Boolean/text/set behavior.
+It exercises varied engineering titles, unconventional titles supported by role
+descriptions, unrelated Staff titles, and eligibility across every alternative.
+The test matcher intentionally covers only its fixture operations; it is not a
+production compiler or evidence of live provider recall. A5 still needs account
+entitlement, indexed-value, tokenization, count, and cohort measurements before
+executing a reviewed Strategy. Historical paid Strategy canaries used earlier
+prompts and do not establish v5 model quality.
+
 The documented catalog is broad enough for V1:
 
 | Requirement        | Representative documented fields                                                                                                                | Caveat                                                                                                                                                                             |
