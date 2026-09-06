@@ -1,6 +1,6 @@
 begin;
 
-select plan(25);
+select plan(27);
 
 select ok(
   exists (
@@ -11,6 +11,17 @@ select ok(
       and revision.release_sha is null
   ),
   'Role dashboard reads record an additive schema revision'
+);
+
+select ok(
+  exists (
+    select 1
+    from app.schema_revisions as revision
+    where revision.revision = '20260906070000'
+      and revision.minimum_runtime_revision = '20260904200000'
+      and revision.release_sha is null
+  ),
+  'Role intake setup projection records the current schema revision'
 );
 
 create temporary table expected_role_dashboard_functions (
@@ -555,6 +566,19 @@ select is(
   ),
   'Metric Role',
   'a stored Role resolves to its real identity'
+);
+
+select is(
+  (
+    select loaded.weekly_approval_target
+    from private.load_role_identity(
+      '00000000-0000-4000-8000-000000001211',
+      '00000000-0000-4000-8000-000000001201',
+      '00000000-0000-4000-8000-000000001231'
+    ) as loaded
+  ),
+  5::smallint,
+  'a stored Role projects its persisted intake setup'
 );
 
 select is(

@@ -214,11 +214,12 @@ The Roles home is a read-only exception: its lifecycle tabs, event-derived
 health, and Role route identity load through active-Member-pair-checked
 protected functions. Contacted/In-sequence remains explicitly unavailable until
 Engineer B publishes B-A1-READ; A1 does not inspect B-owned tables as a
-substitute. A live Role overview shows persisted identity but keeps setup facts
-unavailable or empty instead of presenting fixture facts as stored truth. Its
-publish checklist is exactly JD, Slack channel, and warmed mailbox; all three
-currently render unavailable while the A1 setup projection and B-A1-READ are
-absent. The remaining Role panels are still fixture-backed until their vertical
+substitute. A live Role overview shows persisted identity and the persisted
+intake setup facts: hiring manager, successfully parsed or pasted job
+description, scheduling link, Slack-channel presence, and weekly target. Its
+publish checklist is exactly JD, Slack channel, and warmed mailbox; JD and Slack
+read those setup facts while warmed-mailbox readiness remains unavailable until
+B-A1-READ. The remaining Role panels are still fixture-backed until their vertical
 slices land; the Sourcing page's Strategy workspace is the exception described
 below, while its A5 area remains a disabled sample.
 

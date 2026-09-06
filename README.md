@@ -487,10 +487,12 @@ data or Crunchbase integration was performed by these runs. `/companies`
 remains a deterministic, clearly labelled preview; its sample rows do not
 navigate into the persisted detail route.
 The activity column is explicitly unavailable pending B-A1-READ. The live
-Overview keeps unread setup facts unavailable rather than treating fixture
-values as stored truth. Its publish checklist contains only JD, Slack channel,
-and warmed mailbox; each currently renders unavailable while the A1 setup
-projection and B-A1-READ are absent. Brain approval is a separate live gate. The
+Overview reads persisted intake setup facts rather than treating fixture values
+as stored truth: hiring manager, successfully parsed or pasted JD, scheduling
+link, Slack-channel presence, and weekly target. Its publish checklist contains
+only JD, Slack channel, and warmed mailbox; JD and Slack use those persisted
+facts while warmed-mailbox readiness remains unavailable pending B-A1-READ.
+Brain approval is a separate live gate. The
 transcript panel persists pasted or privately uploaded `.txt`, `.md`,
 and `.vtt` intake transcripts. The Role Brain panel queues extraction, polls
 bounded job state, renders all nine grounded sections, retries controlled

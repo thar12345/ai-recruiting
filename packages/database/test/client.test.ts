@@ -963,7 +963,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260906064416",
+        currentRevision: "20260906070000",
         minimumRuntimeRevision: "20260904200000",
       },
     ]);
@@ -972,7 +972,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260906064416",
+      currentRevision: "20260906070000",
       minimumRuntimeRevision: "20260904200000",
       status: "compatible",
     });
@@ -981,12 +981,11 @@ describe("runtime database client", () => {
     await database.close();
   });
 
-  // The web runtime now reads the protected A2 recovery projection.
-  it("refuses a database below the web runtime floor", async () => {
+  it("refuses a database without the Role intake setup projection", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260904080001",
-        minimumRuntimeRevision: "20260827114317",
+        currentRevision: "20260906064416",
+        minimumRuntimeRevision: "20260904200000",
       },
     ]);
     const database = createDatabase(connectionString, {

@@ -52,6 +52,18 @@ describe("loadRoleWorkspaceData", () => {
           name: "Acme",
           slug: "acme",
         },
+        setup: {
+          hiringManagerEmail: "hm@acme.example",
+          hiringManagerName: "Hiring Manager",
+          jobDescription: {
+            sourceKind: "url",
+            sourceUrl: "https://acme.example/jobs/ae",
+            versionId: "00000000-0000-4000-8000-000000000601",
+          },
+          schedulingUrl: "https://cal.example/hm",
+          slackChannelConfigured: false,
+          weeklyApprovalTarget: 3,
+        },
         roleId,
         status: "draft",
         title: "Account Executive",
@@ -80,10 +92,11 @@ describe("loadRoleWorkspaceData", () => {
         companyId: "00000000-0000-4000-8000-000000000401",
         companyName: "Acme",
         companySlug: "acme",
+        setup: expect.any(Object),
         readiness: {
           checklist: [
-            { id: "job_description", state: "unavailable" },
-            { id: "slack_channel", state: "unavailable" },
+            { id: "job_description", state: "met" },
+            { id: "slack_channel", state: "unmet" },
             { id: "warmed_inbox", state: "unavailable" },
           ],
           tabGate: { reason: "brain_not_approved", state: "locked" },
@@ -103,7 +116,7 @@ describe("loadRoleWorkspaceData", () => {
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
-  it("publishes the A2 approval operand while other readiness facts stay unavailable", async () => {
+  it("publishes persisted intake readiness with the A2 approval operand", async () => {
     const result = await loadRoleWorkspaceData(roleId);
 
     expect(result.status).toBe("ready");
@@ -111,8 +124,8 @@ describe("loadRoleWorkspaceData", () => {
 
     expect(result.view.readiness).toEqual({
       checklist: [
-        { id: "job_description", state: "unavailable" },
-        { id: "slack_channel", state: "unavailable" },
+        { id: "job_description", state: "met" },
+        { id: "slack_channel", state: "unmet" },
         { id: "warmed_inbox", state: "unavailable" },
       ],
       tabGate: { reason: "brain_not_approved", state: "locked" },
@@ -150,6 +163,14 @@ describe("loadRoleWorkspaceData", () => {
           companyId: "00000000-0000-4000-8000-000000000401",
           name: "Acme",
           slug: "acme",
+        },
+        setup: {
+          hiringManagerEmail: "hm@acme.example",
+          hiringManagerName: "Hiring Manager",
+          jobDescription: null,
+          schedulingUrl: null,
+          slackChannelConfigured: false,
+          weeklyApprovalTarget: 3,
         },
         roleId,
         status: "archived",

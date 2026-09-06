@@ -32,18 +32,16 @@ async function submitServerAction(page: Page, button: Locator): Promise<void> {
   expect(response.ok()).toBe(true);
 }
 
-async function expectDeferredRoleDependencies(
+async function expectRoleDependencies(
   page: Page,
   input: Readonly<{
     companySlug: string;
+    hasJobDescription: boolean;
     roleId: string;
   }>,
 ): Promise<void> {
   await expect(
     page.getByText(role.overview.companyBrain.ready, { exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByText(role.overview.checklist.complete, { exact: true }),
   ).toHaveCount(0);
   await expect(
     page.getByText(role.overview.companyBrain.unavailableSummary),
@@ -56,14 +54,25 @@ async function expectDeferredRoleDependencies(
     name: role.overview.checklist.title,
   });
   await expect(checklist.getByRole("listitem")).toHaveCount(3);
-  for (const item of [
-    role.overview.checklist.items.jobDescription,
-    role.overview.checklist.items.slackChannel,
-    role.overview.checklist.items.warmedInbox,
+  for (const [item, state] of [
+    [
+      role.overview.checklist.items.jobDescription,
+      input.hasJobDescription
+        ? role.overview.checklist.complete
+        : role.overview.checklist.incomplete,
+    ],
+    [
+      role.overview.checklist.items.slackChannel,
+      role.overview.checklist.incomplete,
+    ],
+    [
+      role.overview.checklist.items.warmedInbox,
+      role.overview.checklist.unavailable,
+    ],
   ]) {
     await expect(
       checklist.getByRole("listitem", {
-        name: `${item}: ${role.overview.checklist.unavailable}`,
+        name: `${item}: ${state}`,
       }),
     ).toBeVisible();
   }
@@ -198,9 +207,17 @@ test.describe("live Roles register", () => {
         .locator("xpath=ancestor::dl"),
     ).toContainText(fixture.companyName);
     await expect(page.getByText("warp.dev/careers/sr-sdr")).toHaveCount(0);
+    const hiringManager = page
+      .getByText(role.overview.properties.fields.hiringManager, { exact: true })
+      .locator("xpath=ancestor::dl");
+    await expect(hiringManager).toContainText(
+      role.overview.properties.notProvided,
+    );
+    await expect(hiringManager.getByRole("button")).toHaveCount(0);
     await expect(page.getByText("#warp-recruiting")).toHaveCount(0);
-    await expectDeferredRoleDependencies(page, {
+    await expectRoleDependencies(page, {
       companySlug: fixture.companySlug,
+      hasJobDescription: false,
       roleId: fixture.activeRoleId,
     });
 
@@ -1084,8 +1101,9 @@ test.describe("live Roles register", () => {
     await expect(
       page.getByRole("link", { name: fixture.companyName }),
     ).toHaveAttribute("href", `/companies/${fixture.companySlug}`);
-    await expectDeferredRoleDependencies(page, {
+    await expectRoleDependencies(page, {
       companySlug: fixture.companySlug,
+      hasJobDescription: true,
       roleId,
     });
     const reloadedEvidence = await readCreatedDraftRoleEvidence(roleId);

@@ -57,8 +57,8 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 64 uniquely versioned migrations through
-`20260906064416`; the interleaved September 4 sending, A4, campaign, and Role
+The current checked inventory contains 65 uniquely versioned migrations through
+`20260906070000`; the interleaved September 4 sending, A4, campaign, and Role
 Brain recovery migrations retain
 their distinct revision rows.
 
@@ -93,7 +93,8 @@ supabase/
 │   ├── 20260905202000_seed_strategy_generation_prompt_v3.sql
 │   ├── 20260905211702_seed_strategy_agent_prompt_v2.sql
 │   ├── 20260906000000_seed_strategy_generation_prompt_v4.sql
-│   └── 20260906064416_seed_strategy_generation_prompt_v5.sql
+│   ├── 20260906064416_seed_strategy_generation_prompt_v5.sql
+│   └── 20260906070000_project_role_intake_setup.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -400,8 +401,8 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260906064416`; the web minimum is
-`20260904210000`, and the database runtime floor and worker minimum are
+The checked maximum and web minimum are `20260906070000`, which includes the
+persisted Role intake projection. The database runtime floor and worker minimum are
 `20260904200000`. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
 The web runtime also requires the exact-terminal retry command and recovery
@@ -1135,6 +1136,10 @@ Create the reusable infrastructure foundation in this order:
     the same output schema and correctness checks while improving recall and
     positive rubric coverage. Existing Strategies and historical canaries are
     not rewritten.
+31. the protected Role intake setup projection in `20260906070000`, exposing
+    persisted hiring-manager, JD, scheduling, Slack-presence, and weekly-target
+    fields through the existing active-Member-pair-checked identity read. The
+    web runtime requires this revision; no provider or mutation is added.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

@@ -34,6 +34,24 @@ const dashboardRow = Object.freeze({
   weeklyTarget: 3,
 });
 
+const identityWithoutIntake = Object.freeze({
+  companyId: dashboardRow.companyId,
+  companyName: "Acme",
+  companySlug: "acme",
+  hiringManagerEmail: null,
+  hiringManagerName: null,
+  jobDescriptionSourceKind: null,
+  jobDescriptionSourceUrl: null,
+  jobDescriptionVersionId: null,
+  outcome: "loaded",
+  roleId,
+  roleStatus: "draft",
+  roleTitle: "Account Executive",
+  schedulingUrl: null,
+  slackChannelConfigured: false,
+  weeklyApprovalTarget: 5,
+});
+
 describe("Role dashboard database repository", () => {
   let execute: ReturnType<typeof vi.fn<RoleDashboardQueryExecutor>>;
 
@@ -156,10 +174,18 @@ describe("Role dashboard database repository", () => {
         companyId: dashboardRow.companyId,
         companyName: "Acme",
         companySlug: "acme",
+        hiringManagerEmail: "hm@acme.example",
+        hiringManagerName: "Hiring Manager",
+        jobDescriptionSourceKind: "url",
+        jobDescriptionSourceUrl: "https://acme.example/jobs/ae",
+        jobDescriptionVersionId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
         outcome: "loaded",
         roleId,
         roleStatus: "paused",
         roleTitle: "Account Executive",
+        schedulingUrl: "https://cal.example/hm",
+        slackChannelConfigured: false,
+        weeklyApprovalTarget: 3,
       },
     ]);
     await expect(
@@ -210,16 +236,94 @@ describe("Role dashboard database repository", () => {
     ]);
   });
 
+  it.each([
+    { hiringManagerName: null, hiringManagerEmail: null },
+    { hiringManagerName: "Sam Lee", hiringManagerEmail: null },
+    { hiringManagerName: null, hiringManagerEmail: "sam@acme.example" },
+  ])(
+    "keeps Roles with missing or partial hiring-manager details readable",
+    async (hiringManager) => {
+      execute.mockResolvedValue([
+        { ...identityWithoutIntake, ...hiringManager },
+      ]);
+
+      await expect(
+        repository().loadRoleIdentity({ ...actor, roleId }),
+      ).resolves.toMatchObject({
+        outcome: "loaded",
+        identity: {
+          roleId,
+          setup: {
+            ...hiringManager,
+            jobDescription: null,
+            schedulingUrl: null,
+            slackChannelConfigured: false,
+            weeklyApprovalTarget: 5,
+          },
+        },
+      });
+    },
+  );
+
+  it.each([
+    { hiringManagerName: "" },
+    { hiringManagerName: 42 },
+    { hiringManagerEmail: "" },
+    { hiringManagerEmail: false },
+  ])(
+    "still refuses malformed non-null hiring-manager details",
+    async (hiringManager) => {
+      execute.mockResolvedValue([
+        { ...identityWithoutIntake, ...hiringManager },
+      ]);
+
+      await expect(
+        repository().loadRoleIdentity({ ...actor, roleId }),
+      ).rejects.toThrow(safeDatabaseError);
+    },
+  );
+
+  it.each(["pasted_text", "uploaded_file"] as const)(
+    "preserves a succeeded %s JD without inventing a URL",
+    async (sourceKind) => {
+      const versionId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+      execute.mockResolvedValue([
+        {
+          ...identityWithoutIntake,
+          jobDescriptionVersionId: versionId,
+          jobDescriptionSourceKind: sourceKind,
+        },
+      ]);
+
+      await expect(
+        repository().loadRoleIdentity({ ...actor, roleId }),
+      ).resolves.toMatchObject({
+        outcome: "loaded",
+        identity: {
+          setup: { jobDescription: { sourceKind, sourceUrl: null, versionId } },
+        },
+      });
+    },
+  );
+
   it("fails closed when Role identity does not match the requested Role", async () => {
     execute.mockResolvedValue([
       {
         companyId: dashboardRow.companyId,
         companyName: "Acme",
         companySlug: "acme",
+        hiringManagerEmail: "hm@acme.example",
+        hiringManagerName: "Hiring Manager",
+        jobDescriptionSourceKind: "url",
+        jobDescriptionSourceUrl: "https://acme.example/jobs/ae",
+        jobDescriptionVersionId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
         outcome: "loaded",
         roleId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
         roleStatus: "active",
         roleTitle: "Wrong Role",
+        schedulingUrl: "https://cal.example/hm",
+        slackChannelConfigured: false,
+        weeklyApprovalTarget: 3,
       },
     ]);
 
