@@ -1,7 +1,7 @@
 # Provena OS Local Development and Testing
 
 **Status:** Current local database/application/workflow runbook; checked Auth/Member procedures and the private three-operator development sync are identified below, while unimplemented feature-owned sections remain target contracts<br>
-**Last updated:** September 5, 2026
+**Last updated:** September 6, 2026
 
 The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase and local service emulators provide the generic foundation path.
 
@@ -44,6 +44,17 @@ run pgTAP/drift/full repository gates, or create product data.
 Install Chromium separately with `pnpm test:e2e:install` before the first browser
 test. The combined development command starts the two apps and the pinned local
 Inngest server; it does not start or stop Supabase.
+
+### Codex cloud and Linux containers
+
+The checked [Codex cloud setup](./CODEX_CLOUD_ENVIRONMENT.md) supplies setup and
+maintenance scripts for disposable development environments. The Docker
+preflight supports a nested Linux daemon only after proving socket ownership
+and matching network, mount, and PID namespaces through local kernel metadata.
+It preserves native host behavior and refuses WSL, remote endpoints, and mounted
+host sockets whose daemon cannot be proven local. All existing worktree,
+network, port, schema, and reset checks still apply. These scripts provision
+development infrastructure, not hosted Auth or provider accounts.
 
 ## Current automated database setup
 

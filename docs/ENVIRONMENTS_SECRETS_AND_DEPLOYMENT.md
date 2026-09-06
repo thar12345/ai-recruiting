@@ -17,6 +17,14 @@ This document defines environment isolation, every boot-time variable, and the r
 
 There is no hosted pull-request environment in V1. Pull requests run complete local Supabase and fake-provider CI. This avoids shared-schema drift, copied PII, surprise outreach, and per-branch credential sprawl. Add Vercel/Supabase/Inngest branch environments later only with isolated databases and side effects disabled by default.
 
+Codex development containers use `APP_ENV=local` and disposable Supabase, not
+the shared hosted staging resources. The checked
+[cloud setup scripts](./CODEX_CLOUD_ENVIRONMENT.md) install tools, provision the
+local runtime logins, and verify a same-namespace nested Docker daemon when
+running in Linux containers. They configure no hosted project or provider
+account, copy no operator credentials, and introduce no application environment
+variable. Managed platform availability remains a separate verification step.
+
 Provision these hosted resources:
 
 | Platform      | Staging                                              | Production                                               |
