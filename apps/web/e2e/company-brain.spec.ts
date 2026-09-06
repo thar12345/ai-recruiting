@@ -576,8 +576,9 @@ test.describe("persisted Company page", () => {
     });
   }
 
-  test("returns not-found and keeps preview identifiers non-navigable", async ({
+  test("returns not-found and lists a newly persisted Company", async ({
     page,
+    syntheticSession,
   }) => {
     await page.goto("/companies/company-that-does-not-exist");
     await expect(
@@ -587,15 +588,20 @@ test.describe("persisted Company page", () => {
       }),
     ).toBeVisible();
 
+    const fixture = await createCompanyBrainFixture(
+      syntheticSession.ids.memberId,
+      "pending",
+    );
     await page.goto("/companies");
-    await expect(
-      page.getByRole("link", { name: "Warp", exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("link", { name: "Nimbus", exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByText(englishMessages.Product.Companies.preview.label),
-    ).toHaveCount(2);
+    const companyLink = page.getByRole("link", {
+      name: fixture.companyName,
+      exact: true,
+    });
+    await expect(companyLink).toHaveAttribute(
+      "href",
+      `/companies/${fixture.slug}`,
+    );
+    await companyLink.click();
+    await companyPage(page, fixture.companyName);
   });
 });
