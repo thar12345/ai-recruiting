@@ -36,14 +36,14 @@ export const reviewedLocalStrategyPrompts: readonly ReviewedPromptExpectation[] 
   Object.freeze([
     Object.freeze({
       capability: "strategy_generation",
-      id: "a4000000-0000-4000-8000-000000000006",
+      id: "a4000000-0000-4000-8000-000000000008",
       model: "gpt-5.6-terra",
       provider: "openai" as const,
       schemaHash:
         "a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf",
       templateHash:
-        "ad785936b870d5bf0bd82cce8e3a840728a11c227578c64028f3cbb97c2b1517",
-      version: 3,
+        "4774f995d994da30d861ea93cc3062f7063d799ab4880c4fdfa9475b776c9147",
+      version: 4,
     }),
     Object.freeze({
       capability: "strategy_agent_response",

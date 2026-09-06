@@ -117,6 +117,7 @@ export {
   type StrategyGenerationRequestCommand,
   type StrategyGenerationRequestError,
   type StrategyGenerationStore,
+  type StrategyGenerationValidationErrorCode,
   type StrategyGenerator,
   type StrategyGeneratorOutcome,
   type StrategyRecoveryStore,

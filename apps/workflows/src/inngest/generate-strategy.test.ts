@@ -199,6 +199,7 @@ describe("Strategy generation workflow", () => {
       jobId: ids.job,
       outcome: "completed",
       sourceCount: 7,
+      validationErrorCode: null,
       versionId: ids.version,
       versionNumber: 1,
     });

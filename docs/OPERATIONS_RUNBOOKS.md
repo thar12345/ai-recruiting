@@ -567,7 +567,7 @@ lost ownership or database failure leaves prompt state unchanged.
 Activate only the reviewed capability needed for the approved run:
 
 ```bash
-pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000006 --confirm-reviewed-local
+pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000008 --confirm-reviewed-local
 pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000007 --confirm-reviewed-local
 ```
 
@@ -633,10 +633,10 @@ environment change:
 
 | Control           | Reviewed value                                                                                                                                                                                                                          |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Database window   | Checked head `20260905211702`; web minimum `20260904210000`; worker and database runtime minimum `20260904200000`; application compatibility floor `20260828111059`                                                                     |
+| Database window   | Checked head `20260906000000`; web minimum `20260904210000`; worker and database runtime minimum `20260904200000`; application compatibility floor `20260828111059`                                                                     |
 | Generation gate   | `A4_STRATEGY_GENERATION_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                   |
 | Agent gate        | `A4_STRATEGY_AGENT_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                        |
-| Generation prompt | ID `a4000000-0000-4000-8000-000000000006`, version 3, inactive; template hash `ad785936b870d5bf0bd82cce8e3a840728a11c227578c64028f3cbb97c2b1517`; stored schema hash `a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf` |
+| Generation prompt | ID `a4000000-0000-4000-8000-000000000008`, version 4, inactive; template hash `4774f995d994da30d861ea93cc3062f7063d799ab4880c4fdfa9475b776c9147`; stored schema hash `a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf` |
 | Agent prompt      | ID `a4000000-0000-4000-8000-000000000007`, version 2, inactive; template hash `4aae4adafd570c893069a8c8eeaacda05b946136b585f582834bd43b6a3e46ee`; stored schema hash `a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395` |
 | Provider/model    | OpenAI Responses with prompt-pinned `gpt-5.6-terra`; no tools, `store: false`, zero SDK retries, 30-second timeout                                                                                                                      |
 | Output ceilings   | 65,536 tokens for generation; 32,768 for agent response                                                                                                                                                                                 |

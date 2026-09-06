@@ -4,10 +4,26 @@ import test from "node:test";
 import type { ActiveLocalSupabaseRuntime } from "../database/local-supabase-session.js";
 import { localSupabaseIdentity } from "../database/supabase-identity.js";
 import {
+  categorizeLocalAiErrorCode,
   collectLocalAiStatus,
   localAiPromptExpectations,
   type LocalAiStatusDependencies,
 } from "./ai-status.js";
+
+test("classifies Strategy validation failures without matching strategy as rate", () => {
+  assert.equal(
+    categorizeLocalAiErrorCode("strategy_output_invalid"),
+    "invalid_output",
+  );
+  assert.equal(
+    categorizeLocalAiErrorCode("strategy_sources_invalid"),
+    "invalid_output",
+  );
+  assert.equal(
+    categorizeLocalAiErrorCode("provider_rate_limited"),
+    "rate_limit",
+  );
+});
 
 const runtime: ActiveLocalSupabaseRuntime = {
   desktop: false,
@@ -38,7 +54,7 @@ test("tracks the final reviewed Strategy prompt identities", () => {
   assert.deepEqual(localAiPromptExpectations.slice(-2), [
     [
       "strategy_generation",
-      "a4000000-0000-4000-8000-000000000006",
+      "a4000000-0000-4000-8000-000000000008",
       "gpt-5.6-terra",
     ],
     [

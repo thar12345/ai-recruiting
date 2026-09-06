@@ -437,6 +437,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 62"]),
     version: "20260905211702",
   }),
+  Object.freeze({
+    filename: "20260906000000_seed_strategy_generation_prompt_v4.sql",
+    name: "seed_strategy_generation_prompt_v4",
+    statements: Object.freeze(["select 63"]),
+    version: "20260906000000",
+  }),
 ]);
 
 // A rebase can merge this inventory without a conflict and still leave it
@@ -576,7 +582,7 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: "20260905211702",
+                current_revision: "20260906000000",
                 minimum_runtime_revision: "20260904200000",
               },
             ],

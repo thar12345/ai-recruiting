@@ -38,7 +38,7 @@ export const localAiPromptExpectations = Object.freeze([
   expectedPrompt("role_brain_generation", "a2", "1", "luna"),
   expectedPrompt("role_brain_weekly_diff", "a2", "2", "luna"),
   expectedPrompt("company_brain_generation", "a3", "1", "luna"),
-  expectedPrompt("strategy_generation", "a4", "6", "terra"),
+  expectedPrompt("strategy_generation", "a4", "8", "terra"),
   expectedPrompt("strategy_agent_response", "a4", "7", "terra"),
 ]);
 const aiJobTypes = [
@@ -76,6 +76,21 @@ interface CountStatus {
   readonly count: number;
   readonly label: string;
   readonly oldestAgeSeconds: number | null;
+}
+
+export function categorizeLocalAiErrorCode(errorCode: string): string {
+  if (/(config|credential|provider_not)/u.test(errorCode)) {
+    return "configuration";
+  }
+  if (/(credit|quota|billing)/u.test(errorCode)) return "credits";
+  if (/(^|_)rate(_|$)|thrott/u.test(errorCode)) return "rate_limit";
+  if (/(timeout|timed_out)/u.test(errorCode)) return "timeout";
+  if (/(invalid|schema|checksum|source)/u.test(errorCode)) {
+    return "invalid_output";
+  }
+  if (/(refus|safety)/u.test(errorCode)) return "refusal";
+  if (/(lease|workflow|dispatch|retries)/u.test(errorCode)) return "recovery";
+  return "other";
 }
 
 interface DatabaseStatus {
@@ -182,6 +197,34 @@ function validateCountRows(value: unknown): readonly CountStatus[] {
         oldestAgeSeconds: candidate.oldestAgeSeconds as number | null,
       });
     }),
+  );
+}
+
+function aggregateErrorCounts(value: unknown): readonly CountStatus[] {
+  if (!Array.isArray(value)) throw new Error("invalid_error_rows");
+  const categories = new Map<string, number>();
+  for (const row of value) {
+    if (typeof row !== "object" || row === null) {
+      throw new Error("invalid_error_row");
+    }
+    const candidate = row as Record<string, unknown>;
+    if (
+      typeof candidate.errorCode !== "string" ||
+      typeof candidate.count !== "number" ||
+      !Number.isSafeInteger(candidate.count) ||
+      candidate.count < 0
+    ) {
+      throw new Error("invalid_error_row");
+    }
+    const category = categorizeLocalAiErrorCode(candidate.errorCode);
+    categories.set(category, (categories.get(category) ?? 0) + candidate.count);
+  }
+  return Object.freeze(
+    [...categories.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([label, count]) =>
+        Object.freeze({ count, label, oldestAgeSeconds: null }),
+      ),
   );
 }
 
@@ -384,7 +427,7 @@ async function readDatabase(now: Date): Promise<DatabaseSnapshot> {
       [aiJobTypes, aiEventTypes, now.toISOString()],
     );
     const errors = await client.query(
-      "select case when error_code ~ '(config|credential|provider_not)' then 'configuration' when error_code ~ '(credit|quota|billing)' then 'credits' when error_code ~ '(rate|thrott)' then 'rate_limit' when error_code ~ '(timeout|timed_out)' then 'timeout' when error_code ~ '(invalid|schema|checksum|source)' then 'invalid_output' when error_code ~ '(refus|safety)' then 'refusal' when error_code ~ '(lease|workflow|dispatch|retries)' then 'recovery' else 'other' end as label, count(*)::int as count, null::int as \"oldestAgeSeconds\" from app.job_runs where job_type = any($1::text[]) and error_code is not null group by label order by label",
+      'select error_code as "errorCode", count(*)::int as count from app.job_runs where job_type = any($1::text[]) and error_code is not null group by error_code order by error_code',
       [aiJobTypes],
     );
     const state = schema.rows[0];
@@ -399,7 +442,7 @@ async function readDatabase(now: Date): Promise<DatabaseSnapshot> {
       outbox: validateCountRows(
         work.rows.filter((row: { kind: string }) => row.kind === "outbox"),
       ),
-      errorCategories: validateCountRows(errors.rows),
+      errorCategories: aggregateErrorCounts(errors.rows),
     });
   } finally {
     await client.end();

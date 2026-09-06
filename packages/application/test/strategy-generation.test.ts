@@ -374,6 +374,7 @@ describe("Strategy generation worker", () => {
       jobId: ids.job,
       outcome: "completed",
       sourceCount: 2,
+      validationErrorCode: null,
       versionId: ids.version,
       versionNumber: 1,
     });
@@ -414,6 +415,7 @@ describe("Strategy generation worker", () => {
       runCommand,
     );
     expect(result.outcome).toBe("failed");
+    expect(result.validationErrorCode).toBe("strategy_source_manifest_invalid");
     expect(database.failStrategyGeneration).toHaveBeenCalledWith({
       aiRunId: ids.aiRun,
       claimToken: runCommand.claimToken,
@@ -465,6 +467,9 @@ describe("Strategy generation worker", () => {
     );
 
     expect(result.outcome).toBe("failed");
+    expect(result.validationErrorCode).toBe(
+      "strategy_anti_pattern_coverage_invalid",
+    );
     expect(database.failStrategyGeneration).toHaveBeenCalledWith(
       expect.objectContaining({
         errorCode: "strategy_sources_invalid",
@@ -472,6 +477,65 @@ describe("Strategy generation worker", () => {
       }),
     );
     expect(database.completeStrategyGeneration).not.toHaveBeenCalled();
+  });
+
+  it("derives criterion ordinals and source metadata from canonical input", async () => {
+    const database = store();
+    const output = {
+      ...generationOutput,
+      content: {
+        ...generationOutput.content,
+        criteria: {
+          ...generationOutput.content.criteria,
+          items: generationOutput.content.criteria.items.map((item) => ({
+            ...item,
+            ordinal: 12,
+          })),
+        },
+      },
+      grounding: {
+        ...generationOutput.grounding,
+        entries: generationOutput.grounding.entries.map((entry) => ({
+          ...entry,
+          sources: entry.sources.map((source) => ({
+            ...source,
+            contentChecksum: "f".repeat(64),
+            sourceKind: "company_brain_item" as const,
+          })),
+        })),
+      },
+    };
+
+    const result = await runStrategyGeneration(
+      database,
+      successfulGenerator(output),
+      runCommand,
+    );
+
+    expect(result.outcome).toBe("completed");
+    expect(database.completeStrategyGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        output: expect.objectContaining({
+          content: expect.objectContaining({
+            criteria: expect.objectContaining({
+              items: [expect.objectContaining({ ordinal: 0 })],
+            }),
+          }),
+          grounding: expect.objectContaining({
+            entries: expect.arrayContaining([
+              expect.objectContaining({
+                sources: [
+                  expect.objectContaining({
+                    contentChecksum: sourceChecksum,
+                    sourceKind: "role_brain_item",
+                  }),
+                ],
+              }),
+            ]),
+          }),
+        }),
+      }),
+    );
   });
 
   it("accepts coordinates only from the exact Brain source grounded to that leaf", async () => {
@@ -567,10 +631,13 @@ describe("Strategy generation worker", () => {
         ),
       },
     };
-    await runStrategyGeneration(
+    const result = await runStrategyGeneration(
       database,
       successfulGenerator(output),
       runCommand,
+    );
+    expect(result.validationErrorCode).toBe(
+      "strategy_coordinate_evidence_invalid",
     );
     expect(database.failStrategyGeneration).toHaveBeenCalledWith(
       expect.objectContaining({

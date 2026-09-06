@@ -386,9 +386,19 @@ export type RunStrategyGenerationResult = Readonly<{
     | "retryable_failure"
     | "stale";
   sourceCount: number;
+  validationErrorCode: StrategyGenerationValidationErrorCode | null;
   versionId: string | null;
   versionNumber: number | null;
 }>;
+
+export type StrategyGenerationValidationErrorCode =
+  | "strategy_anti_pattern_coverage_invalid"
+  | "strategy_coordinate_evidence_invalid"
+  | "strategy_generation_envelope_invalid"
+  | "strategy_generation_scope_invalid"
+  | "strategy_mapping_invalid"
+  | "strategy_source_manifest_invalid"
+  | StrategyValidationErrorCode;
 
 const canonicalUuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -729,9 +739,94 @@ function safeRunResult(
     jobId,
     outcome,
     sourceCount: details.sourceCount ?? 0,
+    validationErrorCode: details.validationErrorCode ?? null,
     versionId: details.versionId ?? null,
     versionNumber: details.versionNumber ?? null,
   });
+}
+
+function canonicalEvidenceByAlias(input: ExactStrategyGenerationInput) {
+  const evidence = new Map<
+    string,
+    Readonly<{
+      contentChecksum: string;
+      sourceKind: "company_brain_item" | "role_brain_item";
+    }>
+  >();
+  for (const [sourceKind, items] of [
+    ["role_brain_item", input.roleBrain.items],
+    ["company_brain_item", input.companyBrain.items],
+  ] as const) {
+    for (const item of items) {
+      evidence.set(
+        item.sourceKey,
+        Object.freeze({
+          contentChecksum: item.contentChecksum,
+          sourceKind,
+        }),
+      );
+    }
+  }
+  return evidence;
+}
+
+/**
+ * Canonicalize metadata the application can derive from the model's choices.
+ * The criterion array owns ordinals, and the per-request source alias owns the
+ * checksum and kind. Unknown aliases remain untouched and fail validation.
+ */
+function canonicalizeStrategyGenerationMetadata(
+  input: ExactStrategyGenerationInput,
+  value: unknown,
+): unknown {
+  if (!isRecord(value)) return value;
+
+  const content = value.content;
+  let canonicalContent: unknown = content;
+  if (isRecord(content) && isRecord(content.criteria)) {
+    const criteria = content.criteria;
+    if (Array.isArray(criteria.items)) {
+      canonicalContent = {
+        ...content,
+        criteria: {
+          ...criteria,
+          items: criteria.items.map((item, ordinal) =>
+            isRecord(item) ? { ...item, ordinal } : item,
+          ),
+        },
+      };
+    }
+  }
+
+  const grounding = value.grounding;
+  let canonicalGrounding: unknown = grounding;
+  if (isRecord(grounding) && Array.isArray(grounding.entries)) {
+    const evidence = canonicalEvidenceByAlias(input);
+    canonicalGrounding = {
+      ...grounding,
+      entries: grounding.entries.map((entry) => {
+        if (!isRecord(entry) || !Array.isArray(entry.sources)) return entry;
+        return {
+          ...entry,
+          sources: entry.sources.map((source) => {
+            if (!isRecord(source) || typeof source.sourceKey !== "string") {
+              return source;
+            }
+            const canonical = evidence.get(source.sourceKey);
+            return canonical === undefined
+              ? source
+              : { ...source, ...canonical };
+          }),
+        };
+      }),
+    };
+  }
+
+  return {
+    ...value,
+    content: canonicalContent,
+    grounding: canonicalGrounding,
+  };
 }
 
 function sourceManifestIsExact(
@@ -918,6 +1013,7 @@ async function persistFailure(
     Readonly<{
       errorCode: StrategyGenerationErrorCode;
     }>,
+  validationErrorCode: StrategyGenerationValidationErrorCode | null = null,
 ): Promise<RunStrategyGenerationResult> {
   const failed = await store.failStrategyGeneration({
     aiRunId: claim.aiRunId,
@@ -936,6 +1032,7 @@ async function persistFailure(
   return safeRunResult(
     claim.jobId,
     failed.outcome === "retry_scheduled" ? "retryable_failure" : "failed",
+    { validationErrorCode },
   );
 }
 
@@ -1006,10 +1103,16 @@ export async function runStrategyGeneration(
     loaded.input.company.id !== command.companyId ||
     loaded.input.role.id !== command.roleId
   ) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...unknownInvocationMetadata,
-      errorCode: "strategy_sources_invalid",
-    });
+    return persistFailure(
+      store,
+      claim,
+      command.claimToken,
+      {
+        ...unknownInvocationMetadata,
+        errorCode: "strategy_sources_invalid",
+      },
+      "strategy_generation_scope_invalid",
+    );
   }
 
   let generated: StrategyGeneratorOutcome;
@@ -1028,36 +1131,60 @@ export async function runStrategyGeneration(
   }
 
   const normalizedOutput = normalizeStrategyGenerationProviderOutput(
-    generated.output,
+    canonicalizeStrategyGenerationMetadata(loaded.input, generated.output),
   );
   if (!normalizedOutput.ok) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...generated,
-      errorCode: "strategy_output_invalid",
-    });
+    return persistFailure(
+      store,
+      claim,
+      command.claimToken,
+      {
+        ...generated,
+        errorCode: "strategy_output_invalid",
+      },
+      normalizedOutput.errorCode,
+    );
   }
   const output = normalizedOutput.value;
   if (!sourceManifestIsExact(loaded.input, output)) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...generated,
-      errorCode: "strategy_sources_invalid",
-    });
+    return persistFailure(
+      store,
+      claim,
+      command.claimToken,
+      {
+        ...generated,
+        errorCode: "strategy_sources_invalid",
+      },
+      "strategy_source_manifest_invalid",
+    );
   }
   if (!generatedAntiPatternsAreCovered(loaded.input, output)) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...generated,
-      errorCode: "strategy_sources_invalid",
-    });
+    return persistFailure(
+      store,
+      claim,
+      command.claimToken,
+      {
+        ...generated,
+        errorCode: "strategy_sources_invalid",
+      },
+      "strategy_anti_pattern_coverage_invalid",
+    );
   }
   const brainCoordinateEvidence = groundedCoordinateEvidence(
     loaded.input,
     output,
   );
   if (brainCoordinateEvidence === null) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...generated,
-      errorCode: "strategy_sources_invalid",
-    });
+    return persistFailure(
+      store,
+      claim,
+      command.claimToken,
+      {
+        ...generated,
+        errorCode: "strategy_sources_invalid",
+      },
+      "strategy_coordinate_evidence_invalid",
+    );
   }
   const mapping = strategyCrustdataGeneratedConformanceInputSchema.safeParse({
     asOfDate: loaded.input.asOfDate,
@@ -1068,10 +1195,16 @@ export async function runStrategyGeneration(
     },
   });
   if (!mapping.success) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...generated,
-      errorCode: "strategy_output_invalid",
-    });
+    return persistFailure(
+      store,
+      claim,
+      command.claimToken,
+      {
+        ...generated,
+        errorCode: "strategy_output_invalid",
+      },
+      "strategy_mapping_invalid",
+    );
   }
 
   const [contentChecksum, groundingChecksum] = await Promise.all([

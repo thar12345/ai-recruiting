@@ -375,6 +375,13 @@ content-free evidence SHA-256 is
 All six A14 capability requests now have passing account evidence; prompt v2
 remains inactive outside the guarded request.
 
+Strategy generation prompt v4 remains inactive by default and keeps the same
+reviewed provider schema. It adds the application requirements that every Role
+Brain anti-pattern support a negative Criterion and every coordinate or source
+reference match the exact cited Brain item. The application derives criterion
+ordinals and source checksum/kind metadata from the model's array order and
+chosen per-request source alias; unknown aliases still fail closed.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt

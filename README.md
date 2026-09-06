@@ -307,7 +307,7 @@ Strategy without approval or Feedback. The production workflow route selects
 the reviewed OpenAI generator or agent independently only when that
 capability's exact-`1`, default-off gate and the shared workflows-only key are
 both present; otherwise it injects the same unavailable port. The reviewed
-Strategy generation prompt v3 and Strategy-agent prompt v2 remain inactive;
+Strategy generation prompt v4 and Strategy-agent prompt v2 remain inactive;
 their immutable predecessors remain stored. No hosted gate or provider account
 was activated. Guarded local A14 canaries and the A15 live-workflow acceptance
 run contacted the reviewed provider account with synthetic inputs. The final

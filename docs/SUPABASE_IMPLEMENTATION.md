@@ -1,7 +1,7 @@
 # Provena OS Supabase Implementation
 
 **Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through A4 Strategy generation, persisted review/approval/readiness, durable confirmation-only agent conversation, and reviewed inactive Strategy prompt catalog, drift verification, runtime access/readiness, bootstrap/health, CI, hosted staging provisioning, production backup boundary, and recovery automation are checked. A5 sourcing execution, hosted Auth/provider activation, A3/A4 rollout or live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
-**Last updated:** September 5, 2026<br>
+**Last updated:** September 6, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
@@ -24,8 +24,8 @@ Strategy outbox claims remain disjoint. P4 adds the private conversation,
 messages, captured sources, exact-history turns, durable proposals, Member
 submit/retry/reject/confirm commands, and fenced agent worker path. P5 adds
 fixed, reviewed generation and agent prompt rows but leaves both inactive. A
-later additive refinements add inactive generation prompts v2 and v3 and agent
-prompt v2 with their same output schemas and progressively exact closure
+later additive refinements add inactive generation prompts v2 through v4 and
+agent prompt v2 with their same output schemas and progressively exact closure
 instructions; the
 hosted Google or OpenAI providers are not activated by these migrations. Other
 protected recruiting commands, providers, workflows, and mutations still ship
@@ -34,9 +34,10 @@ with their owning full-stack feature.
 The P5 seed fixes immutable generation v1 ID
 `a4000000-0000-4000-8000-000000000003` and agent v1 ID
 `a4000000-0000-4000-8000-000000000004`. The refinement fixes reviewed
-generation v2 ID `a4000000-0000-4000-8000-000000000005`. The latest refinement
-fixes generation v3 ID `a4000000-0000-4000-8000-000000000006` and template hash
-`ad785936b870d5bf0bd82cce8e3a840728a11c227578c64028f3cbb97c2b1517`.
+generation v2 ID `a4000000-0000-4000-8000-000000000005`. Generation v3 uses ID
+`a4000000-0000-4000-8000-000000000006`; the latest generation refinement fixes
+v4 ID `a4000000-0000-4000-8000-000000000008` and template hash
+`4774f995d994da30d861ea93cc3062f7063d799ab4880c4fdfa9475b776c9147`.
 The agent refinement fixes v2 ID `a4000000-0000-4000-8000-000000000007` and
 template hash
 `4aae4adafd570c893069a8c8eeaacda05b946136b585f582834bd43b6a3e46ee`.
@@ -50,8 +51,8 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 61 uniquely versioned migrations through
-`20260905211702`; the interleaved September 4 sending, A4, campaign, and Role
+The current checked inventory contains 63 uniquely versioned migrations through
+`20260906000000`; the interleaved September 4 sending, A4, campaign, and Role
 Brain recovery migrations retain
 their distinct revision rows.
 
@@ -84,7 +85,8 @@ supabase/
 │   ├── 20260904220000_enforce_company_brain_outbox_causation.sql
 │   ├── 20260905190000_seed_strategy_generation_prompt_v2.sql
 │   ├── 20260905202000_seed_strategy_generation_prompt_v3.sql
-│   └── 20260905211702_seed_strategy_agent_prompt_v2.sql
+│   ├── 20260905211702_seed_strategy_agent_prompt_v2.sql
+│   └── 20260906000000_seed_strategy_generation_prompt_v4.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -108,7 +110,10 @@ supabase/
 │   ├── 28_strategy_openai_prompts.test.sql
 │   ├── 29_launch_gate_requires_sequence.test.sql
 │   ├── 29_strategy_agent_grounding.test.sql
-│   └── 30_strategy_generation_prompt_v2.test.sql
+│   ├── 30_strategy_generation_prompt_v2.test.sql
+│   ├── 31_strategy_generation_prompt_v3.test.sql
+│   ├── 32_strategy_agent_prompt_v2.test.sql
+│   └── 33_strategy_generation_prompt_v4.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
@@ -388,7 +393,7 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260905211702`; the web minimum is
+The checked maximum is `20260906000000`; the web minimum is
 `20260904210000`, and the database runtime floor and worker minimum are
 `20260904200000`. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
@@ -1116,6 +1121,9 @@ Create the reusable infrastructure foundation in this order:
 28. the inactive Strategy-agent prompt v2 refinement in `20260905211702`,
     preserving the reviewed schema while defining full after-state and exact
     Member-message/prior-Strategy source closure.
+29. the inactive Strategy generation prompt v4 refinement in
+    `20260906000000`, preserving the reviewed schema while requiring complete
+    anti-pattern coverage and exact coordinate and source grounding.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
