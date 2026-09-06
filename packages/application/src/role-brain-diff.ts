@@ -341,6 +341,12 @@ function safeRunResult(
   });
 }
 
+function evidenceBearingTranscriptLines(
+  lines: RoleBrainDiffClaim["transcript"]["lines"],
+): RoleBrainDiffClaim["transcript"]["lines"] {
+  return Object.freeze(lines.filter((line) => line.text.trim() !== ""));
+}
+
 /** Run one sensitive weekly comparison without persisting its prompt inputs. */
 export async function runRoleBrainDiff(
   port: RoleBrainDiffPort,
@@ -359,6 +365,22 @@ export async function runRoleBrainDiff(
     return safeRunResult(jobId, claimed.outcome);
   }
   const { claim } = claimed;
+  const transcriptLines = evidenceBearingTranscriptLines(
+    claim.transcript.lines,
+  );
+  if (transcriptLines.length === 0) {
+    await port.failRoleBrainDiff({
+      aiRunId: claim.aiRunId,
+      changeSetId: claim.changeSetId,
+      claimToken: claim.claimToken,
+      errorCode: "role_brain_diff_evidence_invalid",
+      jobId,
+      retryable: false,
+    });
+    return safeRunResult(jobId, "failed", {
+      changeSetId: claim.changeSetId,
+    });
+  }
   let extracted: RoleBrainDiffExtractorOutcome;
   try {
     extracted = await extractor.extractDiff({
@@ -367,7 +389,7 @@ export async function runRoleBrainDiff(
       outputSchema: claim.outputSchema,
       promptTemplate: claim.promptTemplate,
       schemaVersion: claim.schemaVersion,
-      transcriptLines: claim.transcript.lines,
+      transcriptLines,
     });
   } catch {
     extracted = Object.freeze({
@@ -409,7 +431,7 @@ export async function runRoleBrainDiff(
     claim.changeSetId,
     parsed.data,
     claim.baseVersion.items,
-    claim.transcript.lines,
+    transcriptLines,
   );
   if (!grounded.ok) {
     await port.failRoleBrainDiff({

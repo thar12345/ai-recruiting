@@ -171,6 +171,58 @@ describe("runRoleBrainDiff", () => {
     );
   });
 
+  it("excludes blank stored rows from diff input and grounding", async () => {
+    const extract = extractor({
+      proposals: [
+        {
+          evidenceLineNumbers: [1],
+          operation: "change",
+          proposedDisplayText: "Seven years",
+          section: "must_have",
+          targetOrdinal: 1,
+        },
+      ],
+    });
+    const claimWithBlankRow = {
+      ...claim,
+      transcript: {
+        ...claim.transcript,
+        lines: [
+          ...claim.transcript.lines,
+          {
+            id: "00000000-0000-4000-8000-000000000018",
+            lineNumber: 2,
+            speakerLabel: null,
+            text: " ",
+          },
+        ],
+      },
+    };
+
+    await expect(
+      runRoleBrainDiff(
+        port({
+          claimRoleBrainDiff: vi.fn().mockResolvedValue({
+            claim: claimWithBlankRow,
+            outcome: "claimed",
+          }),
+          completeRoleBrainDiff: vi.fn().mockResolvedValue({
+            outcome: "completed",
+            proposalCount: 1,
+          }),
+        }),
+        extract,
+        ids.jobId,
+        ids.claimToken,
+      ),
+    ).resolves.toMatchObject({ outcome: "completed" });
+    expect(extract.extractDiff).toHaveBeenCalledWith(
+      expect.objectContaining({
+        transcriptLines: claim.transcript.lines,
+      }),
+    );
+  });
+
   it("persists a permanent safe failure for invalid model output", async () => {
     const failRoleBrainDiff = vi.fn().mockResolvedValue({ outcome: "failed" });
     const result = await runRoleBrainDiff(
