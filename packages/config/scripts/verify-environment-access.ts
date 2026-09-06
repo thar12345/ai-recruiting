@@ -128,6 +128,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["scripts/database/local-supabase-cli.ts", new Set(["argv", "exitCode"])],
   ["scripts/database/verify-drift.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/database/verify-pg-catalog-names.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   ["scripts/database/verify-schema-revision.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/health.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/setup.ts", new Set(["argv", "exitCode"])],

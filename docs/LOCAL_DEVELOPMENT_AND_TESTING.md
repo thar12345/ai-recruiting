@@ -126,6 +126,7 @@ Auth, and business-integration commands only when those capabilities exist.
 | `pnpm db:generate`                                              | validate and generate Prisma client                                                            |
 | `pnpm db:generate:check`                                        | regenerate the ignored client twice and verify byte-for-byte determinism                       |
 | `pnpm lint:migration-authority`                                 | reject Prisma migration artifacts and executable Prisma write/introspection paths              |
+| `pnpm lint:pg-catalog-names`                                    | reject a `pg_catalog.<name>` no checked, executed SQL has already proven                       |
 | `pnpm test`                                                     | all fast unit/component tests                                                                  |
 | `pnpm test:integration`                                         | production-mode worker readiness, Inngest registry, and PII-free canary                        |
 | `pnpm backup:recovery:smoke`                                    | create a classified local archive and prove isolated recovery and cleanup                      |
