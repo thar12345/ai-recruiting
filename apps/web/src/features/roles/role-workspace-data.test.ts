@@ -77,6 +77,7 @@ describe("loadRoleWorkspaceData", () => {
     await expect(loadRoleWorkspaceData(roleId)).resolves.toEqual({
       status: "ready",
       view: {
+        companyId: "00000000-0000-4000-8000-000000000401",
         companyName: "Acme",
         companySlug: "acme",
         readiness: {
