@@ -41,8 +41,10 @@ describe("RoleOverviewScreen publish checklist", () => {
   it("renders successfully parsed persisted intake details without fixture values", () => {
     renderWithIntl(
       <RoleOverviewScreen
+        companyBrainAvailability="available"
         companyName="Ashby"
         companySlug="ashby"
+        detailsAvailability="unavailable"
         readiness={projectRoleReadiness({
           brainApproval: unavailable,
           jobDescription: { availability: "available", met: true },
@@ -71,8 +73,43 @@ describe("RoleOverviewScreen publish checklist", () => {
       screen.getByRole("button", { name: "Open Job description" }),
     ).toHaveAttribute("href", "https://jobs.ashbyhq.com/ashby/role-id");
     expect(screen.getByText("4 approved / week")).toBeVisible();
+    expect(screen.getByText("Ready", { exact: true })).toBeVisible();
+    expect(screen.queryByText("Client review", { exact: true })).toBeNull();
+    expect(
+      screen.queryByText("Interview pipeline", { exact: true }),
+    ).toBeNull();
+    expect(screen.queryByText("Submissions", { exact: true })).toBeNull();
     expect(
       screen.queryByText("warp.dev/careers/sr-sdr"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows a generated Company Brain independently of deferred Role details", () => {
+    renderWithIntl(
+      <RoleOverviewScreen
+        companyBrainAvailability="available"
+        companyName="Acme"
+        companySlug="acme"
+        detailsAvailability="unavailable"
+        readiness={projectRoleReadiness({
+          brainApproval: unavailable,
+          jobDescription: unavailable,
+          slackChannel: unavailable,
+          warmedInbox: unavailable,
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Ready", { exact: true })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Company research, positioning, competitors, and reusable candidate sell-points.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "Company Brain status is not available for this role.",
+      ),
     ).not.toBeInTheDocument();
   });
 

@@ -444,9 +444,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260906000000",
   }),
   Object.freeze({
+    filename: "20260906064416_seed_strategy_generation_prompt_v5.sql",
+    name: "seed_strategy_generation_prompt_v5",
+    statements: Object.freeze(["select 64"]),
+    version: "20260906064416",
+  }),
+  Object.freeze({
     filename: "20260906070000_project_role_intake_setup.sql",
     name: "project_role_intake_setup",
-    statements: Object.freeze(["select 64"]),
+    statements: Object.freeze(["select 65"]),
     version: "20260906070000",
   }),
 ]);

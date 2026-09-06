@@ -17,6 +17,7 @@ import { redirect } from "next/navigation";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 export type RoleWorkspaceView = Readonly<{
+  companyId: string;
   companyName: string;
   companySlug: string;
   readiness: RoleReadinessProjection;
@@ -96,6 +97,7 @@ export async function loadRoleWorkspaceData(
   return Object.freeze({
     status: "ready",
     view: Object.freeze({
+      companyId: result.identity.company.companyId,
       companyName: result.identity.company.name,
       companySlug: result.identity.company.slug,
       readiness,

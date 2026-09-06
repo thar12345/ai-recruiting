@@ -166,11 +166,12 @@ function RolePropertiesCard({
   const fixture = roleOverviewFixture.role;
   const [editingPropertyId, setEditingPropertyId] =
     useState<RolePropertyId | null>(initialEditingPropertyId ?? null);
-  const description = detailsAvailable
-    ? setup === undefined
-      ? t("overview.properties.description")
-      : t("overview.properties.persistedDescription")
-    : t("overview.properties.unavailableDescription");
+  const description =
+    setup !== undefined
+      ? t("overview.properties.persistedDescription")
+      : detailsAvailable
+        ? t("overview.properties.description")
+        : t("overview.properties.unavailableDescription");
   const companyProperty: RoleProperty = {
     id: "company",
     label: t("overview.properties.fields.company"),
@@ -1048,19 +1049,20 @@ function ThisWeekCard({
 }
 
 function CompanyBrainCard({
+  availability,
   companyName,
   companySlug,
-  detailsAvailable,
 }: {
+  availability: "available" | "unavailable";
   companyName: string;
   companySlug: string;
-  detailsAvailable: boolean;
 }) {
   const t = useTranslations("Product.Role");
-  const status = detailsAvailable
+  const available = availability === "available";
+  const status = available
     ? t("overview.companyBrain.ready")
     : t("overview.companyBrain.unavailable");
-  const summary = detailsAvailable
+  const summary = available
     ? t("overview.companyBrain.summary")
     : t("overview.companyBrain.unavailableSummary");
 
@@ -1074,9 +1076,7 @@ function CompanyBrainCard({
           })}
         </CardDescription>
         <CardAction>
-          <Badge variant={detailsAvailable ? "success" : "secondary"}>
-            {status}
-          </Badge>
+          <Badge variant={available ? "success" : "secondary"}>{status}</Badge>
         </CardAction>
       </CardHeader>
       <CardContent>
@@ -1373,6 +1373,7 @@ function PipelineCard({
 }
 
 export type RoleOverviewScreenProps = {
+  companyBrainAvailability?: "available" | "unavailable";
   companyName: string;
   companySlug: string;
   readiness: RoleReadinessProjection;
@@ -1397,6 +1398,7 @@ export type RoleOverviewScreenProps = {
 };
 
 export function RoleOverviewScreen({
+  companyBrainAvailability,
   companyName,
   companySlug,
   readiness,
@@ -1421,6 +1423,8 @@ export function RoleOverviewScreen({
   const t = useTranslations("Product.Role");
   const resolvedModel = model ?? roleOverviewModelsByState[state];
   const detailsAvailable = detailsAvailability === "available";
+  const resolvedCompanyBrainAvailability =
+    companyBrainAvailability ?? detailsAvailability;
   const roleBrainCardKey = [
     roleBrain?.currentVersion?.id ?? roleId,
     roleBrain?.diff.latestChangeSet?.changeSetId ?? "none",
@@ -1492,9 +1496,9 @@ export function RoleOverviewScreen({
               lifecycleStatus={resolvedModel.lifecycleStatus}
             />
             <CompanyBrainCard
+              availability={resolvedCompanyBrainAvailability}
               companyName={companyName}
               companySlug={companySlug}
-              detailsAvailable={detailsAvailable}
             />
             {detailsAvailable ? (
               <SubmissionsCard
