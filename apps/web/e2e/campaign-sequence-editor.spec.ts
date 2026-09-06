@@ -343,6 +343,135 @@ test.describe("writing a Role's campaign sequence", () => {
     expect(await readCurrentSequenceSteps(fixture.roleId)).toEqual(before);
   });
 
+  // SC9. The two addresses a CPL would otherwise leave the editor to look up.
+  // The assertion that matters is the last one: the inserted links survive the
+  // real save command, so neither insert can produce copy the sanitiser
+  // refuses.
+  test("inserts the job description address and the Company website, and stores both", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createOutreachFixture(
+      "warming",
+      syntheticSession.ids.memberId,
+      {
+        approveRoleBrain: true,
+        companyPrimaryDomain: "warp.dev",
+        jobDescriptionUrl: "https://warp.dev/careers/senior-sdr",
+      },
+    );
+    await openEditor(page, fixture.roleId);
+
+    await stepCard(page, 1).getByLabel(editor.subjectLabel).fill("quick one");
+    await writeStep(page, 1, "The role, in full:", "0");
+    await writeStep(page, 2, "And the company:", "3");
+
+    // The caret is left in the body the insert is meant for, which is how a
+    // CPL reaches the toolbar: type, then press the button.
+    await stepCard(page, 1)
+      .getByRole("textbox", { name: editor.bodyLabel })
+      .click();
+    // Where a click lands inside a document depends on how the line wrapped,
+    // and the insert goes in at the caret. `End` puts it somewhere this
+    // specification can assert about.
+    await page.keyboard.press("End");
+    await stepCard(page, 1)
+      .getByRole("button", { name: editor.toolbar.jobDescription })
+      .click();
+    await stepCard(page, 2)
+      .getByRole("textbox", { name: editor.bodyLabel })
+      .click();
+    await page.keyboard.press("End");
+    await stepCard(page, 2)
+      .getByRole("button", { name: editor.toolbar.companyWebsite })
+      .click();
+
+    await expect(
+      stepCard(page, 1).getByRole("link", {
+        name: "https://warp.dev/careers/senior-sdr",
+      }),
+    ).toBeVisible();
+    await expect(
+      stepCard(page, 2).getByRole("link", { name: "https://warp.dev" }),
+    ).toBeVisible();
+
+    await sequenceEditor(page)
+      .getByRole("button", { name: editor.save })
+      .click();
+    const saved = sequenceEditor(page).getByRole("status");
+    await expect(saved).toHaveCount(1);
+    await expect(saved).toContainText("Saved as version 2.");
+
+    const stored = await readCurrentSequenceSteps(fixture.roleId);
+    expect(stored.map((step) => step.body)).toEqual([
+      '<p>The role, in full:<a href="https://warp.dev/careers/senior-sdr">https://warp.dev/careers/senior-sdr</a></p>',
+      '<p>And the company:<a href="https://warp.dev">https://warp.dev</a></p>',
+    ]);
+  });
+
+  // SC9's absent case. A pasted job description leaves no address, and this
+  // fixture's Company carries no domain, so neither control is rendered --
+  // rather than one that inserts nothing.
+  test("offers neither insert when the Role and the Company carry no address", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createOutreachFixture(
+      "warming",
+      syntheticSession.ids.memberId,
+      { approveRoleBrain: true },
+    );
+    await openEditor(page, fixture.roleId);
+
+    await expect(
+      stepCard(page, 1).getByRole("button", { name: editor.toolbar.link }),
+    ).toBeVisible();
+    await expect(
+      stepCard(page, 1).getByRole("button", {
+        name: editor.toolbar.jobDescription,
+      }),
+    ).toHaveCount(0);
+    await expect(
+      stepCard(page, 1).getByRole("button", {
+        name: editor.toolbar.companyWebsite,
+      }),
+    ).toHaveCount(0);
+  });
+
+  // SC9, and the reason both addresses are read by the sequence loader rather
+  // than beside the sending cards. This Role has no sending domain at all, so
+  // the sending half has nothing to show: the toolbar still carries both
+  // inserts, which it could not do if either came from the sending read.
+  test("offers both inserts on a Role whose sending half is not set up", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createOutreachFixture(
+      "no_domain",
+      syntheticSession.ids.memberId,
+      {
+        approveRoleBrain: true,
+        companyPrimaryDomain: "warp.dev",
+        jobDescriptionUrl: "https://warp.dev/careers/senior-sdr",
+      },
+    );
+    await openEditor(page, fixture.roleId);
+
+    await expect(
+      page.getByText(/no sending domain for this role yet/iu),
+    ).toBeVisible();
+    await expect(
+      stepCard(page, 1).getByRole("button", {
+        name: editor.toolbar.jobDescription,
+      }),
+    ).toBeVisible();
+    await expect(
+      stepCard(page, 1).getByRole("button", {
+        name: editor.toolbar.companyWebsite,
+      }),
+    ).toBeVisible();
+  });
+
   test("renders the editor legibly at a narrow viewport", async ({
     page,
     syntheticSession,

@@ -733,6 +733,33 @@ export function SequenceEditor({
     setLinkStepKey(step.key);
   }
 
+  /**
+   * SC9. Put one of the toolbar's own addresses in, without a dialog: the CPL
+   * chose the address by choosing the button, so there is nothing to type.
+   *
+   * The caret is read here rather than saved on the way in, the way the manual
+   * dialog saves it: pressing a button does not clear the selection inside the
+   * document, and with none the address lands at the end of the body.
+   */
+  function insertToolbarHref(step: EditorStep, href: string): void {
+    const element = step.bodyRef.current;
+    if (element === null) return;
+    const selection = window.getSelection();
+    const selected =
+      selection !== null &&
+      selection.rangeCount > 0 &&
+      element.contains(selection.getRangeAt(0).commonAncestorContainer)
+        ? selection.getRangeAt(0).cloneRange()
+        : null;
+    const range = selected ?? document.createRange();
+    if (selected === null) {
+      range.selectNodeContents(element);
+      range.collapse(false);
+    }
+    insertLink(range, href);
+    captureBody(step);
+  }
+
   function confirmLink(): void {
     const step = steps.find((entry) => entry.key === linkStepKey);
     const element = step?.bodyRef.current ?? null;
@@ -813,6 +840,7 @@ export function SequenceEditor({
               idPrefix={`${fieldId}-${entry.step.key}`}
               initialBody={entry.step.initialBody}
               key={entry.step.key}
+              linkInserts={view.linkInserts}
               onBodyInput={() => captureBody(entry.step)}
               onDayOffsetChange={(value) => {
                 setDayOffsets((current) => ({
@@ -821,6 +849,7 @@ export function SequenceEditor({
                 }));
                 setDirty(true);
               }}
+              onInsertHref={(href) => insertToolbarHref(entry.step, href)}
               onInsertLink={() => openLinkDialog(entry.step)}
               onRemove={() => removeStep(entry.step.key)}
               onSubjectChange={(value) => {

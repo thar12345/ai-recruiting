@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   allowedCampaignLinkSchemes,
   allowedCampaignTagNames,
+  campaignLinkHrefForDomain,
   campaignVariableNames,
   campaignVariableRegistry,
   findUnregisteredCampaignVariables,
@@ -103,5 +104,60 @@ describe("campaign copy policy", () => {
     const result = validateCampaignLinkHref("ftp://{company_name}.com");
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.refusal.code).toBe("link_contains_variable");
+  });
+});
+
+/**
+ * `screens.md` SC9. The toolbar's Company-website insert composes its address
+ * from a bare stored hostname, so the composition is the only place an insert
+ * could produce a body the save command would then refuse.
+ */
+describe("composing a campaign link from a Company's domain", () => {
+  it.each([
+    ["warp.dev", "https://warp.dev"],
+    ["  Warp.Dev  ", "https://warp.dev"],
+    ["careers.warp.co.uk", "https://careers.warp.co.uk"],
+    ["warp-labs.dev", "https://warp-labs.dev"],
+  ])("composes %s as %s", (domain, href) => {
+    expect(campaignLinkHrefForDomain(domain)).toBe(href);
+  });
+
+  // `https://https://warp.dev` is a URL whose host is `https`, so a value that
+  // already carries a scheme has to be refused before one is added rather than
+  // after: the composed address would otherwise satisfy the link policy and
+  // link somewhere nobody chose.
+  it.each([
+    ["", "empty"],
+    ["   ", "blank"],
+    ["https://warp.dev", "already carrying a scheme"],
+    ["warp.dev/careers", "carrying a path"],
+    ["warp.dev:443", "carrying a port"],
+    ["warp", "a single label"],
+    ["{company_name}.com", "a variable"],
+    ["-warp.dev", "a leading hyphen"],
+    ["warp .dev", "an inner space"],
+    [`${"a".repeat(250)}.dev`, "longer than DNS allows"],
+  ])("refuses %s, which is %s", (domain) => {
+    expect(campaignLinkHrefForDomain(domain)).toBeNull();
+  });
+
+  // The property the acceptance criterion turns on: whatever this composes,
+  // the link check the sanitiser runs accepts, so an inserted address can
+  // never come back as a refusal against copy a CPL did not type.
+  it("composes only addresses the link policy accepts", () => {
+    const composed = [
+      "warp.dev",
+      "careers.warp.co.uk",
+      "warp-labs.dev",
+      "a.b.c.d.example",
+    ].map((domain) => campaignLinkHrefForDomain(domain));
+
+    for (const href of composed) {
+      expect(href).not.toBeNull();
+      expect(validateCampaignLinkHref(href ?? "")).toStrictEqual({
+        href,
+        ok: true,
+      });
+    }
   });
 });

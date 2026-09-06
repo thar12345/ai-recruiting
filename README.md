@@ -153,7 +153,11 @@ the Role Brain is approved and the campaign is not launched, is the editor: an
 active Member writes two or three steps by hand and saves them, and every save
 appends a version. The body is a hand-built `contenteditable`; the stored copy
 crosses as the sanitiser's document model and is rendered as elements, because
-this deployable may neither inject nor parse markup. The server sanitiser is the
+this deployable may neither inject nor parse markup. Its toolbar inserts a
+link, a bullet list, and — when `private.load_campaign_sequence` carries them —
+the Role's job description address and the Company's website. Each of those two
+is one click, is resolved against the copy policy before it is offered, and is
+absent rather than empty when the Role or the Company has no such address. The server sanitiser is the
 authority on what may be stored, and its refusals name the step and the offending
 token against the field at fault. Every version the campaign has had is listed
 in the card's history sheet through `private.load_campaign_sequence_versions`,

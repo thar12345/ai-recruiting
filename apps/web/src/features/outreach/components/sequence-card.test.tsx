@@ -105,6 +105,7 @@ function view(
     currentVersionId: versionId,
     draft: null,
     generatedAt: now.toISOString(),
+    linkInserts: { companyDomainHref: null, jobDescriptionHref: null },
     roleBrainApproved: true,
     roleId,
     summaryLine,

@@ -50,9 +50,13 @@ export type OutreachFixtureState =
 export type OutreachFixture = Readonly<{
   companyId: string;
   companyName: string;
+  /** SC9. The Company's stored domain, when the fixture wrote one. */
+  companyPrimaryDomain: string | null;
   /** The Company page route, where the register shows the same rows. */
   companySlug: string;
   domainName: string | null;
+  /** SC9. The Role's job description address, when it arrived as a URL. */
+  jobDescriptionUrl: string | null;
   /**
    * The shipped readiness threshold, read from `app.sending_policy` rather than
    * restated. The gate's copy names the number in force, so a specification
@@ -133,11 +137,22 @@ export async function createOutreachFixture(
   memberId: string,
   options: Readonly<{
     approveRoleBrain?: boolean;
+    /** SC9. Give the Company a stored domain, so the toolbar can insert it. */
+    companyPrimaryDomain?: string;
+    /**
+     * SC9. Make the Role's job description one that arrived as a URL. Without
+     * it the Role has no job description at all, which is the state the
+     * toolbar's job-description insert is absent in.
+     */
+    jobDescriptionUrl?: string;
     researchCompanyBrain?: boolean;
   }> = {},
 ): Promise<OutreachFixture> {
   const approveRoleBrain = options.approveRoleBrain ?? false;
   const researchCompanyBrain = options.researchCompanyBrain ?? false;
+  const companyPrimaryDomain = options.companyPrimaryDomain ?? null;
+  const jobDescriptionUrl = options.jobDescriptionUrl ?? null;
+  const jobDescriptionVersionId = randomUUID();
   const roleBrainId = randomUUID();
   const roleBrainVersionId = randomUUID();
   const suffix = randomUUID().slice(0, 8);
@@ -221,9 +236,14 @@ export async function createOutreachFixture(
       await owner.query("set constraints all deferred");
 
       await owner.query(
-        `insert into app.companies (id, name, slug, time_zone, created_by_member_id)
-         values ($1::uuid, $2::text, $3::extensions.citext, 'America/New_York', $4::uuid)`,
-        [companyId, companyName, companySlug, memberId],
+        `insert into app.companies (
+           id, name, slug, primary_domain, time_zone, created_by_member_id
+         )
+         values (
+           $1::uuid, $2::text, $3::extensions.citext, $4::extensions.citext,
+           'America/New_York', $5::uuid
+         )`,
+        [companyId, companyName, companySlug, companyPrimaryDomain, memberId],
       );
       await owner.query(
         `insert into app.roles (
@@ -236,6 +256,33 @@ export async function createOutreachFixture(
          )`,
         [roleId, companyId, `sarah@${domainName}`, memberId],
       );
+
+      // SC9. A job description that arrived as a URL, which is the only shape
+      // that leaves an address for the toolbar to insert. Create Role writes
+      // this row through its own command; the fixture writes it directly
+      // because intake belongs to another slice.
+      if (jobDescriptionUrl !== null) {
+        await owner.query(
+          `insert into app.job_description_versions (
+             id, role_id, version_number, source_kind, source_url,
+             extracted_text, effective_text, fetch_status, fetched_at,
+             content_checksum, created_by_member_id
+           )
+           values (
+             $1::uuid, $2::uuid, 1, 'url', $3::text,
+             'One senior SDR.', 'One senior SDR.', 'succeeded'::app.work_status,
+             pg_catalog.transaction_timestamp(), 'outreach-fixture-jd-checksum',
+             $4::uuid
+           )`,
+          [jobDescriptionVersionId, roleId, jobDescriptionUrl, memberId],
+        );
+        await owner.query(
+          `update app.roles
+           set current_job_description_id = $2::uuid
+           where id = $1::uuid`,
+          [roleId, jobDescriptionVersionId],
+        );
+      }
 
       // `private.save_campaign_sequence` refuses a Role whose Brain nobody
       // approved, and approving one belongs to A2. The rows are written here
@@ -582,8 +629,10 @@ export async function createOutreachFixture(
   return Object.freeze({
     companyId,
     companyName,
+    companyPrimaryDomain,
     companySlug,
     domainName: hasDomain ? domainName : null,
+    jobDescriptionUrl,
     minimumHealthScore,
     roleId,
     warmedInboxEmail: hasWarmedInbox ? warmedInboxEmail : null,

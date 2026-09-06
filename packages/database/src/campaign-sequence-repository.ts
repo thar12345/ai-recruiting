@@ -45,6 +45,8 @@ const maximumIdempotencyKeyLength = 200;
 const maximumSubjectLength = 200;
 const maximumBodyLength = 10_000;
 const maximumMemberNameLength = 200;
+const maximumDomainLength = 253;
+const maximumUrlLength = 2_048;
 const maximumVersionNumber = 2_147_483_647;
 
 const loadKeys = Object.freeze([
@@ -54,8 +56,10 @@ const loadKeys = Object.freeze([
   "clientReviewedByName",
   "clientReviewedVersion",
   "clientReviewedVersionId",
+  "companyDomain",
   "currentVersion",
   "currentVersionId",
+  "jobDescriptionUrl",
   "launchedAt",
   "launchedVersionId",
   "lockVersion",
@@ -375,8 +379,17 @@ function mapSnapshot(
     ),
     clientReviewedVersion: mapVersion(row.clientReviewedVersion),
     clientReviewedVersionId: readNullableUuid(row.clientReviewedVersionId),
+    // Bounded, and nothing more. Whether either value may be linked to is the
+    // copy policy's question, asked once in `@provena/domain` on the way to
+    // the toolbar; what this adapter owes the caller is a value it can
+    // describe, which is a string within the length the column can hold.
+    companyDomain: readNullableText(row.companyDomain, maximumDomainLength),
     currentVersion: mapVersion(row.currentVersion),
     currentVersionId: readNullableUuid(row.currentVersionId),
+    jobDescriptionUrl: readNullableText(
+      row.jobDescriptionUrl,
+      maximumUrlLength,
+    ),
     launchedAt: readNullableDate(row.launchedAt),
     launchedVersionId: readNullableUuid(row.launchedVersionId),
     lockVersion: readNullableBigInt(row.lockVersion),
@@ -470,6 +483,8 @@ export function createCampaignSequenceRepository(
             loaded.client_reviewed_at as "clientReviewedAt",
             loaded.client_reviewed_by_name as "clientReviewedByName",
             loaded.role_brain_approved as "roleBrainApproved",
+            loaded.job_description_url as "jobDescriptionUrl",
+            loaded.company_domain as "companyDomain",
             loaded.current_version_json as "currentVersion",
             loaded.client_reviewed_version_json as "clientReviewedVersion"
           from private.load_campaign_sequence(
