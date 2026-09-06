@@ -1,9 +1,9 @@
 # Provena OS in Codex cloud
 
-**Status:** Managed Node/pnpm setup and Chromium launch verified. Additional CLI
-version checks pass in managed setup; final maintenance verification is pending.
-Docker is blocked by platform permissions. Agent-phase GitHub authentication
-and an end-to-end CI repair still need verification.<br>
+**Status:** Managed setup and maintenance completed successfully with all CLI
+version checks and Chromium launch. Docker is blocked by platform permissions.
+Agent-phase GitHub authentication and an end-to-end CI repair still need
+verification.<br>
 **Last updated:** September 6, 2026
 
 ## What the managed runtime can do
