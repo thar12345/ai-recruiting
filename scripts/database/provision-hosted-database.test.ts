@@ -571,7 +571,7 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
             rows: [
               {
                 current_revision: "20260905211702",
-                minimum_runtime_revision: "20260904130000",
+                minimum_runtime_revision: "20260904190000",
               },
             ],
           };
@@ -632,7 +632,7 @@ test("limits the migrator role to the protected migration-state read", async () 
           rows: [
             {
               current_revision: inventory.at(-1)?.version,
-              minimum_runtime_revision: "20260904130000",
+              minimum_runtime_revision: "20260904190000",
             },
           ],
         };
