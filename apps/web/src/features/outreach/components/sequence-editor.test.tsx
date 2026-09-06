@@ -19,6 +19,7 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import { SequenceEditor } from "./sequence-editor";
 import type { SequenceMutationState } from "@/features/outreach/sequence-action-state";
 import type {
+  CampaignSequenceLinkInsertsView,
   CampaignSequenceStepView,
   CampaignSequenceView,
 } from "@/features/outreach/sequence-view-model";
@@ -96,6 +97,10 @@ function view(
     step(3, 7, null),
   ],
   paused = false,
+  linkInserts: CampaignSequenceLinkInsertsView = {
+    companyDomainHref: null,
+    jobDescriptionHref: null,
+  },
 ): CampaignSequenceView {
   return Object.freeze({
     campaignId: "22222222-2222-4222-8222-222222222222",
@@ -114,6 +119,7 @@ function view(
     }),
     currentVersionId: versionId,
     generatedAt: "2026-09-04T12:00:00.000Z",
+    linkInserts,
     roleBrainApproved: true,
     roleId,
     summaryLine: paused
@@ -591,5 +597,143 @@ describe("redrafting one step", () => {
         name: sequence.redraft.step,
       }),
     ).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * `screens.md` SC9. Two addresses a CPL would otherwise leave the editor to
+ * look up, each one click away.
+ *
+ * A control is absent rather than disabled when there is no address to insert:
+ * the view resolved both against the copy policy already, so a button that is
+ * rendered always carries an `href` the save command accepts.
+ */
+describe("the toolbar's link inserts", () => {
+  const inserts = {
+    companyDomainHref: "https://warp.dev",
+    jobDescriptionHref: "https://warp.dev/careers/senior-sdr",
+  };
+
+  /** The bodies the form posted, as the editor serialised them. */
+  function postedBodies(): readonly string[] {
+    const call = actions.saveCampaignSequenceAction.mock.calls.at(-1);
+    const formData: unknown = call?.[1];
+    if (!(formData instanceof FormData)) throw new Error("no save was posted");
+    const steps: unknown = JSON.parse(String(formData.get("steps")));
+    if (!Array.isArray(steps)) throw new Error("no steps were posted");
+    return steps.map((entry: { body: string }) => entry.body);
+  }
+
+  it("offers neither insert when there is no address to insert", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view()} />);
+
+    expect(
+      within(stepCard(1)).queryByRole("button", {
+        name: sequence.editor.toolbar.jobDescription,
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(stepCard(1)).queryByRole("button", {
+        name: sequence.editor.toolbar.companyWebsite,
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers each insert independently of the other", () => {
+    renderWithIntl(
+      <SequenceEditor
+        preview={previewContext}
+        view={view(undefined, false, {
+          companyDomainHref: "https://warp.dev",
+          jobDescriptionHref: null,
+        })}
+      />,
+    );
+
+    expect(
+      within(stepCard(1)).queryByRole("button", {
+        name: sequence.editor.toolbar.jobDescription,
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(stepCard(1)).getByRole("button", {
+        name: sequence.editor.toolbar.companyWebsite,
+      }),
+    ).toBeVisible();
+  });
+
+  // The proof at this layer: the inserted anchor survives the browser
+  // sanitiser into the canonical body the form posts. A body the policy
+  // refused would have no canonical form, and the editor would post the
+  // document's own markup instead.
+  it.each([
+    ["jobDescription", "https://warp.dev/careers/senior-sdr"],
+    ["companyWebsite", "https://warp.dev"],
+  ] as const)(
+    "inserts the %s address as a link the policy keeps",
+    async (control, href) => {
+      renderWithIntl(
+        <SequenceEditor
+          preview={previewContext}
+          view={view(undefined, false, inserts)}
+        />,
+      );
+
+      fireEvent.click(
+        within(stepCard(1)).getByRole("button", {
+          name: sequence.editor.toolbar[control],
+        }),
+      );
+
+      const body = within(stepCard(1)).getByRole("textbox", {
+        name: sequence.editor.bodyLabel,
+      });
+      const anchor = body.querySelector("a");
+      expect(anchor?.getAttribute("href")).toBe(href);
+      expect(anchor?.textContent).toBe(href);
+
+      await save(savedState);
+      expect(postedBodies()[0]).toContain(`<a href="${href}">${href}</a>`);
+    },
+  );
+
+  // The Outreach tab builds the preview context with no senders when the
+  // sending read failed. Both inserts come from the sequence read, so a sending
+  // half that could not be read must not take either of them away.
+  it("keeps both inserts when the sending half could not be read", () => {
+    renderWithIntl(
+      <SequenceEditor
+        preview={{ ...previewContext, senders: [] }}
+        view={view(undefined, false, inserts)}
+      />,
+    );
+
+    expect(
+      within(stepCard(1)).getByRole("button", {
+        name: sequence.editor.toolbar.jobDescription,
+      }),
+    ).toBeVisible();
+    expect(
+      within(stepCard(1)).getByRole("button", {
+        name: sequence.editor.toolbar.companyWebsite,
+      }),
+    ).toBeVisible();
+  });
+
+  it("marks the sequence unsaved as soon as an address is inserted", () => {
+    renderWithIntl(
+      <SequenceEditor
+        preview={previewContext}
+        view={view(undefined, false, inserts)}
+      />,
+    );
+
+    expect(screen.getByText(sequence.editor.saved)).toBeVisible();
+    fireEvent.click(
+      within(stepCard(1)).getByRole("button", {
+        name: sequence.editor.toolbar.companyWebsite,
+      }),
+    );
+    expect(screen.getByText(sequence.editor.unsaved)).toBeVisible();
   });
 });

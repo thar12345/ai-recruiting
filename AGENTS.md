@@ -58,7 +58,13 @@ tab reads the stored sequence and, once the Role Brain is approved and the
 campaign is not launched, is the editor: an active Member writes two or three
 steps by hand and saves them through `saveCampaignSequenceAction`, and every
 save appends a version. The body is a hand-built `contenteditable` with a link
-and a bullet-list button; the stored copy crosses as the sanitiser's document
+and a bullet-list button, and with one-click inserts for the Role's job
+description address and the Company's website whenever
+`private.load_campaign_sequence` carries them: it projects the address only
+when the job description arrived as a URL, and the Company's domain bare, and
+`campaignLinkHrefForDomain` in `packages/domain` composes the `https:` address
+the toolbar inserts, so a control is absent rather than inserting a link the
+save command would refuse. The stored copy crosses as the sanitiser's document
 model and is rendered as elements, because this deployable may not inject or
 parse markup. A save posts the canonical form when the browser can produce one
 and the document's own markup when it cannot, and the server sanitiser is the

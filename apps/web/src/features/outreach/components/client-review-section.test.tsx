@@ -91,6 +91,7 @@ function view(clientReview: CampaignClientReviewView): CampaignSequenceView {
     currentVersionId: versionId,
     draft: null,
     generatedAt: "2026-09-04T12:00:00.000Z",
+    linkInserts: { companyDomainHref: null, jobDescriptionHref: null },
     roleBrainApproved: true,
     roleId,
     summaryLine: Object.freeze({

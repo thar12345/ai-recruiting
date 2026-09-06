@@ -29,6 +29,7 @@ export {
   allowedCampaignTagNames,
   campaignBodyMaximumCharacters,
   campaignBodyMaximumMarkupTokens,
+  campaignLinkHrefForDomain,
   campaignSubjectMaximumCharacters,
   campaignVariableNames,
   campaignVariableRegistry,

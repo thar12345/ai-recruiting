@@ -347,6 +347,7 @@ export {
   campaignBodyMaximumCharacters,
   campaignBodyMaximumMarkupTokens,
   campaignCopyConformanceCases,
+  campaignLinkHrefForDomain,
   campaignMaximumDayOffset,
   campaignMaximumStepCount,
   campaignMinimumStepCount,

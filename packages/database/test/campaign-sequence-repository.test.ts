@@ -62,8 +62,10 @@ const loadedRow = Object.freeze({
   clientReviewedByName: "Sam Whitfield",
   clientReviewedVersion: null,
   clientReviewedVersionId: versionId,
+  companyDomain: "warp.dev",
   currentVersion: storedVersion,
   currentVersionId: versionId,
+  jobDescriptionUrl: "https://warp.dev/careers/senior-sdr",
   launchedAt: null,
   launchedVersionId: null,
   lockVersion: 4n,
@@ -147,6 +149,7 @@ describe("reading a stored sequence", () => {
         clientReviewedByName: "Sam Whitfield",
         clientReviewedVersion: null,
         clientReviewedVersionId: versionId,
+        companyDomain: "warp.dev",
         currentVersion: {
           authorName: "Sam Whitfield",
           companyBrainVersionId: null,
@@ -176,6 +179,7 @@ describe("reading a stored sequence", () => {
           versionNumber: 4,
         },
         currentVersionId: versionId,
+        jobDescriptionUrl: "https://warp.dev/careers/senior-sdr",
         launchedAt: null,
         launchedVersionId: null,
         lockVersion: 4n,
@@ -183,6 +187,30 @@ describe("reading a stored sequence", () => {
         status: "draft",
       },
     });
+  });
+
+  // SC9. Both are facts about the Role rather than about its copy, so a Role
+  // with a pasted job description and a Company with no domain read as absent
+  // rather than as a read that could not answer.
+  it("reads an absent job description address and an absent domain", async () => {
+    const { port } = repository([
+      { ...loadedRow, companyDomain: null, jobDescriptionUrl: null },
+    ]);
+    const result = await port.loadCampaignSequence(actor, roleId);
+    expect(
+      result.outcome === "loaded"
+        ? [result.snapshot.companyDomain, result.snapshot.jobDescriptionUrl]
+        : null,
+    ).toEqual([null, null]);
+  });
+
+  it("refuses a stored domain longer than a hostname can be", async () => {
+    const { port } = repository([
+      { ...loadedRow, companyDomain: "a".repeat(254) },
+    ]);
+    await expect(port.loadCampaignSequence(actor, roleId)).rejects.toThrow(
+      safeDatabaseError,
+    );
   });
 
   // CS1 stopped `setup_role_sending` writing an empty version 1, and the rows

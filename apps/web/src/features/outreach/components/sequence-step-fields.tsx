@@ -3,7 +3,13 @@
 import { memo, useId, type ReactNode, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 
-import { LinkIcon, ListIcon, Trash2Icon } from "lucide-react";
+import {
+  Building2Icon,
+  FileTextIcon,
+  LinkIcon,
+  ListIcon,
+  Trash2Icon,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +23,7 @@ import {
   campaignBodyClassName,
   campaignBodyContent,
 } from "@/features/outreach/components/campaign-body-content";
+import type { CampaignSequenceLinkInsertsView } from "@/features/outreach/sequence-view-model";
 import type { CampaignBodyModel } from "@provena/domain";
 
 /**
@@ -103,8 +110,10 @@ export function SequenceStepFields({
   dayOffset,
   idPrefix,
   initialBody,
+  linkInserts,
   onBodyInput,
   onDayOffsetChange,
+  onInsertHref,
   onInsertLink,
   onRemove,
   onSubjectChange,
@@ -122,8 +131,14 @@ export function SequenceStepFields({
   idPrefix: string;
   /** Read once: after mount the browser owns the document, not React. */
   initialBody: CampaignBodyModel;
+  /**
+   * SC9. Each address is already an `href` the copy policy accepts, so a null
+   * is a control that is not rendered rather than one that inserts nothing.
+   */
+  linkInserts: CampaignSequenceLinkInsertsView;
   onBodyInput: () => void;
   onDayOffsetChange: (value: string) => void;
+  onInsertHref: (href: string) => void;
   onInsertLink: () => void;
   onRemove: () => void;
   onSubjectChange: (value: string) => void;
@@ -146,6 +161,9 @@ export function SequenceStepFields({
   const subjectId = sequenceStepFieldInputId(idPrefix, "subject");
   const bodyId = sequenceStepFieldInputId(idPrefix, "body");
   const isFirst = position === 1;
+  // Read out of the object so each stays narrowed inside the handler that
+  // inserts it; a property access would widen back to `string | null` there.
+  const { companyDomainHref, jobDescriptionHref } = linkInserts;
 
   return (
     <section
@@ -246,6 +264,32 @@ export function SequenceStepFields({
             <ListIcon data-icon="inline-start" aria-hidden="true" />
             {t("editor.toolbar.bulletList")}
           </Button>
+          {/* SC9. The two addresses a CPL would otherwise leave the editor to
+              find. Each is absent rather than disabled when the Role or the
+              Company has no such address: there is nothing to explain, and a
+              disabled control would imply there is. */}
+          {jobDescriptionHref === null ? null : (
+            <Button
+              onClick={() => onInsertHref(jobDescriptionHref)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              <FileTextIcon data-icon="inline-start" aria-hidden="true" />
+              {t("editor.toolbar.jobDescription")}
+            </Button>
+          )}
+          {companyDomainHref === null ? null : (
+            <Button
+              onClick={() => onInsertHref(companyDomainHref)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              <Building2Icon data-icon="inline-start" aria-hidden="true" />
+              {t("editor.toolbar.companyWebsite")}
+            </Button>
+          )}
         </div>
         <SequenceBodyDocument
           bodyRef={bodyRef}

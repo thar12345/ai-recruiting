@@ -2097,7 +2097,9 @@
           "toolbarLabel": "Formatting",
           "toolbar": {
             "link": "Link",
-            "bulletList": "Bullet list"
+            "bulletList": "Bullet list",
+            "jobDescription": "Job description",
+            "companyWebsite": "Company website"
           },
           "link": {
             "title": "Insert a link",

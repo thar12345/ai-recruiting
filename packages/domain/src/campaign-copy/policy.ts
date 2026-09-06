@@ -181,3 +181,42 @@ export function validateCampaignLinkHref(href: string): CampaignLinkResult {
 
   return Object.freeze({ href: trimmed, ok: true });
 }
+
+/**
+ * A hostname, as `app.companies.primary_domain` holds one. Labels of letters,
+ * digits and inner hyphens, at least two of them, and no port, path or scheme;
+ * the same shape Create Role validates a typed domain against, so the two
+ * cannot disagree about what counts as a Company's domain.
+ */
+const hostnamePattern =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/u;
+
+/** DNS's own ceiling, which the stored column is already checked against. */
+const hostnameMaximumCharacters = 253;
+
+/**
+ * The `href` a one-click insert of a Company's domain writes, or null when the
+ * stored value is not a domain. `screens.md` SC9.
+ *
+ * The domain is stored bare, so the toolbar has to add the scheme. It is added
+ * only after the hostname is recognised, because adding it first would compose
+ * a URL that parses and means something else: `https://https://warp.dev` is a
+ * valid URL whose host is `https`, and the link policy would accept it. The
+ * composed address then goes through `validateCampaignLinkHref` anyway, so the
+ * one function that decides what a body may link to is the one that decides
+ * what this may insert.
+ *
+ * Null means there is nothing to insert, and the control is hidden rather than
+ * inserting an empty link.
+ */
+export function campaignLinkHrefForDomain(domain: string): string | null {
+  const hostname = domain.trim().toLowerCase();
+  if (
+    hostname.length > hostnameMaximumCharacters ||
+    !hostnamePattern.test(hostname)
+  ) {
+    return null;
+  }
+  const result = validateCampaignLinkHref(`https://${hostname}`);
+  return result.ok ? result.href : null;
+}
