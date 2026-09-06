@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { notFound } from "next/navigation";
 
+import { loadCompanyBrainPanelData } from "@/features/company-brain/company-brain-data";
 import {
   RoleOverviewScreen,
   type RoleOverviewModel,
@@ -28,6 +29,10 @@ export default async function RoleOverviewPage(
     throw new Error("Role Brain data is unavailable.");
   }
 
+  const companyBrainState = await loadCompanyBrainPanelData(
+    state.view.companyId,
+  );
+
   const model = Object.freeze({
     lifecycleStatus: state.view.status,
     setup: Object.freeze({
@@ -47,6 +52,12 @@ export default async function RoleOverviewPage(
     <RoleOverviewScreen
       companyName={state.view.companyName}
       companySlug={state.view.companySlug}
+      companyBrainAvailability={
+        companyBrainState.status === "ready" &&
+        companyBrainState.view.content.state !== "absent"
+          ? "available"
+          : "unavailable"
+      }
       detailsAvailability="unavailable"
       model={model}
       readiness={state.view.readiness}
