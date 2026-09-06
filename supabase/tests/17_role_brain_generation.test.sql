@@ -1,6 +1,15 @@
 begin;
 
-select plan(33);
+select plan(47);
+
+select ok(
+  exists (
+    select 1 from app.schema_revisions
+    where revision = '20260904180000'
+      and minimum_runtime_revision = '20260904180000'
+  ),
+  'Role Brain recovery advances the runtime floor for fenced worker calls'
+);
 
 select ok(
   exists (
@@ -11,14 +20,36 @@ select ok(
   'Role Brain generation records an additive schema revision'
 );
 
+select ok(
+  exists (
+    select 1 from app.schema_revisions
+    where revision = '20260904170000'
+      and minimum_runtime_revision = '20260827114317'
+  ),
+  'Role Brain provider failures record an additive schema revision'
+);
+
+select ok(
+  pg_catalog.pg_get_functiondef(
+    'private.fail_role_brain_generation(uuid,uuid,uuid,text,boolean)'::pg_catalog.regprocedure
+  ) like '%fail_role_brain_generation_legacy_20260904170000%'
+  and pg_catalog.pg_get_functiondef(
+    'private.fail_role_brain_generation_legacy_20260904170000(uuid,uuid,text,boolean)'::pg_catalog.regprocedure
+  ) like all(array[
+    '%provider_credits_exhausted%', '%provider_incomplete%',
+    '%provider_permission_denied%'
+  ]),
+  'generation accepts every newly persisted provider failure code'
+);
+
 select is(
   (
     select pg_catalog.count(*)::integer
     from pg_catalog.unnest(array[
       'private.request_role_brain_generation(uuid,uuid,uuid,uuid,uuid,uuid)',
-      'private.claim_role_brain_generation(uuid)',
-      'private.complete_role_brain_generation(uuid,uuid,uuid,jsonb,jsonb,integer,integer,bigint)',
-      'private.fail_role_brain_generation(uuid,uuid,text,boolean)',
+      'private.claim_role_brain_generation(uuid,uuid,integer)',
+      'private.complete_role_brain_generation(uuid,uuid,uuid,uuid,jsonb,jsonb,integer,integer,bigint)',
+      'private.fail_role_brain_generation(uuid,uuid,uuid,text,boolean)',
       'private.dead_letter_role_brain_generation(uuid)',
       'private.load_role_brain_generation_state(uuid,uuid,uuid)',
       'private.claim_outbox_events(integer,integer,text,uuid,text[])',
@@ -53,9 +84,9 @@ select is(
   (
     select pg_catalog.count(*)::integer
     from pg_catalog.unnest(array[
-      'private.claim_role_brain_generation(uuid)',
-      'private.complete_role_brain_generation(uuid,uuid,uuid,jsonb,jsonb,integer,integer,bigint)',
-      'private.fail_role_brain_generation(uuid,uuid,text,boolean)',
+      'private.claim_role_brain_generation(uuid,uuid,integer)',
+      'private.complete_role_brain_generation(uuid,uuid,uuid,uuid,jsonb,jsonb,integer,integer,bigint)',
+      'private.fail_role_brain_generation(uuid,uuid,uuid,text,boolean)',
       'private.dead_letter_role_brain_generation(uuid)',
       'private.claim_outbox_events(integer,integer,text,uuid,text[])',
       'private.mark_outbox_published(uuid,uuid,uuid,timestamptz)',
@@ -243,7 +274,9 @@ select throws_ok(
 
 create temporary table generation_claim on commit drop as
 select * from private.claim_role_brain_generation(
-  (select job_id from generation_request)
+  (select job_id from generation_request),
+  '00000000-0000-4000-8000-000000001786',
+  120
 );
 
 select is((select outcome from generation_claim limit 1), 'claimed',
@@ -290,6 +323,7 @@ create temporary table generation_completion on commit drop as
 select * from private.complete_role_brain_generation(
   (select job_id from generation_request),
   (select ai_run_id from generation_request),
+  '00000000-0000-4000-8000-000000001786',
   '00000000-0000-4000-8000-000000001751',
   '{"synthetic":"structured-output"}'::jsonb,
   (select value from grounded_draft),
@@ -344,6 +378,7 @@ select is(
     select outcome from private.complete_role_brain_generation(
       (select job_id from generation_request),
       (select ai_run_id from generation_request),
+      '00000000-0000-4000-8000-000000001786',
       '00000000-0000-4000-8000-000000001751',
       '{"synthetic":"structured-output"}'::jsonb,
       (select value from grounded_draft),
@@ -388,6 +423,7 @@ select throws_ok(
   $$select * from private.complete_role_brain_generation(
     (select job_id from generation_request),
     (select ai_run_id from generation_request),
+    '00000000-0000-4000-8000-000000001786',
     '00000000-0000-4000-8000-000000001751',
     '{"synthetic":"structured-output"}'::jsonb,
     pg_catalog.jsonb_set(
@@ -412,7 +448,122 @@ select is(
   0,
   'a not-covered salary section persists with zero salary items'
 );
-
+insert into app.roles (id, company_id, title, status, weekly_approval_target,
+  created_by_member_id) values ('00000000-0000-4000-8000-000000001732',
+  '00000000-0000-4000-8000-000000001721', 'Recovery Role', 'draft', 3,
+  '00000000-0000-4000-8000-000000001711');
+insert into app.role_brains (id, role_id) values (
+  '00000000-0000-4000-8000-000000001742',
+   '00000000-0000-4000-8000-000000001732');
+insert into app.intake_transcripts (id, role_id, version_number, source_kind,
+  raw_text, captured_at,
+  content_checksum, created_by_member_id
+) values ('00000000-0000-4000-8000-000000001753',
+  '00000000-0000-4000-8000-000000001732', 1, 'granola_paste',
+  'Manager: Version one.', '2026-09-02 13:00:00+00',
+  pg_catalog.repeat('c', 64), '00000000-0000-4000-8000-000000001711');
+insert into app.transcript_lines (id, transcript_id, line_number, speaker_label,
+  text, content_checksum) values ('00000000-0000-4000-8000-000000001755',
+  '00000000-0000-4000-8000-000000001753', 1, 'Manager', 'Version one.',
+  pg_catalog.repeat('d', 64));
+create temporary table recovery_v1 on commit drop as
+select * from private.request_role_brain_generation(
+  '00000000-0000-4000-8000-000000001711', '00000000-0000-4000-8000-000000001701',
+  '00000000-0000-4000-8000-000000001732', '00000000-0000-4000-8000-000000001753',
+  '00000000-0000-4000-8000-000000001762', '00000000-0000-4000-8000-000000001772');
+insert into app.intake_transcripts (id, role_id, version_number, source_kind,
+  raw_text, captured_at,
+  content_checksum, created_by_member_id
+) values ('00000000-0000-4000-8000-000000001754',
+  '00000000-0000-4000-8000-000000001732', 2, 'granola_paste',
+  'Manager: Version two.', '2026-09-02 14:00:00+00',
+  pg_catalog.repeat('e', 64), '00000000-0000-4000-8000-000000001711');
+insert into app.transcript_lines (id, transcript_id, line_number, speaker_label,
+  text, content_checksum) values ('00000000-0000-4000-8000-000000001756',
+  '00000000-0000-4000-8000-000000001754', 1, 'Manager', 'Version two.',
+  pg_catalog.repeat('f', 64));
+select results_eq($$select generation_status, generation_error_code from
+    private.load_role_brain_generation_state(
+      '00000000-0000-4000-8000-000000001711', '00000000-0000-4000-8000-000000001701',
+      '00000000-0000-4000-8000-000000001732') limit 1$$,
+  $$values ('cancelled'::text, 'stale_superseded'::text)$$,
+  'a newer transcript projects the pending extraction as recoverable');
+select is((select outcome from private.claim_role_brain_generation(
+    (select job_id from recovery_v1), '00000000-0000-4000-8000-000000001787', 120)
+  limit 1), 'stale',
+  'claim retires superseded work without returning sensitive provider input');
+select results_eq(
+  $$select job_row.status::text, run_row.status::text,
+      job_row.error_code, run_row.error_code
+    from app.job_runs as job_row join app.ai_runs as run_row
+      on run_row.id = (job_row.input_json ->> 'aiRunId')::uuid
+    where job_row.id = (select job_id from recovery_v1)$$,
+  $$values ('cancelled'::text, 'cancelled'::text,
+    'stale_superseded'::text, 'stale_superseded'::text)$$,
+  'supersession atomically preserves and terminalizes the old Job and AI Run'
+);
+select is((select source_id from app.ai_run_sources
+    where ai_run_id = (select ai_run_id from recovery_v1)),
+  '00000000-0000-4000-8000-000000001753'::uuid,
+  'terminal recovery retains the old transcript source pin');
+create temporary table recovery_v2 on commit drop as
+select * from private.request_role_brain_generation(
+  '00000000-0000-4000-8000-000000001711', '00000000-0000-4000-8000-000000001701',
+  '00000000-0000-4000-8000-000000001732', '00000000-0000-4000-8000-000000001754',
+  '00000000-0000-4000-8000-000000001763', '00000000-0000-4000-8000-000000001773');
+select results_eq($$select attempt_number, input_json ->> 'predecessorJobId'
+    from app.job_runs where id = (select job_id from recovery_v2)$$,
+  $$select 2, (select job_id::text from recovery_v1)$$,
+  'a fresh request after claim retirement retains predecessor lineage');
+select results_eq($$select outcome, job_id from private.request_role_brain_generation(
+    '00000000-0000-4000-8000-000000001711', '00000000-0000-4000-8000-000000001701',
+    '00000000-0000-4000-8000-000000001732', '00000000-0000-4000-8000-000000001754',
+    '00000000-0000-4000-8000-000000001763',
+    '00000000-0000-4000-8000-000000001773')$$,
+  $$select 'replayed'::text, job_id from recovery_v2$$,
+  'the fresh request replays the same successor while it is active'
+);
+create temporary table recovery_claim on commit drop as
+select * from private.claim_role_brain_generation((select job_id from recovery_v2),
+  '00000000-0000-4000-8000-000000001788', 120);
+update app.job_runs set lease_expires_at = pg_catalog.transaction_timestamp()
+  - interval '1 second'
+where id = (select job_id from recovery_v2);
+create temporary table recovery_v3 on commit drop as
+select * from private.request_role_brain_generation(
+  '00000000-0000-4000-8000-000000001711', '00000000-0000-4000-8000-000000001701',
+  '00000000-0000-4000-8000-000000001732', '00000000-0000-4000-8000-000000001754',
+  '00000000-0000-4000-8000-000000001764', '00000000-0000-4000-8000-000000001774');
+select results_eq(
+  $$select attempt_number, input_json ->> 'predecessorJobId'
+    from app.job_runs where id = (select job_id from recovery_v3)$$,
+  $$select 3, (select job_id::text from recovery_v2)$$,
+  'an expired claim is retired before one lineage-linked successor is created'
+);
+select is((select outcome from private.complete_role_brain_generation(
+    (select job_id from recovery_v2), (select ai_run_id from recovery_v2),
+    '00000000-0000-4000-8000-000000001788',
+    '00000000-0000-4000-8000-000000001754', '{}'::jsonb, '{}'::jsonb,
+    0, 0, 0
+  )), 'stale',
+  'late completion from the retired claim cannot create a Brain version'
+);
+select is((select pg_catalog.count(*)::integer from app.role_brain_versions
+    where role_brain_id = '00000000-0000-4000-8000-000000001742'), 0,
+  'recovery itself never reports or persists successful extraction'
+);
+select is((select outcome from private.request_role_brain_generation(
+    '00000000-0000-4000-8000-000000001711', '00000000-0000-4000-8000-000000001701',
+    '00000000-0000-4000-8000-000000001732', '00000000-0000-4000-8000-000000001754',
+    '00000000-0000-4000-8000-000000001765',
+    '00000000-0000-4000-8000-000000001775')), 'idempotency_conflict',
+  'a healthy successor cannot be stolen by another recovery request'
+);
+select is((select pg_catalog.count(*)::integer from app.job_runs
+   where subject_id = '00000000-0000-4000-8000-000000001742'
+     and status in ('pending', 'processing')), 1,
+  'recovery and replay leave at most one active generation job'
+);
 select * from finish();
 
 rollback;

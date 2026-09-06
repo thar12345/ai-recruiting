@@ -16,7 +16,7 @@ describe("schema compatibility", () => {
   it.each([
     {
       currentRevision: MIN_SCHEMA_REVISION,
-      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+      minimumRuntimeRevision: MIN_SCHEMA_REVISION,
     },
     {
       currentRevision: MAX_SCHEMA_REVISION,
@@ -29,12 +29,12 @@ describe("schema compatibility", () => {
     expect(Object.isFrozen(result)).toBe(true);
   });
 
-  it("requires the corrected Strategy agent grounding for the web runtime", () => {
+  it("requires Role Brain diff recovery for the web runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260904080001",
-          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          currentRevision: "20260904200000",
+          minimumRuntimeRevision: MIN_SCHEMA_REVISION,
         },
         WEB_MIN_SCHEMA_REVISION,
       ),
@@ -43,13 +43,13 @@ describe("schema compatibility", () => {
       evaluateSchemaCompatibility(
         {
           currentRevision: WEB_MIN_SCHEMA_REVISION,
-          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          minimumRuntimeRevision: MIN_SCHEMA_REVISION,
         },
         WEB_MIN_SCHEMA_REVISION,
       ),
     ).toEqual({
       currentRevision: WEB_MIN_SCHEMA_REVISION,
-      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+      minimumRuntimeRevision: MIN_SCHEMA_REVISION,
       status: "compatible",
     });
   });
@@ -95,15 +95,15 @@ describe("schema compatibility", () => {
       minimumRuntimeRevision: "20260827114316",
     },
     {
-      currentRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
-      minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+      currentRevision: "20260827114317",
+      minimumRuntimeRevision: "20260827114317",
     },
     {
       currentRevision: revisionBeyondMaximum,
       minimumRuntimeRevision: revisionBeyondMaximum,
     },
     {
-      currentRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+      currentRevision: MIN_SCHEMA_REVISION,
       minimumRuntimeRevision: MAX_SCHEMA_REVISION,
     },
   ])(

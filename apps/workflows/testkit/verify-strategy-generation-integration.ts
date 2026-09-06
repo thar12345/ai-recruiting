@@ -5,8 +5,10 @@ import type { OutboxEventPublisherPort } from "@provena/application";
 import {
   approveStrategy,
   confirmStrategyChangeProposal,
+  editRoleBrain,
   editStrategy,
   loadApprovedStrategyForSourcing,
+  loadRoleBrainApproval,
   loadStrategyConversation,
   loadStrategyWorkspace,
   requestStrategyGeneration,
@@ -18,6 +20,7 @@ import {
   type StrategyCriteriaV1,
 } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
+import { roleBrainSections } from "@provena/domain";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
@@ -53,6 +56,8 @@ interface StrategyFixture {
   readonly promptId: string;
   readonly promptVersionNumber: number;
   readonly roleBrainAntiPatternItemId: string;
+  readonly roleBrainEditCorrelationId: string;
+  readonly roleBrainEditIdempotencyKey: string;
   readonly roleBrainId: string;
   readonly roleBrainMustHaveItemId: string;
   readonly roleBrainVersionId: string;
@@ -107,6 +112,8 @@ function createFixture(): StrategyFixture {
     promptId,
     promptVersionNumber: Number.parseInt(promptId.slice(0, 7), 16) + 1,
     roleBrainAntiPatternItemId: randomUUID(),
+    roleBrainEditCorrelationId: randomUUID(),
+    roleBrainEditIdempotencyKey: randomUUID(),
     roleBrainId: randomUUID(),
     roleBrainMustHaveItemId: randomUUID(),
     roleBrainVersionId: randomUUID(),
@@ -513,6 +520,7 @@ async function removeFixture(
           fixture.approvalCorrelationId,
           fixture.correlationId,
           fixture.directEditCorrelationId,
+          fixture.roleBrainEditCorrelationId,
           fixture.strategyApprovalCorrelationId,
         ],
       ],
@@ -527,6 +535,7 @@ async function removeFixture(
           fixture.agentIdempotencyKey,
           fixture.directEditIdempotencyKey,
           fixture.idempotencyKey,
+          fixture.roleBrainEditIdempotencyKey,
           fixture.strategyApprovalIdempotencyKey,
         ],
         [
@@ -535,6 +544,7 @@ async function removeFixture(
           `strategy.edit:${fixture.memberId}:${fixture.strategyId}`,
           `strategy.proposal_confirm:${fixture.memberId}:${fixture.strategyId}`,
           `strategy.generate:${fixture.memberId}:${fixture.strategyId}`,
+          `role_brain.edit:${fixture.memberId}:${fixture.roleId}`,
         ],
       ],
     );
@@ -573,24 +583,31 @@ async function removeFixture(
     await owner.query(
       `delete from app.role_brain_item_evidence
        where role_brain_item_id in (
-         select item_row.id from app.role_brain_items as item_row
-         where item_row.role_brain_version_id = $1::uuid
+         select item_row.id
+         from app.role_brain_items as item_row
+         join app.role_brain_versions as version_row
+           on version_row.id = item_row.role_brain_version_id
+         where version_row.role_brain_id = $1::uuid
        )`,
-      [fixture.roleBrainVersionId],
+      [fixture.roleBrainId],
     );
     await owner.query(
       `delete from app.role_brain_approvals
-       where role_brain_version_id = $1::uuid`,
-      [fixture.roleBrainVersionId],
+       where role_brain_version_id in (
+         select id from app.role_brain_versions where role_brain_id = $1::uuid
+       )`,
+      [fixture.roleBrainId],
     );
     await owner.query(
       `delete from app.role_brain_items
-       where role_brain_version_id = $1::uuid`,
-      [fixture.roleBrainVersionId],
+       where role_brain_version_id in (
+         select id from app.role_brain_versions where role_brain_id = $1::uuid
+       )`,
+      [fixture.roleBrainId],
     );
     await owner.query(
-      `delete from app.role_brain_versions where id = $1::uuid`,
-      [fixture.roleBrainVersionId],
+      `delete from app.role_brain_versions where role_brain_id = $1::uuid`,
+      [fixture.roleBrainId],
     );
     await owner.query(`delete from app.role_brains where id = $1::uuid`, [
       fixture.roleBrainId,
@@ -809,6 +826,25 @@ async function exerciseStrategyWorkflow(
     fail();
   }
 
+  const duplicate = await harness.generatorEngine.execute({
+    events: [
+      {
+        data: envelope.data,
+        name: "provena/strategy.generate.requested.v1",
+      },
+    ],
+  });
+  const duplicateResult = requireRecord(duplicate.result);
+  if (
+    duplicate.error !== undefined ||
+    duplicateResult.jobId !== requested.generation.jobId ||
+    duplicateResult.outcome !== "completed" ||
+    duplicateResult.versionId !== generationResult.versionId ||
+    harness.strategyGenerator.invocationCount() !== 1
+  ) {
+    fail();
+  }
+
   const workspace = await loadStrategyWorkspace(web, {
     actorAuthUserId: fixture.authUserId,
     actorMemberId: fixture.memberId,
@@ -958,7 +994,7 @@ async function exerciseStrategyWorkflow(
   }
 
   const agentMessage =
-    "Adjust the first positive review criterion for this Strategy.";
+    "Yes, raise the first positive review criterion for this Strategy.";
   const submitted = await submitStrategyAgentMessage(web, {
     actorAuthUserId: fixture.authUserId,
     actorMemberId: fixture.memberId,
@@ -1034,6 +1070,27 @@ async function exerciseStrategyWorkflow(
     responseResult.proposalStatus !== "pending" ||
     typeof responseResult.sourceCount !== "number" ||
     responseResult.sourceCount < 1 ||
+    harness.strategyAgent.invocationCount() !== 1
+  ) {
+    fail();
+  }
+
+  const responseReplay = await harness.responderEngine.execute({
+    events: [
+      {
+        data: agentEnvelope.data,
+        name: "provena/strategy-agent.respond.requested.v1",
+      },
+    ],
+  });
+  const responseReplayResult = requireRecord(responseReplay.result);
+  if (
+    responseReplay.error !== undefined ||
+    responseReplayResult.outcome !== "completed" ||
+    responseReplayResult.assistantMessageId !==
+      responseResult.assistantMessageId ||
+    responseReplayResult.proposalId !== responseResult.proposalId ||
+    responseReplayResult.proposalStatus !== "pending" ||
     harness.strategyAgent.invocationCount() !== 1
   ) {
     fail();
@@ -1186,7 +1243,7 @@ async function exerciseStrategyWorkflow(
     fail();
   }
 
-  const approved = await approveStrategy(web, {
+  const approvalCommand = {
     actorAuthUserId: fixture.authUserId,
     actorMemberId: fixture.memberId,
     correlationId: fixture.strategyApprovalCorrelationId,
@@ -1196,7 +1253,8 @@ async function exerciseStrategyWorkflow(
     idempotencyKey: fixture.strategyApprovalIdempotencyKey,
     reviewConfirmed: true,
     roleId: fixture.roleId,
-  });
+  } as const;
+  const approved = await approveStrategy(web, approvalCommand);
   requireNotAborted(signal);
   if (
     !approved.ok ||
@@ -1206,6 +1264,19 @@ async function exerciseStrategyWorkflow(
     approved.approval.versionId !== confirmedVersion.id ||
     approved.approval.versionNumber !== 3 ||
     approved.approval.rootLockVersion !== confirmedRoot.lockVersion + 1
+  ) {
+    fail();
+  }
+
+  const approvalReplay = await approveStrategy(web, approvalCommand);
+  if (
+    !approvalReplay.ok ||
+    approvalReplay.outcome !== "replayed" ||
+    !approvalReplay.approval.replayed ||
+    approvalReplay.approval.approvalId !== approved.approval.approvalId ||
+    approvalReplay.approval.versionId !== approved.approval.versionId ||
+    approvalReplay.approval.rootLockVersion !==
+      approved.approval.rootLockVersion
   ) {
     fail();
   }
@@ -1365,6 +1436,64 @@ async function exerciseStrategyWorkflow(
     finalState.rows[0].a4_outbox_succeeded_count !== 2 ||
     finalState.rows[0].current_version_id !== confirmedVersion.id ||
     finalState.rows[0].latest_approved_version_id !== confirmedVersion.id
+  ) {
+    fail();
+  }
+
+  const roleBrainApproval = await loadRoleBrainApproval(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    roleId: fixture.roleId,
+  });
+  if (!roleBrainApproval.ok) fail();
+  const roleBrainEdit = await editRoleBrain(web, {
+    actorAuthUserId: fixture.authUserId,
+    actorMemberId: fixture.memberId,
+    correlationId: fixture.roleBrainEditCorrelationId,
+    expectedCurrentVersionId: fixture.roleBrainVersionId,
+    expectedLockVersion: roleBrainApproval.approval.lockVersion,
+    idempotencyKey: fixture.roleBrainEditIdempotencyKey,
+    roleId: fixture.roleId,
+    snapshot: roleBrainSections.map((section) => ({
+      coverage:
+        section === "must_have" || section === "anti_pattern"
+          ? ("covered" as const)
+          : ("not_covered" as const),
+      items:
+        section === "must_have"
+          ? [
+              {
+                displayText: "Built durable outbound pipeline systems.",
+                evidenceExemptionReason:
+                  "Synthetic local integration evidence.",
+                evidenceLineIds: [],
+                sourceItemId: fixture.roleBrainMustHaveItemId,
+              },
+            ]
+          : section === "anti_pattern"
+            ? [
+                {
+                  displayText: "Current Account Executive title.",
+                  evidenceExemptionReason:
+                    "Synthetic local integration evidence.",
+                  evidenceLineIds: [],
+                  sourceItemId: fixture.roleBrainAntiPatternItemId,
+                },
+              ]
+            : [],
+      section,
+    })),
+  });
+  if (!roleBrainEdit.ok || roleBrainEdit.version.versionNumber !== 2) fail();
+
+  const relockedReadiness = await loadApprovedStrategyForSourcing(worker, {
+    roleId: fixture.roleId,
+  });
+  if (
+    !relockedReadiness.ok ||
+    relockedReadiness.outcome !== "not_ready" ||
+    relockedReadiness.reason !== "role_brain_not_approved" ||
+    Object.keys(relockedReadiness).sort().join(",") !== "ok,outcome,reason"
   ) {
     fail();
   }

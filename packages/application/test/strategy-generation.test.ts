@@ -2,6 +2,7 @@ import { strategyCrustdataMappingContractId } from "@provena/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  normalizeStrategyGenerationProviderOutput,
   requestStrategyGeneration,
   retryStrategyGeneration,
   runStrategyGeneration,
@@ -329,6 +330,40 @@ describe("Strategy generation commands", () => {
 });
 
 describe("Strategy generation worker", () => {
+  it("classifies rejected output without retaining provider content", () => {
+    const wrongOrdinal = {
+      ...generationOutput,
+      content: {
+        ...generationOutput.content,
+        criteria: {
+          ...generationOutput.content.criteria,
+          items: generationOutput.content.criteria.items.map((item) => ({
+            ...item,
+            ordinal: 1,
+          })),
+        },
+      },
+    };
+    const incompleteGrounding = {
+      ...generationOutput,
+      grounding: {
+        ...generationOutput.grounding,
+        entries: generationOutput.grounding.entries.slice(1),
+      },
+    };
+
+    expect(normalizeStrategyGenerationProviderOutput(wrongOrdinal)).toEqual({
+      errorCode: "strategy_criteria_invalid",
+      ok: false,
+    });
+    expect(
+      normalizeStrategyGenerationProviderOutput(incompleteGrounding),
+    ).toEqual({
+      errorCode: "strategy_grounding_invalid",
+      ok: false,
+    });
+  });
+
   it("validates, grounds, heartbeats, and completes one exact result", async () => {
     const database = store();
     const generator = successfulGenerator();

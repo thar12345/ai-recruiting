@@ -121,6 +121,28 @@ describe("Company Brain generation", () => {
     expect(JSON.stringify(result)).not.toContain("Builds synthetic");
   });
 
+  it("discards a researched refresh when its exact base moves before completion", async () => {
+    const db = database();
+    vi.mocked(db.completeCompanyBrainGeneration).mockResolvedValue({
+      contentState: null,
+      itemCount: 0,
+      outcome: "stale_superseded",
+      sourceCount: 0,
+      versionId: null,
+    });
+    const research = successResearch();
+    await expect(
+      runCompanyBrainGeneration(db, research, {
+        claimToken: ids.claim,
+        jobId: ids.job,
+        outboxEventId: ids.outbox,
+        workflowRunId: "run_stale_refresh",
+      }),
+    ).resolves.toMatchObject({ outcome: "stale", versionId: null });
+    expect(research.research).toHaveBeenCalledOnce();
+    expect(db.failCompanyBrainGeneration).not.toHaveBeenCalled();
+  });
+
   it("persists a retryable failure before asking Inngest to retry", async () => {
     const db = database();
     vi.mocked(db.failCompanyBrainGeneration).mockResolvedValue({

@@ -357,20 +357,20 @@ reset role;
 
 select is(
   :'web_revision'::text,
-  '20260827114317',
-  'the legacy web check returns the effective foundation runtime floor'
+  '20260904200000',
+  'the legacy web check returns the effective runtime floor'
 );
 
 select is(
   :'web_current_revision'::text,
-  '20260904160000',
+  '20260905211702',
   'the web role reads the current database head through the schema state function'
 );
 
 select is(
   :'web_minimum_runtime_revision'::text,
-  '20260827114317',
-  'the web role reads the foundation runtime floor through the schema state function'
+  '20260904200000',
+  'the web role reads the runtime floor through the schema state function'
 );
 
 select is(
@@ -391,20 +391,20 @@ reset role;
 
 select is(
   :'worker_revision'::text,
-  '20260827114317',
-  'the legacy worker check returns the effective foundation runtime floor'
+  '20260904200000',
+  'the legacy worker check returns the effective runtime floor'
 );
 
 select is(
   :'worker_current_revision'::text,
-  '20260904160000',
+  '20260905211702',
   'the worker role reads the current database head through the schema state function'
 );
 
 select is(
   :'worker_minimum_runtime_revision'::text,
-  '20260827114317',
-  'the worker role reads the foundation runtime floor through the schema state function'
+  '20260904200000',
+  'the worker role reads the runtime floor through the schema state function'
 );
 
 grant provena_backup to postgres with inherit false, set true;
@@ -418,13 +418,13 @@ reset role;
 
 select is(
   :'backup_current_revision'::text,
-  '20260904160000',
+  '20260905211702',
   'the backup role reads the current database head through its narrow function'
 );
 
 select is(
   :'backup_minimum_runtime_revision'::text,
-  '20260827114317',
+  '20260904200000',
   'the backup role reads the runtime floor without private-schema or table access'
 );
 

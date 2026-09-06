@@ -10,6 +10,7 @@ vi.mock("@/features/roles/role-brain/diff-actions", () => ({
   applyRoleBrainDiffAction: vi.fn(),
   decideRoleBrainDiffAction: vi.fn(),
   requestRoleBrainDiffAction: vi.fn(),
+  retryRoleBrainDiffAction: vi.fn(),
 }));
 vi.mock("@/features/roles/role-brain/review-actions", () => ({
   approveRoleBrainAction: vi.fn(),
@@ -19,7 +20,11 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
 
-import { RoleBrainLiveCard, roleBrainSectionIds } from "./role-brain-live-card";
+import {
+  RoleBrainLiveCard,
+  roleBrainSectionIds,
+  type RoleBrainLiveView,
+} from "./role-brain-live-card";
 
 const coverage = Object.freeze(
   Object.fromEntries(
@@ -35,8 +40,43 @@ const emptyDiff = Object.freeze({
   currentVersionId: "44444444-4444-4444-8444-444444444444",
   currentVersionTranscriptId: "22222222-2222-4222-8222-222222222222",
   latestChangeSet: null,
+  recovery: {
+    action: "none" as const,
+    attemptNumber: null,
+    latestTranscriptId: "22222222-2222-4222-8222-222222222222",
+    retryChangeSetId: null,
+  },
   roleId: "33333333-3333-4333-8333-333333333333",
 });
+
+function renderRecovery(
+  recovery: RoleBrainLiveView["diff"]["recovery"],
+  latestChangeSet: RoleBrainLiveView["diff"]["latestChangeSet"] = null,
+) {
+  return renderWithIntl(
+    <RoleBrainLiveCard
+      diffIdempotencyKey="88888888-8888-4888-8888-888888888888"
+      generationIdempotencyKey="11111111-1111-4111-8111-111111111111"
+      latestTranscriptId="99999999-9999-4999-8999-999999999999"
+      reviewIdempotencyKey="77777777-7777-4777-8777-777777777777"
+      roleId="33333333-3333-4333-8333-333333333333"
+      roleBrain={{
+        currentVersion: {
+          coverage,
+          createdAt: "2026-09-02T12:00:00.000Z",
+          id: "44444444-4444-4444-8444-444444444444",
+          items: [],
+          source: "ai",
+          versionNumber: 1,
+        },
+        diff: { ...emptyDiff, latestChangeSet, recovery },
+        generation: null,
+        latestApprovedVersionId: "44444444-4444-4444-8444-444444444444",
+        lockVersion: 1,
+      }}
+    />,
+  );
+}
 
 describe("RoleBrainLiveCard", () => {
   it("renders all nine persisted sections and grounded evidence controls", () => {
@@ -160,6 +200,55 @@ describe("RoleBrainLiveCard", () => {
         "Automatic retries were exhausted. No draft was saved; retry when the provider is available.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "provider_authentication_failed",
+      "The OpenAI credential was rejected. Ask an operator to correct the workflows credential before retrying.",
+    ],
+    [
+      "provider_credits_exhausted",
+      "The OpenAI account has no available credits or spend capacity. Add credits or raise the applicable limit before retrying.",
+    ],
+    [
+      "provider_permission_denied",
+      "The OpenAI project does not permit this request. Correct its model or project access before retrying.",
+    ],
+    [
+      "provider_unknown_failure",
+      "OpenAI did not accept the request. Review the configured model, request, and schema before retrying.",
+    ],
+  ] as const)("shows the next action for %s", (errorCode, expectedMessage) => {
+    renderWithIntl(
+      <RoleBrainLiveCard
+        diffIdempotencyKey="88888888-8888-4888-8888-888888888888"
+        generationIdempotencyKey="11111111-1111-4111-8111-111111111111"
+        latestTranscriptId="22222222-2222-4222-8222-222222222222"
+        reviewIdempotencyKey="77777777-7777-4777-8777-777777777777"
+        roleId="33333333-3333-4333-8333-333333333333"
+        roleBrain={{
+          diff: {
+            ...emptyDiff,
+            brainLockVersion: 0,
+            currentVersionId: null,
+            currentVersionTranscriptId: null,
+          },
+          currentVersion: null,
+          generation: {
+            createdAt: "2026-09-02T12:00:00.000Z",
+            errorCode,
+            jobId: "44444444-4444-4444-8444-444444444444",
+            status: "failed",
+            transcriptId: "22222222-2222-4222-8222-222222222222",
+          },
+          latestApprovedVersionId: null,
+          lockVersion: 0,
+        }}
+      />,
+    );
+
+    expect(screen.getByText(expectedMessage)).toBeInTheDocument();
   });
 
   it("builds an exact-version edit snapshot and approval request", () => {
@@ -314,6 +403,12 @@ describe("RoleBrainLiveCard", () => {
               status: "reviewable",
               transcriptId: weeklyTranscriptId,
             },
+            recovery: {
+              action: "none",
+              attemptNumber: null,
+              latestTranscriptId: weeklyTranscriptId,
+              retryChangeSetId: null,
+            },
             roleId: "33333333-3333-4333-8333-333333333333",
           },
           generation: null,
@@ -342,5 +437,83 @@ describe("RoleBrainLiveCard", () => {
     expect(
       screen.getByRole("button", { name: "Apply reviewed changes" }),
     ).toBeDisabled();
+  });
+
+  it("offers an exact retry while preserving the terminal predecessor", () => {
+    const predecessorId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    renderRecovery(
+      {
+        action: "retry_exact",
+        attemptNumber: 1,
+        latestTranscriptId: "99999999-9999-4999-8999-999999999999",
+        retryChangeSetId: predecessorId,
+      },
+      {
+        appliedVersionId: null,
+        baseVersionId: "44444444-4444-4444-8444-444444444444",
+        changeSetId: predecessorId,
+        createdAt: "2026-09-03T12:00:00.000Z",
+        errorCode: "provider_rate_limited",
+        lockVersion: 2,
+        proposals: [],
+        status: "failed",
+        transcriptId: "99999999-9999-4999-8999-999999999999",
+      },
+    );
+
+    const form = screen
+      .getByRole("button", { name: "Retry weekly comparison" })
+      .closest("form");
+    expect(form).not.toBeNull();
+    expect(
+      form!.querySelector<HTMLInputElement>(
+        'input[name="predecessorChangeSetId"]',
+      ),
+    ).toHaveValue(predecessorId);
+    expect(
+      screen.getByText(/Attempt 2 will compare the same transcript/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Compare weekly transcript" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers a fresh comparison from an obsolete base", () => {
+    renderRecovery({
+      action: "fresh_obsolete_base",
+      attemptNumber: null,
+      latestTranscriptId: "99999999-9999-4999-8999-999999999999",
+      retryChangeSetId: null,
+    });
+
+    const form = screen
+      .getByRole("button", { name: "Compare weekly transcript" })
+      .closest("form");
+    expect(form).not.toBeNull();
+    expect(
+      form!.querySelector<HTMLInputElement>('input[name="transcriptId"]'),
+    ).toHaveValue("99999999-9999-4999-8999-999999999999");
+    expect(
+      screen.getByText(
+        /earlier comparison used an obsolete Role Brain version/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows exhausted exact retries without another action", () => {
+    renderRecovery({
+      action: "retry_exhausted",
+      attemptNumber: 6,
+      latestTranscriptId: "99999999-9999-4999-8999-999999999999",
+      retryChangeSetId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    });
+
+    expect(
+      screen.getByText("Weekly comparison retries exhausted"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/All 6 allowed attempts/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry weekly comparison" }),
+    ).not.toBeInTheDocument();
   });
 });

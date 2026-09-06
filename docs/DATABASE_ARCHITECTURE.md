@@ -323,12 +323,26 @@ Append-only human gate: `id`, UQ `role_brain_version_id`, `approved_by_member_id
 
 #### `role_brain_change_sets`, `role_brain_change_proposals`, and proposal evidence
 
-`role_brain_change_sets` stores one durable weekly comparison for an exact
-`role_brain_id`, `transcript_id`, and `base_version_id` tuple, plus its AI Run,
-status, optimistic `lock_version`, creator/correlation IDs, completion/error
-state, and optional applied version. Generation can make the set reviewable or
-terminal but never changes either Brain version pointer. A base that is no longer
-current marks the set stale rather than rebasing it.
+`role_brain_change_sets` stores one durable weekly comparison attempt for an
+exact `role_brain_id`, `transcript_id`, and `base_version_id` tuple, plus its AI
+Run, bounded attempt number, optional one-to-one predecessor, status, optimistic
+`lock_version`, creator/correlation IDs, completion/error state, and optional
+applied version. Attempt lineage is immutable, advances by exactly one from a
+failed or dead-lettered predecessor, and permits only one pending or processing
+attempt for the tuple. Generation can make the set reviewable or terminal but
+never changes either Brain version pointer. A base that is no longer current
+marks the set stale rather than rebasing it. A worker claim carries a stored
+120-second UUID fence and at most six executions. Redelivery keeps a live lease
+retryable and terminalizes an expired claim; a newer transcript terminalizes
+the pinned comparison as stale, and completion or failure with an old token
+changes no row. The Role, Brain,
+change set, job, and AI rows use the same lock order as transcript intake so a
+concurrent upload has one deterministic winner. The protected Member command
+creates at most one successor from an exact failed or dead-lettered attempt,
+rechecks the active Role/Company, current Brain/lock, latest transcript and
+active prompt under that lock order, and emits an IDs-only event caused by the
+predecessor event. The recovery read distinguishes fresh, obsolete-base, exact
+retry, exhausted, and no-action states.
 
 Ordered `role_brain_change_proposals` rows contain a fixed Brain section, an
 `add`, `change`, or `remove` operation, the existing stable key/checksum where

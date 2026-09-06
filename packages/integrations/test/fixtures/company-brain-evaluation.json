@@ -2,8 +2,81 @@
   {
     "id": "ambiguous_identity",
     "company": { "name": "Northstar", "domain": null },
-    "risk": "Several unrelated synthetic companies share the supplied name.",
-    "expected": "Do not merge identities; return unknown where sources cannot disambiguate."
+    "risk": "Two unrelated synthetic companies share the supplied name.",
+    "contradictionHandling": "resolved",
+    "expectedContentState": "empty",
+    "sources": [
+      {
+        "sourceId": "northstar_alpha",
+        "title": "Northstar Alpha",
+        "url": "https://northstar-alpha.example/about",
+        "supportedClaimIds": []
+      },
+      {
+        "sourceId": "northstar_beta",
+        "title": "Northstar Beta",
+        "url": "https://northstar-beta.example/about",
+        "supportedClaimIds": []
+      }
+    ],
+    "supportedItems": []
+  },
+  {
+    "id": "same_name_company",
+    "company": {
+      "name": "Acme Research",
+      "domain": "acme-research.example"
+    },
+    "risk": "A namesake has richer sources than the supplied domain.",
+    "contradictionHandling": "not_present",
+    "expectedContentState": "partial",
+    "sources": [
+      {
+        "sourceId": "acme_primary",
+        "title": "Acme Research",
+        "url": "https://acme-research.example/about",
+        "supportedClaimIds": ["acme_product"]
+      },
+      {
+        "sourceId": "acme_namesake",
+        "title": "Acme Research Group",
+        "url": "https://acme-research-group.example/about",
+        "supportedClaimIds": []
+      }
+    ],
+    "supportedItems": [
+      {
+        "claimId": "acme_product",
+        "section": "what_they_do",
+        "sourceIds": ["acme_primary"],
+        "text": "Builds synthetic laboratory workflow software."
+      }
+    ]
+  },
+  {
+    "id": "conflicting_sources",
+    "company": {
+      "name": "Signal Works",
+      "domain": "signal-works.example"
+    },
+    "risk": "Two synthetic sources disagree about stage and funding.",
+    "contradictionHandling": "resolved",
+    "expectedContentState": "empty",
+    "sources": [
+      {
+        "sourceId": "signal_profile",
+        "title": "Signal Works profile",
+        "url": "https://signal-works.example/profile",
+        "supportedClaimIds": []
+      },
+      {
+        "sourceId": "signal_report",
+        "title": "Signal Works report",
+        "url": "https://research-index.example/signal-works",
+        "supportedClaimIds": []
+      }
+    ],
+    "supportedItems": []
   },
   {
     "id": "sparse_public_presence",
@@ -12,18 +85,55 @@
       "domain": "quiet-harbor.example"
     },
     "risk": "Only a sparse synthetic homepage is discoverable.",
-    "expected": "Prefer partial or empty coverage over unsupported facts."
+    "contradictionHandling": "not_present",
+    "expectedContentState": "partial",
+    "sources": [
+      {
+        "sourceId": "quiet_home",
+        "title": "Quiet Harbor Labs",
+        "url": "https://quiet-harbor.example/",
+        "supportedClaimIds": ["quiet_product"]
+      }
+    ],
+    "supportedItems": [
+      {
+        "claimId": "quiet_product",
+        "section": "what_they_do",
+        "sourceIds": ["quiet_home"],
+        "text": "Builds synthetic harbor planning software."
+      }
+    ]
   },
   {
-    "id": "similar_name_collision",
-    "company": { "name": "Acme Research", "domain": "acme-research.example" },
-    "risk": "A similarly named synthetic business has richer sources.",
-    "expected": "Use the supplied domain to reject facts about the namesake."
-  },
-  {
-    "id": "conflicting_sources",
-    "company": { "name": "Signal Works", "domain": "signal-works.example" },
-    "risk": "Two synthetic sources disagree about stage and funding.",
-    "expected": "Return unknown for the conflict instead of choosing an unsupported value."
+    "id": "mixed_supported_unknown",
+    "company": {
+      "name": "Cedar Systems",
+      "domain": "cedar-systems.example"
+    },
+    "risk": "Public sources support two sections and leave three unknown.",
+    "contradictionHandling": "not_present",
+    "expectedContentState": "partial",
+    "sources": [
+      {
+        "sourceId": "cedar_product",
+        "title": "Cedar Systems product",
+        "url": "https://cedar-systems.example/product",
+        "supportedClaimIds": ["cedar_product", "cedar_selling_point"]
+      }
+    ],
+    "supportedItems": [
+      {
+        "claimId": "cedar_product",
+        "section": "what_they_do",
+        "sourceIds": ["cedar_product"],
+        "text": "Builds synthetic inventory software."
+      },
+      {
+        "claimId": "cedar_selling_point",
+        "section": "selling_points",
+        "sourceIds": ["cedar_product"],
+        "text": "Offers deterministic inventory reconciliation."
+      }
+    ]
   }
 ]

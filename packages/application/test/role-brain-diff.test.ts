@@ -5,6 +5,7 @@ import {
   decideRoleBrainDiff,
   loadRoleBrainDiffWorkspace,
   requestRoleBrainDiff,
+  retryRoleBrainDiff,
   runRoleBrainDiff,
   type RoleBrainDiffExtractorPort,
   type RoleBrainDiffPort,
@@ -16,6 +17,7 @@ const ids = Object.freeze({
   aiRunId: "00000000-0000-4000-8000-000000000003",
   baseVersionId: "00000000-0000-4000-8000-000000000004",
   changeSetId: "00000000-0000-4000-8000-000000000005",
+  claimToken: "00000000-0000-4000-8000-000000000017",
   companyId: "00000000-0000-4000-8000-000000000006",
   correlationId: "00000000-0000-4000-8000-000000000007",
   idempotencyKey: "00000000-0000-4000-8000-000000000008",
@@ -44,6 +46,7 @@ const claim = Object.freeze({
     versionNumber: 1,
   }),
   changeSetId: ids.changeSetId,
+  claimToken: ids.claimToken,
   companyId: ids.companyId,
   jobId: ids.jobId,
   model: "test-model",
@@ -82,6 +85,9 @@ function port(overrides: Partial<RoleBrainDiffPort> = {}): RoleBrainDiffPort {
     requestRoleBrainDiff: vi
       .fn()
       .mockResolvedValue({ outcome: "role_not_found" }),
+    retryRoleBrainDiff: vi
+      .fn()
+      .mockResolvedValue({ outcome: "role_not_found" }),
     ...overrides,
   };
 }
@@ -99,6 +105,23 @@ function extractor(output: unknown): RoleBrainDiffExtractorPort {
 }
 
 describe("runRoleBrainDiff", () => {
+  it("keeps a live leased execution retryable without calling the provider", async () => {
+    const extractDiff = vi.fn();
+    await expect(
+      runRoleBrainDiff(
+        port({
+          claimRoleBrainDiff: vi
+            .fn()
+            .mockResolvedValue({ outcome: "lease_active" }),
+        }),
+        { extractDiff },
+        ids.jobId,
+        ids.claimToken,
+      ),
+    ).resolves.toMatchObject({ outcome: "retryable_failure" });
+    expect(extractDiff).not.toHaveBeenCalled();
+  });
+
   it("grounds and persists a synthetic reviewable proposal set", async () => {
     const completeRoleBrainDiff = vi.fn().mockResolvedValue({
       outcome: "completed",
@@ -126,6 +149,7 @@ describe("runRoleBrainDiff", () => {
           ],
         }),
         ids.jobId,
+        ids.claimToken,
       ),
     ).resolves.toEqual({
       changeSetId: ids.changeSetId,
@@ -136,6 +160,7 @@ describe("runRoleBrainDiff", () => {
     expect(completeRoleBrainDiff).toHaveBeenCalledWith(
       expect.objectContaining({
         changeSetId: ids.changeSetId,
+        claimToken: ids.claimToken,
         proposals: [
           expect.objectContaining({
             targetStableKey: "must_have:1",
@@ -158,10 +183,12 @@ describe("runRoleBrainDiff", () => {
       }),
       extractor({ proposals: [{ transcriptText: "not allowed" }] }),
       ids.jobId,
+      ids.claimToken,
     );
     expect(result.outcome).toBe("failed");
     expect(failRoleBrainDiff).toHaveBeenCalledWith(
       expect.objectContaining({
+        claimToken: ids.claimToken,
         errorCode: "role_brain_diff_output_invalid",
         retryable: false,
       }),
@@ -184,6 +211,7 @@ describe("runRoleBrainDiff", () => {
         }),
       },
       ids.jobId,
+      ids.claimToken,
     );
     expect(result).toEqual({
       changeSetId: ids.changeSetId,
@@ -192,6 +220,85 @@ describe("runRoleBrainDiff", () => {
       proposalCount: 0,
     });
   });
+
+  it("persists an explicit no-change result without inventing a proposal", async () => {
+    const completeRoleBrainDiff = vi.fn().mockResolvedValue({
+      outcome: "completed",
+      proposalCount: 0,
+    });
+
+    await expect(
+      runRoleBrainDiff(
+        port({
+          claimRoleBrainDiff: vi.fn().mockResolvedValue({
+            claim,
+            outcome: "claimed",
+          }),
+          completeRoleBrainDiff,
+        }),
+        extractor({ proposals: [] }),
+        ids.jobId,
+        ids.claimToken,
+      ),
+    ).resolves.toEqual({
+      changeSetId: ids.changeSetId,
+      jobId: ids.jobId,
+      outcome: "completed",
+      proposalCount: 0,
+    });
+    expect(completeRoleBrainDiff).toHaveBeenCalledWith(
+      expect.objectContaining({ proposals: [] }),
+    );
+  });
+
+  it.each([
+    {
+      evidenceLineNumbers: [1],
+      operation: "change" as const,
+      proposedDisplayText: "Seven years",
+      section: "must_have" as const,
+      targetOrdinal: 2,
+    },
+    {
+      evidenceLineNumbers: [2],
+      operation: "remove" as const,
+      proposedDisplayText: null,
+      section: "must_have" as const,
+      targetOrdinal: 1,
+    },
+  ])(
+    "fails a schema-valid source or target mismatch before persistence %#",
+    async (proposal) => {
+      const completeRoleBrainDiff = vi.fn();
+      const failRoleBrainDiff = vi
+        .fn()
+        .mockResolvedValue({ outcome: "failed" });
+
+      await expect(
+        runRoleBrainDiff(
+          port({
+            claimRoleBrainDiff: vi.fn().mockResolvedValue({
+              claim,
+              outcome: "claimed",
+            }),
+            completeRoleBrainDiff,
+            failRoleBrainDiff,
+          }),
+          extractor({ proposals: [proposal] }),
+          ids.jobId,
+          ids.claimToken,
+        ),
+      ).resolves.toMatchObject({ outcome: "failed", proposalCount: 0 });
+      expect(completeRoleBrainDiff).not.toHaveBeenCalled();
+      expect(failRoleBrainDiff).toHaveBeenCalledWith(
+        expect.objectContaining({
+          claimToken: ids.claimToken,
+          errorCode: "role_brain_diff_evidence_invalid",
+          retryable: false,
+        }),
+      );
+    },
+  );
 });
 
 describe("Role Brain diff member use cases", () => {
@@ -276,6 +383,12 @@ describe("Role Brain diff member use cases", () => {
               currentVersionId: ids.baseVersionId,
               currentVersionTranscriptId: ids.transcriptId,
               latestChangeSet: null,
+              recovery: {
+                action: "none",
+                attemptNumber: null,
+                latestTranscriptId: ids.transcriptId,
+                retryChangeSetId: null,
+              },
               roleId: ids.roleId,
             },
           }),
@@ -285,6 +398,28 @@ describe("Role Brain diff member use cases", () => {
     ).resolves.toMatchObject({
       ok: true,
       workspace: { currentVersionId: ids.baseVersionId },
+    });
+  });
+
+  it("maps exact retry exhaustion without calling another boundary", async () => {
+    await expect(
+      retryRoleBrainDiff(
+        port({
+          retryRoleBrainDiff: vi
+            .fn()
+            .mockResolvedValue({ outcome: "retry_exhausted" }),
+        }),
+        {
+          ...actor,
+          expectedCurrentVersionId: ids.baseVersionId,
+          expectedLockVersion: 2,
+          idempotencyKey: ids.idempotencyKey,
+          predecessorChangeSetId: ids.changeSetId,
+        },
+      ),
+    ).resolves.toMatchObject({
+      error: { code: "role_brain_diff_retry_exhausted", kind: "conflict" },
+      ok: false,
     });
   });
 });

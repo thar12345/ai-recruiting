@@ -276,7 +276,7 @@ test.describe("persisted Company page", () => {
     }
   });
 
-  test("survives terminal fake-provider failure, manual retry, and reload", async ({
+  test("survives missing-key failure, exact retry, dispatch, and reload", async ({
     page,
     syntheticSession,
   }) => {
@@ -288,14 +288,13 @@ test.describe("persisted Company page", () => {
     await page
       .getByRole("button", { name: brain.research.actions.start })
       .click();
-    const failed = await settleLatestCompanyBrainJob(fixture.slug, {
-      errorCode: "provider_refused",
-      kind: "failure",
-      retryable: false,
-    });
+    const failed = await settleLatestCompanyBrainJob(
+      fixture.slug,
+      "configuration_unavailable",
+    );
     expect(failed).toMatchObject({
       outcome: "failed",
-      providerRequestCount: 1,
+      providerRequestCount: 0,
     });
     await page.reload();
     const company = await companyPage(page, fixture.companyName);

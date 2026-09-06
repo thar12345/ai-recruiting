@@ -1,0 +1,493 @@
+import { pathToFileURL } from "node:url";
+
+import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
+import { Client, type QueryResultRow } from "pg";
+
+import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
+import {
+  prepareLocalSupabaseSession,
+  type ActiveLocalSupabaseRuntime,
+  type LocalSupabaseSessionPreparation,
+} from "../database/local-supabase-session.js";
+import {
+  verifyLocalSupabaseTopology,
+  type LocalSupabaseTopologyVerification,
+} from "../database/local-supabase-topology.js";
+
+const confirmation = "--confirm-reviewed-local" as const;
+const failureMessage = "Local AI prompt lifecycle was not changed.";
+const usageMessage =
+  "Usage: pnpm local:ai:prompts -- preview [prompt-id ...] | activate <prompt-id ...> --confirm-reviewed-local";
+
+export type PromptLifecycleMode = "activate" | "preview";
+type PromptLifecycle = "active" | "inactive" | "retired";
+
+export interface ReviewedPromptExpectation {
+  readonly capability: string;
+  readonly id: string;
+  readonly model: string;
+  readonly provider: "openai";
+  readonly schemaHash: string;
+  readonly templateHash: string;
+  readonly version: number;
+}
+
+export const reviewedLocalStrategyPrompts: readonly ReviewedPromptExpectation[] =
+  Object.freeze([
+    Object.freeze({
+      capability: "strategy_generation",
+      id: "a4000000-0000-4000-8000-000000000006",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf",
+      templateHash:
+        "ad785936b870d5bf0bd82cce8e3a840728a11c227578c64028f3cbb97c2b1517",
+      version: 3,
+    }),
+    Object.freeze({
+      capability: "strategy_agent_response",
+      id: "a4000000-0000-4000-8000-000000000007",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395",
+      templateHash:
+        "4aae4adafd570c893069a8c8eeaacda05b946136b585f582834bd43b6a3e46ee",
+      version: 2,
+    }),
+  ]);
+
+interface PromptDatabaseRow extends QueryResultRow {
+  readonly capability: string;
+  readonly id: string;
+  readonly lifecycle: PromptLifecycle;
+  readonly model: string;
+  readonly provider: string;
+  readonly schemaHash: string;
+  readonly schemaJsonHash: string;
+  readonly templateHash: string;
+  readonly version: number;
+}
+
+export interface PromptLifecyclePlan {
+  readonly action: "activate" | "already_active";
+  readonly capability: string;
+  readonly promptId: string;
+  readonly retirePromptIds: readonly string[];
+}
+
+export type PromptLifecycleResult =
+  | {
+      readonly failure:
+        | "cleanup_failed"
+        | "completion_unknown"
+        | "database_unavailable"
+        | "local_ownership_lost"
+        | "prompt_mismatch"
+        | "schema_mismatch"
+        | "topology_unavailable"
+        | "transaction_failed";
+    }
+  | {
+      readonly mode: PromptLifecycleMode;
+      readonly plans: readonly PromptLifecyclePlan[];
+      readonly schemaRevision: string;
+      readonly state: "activated" | "previewed";
+    };
+
+export interface PromptLifecycleRepository {
+  readonly activate: (promptIds: readonly string[]) => Promise<boolean>;
+  readonly begin: (readOnly: boolean) => Promise<void>;
+  readonly close: () => Promise<void>;
+  readonly commit: () => Promise<void>;
+  readonly loadPrompts: (
+    capabilities: readonly string[],
+    lockRows: boolean,
+  ) => Promise<readonly unknown[]>;
+  readonly readSchemaRevision: () => Promise<unknown>;
+  readonly retire: (promptIds: readonly string[]) => Promise<boolean>;
+  readonly rollback: () => Promise<void>;
+}
+
+export interface LocalPromptLifecycleDependencies {
+  readonly createRepository: () => PromptLifecycleRepository;
+  readonly prepareSession: () => LocalSupabaseSessionPreparation;
+  readonly verifyTopology: (
+    runtime: ActiveLocalSupabaseRuntime,
+  ) => Promise<LocalSupabaseTopologyVerification>;
+}
+
+function failed(
+  failure: Extract<PromptLifecycleResult, { failure: string }>["failure"],
+): PromptLifecycleResult {
+  return Object.freeze({ failure });
+}
+
+function isPromptRow(value: unknown): value is PromptDatabaseRow {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.capability === "string" &&
+    typeof row.version === "number" &&
+    Number.isSafeInteger(row.version) &&
+    typeof row.provider === "string" &&
+    typeof row.model === "string" &&
+    typeof row.schemaHash === "string" &&
+    typeof row.schemaJsonHash === "string" &&
+    typeof row.templateHash === "string" &&
+    (row.lifecycle === "active" ||
+      row.lifecycle === "inactive" ||
+      row.lifecycle === "retired")
+  );
+}
+
+export function planReviewedPromptLifecycle(
+  suppliedRows: readonly unknown[],
+  expectations: readonly ReviewedPromptExpectation[],
+): readonly PromptLifecyclePlan[] | null {
+  if (
+    expectations.length === 0 ||
+    new Set(expectations.map((prompt) => prompt.id)).size !==
+      expectations.length ||
+    new Set(expectations.map((prompt) => prompt.capability)).size !==
+      expectations.length ||
+    !suppliedRows.every(isPromptRow)
+  ) {
+    return null;
+  }
+  const rows = suppliedRows;
+  const plans: PromptLifecyclePlan[] = [];
+  for (const expected of expectations) {
+    const prompt = rows.find((row) => row.id === expected.id);
+    if (
+      prompt === undefined ||
+      prompt.capability !== expected.capability ||
+      prompt.version !== expected.version ||
+      prompt.provider !== expected.provider ||
+      prompt.model !== expected.model ||
+      prompt.schemaHash !== expected.schemaHash ||
+      prompt.schemaJsonHash !== expected.schemaHash ||
+      prompt.templateHash !== expected.templateHash ||
+      prompt.lifecycle === "retired"
+    ) {
+      return null;
+    }
+    const active = rows.filter(
+      (row) =>
+        row.capability === expected.capability && row.lifecycle === "active",
+    );
+    if (
+      (prompt.lifecycle === "active" &&
+        (active.length !== 1 || active[0]?.id !== expected.id)) ||
+      (prompt.lifecycle === "inactive" && active.length > 1)
+    ) {
+      return null;
+    }
+    plans.push(
+      Object.freeze({
+        action: prompt.lifecycle === "active" ? "already_active" : "activate",
+        capability: expected.capability,
+        promptId: expected.id,
+        retirePromptIds: Object.freeze(
+          active.map((row) => row.id).filter((id) => id !== expected.id),
+        ),
+      }),
+    );
+  }
+  return Object.freeze(plans);
+}
+
+export async function runPromptLifecycleTransaction(
+  mode: PromptLifecycleMode,
+  expectations: readonly ReviewedPromptExpectation[],
+  confirmLocalOwnership: () => Promise<boolean>,
+  createRepository: () => PromptLifecycleRepository,
+): Promise<PromptLifecycleResult> {
+  let repository: PromptLifecycleRepository;
+  try {
+    repository = createRepository();
+  } catch {
+    return failed("database_unavailable");
+  }
+  let began = false;
+  let commitAttempted = false;
+  let committed = false;
+  let result: PromptLifecycleResult = failed("transaction_failed");
+  try {
+    await repository.begin(mode === "preview");
+    began = true;
+    const revision = await repository.readSchemaRevision();
+    if (revision !== MAX_SCHEMA_REVISION) {
+      result = failed("schema_mismatch");
+      throw new Error(failureMessage);
+    }
+    const plans = planReviewedPromptLifecycle(
+      await repository.loadPrompts(
+        expectations.map((prompt) => prompt.capability),
+        mode === "activate",
+      ),
+      expectations,
+    );
+    if (plans === null) {
+      result = failed("prompt_mismatch");
+      throw new Error(failureMessage);
+    }
+    if (mode === "activate") {
+      const retired = plans.flatMap((plan) => plan.retirePromptIds);
+      const activated = plans
+        .filter((plan) => plan.action === "activate")
+        .map((plan) => plan.promptId);
+      if (
+        !(await repository.retire(retired)) ||
+        !(await repository.activate(activated))
+      ) {
+        throw new Error(failureMessage);
+      }
+    }
+    if (!(await confirmLocalOwnership())) {
+      result = failed("local_ownership_lost");
+      throw new Error(failureMessage);
+    }
+    commitAttempted = true;
+    await repository.commit();
+    committed = true;
+    result = Object.freeze({
+      mode,
+      plans,
+      schemaRevision: revision,
+      state: mode === "activate" ? "activated" : "previewed",
+    });
+  } catch {
+    if (commitAttempted) result = failed("completion_unknown");
+    if (began && !committed) {
+      try {
+        await repository.rollback();
+      } catch {
+        result = failed("completion_unknown");
+      }
+    }
+  }
+  try {
+    await repository.close();
+  } catch {
+    return failed(committed ? "completion_unknown" : "cleanup_failed");
+  }
+  return result;
+}
+
+class PgPromptLifecycleRepository implements PromptLifecycleRepository {
+  readonly #client: Client;
+  readonly #savepoint: boolean;
+
+  constructor(heldTransactionClient?: Client) {
+    this.#client =
+      heldTransactionClient ??
+      new Client({
+        application_name: "provena_local_ai_prompt_lifecycle",
+        connectionString: resolveLocalDatabaseConnectionUrl(),
+        connectionTimeoutMillis: 10_000,
+        query_timeout: 30_000,
+      });
+    this.#savepoint = heldTransactionClient !== undefined;
+  }
+
+  async begin(readOnly: boolean): Promise<void> {
+    if (this.#savepoint) {
+      if (readOnly) throw new Error(failureMessage);
+      await this.#client.query("savepoint provena_prompt_lifecycle");
+    } else {
+      await this.#client.connect();
+      await this.#client.query(
+        readOnly
+          ? "begin isolation level repeatable read read only"
+          : "begin isolation level serializable",
+      );
+    }
+    await this.#client.query("set local role provena_migrator");
+    await this.#client.query("set local lock_timeout = '1s'");
+    await this.#client.query("set local statement_timeout = '30s'");
+  }
+
+  async readSchemaRevision(): Promise<unknown> {
+    const result = await this.#client.query<{
+      readonly revision: string | null;
+    }>("select pg_catalog.max(revision) as revision from app.schema_revisions");
+    return result.rows.length === 1 ? result.rows[0]?.revision : null;
+  }
+
+  async loadPrompts(
+    capabilities: readonly string[],
+    lockRows: boolean,
+  ): Promise<readonly unknown[]> {
+    const result = await this.#client.query<PromptDatabaseRow>(
+      `select id::text,capability,version_number as version,provider,
+         model_default as model,schema_hash as "schemaHash",
+         pg_catalog.encode(extensions.digest(pg_catalog.convert_to(output_schema_json::text,'UTF8'),'sha256'),'hex') as "schemaJsonHash",
+         pg_catalog.encode(extensions.digest(pg_catalog.convert_to(prompt_template,'UTF8'),'sha256'),'hex') as "templateHash",
+         case when retired_at is not null then 'retired'
+              when activated_at is not null then 'active' else 'inactive' end as lifecycle
+       from app.ai_prompt_versions where capability=any($1::text[])
+       order by capability,version_number${lockRows ? " for update" : ""}`,
+      [capabilities],
+    );
+    return result.rows;
+  }
+
+  async retire(promptIds: readonly string[]): Promise<boolean> {
+    if (promptIds.length === 0) return true;
+    const result = await this.#client.query(
+      `update app.ai_prompt_versions
+       set retired_at=pg_catalog.transaction_timestamp()
+       where id=any($1::uuid[]) and activated_at is not null and retired_at is null`,
+      [promptIds],
+    );
+    return result.rowCount === promptIds.length;
+  }
+
+  async activate(promptIds: readonly string[]): Promise<boolean> {
+    if (promptIds.length === 0) return true;
+    const result = await this.#client.query(
+      `update app.ai_prompt_versions
+       set activated_at=pg_catalog.transaction_timestamp()
+       where id=any($1::uuid[]) and activated_at is null and retired_at is null`,
+      [promptIds],
+    );
+    return result.rowCount === promptIds.length;
+  }
+
+  async commit(): Promise<void> {
+    await this.#client.query(
+      this.#savepoint ? "release savepoint provena_prompt_lifecycle" : "commit",
+    );
+  }
+
+  async rollback(): Promise<void> {
+    await this.#client.query(
+      this.#savepoint
+        ? "rollback to savepoint provena_prompt_lifecycle"
+        : "rollback",
+    );
+  }
+
+  async close(): Promise<void> {
+    if (!this.#savepoint) await this.#client.end();
+  }
+}
+
+export function createLocalPromptLifecycleRepository(): PromptLifecycleRepository {
+  return new PgPromptLifecycleRepository();
+}
+
+export function createLocalPromptLifecycleSavepointRepository(
+  heldTransactionClient: Client,
+): PromptLifecycleRepository {
+  return new PgPromptLifecycleRepository(heldTransactionClient);
+}
+
+const systemDependencies: LocalPromptLifecycleDependencies = Object.freeze({
+  createRepository: () => createLocalPromptLifecycleRepository(),
+  prepareSession: () => prepareLocalSupabaseSession(),
+  verifyTopology: (runtime: ActiveLocalSupabaseRuntime) =>
+    verifyLocalSupabaseTopology(runtime),
+});
+
+export async function manageReviewedLocalPrompts(
+  mode: PromptLifecycleMode,
+  expectations: readonly ReviewedPromptExpectation[],
+  dependencies: LocalPromptLifecycleDependencies = systemDependencies,
+): Promise<PromptLifecycleResult> {
+  const prepared = dependencies.prepareSession();
+  if (!("session" in prepared)) return failed("topology_unavailable");
+  let result: PromptLifecycleResult;
+  try {
+    const topology = await dependencies.verifyTopology(
+      prepared.session.runtime,
+    );
+    if (!("state" in topology) || topology.state !== "ready") {
+      result = failed("topology_unavailable");
+    } else {
+      result = await runPromptLifecycleTransaction(
+        mode,
+        expectations,
+        async () => {
+          const current = await dependencies.verifyTopology(
+            prepared.session.runtime,
+          );
+          return "state" in current && current.state === "ready";
+        },
+        dependencies.createRepository,
+      );
+    }
+  } catch {
+    result = failed("topology_unavailable");
+  }
+  return prepared.session.dispose() ? result : failed("cleanup_failed");
+}
+
+export function selectReviewedLocalPrompts(arguments_: readonly string[]): {
+  readonly expectations: readonly ReviewedPromptExpectation[];
+  readonly mode: PromptLifecycleMode;
+} | null {
+  const [mode, ...supplied] =
+    arguments_[0] === "--" ? arguments_.slice(1) : arguments_;
+  if (mode !== "preview" && mode !== "activate") return null;
+  if (
+    (mode === "activate" && supplied.at(-1) !== confirmation) ||
+    (mode === "preview" && supplied.includes(confirmation))
+  )
+    return null;
+  const ids = mode === "activate" ? supplied.slice(0, -1) : supplied;
+  if (mode === "activate" && ids.length === 0) return null;
+  const selected =
+    ids.length === 0
+      ? reviewedLocalStrategyPrompts
+      : ids.map((id) =>
+          reviewedLocalStrategyPrompts.find((prompt) => prompt.id === id),
+        );
+  if (
+    selected.some((prompt) => prompt === undefined) ||
+    new Set(ids).size !== ids.length
+  ) {
+    return null;
+  }
+  const expectations = selected.filter(
+    (prompt): prompt is ReviewedPromptExpectation => prompt !== undefined,
+  );
+  return Object.freeze({
+    expectations: Object.freeze(expectations),
+    mode,
+  });
+}
+
+export async function runLocalAiPromptsCli(
+  arguments_: readonly string[],
+): Promise<number> {
+  const command = selectReviewedLocalPrompts(arguments_);
+  if (command === null) {
+    console.error(usageMessage);
+    return 2;
+  }
+  const result = await manageReviewedLocalPrompts(
+    command.mode,
+    command.expectations,
+  );
+  if ("failure" in result) {
+    console.error(failureMessage);
+    return 1;
+  }
+  console.log(JSON.stringify(result, null, 2));
+  return 0;
+}
+
+const invokedModule = process.argv[1];
+if (
+  invokedModule !== undefined &&
+  import.meta.url === pathToFileURL(invokedModule).href
+) {
+  void runLocalAiPromptsCli(process.argv.slice(2)).then((exitCode) => {
+    process.exitCode = exitCode;
+  });
+}

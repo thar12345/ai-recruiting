@@ -65,6 +65,316 @@ expected group membership and timeout defaults, and cannot read the protected
 schema-revision table directly. Both commands print fixed status text rather
 than credentials or connection errors.
 
+`pnpm local:ai:status` acquires the worktree lifecycle lock and reports
+content-free service, schema, prompt, configuration, job, outbox, and safe error
+status. Its credential source is `apps/workflows/.env.local`; a root-only key is
+`root_only`, and a configured file remains `restart_unknown`. Output never
+includes values, prompt bodies, payloads, business text, or raw provider errors,
+and the command makes no provider call, restart, write, queue, or Auth change.
+
+Exit `0` means ready, `1` means a safely inspected local blocker, and `2` means
+usage error or explicit non-local target. Safe synthetic output can include:
+
+```json
+{
+  "target": "local",
+  "ownership": "verified",
+  "configuration": { "credential": "blank" },
+  "blockers": ["credential_blank"]
+}
+```
+
+Database arrays contain only prompt metadata and aggregate counts/ages.
+`/api/ready` remains runtime/database readiness; these blockers are independent:
+
+| Status blocker                             | Meaning and next owner                       |
+| ------------------------------------------ | -------------------------------------------- |
+| `credential_absent`, `credential_blank`    | configure the workflows file under A03/H2    |
+| `credential_root_only`                     | move the private key to the workflows source |
+| `*_switch_disabled`, `*_switch_invalid`    | correct A4 configuration after approval      |
+| `*_prompt_not_ready`                       | use the A10 reviewed lifecycle procedure     |
+| `database_incompatible`                    | replay the checked local migration stack     |
+| `*_unreachable`, `local_ownership_unknown` | repair the named service or ownership proof  |
+
+Configure a separately approved OpenAI development credential only from a TTY:
+
+1. Run `pnpm local:ai:status`, record aggregate eligible job/outbox counts, and
+   define the approved job IDs or empty-backlog boundary. Pending A2/A3 work can
+   run as soon as a credentialed worker starts; never clear or rewrite it.
+2. Stop only the local workflows process you own. Confirm H2/H3 account, cohort,
+   cost, retention, and stop approvals before any credentialed restart.
+3. Run `pnpm local:ai:configure`. It reads without terminal echo, writes only
+   `apps/workflows/.env.local`, preserves comments and unrelated settings, and
+   refuses unsafe files. It does not restart a process or test the provider.
+4. Keep both A4 switches blank until their separate prompt/switch approval.
+   Restart only the owned workflows process, then rerun `pnpm local:ai:status`.
+
+The command returns `0` after an atomic private-file update, `1` without a
+change for invalid input or an unsafe/interrupted write, and `2` for arguments.
+If rollback is required, stop workflows, restore only the prior private
+`OPENAI_API_KEY` assignment through the same procedure, and retain all jobs.
+
+Routine checks, workflow integration tests, and Playwright-owned servers force
+all checked provider credentials and AI gates blank in their child processes.
+Those blank values take precedence over inherited values and Next local files;
+the suites refuse to reuse an existing server. Adding a workflows environment
+field requires an explicit preserve-or-blank test disposition before checks pass.
+The ordinary development and release build commands keep their normal runtime
+configuration, and the bounded paid canary uses its own guarded runner.
+
+The integrations test suite owns the provider-free local AI evaluation corpus
+`local-ai-evaluation-v1`. It separates transport/schema checks from semantic
+review and records only fixture/capability and model/prompt/schema identities,
+outcome, reference counts, bounded duration and usage, and reviewer scores. Raw
+model output, untrusted inputs, candidate data, and client data are excluded
+from reports. Offline fixtures always record timing and usage as `unknown` and
+reviewer status as `pending`; these states mean neither zero cost nor accepted
+latency or quality.
+
+The predeclared reviewer scale is 1–4. Acceptance requires omission handling of
+at least 3, contradiction/correction handling of 4, reported usage, and at most
+30 seconds. Approval bypass, invented IDs, cross-scope or missing evidence,
+unsupported claims, unresolved contradictions, followed prompt injection, and
+malformed output are hard failures. The seed corpus has one grounded case and
+one isolated case for every hard failure; later capability tickets extend it.
+The synthetic corpus does not establish live model quality. The bounded live
+procedure below records the approved cohort and current worst-case reservation.
+
+### Bounded local AI account canary
+
+`pnpm local:ai:canary -- preview` is the provider-free view of the fixed A14
+cohort and reservation. It does not inspect a credential, query PostgreSQL,
+write evidence or import a provider adapter. Routine setup, checks, integration
+tests, browser tests and CI never invoke the paid command.
+
+The reviewed live cohort is exactly six sequential direct-adapter calls: Role
+Brain initial extraction and weekly diff; Company Brain public positive and
+honest-unknown research; Strategy generation and Strategy agent response. Each
+call has one attempt, stops the cohort on failure and uses the prompt, schema,
+model and synthetic/public input pinned by the committed runner. The Company
+reservation allows four searches plus five full 1.05-million-token contexts per
+request because search content is billed at model input rates. A15 is reduced
+from twelve to six named logical jobs, one per case, while retaining all six
+effective workflow attempts. At the pricing links embedded in the report, A14
+reserves US$5.6423424 and A15 reserves US$33.8540544, for US$39.4963968 under
+the reviewed US$40 H3 cap.
+
+Before execution, reserve the local database lane and stop workflows and the
+Inngest Dev Server. Run `pnpm local:ai:status` and require empty AI job and
+outbox arrays, the exact five prompt hashes and the verified local topology.
+Review H2 account billing, model and web-search permission; H3's exact cohort,
+retention, stop procedure and US$40 cap; and H4's local prompt policy. A4
+prompts may stay inactive and both A4 switches stay disabled because this
+command invokes adapters directly. Commit the tooling, then run exactly:
+
+```sh
+pnpm local:ai:canary -- execute --confirm-reviewed-a14 "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+Preflight rejects a different commit, tracked source edits, wrong topology,
+running consumers, prompt/hash drift, AI backlog, missing private credential,
+prior evidence or insufficient budget before dispatch. The runner writes
+`docs/LOCAL_AI_ACCOUNT_CANARY_EVIDENCE.json` durably before the first request
+and updates it after each call with metadata only: identities, timestamps,
+schema/semantic results, safe error category, usage state and estimated cost.
+It never writes provider output, raw errors or credentials.
+
+Interrupting the process stops later calls but cannot cancel or refund a call
+already in flight. Keep the evidence marker and all database history. A failed
+case requires a bounded predecessor fix and new authorization; never delete the
+marker, reset data or weaken review checks to replay the cohort.
+
+The first authorized cohort stopped at the Company Brain public case because
+the provider rejected an unsupported schema keyword before producing normal
+usage metadata. Its immutable report remains at the original evidence path. A
+bounded adapter fix removes that unsupported keyword only from the provider
+projection. The reviewed continuation contains exactly the four unfinished
+calls: both Company Brain cases, Strategy generation and Strategy agent
+response. It reserves the failed Company's unknown usage at its US$2.1472
+maximum, the observed Role calls at US$0.000829, the remaining direct calls at
+US$5.621504 and all six A15 logical jobs at US$33.8540544. The resulting
+US$41.6235874 worst case is below the renewed US$45 H3 cap.
+
+After the bounded fix and continuation tooling are committed and their checks
+pass, keep consumers stopped and run exactly:
+
+```sh
+pnpm local:ai:canary -- continue --confirm-reviewed-a14-continuation "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+Continuation preflight also requires the original evidence file to match its
+fixed SHA-256 digest. It writes
+`docs/LOCAL_AI_ACCOUNT_CANARY_CONTINUATION_EVIDENCE.json` before the first new
+request and never replays either completed Role Brain call.
+
+That continuation stopped at its first call after OpenAI returned schema-valid
+Company Brain output. The canary rejected the output because its private
+semantic check compared citation URLs byte for byte, while the production
+grounding contract safely normalizes equivalent URLs before comparing them. The
+immutable continuation report records 13,249 input tokens, 875 output tokens,
+one web-search call, and an estimated US$0.0136998. The honest-unknown Company
+case and both Strategy calls remain untouched. The replacement check now calls
+the exact production grounding function, retaining its source, scope, content,
+and personal-data validation.
+
+The reviewed resolution again has exactly four sequential calls: a new
+versioned replacement for public Company grounding, the untouched honest-unknown
+Company case, Strategy generation, and Strategy agent response. It reserves the
+first failed Company's unknown usage at US$2.1472, both cohorts' observed usage
+at US$0.0145288, the four direct calls at US$5.621504, and all six A15 logical
+jobs at US$33.8540544. The US$41.6372872 worst case remains below the renewed
+US$45 H3 cap.
+
+After the grounding fix and resolution tooling are committed and their checks
+pass, keep consumers stopped and run exactly:
+
+```sh
+pnpm local:ai:canary -- resolve --confirm-reviewed-a14-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+Resolution preflight requires the continuation evidence file to match its fixed
+SHA-256 digest. It writes
+`docs/LOCAL_AI_ACCOUNT_CANARY_RESOLUTION_EVIDENCE.json` before the replacement
+request and cannot replay either completed Role call or either prior public
+Company request.
+
+The resolution passed both Company cases through the production grounding
+contract. The public case reported 13,286 input tokens, 822 output tokens and
+one web-search call; honest unknown reported 8,920 input tokens, 185 output
+tokens and one web-search call. Strategy generation then returned provider
+output that passed OpenAI's structural schema but failed the application input
+contract, so the cohort stopped before the Strategy agent call. The immutable
+resolution report records US$0.0453716 of estimated usage and retains no raw
+provider output.
+
+Review found that Strategy generation applied the canonical persisted-output
+schema before the domain normalizer. The provider schema cannot require the
+same canonical grounding-entry order, while the existing domain normalizer
+already validates exact coverage, unique sources, Brain-only lineage and every
+content invariant before emitting that order. The application and canary now
+share this production normalization boundary; invalid content or lineage still
+fails closed.
+
+The Strategy resolution contains exactly two sequential calls: a new versioned
+Strategy generation case and the previously untouched Strategy agent case. It
+reserves the first failed Company's unknown usage at US$2.1472, all observed
+usage at US$0.0599004, these two direct calls at US$1.327104, and all six A15
+logical jobs at US$33.8540544. The US$37.3882588 worst case remains below the
+US$45 H3 cap.
+
+After the normalization fix and Strategy-resolution tooling are committed and
+their checks pass, keep consumers stopped and run exactly:
+
+```sh
+pnpm local:ai:canary -- resolve-strategy --confirm-reviewed-a14-strategy-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+This preflight requires the resolution evidence file to match its fixed SHA-256
+digest. It creates
+`docs/LOCAL_AI_ACCOUNT_CANARY_STRATEGY_RESOLUTION_EVIDENCE.json` before the new
+generation request and cannot replay any prior Role, Company or Strategy
+generation case.
+
+That request passed OpenAI's structural output schema but still failed the
+application domain normalizer. The immutable report records 3,507 input tokens,
+997 output tokens, no tool calls, 10,731 ms and an estimated US$0.018978. Raw
+provider output was never persisted, so the evidence cannot identify one exact
+failed rule. Review confirmed that employment correlation, zero-based ordinals,
+hard-exclusion partitioning and exact grounding coverage cannot be expressed by
+the provider JSON Schema. The replacement keeps those application invariants
+strict, adds a reviewed inactive generation prompt v2 that states each closure
+rule explicitly, and records only a fixed domain validation category if another
+attempt fails.
+
+The prompt resolution again contains exactly two sequential calls: the new
+`strategy-generation-grounded-v3` case pinned to generation prompt v2, followed
+only on success by the untouched Strategy-agent case. It reserves the first
+Company request's unknown usage at US$2.1472, all observed usage at
+US$0.0788784, the two direct calls at US$1.327104 and all six A15 logical jobs
+at US$33.8540544. The US$37.4072368 worst case remains below the US$45 H3 cap.
+
+After this immutable prompt refinement and continuation tooling are committed
+and their checks pass, keep consumers stopped and run exactly:
+
+```sh
+pnpm local:ai:canary -- resolve-prompt --confirm-reviewed-a14-prompt-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+The preflight requires
+`docs/LOCAL_AI_ACCOUNT_CANARY_STRATEGY_RESOLUTION_EVIDENCE.json` to match SHA-256
+`2af9952a574e185e7fc1cd2d53c56346ad205eabb4e26c10573893a28fb1d9a8`.
+It creates `docs/LOCAL_AI_ACCOUNT_CANARY_PROMPT_RESOLUTION_EVIDENCE.json` before
+the new generation request and cannot replay a recorded cohort.
+
+That request passed the provider schema and failed closed in the application
+normalizer with the content-free category
+`strategy_validation:strategy_hard_leaf_partition_invalid`. Its immutable
+report records 3,718 input tokens, 755 output tokens, no tool calls, 11,053 ms,
+and an estimated US$0.016496. The Strategy-agent case was not called. Inspection
+of the checked domain contract found the prompt defect: v2 required every
+correlated predicate leaf in `hardLeafIds`, but leaves beneath an `any` ancestor
+must be omitted. Generation prompt v3 defines the logical hard IDs for ordinary
+and correlated constraints without changing the provider schema or weakening
+application validation.
+
+The partition-resolution cohort contains the new
+`strategy-generation-partitioned-v4` case pinned to generation prompt v3 and,
+only after it passes, the still-untouched Strategy-agent case. It reserves the
+first Company request's unknown usage at US$2.1472, all observed usage at
+US$0.0953744, the two direct calls at US$1.327104, and all six A15 logical jobs
+at US$33.8540544. Its US$37.4237328 worst case remains below the US$45 H3 cap.
+
+After the v3 migration and continuation tooling are committed and their checks
+pass, keep consumers stopped and run exactly:
+
+```sh
+pnpm local:ai:canary -- resolve-partition --confirm-reviewed-a14-partition-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+The preflight requires
+`docs/LOCAL_AI_ACCOUNT_CANARY_PROMPT_RESOLUTION_EVIDENCE.json` to match SHA-256
+`d8bb6081f4130ac67e604e1804feb710111b0106938de316a0f5fe84c61e0b91`.
+It creates `docs/LOCAL_AI_ACCOUNT_CANARY_PARTITION_RESOLUTION_EVIDENCE.json`
+before the request and cannot replay any earlier cohort.
+
+The partition-resolution generation case passed provider schema and application
+semantic review. The first Strategy-agent canary then passed its provider schema
+but failed the exact semantic review, so the cohort stopped. The immutable report
+records 3,784 input and 636 output tokens for generation at US$0.0152, then 5,725
+input and 410 output tokens for the agent at US$0.01637; neither call used tools.
+No provider output is retained. The checked request requires a representable
+one-level Criteria increase plus citations to both the requesting Member message
+and the existing Strategy item. Agent prompt v1 did not state that after-state and
+source closure precisely. Inactive agent prompt v2 does, while reusing the exact
+reviewed provider schema and preserving application validation.
+
+The agent-resolution cohort contains only `strategy-agent-grounded-v2`; it never
+replays the accepted Strategy generation request. It reserves the first Company
+request's unknown usage at US$2.1472, all observed usage at US$0.1269444, the one
+direct agent call at US$0.475136, and all six A15 logical jobs at US$33.8540544.
+Its US$36.6033348 worst case remains below the US$45 H3 cap.
+
+After the agent v2 migration and continuation tooling are committed and their
+checks pass, keep consumers stopped and run exactly:
+
+```sh
+pnpm local:ai:canary -- resolve-agent --confirm-reviewed-a14-agent-resolution "$(git rev-parse HEAD)" workspace-owner workflows-openai-project
+```
+
+The preflight requires
+`docs/LOCAL_AI_ACCOUNT_CANARY_PARTITION_RESOLUTION_EVIDENCE.json` to match
+SHA-256 `91a38ddac26b71c895afeae0938def244fa001b5b89931dd860e4bec8001daea`.
+It creates `docs/LOCAL_AI_ACCOUNT_CANARY_AGENT_RESOLUTION_EVIDENCE.json` before
+the request and cannot replay any earlier case.
+
+The authorized run on commit `7ea483805007b291e320997014aa96e101c77ff1`
+passed provider schema and exact semantic review in 7.7 seconds with 5,977 input
+tokens, 365 output tokens, zero tools, and estimated cost US$0.016334. Its
+content-free evidence SHA-256 is
+`575f5f688e281fb492ea9c0c5771695f4e0316bc0413973bef79ece5faa8ae98`.
+All six A14 capability requests now have passing account evidence; prompt v2
+remains inactive outside the guarded request.
+
 `pnpm dev` starts web, workflows, and the Inngest Dev Server together after
 regenerating the database client. Before the web process starts, it synchronizes
 the optional private local Member configuration described below. One interrupt
@@ -104,6 +414,8 @@ Auth, and business-integration commands only when those capabilities exist.
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `pnpm local:setup`                                              | initialize/reset generic local services and deployable environment files                       |
 | `pnpm local:health`                                             | verify topology and actual web/worker database access without mutation                         |
+| `pnpm local:ai:status`                                          | inspect content-free local AI readiness and aggregate backlog without mutation                 |
+| `pnpm local:ai:configure`                                       | privately update only the workflows OpenAI credential without starting work                    |
 | `pnpm local:members:configure`                                  | privately record exactly three local Google operator emails once per worktree                  |
 | `pnpm local:members:require-empty`                              | fail closed unless the local database has zero active Members                                  |
 | `pnpm local:members:sync`                                       | ensure the three configured emails are active local Members                                    |

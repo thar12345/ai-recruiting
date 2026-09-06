@@ -55,6 +55,21 @@ const IGNORED_DIRECTORIES = new Set([
 
 const INVENTORY_PATH = "packages/config/src/internal/environment-inventory.ts";
 const LOCAL_SUPABASE_ENVIRONMENT_PATH = "scripts/database/supabase-cli.ts";
+const PROVIDER_FREE_TEST_ENVIRONMENT_PATH =
+  "packages/config/src/provider-free-test.ts";
+const REVIEWED_WHOLE_ENVIRONMENT_DEFAULTS = new Map<
+  string,
+  Readonly<{ functionName: string; parameterIndex: number }>
+>([
+  [
+    LOCAL_SUPABASE_ENVIRONMENT_PATH,
+    { functionName: "localSupabaseEnvironment", parameterIndex: 1 },
+  ],
+  [
+    PROVIDER_FREE_TEST_ENVIRONMENT_PATH,
+    { functionName: "providerFreeTestEnvironment", parameterIndex: 0 },
+  ],
+]);
 
 const CONFIG_BOOTSTRAP_PATHS = new Set([
   "packages/config/src/backup.ts",
@@ -134,6 +149,15 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["scripts/database/verify-schema-revision.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/health.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/ai-prompts.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/ai-status.ts", new Set(["argv", "exitCode"])],
+  ["scripts/local/ai-account-canary-system.ts", new Set(["getuid"])],
+  ["scripts/local/ai-account-canary.ts", new Set(["argv", "exitCode", "pid"])],
+  ["scripts/local/verify-ai-prompt-lifecycle.ts", new Set(["exitCode"])],
+  [
+    "scripts/local/ai-config.ts",
+    new Set(["argv", "exitCode", "getuid", "pid", "stdin", "stdout"]),
+  ],
   ["scripts/local/setup.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/verify-auth-member-access.ts", new Set(["argv", "exitCode"])],
   [
@@ -147,6 +171,15 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
     "scripts/local/verify-workflow-runtime.ts",
     new Set(["argv", "cwd", "execPath", "exitCode", "kill", "platform"]),
+  ],
+  ["scripts/test/provider-free-environment.test.ts", new Set(["execPath"])],
+  [
+    "scripts/test/require-provider-free-ports.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/test/run-provider-free.ts",
+    new Set(["argv", "exitCode", "platform"]),
   ],
   ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
   [
@@ -198,7 +231,6 @@ function expectedNames(
 }
 
 const expectedDirectReads = new Map<string, ReadonlySet<string>>([
-  ["apps/web/playwright.dev.config.ts", new Set(["CI"])],
   ["apps/web/playwright.shared.ts", new Set(["CI"])],
   [
     "apps/web/src/instrumentation-client.ts",
@@ -541,10 +573,13 @@ function isObjectKeysInventoryUse(
   return false;
 }
 
-function isReviewedLocalSupabaseEnvironmentDefault(
+function isReviewedWholeEnvironmentDefault(
+  relativePath: string,
   node: ts.Expression,
   isAmbientIdentifier: IsAmbientIdentifier,
 ): boolean {
+  const rule = REVIEWED_WHOLE_ENVIRONMENT_DEFAULTS.get(relativePath);
+  if (rule === undefined) return false;
   if (
     !ts.isPropertyAccessExpression(node) ||
     node.questionDotToken !== undefined ||
@@ -568,12 +603,12 @@ function isReviewedLocalSupabaseEnvironmentDefault(
   return (
     ts.isFunctionDeclaration(declaration) &&
     declaration.parent === declaration.getSourceFile() &&
-    declaration.name?.text === "localSupabaseEnvironment" &&
+    declaration.name?.text === rule.functionName &&
     declaration.modifiers?.some(
       (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
     ) === true &&
-    declaration.parameters.length === 2 &&
-    declaration.parameters[1] === parameter &&
+    declaration.parameters.length > rule.parameterIndex &&
+    declaration.parameters[rule.parameterIndex] === parameter &&
     declaration.getSourceFile() === node.getSourceFile()
   );
 }
@@ -1224,8 +1259,11 @@ export function inspectEnvironmentAccess(
       ) {
         inventoryReads += 1;
       } else if (
-        relativePath === LOCAL_SUPABASE_ENVIRONMENT_PATH &&
-        isReviewedLocalSupabaseEnvironmentDefault(node, isAmbientIdentifier)
+        isReviewedWholeEnvironmentDefault(
+          relativePath,
+          node,
+          isAmbientIdentifier,
+        )
       ) {
         reviewedWholeEnvironmentReads += 1;
         return;
@@ -1441,6 +1479,11 @@ function verifyRuleFixtures(): number {
       path: LOCAL_SUPABASE_ENVIRONMENT_PATH,
       source:
         "export function localSupabaseEnvironment(options = {}, inheritedEnvironment: NodeJS.ProcessEnv = process.env) { return { ...inheritedEnvironment }; }",
+    },
+    {
+      path: PROVIDER_FREE_TEST_ENVIRONMENT_PATH,
+      source:
+        "export function providerFreeTestEnvironment(inheritedEnvironment: NodeJS.ProcessEnv = process.env) { return { ...inheritedEnvironment }; }",
     },
     {
       path: "packages/config/src/internal/web-public-env.ts",
@@ -1729,15 +1772,16 @@ function manifestViolations(
     });
   }
 
-  const reviewedWholeEnvironmentCount =
-    inspections.get(LOCAL_SUPABASE_ENVIRONMENT_PATH)
-      ?.reviewedWholeEnvironmentReads ?? 0;
-  if (reviewedWholeEnvironmentCount !== 1) {
-    violations.push({
-      file: LOCAL_SUPABASE_ENVIRONMENT_PATH,
-      line: 1,
-      message: `expected exactly one reviewed whole-process environment read, found ${reviewedWholeEnvironmentCount}`,
-    });
+  for (const file of REVIEWED_WHOLE_ENVIRONMENT_DEFAULTS.keys()) {
+    const reviewedWholeEnvironmentCount =
+      inspections.get(file)?.reviewedWholeEnvironmentReads ?? 0;
+    if (reviewedWholeEnvironmentCount !== 1) {
+      violations.push({
+        file,
+        line: 1,
+        message: `expected exactly one reviewed whole-process environment read, found ${reviewedWholeEnvironmentCount}`,
+      });
+    }
   }
 
   return violations;

@@ -963,8 +963,8 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260904160000",
-        minimumRuntimeRevision: "20260827114317",
+        currentRevision: "20260905211702",
+        minimumRuntimeRevision: "20260904200000",
       },
     ]);
     const database = createDatabase(connectionString, {
@@ -972,8 +972,8 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260904160000",
-      minimumRuntimeRevision: "20260827114317",
+      currentRevision: "20260905211702",
+      minimumRuntimeRevision: "20260904200000",
       status: "compatible",
     });
     expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
@@ -981,8 +981,7 @@ describe("runtime database client", () => {
     await database.close();
   });
 
-  // Proposal confirmation depends on the corrected mixed-source grounding
-  // planner, so the web runtime must refuse the known-buggy prior database.
+  // The web runtime now reads the protected A2 recovery projection.
   it("refuses a database below the web runtime floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {

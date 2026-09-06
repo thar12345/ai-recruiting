@@ -1406,6 +1406,12 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return roleBrainDiff.requestRoleBrainDiff(...arguments_);
     },
+    retryRoleBrainDiff: async (
+      ...arguments_: Parameters<RoleBrainDiffPort["retryRoleBrainDiff"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleBrainDiff.retryRoleBrainDiff(...arguments_);
+    },
     raise: async (...arguments_: Parameters<OperatorAlertPort["raise"]>) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();

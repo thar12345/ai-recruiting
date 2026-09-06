@@ -13,6 +13,7 @@ import { createGenerateRoleBrain } from "./generate-role-brain";
 
 const ids = {
   aiRunId: "00000000-0000-4000-8000-000000000901",
+  claimToken: "00000000-0000-4000-8000-000000000903",
   companyId: "00000000-0000-4000-8000-000000000401",
   correlationId: "00000000-0000-4000-8000-000000000801",
   jobId: "00000000-0000-4000-8000-000000000803",
@@ -48,6 +49,7 @@ describe("Role Brain generation workflow", () => {
       claimRoleBrainGeneration: vi.fn().mockResolvedValue({
         claim: {
           aiRunId: ids.aiRunId,
+          claimToken: ids.claimToken,
           companyId: ids.companyId,
           jobId: ids.jobId,
           model: "gpt-5.6-luna",
@@ -128,6 +130,7 @@ describe("Role Brain generation workflow", () => {
       claimRoleBrainGeneration: vi.fn().mockResolvedValue({
         claim: {
           aiRunId: ids.aiRunId,
+          claimToken: ids.claimToken,
           companyId: ids.companyId,
           jobId: ids.jobId,
           model: "gpt-5.6-luna",
@@ -191,6 +194,7 @@ describe("Role Brain generation workflow", () => {
     });
     expect(database.failRoleBrainGeneration).toHaveBeenCalledWith({
       aiRunId: ids.aiRunId,
+      claimToken: ids.claimToken,
       errorCode: "provider_rate_limited",
       jobId: ids.jobId,
       retryable: true,

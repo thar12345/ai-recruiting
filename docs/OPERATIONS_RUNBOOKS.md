@@ -531,15 +531,60 @@ For every incident:
    affected dispatcher once, bound concurrency to prevent a provider burst, and
    watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the
    registry, generic dispatch, no-key provisioning and reconcile, and
-   real-database A4 paths with test-only fakes locally.
+   real-database Role Brain generation/diff, Company Brain retry, and A4 paths
+   with test-only fakes locally.
 
 ### A4 provider activation preflight
 
-This is a future, separately authorized release procedure. The checked default
-has `A4_STRATEGY_GENERATION_AI_ENABLED` and
+Hosted provider activation is a future, separately authorized release
+procedure. The H4 exception below permits reviewed lifecycle DML only in the
+verified local project; it does not authorize provider execution or change the
+hosted procedure. The checked default has `A4_STRATEGY_GENERATION_AI_ENABLED` and
 `A4_STRATEGY_AGENT_AI_ENABLED` absent or blank and both reviewed prompt rows
 inactive. A gate is an execution/spend switch, not a submission switch; clearing
 it does not undo committed intent or restore a consumed daily bucket.
+
+#### Reviewed local prompt lifecycle
+
+H4 designates the operator allowed to activate the checked prompt IDs locally.
+A stateful run also requires H1-H3 for the exact worktree, local project,
+provider account and cost envelope. Keep both A4 switches blank while reviewing
+or changing prompt lifecycle; the command makes no provider request.
+
+Run the read-only preview first:
+
+```bash
+pnpm local:ai:prompts -- preview
+```
+
+The command acquires the repository's local lifecycle lock and verifies the
+worktree-owned Docker topology, schema revision, capability, prompt ID, version,
+provider, model, template hash, stored schema hash, recomputed schema hash and
+single-active lifecycle state. Record its content-free output with the exact
+commit and local project evidence. A mismatch, retired target, active conflict,
+lost ownership or database failure leaves prompt state unchanged.
+
+Activate only the reviewed capability needed for the approved run:
+
+```bash
+pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000006 --confirm-reviewed-local
+pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000007 --confirm-reviewed-local
+```
+
+The first ID is Strategy generation and the second is the Strategy agent. Each
+invocation runs one serializable transaction. It retires any current active
+version for that capability and activates the reviewed inactive target, or
+reports the exact target as already active without changing timestamps. It
+cannot accept an arbitrary prompt ID, edit prompt content, clear a timestamp,
+unretire a version or bypass the immutable trigger. `pnpm local:setup`, database
+reset, CI and application startup never invoke it. A new prompt definition must
+arrive inactive through a forward migration before this command can select it.
+
+Pause execution by clearing the affected A4 exact-`1` switch and stopping its
+local consumer if necessary; this does not cancel an in-flight request or undo
+durable intent. Activation and retirement are one-way. Reusing a retired
+version requires a new immutable prompt version and another reviewed activation.
+Never clear `activated_at`, restore an old model value or edit AI-run history.
 
 Before enabling either capability, the release owner must record all of the
 following against the exact commit and environment:
@@ -561,19 +606,20 @@ following against the exact commit and environment:
    and correlation identities—never prompt, input, output, refusal, or provider
    error text.
 5. The exact inactive prompt IDs, model, template digest, schema digest, and
-   lifecycle state match the checked migration. A forward migration, never an
-   ad-hoc row edit, performs any later activation.
+   lifecycle state match the checked migration. In a hosted environment, a
+   forward migration, never an ad-hoc row edit or the local command, performs
+   any later activation.
 
-Enable one capability at a time. First set only its GitHub environment variable
-to exact `1`, deploy with its prompt still inactive, and prove a synthetic
-request remains `prompt_unavailable` with zero provider calls. Only then may a
-separately approved forward migration activate that exact prompt. Monitor the
-first bounded synthetic requests and stop by clearing the capability gate at
-the first unexpected call, schema/source failure, sensitive log, or spend
-signal. Authentication, permission, credits, refusal, incomplete, rate limit,
-timeout, unavailable, invalid output/source, and unknown failures remain finite
-safe codes; do not copy provider text into an incident record or bypass exact
-retry controls.
+For a hosted environment, enable one capability at a time. First set only its
+GitHub environment variable to exact `1`, deploy with its prompt still inactive,
+and prove a synthetic request remains `prompt_unavailable` with zero provider
+calls. Only then may a separately approved forward migration activate that
+exact prompt. Monitor the first bounded synthetic requests and stop by clearing
+the capability gate at the first unexpected call, schema/source failure,
+sensitive log, or spend signal. Authentication, permission, credits, refusal,
+incomplete, rate limit, timeout, unavailable, invalid output/source, and unknown
+failures remain finite safe codes; do not copy provider text into an incident
+record or bypass exact retry controls.
 
 ### A4 Strategy release packet
 
@@ -587,11 +633,11 @@ environment change:
 
 | Control           | Reviewed value                                                                                                                                                                                                                          |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Database window   | Checked head and web minimum `20260904100000`; worker minimum `20260904080000`; database compatibility floor `20260827114317`                                                                                                           |
+| Database window   | Checked head `20260905211702`; web minimum `20260904210000`; worker and database runtime minimum `20260904200000`; application compatibility floor `20260828111059`                                                                     |
 | Generation gate   | `A4_STRATEGY_GENERATION_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                   |
 | Agent gate        | `A4_STRATEGY_AGENT_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                        |
-| Generation prompt | ID `a4000000-0000-4000-8000-000000000003`, version 1, inactive; template hash `8cd309bbb43ecf09a1bb88ab29e88c5f5e3a4caac4448de0a355ab67fbbdfa51`; stored schema hash `a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf` |
-| Agent prompt      | ID `a4000000-0000-4000-8000-000000000004`, version 1, inactive; template hash `981da1523bd6b18826f322ece04d7397e2226125e2ec06b01fb699413c7f9d4f`; stored schema hash `a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395` |
+| Generation prompt | ID `a4000000-0000-4000-8000-000000000006`, version 3, inactive; template hash `ad785936b870d5bf0bd82cce8e3a840728a11c227578c64028f3cbb97c2b1517`; stored schema hash `a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf` |
+| Agent prompt      | ID `a4000000-0000-4000-8000-000000000007`, version 2, inactive; template hash `4aae4adafd570c893069a8c8eeaacda05b946136b585f582834bd43b6a3e46ee`; stored schema hash `a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395` |
 | Provider/model    | OpenAI Responses with prompt-pinned `gpt-5.6-terra`; no tools, `store: false`, zero SDK retries, 30-second timeout                                                                                                                      |
 | Output ceilings   | 65,536 tokens for generation; 32,768 for agent response                                                                                                                                                                                 |
 
@@ -629,6 +675,48 @@ authoritative. If new submissions must stop, retire the active prompt through a
 separately authorized forward migration. Never delete immutable Strategy,
 conversation, approval, Feedback, AI-run, job, or outbox history and never
 reverse an applied migration; repair with a reviewed forward change.
+
+### Strategy generation provider-readiness record
+
+The inactive generation adapter was rechecked on 2026-09-05 against the
+official [GPT-5.6 Terra model card](https://developers.openai.com/api/docs/models/gpt-5.6-terra),
+[Responses request reference](https://developers.openai.com/api/reference/resources/responses/methods/create),
+and [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs).
+The selected model documents Responses and Structured Outputs support and a
+128,000-token maximum output. Provena's 65,536-token ceiling is within that
+provider limit. The checked generation schema has 159 object properties, 2,595
+structural string code points, 10 or fewer resolved object levels, required
+fields at every object, and `additionalProperties: false`; its tests enforce the
+provider ceilings of 5,000 properties, 120,000 structural string characters and
+10 nesting levels.
+
+The exact request remains one foreground Responses call with the prompt-pinned
+`gpt-5.6-terra` model and template, the immutable schema-v1 strict JSON format,
+`reasoning.effort: low`, `background: false`, `stream: false`, `store: false`,
+`tools: []`, `tool_choice: none`, 65,536 maximum output tokens, a 30-second
+client timeout and abort signal, and zero SDK retries. The business-data input
+is compact JSON and excludes the stored prompt. The checked sparse structural
+fixture serializes to 944 UTF-8 bytes; it demonstrates contract handling, not a
+production latency or token expectation. The ceiling bounds a request and does
+not assert that a maximal Strategy can complete within 30 seconds.
+
+Before A14 enables generation locally, its exact approval record must add the
+selected project entitlement and strict-schema preflight, reported input and
+output tokens, measured duration, estimated cost, and semantic scores for the
+approved synthetic cohort. It must resolve whether the 30-second foreground
+deadline meets the measured distribution. A timeout change requires a reviewed
+adapter and operations change; do not enlarge it during a run. The four checked
+generation fixtures cover sparse evidence, hard exclusions, conflicting Role
+requirements and unknown Company facts. Their review maps each Filter and
+Criterion claim to supporting source text separately from alias and coordinate
+validity.
+
+If generation regresses, clear only
+`A4_STRATEGY_GENERATION_AI_ENABLED`, record any invocation already in flight,
+and leave the Strategy-agent gate unchanged unless its own evidence fails.
+Preserve pending intent, immutable versions, approvals, AI runs and outbox
+history. Clearing the switch cannot cancel a provider request that has already
+started; fenced completion still decides whether that result is current.
 
 ### Strategy generation safe-state triage
 
@@ -760,6 +848,54 @@ best-effort and the outbox row remains authoritative.
    counts appear in logs. Use the test-only local integration journey to verify
    a code correction; never inject its fake into the production route.
 
+### Strategy agent provider-readiness record
+
+The inactive Strategy agent was rechecked on 2026-09-05 against the official
+[GPT-5.6 Terra model card](https://developers.openai.com/api/docs/models/gpt-5.6-terra),
+[Responses request reference](https://developers.openai.com/api/reference/resources/responses/methods/create),
+and [Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs).
+The selected model documents Responses and Structured Outputs support and a
+128,000-token maximum output. Provena's 32,768-token agent ceiling is within
+that provider limit. The agent schema is covered by the same checked strictness,
+property-count, structural-string and ten-level depth limits as generation.
+
+The exact request is one foreground Responses call with the prompt-pinned model
+and template, immutable schema-v1 strict JSON format, `reasoning.effort: low`,
+`background: false`, `stream: false`, `store: false`, `tools: []`,
+`tool_choice: none`, a 30-second client timeout and abort signal, and zero SDK
+retries. The complete pinned conversation, Strategy-version history, current
+Strategy and Brain inputs are sent as compact JSON without the stored prompt.
+They are never truncated, summarized or replaced with a newer base. Submission
+fails explicitly when the lossless envelope exceeds 250,000 code points,
+900,000 UTF-8 bytes, 1,000 messages or 1,000 Strategy versions.
+
+The checked four-outcome cohort covers a grounded answer with injection text
+treated as data, visible pushback on a Role Brain disagreement, an evidence-free
+scope refusal, and a complete Criteria after-state proposal. The offline review
+separately rejects an invented source, a valid source that does not support its
+claim, and any attempted approval embedded in Member text. A response and its
+replay leave the Strategy pointer unchanged. Only the protected exact-base
+confirmation command can append one version and one Feedback Event; warning
+proposals also require explicit contradiction acknowledgement. Confirmation
+preserves the prior grounding of unchanged items, including direct-edit
+reasons, and attributes only changed or new items to the originating Member
+message.
+
+Before A14 enables the agent locally, its exact approval record must add project
+entitlement and strict-schema preflight, reported input and output tokens,
+measured duration, estimated cost and semantic scores for the approved
+synthetic cohort. It must exercise the independent agent gate, inactive and
+retired prompt refusal, safe provider failures and exact terminal retry through
+the checked fake-backed dispatch route. Direct Strategy editing and approval
+must remain usable while agent execution is unavailable.
+
+If agent behavior regresses, pause `respond-to-strategy-message-v1`, record any
+invocation already in flight, clear only `A4_STRATEGY_AGENT_AI_ENABLED`, deploy
+the unavailable composition and resume the consumer. Leave the generation gate
+unchanged unless its own evidence fails. Preserve conversation, proposal,
+decision, version, Feedback, job, AI-run and outbox history; fenced completion
+still decides whether an already-started result is current.
+
 ### Strategy agent safe-state triage
 
 The built workflows route selects OpenAI for this capability only when
@@ -847,6 +983,112 @@ outbox event, invoke no workflow or provider, and start no Sourcing Run.
 5. Run a no-side-effect capability probe, then one synthetic idempotent action. Invoking `reconcile-provider-v1` (`inngest api invoke-function provena-workflows reconcile-provider-v1 --data '{}'`) is that probe: a run whose output shows `probed: 1` and the row back at `connected` confirms the key.
 6. Reconcile overlapping time windows before restoring normal concurrency. Effects the reconciler could not settle are `provider_failure` operator tasks with dedupe key `provider_effect:<effect>:<mailbox id>`; their claims stay held until a person resolves them.
 
+### OpenAI safe failure classification
+
+The Role Brain, Company Brain, Strategy generation, and Strategy agent adapters
+share one sanitized status/code classifier. It follows the current
+[OpenAI API error guide](https://developers.openai.com/api/docs/guides/error-codes):
+
+| Safe code                        | Evidence used                                                                 | Retry and operator action                                                                                 |
+| -------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `provider_authentication_failed` | HTTP 401 or fulfilled `invalid_api_key`                                       | Terminal. Correct the workflows credential and project selection before using an exact retry control.     |
+| `provider_permission_denied`     | HTTP 403 or fulfilled `permission_denied`                                     | Terminal. Correct project, model, tool, region, or resource access before retrying.                       |
+| `provider_credits_exhausted`     | Allowlisted credit, organization/project spend, or organization usage code    | Terminal. Add credits or change the applicable spend/usage limit before retrying.                         |
+| `provider_rate_limited`          | Allowlisted `rate_limit_exceeded` or `slow_down` code                         | Retryable through the bounded workflow policy. Follow provider backoff guidance and reduce concurrency.   |
+| `provider_timeout`               | Timeout, abort, or HTTP 408                                                   | Retryable through the bounded workflow policy. Investigate persistent network or request-duration faults. |
+| `provider_unavailable`           | Connection failure, HTTP 409, HTTP 5xx, `server_error`, or overload code      | Retryable through the bounded workflow policy. Check provider status before a terminal-job retry.         |
+| `provider_incomplete`            | A fulfilled response is incomplete or carries incomplete details              | Terminal. Review output bounds and request compatibility before retrying.                                 |
+| `provider_refused`               | A structured provider refusal                                                 | Terminal. Review the synthetic input and safety contract; never expose or persist the refusal text.       |
+| `provider_unknown_failure`       | Missing metadata, an unrecognized 429, HTTP 400/404, or an unknown error code | Terminal. Review the pinned model, request/schema, entitlement, and sanitized correlation evidence.       |
+
+Only status and allowlisted machine codes enter this mapping. Provider messages,
+response bodies, prompts, outputs, credentials, and refusal text must not enter
+returned failures, logs, audits, or UI. HTTP 429 alone does not authorize a
+retry: billing and spend-limit 429s require an account change, while an
+unrecognized 429 remains terminal until its machine code is reviewed.
+
+### Role Brain extraction provider contract
+
+The initial Role Brain extractor pins prompt version 1 and its full persisted
+schema on each job. The reviewed provider projection keeps that row and its
+hash immutable, but removes `uniqueItems` from the schema sent to OpenAI because
+the current [Structured Outputs supported-schema list](https://developers.openai.com/api/docs/guides/structured-outputs#supported-schemas)
+does not include that keyword. It retains the supported numeric and array
+bounds. Runtime Zod validation still rejects empty, duplicate, excessive, and
+out-of-range evidence; grounding then resolves every line number to the exact
+immutable same-transcript line ID and excerpt. A projection change must not
+rewrite an existing prompt version or job pin.
+
+As checked on September 4, 2026, the public
+[`gpt-5.6-luna` model contract](https://developers.openai.com/api/docs/models/gpt-5.6-luna)
+lists Responses, Structured Outputs, low reasoning effort, a 1,050,000-token
+context window, and a 128,000-token maximum output. The adapter makes one
+foreground, non-streaming request with no tools, `store: false`, disabled
+truncation, an 8,000-output-token ceiling, a 30-second timeout, and zero SDK
+retries. The maximum 900,000-byte/10,000-line stored transcript is passed in
+full. An offline high-escape-density 10,000-line envelope measured 1,037,119
+tokens including the prompt and 8,000-token output reservation under
+`o200k_base`; an ordinary maximum-line envelope measured 247,115. Those checks
+show no current need for truncation or a smaller storage limit, but they do not
+prove the account's tokenizer, entitlement, rate tier, latency, or live request
+acceptance.
+
+The A14 canary request for this capability is exactly one direct call using
+`packages/integrations/test/fixtures/role-brain-generation-evaluation.json`,
+the job-pinned model/prompt/schema, and the request settings above. Record only
+model, prompt/schema hashes, safe outcome, duration, and provider-reported token
+counts. Do not copy transcript or output content into the report. A14 remains
+separately authorized paid work; this compatibility review made no provider
+call.
+
+Weekly Role Brain comparison uses the same model and request settings. Its
+provider-only projection removes `uniqueItems` from the pinned schema while Zod
+and grounding continue to reject duplicate evidence, duplicate targets,
+equivalent additions, unknown ordinals, and cross-transcript line numbers. A
+successful worker completion may only create a reviewable or explicit no-change
+change set; Member decisions and apply remain separate protected commands. If a
+Brain edit wins after claim, completion makes the change set stale without
+proposals or pointer changes. The claimed Job and AI Run remain processing in
+this state until A07a supplies fenced expiry and recovery; do not edit them or
+replay the stale completion manually.
+
+Initial extraction claims expire after 120 seconds. `stale_superseded` means a newer immutable transcript won before provider work; `claim_lease_expired` means
+the exact processing token can no longer complete. In either state, use the Role
+Brain Retry control once. It locks the active Member, Role, Company, Brain,
+latest transcript, prompt, and old job; retires the old Job and AI Run; and then
+persists one fresh request. Never edit timestamps, clear claim tokens, replay an
+old completion, or mark either row successful. Six lineage-linked recovery
+generations are the hard limit. During rollback, pause the A2 dispatcher and
+generator before applying a compatible forward runtime because revision
+`20260904180000` advances the database runtime floor.
+
+### Company Brain provider compatibility and canary fixture
+
+As checked on September 5, 2026, the public
+[`gpt-5.6-luna` model contract](https://developers.openai.com/api/docs/models/gpt-5.6-luna)
+lists the Responses endpoint, Structured Outputs, low reasoning effort, and web
+search. OpenAI's
+[web-search contract](https://developers.openai.com/api/docs/guides/tools-web-search)
+requires `tool_choice: "required"` when a search must run and exposes the full
+consulted URL set through `web_search_call.action.sources`. The Company Brain
+adapter pins both settings and makes one foreground, non-streaming request with
+`store: false`, no SDK retry, a 30-second timeout, at most four tool calls, and
+at most 4,000 output tokens. Grounding accepts supported items only when every
+cited URL occurs in that completed provider source set. Account access, tool
+permission, latency, quality, and live schema acceptance remain H2/A14 evidence.
+
+A14's proposed public, nonsensitive Company fixture is **Example Domain** with
+domain `example.com`. Permit only `https://example.com/` and IANA's
+[`Example Domains`](https://www.iana.org/help/example-domains) page as the
+expected positive source family. The positive target is limited to a supported
+`what_they_do` fact that the domain is maintained for documentation examples;
+stage/funding, competitors, talent sources, and selling points should remain
+unknown unless the consulted pages directly support them. This purpose-built
+public identity contains no client, candidate, Member, contact, or personal
+data, needs no fixture deployment, and still requires H2/H3 approval before a
+paid call. The checked `.example` fixtures remain offline ambiguity and honest-
+unknown cases; they cannot supply positive live retrieval evidence.
+
 ### Company Brain safe-state triage
 
 The Company page maps internal failures to static, localized categories and
@@ -871,6 +1113,13 @@ the A3 generator/dispatcher and web mutation controls together in a forward
 release. Resume only after the exact registry intended by the corrected release
 is synced and a separately authorized synthetic check passes.
 The monthly scheduler has the narrower pause procedure below.
+
+Manual initial/refresh retries and automatic execution/start recovery create a
+new outbox row whose `causation_id` and payload `causationId` both name the prior
+outbox UUID. Preserve that lineage when diagnosing or rolling back a dispatcher
+change. Existing failed/dead-lettered rows remain historical evidence; recover
+through the exact protected Retry or recovery command and let the A3 dispatcher
+publish the new intent.
 
 ## Runbook: separately authorized Company Brain live smoke
 
@@ -919,6 +1168,17 @@ from the scheduler. To pause refresh, remove only the scheduler registration in
 a forward workflow release. Preserve pending intent and immutable versions;
 resume or terminalize jobs through reviewed recovery commands rather than row
 edits or deletion.
+
+The provider-free lifecycle acceptance uses disposable local rows with machine
+research timestamps set more than one month in the past; it never waits for or
+weakens the production due interval. It runs the real protected scheduler,
+refresh command, A3 dispatcher, fenced generator and completion functions with
+an injected fake research port. The acceptance must prove one intent per UTC
+bucket, exact causal retry publication, supported-machine preservation on an
+unknown refresh, all-human skip, canonical no-change, post-claim human-edit
+loss, and expired-lease recovery. Run it only through `pnpm test:integration`
+or `pnpm check:foundation`, which serialize the shared local database and leave
+no synthetic Company rows behind.
 
 ## Runbook: unintended or unsettled domain order
 

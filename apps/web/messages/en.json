@@ -439,11 +439,19 @@
             "deadLetteredDescription": "Automatic retries were exhausted. No draft was saved; retry when the provider is available.",
             "requestFailedTitle": "Extraction could not be queued",
             "errors": {
+              "authentication": "The OpenAI credential was rejected. Ask an operator to correct the workflows credential before retrying.",
               "configuration": "The OpenAI connection is not configured. The transcript is safe and can be retried later.",
-              "rateLimited": "The AI provider has no available capacity or credits. Try again after credits are available.",
+              "credits": "The OpenAI account has no available credits or spend capacity. Add credits or raise the applicable limit before retrying.",
+              "incomplete": "The provider response ended before extraction completed. Review the request limits before retrying.",
+              "permission": "The OpenAI project does not permit this request. Correct its model or project access before retrying.",
+              "rateLimited": "OpenAI is rate limiting extraction. Wait for capacity, then retry.",
               "timeout": "The AI provider timed out. Try the extraction again.",
               "refused": "The AI provider refused this transcript. Review it and try again.",
+              "unavailable": "OpenAI is temporarily unavailable. Try again after the service recovers.",
+              "unknown": "OpenAI did not accept the request. Review the configured model, request, and schema before retrying.",
               "invalidOutput": "The response did not contain valid grounded evidence. No draft was saved.",
+              "superseded": "A newer transcript is ready. Retry to retire the older request and extract from the latest transcript.",
+              "expired": "The extraction stopped responding. Retry to retire that attempt and start a fresh request.",
               "provider": "The AI provider is temporarily unavailable. Try again later."
             },
             "requestErrors": {
@@ -473,6 +481,14 @@
             "reject": "Reject",
             "apply": "Apply reviewed changes",
             "applying": "Applying…",
+            "recovery": {
+              "retry": "Retry weekly comparison",
+              "retrying": "Queueing retry…",
+              "retryHelp": "Attempt {attempt, number} will compare the same transcript with the same Role Brain version. Earlier attempts remain in history.",
+              "obsoleteBase": "The earlier comparison used an obsolete Role Brain version. This starts a fresh comparison from the current version and still requires review.",
+              "exhaustedTitle": "Weekly comparison retries exhausted",
+              "exhaustedDescription": "All {attempt, number} allowed attempts for this transcript and Role Brain version have ended. Add a newer transcript or update the Role Brain before comparing again."
+            },
             "operations": {
               "add": "Add",
               "change": "Change",
@@ -484,14 +500,22 @@
               "rejected": "Rejected"
             },
             "providerErrors": {
+              "authentication": "The OpenAI credential was rejected. Ask an operator to correct the workflows credential before comparing again.",
               "configuration": "The OpenAI connection is not configured. No Role Brain changes were saved.",
-              "rateLimited": "The AI provider has no available capacity or credits. Add credits before comparing the next weekly transcript.",
+              "credits": "The OpenAI account has no available credits or spend capacity. Add credits or raise the applicable limit before comparing again.",
+              "incomplete": "The provider response ended before the comparison completed. Review the request limits before comparing again.",
+              "permission": "The OpenAI project does not permit this request. Correct its model or project access before comparing again.",
+              "rateLimited": "OpenAI is rate limiting comparisons. Wait for capacity, then compare again.",
+              "unavailable": "OpenAI is temporarily unavailable. Compare again after the service recovers.",
+              "unknown": "OpenAI did not accept the comparison request. Review the configured model, request, and schema before comparing again.",
               "provider": "The AI provider could not complete this comparison. No Role Brain changes were saved."
             },
             "errors": {
               "conflict": "The Role Brain or review state changed. Reload and try again.",
               "not_found": "This weekly comparison is no longer available.",
+              "not_retryable": "This comparison can no longer be retried. Reload to see the current recovery action.",
               "pending": "Review every suggestion before applying the change set.",
+              "retry_exhausted": "All allowed attempts have been used for this exact comparison.",
               "stale": "The Role Brain changed after this comparison was created. Start a new comparison.",
               "transcript_not_newer": "Add a newer weekly transcript before comparing again.",
               "unavailable": "Weekly comparison is temporarily unavailable. Nothing was changed."

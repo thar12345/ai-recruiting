@@ -1,7 +1,9 @@
 export type RoleBrainDiffActionErrorCode =
   | "conflict"
   | "not_found"
+  | "not_retryable"
   | "pending"
+  | "retry_exhausted"
   | "stale"
   | "transcript_not_newer"
   | "unavailable";
@@ -9,7 +11,7 @@ export type RoleBrainDiffActionErrorCode =
 export type RoleBrainDiffActionState =
   | Readonly<{ status: "idle" }>
   | Readonly<{
-      action: "applied" | "decided" | "requested";
+      action: "applied" | "decided" | "requested" | "retried";
       status: "success";
     }>
   | Readonly<{

@@ -89,6 +89,7 @@ export {
   type StrategyConversationTurnSnapshot,
 } from "./strategy-agent.ts";
 export {
+  normalizeStrategyGenerationProviderOutput,
   requestStrategyGeneration,
   retryStrategyGeneration,
   runStrategyGeneration,
@@ -100,6 +101,7 @@ export {
   type CompleteStrategyGenerationResult,
   type ExactStrategyGenerationInput,
   type LoadStrategyGenerationInputResult,
+  type NormalizeStrategyGenerationProviderOutputResult,
   type RecoveredStrategyWork,
   type RegisterStrategyWorkflowResult,
   type RequestedStrategyGeneration,
@@ -197,6 +199,7 @@ export {
   decideRoleBrainDiff,
   loadRoleBrainDiffWorkspace,
   requestRoleBrainDiff,
+  retryRoleBrainDiff,
   roleBrainDiffErrorCodes,
   runRoleBrainDiff,
   type ApplyRoleBrainDiffCommand,
@@ -210,6 +213,8 @@ export {
   type RequestedRoleBrainDiff,
   type RequestRoleBrainDiffCommand,
   type RequestRoleBrainDiffPortResult,
+  type RetryRoleBrainDiffCommand,
+  type RetryRoleBrainDiffPortResult,
   type RoleBrainDiffClaim,
   type RoleBrainDiffErrorCode,
   type RoleBrainDiffExtractorOutcome,

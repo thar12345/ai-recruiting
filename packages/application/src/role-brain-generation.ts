@@ -9,6 +9,9 @@ import type { RoleBrainActor } from "./role-brain.ts";
 export const roleBrainGenerationErrorCodes = [
   "configuration_unavailable",
   "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_incomplete",
+  "provider_permission_denied",
   "provider_rate_limited",
   "provider_refused",
   "provider_timeout",
@@ -53,6 +56,7 @@ export type RequestRoleBrainGenerationPortResult =
 
 export type RoleBrainGenerationClaim = Readonly<{
   aiRunId: string;
+  claimToken: string;
   companyId: string;
   jobId: string;
   model: string;
@@ -79,6 +83,7 @@ export type ClaimRoleBrainGenerationPortResult =
 
 export type CompleteRoleBrainGenerationCommand = Readonly<{
   aiRunId: string;
+  claimToken: string;
   costMinor: number;
   draft: GroundedRoleBrainDraft;
   inputTokenCount: number;
@@ -98,6 +103,7 @@ export type CompleteRoleBrainGenerationPortResult = Readonly<{
 export interface RoleBrainGenerationPort {
   readonly claimRoleBrainGeneration: (
     jobId: string,
+    claimToken: string,
   ) => Promise<ClaimRoleBrainGenerationPortResult>;
   readonly completeRoleBrainGeneration: (
     command: CompleteRoleBrainGenerationCommand,
@@ -110,6 +116,7 @@ export interface RoleBrainGenerationPort {
   readonly failRoleBrainGeneration: (
     command: Readonly<{
       aiRunId: string;
+      claimToken: string;
       errorCode: RoleBrainGenerationErrorCode;
       jobId: string;
       retryable: boolean;
@@ -273,9 +280,12 @@ export async function runRoleBrainGeneration(
   port: RoleBrainGenerationPort,
   extractor: RoleBrainExtractorPort,
   jobId: string,
+  claimToken: string,
 ): Promise<RunRoleBrainGenerationResult> {
-  if (!uuidPattern.test(jobId)) return safeRunResult(jobId, "not_found");
-  const claimed = await port.claimRoleBrainGeneration(jobId);
+  if (!uuidPattern.test(jobId) || !uuidPattern.test(claimToken)) {
+    return safeRunResult(jobId, "not_found");
+  }
+  const claimed = await port.claimRoleBrainGeneration(jobId, claimToken);
   if (claimed.outcome !== "claimed") {
     return safeRunResult(jobId, claimed.outcome);
   }
@@ -301,6 +311,7 @@ export async function runRoleBrainGeneration(
   if (extracted.outcome === "failed") {
     await port.failRoleBrainGeneration({
       aiRunId: claim.aiRunId,
+      claimToken: claim.claimToken,
       errorCode: extracted.errorCode,
       jobId,
       retryable: extracted.retryable,
@@ -315,6 +326,7 @@ export async function runRoleBrainGeneration(
   if (!parsed.success) {
     await port.failRoleBrainGeneration({
       aiRunId: claim.aiRunId,
+      claimToken: claim.claimToken,
       errorCode: "role_brain_output_invalid",
       jobId,
       retryable: false,
@@ -328,6 +340,7 @@ export async function runRoleBrainGeneration(
   if (!grounded.ok) {
     await port.failRoleBrainGeneration({
       aiRunId: claim.aiRunId,
+      claimToken: claim.claimToken,
       errorCode: "role_brain_evidence_invalid",
       jobId,
       retryable: false,
@@ -337,6 +350,7 @@ export async function runRoleBrainGeneration(
 
   const completed = await port.completeRoleBrainGeneration({
     aiRunId: claim.aiRunId,
+    claimToken: claim.claimToken,
     costMinor: extracted.costMinor,
     draft: grounded.value,
     inputTokenCount: extracted.inputTokenCount,

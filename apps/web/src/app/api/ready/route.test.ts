@@ -286,6 +286,7 @@ function databaseHandle(
     requestRoleBrainDiff: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    retryRoleBrainDiff: vi.fn(),
     recoverCompanyBrainGenerations: vi.fn(),
     recoverStrategyWork: vi.fn().mockResolvedValue([]),
     enqueueDueCompanyBrainRefreshes: vi.fn(),

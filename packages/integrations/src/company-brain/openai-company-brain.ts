@@ -5,12 +5,13 @@ import type {
   CompanyBrainResearchOutcome,
   CompanyBrainResearchPort,
 } from "@provena/application";
-import OpenAI, {
-  APIConnectionError,
-  APIConnectionTimeoutError,
-  APIError,
-} from "openai";
+import OpenAI from "openai";
 import type { Response } from "openai/resources/responses/responses";
+
+import {
+  classifyOpenAIResponseError,
+  classifyOpenAIThrownError,
+} from "../openai-provider-failure.ts";
 
 type CompanyBrainOpenAIRequest = Readonly<{
   background: false;
@@ -54,25 +55,33 @@ const unknownMetadata = Object.freeze({
   toolCallCount: 0,
   usageMeasurementStatus: "unknown",
 } as const satisfies CompanyBrainInvocationMetadata);
-const creditErrorCodes = new Set([
-  "credit_balance_exhausted",
-  "organization_spend_limit_exceeded",
-  "organization_usage_limit_exceeded",
-  "project_spend_limit_exceeded",
-]);
-const rateErrorCodes = new Set([
-  "rate_limit_exceeded",
-  "request_rate_limit_exceeded",
-  "requests_rate_limit_exceeded",
-  "slow_down",
-  "token_rate_limit_exceeded",
-  "tokens_rate_limit_exceeded",
-]);
-const authenticationErrorCodes = new Set(["invalid_api_key"]);
-const permissionErrorCodes = new Set(["permission_denied"]);
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function omitUnsupportedSchemaKeywords(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return Object.freeze(value.map(omitUnsupportedSchemaKeywords));
+  }
+  if (!isRecord(value)) return value;
+
+  return Object.freeze(
+    Object.fromEntries(
+      Object.entries(value)
+        .filter(([key]) => key !== "uniqueItems")
+        .map(([key, child]) => [key, omitUnsupportedSchemaKeywords(child)]),
+    ),
+  );
+}
+
+/** Keep the immutable job pin while omitting an unsupported OpenAI keyword. */
+function projectProviderSchema(
+  schema: unknown,
+): Readonly<Record<string, unknown>> | null {
+  if (!isRecord(schema)) return null;
+  return omitUnsupportedSchemaKeywords(schema) as Readonly<
+    Record<string, unknown>
+  >;
 }
 
 function failure(
@@ -91,81 +100,17 @@ function failure(
   });
 }
 
-function nestedCode(value: unknown): string | null {
-  if (!isRecord(value)) return null;
-  if (typeof value.code === "string") return value.code;
-  if (isRecord(value.error) && typeof value.error.code === "string") {
-    return value.error.code;
-  }
-  if (
-    isRecord(value.body) &&
-    isRecord(value.body.error) &&
-    typeof value.body.error.code === "string"
-  ) {
-    return value.body.error.code;
-  }
-  return null;
-}
-
 function classifyError(error: unknown): CompanyBrainResearchOutcome {
-  if (
-    error instanceof APIConnectionTimeoutError ||
-    (error instanceof Error &&
-      (error.name === "AbortError" || error.name === "TimeoutError"))
-  ) {
-    return failure("provider_timeout", true);
-  }
-  if (error instanceof APIConnectionError) {
-    return failure("provider_unavailable", true);
-  }
-  const status =
-    error instanceof APIError
-      ? error.status
-      : isRecord(error) && typeof error.status === "number"
-        ? error.status
-        : undefined;
-  if (status === 401) {
-    return failure("provider_authentication_failed", false);
-  }
-  if (status === 403) return failure("provider_permission_denied", false);
-  if (status === 408) return failure("provider_timeout", true);
-  if (status === 429) {
-    const code = nestedCode(error);
-    if (code !== null && creditErrorCodes.has(code)) {
-      return failure("provider_credits_exhausted", false);
-    }
-    if (code !== null && rateErrorCodes.has(code)) {
-      return failure("provider_rate_limited", true);
-    }
-    return failure("provider_unknown_failure", false);
-  }
-  if (status !== undefined && status >= 500) {
-    return failure("provider_unavailable", true);
-  }
-  return failure("provider_unknown_failure", false);
+  const classified = classifyOpenAIThrownError(error);
+  return failure(classified.errorCode, classified.retryable);
 }
 
 function classifyResponseError(
   error: unknown,
   metadata: CompanyBrainInvocationMetadata,
 ): CompanyBrainResearchOutcome {
-  const code = nestedCode(error);
-  if (code !== null && creditErrorCodes.has(code)) {
-    return failure("provider_credits_exhausted", false, metadata);
-  }
-  if (code !== null && rateErrorCodes.has(code)) {
-    return failure("provider_rate_limited", true, metadata);
-  }
-  if (code !== null && authenticationErrorCodes.has(code)) {
-    return failure("provider_authentication_failed", false, metadata);
-  }
-  if (code !== null && permissionErrorCodes.has(code)) {
-    return failure("provider_permission_denied", false, metadata);
-  }
-  if (code === "server_error") {
-    return failure("provider_unavailable", true, metadata);
-  }
-  return failure("provider_unknown_failure", false, metadata);
+  const classified = classifyOpenAIResponseError(error);
+  return failure(classified.errorCode, classified.retryable, metadata);
 }
 
 function invocationMetadata(
@@ -282,10 +227,10 @@ export function createOpenAICompanyBrainResearchFromSender(
     async research(
       request: Parameters<CompanyBrainResearchPort["research"]>[0],
     ) {
-      if (!isRecord(request.outputSchema)) {
+      const providerSchema = projectProviderSchema(request.outputSchema);
+      if (providerSchema === null) {
         return failure("configuration_unavailable", false);
       }
-      const outputSchema = request.outputSchema;
 
       let response: Response;
       try {
@@ -304,7 +249,7 @@ export function createOpenAICompanyBrainResearchFromSender(
             text: {
               format: {
                 name: `company_brain_generation_v${request.schemaVersion}`,
-                schema: outputSchema,
+                schema: providerSchema,
                 strict: true,
                 type: "json_schema",
               },

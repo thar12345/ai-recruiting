@@ -64,4 +64,68 @@ describe("Role Brain weekly diff contract", () => {
     ).not.toHaveProperty("stableKey");
     expect(roleBrainDiffJsonSchema.properties.proposals.maxItems).toBe(100);
   });
+
+  it("accepts an empty no-change result", () => {
+    expect(roleBrainDiffOutputSchema.safeParse({ proposals: [] })).toEqual({
+      data: { proposals: [] },
+      success: true,
+    });
+  });
+
+  it.each([
+    {
+      name: "duplicate evidence",
+      proposals: [
+        {
+          evidenceLineNumbers: [1, 1],
+          operation: "change",
+          proposedDisplayText: "Seven years",
+          section: "must_have",
+          targetOrdinal: 1,
+        },
+      ],
+    },
+    {
+      name: "duplicate target",
+      proposals: [
+        {
+          evidenceLineNumbers: [1],
+          operation: "change",
+          proposedDisplayText: "Seven years",
+          section: "must_have",
+          targetOrdinal: 1,
+        },
+        {
+          evidenceLineNumbers: [2],
+          operation: "remove",
+          proposedDisplayText: null,
+          section: "must_have",
+          targetOrdinal: 1,
+        },
+      ],
+    },
+    {
+      name: "canonically equivalent addition",
+      proposals: [
+        {
+          evidenceLineNumbers: [1],
+          operation: "add",
+          proposedDisplayText: "Toronto based",
+          section: "location_rule",
+          targetOrdinal: null,
+        },
+        {
+          evidenceLineNumbers: [2],
+          operation: "add",
+          proposedDisplayText: "Ｔｏｒｏｎｔｏ ｂａｓｅｄ",
+          section: "location_rule",
+          targetOrdinal: null,
+        },
+      ],
+    },
+  ])("rejects $name before application", ({ proposals }) => {
+    expect(roleBrainDiffOutputSchema.safeParse({ proposals }).success).toBe(
+      false,
+    );
+  });
 });
