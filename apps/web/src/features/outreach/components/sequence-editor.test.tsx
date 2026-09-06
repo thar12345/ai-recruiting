@@ -34,7 +34,14 @@ import type {
  * is a real window -- narrow on a developer's machine, wide enough on a loaded
  * CI worker -- where the message is visible and focus has not moved yet. The
  * retry closes that window without weakening the assertion: with the editor's
- * focus effect removed, every one of these still fails.
+ * focus effect removed, every one of these still fails, each on timeout.
+ *
+ * The window opens only after an awaited query. Testing Library turns the `act`
+ * environment off for the duration of one, so React flushes the effect on its
+ * own schedule; a focus read placed straight after `fireEvent`, `render` or
+ * `rerender` is inside `act`, which flushes the effect before returning. Those
+ * reads stay synchronous on purpose -- they catch a focus that lands even a
+ * microtask late, which a retry would let through.
  */
 
 const sequence = englishMessages.Product.Outreach.sequence;
