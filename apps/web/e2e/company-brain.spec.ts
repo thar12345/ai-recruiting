@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -10,6 +10,7 @@ import {
   type CompanyBrainFixtureState,
 } from "./company-brain-fixture";
 import { settleLatestCompanyBrainJob } from "./company-brain-harness-client";
+import { waitForLandmark, workspaceMain } from "./landmarks";
 import {
   createStoredRoleFixture,
   readInlineCompanyDraftEvidence,
@@ -17,6 +18,24 @@ import {
 
 const brain = englishMessages.Product.Company.brain;
 const roles = englishMessages.Product.Roles;
+
+/**
+ * The Company page's `main`, waited for through the Company's own heading.
+ *
+ * The Company Brain panel is a `Card` -- a `div` carrying a `data-slot` and no
+ * landmark role -- so the page has no named region to scope to and `main` is
+ * the closest landmark. `landmarks.ts` explains why both halves are needed and
+ * why giving the card a role and a name would be a product change.
+ *
+ * `page.reload` resolves on `load` exactly as `page.goto` does, so this is
+ * called again after every reload rather than once per case.
+ */
+async function companyPage(page: Page, companyName: string): Promise<Locator> {
+  await waitForLandmark(
+    page.getByRole("heading", { level: 1, name: companyName }),
+  );
+  return workspaceMain(page);
+}
 
 async function createInlineCompany(page: Page) {
   const suffix = randomUUID().slice(0, 8);
@@ -143,8 +162,11 @@ test.describe("persisted Company page", () => {
       page.getByText(brain.research.states.pending.title, { exact: true }),
     ).toBeVisible();
     await page.reload();
+    const startedCompany = await companyPage(page, startFixture.companyName);
     await expect(
-      page.getByText(brain.research.states.pending.title, { exact: true }),
+      startedCompany.getByText(brain.research.states.pending.title, {
+        exact: true,
+      }),
     ).toBeVisible();
 
     const retryFixture = await createCompanyBrainFixture(
@@ -159,8 +181,11 @@ test.describe("persisted Company page", () => {
       page.getByText(brain.research.states.pending.title, { exact: true }),
     ).toBeVisible();
     await page.reload();
+    const retriedCompany = await companyPage(page, retryFixture.companyName);
     await expect(
-      page.getByText(brain.research.states.pending.title, { exact: true }),
+      retriedCompany.getByText(brain.research.states.pending.title, {
+        exact: true,
+      }),
     ).toBeVisible();
   });
 
@@ -180,8 +205,11 @@ test.describe("persisted Company page", () => {
     expect(inline.outbox.status).toBe("pending");
 
     await page.goto(`/companies/${inline.company.slug}`);
+    const inlineCompany = await companyPage(page, inline.company.name);
     await expect(
-      page.getByText(brain.research.states.pending.title, { exact: true }),
+      inlineCompany.getByText(brain.research.states.pending.title, {
+        exact: true,
+      }),
     ).toBeVisible();
     const completed = await settleLatestCompanyBrainJob(
       inline.company.slug,
@@ -192,11 +220,14 @@ test.describe("persisted Company page", () => {
       providerRequestCount: 1,
     });
     await page.reload();
+    await companyPage(page, inline.company.name);
     await expect(
-      page.getByText("Builds synthetic recruiting software.", { exact: true }),
+      inlineCompany.getByText("Builds synthetic recruiting software.", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
-      page.getByText("Synthetic Rival", { exact: true }),
+      inlineCompany.getByText("Synthetic Rival", { exact: true }),
     ).toBeVisible();
     await expect(
       page.getByRole("link", { name: /Synthetic company research/u }).first(),
@@ -212,11 +243,12 @@ test.describe("persisted Company page", () => {
         "rootless",
       );
       await page.goto(`/companies/${fixture.slug}`);
+      const company = await companyPage(page, fixture.companyName);
       await page
         .getByRole("button", { name: brain.research.actions.start })
         .click();
       await expect(
-        page.getByText(brain.research.states.pending.title, { exact: true }),
+        company.getByText(brain.research.states.pending.title, { exact: true }),
       ).toBeVisible();
       const settled = await settleLatestCompanyBrainJob(fixture.slug, scenario);
       expect(settled).toMatchObject({
@@ -224,20 +256,22 @@ test.describe("persisted Company page", () => {
         providerRequestCount: 1,
       });
       await page.reload();
+      await companyPage(page, fixture.companyName);
       await expect(
         scenario === "partial"
-          ? page.getByText("Builds synthetic recruiting software.", {
+          ? company.getByText("Builds synthetic recruiting software.", {
               exact: true,
             })
-          : page.getByText(brain.empty.title, { exact: true }),
+          : company.getByText(brain.empty.title, { exact: true }),
       ).toBeVisible();
       await page.reload();
+      await companyPage(page, fixture.companyName);
       await expect(
         scenario === "partial"
-          ? page.getByText("Builds synthetic recruiting software.", {
+          ? company.getByText("Builds synthetic recruiting software.", {
               exact: true,
             })
-          : page.getByText(brain.empty.title, { exact: true }),
+          : company.getByText(brain.empty.title, { exact: true }),
       ).toBeVisible();
     }
   });
@@ -264,15 +298,16 @@ test.describe("persisted Company page", () => {
       providerRequestCount: 1,
     });
     await page.reload();
+    const company = await companyPage(page, fixture.companyName);
     await expect(
-      page.getByText(brain.research.states.failed.title, { exact: true }),
+      company.getByText(brain.research.states.failed.title, { exact: true }),
     ).toBeVisible();
 
     await page
       .getByRole("button", { name: brain.research.actions.retry })
       .click();
     await expect(
-      page.getByText(brain.research.states.pending.title, { exact: true }),
+      company.getByText(brain.research.states.pending.title, { exact: true }),
     ).toBeVisible();
     const retried = await settleLatestCompanyBrainJob(fixture.slug, "partial");
     expect(retried).toMatchObject({
@@ -280,8 +315,11 @@ test.describe("persisted Company page", () => {
       providerRequestCount: 1,
     });
     await page.reload();
+    await companyPage(page, fixture.companyName);
     await expect(
-      page.getByText("Builds synthetic recruiting software.", { exact: true }),
+      company.getByText("Builds synthetic recruiting software.", {
+        exact: true,
+      }),
     ).toBeVisible();
   });
 
@@ -314,17 +352,19 @@ test.describe("persisted Company page", () => {
         entry.state,
       );
       await page.goto(`/companies/${fixture.slug}`);
+      const company = await companyPage(page, fixture.companyName);
       await expect(
-        page.getByText(fixture.companyName, { exact: true }),
+        company.getByText(fixture.companyName, { exact: true }),
       ).toBeVisible();
       await expect(
-        page.getByText(entry.expected, { exact: true }).first(),
+        company.getByText(entry.expected, { exact: true }).first(),
       ).toBeVisible();
       await page.reload();
+      await companyPage(page, fixture.companyName);
       await expect(
-        page.getByText(entry.expected, { exact: true }).first(),
+        company.getByText(entry.expected, { exact: true }).first(),
       ).toBeVisible();
-      await expect(page.getByText(/Warp/u)).toHaveCount(0);
+      await expect(company.getByText(/Warp/u)).toHaveCount(0);
     }
   });
 
@@ -375,8 +415,9 @@ test.describe("persisted Company page", () => {
       page.getByRole("link", { name: /Source talent_source/u }),
     ).toBeVisible();
     await page.reload();
+    const company = await companyPage(page, fixture.companyName);
     await expect(
-      page.getByText("Persisted CPL correction", { exact: true }),
+      company.getByText("Persisted CPL correction", { exact: true }),
     ).toBeVisible();
     await expect(
       page.getByRole("link", { name: /Source what_they_do/u }),
@@ -463,21 +504,23 @@ test.describe("persisted Company page", () => {
       "legacy",
     );
     await page.goto(`/companies/${fixture.slug}`);
+    const company = await companyPage(page, fixture.companyName);
     await expect(
-      page.getByText("Persisted legacy what_they_do", { exact: true }),
+      company.getByText("Persisted legacy what_they_do", { exact: true }),
     ).toBeVisible();
     await page
       .getByRole("button", { name: brain.research.actions.refresh })
       .click();
     await expect(
-      page.getByText(brain.research.states.pending.title, { exact: true }),
+      company.getByText(brain.research.states.pending.title, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText("Persisted legacy what_they_do", { exact: true }),
+      company.getByText("Persisted legacy what_they_do", { exact: true }),
     ).toBeVisible();
     await page.reload();
+    await companyPage(page, fixture.companyName);
     await expect(
-      page.getByText(brain.research.states.pending.title, { exact: true }),
+      company.getByText(brain.research.states.pending.title, { exact: true }),
     ).toBeVisible();
   });
 
@@ -517,9 +560,10 @@ test.describe("persisted Company page", () => {
         providerRequestCount: 0,
       });
       await page.reload();
-      await expect(page.getByText(humanText, { exact: true })).toBeVisible();
+      const company = await companyPage(page, fixture.companyName);
+      await expect(company.getByText(humanText, { exact: true })).toBeVisible();
       await expect(
-        page.getByText(brain.research.states.stale.title, { exact: true }),
+        company.getByText(brain.research.states.stale.title, { exact: true }),
       ).toBeVisible();
       await expectNoAccessibilityViolations({
         attachmentName: `company-brain-refresh-race-${viewport.label}-axe-results`,
