@@ -1495,22 +1495,21 @@
       },
       "table": {
         "title": "Client companies",
+        "description": "Select a company to open its Company Brain and roles.",
         "columns": {
           "company": "Company",
           "status": "Status",
-          "roles": "Roles",
-          "infrastructure": "Sending infrastructure",
-          "actions": "Actions"
+          "domain": "Domain"
         },
-        "infrastructure": "{domains, plural, one {# domain} other {# domains}} · {inboxes, plural, one {# warmed mailbox} other {# warmed mailboxes}}"
-      },
-      "preview": {
-        "label": "Preview data",
-        "description": "These deterministic examples preview the Companies workspace. They do not link to persisted Company records."
+        "noDomain": "Not provided"
       },
       "empty": {
         "title": "No companies yet",
         "description": "Create a company while starting the first role."
+      },
+      "unavailable": {
+        "title": "Companies are temporarily unavailable",
+        "description": "The live company register could not be loaded. Try again."
       }
     },
     "Company": {

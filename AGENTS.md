@@ -382,8 +382,8 @@ performed paid Company Brain requests with synthetic public-grounding and
 honest-unknown inputs; both final cases passed the production application
 schema, grounding and semantic checks. They did not deploy A3, activate a hosted
 provider account, persist product data or add Crunchbase. The Companies home
-remains deterministic preview data, but its Warp and Nimbus rows are labelled
-and non-navigable so they cannot masquerade as persisted Company detail.
+now lists active persisted Companies through the protected Company search read;
+each row links by slug to its existing Company detail and Brain page.
 
 ### Company suppression, Auth, and Settings
 

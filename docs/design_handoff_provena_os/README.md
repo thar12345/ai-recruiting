@@ -95,17 +95,17 @@ the screens. Settings lists active Members and performs audited
 add/reactivation and final-Member-safe revocation, while its provider cards stay
 fixtures.
 
-The stored `/companies/[companyId]` route is the A3 exception to the preview
-Companies index. It renders persisted Company identity, five-section Company
+The `/companies` index lists active persisted Companies and links each one by
+slug to the stored `/companies/[companyId]` route. That detail route renders
+persisted Company identity, five-section Company
 Brain/job/source state, and exact Company Roles in independently failing slots
 beside the unchanged B-owned sending/suppression island. Active Members can
 start/retry bounded research, edit or clear sections into immutable versions,
 and request permitted refresh/re-research work. The daily 02:17 UTC scheduler
 queues at most 25 due monthly intents; completion preserves CPL/mixed sections
 and loses to an intervening edit. Full, partial, unknown, safe terminal,
-legacy, and unavailable states remain explicit after reload. Warp/Nimbus rows
-on `/companies` are labelled, non-navigable previews and cannot masquerade as
-stored detail. A3 uses deterministic initials rather than Crunchbase logos; no
+legacy, and unavailable states remain explicit after reload. The index and
+detail use deterministic initials rather than Crunchbase logos; no
 Crunchbase integration or hosted provider activation has been performed.
 
 The Role Sourcing screen keeps the `2f` composition while drawing a hard truth

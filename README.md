@@ -482,7 +482,10 @@ and intake suppression CSVs remain inactive. Create Role renders the CSV control
 disabled and non-submitting; a handcrafted upload fails closed before the Role
 creation database command runs, while creating a Draft without a CSV remains
 available.
-`/companies/[companyId]` now resolves an active persisted Company by slug and
+`/companies` lists active persisted Companies through an
+active-Member-pair-checked read, including Companies added inline from New Role,
+and links each one by slug to its detail page. `/companies/[companyId]` resolves
+an active persisted Company by slug and
 loads its current Company Brain, latest generation state, and exact
 Company-scoped Roles through active-Member-pair-checked protected reads. The
 Brain, Roles, and existing sending/suppression operations render independently,
