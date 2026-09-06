@@ -38,6 +38,44 @@ function renderOverview(readiness: ReturnType<typeof projectRoleReadiness>) {
 }
 
 describe("RoleOverviewScreen publish checklist", () => {
+  it("renders successfully parsed persisted intake details without fixture values", () => {
+    renderWithIntl(
+      <RoleOverviewScreen
+        companyName="Ashby"
+        companySlug="ashby"
+        readiness={projectRoleReadiness({
+          brainApproval: unavailable,
+          jobDescription: { availability: "available", met: true },
+          slackChannel: { availability: "available", met: false },
+          warmedInbox: unavailable,
+        })}
+        setup={{
+          hiringManagerEmail: "sam@ashby.example",
+          hiringManagerName: "Sam Lee",
+          jobDescription: {
+            sourceKind: "url",
+            sourceUrl: "https://jobs.ashbyhq.com/ashby/role-id",
+            versionId: "00000000-0000-4000-8000-000000000601",
+          },
+          schedulingUrl: "https://cal.example/sam",
+          slackChannelConfigured: false,
+          weeklyApprovalTarget: 4,
+        }}
+      />,
+    );
+
+    const properties = screen.getByText("Role properties").closest("div");
+    expect(properties).not.toBeNull();
+    expect(screen.getByText("Sam Lee · sam@ashby.example")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Open Job description" }),
+    ).toHaveAttribute("href", "https://jobs.ashbyhq.com/ashby/role-id");
+    expect(screen.getByText("4 approved / week")).toBeVisible();
+    expect(
+      screen.queryByText("warp.dev/careers/sr-sdr"),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders the exact ordered checklist with distinct accessible states", () => {
     renderOverview(
       projectRoleReadiness({

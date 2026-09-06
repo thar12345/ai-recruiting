@@ -68,6 +68,18 @@ export type RoleIdentity = Readonly<{
     name: string;
     slug: string;
   }>;
+  setup: Readonly<{
+    hiringManagerEmail: string;
+    hiringManagerName: string;
+    jobDescription: Readonly<{
+      sourceKind: "pasted_text" | "url";
+      sourceUrl: string | null;
+      versionId: string;
+    }> | null;
+    schedulingUrl: string | null;
+    slackChannelConfigured: boolean;
+    weeklyApprovalTarget: number;
+  }>;
   roleId: string;
   status: RoleLifecycleStatus;
   title: string;

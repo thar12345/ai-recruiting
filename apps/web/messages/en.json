@@ -264,6 +264,7 @@
         "properties": {
           "title": "Role properties",
           "description": "Select any field to edit",
+          "persistedDescription": "Role setup captured at intake.",
           "unavailableDescription": "Only the persisted company is available until role setup is connected.",
           "fields": {
             "company": "Company",
@@ -277,6 +278,9 @@
           "hiringManagerValue": "{name} · {email}",
           "weeklyTargetValue": "{count, number} approved / week",
           "clientReviewOn": "On",
+          "configured": "Configured",
+          "notProvided": "Not provided",
+          "pastedJobDescription": "Pasted job description",
           "openLink": "Open {label}",
           "editProperty": "Edit {label}",
           "valueLabel": "{label} value",

@@ -47,9 +47,10 @@ export default async function RoleOverviewPage(
     <RoleOverviewScreen
       companyName={state.view.companyName}
       companySlug={state.view.companySlug}
-      detailsAvailability="unavailable"
+      detailsAvailability="available"
       model={model}
       readiness={state.view.readiness}
+      setup={state.view.setup}
       roleId={state.view.roleId}
       roleBrainGenerationIdempotencyKey={randomUUID()}
       roleBrainDiffIdempotencyKey={randomUUID()}

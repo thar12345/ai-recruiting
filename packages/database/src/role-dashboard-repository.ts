@@ -57,10 +57,18 @@ const identityResultKeys = Object.freeze([
   "companyId",
   "companyName",
   "companySlug",
+  "hiringManagerEmail",
+  "hiringManagerName",
+  "jobDescriptionSourceKind",
+  "jobDescriptionSourceUrl",
+  "jobDescriptionVersionId",
   "outcome",
   "roleId",
   "roleStatus",
   "roleTitle",
+  "schedulingUrl",
+  "slackChannelConfigured",
+  "weeklyApprovalTarget",
 ] as const);
 const companyResultKeys = Object.freeze([
   "companyId",
@@ -335,6 +343,21 @@ function mapIdentity(
   const companyId = readCanonicalUuid(row.companyId);
   const companyName = readText(row.companyName);
   const companySlug = readText(row.companySlug);
+  const hiringManagerName = readText(row.hiringManagerName);
+  const hiringManagerEmail = readText(row.hiringManagerEmail);
+  const weeklyApprovalTarget = readPositiveSmallInt(row.weeklyApprovalTarget);
+  const schedulingUrl =
+    row.schedulingUrl === null ? null : readText(row.schedulingUrl);
+  const slackChannelConfigured = row.slackChannelConfigured;
+  const jobDescriptionVersionId =
+    row.jobDescriptionVersionId === null
+      ? null
+      : readCanonicalUuid(row.jobDescriptionVersionId);
+  const jobDescriptionSourceKind = row.jobDescriptionSourceKind;
+  const jobDescriptionSourceUrl =
+    row.jobDescriptionSourceUrl === null
+      ? null
+      : readText(row.jobDescriptionSourceUrl);
   if (
     roleId === null ||
     roleId !== requestedRoleId ||
@@ -342,12 +365,39 @@ function mapIdentity(
     status === null ||
     companyId === null ||
     companyName === null ||
-    companySlug === null
+    companySlug === null ||
+    hiringManagerName === null ||
+    hiringManagerEmail === null ||
+    weeklyApprovalTarget === null ||
+    (schedulingUrl !== null && !schedulingUrl.startsWith("https://")) ||
+    typeof slackChannelConfigured !== "boolean" ||
+    (jobDescriptionVersionId === null) !==
+      (jobDescriptionSourceKind === null) ||
+    (jobDescriptionSourceKind !== null &&
+      jobDescriptionSourceKind !== "url" &&
+      jobDescriptionSourceKind !== "pasted_text") ||
+    (jobDescriptionSourceKind === "url" && jobDescriptionSourceUrl === null) ||
+    (jobDescriptionSourceKind !== "url" && jobDescriptionSourceUrl !== null)
   ) {
     throw new Error("Invalid Role identity result.");
   }
   const identity: RoleIdentity = Object.freeze({
     company: Object.freeze({ companyId, name: companyName, slug: companySlug }),
+    setup: Object.freeze({
+      hiringManagerEmail,
+      hiringManagerName,
+      jobDescription:
+        jobDescriptionVersionId === null
+          ? null
+          : Object.freeze({
+              sourceKind: jobDescriptionSourceKind as "pasted_text" | "url",
+              sourceUrl: jobDescriptionSourceUrl,
+              versionId: jobDescriptionVersionId,
+            }),
+      schedulingUrl,
+      slackChannelConfigured,
+      weeklyApprovalTarget,
+    }),
     roleId,
     status,
     title,
@@ -490,7 +540,15 @@ export function createRoleDashboardRepository(
             loaded.role_status as "roleStatus",
             loaded.company_id as "companyId",
             loaded.company_name as "companyName",
-            loaded.company_slug as "companySlug"
+            loaded.company_slug as "companySlug",
+            loaded.hiring_manager_name as "hiringManagerName",
+            loaded.hiring_manager_email as "hiringManagerEmail",
+            loaded.scheduling_url as "schedulingUrl",
+            loaded.weekly_approval_target as "weeklyApprovalTarget",
+            loaded.slack_channel_configured as "slackChannelConfigured",
+            loaded.job_description_version_id as "jobDescriptionVersionId",
+            loaded.job_description_source_kind as "jobDescriptionSourceKind",
+            loaded.job_description_source_url as "jobDescriptionSourceUrl"
           from private.load_role_identity(
             ${actor.actorMemberId}::pg_catalog.uuid,
             ${actor.actorAuthUserId}::pg_catalog.uuid,
