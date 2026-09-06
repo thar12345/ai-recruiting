@@ -53,6 +53,7 @@ interface InspectionOverrides {
 
 interface HarnessOptions {
   readonly createStatus?: number;
+  readonly removeStatus?: number;
   readonly identity?: LocalSupabaseIdentity;
   readonly inspection?: InspectionOverrides;
   readonly present?: boolean;
@@ -131,6 +132,10 @@ function createHarness(options: HarnessOptions = {}) {
     if (arguments_[0] === "network" && arguments_[1] === "create") {
       if ((options.createStatus ?? 0) === 0) present = true;
       return result("ignored network id", options.createStatus ?? 0);
+    }
+    if (arguments_[0] === "network" && arguments_[1] === "rm") {
+      if ((options.removeStatus ?? 0) === 0) present = false;
+      return result("ignored network id", options.removeStatus ?? 0);
     }
     throw new Error("unexpected Docker command");
   };
@@ -765,6 +770,7 @@ test("revalidates the physical worktree before every public operation", (t) => {
 
   assert.deepEqual(lifecycle.inspectNetwork(), { failure: "docker" });
   assert.equal(lifecycle.createNetwork(), false);
+  assert.equal(lifecycle.removeNetwork(), false);
   assert.deepEqual(harness.calls, []);
 });
 
@@ -793,5 +799,145 @@ test("revalidates identity after probes and never mutates stale ownership", (t) 
       kind,
     })),
     [{ arguments_: ["network", "ls"], kind: "captured" }],
+  );
+});
+
+test("releases the exact unattached owned network by ID", () => {
+  const harness = createHarness();
+  const lifecycle = createLocalDockerNetworkLifecycle(
+    localSupabaseIdentity,
+    harness.dependencies,
+  );
+
+  assert.equal(lifecycle.removeNetwork(), true);
+  assert.deepEqual(
+    harness.calls.map(({ arguments_, kind }) => ({
+      arguments_: arguments_.slice(0, 3),
+      kind,
+    })),
+    [
+      { arguments_: ["network", "ls", "--filter"], kind: "captured" },
+      { arguments_: ["network", "inspect", networkId], kind: "captured" },
+      { arguments_: ["network", "rm", networkId], kind: "quiet" },
+      { arguments_: ["network", "ls", "--filter"], kind: "captured" },
+    ],
+  );
+  const removal = harness.calls[2];
+  assert.equal(removal?.options.shell, false);
+  assert.deepEqual(removal?.options.stdio, ["ignore", "ignore", "ignore"]);
+  assert.equal(removal?.options.timeout, 30_000);
+  assert.deepEqual(lifecycle.inspectNetwork(), { state: "absent" });
+});
+
+test("treats an already absent network as released without mutating", () => {
+  const harness = createHarness({ present: false });
+  const lifecycle = createLocalDockerNetworkLifecycle(
+    localSupabaseIdentity,
+    harness.dependencies,
+  );
+
+  assert.equal(lifecycle.removeNetwork(), true);
+  assert.deepEqual(
+    harness.calls.map(({ arguments_ }) => arguments_.slice(0, 2)),
+    [["network", "ls"]],
+  );
+});
+
+test("never releases a network another stack still holds", () => {
+  const attachedId = "b".repeat(64);
+  const harness = createHarness({
+    inspection: { containers: { [attachedId]: { Name: "supabase_db" } } },
+  });
+  const lifecycle = createLocalDockerNetworkLifecycle(
+    localSupabaseIdentity,
+    harness.dependencies,
+  );
+
+  assert.equal(lifecycle.removeNetwork(), false);
+  assert.deepEqual(
+    harness.calls.map(({ arguments_ }) => arguments_.slice(0, 2)),
+    [
+      ["network", "ls"],
+      ["network", "inspect"],
+    ],
+  );
+});
+
+test("never releases an unsafe or unreadable network", (t) => {
+  for (const [name, harness] of [
+    [
+      "foreign label",
+      createHarness({
+        inspection: {
+          labels: {
+            "com.docker.compose.project": "provena-os-other",
+            "com.supabase.cli.project": "provena-os-other",
+          },
+        },
+      }),
+    ],
+    [
+      "unreadable listing",
+      createHarness({
+        response: (call) =>
+          call.arguments_[1] === "ls" ? result("", 1) : undefined,
+      }),
+    ],
+  ] as const) {
+    t.test(name, () => {
+      const lifecycle = createLocalDockerNetworkLifecycle(
+        localSupabaseIdentity,
+        harness.dependencies,
+      );
+      assert.equal(lifecycle.removeNetwork(), false);
+      assert.equal(
+        harness.calls.some(({ arguments_ }) => arguments_[1] === "rm"),
+        false,
+      );
+    });
+  }
+});
+
+test("reports a refused release instead of assuming the network is gone", () => {
+  const harness = createHarness({ removeStatus: 1 });
+  const lifecycle = createLocalDockerNetworkLifecycle(
+    localSupabaseIdentity,
+    harness.dependencies,
+  );
+
+  assert.equal(lifecycle.removeNetwork(), false);
+  assert.deepEqual(
+    harness.calls.map(({ arguments_ }) => arguments_.slice(0, 2)),
+    [
+      ["network", "ls"],
+      ["network", "inspect"],
+      ["network", "rm"],
+      ["network", "ls"],
+      ["network", "inspect"],
+    ],
+  );
+});
+
+test("does not release a network once worktree ownership drifts", (t) => {
+  const identity = createRepositoryFixture(t);
+  const harness = createHarness({
+    identity,
+    response: (call) => {
+      if (call.arguments_[1] === "inspect") {
+        rmSync(path.join(identity.workdir, "package.json"));
+        return result(`${inspectionOutput({}, identity)}\n`);
+      }
+      return undefined;
+    },
+  });
+  const lifecycle = createLocalDockerNetworkLifecycle(
+    identity,
+    harness.dependencies,
+  );
+
+  assert.equal(lifecycle.removeNetwork(), false);
+  assert.equal(
+    harness.calls.some(({ arguments_ }) => arguments_[1] === "rm"),
+    false,
   );
 });

@@ -29,6 +29,7 @@ type LifecycleFailure =
   | "home"
   | "identity"
   | "lock"
+  | "network"
   | "probe"
   | "reset"
   | "session"
@@ -70,7 +71,7 @@ const failures: Readonly<
   Record<LocalSupabaseLifecycleCliCommand, readonly LifecycleFailure[]>
 > = {
   reset: [...sharedFailures, "reset"],
-  start: [...sharedFailures, "start"],
+  start: [...sharedFailures, "network", "start"],
   status: sharedFailures,
   stop: sharedFailures,
   test: [...sharedFailures, "test"],
@@ -406,25 +407,49 @@ test("reports every allowlisted core failure with fixed command-specific text", 
         1,
       );
       assert.deepEqual(harness.stdout, []);
-      assert.deepEqual(harness.stderr, [
-        expectedFailureMessage(command, failure),
-      ]);
+      const [reported, ...remedy] = harness.stderr;
+      assert.equal(reported, expectedFailureMessage(command, failure));
+      // Only the network failure carries a second, remedial line.
+      assert.equal(remedy.length, failure === "network" ? 1 : 0);
     }
   }
 });
 
+test("points a refused Docker network at the exhausted address pool", async () => {
+  const harness = createHarness({
+    start: () => Promise.resolve(resultWithFailure("network")),
+  });
+
+  assert.equal(
+    await runLocalSupabaseLifecycleCli("start", harness.dependencies),
+    1,
+  );
+  assert.deepEqual(harness.stdout, []);
+  assert.equal(harness.stderr.length, 2);
+  assert.equal(harness.stderr[0], expectedFailureMessage("start", "network"));
+  const remedy = harness.stderr[1] ?? "";
+  assert.match(remedy, /supabase_network_provena-os/u);
+  assert.match(remedy, /predefined address pools/u);
+  assert.match(remedy, /pnpm supabase:stop/u);
+  assert.match(remedy, /docs\/LOCAL_DEVELOPMENT_AND_TESTING\.md/u);
+});
+
 test("rejects failures that the selected core cannot emit", async () => {
   const cases = [
+    { command: "reset", failure: "network" },
     { command: "reset", failure: "start" },
     { command: "reset", failure: "test" },
     { command: "start", failure: "reset" },
     { command: "start", failure: "test" },
+    { command: "status", failure: "network" },
     { command: "status", failure: "reset" },
     { command: "status", failure: "start" },
     { command: "status", failure: "test" },
+    { command: "stop", failure: "network" },
     { command: "stop", failure: "reset" },
     { command: "stop", failure: "start" },
     { command: "stop", failure: "test" },
+    { command: "test", failure: "network" },
     { command: "test", failure: "reset" },
     { command: "test", failure: "start" },
   ] as const;

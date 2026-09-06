@@ -242,11 +242,13 @@ function captureRuntime(
     const createNetwork = docker.createNetwork;
     const inspectNetwork = docker.inspectNetwork;
     const inspectProjectContainers = docker.inspectProjectContainers;
+    const removeNetwork = docker.removeNetwork;
     const removeProjectContainers = docker.removeProjectContainers;
     if (
       typeof createNetwork !== "function" ||
       typeof inspectNetwork !== "function" ||
       typeof inspectProjectContainers !== "function" ||
+      typeof removeNetwork !== "function" ||
       typeof removeProjectContainers !== "function"
     ) {
       return { dispose: capturedDispose, failure: "session" };
@@ -285,6 +287,14 @@ function captureRuntime(
           ) as LocalDockerContainerInspection;
         } catch {
           return dockerFailure;
+        } finally {
+          endOperation();
+        }
+      },
+      removeNetwork: (): boolean => {
+        if (!beginOperation()) return false;
+        try {
+          return exactTrue(() => Reflect.apply(removeNetwork, docker, []));
         } finally {
           endOperation();
         }

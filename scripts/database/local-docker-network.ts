@@ -55,7 +55,16 @@ export type LocalDockerNetworkInspection =
 export interface PreparedLocalDockerNetworkLifecycle {
   readonly createNetwork: () => boolean;
   readonly inspectNetwork: () => LocalDockerNetworkInspection;
+  readonly removeNetwork: () => boolean;
 }
+
+type ResolvedOwnedNetwork =
+  | { readonly kind: "absent" | "failure" | "unsafe" }
+  | {
+      readonly attachedContainerIds: readonly string[];
+      readonly id: string;
+      readonly kind: "ready";
+    };
 
 export type LocalDockerNetworkCommand = (
   arguments_: readonly string[],
@@ -411,8 +420,8 @@ export function createLocalDockerNetworkLifecycle(
       }
     };
 
-    const inspectNetwork = (): LocalDockerNetworkInspection => {
-      if (!identityMatchesResolved(owned)) return dockerFailure;
+    const resolveOwnedNetwork = (): ResolvedOwnedNetwork => {
+      if (!identityMatchesResolved(owned)) return { kind: "failure" };
       const listing = runCaptured([
         "network",
         "ls",
@@ -423,12 +432,12 @@ export function createLocalDockerNetworkLifecycle(
         "{{.ID}}\t{{.Name}}",
       ]);
       if (!listing.succeeded || !identityMatchesResolved(owned)) {
-        return dockerFailure;
+        return { kind: "failure" };
       }
 
       const listed = parseListedNetwork(listing.stdout, owned.networkId);
-      if (listed === null) return dockerFailure;
-      if (listed === "absent") return absentNetwork;
+      if (listed === null) return { kind: "failure" };
+      if (listed === "absent") return { kind: "absent" };
 
       const inspection = runCaptured([
         "network",
@@ -438,17 +447,35 @@ export function createLocalDockerNetworkLifecycle(
         networkInspectionFormat,
       ]);
       if (!inspection.succeeded || !identityMatchesResolved(owned)) {
-        return dockerFailure;
+        return { kind: "failure" };
       }
 
       const parsed = parseNetworkInspection(inspection.stdout);
-      if (parsed === null) return dockerFailure;
+      if (parsed === null) return { kind: "failure" };
       return networkIsSafe(parsed, listed.id, owned)
-        ? Object.freeze({
+        ? {
             attachedContainerIds: parsed.attachedContainerIds,
+            id: listed.id,
+            kind: "ready" as const,
+          }
+        : { kind: "unsafe" };
+    };
+
+    const inspectNetwork = (): LocalDockerNetworkInspection => {
+      const resolved = resolveOwnedNetwork();
+      switch (resolved.kind) {
+        case "absent":
+          return absentNetwork;
+        case "failure":
+          return dockerFailure;
+        case "ready":
+          return Object.freeze({
+            attachedContainerIds: resolved.attachedContainerIds,
             state: "ready" as const,
-          })
-        : unsafeNetwork;
+          });
+        case "unsafe":
+          return unsafeNetwork;
+      }
     };
 
     const createNetwork = (): boolean => {
@@ -493,7 +520,25 @@ export function createLocalDockerNetworkLifecycle(
       );
     };
 
-    return Object.freeze({ createNetwork, inspectNetwork });
+    const removeNetwork = (): boolean => {
+      if (!identityMatchesResolved(owned)) return false;
+      const current = resolveOwnedNetwork();
+      if (current.kind === "absent") return true;
+      // An unsafe or unreadable network was never proven to be this worktree's,
+      // and an attached container means some stack still holds it.
+      if (current.kind !== "ready" || current.attachedContainerIds.length > 0) {
+        return false;
+      }
+      if (!identityMatchesResolved(owned)) return false;
+
+      // Docker refuses to remove a network that still has an endpoint, so a
+      // container attached since the inspection keeps the network alive here.
+      runQuiet(["network", "rm", current.id]);
+      if (!identityMatchesResolved(owned)) return false;
+      return resolveOwnedNetwork().kind === "absent";
+    };
+
+    return Object.freeze({ createNetwork, inspectNetwork, removeNetwork });
   } catch {
     throw new Error(fixedLifecycleFailureMessage);
   }

@@ -22,6 +22,11 @@ const runtime: ActiveLocalSupabaseRuntime = {
     createNetwork: () => true,
     inspectNetwork: () => ({ state: "absent" }),
     inspectProjectContainers: () => ({ state: "absent" }),
+    // Reading prompts touches no lifecycle, so a call here is a defect rather
+    // than a case to stub: throwing makes it fail loudly instead of quietly.
+    removeNetwork: (): never => {
+      throw new Error("this command must not remove the Docker network");
+    },
     removeProjectContainers: () => true,
   },
   identity: localSupabaseIdentity,

@@ -85,6 +85,10 @@ function createHarness(options: HarnessOptions = {}) {
       },
       inspectNetwork: () => ({ failure: "docker" as const }),
       inspectProjectContainers: () => ({ failure: "docker" as const }),
+      removeNetwork: (): never => {
+        events.push("remove-network");
+        throw new Error("status must not remove the Docker network");
+      },
       removeProjectContainers: (): never => {
         events.push("remove-containers");
         throw new Error("status must not remove Docker containers");
