@@ -468,9 +468,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260907023923",
   }),
   Object.freeze({
+    filename: "20260907045029_improve_strategy_filter_coverage.sql",
+    name: "improve_strategy_filter_coverage",
+    statements: Object.freeze(["select 68"]),
+    version: "20260907045029",
+  }),
+  Object.freeze({
     filename: "20260907051537_launch_requires_verified_email.sql",
     name: "launch_requires_verified_email",
-    statements: Object.freeze(["select 68"]),
+    statements: Object.freeze(["select 69"]),
     version: "20260907051537",
   }),
 ]);

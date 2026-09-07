@@ -329,9 +329,12 @@ composition selects the reviewed OpenAI Strategy generator and agent ports
 independently only when that capability's exact-`1`, default-off gate and the
 shared workflows-only key are both present; every other branch injects the same
 unavailable port. The latest prompt rows are seeded inactive. Generation prompt
-v5 asks for broad occupational alternatives, conventional title equivalents
-grounded in Brain concepts, firm eligibility across every route, and complete
-positive ranking criteria. Flexible size, preferred technologies, and qualitative
+v6 asks for broad occupational alternatives, conventional title equivalents
+grounded in Brain concepts, and an explicit inventory of Role Brain search
+signals so schema-expressible routes are not dropped merely to minimize the
+filter tree. It names the Role Brain as the worker’s transcript-grounded input;
+raw transcript text is not supplied. Firm eligibility applies across every
+route, and positive ranking criteria remain complete. Flexible size, preferred technologies, and qualitative
 expectations remain ranking considerations. It preserves the Filters schema and
 Crustdata mapping and adds no new runtime rejection threshold. Synthetic cohort
 tests verify example recall and compatibility, not live model or provider-pool
