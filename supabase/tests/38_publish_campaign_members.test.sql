@@ -73,6 +73,36 @@ update pub_candidates as fixture set candidacy_id=opened.candidacy_id from (
 ) as opened where fixture.slot=opened.slot;
 select transitioned.outcome from pub_candidates as fixture cross join lateral private.transition_candidate(
   fixture.candidacy_id,'cpl_approved','member',pg_temp.pub_id(38011),null,null,null,'review_action',null,null,null,now(),null,null,null) as transitioned where fixture.slot<>5;
+-- The Ready dialog promises newest first; tier is displayed, not an ordering key.
+update app.candidacies as candidacy
+set current_tier = case fixture.slot when 1 then 1 when 2 then 3 else 2 end,
+    updated_at = case fixture.slot
+      when 1 then '2026-01-01T00:00:00Z'::timestamptz
+      when 2 then '2026-01-03T00:00:00Z'::timestamptz
+      else '2026-01-02T00:00:00Z'::timestamptz end
+from pub_candidates as fixture
+where candidacy.id = fixture.candidacy_id and fixture.slot in (1,2,3);
+select is(
+  (select pg_catalog.array_agg((ready.row_json->>'candidacyId')::uuid order by ready.ordinality)
+   from private.load_ready_pool(pg_temp.pub_id(38011),pg_temp.pub_id(38001),pg_temp.pub_id(38101))
+     with ordinality as ready(outcome,row_json,ordinality)
+   where ready.row_json->>'candidacyId' in
+     (select candidacy_id::text from pub_candidates where slot in (1,2,3))),
+  array[(select candidacy_id from pub_candidates where slot=2),
+        (select candidacy_id from pub_candidates where slot=3),
+        (select candidacy_id from pub_candidates where slot=1)],
+  'Ready pool returns newest updates first regardless of tier');
+update app.candidacies set updated_at='2026-01-03T00:00:00Z'::timestamptz
+where id=(select candidacy_id from pub_candidates where slot=3);
+select is(
+  (select pg_catalog.array_agg((ready.row_json->>'candidacyId')::uuid order by ready.ordinality)
+   from private.load_ready_pool(pg_temp.pub_id(38011),pg_temp.pub_id(38001),pg_temp.pub_id(38101))
+     with ordinality as ready(outcome,row_json,ordinality)
+   where ready.row_json->>'candidacyId' in
+     (select candidacy_id::text from pub_candidates where slot in (1,2,3))),
+  array(select candidacy_id from pub_candidates where slot in (2,3) order by candidacy_id)
+    || array[(select candidacy_id from pub_candidates where slot=1)],
+  'Ready pool breaks equal update timestamps by candidacy id');
 insert into app.person_identifiers(person_id,kind,raw_value,normalized_value,first_seen_at,last_seen_at)
   select person_id,'linkedin_url','https://www.linkedin.com/in/pub-shared/?original=source', 'legacy-pub-' || slot, now(), now()
   from pub_candidates where slot in(1,2,4);
