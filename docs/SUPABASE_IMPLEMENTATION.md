@@ -100,7 +100,8 @@ supabase/
 │   ├── 20260907020840_member_blocked_reason.sql
 │   ├── 20260907023923_publish_campaign_members.sql
 │   ├── 20260907045029_improve_strategy_filter_coverage.sql
-│   └── 20260907051537_launch_requires_verified_email.sql
+│   ├── 20260907051537_launch_requires_verified_email.sql
+│   └── 20260907053807_contact_enrichment_ledger.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -132,6 +133,7 @@ supabase/
 │   ├── 37_member_blocked_reason.test.sql
 │   ├── 38_publish_campaign_members.test.sql
 │   ├── 39_launch_requires_verified_email.test.sql
+│   ├── 40_contact_enrichment_ledger.test.sql
 │   └── 51_strategy_generation_prompt_v6.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
@@ -418,14 +420,15 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and web minimum are `20260907051537`, which makes the
+The checked maximum, database runtime floor and worker minimum are
+`20260907053807`, which adds fenced Contact Enrichment work and atomic
+settlement. The web minimum remains `20260907051537`, which makes the
 Launch membership operand email-eligible and replaces the sending summary
 scalar with its exact six-status count object. The web runtime requires that
 new read shape. Protected publication and scoped snapshot reads remain at
 `20260907023923`. The intervening `20260907045029` adds the inactive
 Strategy generation v6 Filter-coverage refinement without changing those read
-contracts. The database runtime floor and worker minimum are
-`20260904200000`. Role Brain diff claims,
+contracts. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
 The web runtime also requires the exact-terminal retry command and recovery
 projection. The worker-fencing revision revokes prior unfenced
@@ -1186,6 +1189,14 @@ Create the reusable infrastructure foundation in this order:
     card reports empty, pending and ineligible pools distinctly. The checked
     maximum and web minimum advance; worker and database minima remain
     `20260904200000`. No provider or worker execution is added.
+
+36. the Contact Enrichment ledger revision `20260907053807`, adding protected
+    generation-scoped work, durable call admission and atomic business/effect
+    settlement, transport acknowledgements, bounded recovery and Member Retry.
+    The policy is migration-recreated; work, attempts and the lazy call gate
+    are included in recovery. MAX, worker minimum and database runtime floor
+    advance to this revision; web minimum stays `20260907051537`. No worker
+    registration, connection-proof writer or public Retry action is added.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

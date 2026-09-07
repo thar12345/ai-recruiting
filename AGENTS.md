@@ -248,6 +248,19 @@ detail stays labelled unavailable. Archived history is readable without mutation
 controls. No production candidate creation command, enrichment consumer or
 Publish button is wired yet.
 
+The Contact Enrichment database contracts now exist in revision
+`20260907053807`. Canonical publication intent binds generation-scoped work;
+worker-only commands register, admit, settle, acknowledge and recover it. The
+active-Member Retry command creates a fenced successor generation but has no web
+action yet. Admission rechecks suppression, lifecycle, fresh contact reuse,
+Membership retry budgets, Person-wide spacing and concurrency, and a durable global call permit. It requires a fresh,
+explicit account-grant proof, whose scheduled writer is not wired yet. An
+injected application executor can make one admitted provider call and delegates
+atomic attempt/effect/contact/membership/permit settlement to PostgreSQL.
+Interrupted or ambiguous calls remain durable evidence for recovery, never a
+reason to dispatch blindly. These contracts have no registered enrichment worker
+or public Publish caller yet; they do not activate a provider or send email.
+
 ### Roles home and the Role overview
 
 The Roles home is a read-only exception: its lifecycle tabs, event-derived
@@ -486,7 +499,8 @@ route calls that factory yet. Endpoint access and both personal-email and
 per-address status grants must be explicit; partial evidence and unknown
 credits stay distinct from readiness. A reported discovery charge returns
 `provider_discovery_billed` for the future probe owner to halt its cadence.
-Paid enrichment admission, scheduling and health persistence are still absent.
+Protected paid-call admission and atomic settlement now exist as described
+above. Runtime scheduling and persisted connection-health updates remain absent.
 The manual `scripts/providers/crustdata-probe.ts` tool defaults to preview and
 reads no credential on import. Explicit Phase A uses the same bounded free
 account reads. Paid Phase B remains unavailable before credential loading or
