@@ -430,8 +430,15 @@ the no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
 `reconcile-provider-v1` probe and warm-up sync, and `draft-campaign-copy-v1`'s
 single Responses request. Nothing sends email, and no Slack, HeyReach, webhook,
-or enrichment integration is wired. Other product mutations remain inactive
-until their feature-owned vertical slices land.
+or enrichment integration is wired. An explicitly constructed, injected-fetch
+Instantly campaign adapter now implements `SendingCampaignPort` for campaign/day
+configuration, scoped lead control, webhook metadata and mail-page retrieval.
+Only synthetic tests select it; no production composition calls a campaign
+control or reply-sync consumer. Rich mail observations retain nullable provider
+links, and the compatibility `ReplySyncPort` factory is also unused in production.
+Physical cap/window, continuation, complaint and complete-history evidence remain
+release gates. Other product mutations remain inactive until their feature-owned
+vertical slices land.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

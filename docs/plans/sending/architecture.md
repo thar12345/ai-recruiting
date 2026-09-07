@@ -666,8 +666,15 @@ cases. A passing accounting test does not satisfy the physical-provider gate.
 - Follow-up subjects serialise as `""` (**inferred**, §1.3.10) — the stored
   model has no follow-up subject; the preview shows `Re:` for display only.
 
-Bulk-add payload per lead: `email`, `first_name`, `last_name` if known,
-`payload: { provena_enrollment_id }` — a plain custom field, not the effect tag.
+Bulk-add request per lead: `email`, `first_name`, `last_name` if known,
+`custom_variables: { provena_enrollment_id }` — a plain custom field, distinct
+from the effect tag. The returned Lead exposes those custom variables under
+read-only `payload`; validate `payload.provena_enrollment_id` on readback.
+This wire-name clarification is **documented**, checked 2026-09-06 against the
+[bulk-add request](https://developer.instantly.ai/api-reference/lead/add-leads-in-bulk-to-a-campaign-or-list),
+[Lead response](https://developer.instantly.ai/api-reference/lead/get-lead) and
+installed SDK `1.0.0-beta.1`. It does not prove round-trip preservation or grant
+ownership: absent or mismatched metadata remains unattributable until reconciled.
 
 ---
 

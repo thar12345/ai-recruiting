@@ -550,10 +550,14 @@ explicit placeholders until their slices land. Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
 above still belong to their vertical feature owners. Nothing sends email: the
-checked Instantly paths order domains and mailboxes, probe the connection, and
-read warm-up state, and no campaign, lead, or send call exists. Hosted Google
-Auth and A3 provider-account activation remain inactive until separately
-approved.
+runtime Instantly paths order domains and mailboxes, probe the connection, and
+read warm-up state. The separately constructed `SendingCampaignPort` adapter has
+synthetic coverage for campaign/day configuration, scoped lead control, webhook
+metadata and mail pages, but no production caller. Its rich mail observations
+keep nullable provider links explicit; the compatibility reply-sync factory is
+also unused in production. These tests do not establish physical pacing, complete
+history or complaint capability. Hosted Google Auth and A3 provider-account
+activation remain inactive until separately approved.
 
 | Route                              | Current surface                                            |
 | ---------------------------------- | ---------------------------------------------------------- |
