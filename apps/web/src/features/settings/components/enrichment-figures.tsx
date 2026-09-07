@@ -60,6 +60,16 @@ export function EnrichmentFigures({
       </div>
     );
   const cost = view.creditsPerVerifiedEmail;
+  const ratio =
+    cost.ratio === null
+      ? null
+      : format.number(cost.ratio, { maximumFractionDigits: 2 });
+  const costRatio =
+    ratio === null
+      ? t("figures.costNotYet")
+      : cost.complete
+        ? t("figures.costRatio", { ratio })
+        : t("figures.knownCostRatio", { ratio });
   return (
     <dl className="min-w-0 space-y-3 text-sm wrap-anywhere">
       <div className="space-y-1">
@@ -87,30 +97,17 @@ export function EnrichmentFigures({
       <div className="space-y-1">
         <dt className="font-semibold">{t("figures.creditsPerVerified")}</dt>
         <dd className="space-y-1 text-muted-foreground">
+          <p>{costRatio}</p>
           <p>
-            {cost.ratio === null
-              ? t("figures.costNotYet")
-              : t(
-                  cost.complete
-                    ? "figures.costRatio"
-                    : "figures.knownCostRatio",
-                  {
-                    ratio: format.number(cost.ratio, {
-                      maximumFractionDigits: 2,
-                    }),
-                  },
-                )}
-          </p>
-          <p>
-            {t(
-              cost.complete
-                ? "figures.costFraction"
-                : "figures.knownCostFraction",
-              {
-                credits: cost.knownCredits,
-                count: cost.verifiedPersonalAttemptCount,
-              },
-            )}
+            {cost.complete
+              ? t("figures.costFraction", {
+                  credits: cost.knownCredits,
+                  count: cost.verifiedPersonalAttemptCount,
+                })
+              : t("figures.knownCostFraction", {
+                  credits: cost.knownCredits,
+                  count: cost.verifiedPersonalAttemptCount,
+                })}
           </p>
           {cost.missingCreditCount === 0 ? null : (
             <p>
