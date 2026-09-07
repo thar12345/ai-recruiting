@@ -495,7 +495,14 @@ configured" as a synonym for observed disconnected. Figures remain readable when
 health fails independently. No new page, dialog, address list or configuration UI.
 
 **Engineering clarification — 2026-09-07 (CE-06/M5).** Scheduled and parent
-preflight discovery share one durable connection lease and cooldown. A new free
+preflight discovery share one durable connection lease and cooldown. Each
+workflow checkpoints its safe token and canonical request time once. Under the
+connection lock, M5 refuses a request older than thirty seconds or more than five
+seconds ahead of the database clock, and refuses any request at or below the
+latest accepted request-time watermark; equal timestamps do not admit another
+call. It retains only that latest token/time, and repeated tokens never admit,
+even after lease expiry or cooldown. Stale or skewed requests defer safely,
+without inventing an account halt or healthy discovery. A new free
 probe owns a 30-second lease around CE-02's at-most-ten-second account read; both
 entry points observe a fifteen-minute minimum cooldown, extended by a validated
 provider reset. A replay cannot dispatch again. An expired unsettled lease

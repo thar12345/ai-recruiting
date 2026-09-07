@@ -28,9 +28,19 @@ export type EnrichmentDiscoveryProbeLease = Readonly<{
   expiresAt: string;
 }>;
 
+export const enrichmentDiscoveryRequestMaximumAgeMs = 30_000;
+export const enrichmentDiscoveryRequestFutureSkewMs = 5_000;
+
 export type ReserveEnrichmentDiscoveryProbe = Readonly<{
   probeToken: string;
   correlationId: string;
+  /** Checkpoint once with the token; never refreshed by a retry. */
+  requestedAt: string;
+}>;
+
+export type EnrichmentDiscoveryRequestWatermark = Readonly<{
+  probeToken: string;
+  requestedAt: string;
 }>;
 
 export type ReserveEnrichmentDiscoveryProbeResult =
@@ -38,7 +48,7 @@ export type ReserveEnrichmentDiscoveryProbeResult =
   | Readonly<{ outcome: "current"; proof: EnrichmentAdmissionProof }>
   | Readonly<{ outcome: "waiting"; nextEligibleAt: string }>
   | Readonly<{ outcome: "refused"; errorCode: EnrichmentConnectionErrorCode }>
-  | Readonly<{ outcome: "revoked" | "unavailable" }>;
+  | Readonly<{ outcome: "revoked" | "stale" | "unavailable" }>;
 
 export type SettleEnrichmentDiscoveryProbe = Readonly<{
   connectionId: string;
@@ -69,7 +79,10 @@ export interface EnrichmentDiscoveryProbePort {
    * both parent and cron probes. Replaying a token never admits another dispatch.
    * A new lease lasts 30s, with a shared 15min minimum cooldown (provider reset may
    * extend it). Expired unsettled leases clear proof and become unknown; no token
-   * history is required. A cached proof retains its original interval.
+   * history is required. Retain only the latest accepted token/request time. Refuse
+   * requests older than 30s, more than 5s ahead of DB time, or at/below that time
+   * watermark; a repeated token is always non-admitting. Time is sampled after
+   * the row lock. A cached proof retains its original interval.
    */
   reserveEnrichmentDiscoveryProbe(
     command: ReserveEnrichmentDiscoveryProbe,
@@ -98,14 +111,47 @@ export interface EnrichmentDiscoveryProbePort {
 export function parseReserveEnrichmentDiscoveryProbe(
   input: unknown,
 ): ReserveEnrichmentDiscoveryProbe | null {
-  return enrichmentRecord(input, ["probeToken", "correlationId"]) &&
+  return enrichmentRecord(input, [
+    "probeToken",
+    "correlationId",
+    "requestedAt",
+  ]) &&
     enrichmentUuid(input.probeToken) &&
-    enrichmentUuid(input.correlationId)
+    enrichmentUuid(input.correlationId) &&
+    enrichmentTimestamp(input.requestedAt)
     ? Object.freeze({
         probeToken: input.probeToken,
         correlationId: input.correlationId,
+        requestedAt: input.requestedAt,
       })
     : null;
+}
+
+/** Time/identity gate only; fresh never substitutes for SQL status, lease or cadence checks. */
+export function evaluateEnrichmentDiscoveryRequestTiming(
+  input: unknown,
+  latestAccepted: EnrichmentDiscoveryRequestWatermark | null,
+  now: Date,
+): "fresh" | "replayed" | "stale" | "unavailable" {
+  const command = parseReserveEnrichmentDiscoveryProbe(input);
+  if (command === null || !Number.isFinite(now.valueOf())) return "unavailable";
+  if (
+    latestAccepted !== null &&
+    (!enrichmentRecord(latestAccepted, ["probeToken", "requestedAt"]) ||
+      !enrichmentUuid(latestAccepted.probeToken) ||
+      !enrichmentTimestamp(latestAccepted.requestedAt))
+  )
+    return "unavailable";
+  if (latestAccepted?.probeToken === command.probeToken) return "replayed";
+  const requestTime = Date.parse(command.requestedAt);
+  if (
+    requestTime < now.valueOf() - enrichmentDiscoveryRequestMaximumAgeMs ||
+    requestTime > now.valueOf() + enrichmentDiscoveryRequestFutureSkewMs ||
+    (latestAccepted !== null &&
+      requestTime <= Date.parse(latestAccepted.requestedAt))
+  )
+    return "stale";
+  return "fresh";
 }
 
 export function parseEnrichmentDiscoveryProbeLease(
@@ -143,7 +189,7 @@ export function parseReserveEnrichmentDiscoveryProbeResult(
   if (!Number.isFinite(now.valueOf())) return null;
   if (
     enrichmentRecord(input, ["outcome"]) &&
-    enrichmentEnum(input.outcome, ["revoked", "unavailable"])
+    enrichmentEnum(input.outcome, ["revoked", "stale", "unavailable"])
   )
     return Object.freeze({ outcome: input.outcome });
   if (
@@ -314,5 +360,34 @@ export function parseLatchEnrichmentDiscoveryBilling(
         discoveryStage: input.discoveryStage,
         creditsUsed: input.creditsUsed,
       })
+    : null;
+}
+
+export function parseSettleEnrichmentDiscoveryProbeResult(
+  input: unknown,
+): SettleEnrichmentDiscoveryProbeResult | null {
+  return enrichmentRecord(input, ["outcome"]) &&
+    enrichmentEnum(input.outcome, [
+      "recorded",
+      "stale",
+      "revoked",
+      "billing_stopped",
+      "unavailable",
+    ])
+    ? Object.freeze({ outcome: input.outcome })
+    : null;
+}
+
+export function parseLatchEnrichmentDiscoveryBillingResult(
+  input: unknown,
+): LatchEnrichmentDiscoveryBillingResult | null {
+  return enrichmentRecord(input, ["outcome"]) &&
+    enrichmentEnum(input.outcome, [
+      "latched",
+      "already_latched",
+      "revoked",
+      "unavailable",
+    ])
+    ? Object.freeze({ outcome: input.outcome })
     : null;
 }

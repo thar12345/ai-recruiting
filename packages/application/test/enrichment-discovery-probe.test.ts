@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  evaluateEnrichmentDiscoveryRequestTiming,
   parseEnrichmentDiscoveryProbeLease,
   parseLatchEnrichmentDiscoveryBilling,
   parseReserveEnrichmentDiscoveryProbe,
@@ -13,7 +14,7 @@ const probeToken = "00000000-0000-4000-8000-000000000002";
 const correlationId = "00000000-0000-4000-8000-000000000003";
 const at = "2026-09-07T12:00:00.000Z";
 const now = new Date(at);
-const command = { probeToken, correlationId };
+const command = { probeToken, correlationId, requestedAt: at };
 const lease = {
   connectionId,
   probeToken,
@@ -288,4 +289,70 @@ describe("durable safe settlement and late billing commands", () => {
       ).toBeNull();
     },
   );
+});
+
+describe("durable requestedAt watermark", () => {
+  it.each([
+    ["2026-09-07T11:59:30.000Z", "fresh"],
+    ["2026-09-07T11:59:29.999Z", "stale"],
+    ["2026-09-07T12:00:05.000Z", "fresh"],
+    ["2026-09-07T12:00:05.001Z", "stale"],
+  ])("bounds request clock %s as %s", (requestedAt, expected) => {
+    expect(
+      evaluateEnrichmentDiscoveryRequestTiming(
+        { ...command, requestedAt },
+        null,
+        now,
+      ),
+    ).toBe(expected);
+  });
+  it("refuses equal and older timestamps after a newer accepted request", () => {
+    const latest = { probeToken: correlationId, requestedAt: at };
+    expect(evaluateEnrichmentDiscoveryRequestTiming(command, latest, now)).toBe(
+      "stale",
+    );
+    expect(
+      evaluateEnrichmentDiscoveryRequestTiming(
+        { ...command, requestedAt: "2026-09-07T11:59:59.999Z" },
+        latest,
+        now,
+      ),
+    ).toBe("stale");
+    expect(
+      evaluateEnrichmentDiscoveryRequestTiming(
+        { ...command, requestedAt: "2026-09-07T12:00:00.001Z" },
+        latest,
+        now,
+      ),
+    ).toBe("fresh");
+  });
+  it("a repeated token never admits after its lease and cooldown expire", () => {
+    const later = new Date("2026-09-07T12:16:00.000Z");
+    expect(
+      evaluateEnrichmentDiscoveryRequestTiming(
+        command,
+        { probeToken, requestedAt: at },
+        later,
+      ),
+    ).toBe("replayed");
+    expect(
+      evaluateEnrichmentDiscoveryRequestTiming(
+        command,
+        { probeToken: correlationId, requestedAt: "2026-09-07T12:15:00.000Z" },
+        later,
+      ),
+    ).toBe("stale");
+  });
+  it("malformed clocks and missing stable control data defer unavailable", () => {
+    expect(
+      evaluateEnrichmentDiscoveryRequestTiming(command, null, new Date(NaN)),
+    ).toBe("unavailable");
+    expect(
+      evaluateEnrichmentDiscoveryRequestTiming(
+        { probeToken, correlationId },
+        null,
+        now,
+      ),
+    ).toBe("unavailable");
+  });
 });
