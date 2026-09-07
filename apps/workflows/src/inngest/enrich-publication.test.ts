@@ -1,3 +1,4 @@
+import { inngestCheckpoints } from "../test/inngest-checkpoints";
 import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { describe, expect, it, vi } from "vitest";
@@ -504,4 +505,102 @@ describe("publication enrichment fanout", () => {
     expect(f.database.reserveEnrichmentDelivery).toHaveBeenCalledTimes(2);
     expect(f.database.acknowledgeEnrichmentDelivery).toHaveBeenCalledTimes(2);
   });
+  for (const mode of ["billing", "settlement"] as const) {
+    function failedPersistenceFixture() {
+      const f = enrichmentFixture(1);
+      if (mode === "billing") {
+        f.discovery.discover.mockResolvedValue({
+          outcome: "failed",
+          errorCode: "provider_discovery_billed",
+          observedAccess: null,
+          creditsRemaining: null,
+          receipts: [
+            {
+              endpoint: "permissions",
+              httpStatus: 200,
+              metadata: {
+                creditsUsed: 1.25,
+                requestId: null,
+                retryAfterMs: null,
+                rateRemaining: null,
+              },
+            },
+          ],
+        });
+        f.database.latchEnrichmentDiscoveryBilling.mockResolvedValueOnce({
+          outcome: "unavailable",
+        });
+      } else {
+        f.database.settleEnrichmentDiscoveryProbe.mockResolvedValueOnce({
+          outcome: "unavailable",
+        });
+      }
+      return f;
+    }
+    it(`propagates ${mode} persistence failure and reuses the retained observation on parent replay`, async () => {
+      const f = failedPersistenceFixture();
+      const s = enrichmentSteps(true);
+      await expect(
+        enrichPublication(f.database, s.steps, f.envelope, f.discovery),
+      ).rejects.toThrow(
+        `enrichment_discovery_${mode === "billing" ? "billing" : "settlement"}_unavailable`,
+      );
+      expect(s.events).toHaveLength(0);
+      expect(f.database.haltEnrichmentBatch).not.toHaveBeenCalled();
+      const result = await enrichPublication(
+        f.database,
+        s.steps,
+        f.envelope,
+        f.discovery,
+      );
+      expect(result.outcome).toBe(mode === "billing" ? "held" : "completed");
+      expect(f.discovery.discover).toHaveBeenCalledTimes(1);
+      expect(f.database.reserveEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(
+        1,
+      );
+      const writes =
+        mode === "billing"
+          ? f.database.latchEnrichmentDiscoveryBilling
+          : f.database.settleEnrichmentDiscoveryProbe;
+      expect(writes).toHaveBeenCalledTimes(2);
+      expect(writes.mock.calls[0]).toEqual(writes.mock.calls[1]);
+      expect(s.events).toHaveLength(mode === "billing" ? 0 : 1);
+    });
+    it(`retains actual SDK checkpoints across a failed ${mode} persistence step`, async () => {
+      const f = failedPersistenceFixture();
+      const fn = createEnrichPublication(
+        new Inngest({ id: `parent-${mode}-retry`, isDev: true }),
+        f.database,
+        f.discovery,
+      );
+      const item = f.items[0]!;
+      const id = `enrichment:child:${item.workItemId}:0:${f.requestOutboxId}:0`;
+      const replay = inngestCheckpoints({
+        function: fn,
+        events: [
+          { name: "provena/publication.enrich.requested.v1", data: f.envelope },
+        ],
+        steps: [{ id: `send-${id}`, handler: () => ({ ids: [id] }) }],
+      });
+      const failed = await replay.run();
+      expect(failed.error).toBeDefined();
+      expect(failed.result).toBeUndefined();
+      expect(f.database.acknowledgeEnrichmentDelivery).not.toHaveBeenCalled();
+      const retried = await replay.run();
+      expect(retried.error).toBeUndefined();
+      expect(retried.result).toMatchObject({
+        outcome: mode === "billing" ? "held" : "completed",
+      });
+      expect(f.discovery.discover).toHaveBeenCalledTimes(1);
+      expect(f.database.reserveEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(
+        1,
+      );
+      const writes =
+        mode === "billing"
+          ? f.database.latchEnrichmentDiscoveryBilling
+          : f.database.settleEnrichmentDiscoveryProbe;
+      expect(writes).toHaveBeenCalledTimes(2);
+      expect(writes.mock.calls[0]).toEqual(writes.mock.calls[1]);
+    });
+  }
 });

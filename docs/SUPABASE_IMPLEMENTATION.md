@@ -1,7 +1,7 @@
 # Provena OS Supabase Implementation
 
 **Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through A4 Strategy generation, persisted review/approval/readiness, durable confirmation-only agent conversation, and reviewed inactive Strategy prompt catalog, drift verification, runtime access/readiness, bootstrap/health, CI, hosted staging provisioning, production backup boundary, and recovery automation are checked. A5 sourcing execution, hosted Auth/provider activation, A3/A4 rollout or live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
-**Last updated:** September 6, 2026<br>
+**Last updated:** September 7, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
@@ -101,7 +101,8 @@ supabase/
 │   ├── 20260907023923_publish_campaign_members.sql
 │   ├── 20260907045029_improve_strategy_filter_coverage.sql
 │   ├── 20260907051537_launch_requires_verified_email.sql
-│   └── 20260907053807_contact_enrichment_ledger.sql
+│   ├── 20260907053807_contact_enrichment_ledger.sql
+│   └── 20260907085155_provider_connection_probe_crust.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -134,6 +135,7 @@ supabase/
 │   ├── 38_publish_campaign_members.test.sql
 │   ├── 39_launch_requires_verified_email.test.sql
 │   ├── 40_contact_enrichment_ledger.test.sql
+│   ├── 41_provider_connection_probe_crust.test.sql
 │   └── 51_strategy_generation_prompt_v6.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
@@ -420,9 +422,10 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum, database runtime floor and worker minimum are
-`20260907053807`, which adds fenced Contact Enrichment work and atomic
-settlement. The web minimum remains `20260907051537`, which makes the
+The checked maximum is `20260907085155`, adding the protected Crust discovery
+lease, scoped probe observation, monotonic billing stop and active-pair Settings
+summary. The database runtime floor and worker minimum remain `20260907053807`,
+which adds fenced Contact Enrichment work and atomic settlement. The web minimum remains `20260907051537`, which makes the
 Launch membership operand email-eligible and replaces the sending summary
 scalar with its exact six-status count object. The web runtime requires that
 new read shape. Protected publication and scoped snapshot reads remain at
@@ -1175,7 +1178,7 @@ Create the reusable infrastructure foundation in this order:
     normalized all-Person suppression matching and the Membership transition
     source guard. Active-Member Ready/Members/batch reads support one read-only
     snapshot with independent optional-read savepoints. The generic enrichment
-    intent is registered, but no public Publish action or consumer is wired.
+    intent is registered; this revision itself adds no public Publish action or consumer.
     Only the checked maximum advances; web, worker and database minima stay put.
 
 34. the inactive Strategy generation prompt v6 in `20260907045029`, preserving
@@ -1196,7 +1199,15 @@ Create the reusable infrastructure foundation in this order:
     The policy is migration-recreated; work, attempts and the lazy call gate
     are included in recovery. MAX, worker minimum and database runtime floor
     advance to this revision; web minimum stays `20260907051537`. No worker
-    registration, connection-proof writer or public Retry action is added.
+    registration, connection-proof writer or public Retry action is added by M4.
+
+37. the Crust probe revision `20260907085155`, adding the worker-only lease,
+    scoped observation and billing latch, plus an active-pair web summary. The
+    existing Instantly three-text probe remains unchanged. Bounded state occupies
+    owned keys in the exported canonical global Crust connection; no new table,
+    model or seeded connection is added. Only MAX advances; runtime minima stay
+    at their prior revisions. A missing database function remains unavailable
+    rather than allowing an unguarded provider request.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

@@ -1,7 +1,7 @@
 # Provena OS Database Architecture
 
 **Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, and A4 Strategy generation, persisted review/approval/readiness, durable confirmation-only agent conversation, and reviewed inactive provider prompts. Four mutually exclusive dispatchers partition generic, A2, singleton A3, and A4 Strategy events; sourcing execution and production A4 provider activation remain inactive.<br>
-**Last updated:** September 4, 2026<br>
+**Last updated:** September 7, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
 This document defines the canonical Supabase/PostgreSQL model for Provena OS. It covers the full V1 product even when an individual feature is temporarily descoped, so a shortcut in the first pilot does not force a destructive remodel later.
@@ -735,10 +735,15 @@ personal-contact reuse, five admitted calls per Membership in a rolling twenty-f
 sixty-second Person spacing and at least six-second global spacing are the
 stored defaults. `enrichment_call_gate` is exported durable state, including its
 single permit and cooldown; lazy initialization never replaces a restored row.
-Fresh grant proof in the Crust connection is required after acquiring the gate,
-so proof expiry while waiting cannot authorize a call. Its writer is reserved for
-M5 and does not exist yet. The [operations runbook](./OPERATIONS_RUNBOOKS.md#contact-enrichment-ledger-recovery-and-release)
-owns restore and release precautions. The worker consumer is not registered yet.
+Admission acquires the global call gate, then locks the canonical Crust
+connection and checks fresh grant proof again after waiting and all preflight
+reads. A present billing latch dominates contradictory healthy proof. M5 owns
+the proof writer described under [`provider_connections`](#provider_connections);
+it never acquires the gate after the connection. The
+[operations runbook](./OPERATIONS_RUNBOOKS.md#contact-enrichment-ledger-recovery-and-release)
+owns restore and release precautions; the
+[integration contract](./INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership)
+owns registered parent, child and recovery behavior.
 
 Provider errors are not counted as misses. Outcome cohorts retain verified
 personal results separately from failed or unknown evidence; an alternate
@@ -886,8 +891,9 @@ Revision `20260907023923_publish_campaign_members` adds a required canonical
 command derives the UUID-sorted selection hash itself and replays only the same
 selection under the same key. It locks current approval and contact safety,
 then commits the batch, Memberships, Membership-sourced pipeline events and one
-IDs-only enrichment intent together. The web Publish action and enrichment
-consumer are not wired yet. Existing synthetic batch hashes are backfilled
+IDs-only enrichment intent together. The web Publish action remains unmounted;
+the registered enrichment parent consumes this canonical intent through M4/M5.
+Existing synthetic batch hashes are backfilled
 without inventing new operational intent.
 
 M4 adds operational enrichment generation, canonical request, registration,
@@ -924,7 +930,7 @@ One published Candidacy in a Campaign.
 
 The unused `personalized_hook` and `personalization_ai_run_id` columns were removed by `20260907020840_member_blocked_reason`. One sequence is drafted per Role; a Membership carries no copy of its own. The closed blocked reasons are `suppressed`, `send_check_blocked`, `send_check_unavailable`, `lead_rejected` and `email_bounced`. A blocked Membership requires a reason, and `email_bounced` requires its selected Contact Method to be cleared. Other blocked reasons preserve the selection without asserting that the address is safe to send. Company suppression now writes `suppressed` with the blocked status. These constraints create no publication command or enrichment/send path.
 
-Composite FKs bind Campaign to Role, Candidacy to Role/Person, and the selected Contact Method to Person; the publication batch and version must belong to the same Campaign. Indexes: `(campaign_id, status)`, `(candidacy_id)`. Creating a Membership and transitioning the Candidacy to `published` are one transaction. The transition command requires its exact Membership source, preventing direct publication without membership. The resulting outbox intent is registered; its enrichment consumer remains separate work.
+Composite FKs bind Campaign to Role, Candidacy to Role/Person, and the selected Contact Method to Person; the publication batch and version must belong to the same Campaign. Indexes: `(campaign_id, status)`, `(candidacy_id)`. Creating a Membership and transitioning the Candidacy to `published` are one transaction. The transition command requires its exact Membership source, preventing direct publication without membership. The resulting outbox intent is consumed by the registered enrichment parent; protected M4 admission and M5 discovery still govern every contact request.
 
 #### `sequence_enrollments`
 
@@ -1055,6 +1061,22 @@ Actionable CPL work and in-app notifications. Columns: `id`, `type` (`role_reque
 Logical account/credential boundary. Columns: `id`, `provider`, `scope_type` (`global`, `company`, `workspace`), nonsecret `scope_key`, nullable `company_id`, `display_name`, `status`, nullable `credential_secret_ref`, nonsecret `config_json`, `capabilities_json`, `connected_at`, `last_health_check_at`, `last_error_code`, `created_by_member_id`, `created_at`, `updated_at`, `revoked_at`. UQ `(provider, scope_type, scope_key)` gives every logical connection a stable, nonsecret identity. Checks require a nonblank `scope_key`; global scope requires `scope_key = 'global'` and no Company, Company scope requires `company_id` and its UUID text as `scope_key`, and workspace scope uses its stable workspace identifier. `created_by_member_id` is required except on a global row, because the worker's probe creates the global Instantly row without a Member. No access token, refresh token, API key, or signing secret appears in this table or application logs.
 
 The table is classified `exported`, so no migration seeds a row into it. The single global Instantly row (`instantly`/`global`/`global`, `display_name` `Instantly`, empty config and capabilities, no secret reference, no creator) is created by the first probe and updated by every later one. Two worker-only security definers own it: `private.record_provider_connection_probe(provider, status, error_code)` accepts only `instantly` and one of `pending`, `connected`, `degraded`, `disconnected` (a probe observes and never revokes) with an error code shaped like a label, inserts or updates the row on `(provider, scope_type, scope_key)`, sets `last_health_check_at`, keeps the first `connected_at`, and raises `55000` on a revoked row; `private.load_provider_connection_status(provider)` reads the status, check time and error code back and returns no row until the first probe, which callers read as `pending`. The web-only `private.load_sending_connection_summary(actor, provider)` reads that row for the Settings card: it answers only `instantly`, returns no row for any other provider or an inactive Member, reports the absent row as `pending`, and carries counts of every non-retired mailbox grouped by `warmup_status` across all Roles. A `revoked` row is passed through and projected to `disconnected` by the adapter, so no reader can mistake it for a live connection.
+
+Revision `20260907085155_provider_connection_probe_crust` adds the canonical
+`crust`/`global`/`global` row lazily through worker reservation. Four owned config
+keys retain the latest discovery lease/watermark/cooldown, safe observation,
+explicit admission proof and positive-billing stop; unrelated keys are preserved.
+`private.reserve_enrichment_discovery_probe(uuid,uuid,text)`, the scoped
+`private.record_provider_connection_probe(text,uuid,uuid,uuid,jsonb)` overload
+and `private.latch_enrichment_discovery_billing(uuid,uuid,text,numeric)` are
+worker-only. They lock only this connection and never a call gate or batch
+ancestor. A revoked row is never changed; late positive billing appends only
+redacted audit evidence for environment-owned reactivation review. Ordinary
+probe replay neither renews proof nor clears a billing stop.
+`private.load_enrichment_connection_summary(uuid,uuid)` is an active-pair web
+read of health and known/unknown credits, with cohort figures unavailable until
+their own projection lands. No new table, Prisma model or backup classification
+is introduced; the connection and its bounded state remain exported.
 
 Dynamic provider credentials use protected Supabase Vault access under [ADR 0003](./adr/0003-provider-credential-storage.md); `credential_secret_ref` is opaque `text` at this table boundary. The current Vault adapter may store a UUID-form reference, but consumers must not assume that format because AWS Secrets Manager remains the port-compatible contingency. The Vault Public Alpha restore/root-key gate must pass before live tokens. Static boot secrets remain in platform environment stores.
 

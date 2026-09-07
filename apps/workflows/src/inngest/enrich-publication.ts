@@ -120,43 +120,114 @@ export async function enrichPublication(
   const envelope =
     publicationEnrichmentRequestedEnvelopeSchema.safeParse(eventData);
   if (!envelope.success) return summary("unavailable");
-  try {
-    const loaded = parseLoadEnrichmentIntentResult(
-      await steps.run("load-publication-intent", async () => {
+  // Boundary callbacks below convert database refusals to safe values. SDK step
+  // failures must escape: retained discovery evidence still needs its durable
+  // settlement/latch retry and must not become a terminal summary.
+  const loaded = parseLoadEnrichmentIntentResult(
+    await steps.run("load-publication-intent", async () => {
+      try {
+        return parseLoadEnrichmentIntentResult(
+          await database.loadEnrichmentIntent({
+            batchId: envelope.data.recordId,
+            requestOutboxId: envelope.data.outboxEventId,
+          }),
+        );
+      } catch {
+        return null;
+      }
+    }),
+  );
+  if (!loaded || loaded.outcome === "unavailable")
+    return summary("unavailable");
+  if (loaded.outcome !== "available") return summary("stale");
+  const { intent } = loaded;
+  const canonical = intent.envelope;
+  if (
+    canonical.recordId !== envelope.data.recordId ||
+    canonical.outboxEventId !== envelope.data.outboxEventId ||
+    canonical.companyId !== envelope.data.companyId ||
+    canonical.roleId !== envelope.data.roleId ||
+    canonical.causationId !== envelope.data.causationId ||
+    canonical.correlationId !== envelope.data.correlationId
+  )
+    return summary("unavailable");
+  const registered = parseRegisterEnrichmentWorkResult(
+    await steps.run("register-enrichment-work", async () => {
+      try {
+        return parseRegisterEnrichmentWorkResult(
+          await database.registerEnrichmentWork({
+            batchId: intent.batchId,
+            requestOutboxId: intent.requestOutboxId,
+            generation: intent.generation,
+          }),
+        );
+      } catch {
+        return null;
+      }
+    }),
+  );
+  if (!registered || registered.outcome === "unavailable")
+    return summary("unavailable");
+  if (registered.outcome !== "registered" && registered.outcome !== "replayed")
+    return summary("stale");
+  if (
+    registered.batchId !== intent.batchId ||
+    registered.requestOutboxId !== intent.requestOutboxId ||
+    registered.generation !== intent.generation ||
+    registered.workItemCount > 500
+  )
+    return summary("unavailable");
+  workItemCount = registered.workItemCount;
+  if (workItemCount === 0) return summary("completed");
+  const disposition = probeDisposition(
+    await probeEnrichmentConnection(
+      database,
+      discovery,
+      steps,
+      canonical.correlationId,
+      { now, createProbeToken },
+    ),
+  );
+  const preflight = await steps.run("check-enrichment-discovery", async () => {
+    if (disposition.outcome !== "halt") return disposition.outcome;
+    try {
+      const halted = parseHaltEnrichmentBatchResult(
+        await database.haltEnrichmentBatch({
+          batchId: intent.batchId,
+          expectedGeneration: intent.generation,
+          errorCode: disposition.errorCode,
+          correlationId: canonical.correlationId,
+        }),
+      );
+      if (!halted) return "unavailable";
+      return halted.outcome === "halted" || halted.outcome === "replayed"
+        ? "held"
+        : "stale";
+    } catch {
+      return "unavailable";
+    }
+  });
+  if (preflight === "held" || preflight === "deferred" || preflight === "stale")
+    return summary(preflight);
+  if (preflight !== "ready") return summary("unavailable");
+
+  // Load at most five keyset pages before sending anything. Cross-page checks
+  // refuse a blended generation, repeated cursor or duplicate membership.
+  const children = [];
+  const seenMembers = new Set<string>();
+  let cursor: string | null = null;
+  for (let page = 0; page < 5; page++) {
+    const afterWorkItemId = cursor;
+    const listed = parseListEnrichmentWorkResult(
+      await steps.run(`list-enrichment-work-${page}`, async () => {
         try {
-          return parseLoadEnrichmentIntentResult(
-            await database.loadEnrichmentIntent({
-              batchId: envelope.data.recordId,
-              requestOutboxId: envelope.data.outboxEventId,
-            }),
-          );
-        } catch {
-          return null;
-        }
-      }),
-    );
-    if (!loaded || loaded.outcome === "unavailable")
-      return summary("unavailable");
-    if (loaded.outcome !== "available") return summary("stale");
-    const { intent } = loaded;
-    const canonical = intent.envelope;
-    if (
-      canonical.recordId !== envelope.data.recordId ||
-      canonical.outboxEventId !== envelope.data.outboxEventId ||
-      canonical.companyId !== envelope.data.companyId ||
-      canonical.roleId !== envelope.data.roleId ||
-      canonical.causationId !== envelope.data.causationId ||
-      canonical.correlationId !== envelope.data.correlationId
-    )
-      return summary("unavailable");
-    const registered = parseRegisterEnrichmentWorkResult(
-      await steps.run("register-enrichment-work", async () => {
-        try {
-          return parseRegisterEnrichmentWorkResult(
-            await database.registerEnrichmentWork({
+          return parseListEnrichmentWorkResult(
+            await database.listEnrichmentWork({
               batchId: intent.batchId,
               requestOutboxId: intent.requestOutboxId,
               generation: intent.generation,
+              afterWorkItemId,
+              limit: 100,
             }),
           );
         } catch {
@@ -164,126 +235,44 @@ export async function enrichPublication(
         }
       }),
     );
-    if (!registered || registered.outcome === "unavailable")
+    if (!listed || listed.outcome === "unavailable")
       return summary("unavailable");
+    if (listed.outcome !== "available") return summary("stale");
     if (
-      registered.outcome !== "registered" &&
-      registered.outcome !== "replayed"
-    )
-      return summary("stale");
-    if (
-      registered.batchId !== intent.batchId ||
-      registered.requestOutboxId !== intent.requestOutboxId ||
-      registered.generation !== intent.generation ||
-      registered.workItemCount > 500
+      listed.batchId !== intent.batchId ||
+      listed.requestOutboxId !== intent.requestOutboxId ||
+      listed.generation !== intent.generation
     )
       return summary("unavailable");
-    workItemCount = registered.workItemCount;
-    if (workItemCount === 0) return summary("completed");
-    const disposition = probeDisposition(
-      await probeEnrichmentConnection(
-        database,
-        discovery,
-        steps,
-        canonical.correlationId,
-        { now, createProbeToken },
-      ),
-    );
-    const preflight = await steps.run(
-      "check-enrichment-discovery",
-      async () => {
-        if (disposition.outcome !== "halt") return disposition.outcome;
-        try {
-          const halted = parseHaltEnrichmentBatchResult(
-            await database.haltEnrichmentBatch({
-              batchId: intent.batchId,
-              expectedGeneration: intent.generation,
-              errorCode: disposition.errorCode,
-              correlationId: canonical.correlationId,
-            }),
-          );
-          if (!halted) return "unavailable";
-          return halted.outcome === "halted" || halted.outcome === "replayed"
-            ? "held"
-            : "stale";
-        } catch {
-          return "unavailable";
-        }
-      },
-    );
-    if (
-      preflight === "held" ||
-      preflight === "deferred" ||
-      preflight === "stale"
-    )
-      return summary(preflight);
-    if (preflight !== "ready") return summary("unavailable");
-
-    // Load at most five keyset pages before sending anything. Cross-page checks
-    // refuse a blended generation, repeated cursor or duplicate membership.
-    const children = [];
-    const seenMembers = new Set<string>();
-    let cursor: string | null = null;
-    for (let page = 0; page < 5; page++) {
-      const afterWorkItemId = cursor;
-      const listed = parseListEnrichmentWorkResult(
-        await steps.run(`list-enrichment-work-${page}`, async () => {
-          try {
-            return parseListEnrichmentWorkResult(
-              await database.listEnrichmentWork({
-                batchId: intent.batchId,
-                requestOutboxId: intent.requestOutboxId,
-                generation: intent.generation,
-                afterWorkItemId,
-                limit: 100,
-              }),
-            );
-          } catch {
-            return null;
-          }
-        }),
-      );
-      if (!listed || listed.outcome === "unavailable")
-        return summary("unavailable");
-      if (listed.outcome !== "available") return summary("stale");
+    for (const child of listed.items) {
       if (
-        listed.batchId !== intent.batchId ||
-        listed.requestOutboxId !== intent.requestOutboxId ||
-        listed.generation !== intent.generation
+        (cursor !== null && child.workItemId <= cursor) ||
+        seenMembers.has(child.membershipId)
       )
         return summary("unavailable");
-      for (const child of listed.items) {
-        if (
-          (cursor !== null && child.workItemId <= cursor) ||
-          seenMembers.has(child.membershipId)
-        )
-          return summary("unavailable");
-        seenMembers.add(child.membershipId);
-        children.push(child);
-      }
-      if (children.length > workItemCount) return summary("unavailable");
-      cursor = listed.nextWorkItemId;
-      if (cursor === null) break;
+      seenMembers.add(child.membershipId);
+      children.push(child);
     }
-    if (cursor !== null || children.length !== workItemCount)
-      return summary("unavailable");
-    for (let offset = 0; offset < children.length; offset += 100) {
-      const outcomes = await deliverInitialEnrichmentPage(
-        database,
-        steps,
-        children.slice(offset, offset + 100),
-        offset / 100,
-        canonical.correlationId,
-      );
-      for (const outcome of outcomes) {
-        if (outcome === "accepted_ack_unknown") counts.acceptedAckUnknown++;
-        else counts[outcome]++;
-      }
-    }
-    return summary("completed");
-  } catch {
-    return summary("unavailable");
+    if (children.length > workItemCount) return summary("unavailable");
+    cursor = listed.nextWorkItemId;
+    if (cursor === null) break;
   }
+  if (cursor !== null || children.length !== workItemCount)
+    return summary("unavailable");
+  for (let offset = 0; offset < children.length; offset += 100) {
+    const outcomes = await deliverInitialEnrichmentPage(
+      database,
+      steps,
+      children.slice(offset, offset + 100),
+      offset / 100,
+      canonical.correlationId,
+    );
+    for (const outcome of outcomes) {
+      if (outcome === "accepted_ack_unknown") counts.acceptedAckUnknown++;
+      else counts[outcome]++;
+    }
+  }
+  return summary("completed");
 }
 
 export function createEnrichPublication(

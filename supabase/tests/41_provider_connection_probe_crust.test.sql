@@ -41,7 +41,7 @@ set local role provena_web;
 insert into cr_results values('empty',private.load_enrichment_connection_summary(pg_temp.cr_id(11),pg_temp.cr_id(1))),
  ('wrong-pair',private.load_enrichment_connection_summary(pg_temp.cr_id(11),pg_temp.cr_id(2))),
  ('revoked-member',private.load_enrichment_connection_summary(pg_temp.cr_id(12),pg_temp.cr_id(2)));
-reset role;
+set local role provena_migrator;
 select is((select value->'health'->>'status' from cr_results where name='empty'),'pending','no row is Not configured');
 select is((select value->'credits'->>'outcome' from cr_results where name='empty'),'unavailable','no row does not invent a zero balance');
 select ok((select value is null from cr_results where name='wrong-pair') and (select value is null from cr_results where name='revoked-member'),'wrong and revoked actor pairs read no facts');
@@ -49,7 +49,7 @@ set local role provena_worker;
 select throws_ok($$select private.record_provider_connection_probe('crust','connected',null)$$,'22023',null,'old three-text door cannot manufacture Crust health or proof');
 insert into cr_results values('invalid',private.reserve_enrichment_discovery_probe(null,pg_temp.cr_id(20),pg_temp.cr_now()));
 insert into cr_results values('first',private.reserve_enrichment_discovery_probe(pg_temp.cr_id(21),pg_temp.cr_id(20),pg_temp.cr_now()));
-reset role;
+set local role provena_migrator;
 select is((select value->>'outcome' from cr_results where name='invalid'),'unavailable','null probe identity refuses');
 select is((select value->>'outcome' from cr_results where name='first'),'admitted','first valid request owns one lease');
 set local role provena_migrator;
@@ -61,7 +61,7 @@ insert into cr_results values('duplicate',private.reserve_enrichment_discovery_p
 insert into cr_results select 'equal-time',private.reserve_enrichment_discovery_probe(pg_temp.cr_id(22),pg_temp.cr_id(20),value->'config_json'->'contactEnrichmentDiscoveryV1'->>'requestedAt') from cr_results where name='connection';
 insert into cr_results select 'settled',private.record_provider_connection_probe('crust',(select (value->>'id')::uuid from cr_results where name='connection'),pg_temp.cr_id(21),pg_temp.cr_id(20),value) from cr_results where name='observation';
 insert into cr_results select 'replayed-settle',private.record_provider_connection_probe('crust',(select (value->>'id')::uuid from cr_results where name='connection'),pg_temp.cr_id(21),pg_temp.cr_id(20),value) from cr_results where name='observation';
-reset role;
+set local role provena_migrator;
 select is((select value->>'outcome' from cr_results where name='duplicate'),'stale','same accepted token never admits again');
 select is((select value->>'outcome' from cr_results where name='equal-time'),'stale','a second token at an equal watermark cannot admit');
 select is((select value->>'outcome' from cr_results where name='settled'),'recorded','full unknown-credit success writes health and proof');
@@ -72,7 +72,7 @@ select is((select capabilities_json from app.provider_connections where provider
 select ok((select private.enrichment_admission_proof(config_json->'contactEnrichmentAdmissionV1',clock_timestamp()) is not null from app.provider_connections where provider='crust'),'M4 can consume the exact persisted proof');
 set local role provena_web;
 insert into cr_results values('healthy',private.load_enrichment_connection_summary(pg_temp.cr_id(11),pg_temp.cr_id(1)));
-reset role;
+set local role provena_migrator;
 select is((select value->'credits' from cr_results where name='healthy'),'{"outcome":"available","remaining":null}'::jsonb,'unknown credits are explicitly not reported, not zero');
 select is((select value->'figures' from cr_results where name='healthy'),'{"outcome":"unavailable"}'::jsonb,'CE07 figures remain honestly unavailable');
 
@@ -93,7 +93,7 @@ insert into cr_results select 'billed',private.latch_enrichment_discovery_billin
 insert into cr_results select 'billed-again',private.latch_enrichment_discovery_billing((value->>'id')::uuid,pg_temp.cr_id(20),'permissions',2) from cr_results where name='connection';
 insert into cr_results values('after-billing',private.reserve_enrichment_discovery_probe(pg_temp.cr_id(23),pg_temp.cr_id(20),pg_temp.cr_now()));
 insert into cr_results select 'late-health',private.record_provider_connection_probe('crust',(select (value->>'id')::uuid from cr_results where name='connection'),pg_temp.cr_id(21),pg_temp.cr_id(20),value) from cr_results where name='observation';
-reset role;
+set local role provena_migrator;
 select is((select value->>'outcome' from cr_results where name='wrong-billing'),'unavailable','billing cannot target an unrelated connection');
 select is((select value->>'outcome' from cr_results where name='zero-billing'),'unavailable','zero usage cannot create a billing stop');
 select is((select value->>'outcome' from cr_results where name='billed'),'latched','first validated positive usage stops discovery');
@@ -110,7 +110,7 @@ set local role provena_worker;
 insert into cr_results select 'revoked-billing',private.latch_enrichment_discovery_billing((value->>'id')::uuid,pg_temp.cr_id(24),'permissions',1) from cr_results where name='connection';
 insert into cr_results values('revoked-probe',private.reserve_enrichment_discovery_probe(pg_temp.cr_id(25),pg_temp.cr_id(24),pg_temp.cr_now()));
 insert into cr_results select 'revoked-health',private.record_provider_connection_probe('crust',(select (value->>'id')::uuid from cr_results where name='connection'),pg_temp.cr_id(21),pg_temp.cr_id(24),value) from cr_results where name='observation';
-reset role;
+set local role provena_migrator;
 select is((select to_jsonb(c) from app.provider_connections c where provider='crust'),(select value from cr_results where name='revoked-before'),'revoked entire row, including config and timestamps, is byte-for-byte unchanged');
 select is((select value->>'outcome' from cr_results where name='revoked-billing'),'revoked','late billing reports revoked without a row mutation');
 select is((select value->>'outcome' from cr_results where name='revoked-probe'),'revoked','revoked connection cannot reserve');
@@ -122,7 +122,7 @@ set local role provena_migrator;
 update app.provider_connections set status='pending',revoked_at=null,last_error_code=null,config_json='{"webhookSubscriptions":{"keep":"synthetic"}}' where provider='crust';
 set local role provena_worker;
 insert into cr_results values('timing-first',private.reserve_enrichment_discovery_probe(pg_temp.cr_id(31),pg_temp.cr_id(30),pg_temp.cr_now()));
-reset role;
+set local role provena_migrator;
 set local role provena_migrator;
 with instant as materialized (select date_trunc('milliseconds',clock_timestamp()) as at)
  update app.provider_connections set config_json=config_json || jsonb_build_object('contactEnrichmentDiscoveryV1',
@@ -131,7 +131,7 @@ with instant as materialized (select date_trunc('milliseconds',clock_timestamp()
  'nextEligibleAt',private.enrichment_timestamp(instant.at+interval '14 minutes'),'phase','leased')) from instant where provider='crust';
 set local role provena_worker;
 insert into cr_results values('expired',private.reserve_enrichment_discovery_probe(pg_temp.cr_id(32),pg_temp.cr_id(30),pg_temp.cr_now()));
-reset role;
+set local role provena_migrator;
 select is((select value->>'outcome' from cr_results where name='expired'),'waiting','expired lost observation retains the global cooldown');
 select is((select config_json->'contactEnrichmentDiscoveryV1'->>'phase' from app.provider_connections where provider='crust'),'expired','lost lease becomes explicitly expired');
 select is((select last_error_code from app.provider_connections where provider='crust'),'provider_unavailable','unknown health is factual after an expired unobserved lease');
@@ -159,7 +159,7 @@ update app.provider_connections set config_json=config_json||jsonb_build_object(
 set local role provena_worker;
 insert into cr_results values('lost-old',private.reserve_enrichment_discovery_probe(pg_temp.cr_id(31),pg_temp.cr_id(30),pg_temp.cr_now()));
 insert into cr_results values('recovered-probe',private.reserve_enrichment_discovery_probe(pg_temp.cr_id(33),pg_temp.cr_id(30),pg_temp.cr_now()));
-reset role;
+set local role provena_migrator;
 select is((select value->>'outcome' from cr_results where name='lost-old'),'stale','lost old token cannot dispatch after cooldown');
 select is((select value->>'outcome' from cr_results where name='recovered-probe'),'admitted','new current request recovers an expired probe after cadence');
 
@@ -174,7 +174,7 @@ insert into cr_results select 'rate-observation',pg_temp.cr_observation(config_j
 insert into cr_results values('before-rate',to_jsonb(pg_temp.cr_now()));
 set local role provena_worker;
 insert into cr_results select 'rate-settlement',private.record_provider_connection_probe('crust',(select (value->>'id')::uuid from cr_results where name='connection'),pg_temp.cr_id(33),pg_temp.cr_id(30),value) from cr_results where name='rate-observation';
-reset role;
+set local role provena_migrator;
 select is((select value->>'outcome' from cr_results where name='rate-settlement'),'recorded','rate-limit evidence settles under its exact lease');
 select ok((select (config_json#>>'{contactEnrichmentDiscoveryV1,nextEligibleAt}')::timestamptz from app.provider_connections where provider='crust') >= (select (value#>>'{}')::timestamptz+interval '20 minutes' from cr_results where name='before-rate'),'response-relative reset cannot reopen ten seconds early');
 select ok((select not(config_json ? 'contactEnrichmentAdmissionV1') from app.provider_connections where provider='crust'),'rate-limited discovery clears previous proof');
