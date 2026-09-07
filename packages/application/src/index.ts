@@ -1199,3 +1199,19 @@ export {
   type SendingLaunchStore,
   type RunSendingLaunchResult,
 } from "./sending-launch.ts";
+export {
+  sendingDayAuthorizationCallers,
+  prepareSendingDayControlInput,
+  ensureProviderCampaignDayAuthorization,
+  type SendingDayAuthorizationCaller,
+  type SendingDayAuthorizationRequest,
+  type SendingDaySettlementContinuation,
+  type SendingDayPolicySource,
+  type SendingDayControlSource,
+  type SendingDaySafety,
+  type SendingDayControlStep,
+  type SendingDayReadback,
+  type SendingDayAuthorizationStore,
+  type PreparedSendingDayControl,
+  type EnsureSendingDayAuthorizationResult,
+} from "./sending-day-authorization.ts";
