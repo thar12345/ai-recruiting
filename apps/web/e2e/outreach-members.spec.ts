@@ -333,6 +333,10 @@ test.describe("stored Outreach Members", () => {
               .map((child) => child.tagName);
           });
           expect(overflow).toEqual([]);
+          await testInfo.attach(`members-${width}-${theme}-text-${scale}`, {
+            body: await card.screenshot({ animations: "disabled" }),
+            contentType: "image/png",
+          });
         }
         await page.evaluate(() => {
           document.documentElement.style.fontSize = "16px";
