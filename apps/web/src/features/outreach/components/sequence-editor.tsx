@@ -777,14 +777,14 @@ export function SequenceEditor({
   }
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <form
         action={action}
         aria-describedby={feedbackId}
         // A named form is a landmark, so the editor is one thing to jump to
         // rather than a run of fields inside the card's disclosure.
         aria-label={t("editor.formLabel")}
-        className="flex flex-col gap-4"
+        className="flex min-w-0 flex-col gap-4"
       >
         <input name="roleId" type="hidden" value={view.roleId} />
         <input

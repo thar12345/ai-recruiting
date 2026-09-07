@@ -205,4 +205,56 @@ test.describe("previewing a Role's campaign sequence", () => {
       }),
     ).toBeVisible();
   });
+
+  test("keeps expanded copy and sender details inside the narrow preview", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createOutreachFixture(
+      "ready",
+      syntheticSession.ids.memberId,
+      { approveRoleBrain: true },
+    );
+    await page.setViewportSize({ width: 320, height: 900 });
+    await openEditor(page, fixture.roleId);
+    await writeStep(page, 1, "Hi {first_name}, consider {role_title}.", "0");
+    await writeStep(page, 2, "Following up, {first_name}.", "3");
+
+    for (const textScale of [1, 2]) {
+      await page.evaluate((scale) => {
+        document.documentElement.style.fontSize = `${String(scale * 100)}%`;
+      }, textScale);
+      await previewRegion(page)
+        .getByRole("button", { name: "Priya Nair · Talent Partner" })
+        .scrollIntoViewIfNeeded();
+      const bounds = await previewRegion(page).evaluate((region) => {
+        const rectangle = region.getBoundingClientRect();
+        return {
+          right: rectangle.right,
+          viewportWidth: document.documentElement.clientWidth,
+          clipped: [
+            ...region.querySelectorAll<HTMLElement>(
+              "article, dd, section, button",
+            ),
+          ]
+            .filter((element) => element.scrollWidth > element.clientWidth + 1)
+            .map((element) => element.tagName),
+        };
+      });
+      expect(bounds.right).toBeLessThanOrEqual(bounds.viewportWidth);
+      expect(bounds.clipped).toEqual([]);
+      await expect(
+        previewRegion(page).getByRole("button", {
+          name: "Priya Nair · Talent Partner",
+        }),
+      ).toBeInViewport();
+      await testInfo.attach(
+        `sequence-preview-320-text-${String(textScale * 100)}`,
+        {
+          body: await previewRegion(page).screenshot(),
+          contentType: "image/png",
+        },
+      );
+    }
+  });
 });
