@@ -774,6 +774,7 @@ export type {
   CampaignMembersSnapshotPort,
   CampaignPublicationBatchRead,
   HeyReachExportHistoryRow,
+  HeyReachExportHistoryQuery,
 } from "./campaign-members.ts";
 
 export {
@@ -911,10 +912,13 @@ export {
   parseHeyReachExportArtifact,
   parseHeyReachExportReceipt,
   parseHeyReachExportDownloadDescriptor,
+  parseHeyReachExportSnapshot,
   heyReachExportMaximumBytes,
   type HeyReachExportArtifact,
   type HeyReachExportDownloadQuery,
   type HeyReachExportDownloadDescriptor,
+  type HeyReachExportDownloadRead,
+  type HeyReachExportReadPort,
   type HeyReachExportCandidate,
   type HeyReachExportCandidateRead,
   type HeyReachExportCommit,

@@ -575,6 +575,44 @@ p_idempotency_key, p_correlation_id)` — `p_members` is
    fresh upload only if replay is still `not_created`. Parallel invocations
    never alter one another's objects.
 
+**Implementation clarification — 2026-09-07 (PUB-07/M6).** The prepared
+function-only repository consumes one row per replay/create read with
+`outcome` and nullable `receipt_json`, and one row per candidate read with
+`outcome` and nullable `snapshot_json`. These JSON documents use the existing
+strict application receipt/snapshot shapes; refusals carry null payloads.
+The argument lists above remain authoritative: neither a caller-supplied
+request hash nor CSV cells go to SQL. Create receives only the immutable uploaded
+artifact metadata and the exact membership/normalized-URL snapshot. SQL derives
+the canonical request hash and rechecks the complete eligible set and matching
+URLs under the prescribed locks; names and other CSV cells remain the original
+read's snapshot. A created result must identify that invocation's artifact and
+row count. Replay returns its original artifact, which may differ from a losing
+invocation's upload. Only explicit PostgreSQL serialization/deadlock aborts may
+retry the same command; ambiguous results resolve through the protected replay.
+
+M6 also owns `private.load_heyreach_export_download(p_member_id uuid,
+p_auth_user_id uuid, p_role_id uuid, p_export_id uuid)`, an active-pair,
+read-only committed export/artifact association read. It returns one row with
+`outcome` and nullable `descriptor_json`: `loaded` carries exactly
+`{exportId, companyId, roleId, formatVersion: 1, artifact}`; `artifact` is
+`{artifactId, objectPath, sha256, sizeBytes}`. `not_found`, `actor_forbidden` and
+`invalid_request` carry null. The original request scope is not stored in M6
+and cannot be reconstructed from its hash or rows, so download uses this
+committed descriptor rather than a replay receipt. Existing archived history
+remains readable. The M6 grants/catalogue include this full signature; no new
+migration position or table is introduced.
+
+The M6 export-history function returns a `loaded`/null `row_json` header
+followed by its strictly typed history rows, newest `created_at`, then ID,
+descending; a refusal has only its null header. Its repository receives the
+Role ID from the Members coordinator's protected base result, alongside the
+actor pair, on the same read-only transaction handle. Enrichment and Sending
+facet query shapes remain unchanged. The Storage helper uses only validated
+committed descriptors and actual bounded streamed bytes; the future route adds
+an attachment filename derived from protected Role title/export time, not from
+browser-supplied metadata. Neither this prepared repository nor Storage helper
+is a mounted route or proof of M6 SQL/Storage enforcement.
+
 **Download.** `apps/web/src/app/(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts`:
 `requireActiveMember` (redirects on failure, fine for an `<a>`); 404 when the
 export is not on this Role; the SSR Supabase client downloads under the select

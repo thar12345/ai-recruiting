@@ -8,6 +8,12 @@ import {
   type HeyReachExportScope,
 } from "@provena/domain";
 
+import type {
+  CampaignMembersOptionalRead,
+  HeyReachExportHistoryQuery,
+  HeyReachExportHistoryRow,
+} from "./campaign-members.ts";
+
 import {
   prepareHeyReachExportRequest,
   type CampaignPublicationActor,
@@ -72,6 +78,24 @@ export type HeyReachExportDownloadDescriptor = Readonly<{
   formatVersion: 1;
   artifact: HeyReachExportArtifact;
 }>;
+export type HeyReachExportDownloadRead =
+  | Readonly<{
+      outcome: "loaded";
+      descriptor: HeyReachExportDownloadDescriptor;
+    }>
+  | Readonly<{ outcome: "not_found" | "actor_forbidden" | "invalid_request" }>;
+export interface HeyReachExportReadPort {
+  /** Active-pair protected committed same-Role read; no current mutation-eligibility gate. */
+  readonly loadCommittedExport: (
+    query: HeyReachExportDownloadQuery,
+  ) => Promise<HeyReachExportDownloadRead>;
+  /** Bound to the Members coordinator's current read-only transaction handle. */
+  readonly loadExportHistory: (
+    query: HeyReachExportHistoryQuery,
+  ) => Promise<
+    CampaignMembersOptionalRead<readonly HeyReachExportHistoryRow[]>
+  >;
+}
 export type HeyReachExportRefusal =
   | "idempotency_conflict"
   | "role_not_found"
@@ -380,7 +404,8 @@ function parseCandidate(value: unknown): HeyReachExportCandidate | null {
     }),
   });
 }
-function parseSnapshot(
+/** Validate and copy the complete original render snapshot; SQL remains authoritative for eligibility. */
+export function parseHeyReachExportSnapshot(
   value: unknown,
   query: HeyReachExportQuery,
 ): HeyReachExportSnapshot | null {
@@ -507,7 +532,7 @@ export async function createHeyReachExport(
     record(loaded) &&
     keys(loaded, ["outcome", "snapshot"]) &&
     loaded.outcome === "loaded"
-      ? parseSnapshot(loaded.snapshot, query)
+      ? parseHeyReachExportSnapshot(loaded.snapshot, query)
       : null;
   if (snapshot === null) return result("precommit_unavailable");
   const rows: HeyReachCsvV1Row[] = [];
