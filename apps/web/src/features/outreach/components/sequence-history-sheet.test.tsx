@@ -9,6 +9,10 @@ const actions = vi.hoisted(() => ({
   saveCampaignSequenceAction: vi.fn(),
 }));
 vi.mock("@/features/outreach/sequence-actions", () => actions);
+const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => navigation,
+}));
 
 import englishMessages from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -112,6 +116,7 @@ async function openHistory(): Promise<void> {
 }
 
 beforeEach(() => {
+  navigation.refresh.mockReset();
   actions.loadCampaignSequenceHistoryAction.mockReset();
   actions.loadCampaignSequenceHistoryAction.mockResolvedValue(loaded());
   actions.restoreCampaignSequenceVersionAction.mockReset();
@@ -284,12 +289,31 @@ describe("restoring a version", () => {
     expect(posted?.get("lockVersion")).toBe("4");
     expect(posted?.get("roleId")).toBe(roleId);
     expect(posted?.get("steps")).toBeNull();
+    expect(navigation.refresh).toHaveBeenCalledOnce();
 
     expect(
       await screen.findByText(
         "Restored as version 5. The client review tick is cleared until someone reviews this version.",
       ),
     ).toBeVisible();
+  });
+
+  it("does not refresh the page when the restore is refused", async () => {
+    actions.restoreCampaignSequenceVersionAction.mockResolvedValue({
+      authorName: "Dana Osei",
+      code: "conflict",
+      status: "error",
+    });
+    renderWithIntl(<SequenceHistorySheet view={view()} />);
+    await openHistory();
+
+    fireEvent.click(screen.getByRole("button", { name: "Restore v3" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: sequence.history.restore.confirm }),
+    );
+
+    await screen.findByRole("alert");
+    expect(navigation.refresh).not.toHaveBeenCalled();
   });
 
   // A live campaign is sending the version it launched, so its copy cannot

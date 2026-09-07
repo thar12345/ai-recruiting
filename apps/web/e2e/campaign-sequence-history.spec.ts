@@ -279,7 +279,9 @@ test.describe("a Role's campaign sequence history", () => {
 
     // The reviewed pointer no longer equals the current one, so the tick is
     // cleared and the launch gate shuts.
-    await page.reload();
+    // The successful restore refreshes the current route itself. The editor,
+    // preview, review state, and launch gate must therefore reflect the newly
+    // appended version without a manual browser reload.
     const clearedTab = await waitForLandmark(outreachTab(page));
     await expect(
       // Two day offsets, so the locale's list format joins them with "and"
