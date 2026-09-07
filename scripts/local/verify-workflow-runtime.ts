@@ -17,8 +17,8 @@ import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology
  * through the real `dispatch-outbox-v1` function and on to
  * `provision-role-sending-v1`, which without a provider key records the
  * synthetic sending domain as `failed`/`provider_not_configured`, and
- * `reconcile-provider-v1` without a key records the global connection as
- * disconnected and not configured. It also executes the real A4 dispatcher
+ * `reconcile-provider-v1` without keys records both canonical connections as
+ * disconnected and not configured without an enrichment grant or paid attempt. It also executes the real A4 dispatcher
  * and generator over synthetic PostgreSQL prerequisites through the test-only
  * Strategy fake. The outbox rows carry UUIDs only; the fixtures use generated
  * identifiers and a synthetic Company, Role, domain and mailbox on
@@ -644,47 +644,31 @@ async function removeDispatchFixture(
   }
 }
 
-const globalInstantlyConnection = `
-  from app.provider_connections as connection_row
-  where connection_row.provider = 'instantly'
-    and connection_row.scope_type = 'global'
-    and connection_row.scope_key = 'global'`;
-
 interface ProviderConnectionRow {
+  readonly id: string;
+  readonly provider: "instantly" | "crust";
   readonly last_error_code: string | null;
   readonly status: string;
+  readonly has_admission_proof: boolean;
+  readonly discovery_settled: boolean;
 }
 
-async function readGlobalConnection(
+async function readGlobalConnections(
   owner: Client,
-): Promise<ProviderConnectionRow | undefined> {
+): Promise<readonly ProviderConnectionRow[]> {
   await owner.query("begin transaction read only");
   try {
     await owner.query("set local role provena_migrator");
     const result = await owner.query<ProviderConnectionRow>(
-      `select connection_row.status::text, connection_row.last_error_code
-       ${globalInstantlyConnection}`,
+      `select id,provider::text,status::text,last_error_code,
+       config_json ? 'contactEnrichmentAdmissionV1' as has_admission_proof,
+       coalesce(config_json->'contactEnrichmentDiscoveryV1'->>'phase'='settled',false) as discovery_settled
+       from app.provider_connections where provider in ('instantly','crust')
+       and scope_type='global' and scope_key='global' order by provider`,
     );
     await owner.query("commit");
-    if (result.rows.length > 1) throw new Error(failureMessage);
-    return result.rows[0];
-  } catch (error) {
-    await owner.query("rollback").catch(() => undefined);
-    throw error;
-  }
-}
-
-/**
- * The reconciler's probe created the global row. `provider_connections` is an
- * exported table the recovery drill expects empty after migrations, so the
- * row leaves with the lane rather than being left for the drill to find.
- */
-async function removeGlobalConnection(owner: Client): Promise<void> {
-  await owner.query("begin");
-  try {
-    await owner.query("set local role provena_migrator");
-    await owner.query(`delete ${globalInstantlyConnection}`);
-    await owner.query("commit");
+    if (result.rows.length > 2) throw new Error(failureMessage);
+    return result.rows;
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
     throw error;
@@ -697,19 +681,15 @@ async function verifyReconcileRun(runId: string): Promise<void> {
     reconcilerFunctionId,
     dispatchTimeoutMilliseconds,
   );
-  if (output?.probed !== 0 || output.observed !== 0) {
+  if (output?.probed !== 0 || output.observed !== 0)
     throw new Error(failureMessage);
-  }
 }
 
-/**
- * The lane runs without `INSTANTLY_API_KEY`, so the function must record the
- * connection as disconnected and not configured and touch nothing else.
- */
-async function verifyProviderReconcile(): Promise<void> {
+/** Both canonical connections must be absent before this process starts the
+ * provider-free cron. Cleanup runs only after its owned servers have stopped. */
+async function openProviderReconcileFixture() {
   const prepared = prepareLocalSupabaseSession();
   if (!("session" in prepared)) throw new Error(failureMessage);
-
   const owner = new Client({
     application_name: "provena_workflow_runtime_verify_owner",
     connectionString: resolveLocalDatabaseConnectionUrl(),
@@ -717,31 +697,117 @@ async function verifyProviderReconcile(): Promise<void> {
     query_timeout: 30_000,
   });
   let ownerConnected = false;
-  let failed = false;
-
+  const observedIds = new Map<string, string>();
   try {
     await requireReadyTopology(prepared.session.runtime);
     await owner.connect();
     ownerConnected = true;
-    await verifyReconcileRun(await invokeFunction(reconcilerFunctionId));
-    const connection = await readGlobalConnection(owner);
-    if (
-      connection?.status !== "disconnected" ||
-      connection.last_error_code !== "provider_not_configured"
-    ) {
+    if ((await readGlobalConnections(owner)).length !== 0)
       throw new Error(failureMessage);
-    }
   } catch {
-    failed = true;
-  } finally {
-    if (ownerConnected) {
-      await removeGlobalConnection(owner).catch(() => (failed = true));
-      await owner.end().catch(() => (failed = true));
-    }
-    if (!prepared.session.dispose()) failed = true;
+    if (ownerConnected) await owner.end();
+    prepared.session.dispose();
+    throw new Error(failureMessage);
   }
-
-  if (failed) throw new Error(failureMessage);
+  // The later outbox verifier acquires its own checked lifecycle capability.
+  // Keep only the database handle while owned servers run, not a nested lease.
+  if (!prepared.session.dispose()) {
+    await owner.end();
+    throw new Error(failureMessage);
+  }
+  return {
+    async verify(): Promise<void> {
+      await verifyReconcileRun(await invokeFunction(reconcilerFunctionId));
+      const rows = await readGlobalConnections(owner);
+      for (const row of rows) observedIds.set(row.provider, row.id);
+      if (
+        rows.length !== 2 ||
+        rows.some(
+          (row) =>
+            row.status !== "disconnected" ||
+            row.last_error_code !== "provider_not_configured" ||
+            row.has_admission_proof ||
+            (row.provider === "crust" && !row.discovery_settled),
+        )
+      )
+        throw new Error(failureMessage);
+      await owner.query("begin transaction read only");
+      try {
+        await owner.query("set local role provena_migrator");
+        const attempts = await owner.query<{ count: string }>(
+          "select count(*)::text as count from app.enrichment_attempts where provider_connection_id=any($1::uuid[])",
+          [rows.map((row) => row.id)],
+        );
+        if (attempts.rows[0]?.count !== "0") throw new Error(failureMessage);
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        throw error;
+      }
+    },
+    async dispose(quiescent: boolean): Promise<void> {
+      let failed = !quiescent;
+      const cleanup = quiescent ? prepareLocalSupabaseSession() : null;
+      try {
+        if (!quiescent) return;
+        if (cleanup === null || !("session" in cleanup))
+          throw new Error(failureMessage);
+        await requireReadyTopology(cleanup.session.runtime);
+        const rows = await readGlobalConnections(owner);
+        for (const row of rows) {
+          const observed = observedIds.get(row.provider);
+          if (observed !== undefined && observed !== row.id)
+            throw new Error(failureMessage);
+          observedIds.set(row.provider, row.id);
+        }
+        const ids = [...observedIds.values()];
+        await owner.query("begin");
+        try {
+          // Only this disposable no-key lane's newly created UUIDs. Its safe
+          // M5 audit is immutable to runtime roles; use the existing local
+          // recovery fixture convention, scoped to this cleanup transaction.
+          await owner.query("set local session_replication_role = replica");
+          await owner.query("set local role provena_migrator");
+          await owner.query(
+            "delete from app.audit_events where resource_type='provider_connection' and resource_id=any($1::uuid[])",
+            [ids],
+          );
+          await owner.query("reset role");
+          await owner.query("set local session_replication_role = origin");
+          await owner.query("set local role provena_migrator");
+          await owner.query(
+            "delete from app.provider_connections where id=any($1::uuid[])",
+            [ids],
+          );
+          const residue = await owner.query<{ count: string }>(
+            `select ((select count(*) from app.provider_connections where id=any($1::uuid[])) +
+              (select count(*) from app.audit_events where resource_type='provider_connection' and resource_id=any($1::uuid[])))::text as count`,
+            [ids],
+          );
+          if (residue.rows[0]?.count !== "0") throw new Error(failureMessage);
+          await owner.query("commit");
+        } catch (error) {
+          await owner.query("rollback").catch(() => undefined);
+          throw error;
+        }
+        if ((await readGlobalConnections(owner)).length !== 0)
+          throw new Error(failureMessage);
+      } catch {
+        failed = true;
+      } finally {
+        await owner.end().catch(() => {
+          failed = true;
+        });
+        if (
+          cleanup !== null &&
+          "session" in cleanup &&
+          !cleanup.session.dispose()
+        )
+          failed = true;
+        if (failed) throw new Error(failureMessage);
+      }
+    },
+  };
 }
 
 async function verifyOutboxDispatch(): Promise<void> {
@@ -922,6 +988,8 @@ async function verifyEnrichment(): Promise<void> {
 
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
   const children: ChildProcess[] = [];
+  let providerFixture:
+    Awaited<ReturnType<typeof openProviderReconcileFixture>> | undefined;
   try {
     await requireAvailableLocalPorts(requiredOwnedPorts);
     // Run direct database/function checks before the dev server's minute
@@ -931,6 +999,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyRoleBrainDiff();
     await verifyStrategyGeneration();
     await verifyEnrichment();
+    providerFixture = await openProviderReconcileFixture();
     const workflows = startPnpm(["--filter", "@provena/workflows", "start"]);
     children.push(workflows);
     await waitForJson(
@@ -964,9 +1033,16 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyRegisteredFunctions();
     await verifyCanaryRun(await invokeFunction("infrastructure-canary"));
     await verifyOutboxDispatch();
-    await verifyProviderReconcile();
+    await providerFixture.verify();
   } finally {
-    for (const child of children.reverse()) await stopChild(child);
+    let quiescent = false;
+    try {
+      for (const child of children.reverse()) await stopChild(child);
+      await requireAvailableLocalPorts(requiredOwnedPorts);
+      quiescent = true;
+    } finally {
+      await providerFixture?.dispose(quiescent);
+    }
   }
 }
 
