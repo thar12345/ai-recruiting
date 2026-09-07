@@ -231,15 +231,22 @@ dialog performs.
 The protected Publish command now exists in PostgreSQL, but has no public web
 action. `private.publish_campaign_members` locks approval and contact-safety
 operands, checks exact-current client review, and writes one immutable batch,
-eligible memberships, membership-sourced pipeline events and one IDs-only
+memberships awaiting enrichment, membership-sourced pipeline events and one IDs-only
 enrichment outbox intent atomically. Exact selection replay returns the prior
 batch; a changed selection under the same key is refused. The transition command
 requires the matching Membership source before a Candidacy can become published.
 Ready, Members and batch reads are active-Member scoped, and the Members adapter
 coordinates one repeatable-read, read-only connection with savepoints for
 independently unavailable reads. Counts and batch summaries remain available
-independently of page rows. Per-Member batch dismissal preserves history. No
-production candidate creation command, enrichment consumer or Publish button is wired yet.
+independently of page rows. The Outreach Members card reads that protected
+snapshot in its own loading/failure boundary, with 50-row pages, complete
+campaign totals and persisted batch/exclusion history. Per-Member batch dismissal
+survives reload and preserves that history. Pending rows refresh every twenty
+seconds while the tab is visible, with automatic refresh paused behind dialogs,
+sheets or a batch-dismissal write. Unavailable enrichment, export and sending
+detail stays labelled unavailable. Archived history is readable without mutation
+controls. No production candidate creation command, enrichment consumer or
+Publish button is wired yet.
 
 ### Roles home and the Role overview
 
@@ -322,9 +329,12 @@ composition selects the reviewed OpenAI Strategy generator and agent ports
 independently only when that capability's exact-`1`, default-off gate and the
 shared workflows-only key are both present; every other branch injects the same
 unavailable port. The latest prompt rows are seeded inactive. Generation prompt
-v5 asks for broad occupational alternatives, conventional title equivalents
-grounded in Brain concepts, firm eligibility across every route, and complete
-positive ranking criteria. Flexible size, preferred technologies, and qualitative
+v6 asks for broad occupational alternatives, conventional title equivalents
+grounded in Brain concepts, and an explicit inventory of Role Brain search
+signals so schema-expressible routes are not dropped merely to minimize the
+filter tree. It names the Role Brain as the worker’s transcript-grounded input;
+raw transcript text is not supplied. Firm eligibility applies across every
+route, and positive ranking criteria remain complete. Flexible size, preferred technologies, and qualitative
 expectations remain ranking considerations. It preserves the Filters schema and
 Crustdata mapping and adds no new runtime rejection threshold. Synthetic cohort
 tests verify example recall and compatibility, not live model or provider-pool
@@ -485,8 +495,16 @@ most two credits for a response that can match multiple people. The probe
 projects only validated shape, closed status tokens and synthetic replacements;
 raw contacts and request identifiers never enter its output or fixtures. No
 probe was executed for this slice, and no runtime or scheduler calls the tool.
-Other product mutations remain inactive
-until their feature-owned vertical slices land.
+
+An explicitly constructed, injected-fetch
+Instantly campaign adapter now implements `SendingCampaignPort` for campaign/day
+configuration, scoped lead control, webhook metadata and mail-page retrieval.
+Only synthetic tests select it; no production composition calls a campaign
+control or reply-sync consumer. Rich mail observations retain nullable provider
+links, and the compatibility `ReplySyncPort` factory is also unused in production.
+Physical cap/window, continuation, complaint and complete-history evidence remain
+release gates. Other product mutations remain inactive until their feature-owned
+vertical slices land.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

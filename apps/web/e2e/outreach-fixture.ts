@@ -527,8 +527,12 @@ export async function createOutreachFixture(
             candidacyId,
           ],
         );
+        // A suppressed member can retain a verified email while being
+        // ineligible. Exercise that distinction rather than implying every
+        // blocked member is missing an address.
         const selectedContactMethodId = [
           "email_eligible",
+          "blocked",
           "enrolled",
           "completed",
         ].includes(memberStatus)

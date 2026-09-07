@@ -913,3 +913,12 @@ Implementation has not started; phase acceptance and dependencies remain above.
 | PUB-10     | [PRO-107](https://linear.app/provena-os/issue/PRO-107/pub-10-expose-coherent-publish-and-recover-uncertain-results)      | Expose coherent Publish and recover uncertain results        |
 | PUB-11     | [PRO-108](https://linear.app/provena-os/issue/PRO-108/pub-11-integrate-sendings-full-members-projection)                 | Integrate Sending's full Members projection                  |
 | PUB-12     | [PRO-109](https://linear.app/provena-os/issue/PRO-109/pub-12-prove-the-integrated-publish-outcome-and-recovery-boundary) | Prove the integrated Publish outcome and recovery boundary   |
+
+## Members ordering implementation clarification — 2026-09-07
+
+[The shared ordering contract](../outreach/member-ordering.md) assigns the
+existing protected base-reader extensions to PUB-07/M6 and CE-07/M7; SND-16/M13
+preserves the composed result. Each database owner sorts before pagination and
+retains M2 authorization/snapshot/summary regressions. PUB-09/PUB-11 consume that
+order without client re-sorting or unbounded all-Member hydration. This preserves
+signed D16 and the thirteen-migration merge order.

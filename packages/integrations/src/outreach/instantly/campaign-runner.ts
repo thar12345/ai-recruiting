@@ -1,0 +1,143 @@
+import { RequiredError, ResponseError } from "@instantlyai/sdk";
+import type {
+  ProviderCallContext,
+  SendingCampaignMethod,
+  SendingCampaignResult,
+} from "@provena/application";
+import type { z } from "zod";
+
+import {
+  callProviderWithDeadline,
+  classifyProviderHttpStatus,
+  ProviderCallError,
+} from "../execution.ts";
+import {
+  bucketDuration,
+  bucketHttpStatus,
+  createCallTrace,
+  type InstantlyTelemetryEvent,
+  type UnknownEnumTally,
+} from "./telemetry.ts";
+
+export type InstantlyCampaignTelemetryEvent = Omit<
+  InstantlyTelemetryEvent,
+  "method"
+> &
+  Readonly<{ method: SendingCampaignMethod }>;
+export type InstantlyCampaignTelemetry = Readonly<{
+  record: (event: InstantlyCampaignTelemetryEvent) => void;
+}>;
+export type CampaignRunner = <T>(
+  method: SendingCampaignMethod,
+  mutation: boolean,
+  context: ProviderCallContext,
+  run: (signal: AbortSignal, tally: UnknownEnumTally) => Promise<T>,
+) => Promise<SendingCampaignResult<T>>;
+
+const invalid = () =>
+  new ProviderCallError("provider_request_invalid", {
+    kind: "invalid_request",
+    retryAfterMs: null,
+    retryable: false,
+    status: null,
+  });
+class MalformedResponse extends Error {
+  constructor() {
+    super("provider_response_malformed");
+  }
+}
+export function requestValue<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw invalid();
+  return parsed.data;
+}
+export function responseValue<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new MalformedResponse();
+  return parsed.data;
+}
+export function refuseResponse(): never {
+  throw new MalformedResponse();
+}
+
+/** Campaign mutations have no transport retry. A malformed 2xx or server failure
+ * cannot prove absence of the effect and must be reconciled by its durable owner. */
+export function createCampaignRunner(
+  options: Readonly<{
+    now?: () => number;
+    telemetry: InstantlyCampaignTelemetry;
+  }>,
+): CampaignRunner {
+  const now = options.now ?? Date.now;
+  return async (method, mutation, context, run) => {
+    const started = now();
+    const trace = createCallTrace();
+    let captured:
+      Readonly<{ value: Awaited<ReturnType<typeof run>> }> | undefined;
+    const outcome = await callProviderWithDeadline(
+      context,
+      async (signal) => {
+        let abort: (() => void) | undefined;
+        try {
+          const aborted = new Promise<never>((_resolve, reject) => {
+            abort = () => reject(new Error("provider_call_aborted"));
+            signal.addEventListener("abort", abort, { once: true });
+          });
+          const value = await Promise.race([run(signal, trace), aborted]);
+          trace.statusBucket = "http_2xx";
+          captured = Object.freeze({ value });
+        } catch (error: unknown) {
+          if (error instanceof RequiredError) throw invalid();
+          if (error instanceof ResponseError) {
+            const status = error.response.status;
+            trace.statusBucket = bucketHttpStatus(status);
+            if (mutation && (status >= 500 || status === 408))
+              throw new Error("provider_mutation_unconfirmed");
+            throw new ProviderCallError(
+              `provider_http_${String(status)}`,
+              classifyProviderHttpStatus(status),
+            );
+          }
+          if (
+            error instanceof MalformedResponse ||
+            error instanceof SyntaxError
+          ) {
+            trace.statusBucket = "http_2xx";
+            if (mutation) throw new Error("provider_mutation_unconfirmed");
+            throw new ProviderCallError("provider_response_malformed", {
+              kind: "permanent",
+              retryAfterMs: null,
+              retryable: false,
+              status: null,
+            });
+          }
+          throw error;
+        } finally {
+          if (abort !== undefined) signal.removeEventListener("abort", abort);
+        }
+      },
+      () => ({ outcome: "accepted", externalId: null }),
+      { now },
+    );
+    options.telemetry.record(
+      Object.freeze({
+        code:
+          outcome.outcome === "rejected"
+            ? outcome.errorCode
+            : outcome.outcome === "ambiguous"
+              ? outcome.reasonCode
+              : null,
+        correlationId: context.correlationId,
+        durationBucket: bucketDuration(now() - started),
+        method,
+        outcome: outcome.outcome,
+        provider: "instantly",
+        statusBucket: trace.statusBucket,
+        unknownEnumCount: trace.unknownEnumCount(),
+      }),
+    );
+    if (outcome.outcome !== "accepted") return outcome;
+    if (captured === undefined) throw new Error("provider_result_missing");
+    return Object.freeze({ outcome: "accepted", value: captured.value });
+  };
+}

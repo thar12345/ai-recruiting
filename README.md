@@ -342,15 +342,18 @@ Strategy without approval or Feedback. The production workflow route selects
 the reviewed OpenAI generator or agent independently only when that
 capability's exact-`1`, default-off gate and the shared workflows-only key are
 both present; otherwise it injects the same unavailable port. The reviewed
-Strategy generation prompt v5 and Strategy-agent prompt v2 are seeded inactive;
-their immutable predecessors remain stored. Generation v5 asks for broad
-occupational alternatives and grounded title equivalents, with mandatory
-eligibility outside those alternatives and positive ranking criteria covering
-the material Brain requirements. Flexible employer size, preferred technologies,
+Strategy generation prompt v6 and Strategy-agent prompt v2 are seeded inactive;
+their immutable predecessors remain stored. Generation v6 keeps broad
+occupational alternatives and grounded title equivalents, and adds an explicit
+Role Brain inventory pass so every material, schema-expressible search signal is
+considered for a distinct Filter route rather than dropped merely to minimize
+the tree. The worker receives the Role Brain synthesized from the transcript,
+not raw transcript text. Mandatory eligibility remains outside the alternatives,
+and positive ranking criteria cover material Brain requirements. Flexible employer size, preferred technologies,
 and qualitative expectations stay in Criteria. The Filters schema and future
 Crustdata mapping are unchanged, and no new runtime rejection threshold was
 added. Synthetic candidate-cohort tests exercise recall and compatibility;
-live model quality and provider-pool performance remain unmeasured for v5.
+live model quality and provider-pool performance remain unmeasured for v6.
 No hosted gate or provider account was activated. Guarded local A14 canaries
 and the A15 live-workflow acceptance
 run contacted the reviewed provider account with synthetic inputs. The final
@@ -395,11 +398,15 @@ share bounded identifier normalization, and suppression finds all matching
 Persons while keeping Membership changes Company scoped. The dormant Person-wide
 enrollment cascade awaits Sending's scoped replacement before consumers ship. The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,
-eligible Memberships, Membership-sourced pipeline events and an IDs-only
-enrichment intent. Its Ready/Members/batch reads share one repeatable-read,
-read-only adapter snapshot; optional reads have independent savepoints, and
-counts do not depend on a populated page. Batch dismissals are per Member and
-preserve history. There is still no public Publish action, production candidate
+Memberships awaiting enrichment, Membership-sourced pipeline events and an IDs-only
+enrichment intent. Its Members and batch reads share one repeatable-read,
+read-only adapter snapshot; optional sibling reads have independent savepoints.
+The Ready pool is a separate protected read. Counts do not depend on a populated page. The Outreach Members card now reads
+that stored snapshot with 50-row pagination, complete totals and batch/exclusion
+history. Its per-Member dismissal survives reload and preserves history. Pending
+members refresh every twenty seconds while visible, pausing behind dialogs and
+sheets. Missing sibling details are explicitly unavailable, and archived history
+has no mutation controls. There is still no public Publish action, production candidate
 creation command, enrichment consumer or sending path. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
@@ -571,10 +578,14 @@ explicit placeholders until their slices land. Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
 above still belong to their vertical feature owners. Nothing sends email: the
-checked Instantly paths order domains and mailboxes, probe the connection, and
-read warm-up state, and no campaign, lead, or send call exists. Hosted Google
-Auth and A3 provider-account activation remain inactive until separately
-approved.
+runtime Instantly paths order domains and mailboxes, probe the connection, and
+read warm-up state. The separately constructed `SendingCampaignPort` adapter has
+synthetic coverage for campaign/day configuration, scoped lead control, webhook
+metadata and mail pages, but no production caller. Its rich mail observations
+keep nullable provider links explicit; the compatibility reply-sync factory is
+also unused in production. These tests do not establish physical pacing, complete
+history or complaint capability. Hosted Google Auth and A3 provider-account
+activation remain inactive until separately approved.
 
 | Route                              | Current surface                                            |
 | ---------------------------------- | ---------------------------------------------------------- |

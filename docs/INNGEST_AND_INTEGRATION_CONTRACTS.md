@@ -434,6 +434,18 @@ until reviewed evidence proves the total request cost is at most two credits.
 Retrospective charge headers never authorize a repeat. This slice made no
 provider request and added no worker or cron.
 
+The checked `SendingCampaignPort` Instantly adapter is explicitly constructed
+with an injected transport and has no production caller. It validates campaign
+and day configuration, scoped lead mutations, webhook metadata and complete
+mail-page responses. Mutating timeouts or undecodable successes retain ambiguity
+for future durable effect/readback orchestration; the adapter never authorizes a
+retry. Rich mail observations retain nullable provider links. The separate legacy
+`ReplySyncPort` wrapper refuses incomplete attribution without advancing a cursor,
+and is also unused by production. No worker, provider credential, runtime gate or
+SQL change accompanies this contract. Synthetic tests prove request/response
+handling; physical pacing, continuation, complaint and full-history capabilities
+still require the separately authorized proof worksheet.
+
 | Adapter          | Canonical Provena ownership                                         | Required V1 operations                                                                                              | Capability gate before live use                                               |
 | ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Crust            | search Strategy/Run, normalized profile snapshot, enrichment result | search 100–500, fetch profile, enrich published person                                                              | query expressiveness, personal/work classification, verifier and event limits |

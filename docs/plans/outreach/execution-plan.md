@@ -1,6 +1,11 @@
 # Outreach delivery coordination
 
-**Status: Active planning, 2026-09-06. Implementation not started.**
+**Status: Implementation in progress, 2026-09-07.**
+
+The owner authorized autonomous implementation, commits, pushes, PRs and merges
+after exact-head CI and Database success. The [implementation checkpoint](./implementation-state.json)
+records actual branches, accepted commits, review evidence and shared test leases.
+Planning dates below describe the baseline; they are not current execution status.
 
 The CPL will publish reviewed people, see which have usable email, launch reviewed
 copy when a mailbox is ready, and see truthful delivery/reply states with clear
@@ -11,8 +16,8 @@ reviewable outcome; waves are checkpoints across several phases.
 The owner accepted Publish/Enrichment architecture revision 4 and Sending 4.1.
 [Alignment revision 3.2](./arch-alignment.md) binds ownership, locks, reads,
 migration order and suite allocation. [Settled decisions](./decisions.md) retain
-authority over stale PRD text. This task writes plans and Linear tracking; it
-does not implement, deploy, order mailboxes or send messages.
+authority over stale PRD text. Implementation follows the accepted plans and Linear tracking. Hosted deployment,
+provider orders and real sends remain separately gated.
 
 | Project            | Delivery contract                        | Integration responsibility                                                                                                                     |
 | ------------------ | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -140,7 +145,8 @@ When Git/PR work is authorized by the implementation task, record actual branch
 bases and PR heads. Revalidate affected checks after integration changes. Before
 handoff, wait for both CI and Database workflows on the exact current PR head;
 `bash scripts/codex/ci-status.sh PR_NUMBER` distinguishes pending/missing/stale
-from success. This planning task creates no implementation PR or push authority.
+from success. Implementation PR and push authority was subsequently granted by the owner;
+the exact-head checks above still govern every merge.
 
 ## Release and completion boundaries
 

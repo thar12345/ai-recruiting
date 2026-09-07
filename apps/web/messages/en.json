@@ -1865,80 +1865,150 @@
     },
     "Outreach": {
       "title": "Outreach",
+      "members": {
+        "title": "Members",
+        "refresh": "Refresh members",
+        "retry": "Try again",
+        "updating": "Updating…",
+        "loading": "Loading members",
+        "unavailableTitle": "Members could not be loaded",
+        "unavailableDescription": "Try again to read the stored members. The sending setup and sequence are unaffected.",
+        "notFoundTitle": "No stored Role was found",
+        "notFoundDescription": "There are no campaign members to display for this Role.",
+        "summary": {
+          "archived": "{count, plural, one {# member} other {# members}} · Role archived",
+          "members": "{count, plural, one {# member} other {# members}}",
+          "noSequence": "No sequence yet · draft or write it first",
+          "reviewNeeded": "No candidates published · client review needed first",
+          "poolUnavailable": "No candidates published · Ready pool unavailable",
+          "poolEmpty": "No candidates published · Ready pool empty",
+          "poolWaiting": "No candidates published · {count, number} in the Ready pool"
+        },
+        "phase": {
+          "working": "Working",
+          "enriched": "Enriched",
+          "attention": "Attention",
+          "live": "Live",
+          "unavailable": "Status unavailable",
+          "archived": "Archived"
+        },
+        "counts": {
+          "emailEligible": "{count, number} email-eligible",
+          "stillFinding": "{count, number} still finding",
+          "failed": "{count, number} failed",
+          "linkedinOnly": "{count, number} LinkedIn-only",
+          "blocked": "{count, number} blocked",
+          "bounced": "{count, number} bounced",
+          "queued": "{count, number} queued",
+          "inSequence": "{count, number} in sequence",
+          "replied": "{count, number} replied",
+          "noResponse": "{count, number} no response",
+          "stopped": "{count, number} stopped",
+          "unavailable": "{count, number} status unavailable"
+        },
+        "status": {
+          "emailEligible": "Email verified",
+          "stillFinding": "Finding email",
+          "failed": "Failed",
+          "linkedinOnly": "LinkedIn-only",
+          "blocked": "Blocked",
+          "bounced": "Bounced",
+          "queued": "Queued",
+          "inSequence": "In sequence",
+          "replied": "Replied",
+          "noResponse": "Completed · no response",
+          "stopped": "Stopped",
+          "unavailable": "Status unavailable"
+        },
+        "detail": {
+          "suppressed": "Suppressed at this Company",
+          "sendCheckBlocked": "Blocked by the pre-send check",
+          "sendCheckUnavailable": "The pre-send check could not be completed",
+          "leadRejected": "The provider refused this lead",
+          "bounced": "The selected email bounced"
+        },
+        "findingDuration": "{minutes, number} min",
+        "noVerifiedEmail": "No verified email",
+        "exportedAt": "Exported to HeyReach {date}",
+        "enrichmentDetailUnavailable": "Enrichment details unavailable",
+        "sendingDetailUnavailable": "Sending details unavailable",
+        "eligibleDetail": "Enters the sequence at launch",
+        "otherRole": "Also active in {role}",
+        "tableCaption": "Stored candidates in this campaign",
+        "columns": {
+          "candidate": "Candidate",
+          "status": "Status",
+          "detail": "Detail",
+          "whatNow": "What now"
+        },
+        "candidateMeta": "{title} at {company}",
+        "noAction": "—",
+        "emptyPage": "No members on this page. The campaign totals above include all pages.",
+        "paginationLabel": "Members pages",
+        "page": "Page {page, number} of {pages, number} · {total, plural, one {# member} other {# members}}",
+        "previousPage": "Previous",
+        "nextPage": "Next",
+        "latestBatch": "Latest batch",
+        "batchPublished": "Published {published, number} · Not published {excluded, number}",
+        "batchCounts": {
+          "pending": "{count, number} enrichment pending",
+          "eligible": "{count, number} email-eligible",
+          "linkedinOnly": "{count, number} LinkedIn-only",
+          "blocked": "{count, number} blocked, including bounced emails",
+          "enrolled": "{count, number} enrolled · progress unavailable",
+          "completed": "{count, number} completed · outcomes unavailable"
+        },
+        "totals": "Before launch",
+        "batchUnattributed": "{date} UTC · Member name unavailable",
+        "batchBy": "{date} UTC · by {name}",
+        "notPublished": "Candidates not published",
+        "candidateUnavailable": "Candidate name unavailable",
+        "exclusions": {
+          "suppressed": "Suppressed at this Company",
+          "alreadyPublished": "Already published",
+          "notReady": "No longer in the Ready pool"
+        },
+        "dismissBatch": "Dismiss summary",
+        "dismissedSuccess": "Summary dismissed. The batch and its exclusions remain in Batches.",
+        "dismissing": "Dismissing…",
+        "dismissal": {
+          "invalid": "The summary could not be dismissed. Refresh members and try again.",
+          "unavailable": "The summary could not be dismissed. Try again; the batch history is unchanged.",
+          "notFound": "This batch is no longer available. Refresh members.",
+          "archived": "This Role is archived. Its history remains readable.",
+          "forbidden": "Your membership could not be confirmed. Reload the page."
+        },
+        "batches": "Batches",
+        "exports": "Exports",
+        "batchesUnavailable": "Batches could not be loaded",
+        "exportsUnavailable": "Exports could not be loaded",
+        "noBatches": "No batches yet",
+        "noExports": "No exports yet",
+        "exportRows": "{count, plural, one {# candidate exported} other {# candidates exported}}",
+        "archived": "This Role is archived. Publishing resumes if it is un-archived.",
+        "reviewNeeded": "Client review needed before publishing — mark the current sequence as client-reviewed first.",
+        "gateUnavailable": "Sequence and client-review readiness could not be confirmed.",
+        "campaignPaused": "Campaign paused",
+        "noSequence": "Draft or write the sequence first.",
+        "poolWaiting": "{count, plural, one {# CPL-approved candidate is ready to publish.} other {# CPL-approved candidates are ready to publish.}}",
+        "poolEmpty": "No candidates in the Ready pool yet. Candidates you approve in the review queue land here.",
+        "noMembers": "No candidates have been published into this campaign.",
+        "enrichmentUnavailable": "Enrichment details could not be loaded. Stored membership states remain visible; no failure or retry is inferred.",
+        "sendingUnavailable": "Sending details could not be loaded. Sequence progress and reply outcomes are unavailable.",
+        "unmatchedReplies": "{count, plural, one {# email reply awaits a match.} other {# email replies await a match.}} Reply matching is not available here yet."
+      },
       "actions": {
         "addSuppression": "Add suppression",
         "cancel": "Cancel",
-        "closeDialog": "Close dialog",
-        "dismiss": "Dismiss",
-        "exportHeyReach": "Export LinkedIn-only",
-        "publishCandidates": "Publish candidates",
-        "publishMore": "Publish more"
+        "closeDialog": "Close dialog"
       },
       "cards": {
-        "members": {
-          "title": "Campaign members · {count, number}",
-          "batchTitle": "{count, number} candidates published",
-          "batchDescription": "Contact enrichment finished in {minutes, number} minutes.",
-          "verifiedEmails": "Verified emails",
-          "linkedinOnly": "LinkedIn only",
-          "rateValue": "{percent, number}%",
-          "hitRate": "Email hit rate",
-          "queuedToday": "Queued today",
-          "tableCaption": "Candidates currently in the outreach campaign",
-          "columns": {
-            "candidate": "Candidate",
-            "step": "Step",
-            "lastSend": "Last send",
-            "status": "Status"
-          },
-          "statuses": {
-            "inSequence": {
-              "label": "In sequence",
-              "description": "Next step queued"
-            },
-            "replied": {
-              "label": "Replied",
-              "description": "Moved to triage"
-            },
-            "completed": {
-              "label": "Completed",
-              "description": "Sequence finished"
-            },
-            "bounced": {
-              "label": "Bounced",
-              "description": "Sending stopped"
-            },
-            "unsubscribed": {
-              "label": "Unsubscribed",
-              "description": "Suppressed automatically"
-            }
-          },
-          "enrichmentComplete": "Contact enrichment completed in {duration}",
-          "liveReadyPool": "{count, number} more CPL-approved candidates are ready to publish.",
-          "readyDescription": "{count, number} CPL-approved candidates are ready for contact enrichment.",
-          "waitingDescription": "{count, number} approved candidates are waiting for a warmed mailbox.",
-          "willEnterSequence": "Will enter sequence",
-          "verificationFailed": "Email verification failed",
-          "linkedinDescription": "{count, number} LinkedIn-only candidates can be exported to HeyReach."
-        },
         "suppression": {
           "title": "Suppression",
           "description": "Every candidate is checked against {company} suppression before each send."
         }
       },
       "dialogs": {
-        "publish": {
-          "title": "Publish candidates",
-          "description": "{count, number} CPL-approved candidates are ready for contact enrichment.",
-          "liveDescription": "Add up to {count, number} more candidates to the live campaign.",
-          "selectionLegend": "Choose candidates to publish",
-          "selectAll": "Select all recommended candidates · {count, number}",
-          "candidateMeta": "{role} at {company}",
-          "tier": "Tier {tier, number}",
-          "enrichmentNote": "Publishing {count, number} candidates starts contact enrichment. Verified emails enter the launch-ready pool.",
-          "liveEnrichmentNote": "Publishing {count, number} candidates starts enrichment immediately. Verified emails join the live sequence automatically.",
-          "confirm": "Publish {count, number} candidates"
-        },
         "suppression": {
           "title": "Add company suppression",
           "description": "Prevent this person from being contacted for any current or future {company} role.",
@@ -2516,7 +2586,8 @@
             "published": "{count, number} with a verified email",
             "nonePublished": "No candidates published yet",
             "findingEmail": "{count, number} still finding an email",
-            "noneEligible": "{count, number} published, none with a verified email — export them to HeyReach"
+            "noneEligible": "{count, number} published, none eligible for email",
+            "noneEligibleWithLinkedIn": "{count, number} published, none eligible for email — export {linkedinCount, number} LinkedIn-only {linkedinCount, plural, one {candidate} other {candidates}} to HeyReach"
           },
           "reasons": {
             "notStarted": "The sending mailbox has not started warming up.",
@@ -2528,7 +2599,7 @@
             "noInbox": "This role has no sending mailbox.",
             "noSequence": "The campaign has no sequence version.",
             "clientReview": "The sequence has not been marked client-reviewed for this version.",
-            "noMembers": "No published candidate has a verified email."
+            "noMembers": "No published candidate is eligible for email."
           },
           "feedback": {
             "launched": "The campaign is launched.",

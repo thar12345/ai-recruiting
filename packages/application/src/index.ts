@@ -887,3 +887,21 @@ export {
   type ProviderCampaignSerializationResult,
   type SerializedProviderEmailStep,
 } from "./sending/serialize-campaign.ts";
+export type {
+  SendingCampaignPort,
+  SendingCampaignMethod,
+  SendingCampaignResult,
+  SendingCampaignDay,
+  SendingCampaignSnapshot,
+  SendingPage,
+  SendingPageRequest,
+  SendingLeadInput,
+  SendingLeadSnapshot,
+  SendingLeadAddReceipt,
+  SendingWebhookInput,
+  SendingWebhookSnapshot,
+  SendingWebhookDelivery,
+  SendingMailPageRequest,
+  SendingMailObservation,
+  SendingMailPageResult,
+} from "./sending-campaign-port.ts";
