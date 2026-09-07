@@ -122,6 +122,13 @@ select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('member',1),
 select is((select count(*)::integer from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),0,50) where row_json is not null),50,'repeat exports never duplicate a Members page row');
 select ok(not exists(select 1 from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),0,50) where row_json->>'membershipId'=pg_temp.exp_id(44001)::text),'exported alphabetic-first member ranks after all awaiting members before pagination');
 select is((select count(*)::integer from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),50,50) where row_json->>'membershipId'=pg_temp.exp_id(44001)::text and row_json->'exportedAt'<>'null'::jsonb),1,'later page has one factual exported timestamp');
+-- exportedAt is the one fact M6 adds to this reader, replacing a hardcoded
+-- null, so assert both halves: nobody unexported gains a timestamp, and the
+-- exported member's value is its own export row rather than any current time.
+select is((select count(*)::integer from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),0,50) where row_json is not null and row_json->'exportedAt'<>'null'::jsonb),0,'no member awaiting export reports an export timestamp');
+select is((select (row_json->>'exportedAt')::timestamptz from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),50,50) where row_json->>'membershipId'=pg_temp.exp_id(44001)::text),
+ (select pg_catalog.max(export.created_at) from app.exports as export join app.export_rows as row on row.export_id=export.id where row.campaign_membership_id=pg_temp.exp_id(44001)),
+ 'the exported member reports its own committed export timestamp');
 select is((select summary_json->>'totalMembers' from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),100,50) where summary_json is not null),'54','empty page still carries whole Role totals');
 select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('campaign'))),53,'automatic campaign scope excludes previously exported member once');
 select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('batch',1))),53,'automatic batch scope excludes prior exports too');
