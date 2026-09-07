@@ -9,7 +9,6 @@ import type {
 } from "@provena/domain";
 
 import type { CampaignPublicationActor } from "./campaign-publication.ts";
-import type { CampaignExportSummary } from "./campaign-export-summary.ts";
 
 export type CampaignMembersQuery = CampaignPublicationActor &
   Readonly<{ roleId: string; offset: number; limit: number }>;
@@ -27,8 +26,6 @@ export type CampaignMemberRow = CampaignMembershipState &
     batchId: string;
     batchConfirmedAt: Date;
     exportedAt: Date | null;
-    /** Optional associated original artifact identity; absence disables only row download. */
-    exportId?: string | null;
     otherRoleTitle: string | null;
   }>;
 
@@ -46,7 +43,6 @@ export type CampaignMembersBaseRead = Readonly<{
     offset: number;
     limit: number;
     pageCount: number;
-    exportSummary?: CampaignMembersOptionalRead<CampaignExportSummary>;
   }>;
 }>;
 export type CampaignPublicationBatchRead = Readonly<{

@@ -12,7 +12,6 @@ import type {
   HeyReachExportHistoryRow,
   HeyReachExportHistoryQuery,
 } from "@provena/application";
-import { parseCampaignExportSummary } from "@provena/application";
 import {
   campaignMembershipStatuses,
   parseCampaignMembershipState,
@@ -104,8 +103,7 @@ function summaryMember(value: unknown): SummaryMember {
   });
 }
 function memberRow(value: unknown): CampaignMemberRow {
-  const raw = publicationRecord(value);
-  const row = publicationKeys(raw, [
+  const row = publicationKeys(value, [
     "membershipId",
     "candidacyId",
     "personId",
@@ -120,20 +118,8 @@ function memberRow(value: unknown): CampaignMemberRow {
     "batchId",
     "batchConfirmedAt",
     "exportedAt",
-    ...(Object.hasOwn(raw, "exportId") ? ["exportId"] : []),
     "otherRoleTitle",
   ]);
-  const exportedAt = publicationNullable(row.exportedAt, publicationDate);
-  // Older schemas omit this optional operand. A malformed identifier cannot
-  // replace a factual export timestamp or erase the mandatory Members read.
-  const exportId =
-    exportedAt !== null &&
-    typeof row.exportId === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
-      row.exportId,
-    )
-      ? row.exportId
-      : null;
   return Object.freeze({
     ...membershipState({
       status: row.status,
@@ -156,8 +142,7 @@ function memberRow(value: unknown): CampaignMemberRow {
     linkedinOnlyAt: publicationNullable(row.linkedinOnlyAt, publicationDate),
     batchId: publicationUuid(row.batchId),
     batchConfirmedAt: publicationDate(row.batchConfirmedAt),
-    exportedAt,
-    exportId,
+    exportedAt: publicationNullable(row.exportedAt, publicationDate),
     otherRoleTitle: publicationNullable(row.otherRoleTitle, publicationString),
   });
 }
@@ -182,8 +167,7 @@ function parseBase(
     return { outcome: head.outcome };
   if (head.outcome !== "loaded" || head.row !== null)
     throw new TypeError("Missing publication summary.");
-  const summaryRecord = publicationRecord(head.summary);
-  const summary = publicationKeys(summaryRecord, [
+  const summary = publicationKeys(head.summary, [
     "companyId",
     "roleId",
     "campaignId",
@@ -195,7 +179,6 @@ function parseBase(
     "limit",
     "pageCount",
     "members",
-    ...(Object.hasOwn(summaryRecord, "exportSummary") ? ["exportSummary"] : []),
   ]);
   const members = publicationRows(summary.members).map(summaryMember);
   const counts = statusCounts(summary.statusCounts);
@@ -260,10 +243,6 @@ function parseBase(
         offset,
         limit,
         pageCount,
-        exportSummary: parseCampaignExportSummary(
-          summary.exportSummary,
-          counts.linkedin_only,
-        ),
       }),
     }),
   };
