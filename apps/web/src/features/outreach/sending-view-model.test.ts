@@ -7,6 +7,15 @@ import { describe, expect, it } from "vitest";
 
 import { toOutreachSendingView } from "@/features/outreach/sending-view-model";
 
+const emptyMemberCounts = Object.freeze({
+  pending: 0,
+  eligible: 0,
+  linkedinOnly: 0,
+  blocked: 0,
+  enrolled: 0,
+  completed: 0,
+});
+
 const now = new Date("2026-09-04T12:00:00.000Z");
 const versionId = "22222222-2222-4222-8222-222222222222";
 
@@ -100,7 +109,7 @@ function snapshot(
       minimumHealthScore: 90,
       minimumWarmupHours: 96,
     }),
-    publishedMemberCount: 0,
+    memberCounts: emptyMemberCounts,
     roleId: "66666666-6666-4666-8666-666666666666",
     roleTitle: "Senior SDR",
     ...overrides,
@@ -316,12 +325,12 @@ describe("the Outreach sending view model", () => {
           status: "launched",
         }),
         inboxes: Object.freeze([inbox({ warmupStatus: "paused" })]),
-        publishedMemberCount: 22,
+        memberCounts: { ...emptyMemberCounts, eligible: 22 },
       }),
     );
 
     expect(view.state).toBe("live");
-    expect(view.publishedMemberCount).toBe(22);
+    expect(view.memberCounts.eligible).toBe(22);
   });
 
   // The collapsed line is decided once, here, so the card and every test of
@@ -424,7 +433,9 @@ describe("the Outreach sending view model", () => {
     });
 
     it("keeps the ready line through published and live", () => {
-      const published = viewFor(snapshot({ publishedMemberCount: 4 }));
+      const published = viewFor(
+        snapshot({ memberCounts: { ...emptyMemberCounts, eligible: 4 } }),
+      );
       const live = viewFor(
         snapshot({
           campaign: Object.freeze({
@@ -436,7 +447,7 @@ describe("the Outreach sending view model", () => {
             sequenceIsSendable: true,
             status: "launched",
           }),
-          publishedMemberCount: 4,
+          memberCounts: { ...emptyMemberCounts, eligible: 4 },
         }),
       );
 

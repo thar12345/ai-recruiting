@@ -33,7 +33,7 @@ import {
   type SendingMutationState,
 } from "@/features/outreach/sending-action-state";
 import type { OutreachSendingView } from "@/features/outreach/sending-view-model";
-import type { CampaignLaunchGate } from "@provena/domain";
+import { countOutreachMembers, type CampaignLaunchGate } from "@provena/domain";
 
 /**
  * PRD V1-OUT-4. The button being disabled is a courtesy; the refusal lives in
@@ -169,7 +169,12 @@ function GateRow({
       <Checkbox checked={met} disabled aria-label={label} />
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
         <span className="font-medium">{label}</span>
-        <Badge variant={met ? "success" : "warning"}>{detail}</Badge>
+        <Badge
+          variant={met ? "success" : "warning"}
+          className="h-auto min-h-5 max-w-full min-w-0 wrap-anywhere whitespace-normal"
+        >
+          {detail}
+        </Badge>
       </div>
     </Field>
   );
@@ -223,9 +228,19 @@ export function LaunchCard({ view }: Readonly<{ view: OutreachSendingView }>) {
           ? t("launch.gates.reviewed")
           : t("launch.gates.notReviewed");
       case "publishedMembers":
-        return publishedMet
-          ? t("launch.gates.published", { count: view.publishedMemberCount })
-          : t("launch.gates.nonePublished");
+        if (publishedMet)
+          return t("launch.gates.published", {
+            count: view.memberCounts.eligible,
+          });
+        if (view.memberCounts.pending > 0)
+          return t("launch.gates.findingEmail", {
+            count: view.memberCounts.pending,
+          });
+        return countOutreachMembers(view.memberCounts) === 0
+          ? t("launch.gates.nonePublished")
+          : t("launch.gates.noneEligible", {
+              count: countOutreachMembers(view.memberCounts),
+            });
     }
   }
 

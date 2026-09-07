@@ -219,12 +219,80 @@ export function isCampaignLaunchGate(
   return typeof value === "string" && launchGateSet.has(value);
 }
 
+export type OutreachMemberCounts = Readonly<{
+  pending: number;
+  eligible: number;
+  linkedinOnly: number;
+  blocked: number;
+  enrolled: number;
+  completed: number;
+}>;
+
+function isMemberCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** The protected summary's closed JSON shape; unknown or imprecise counts fail closed. */
+export function parseOutreachMemberCounts(
+  value: unknown,
+): OutreachMemberCounts | null {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value) ||
+    Object.keys(value).length !== 6 ||
+    !Object.keys(value).every((key) =>
+      [
+        "pending",
+        "eligible",
+        "linkedinOnly",
+        "blocked",
+        "enrolled",
+        "completed",
+      ].includes(key),
+    ) ||
+    !("pending" in value) ||
+    !isMemberCount(value.pending) ||
+    !("eligible" in value) ||
+    !isMemberCount(value.eligible) ||
+    !("linkedinOnly" in value) ||
+    !isMemberCount(value.linkedinOnly) ||
+    !("blocked" in value) ||
+    !isMemberCount(value.blocked) ||
+    !("enrolled" in value) ||
+    !isMemberCount(value.enrolled) ||
+    !("completed" in value) ||
+    !isMemberCount(value.completed)
+  )
+    return null;
+  const counts = Object.freeze({
+    pending: value.pending,
+    eligible: value.eligible,
+    linkedinOnly: value.linkedinOnly,
+    blocked: value.blocked,
+    enrolled: value.enrolled,
+    completed: value.completed,
+  });
+  return Number.isSafeInteger(countOutreachMembers(counts)) ? counts : null;
+}
+
+export function countOutreachMembers(counts: OutreachMemberCounts): number {
+  return (
+    counts.pending +
+    counts.eligible +
+    counts.linkedinOnly +
+    counts.blocked +
+    counts.enrolled +
+    counts.completed
+  );
+}
+
 export type OutreachSetupInput = Readonly<{
   campaignStatus: "archived" | "draft" | "launched" | "paused" | "ready" | null;
   /** The Role's domain as stored, or null when it has none. */
   domainStatus: SendingDomainStatus | null;
   inboxes: readonly SendingInboxReadiness[];
-  publishedMemberCount: number;
+  memberCounts: OutreachMemberCounts;
 }>;
 
 export type SendingDomainStateInput = Readonly<{
@@ -371,7 +439,7 @@ export function deriveOutreachSetupState(
     inboxCount: input.inboxes.length,
   });
   if (domainState !== "ready") return domainState;
-  return input.publishedMemberCount > 0 ? "published" : "ready";
+  return countOutreachMembers(input.memberCounts) > 0 ? "published" : "ready";
 }
 
 export type CampaignLaunchDecision =
@@ -382,7 +450,7 @@ export type CampaignLaunchInput = Readonly<{
   clientReviewedVersionId: string | null;
   currentVersionId: string | null;
   inbox: SendingInboxReadiness | null;
-  publishedMemberCount: number;
+  memberCounts: OutreachMemberCounts;
   /**
    * Whether the current version holds the least that can be sent: two steps
    * with a body each and a subject on the first. It is loaded rather than
@@ -439,7 +507,9 @@ export function evaluateCampaignLaunch(
   ) {
     unmet.push("client_review");
   }
-  if (input.publishedMemberCount <= 0) unmet.push("published_members");
+  const memberCounts = parseOutreachMemberCounts(input.memberCounts);
+  if (memberCounts === null || memberCounts.eligible === 0)
+    unmet.push("published_members");
 
   return unmet.length === 0
     ? Object.freeze({ ok: true })

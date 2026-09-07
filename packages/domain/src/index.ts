@@ -297,6 +297,7 @@ export {
 export {
   campaignLaunchGates,
   classifySendingFailure,
+  countOutreachMembers,
   deriveOutreachSetupState,
   deriveSendingDomainState,
   evaluateCampaignLaunch,
@@ -305,6 +306,7 @@ export {
   isSendingDomainStatus,
   isSendingFailureCode,
   outreachSetupStates,
+  parseOutreachMemberCounts,
   resolveRoleSendingCapacity,
   selectCampaignInbox,
   sendingDomainStatuses,
@@ -314,6 +316,7 @@ export {
   type CampaignLaunchInput,
   type InboxUnusableReason,
   type OutreachSetupInput,
+  type OutreachMemberCounts,
   type OutreachSetupState,
   type SendingDomainState,
   type SendingDomainStateInput,

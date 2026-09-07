@@ -337,9 +337,7 @@ test.describe("outreach sending setup", () => {
         );
         // The refusal must not imply the warm-up gate is the only one.
         await expect(refusal).toContainText(/client-reviewed/iu);
-        await expect(refusal).toContainText(
-          /no candidates have been published/iu,
-        );
+        await expect(refusal).toContainText(sending.launch.reasons.noMembers);
 
         await page.reload();
         await expect(
