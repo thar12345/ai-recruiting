@@ -963,7 +963,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260906070000",
+        currentRevision: "20260907051537",
         minimumRuntimeRevision: "20260904200000",
       },
     ]);
@@ -972,7 +972,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260906070000",
+      currentRevision: "20260907051537",
       minimumRuntimeRevision: "20260904200000",
       status: "compatible",
     });
@@ -981,10 +981,10 @@ describe("runtime database client", () => {
     await database.close();
   });
 
-  it("refuses a database without the Role intake setup projection", async () => {
+  it("refuses a database without the verified-email Launch counts", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260906064416",
+        currentRevision: "20260907023923",
         minimumRuntimeRevision: "20260904200000",
       },
     ]);

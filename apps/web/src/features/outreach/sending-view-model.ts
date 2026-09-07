@@ -9,6 +9,7 @@ import {
   type InboxUnusableReason,
   type InboxWarmupStatus,
   type OutreachSetupState,
+  type OutreachMemberCounts,
   type SendingDomainStatus,
   type SendingFailureCode,
   type SendingFailureKind,
@@ -126,7 +127,7 @@ export type OutreachSendingView = Readonly<{
   proposedInboxLocalParts: readonly string[];
   proposedFirstName: string;
   proposedLastName: string;
-  publishedMemberCount: number;
+  memberCounts: OutreachMemberCounts;
   roleId: string;
   /**
    * The sum of the caps of the sendable inboxes this Role holds, or null when
@@ -349,7 +350,7 @@ export function toOutreachSendingView(
     proposedInboxLocalParts: defaultProposedInboxLocalParts,
     proposedFirstName: setup.proposedSenderName?.firstName ?? "",
     proposedLastName: setup.proposedSenderName?.lastName ?? "",
-    publishedMemberCount: setup.publishedMemberCount,
+    memberCounts: setup.memberCounts,
     roleId: setup.roleId,
     sendingCapacity: setup.sendingCapacity,
     state: setup.state,

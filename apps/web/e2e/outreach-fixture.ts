@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
+import type { CampaignMembershipStatus } from "@provena/domain";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 
@@ -146,8 +147,13 @@ export async function createOutreachFixture(
      */
     jobDescriptionUrl?: string;
     researchCompanyBrain?: boolean;
+    /** PUB-04. Synthetic published-state operands for the verified-email gate. */
+    memberStatuses?: readonly CampaignMembershipStatus[];
   }> = {},
 ): Promise<OutreachFixture> {
+  if (options.memberStatuses !== undefined && state !== "published") {
+    fail(new Error("Member status overrides require a published fixture."));
+  }
   const approveRoleBrain = options.approveRoleBrain ?? false;
   const researchCompanyBrain = options.researchCompanyBrain ?? false;
   const companyPrimaryDomain = options.companyPrimaryDomain ?? null;
@@ -482,7 +488,10 @@ export async function createOutreachFixture(
         }
       }
 
-      if (isPublished) {
+      for (const [memberIndex, memberStatus] of (isPublished
+        ? (options.memberStatuses ?? [isLive ? "enrolled" : "email_eligible"])
+        : []
+      ).entries()) {
         const personId = randomUUID();
         const candidacyId = randomUUID();
         const stateEventId = randomUUID();
@@ -513,19 +522,41 @@ export async function createOutreachFixture(
             campaignId,
             versionId,
             memberId,
-            `e2e-${suffix}`,
+            `e2e-${suffix}-${memberIndex}`,
             hoursAgo(48),
             candidacyId,
           ],
         );
+        const selectedContactMethodId = [
+          "email_eligible",
+          "enrolled",
+          "completed",
+        ].includes(memberStatus)
+          ? randomUUID()
+          : null;
+        if (selectedContactMethodId !== null) {
+          await owner.query(
+            `insert into app.contact_methods (id, person_id, kind, classification, value, normalized_value,
+               verification_status, verified_at, first_seen_at, last_seen_at)
+             values ($1::uuid, $2::uuid, 'email', 'personal', $3::text, $3::text, 'verified', now(), now(), now())`,
+            [
+              selectedContactMethodId,
+              personId,
+              `published-${personId}@example.test`,
+            ],
+          );
+        }
         await owner.query(
           `insert into app.campaign_memberships (
              id, campaign_id, campaign_version_id, publication_batch_id,
-             candidacy_id, role_id, person_id, status, published_at
+             candidacy_id, role_id, person_id, status, published_at,
+             selected_contact_method_id, linkedin_only_at, blocked_reason
            )
            values (
              $8::uuid, $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-             'pending_enrichment', $7::timestamptz
+             $9::app.campaign_member_status, $7::timestamptz,
+             $10::uuid, case when $9::text = 'linkedin_only' then $7::timestamptz end,
+             case when $9::text = 'blocked' then 'suppressed' end
            )`,
           [
             campaignId,
@@ -536,6 +567,8 @@ export async function createOutreachFixture(
             personId,
             hoursAgo(48),
             membershipId,
+            memberStatus,
+            selectedContactMethodId,
           ],
         );
 

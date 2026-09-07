@@ -14,6 +14,15 @@ import {
   type OutreachSendingQueryExecutor,
 } from "../src/outreach-sending-repository.js";
 
+const emptyMemberCounts = Object.freeze({
+  pending: 0,
+  eligible: 0,
+  linkedinOnly: 0,
+  blocked: 0,
+  enrolled: 0,
+  completed: 0,
+});
+
 const memberId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const authUserId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const roleId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -55,7 +64,7 @@ const summaryRow = Object.freeze({
   policyInboxDailySendCap: 15,
   policyMinimumHealthScore: 90,
   policyMinimumWarmupHours: 96,
-  publishedMemberCount: 0n,
+  memberCounts: emptyMemberCounts,
   roleId,
   roleTitle: "Senior SDR",
   sendingDomainId: domainId,
@@ -151,6 +160,47 @@ function launchCommand(
 }
 
 describe("loading the Role outreach setup", () => {
+  it("maps all six counts through the protected JSON column", async () => {
+    const memberCounts = {
+      pending: 1,
+      eligible: 2,
+      linkedinOnly: 3,
+      blocked: 4,
+      enrolled: 5,
+      completed: 6,
+    };
+    const execute = executorReturning(
+      [{ ...summaryRow, memberCounts }],
+      [inboxRow],
+    );
+    const setup = await repository(execute).loadRoleOutreachSetup(
+      actor,
+      roleId,
+    );
+    expect(setup?.memberCounts).toEqual(memberCounts);
+    expect(vi.mocked(execute).mock.calls[0]?.[0].join(" ")).toContain(
+      'loaded.member_counts_json as "memberCounts"',
+    );
+  });
+
+  it.each([
+    null,
+    { pending: 1 },
+    { ...emptyMemberCounts, eligible: -1 },
+    { ...emptyMemberCounts, eligible: "1" },
+    { ...emptyMemberCounts, extra: 1 },
+    { ...emptyMemberCounts, eligible: Number.MAX_SAFE_INTEGER + 1 },
+  ])(
+    "refuses malformed member counts before loading more data %#",
+    async (memberCounts) => {
+      const execute = executorReturning([{ ...summaryRow, memberCounts }]);
+      await expect(
+        repository(execute).loadRoleOutreachSetup(actor, roleId),
+      ).rejects.toThrow(safeDatabaseError);
+      expect(execute).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("maps the summary and its inboxes", async () => {
     const setup = await repository(
       executorReturning([summaryRow], [inboxRow]),
@@ -164,7 +214,7 @@ describe("loading the Role outreach setup", () => {
         minimumHealthScore: 90,
         minimumWarmupHours: 96,
       },
-      publishedMemberCount: 0,
+      memberCounts: emptyMemberCounts,
       roleTitle: "Senior SDR",
     });
     // Every mailbox carries its own person, so the adapter must map the

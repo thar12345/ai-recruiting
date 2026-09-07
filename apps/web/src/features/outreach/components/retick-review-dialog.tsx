@@ -165,13 +165,13 @@ export function RetickReviewDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
-        className="sm:max-w-xl"
+        className="grid-cols-1 sm:max-w-xl"
         closeDisabled={pending}
         closeLabel={t("close")}
         finalFocus={returnFocus}
       >
         <DialogHeader>
-          <DialogTitle>{t("title")}</DialogTitle>
+          <DialogTitle className="pr-8">{t("title")}</DialogTitle>
           <DialogDescription>
             {mode === "resume" ? t("resumeDescription") : t("description")}
           </DialogDescription>
@@ -215,7 +215,11 @@ export function RetickReviewDialog({
           */}
           <form action={action} className="contents">
             {formFields}
-            <Button disabled={pending} type="submit">
+            <Button
+              className="h-auto min-h-8 min-w-0 shrink py-1.5 whitespace-normal"
+              disabled={pending}
+              type="submit"
+            >
               {pending ? (
                 <LoaderCircleIcon
                   aria-hidden="true"

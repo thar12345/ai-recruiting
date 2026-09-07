@@ -31,6 +31,13 @@ attestation, pause and resume are stored too, through
 `private.set_campaign_client_review`, `private.pause_campaign` and
 `private.resume_campaign`.
 
+Launch requires at least one campaign membership in `email_eligible` status.
+Pending, LinkedIn-only, blocked, enrolled and completed memberships cannot
+satisfy that operand. The protected sending summary returns the full six-status
+counts; the Launch card uses them to distinguish an empty pool, enrichment in
+progress and published candidates without a verified email. This gate records
+local campaign state only; no send worker or provider activation is added.
+
 A Role owns one live sending domain and up to three mailboxes on it, each
 mailbox carrying the person it sends as: a required first name, last name and
 title. Nothing is sent to Instantly as an account signature; Provena composes

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   classifySendingFailure,
+  countOutreachMembers,
   composeInboxEmail,
   deriveOutreachSetupState,
   deriveSendingDomainState,
@@ -11,6 +12,7 @@ import {
   normalizeSendingDomainName,
   normalizeSendingIdentity,
   outreachSetupStates,
+  parseOutreachMemberCounts,
   proposeLookalikeDomain,
   proposeSenderName,
   resolveRoleSendingCapacity,
@@ -23,6 +25,15 @@ import {
   type SendingInboxSnapshot,
   type SendingPolicy,
 } from "../src/index.js";
+
+const emptyMemberCounts = Object.freeze({
+  pending: 0,
+  eligible: 0,
+  linkedinOnly: 0,
+  blocked: 0,
+  enrolled: 0,
+  completed: 0,
+});
 
 const policy: SendingPolicy = Object.freeze({
   inboxDailySendCap: 15,
@@ -215,7 +226,7 @@ describe("the derived Outreach tab state", () => {
         campaignStatus: null,
         domainStatus: null,
         inboxes: [],
-        publishedMemberCount: 0,
+        memberCounts: emptyMemberCounts,
       },
     ],
     // Setup names the mailboxes with the order, so an ordering domain already
@@ -237,7 +248,7 @@ describe("the derived Outreach tab state", () => {
             now,
           ),
         ],
-        publishedMemberCount: 0,
+        memberCounts: emptyMemberCounts,
       },
     ],
     [
@@ -246,7 +257,7 @@ describe("the derived Outreach tab state", () => {
         campaignStatus: "draft",
         domainStatus: "provisioning",
         inboxes: [cold()],
-        publishedMemberCount: 0,
+        memberCounts: emptyMemberCounts,
       },
     ],
     [
@@ -255,7 +266,7 @@ describe("the derived Outreach tab state", () => {
         campaignStatus: "draft",
         domainStatus: "failed",
         inboxes: [cold()],
-        publishedMemberCount: 0,
+        memberCounts: emptyMemberCounts,
       },
     ],
     // The Role's domain is ordered and no mailbox has been created on it yet.
@@ -267,7 +278,7 @@ describe("the derived Outreach tab state", () => {
         campaignStatus: "draft",
         domainStatus: "warming",
         inboxes: [],
-        publishedMemberCount: 0,
+        memberCounts: emptyMemberCounts,
       },
     ],
     [
@@ -276,7 +287,7 @@ describe("the derived Outreach tab state", () => {
         campaignStatus: "draft",
         domainStatus: "warming",
         inboxes: [cold()],
-        publishedMemberCount: 0,
+        memberCounts: emptyMemberCounts,
       },
     ],
     // The provider calling the domain ready does not make a mailbox sendable:
@@ -287,7 +298,7 @@ describe("the derived Outreach tab state", () => {
         campaignStatus: "draft",
         domainStatus: "ready",
         inboxes: [cold()],
-        publishedMemberCount: 0,
+        memberCounts: emptyMemberCounts,
       },
     ],
     [
@@ -296,7 +307,7 @@ describe("the derived Outreach tab state", () => {
         campaignStatus: "draft",
         domainStatus: "ready",
         inboxes: [cold(), warm()],
-        publishedMemberCount: 0,
+        memberCounts: emptyMemberCounts,
       },
     ],
     [
@@ -305,7 +316,7 @@ describe("the derived Outreach tab state", () => {
         campaignStatus: "ready",
         domainStatus: "ready",
         inboxes: [warm()],
-        publishedMemberCount: 22,
+        memberCounts: { ...emptyMemberCounts, eligible: 22 },
       },
     ],
     [
@@ -314,7 +325,7 @@ describe("the derived Outreach tab state", () => {
         campaignStatus: "launched",
         domainStatus: "ready",
         inboxes: [warm()],
-        publishedMemberCount: 22,
+        memberCounts: { ...emptyMemberCounts, eligible: 22 },
       },
     ],
     [
@@ -323,7 +334,7 @@ describe("the derived Outreach tab state", () => {
         campaignStatus: "paused",
         domainStatus: "ready",
         inboxes: [cold()],
-        publishedMemberCount: 22,
+        memberCounts: { ...emptyMemberCounts, eligible: 22 },
       },
     ],
   ] as const)("renders %s from data alone", (expected, input) => {
@@ -425,8 +436,104 @@ describe("who can act on a failed order", () => {
   });
 });
 
+describe("the protected outreach member counts", () => {
+  it("preserves each status and computes only the publication total", () => {
+    const value = {
+      pending: 2,
+      eligible: 3,
+      linkedinOnly: 4,
+      blocked: 5,
+      enrolled: 6,
+      completed: 7,
+    };
+    expect(parseOutreachMemberCounts(value)).toEqual(value);
+    expect(countOutreachMembers(value)).toBe(27);
+    expect(Object.isFrozen(parseOutreachMemberCounts(value))).toBe(true);
+  });
+
+  it.each([
+    null,
+    [],
+    {},
+    3,
+    "3",
+    { ...emptyMemberCounts, extra: 1 },
+    { ...emptyMemberCounts, pending: undefined },
+    { ...emptyMemberCounts, eligible: -1 },
+    { ...emptyMemberCounts, blocked: 0.5 },
+    { ...emptyMemberCounts, linkedinOnly: "2" },
+    { ...emptyMemberCounts, enrolled: Infinity },
+    { ...emptyMemberCounts, completed: NaN },
+    { ...emptyMemberCounts, eligible: Number.MAX_SAFE_INTEGER + 1 },
+    { ...emptyMemberCounts, pending: Number.MAX_SAFE_INTEGER, eligible: 1 },
+  ])("refuses malformed or imprecise counts %#", (value) => {
+    expect(parseOutreachMemberCounts(value)).toBeNull();
+  });
+});
+
 describe("the campaign launch decision", () => {
   const warm = () => evaluateSendingInbox(inbox(), policy, now);
+
+  it.each([
+    "pending",
+    "linkedinOnly",
+    "blocked",
+    "enrolled",
+    "completed",
+  ] as const)(
+    "%s members remain published but do not open the verified-email gate",
+    (status) => {
+      const memberCounts = { ...emptyMemberCounts, [status]: 3 };
+      expect(
+        deriveOutreachSetupState({
+          campaignStatus: "draft",
+          domainStatus: "ready",
+          inboxes: [warm()],
+          memberCounts,
+        }),
+      ).toBe("published");
+      expect(
+        evaluateCampaignLaunch({
+          clientReviewedVersionId: versionId,
+          currentVersionId: versionId,
+          inbox: warm(),
+          memberCounts,
+          sequenceIsSendable: true,
+        }),
+      ).toEqual({ ok: false, unmet: ["published_members"] });
+    },
+  );
+
+  it("opens the member gate for one eligible member in a mixed campaign", () => {
+    expect(
+      evaluateCampaignLaunch({
+        clientReviewedVersionId: versionId,
+        currentVersionId: versionId,
+        inbox: warm(),
+        memberCounts: {
+          pending: 2,
+          eligible: 1,
+          linkedinOnly: 3,
+          blocked: 4,
+          enrolled: 5,
+          completed: 6,
+        },
+        sequenceIsSendable: true,
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  it("does not treat an invalid eligible count as a satisfied gate", () => {
+    expect(
+      evaluateCampaignLaunch({
+        clientReviewedVersionId: versionId,
+        currentVersionId: versionId,
+        inbox: warm(),
+        memberCounts: { ...emptyMemberCounts, eligible: NaN },
+        sequenceIsSendable: true,
+      }),
+    ).toEqual({ ok: false, unmet: ["published_members"] });
+  });
 
   it("passes only when every independent precondition is met", () => {
     expect(
@@ -434,7 +541,7 @@ describe("the campaign launch decision", () => {
         clientReviewedVersionId: versionId,
         currentVersionId: versionId,
         inbox: warm(),
-        publishedMemberCount: 3,
+        memberCounts: { ...emptyMemberCounts, eligible: 3 },
         sequenceIsSendable: true,
       }),
     ).toEqual({ ok: true });
@@ -451,7 +558,7 @@ describe("the campaign launch decision", () => {
           policy,
           now,
         ),
-        publishedMemberCount: 3,
+        memberCounts: { ...emptyMemberCounts, eligible: 3 },
         sequenceIsSendable: true,
       }),
     ).toEqual({ ok: true });
@@ -472,7 +579,7 @@ describe("the campaign launch decision", () => {
         policy,
         now,
       ),
-      publishedMemberCount: 0,
+      memberCounts: emptyMemberCounts,
       sequenceIsSendable: true,
     });
 
@@ -489,7 +596,7 @@ describe("the campaign launch decision", () => {
       clientReviewedVersionId: null,
       currentVersionId: null,
       inbox: warm(),
-      publishedMemberCount: 3,
+      memberCounts: { ...emptyMemberCounts, eligible: 3 },
       sequenceIsSendable: false,
     });
 
@@ -504,7 +611,7 @@ describe("the campaign launch decision", () => {
       clientReviewedVersionId: "44444444-4444-4444-8444-444444444444",
       currentVersionId: versionId,
       inbox: warm(),
-      publishedMemberCount: 3,
+      memberCounts: { ...emptyMemberCounts, eligible: 3 },
       sequenceIsSendable: true,
     });
 
@@ -516,7 +623,7 @@ describe("the campaign launch decision", () => {
       clientReviewedVersionId: null,
       currentVersionId: null,
       inbox: null,
-      publishedMemberCount: 0,
+      memberCounts: emptyMemberCounts,
       sequenceIsSendable: false,
     });
 
@@ -539,7 +646,7 @@ describe("the campaign launch decision", () => {
       clientReviewedVersionId: versionId,
       currentVersionId: versionId,
       inbox: warm(),
-      publishedMemberCount: 3,
+      memberCounts: { ...emptyMemberCounts, eligible: 3 },
       sequenceIsSendable: false,
     });
 
@@ -555,7 +662,7 @@ describe("the campaign launch decision", () => {
         policy,
         now,
       ),
-      publishedMemberCount: 3,
+      memberCounts: { ...emptyMemberCounts, eligible: 3 },
       sequenceIsSendable: true,
     });
 

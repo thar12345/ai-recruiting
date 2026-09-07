@@ -968,9 +968,22 @@ values (
   private.campaign_publication_request_hash(array['00000000-0000-4000-8000-000000002992'::uuid])
 );
 
+-- M3: the old success fixture now needs a genuinely verified selected email.
+insert into app.contact_methods (
+  id, person_id, kind, classification, value, normalized_value,
+  verification_status, verified_at, first_seen_at, last_seen_at
+)
+values (
+  '00000000-0000-4000-8000-0000000029c6',
+  '00000000-0000-4000-8000-000000002991',
+  'email', 'personal', 'launch-candidate@example.test', 'launch-candidate@example.test',
+  'verified', pg_catalog.transaction_timestamp(),
+  pg_catalog.transaction_timestamp(), pg_catalog.transaction_timestamp()
+);
+
 insert into app.campaign_memberships (
   id, campaign_id, campaign_version_id, publication_batch_id, candidacy_id,
-  role_id, person_id, status, published_at
+  role_id, person_id, status, published_at, selected_contact_method_id
 )
 values (
   '00000000-0000-4000-8000-0000000029c4',
@@ -980,8 +993,9 @@ values (
   '00000000-0000-4000-8000-000000002992',
   '00000000-0000-4000-8000-000000002931',
   '00000000-0000-4000-8000-000000002991',
-  'pending_enrichment',
-  pg_catalog.transaction_timestamp()
+  'email_eligible',
+  pg_catalog.transaction_timestamp(),
+  '00000000-0000-4000-8000-0000000029c6'
 );
 
 -- The launch itself runs as the web role, which is the only runtime allowed to.
