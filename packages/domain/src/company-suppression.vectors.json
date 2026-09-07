@@ -1,0 +1,275 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "kind": "email",
+      "name": "email 1",
+      "input": "fixture.person@example.com",
+      "expected": "fixture.person@example.com"
+    },
+    {
+      "kind": "email",
+      "name": "email 2",
+      "input": " Fixture.Person@EXAMPLE.COM ",
+      "expected": "fixture.person@example.com"
+    },
+    {
+      "kind": "email",
+      "name": "email 3",
+      "input": "fixture.person+role@example.com",
+      "expected": "fixture.person@example.com"
+    },
+    {
+      "kind": "email",
+      "name": "email 4",
+      "input": "fixture.person+role+again@example.com",
+      "expected": "fixture.person@example.com"
+    },
+    {
+      "kind": "email",
+      "name": "email 5",
+      "input": "ｆｉｘｔｕｒｅ.person@example.com",
+      "expected": "fixture.person@example.com"
+    },
+    {
+      "kind": "email",
+      "name": "email 6",
+      "input": "\tfixture.person@example.com\n",
+      "expected": "fixture.person@example.com"
+    },
+    {
+      "kind": "email",
+      "name": "dots stay distinct",
+      "input": "fixtureperson@example.com",
+      "expected": "fixtureperson@example.com"
+    },
+    {
+      "kind": "email",
+      "name": "unicode lower case",
+      "input": "ÉXAMPLE@example.com",
+      "expected": "éxample@example.com"
+    },
+    {
+      "kind": "email",
+      "name": "invalid email 9",
+      "input": null,
+      "expected": null
+    },
+    {
+      "kind": "email",
+      "name": "invalid email 10",
+      "input": "",
+      "expected": null
+    },
+    {
+      "kind": "email",
+      "name": "invalid email 11",
+      "input": "fixture@example",
+      "expected": null
+    },
+    {
+      "kind": "email",
+      "name": "invalid email 12",
+      "input": "fixture@@example.com",
+      "expected": null
+    },
+    {
+      "kind": "email",
+      "name": "invalid email 13",
+      "input": "fixture person@example.com",
+      "expected": null
+    },
+    {
+      "kind": "email",
+      "name": "invalid email 14",
+      "input": "+tag@example.com",
+      "expected": null
+    },
+    {
+      "kind": "email",
+      "name": "invalid email 15",
+      "input": "fixture..person@example.com",
+      "expected": null
+    },
+    {
+      "kind": "email",
+      "name": "invalid email 16",
+      "input": "fixture.@example.com",
+      "expected": null
+    },
+    {
+      "kind": "email",
+      "name": "invalid email 17",
+      "input": "fixture.+tag@example.com",
+      "expected": null
+    },
+    {
+      "kind": "email",
+      "name": "invalid email 18",
+      "input": "fixture@example.com\u0000",
+      "expected": null
+    },
+    {
+      "kind": "email",
+      "name": "invalid email 19",
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "profile 20",
+      "input": "https://www.linkedin.com/in/Fixture-Person/",
+      "expected": "linkedin.com/in/fixture-person"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "profile 21",
+      "input": "http://linkedin.com/in/fixture-person",
+      "expected": "linkedin.com/in/fixture-person"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "profile 22",
+      "input": "//linkedin.com/in/fixture-person",
+      "expected": "linkedin.com/in/fixture-person"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "profile 23",
+      "input": "linkedin.com/in/fixture-person",
+      "expected": "linkedin.com/in/fixture-person"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "profile 24",
+      "input": "uk.linkedin.com/in/fixture-person?trk=test#summary",
+      "expected": "linkedin.com/in/fixture-person"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "profile 25",
+      "input": "https://m.linkedin.com/m/in/fixture-person/details/",
+      "expected": "linkedin.com/in/fixture-person"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "profile 26",
+      "input": "https://linkedin.com/mwlite/in/fixture-person",
+      "expected": "linkedin.com/in/fixture-person"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "profile 27",
+      "input": "https://linkedin.com/in/fixture%2Dperson",
+      "expected": "linkedin.com/in/fixture-person"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "profile 28",
+      "input": "https://linkedin.com/in/Ｆｉｘｔｕｒｅ-Person",
+      "expected": "linkedin.com/in/fixture-person"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "encoded unicode",
+      "input": "https://linkedin.com/in/%C3%89XAMPLE",
+      "expected": "linkedin.com/in/éxample"
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 30",
+      "input": null,
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 31",
+      "input": "",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 32",
+      "input": "fixture-person",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 33",
+      "input": "/in/fixture-person",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 34",
+      "input": "https://example.com/in/fixture-person",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 35",
+      "input": "https://linkedin.com.example.com/in/fixture-person",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 36",
+      "input": "https://linkedin.com/company/fixture-person",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 37",
+      "input": "ftp://linkedin.com/in/fixture-person",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 38",
+      "input": "https://user@linkedin.com/in/fixture-person",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 39",
+      "input": "https://linkedin.com:443/in/fixture-person",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 40",
+      "input": "https://linkedin.com/in/%",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 41",
+      "input": "https://linkedin.com/in/%C3%28",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 42",
+      "input": "https://linkedin.com/in/%2Ffixture",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 43",
+      "input": "https://linkedin.com/in/fixture%20person",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 44",
+      "input": "https://linkedin.com/in/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected": null
+    },
+    {
+      "kind": "linkedin_url",
+      "name": "invalid profile 45",
+      "input": "https://linkedin.com/in/fixture\u0000",
+      "expected": null
+    }
+  ]
+}
