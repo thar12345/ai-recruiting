@@ -1,0 +1,169 @@
+import { randomUUID } from "node:crypto";
+import { expect } from "@playwright/test";
+import { createServerClient } from "@supabase/ssr";
+import { test } from "./authenticated-test";
+import { createHeyReachBrowserFixture } from "./heyreach-export-fixture";
+
+test.describe("private original HeyReach exports", () => {
+  test("inserts privately, refuses orphan reads and overwrite/delete, then serves exact committed bytes across replay and archive", async ({
+    page,
+    syntheticSession,
+    localAuthRuntime,
+  }) => {
+    const fixture = await createHeyReachBrowserFixture(
+      syntheticSession.ids.memberId,
+      syntheticSession.ids.authUserId,
+    );
+    const cookies = syntheticSession.storageState.cookies.map(
+      ({ name, value }) => ({ name, value }),
+    );
+    const supabase = createServerClient(
+      localAuthRuntime.supabaseUrl,
+      localAuthRuntime.publishableKey,
+      {
+        cookies: {
+          getAll: () => cookies,
+          setAll: (changes) => {
+            for (const next of changes) {
+              const old = cookies.find((cookie) => cookie.name === next.name);
+              if (old) old.value = next.value;
+              else cookies.push({ name: next.name, value: next.value });
+            }
+          },
+        },
+      },
+    );
+    const storage = supabase.storage.from("heyreach-exports");
+    let original = "";
+    let uploadedPath = "";
+    const created = await fixture.perform(async (upload) => {
+      original = upload.utf8Csv;
+      uploadedPath = upload.artifact.objectPath;
+      const response = await storage.upload(
+        uploadedPath,
+        new TextEncoder().encode(original),
+        { contentType: "text/csv", cacheControl: "0", upsert: false },
+      );
+      expect(response.error).toBeNull();
+      expect((await storage.download(uploadedPath)).error).not.toBeNull();
+      return { outcome: "uploaded" };
+    });
+    expect(created.outcome).toBe("created");
+    if (created.outcome !== "created")
+      throw new Error("Synthetic export did not commit");
+    expect(created.skipped).toEqual([
+      expect.objectContaining({
+        fullName: "No URL Candidate",
+        reason: "no_linkedin_url",
+      }),
+    ]);
+    expect(
+      (
+        await storage.upload(uploadedPath, "replacement", {
+          contentType: "text/csv",
+          upsert: true,
+        })
+      ).error,
+    ).not.toBeNull();
+    await storage.remove([uploadedPath]); // RLS may report an empty successful deletion; bytes must still exist.
+    const remaining = await storage.download(uploadedPath);
+    expect(remaining.error).toBeNull();
+    expect(new Uint8Array(await remaining.data!.arrayBuffer())).toEqual(
+      new TextEncoder().encode(original),
+    );
+    const route = `/roles/${fixture.roleId}/outreach/exports/${created.receipt.exportId}`;
+    const response = await page.request.get(route);
+    expect(response.status()).toBe(200);
+    expect(await response.body()).toEqual(Buffer.from(original, "utf8"));
+    expect(response.headers()["content-type"]).toContain("text/csv");
+    expect(response.headers()["cache-control"]).toBe("private, no-store");
+    expect(response.headers()["content-disposition"]).toMatch(
+      /^attachment; filename="heyreach-.+-\d{4}-\d{2}-\d{2}\.csv"$/,
+    );
+    await fixture.archive();
+    let called = false;
+    const replay = await fixture.perform(async () => {
+      called = true;
+      return { outcome: "upload_outcome_unknown" };
+    });
+    expect(replay.outcome).toBe("replayed");
+    expect(called).toBe(false);
+    if (replay.outcome !== "replayed")
+      throw new Error("Synthetic replay unavailable");
+    expect(replay.receipt.artifact).toEqual(created.receipt.artifact);
+    expect(await (await page.request.get(route)).body()).toEqual(
+      Buffer.from(original, "utf8"),
+    );
+    const fresh = `${fixture.companyId}/${fixture.roleId}/${randomUUID()}/heyreach-v1.csv`;
+    expect(
+      (
+        await storage.upload(fresh, "x", {
+          contentType: "text/csv",
+          upsert: false,
+        })
+      ).error,
+    ).not.toBeNull();
+    // Browser navigation exercises the attachment disposition, not a signed URL.
+    const downloaded = page.waitForEvent("download");
+    // Chromium may abort ordinary navigation when handing off an attachment;
+    // the required download event and exact bytes above remain the success proof.
+    const navigation = page.goto(route).catch(() => null);
+    const file = await downloaded;
+    await navigation;
+    expect(file.suggestedFilename()).toMatch(/^heyreach-.+\.csv$/);
+  });
+  test("cross-Role and revoked requests cannot download a committed export", async ({
+    page,
+    syntheticSession,
+    localAuthRuntime,
+    revokeMember,
+  }) => {
+    const fixture = await createHeyReachBrowserFixture(
+      syntheticSession.ids.memberId,
+      syntheticSession.ids.authUserId,
+    );
+    const storage = createServerClient(
+      localAuthRuntime.supabaseUrl,
+      localAuthRuntime.publishableKey,
+      {
+        cookies: {
+          getAll: () =>
+            syntheticSession.storageState.cookies.map(({ name, value }) => ({
+              name,
+              value,
+            })),
+          setAll: () => undefined,
+        },
+      },
+    ).storage.from("heyreach-exports");
+    const created = await fixture.perform(async (upload) => {
+      const result = await storage.upload(
+        upload.artifact.objectPath,
+        new TextEncoder().encode(upload.utf8Csv),
+        { contentType: "text/csv", upsert: false },
+      );
+      expect(result.error).toBeNull();
+      return { outcome: "uploaded" };
+    });
+    if (created.outcome !== "created")
+      throw new Error("Synthetic export did not commit");
+    expect(
+      (
+        await page.request.get(
+          `/roles/${randomUUID()}/outreach/exports/${created.receipt.exportId}`,
+        )
+      ).status(),
+    ).toBe(404);
+    await revokeMember();
+    const response = await page.request.get(
+      `/roles/${fixture.roleId}/outreach/exports/${created.receipt.exportId}`,
+      { maxRedirects: 0 },
+    );
+    expect([303, 307]).toContain(response.status());
+    expect(response.headers()["location"]).toContain("not-authorized");
+    expect(response.headers()["content-type"] ?? "").not.toContain("text/csv");
+    expect(
+      (await storage.download(created.receipt.artifact.objectPath)).error,
+    ).not.toBeNull();
+  });
+});

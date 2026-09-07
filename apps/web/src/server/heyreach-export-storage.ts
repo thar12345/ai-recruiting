@@ -40,7 +40,7 @@ const downloadSchema = z.strictObject({
 });
 
 /**
- * M6 must supply an active-pair protected read of a COMMITTED export joined to
+ * The M6 web handle supplies an active-pair protected read of a COMMITTED export joined to
  * its same-Role/Company artifact. Archived committed history remains readable.
  * A structurally coherent descriptor cannot prove that SQL association by itself.
  */
@@ -88,7 +88,7 @@ export type HeyReachExportDownloadResult =
   | Readonly<{
       outcome: "downloaded";
       descriptor: HeyReachExportDownloadDescriptor;
-      /** Immutable original bytes. The future Route Handler streams body.stream(). */
+      /** Immutable original bytes. The attachment Route Handler streams body.stream(). */
       body: Blob;
       headers: Readonly<{
         "Content-Type": "text/csv";
@@ -191,7 +191,7 @@ function apiStatus(result: unknown): number | null {
 }
 
 /**
- * Disconnected preparation. M6 must create private INSERT/SELECT-only policies:
+ * The M6 action and attachment route use private INSERT/SELECT-only policies:
  * insert admits a fresh scoped path before metadata commit; select admits only
  * committed artifacts. No upload readback can bypass that orphan-read refusal.
  * This factory creates no client until an authorized operation is invoked.
@@ -316,7 +316,7 @@ export function createHeyReachExportStorage(
         outcome: "downloaded",
         descriptor,
         body: new Blob([bytes], { type: "text/csv" }),
-        // The future route adds its protected Role-slug/date attachment filename.
+        // The route adds its protected Role-slug/date attachment filename.
         headers: Object.freeze({
           "Content-Type": "text/csv",
           "Cache-Control": "private, no-store",

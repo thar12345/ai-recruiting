@@ -19,7 +19,7 @@ import {
   type CampaignPublicationActor,
 } from "./campaign-publication.ts";
 
-/** Must match the future private Storage bucket and protected commit limit. */
+/** Matches the private Storage bucket and protected commit limit. */
 export const heyReachExportMaximumBytes = 5 * 1024 * 1024;
 
 export type HeyReachExportQuery = Readonly<{

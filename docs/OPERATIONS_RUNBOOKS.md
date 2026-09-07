@@ -1311,3 +1311,29 @@ Operations are launch-ready only when:
 - production account ownership/MFA/recovery and credential rotation are documented;
 - client/CPL communication ownership exists for provider or outreach-impacting incidents;
 - unresolved legal retention/encryption decisions are closed before real Candidate PII/outreach.
+
+### HeyReach export M6 preflight and recovery
+
+Before applying `20260907103253_heyreach_export.sql`, an authorized database
+operator must verify whether `app.exports` contains any rows. No checked writer
+predates M6, but that is not evidence about a hosted database. The migration
+fails atomically with a fixed content-free precondition error if any row exists;
+do not bypass the check, delete history, invent a request UUID/hash or infer the
+original scope from row membership. Preserve the database and obtain a reviewed
+legacy-data migration plan. An empty database follows the ordinary migration
+path, creating the private bucket and required columns in one transaction.
+
+`heyreach-exports` is an exported private Storage bucket in
+`infrastructure/backups/production-classification.json`. Recovery must restore
+its exact original bytes and exported `file_artifacts`, `exports`, and
+`export_rows` metadata together. Migrations recreate the bucket policies,
+canonical helpers and three immutable triggers; a disposable owner-controlled
+restore may use the existing restore tooling, never an application runtime
+bypass. Confirm the stored size/hash, same-Role download and denied orphan
+SELECT/UPDATE/DELETE after recovery. An orphan upload is retained and unreadable;
+a lost commit response or replay loser is never permission to delete it.
+No retention cleanup or HeyReach provider activation is part of M6.
+
+The M6 source changes are subject to local SQL/Storage, concurrency, drift and
+backup acceptance before release. This preflight rule does not assert that a
+hosted row, bucket or account has been inspected or changed.

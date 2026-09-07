@@ -817,6 +817,8 @@ model exports {
   format_version       Int
   created_by_member_id String         @db.Uuid
   created_at           DateTime       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  idempotency_key      String         @db.Uuid
+  request_hash         String
   export_rows          export_rows[]
   campaigns            campaigns      @relation(fields: [campaign_id, role_id, company_id], references: [id, role_id, company_id], onUpdate: NoAction, map: "exports_campaign_id_fkey")
   companies            companies      @relation(fields: [company_id], references: [id], onUpdate: NoAction)
@@ -825,6 +827,7 @@ model exports {
   roles                roles          @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "exports_role_id_fkey")
 
   @@unique([id, campaign_id], map: "exports_id_campaign_key")
+  @@unique([campaign_id, idempotency_key], map: "exports_campaign_request_key")
   @@schema("app")
 }
 

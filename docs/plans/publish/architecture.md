@@ -608,10 +608,11 @@ descending; a refusal has only its null header. Its repository receives the
 Role ID from the Members coordinator's protected base result, alongside the
 actor pair, on the same read-only transaction handle. Enrichment and Sending
 facet query shapes remain unchanged. The Storage helper uses only validated
-committed descriptors and actual bounded streamed bytes; the future route adds
-an attachment filename derived from protected Role title/export time, not from
-browser-supplied metadata. Neither this prepared repository nor Storage helper
-is a mounted route or proof of M6 SQL/Storage enforcement.
+committed descriptors and actual bounded streamed bytes. The M6 source now composes
+the repository and SSR helper through the guarded action and attachment route;
+the filename derives from protected Role title/export time, never browser metadata.
+PUB08 still owns the sheet/control. This source wiring is not proof of actual
+M6 SQL/Storage enforcement; the local acceptance gates remain required.
 
 **Download.** `apps/web/src/app/(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts`:
 `requireActiveMember` (redirects on failure, fine for an `<a>`); 404 when the

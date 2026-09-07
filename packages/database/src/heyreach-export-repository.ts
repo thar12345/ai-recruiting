@@ -166,8 +166,8 @@ function historyRow(
 }
 
 /**
- * Prepared M6 function-only adapter: no production handle composes this yet.
- * SQL, grants and actual concurrency/Storage acceptance must land after M5.
+ * M6 function-only adapter. The web handle composes protected reads/commands;
+ * Storage transport remains outside every database transaction.
  * SQL derives request hashes and repeats all eligibility/set/URL checks under
  * locks. Local validation cannot replace that protected serialization barrier.
  */

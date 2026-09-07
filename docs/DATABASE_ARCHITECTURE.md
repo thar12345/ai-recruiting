@@ -286,10 +286,28 @@ Indexes: `imports(company_id, created_at DESC)`, `import_rows(import_id, status)
 
 Audit one-click HeyReach exports without making the CSV canonical.
 
-- `exports`: `id`, `type` (`heyreach_candidates`), `company_id`, `role_id`, `campaign_id`, `file_artifact_id`, `format_version`, `created_by_member_id`, `created_at`.
+- `exports`: `id`, `type` (`heyreach_candidates`), `company_id`, `role_id`, `campaign_id`, `file_artifact_id`, `format_version`, `created_by_member_id`, `created_at`, `idempotency_key` (UUID), `request_hash` (canonical format/Role/scope SHA-256); UQ `(campaign_id, idempotency_key)`.
 - `export_rows`: `id`, `export_id`, copied `campaign_id`, `row_number`, `candidacy_id`, `campaign_membership_id`, `linkedin_url_snapshot`, `created_at`; UQ `(export_id, row_number)` and `(export_id, candidacy_id)`. Composite FKs require the row's Export and Campaign Membership to agree on Campaign and Candidacy.
 
-The generated CSV has short retention. Membership and message records remain the source of truth.
+M6 (`20260907103253_heyreach_export`) makes exports and their row snapshots
+immutable. The CSV is an original-byte artifact in the private `heyreach-exports`
+bucket (`retention_class = engagement`); no expiry, deletion or orphan sweeper
+is implemented. A future retention change needs its own reviewed recovery and
+unknown-commit contract. Membership and message records remain operational
+truth; downloading an export never regenerates it from those current rows.
+
+The five protected export functions validate the active Member pair and exact
+Role. Same-key replay precedes current eligibility; commit serializes on the
+campaign, locks Person/descendant rows in the shared order and compares the
+complete ordered membership/normalized-URL snapshot. Automatic campaign/batch
+scope excludes prior exported members; explicit one-member scope can re-export
+LinkedIn-only or bounced members. Missing URLs are named skips. No suppression,
+publication or email state is changed and no outbox or provider call is made.
+
+The upgrade refuses any unexpected pre-existing `exports` row before adding
+required identity columns; no original scope or request identity is fabricated.
+See the [M6 preflight and recovery rule](./OPERATIONS_RUNBOOKS.md#heyreach-export-m6-preflight-and-recovery)
+and [exact SQL/Storage catalogue](./SUPABASE_IMPLEMENTATION.md#storage-implementation).
 
 ### 3. Versioned Brains and AI provenance
 
