@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
 it("imports and exercises the strict fake in plain Node while the real transport stays server-only", () => {
@@ -33,8 +34,8 @@ it("imports and exercises the strict fake in plain Node while the real transport
   `,
     ],
     {
-      cwd: process.cwd(),
-      env: { ...process.env, NODE_OPTIONS: "" },
+      cwd: fileURLToPath(new URL("../", import.meta.url)),
+      env: { NODE_OPTIONS: "" },
       encoding: "utf8",
       timeout: 10_000,
     },

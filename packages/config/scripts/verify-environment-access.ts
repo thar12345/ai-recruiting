@@ -83,6 +83,11 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 ]);
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
+  // Launch only the current Node binary; this test supplies an empty child environment.
+  [
+    "packages/testkit/test/contact-enrichment-node.test.ts",
+    new Set(["execPath"]),
+  ],
   ["apps/web/e2e/authenticated-test.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness.ts", new Set(["exit", "once", "send"])],
