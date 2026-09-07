@@ -1,7 +1,7 @@
 # Provena OS Inngest and Integration Contracts
 
 **Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, the A4 Strategy generation/agent lane, campaign copy drafting, the Instantly provider reconciler, and the Instantly sending provisioner are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3/A4 sets, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`, and `dispatch-a4-strategy-outbox-v1` claims exactly the Strategy generation and agent-response events. A4 registers fenced generation and agent workers plus reviewed OpenAI adapters selected independently by default-off capability gates and the shared workflows key; missing either operand keeps the unavailable port. Its reviewed prompts remain inactive, only test factories inject deterministic fakes, and no hosted A4 provider was activated or called. Synchronous Strategy edit, approval, readiness, proposal reject, and proposal confirmation make no provider call. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. `provision-role-sending-v1` consumes Role-sending setup and add-mailbox events through idempotently fenced provider effects; without `INSTANTLY_API_KEY` the order fails closed as `provider_not_configured`. The capability-specific dispatchers cannot claim Outreach or Engineer B events. `provena/campaign-copy.draft.requested.v1` is claimed by the generic dispatcher, because it is neither an A2, A3 nor A4 event, and consumed by `draft-campaign-copy-v1` with five retries and four-total/one-per-Role concurrency. Its whole attempt is one `step.run`, because the prompt it builds carries both Brains, the job description and the CPL's redraft complaint, and Inngest persists step inputs and outputs; the event carries the job id alone and everything else is reloaded inside the claim. It makes one OpenAI Responses request with strict Structured Outputs, `store: false`, `maxRetries: 0`, a thirty-second deadline and no tools, and persists no version when the output fails the schema, the copy policy or the grounding validator. `onFailure` dead-letters the draft as `workflow_retries_exhausted`. Without `OPENAI_API_KEY` it fails closed as `configuration_unavailable` and no request is made. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
-**Last updated:** September 5, 2026<br>
+**Last updated:** September 7, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
 This document constrains future feature implementations. The separate workflow
@@ -203,7 +203,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
 | `draft-campaign-copy-v1` (live)                 | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                            |
 | `generate-strategy-v1`                          | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                            |
-| `respond-to-strategy-message-v1`                | Strategy-agent event                                | interactive | 5       | 10 total; 1 per Role                           |
+| `respond-to-strategy-message-v1`                | Strategy-agent event                                | interactive | 5       | 4 total; 1 per Role                            |
 | `execute-sourcing-run-v1`                       | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
 | `evaluate-candidates-v1`                        | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
 | `enrich-publication-v1`                         | publication event                                   | integration | 8       | 10 total; 2 per Company/provider               |
@@ -285,9 +285,12 @@ single sensitive step reloads the pinned Brains, Strategy base, and prompt from
 PostgreSQL. Claim tokens, heartbeats, exact pointer/lock comparisons, and the
 original failed run ID fence completion and terminal handling.
 `respond-to-strategy-message-v1` uses the same registration/fencing sequence at
-interactive concurrency 10 and per-Role concurrency one. Its sensitive step
-reloads the exact private conversation and Strategy history plus every pinned
-base; message text never crosses the event or durable workflow-step boundary.
+interactive concurrency four and per-Role concurrency one. Staging's Inngest
+plan permits at most five concurrent steps, and rejects app registration when
+any function exceeds that limit. Inngest also enforces the account's shared
+ceiling across functions. The agent's sensitive step reloads the exact private
+conversation and Strategy history plus every pinned base; message text never
+crosses the event or durable workflow-step boundary.
 The built route selects each reviewed OpenAI adapter independently only when
 `A4_STRATEGY_GENERATION_AI_ENABLED` or
 `A4_STRATEGY_AGENT_AI_ENABLED`, respectively, is exactly `1` and

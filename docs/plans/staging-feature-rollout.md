@@ -8,7 +8,7 @@
 | Target                   | Existing staging only                      |
 | Target branch            | `main`                                     |
 | Verified repository base | `9bd06cefa8b7f7d51907e24c0560e63782d31cc5` |
-| Last verified            | 2026-09-06                                 |
+| Last verified            | 2026-09-07                                 |
 | Review cadence           | Before each hosted mutation and release    |
 
 ## Outcome
@@ -27,16 +27,16 @@ enable the implemented Brain, Strategy, and campaign-copy AI features.
   the reviewed Strategy prompts are active and a synthetic AI journey succeeds.
 - No production resource, local product data, or real outreach is changed.
 
-## Current evidence
+## Initial preflight evidence
 
 - `git pull --ff-only origin main` advanced the clean checkout to the base above.
 - The last successful staging release is run `33801039420`, SHA
   `ef69c6a30f285d3828c4f27fd2e954d435072b57`.
-- Hosted migrations stop at `20260904040000`; current code requires head
-  `20260906070000` and minimum runtime `20260904200000`.
+- Hosted migrations initially stopped at `20260904040000`; current code requires
+  head `20260906070000` and minimum runtime `20260904200000`.
 - The checked additive release refuses this contract-floor transition, both at
   serving-runtime preflight and in the hosted database provisioner.
-- Hosted counts are zero for Members, Roles, Companies, sending domains,
+- Initial hosted counts were zero for Members, Roles, Companies, sending domains,
   mailboxes, Role Brain versions, job runs, and outbox events.
 - Initial hosted Auth had no Google client or admission hook and a localhost
   site URL. It now has the exact staging origin/callback, admission hook and
@@ -47,8 +47,26 @@ enable the implemented Brain, Strategy, and campaign-copy AI features.
   all three configured operators use its domain. The staging Supabase callback
   is saved and the local callback remains present.
 - The workflows-local OpenAI credential was transferred directly into the staging
-  GitHub secret store; both staging Strategy variables were set to `1`. No
-  deployment has consumed these values yet.
+  GitHub secret store; both staging Strategy variables were set to `1`.
+
+## Release evidence
+
+- The operator merged PR `296` to `main` at
+  `ff76ef906f6ab425d352858d149227f01fc3d268`. Exact-merge CI `34070581355`
+  and Database `34070581382` passed before release dispatch.
+- Release `34071950395` used `bootstrap_foundation=false` and
+  `empty_staging_contract_upgrade=true`. It upgraded the database to head
+  `20260906070000` and minimum runtime `20260904200000`.
+- Attempt one stopped on a Vercel upload response containing HTML where the CLI
+  expected JSON; no candidate was created. Attempt two deployed and promoted
+  workflow candidate `dpl_DkfrbwpBPgWyK77tJrEW7dTyKrMB` and passed its readiness
+  checks, then stopped on an Inngest HTTP 422 registration rejection.
+- The staging Inngest app reports that Strategy-agent concurrency ten exceeds
+  the account plan's limit of five. The follow-up fix lowers this function to
+  four total, preserving one per Role, and updates its checked policy test.
+- Web cutover, the hosted canary, prompt activation, Member setup, Google
+  admission, and AI acceptance are still pending. Recovery must move forward;
+  the old application contract is no longer compatible with the database.
 
 ## Scope and constraints
 
@@ -77,18 +95,17 @@ change and validation before asking for that final action.
 
 ## Rollout and recovery
 
-The current normal release cannot safely cross the contract floor. Do not
-dispatch it expecting a successful deployment or use the consumed bootstrap
-exception. For a contract upgrade, build before mutation and recover forward to
-the verified new candidates if the old applications no longer support the
-database. Preserve all migration and audit history. Google sign-in stays closed
-until final verification.
+The contract floor has advanced. Resume the explicit empty-staging upgrade
+after merging the concurrency fix; do not use the consumed bootstrap exception
+or restore an incompatible old runtime. Preserve all migration and audit
+history. Google sign-in stays closed until final verification.
 
 ## Open decisions
 
 - The operator authorized reuse of the local Google OAuth client. Its staging
   Supabase callback is saved in Google Cloud; the local callback is preserved.
-- The contract-upgrade path needs final validation and human merge before dispatch.
+- The Strategy-agent concurrency fix needs validation and human merge before
+  the next release dispatch.
 
 ## Validation evidence
 
@@ -101,6 +118,10 @@ including 1,179 script tests, all package/application unit tests, and both app
 builds. The original checkout's private Google overlay was preserved; it is
 intentionally different from the default Auth configuration asserted by the
 static contract test. Read-only hosted emptiness, parameterized query, and
-admission-hook checks passed. The PR's GitHub CI and Database runs remain pending.
-No release, hosted migration, membership change, prompt activation, or paid
-provider smoke has been performed in this task yet.
+admission-hook checks passed. PR `296` CI `34069154228` and Database
+`34069154248` passed, followed by both merged-main checks listed above.
+The concurrency follow-up's targeted Strategy-agent suite passed all 13 tests.
+Its `pnpm check` passed in an isolated checkout with the committed Supabase
+defaults, including all test suites and both app builds. The private local
+Google configuration and data are preserved. Exact-PR GitHub CI and Database
+checks will provide browser and database/foundation evidence before merge.
