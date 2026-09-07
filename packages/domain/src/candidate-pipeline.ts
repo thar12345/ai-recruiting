@@ -212,7 +212,13 @@ export function evaluateCandidateTransition(
   }
 
   const sourceType = trim(intent.sourceType);
-  if (sourceType === "") {
+  if (
+    sourceType === "" ||
+    (intent.to === "published" &&
+      (sourceType !== "campaign_membership" ||
+        intent.sourceId === null ||
+        trim(intent.sourceId) === ""))
+  ) {
     return Object.freeze({ error: sourceRequired, ok: false });
   }
 

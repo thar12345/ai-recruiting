@@ -107,7 +107,7 @@ insert into app.contact_methods (
 );
 
 -- These are upstream-only synthetic fixtures. No production publication door
--- exists. One Person appears in four target Roles, another Company and a
+-- is used by this fixture. One Person appears in four target Roles, another Company and a
 -- completed-control Role; each candidacy has its real legal history.
 create temporary table m1_members (
   slot integer primary key,
@@ -157,10 +157,10 @@ insert into app.candidacies (
 select candidacy_id, role_id, '00000000-0000-4000-8000-000000003731',
   'published', state_event_id, now() from m1_members;
 insert into app.campaign_publication_batches (
-  id, campaign_id, campaign_version_id, published_by_member_id, idempotency_key, confirmed_at
+  id, campaign_id, campaign_version_id, published_by_member_id, idempotency_key, confirmed_at, request_hash
 )
 select batch_id, campaign_id, version_id, '00000000-0000-4000-8000-000000003711',
-  'm1-fixture-' || slot, now() from m1_members;
+  'm1-fixture-' || slot, now(), private.campaign_publication_request_hash(array[candidacy_id]) from m1_members;
 insert into app.campaign_memberships (
   id, campaign_id, campaign_version_id, publication_batch_id, candidacy_id, role_id,
   person_id, status, selected_contact_method_id, linkedin_only_at, published_at

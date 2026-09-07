@@ -221,6 +221,19 @@ Provena's own rows: `private.check_sending_domain_availability` exists and has
 an adapter, but nothing calls it, and it must not be described as the check the
 dialog performs.
 
+The protected Publish command now exists in PostgreSQL, but has no public web
+action. `private.publish_campaign_members` locks approval and contact-safety
+operands, checks exact-current client review, and writes one immutable batch,
+eligible memberships, membership-sourced pipeline events and one IDs-only
+enrichment outbox intent atomically. Exact selection replay returns the prior
+batch; a changed selection under the same key is refused. The transition command
+requires the matching Membership source before a Candidacy can become published.
+Ready, Members and batch reads are active-Member scoped, and the Members adapter
+coordinates one repeatable-read, read-only connection with savepoints for
+independently unavailable reads. Counts and batch summaries remain available
+independently of page rows. Per-Member batch dismissal preserves history. No
+production candidate creation command, enrichment consumer or Publish button is wired yet.
+
 ### Roles home and the Role overview
 
 The Roles home is a read-only exception: its lifecycle tabs, event-derived
@@ -406,8 +419,12 @@ person writes through `private.apply_company_suppression` and
 `private.find_active_company_suppressions`. Applying suppression sets both the
 blocked Membership status and `blocked_reason = 'suppressed'`. Dormant Campaign
 Memberships now enforce the five closed blocked reasons and a cleared selection
-for `email_bounced`; the two unused personalization columns are removed. No
-Publish command, enrichment consumer or send path is activated by those checks.
+for `email_bounced`; the two unused personalization columns are removed.
+Publish and suppression share bounded SQL/TypeScript identifier normalization.
+Suppression finds every matching Person, holds the strong Company guard before
+sorted Person/contact-safety and descendant locks, and scopes Membership changes
+to that Company. The existing Person-wide dormant enrollment cascade still awaits Sending's final replacement;
+no provider stop or email-send path is activated here.
 The Company page's sending register
 is a read-only projection of the same stored domains and mailboxes the Outreach
 tab sets up; setup belongs to a Role, so the register records and never orders.

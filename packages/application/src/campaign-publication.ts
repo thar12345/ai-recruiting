@@ -117,3 +117,14 @@ export async function prepareHeyReachExportRequest(
         }),
       });
 }
+
+export interface PublicationBatchDismissalPort {
+  readonly dismissPublicationBatchSummary: (
+    command: CampaignPublicationActor & Readonly<{ batchId: string }>,
+  ) => Promise<
+    Readonly<{
+      outcome:
+        "dismissed" | "already_dismissed" | "not_found" | "actor_forbidden";
+    }>
+  >;
+}

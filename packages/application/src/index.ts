@@ -751,6 +751,7 @@ export {
   type PublicationPreparation,
   type PublishCampaignMembersCommand,
   type PublishCampaignMembersPort,
+  type PublicationBatchDismissalPort,
   type PublishCampaignMembersResult,
   type ReadyPoolMember,
   type ReadyPoolPort,

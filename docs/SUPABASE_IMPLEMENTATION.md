@@ -408,8 +408,9 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260907020840`, which adds dormant membership coherence
-and the publication safety phase. The web minimum stays `20260906070000` for the
+The checked maximum is `20260907023923`, which adds protected publication,
+normalized suppression, Membership-sourced transitions and scoped snapshot reads.
+The web minimum stays `20260906070000` for the
 persisted Role intake projection. The database runtime floor and worker minimum are
 `20260904200000`. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
@@ -1153,6 +1154,13 @@ Create the reusable infrastructure foundation in this order:
     copy columns and adding the publication safety phase. Existing Company
     suppression writes a coherent blocked reason; no Publish command, provider
     consumer or send path is activated. Only the checked maximum advances.
+33. the protected Publish revision `20260907023923`, adding immutable selection
+    hashes and exclusions, per-Member batch dismissal, atomic publication/replay,
+    normalized all-Person suppression matching and the Membership transition
+    source guard. Active-Member Ready/Members/batch reads support one read-only
+    snapshot with independent optional-read savepoints. The generic enrichment
+    intent is registered, but no public Publish action or consumer is wired.
+    Only the checked maximum advances; web, worker and database minima stay put.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

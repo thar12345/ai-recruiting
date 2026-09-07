@@ -1,6 +1,6 @@
 begin;
 
-select plan(27);
+select plan(30);
 
 select ok(
   exists (
@@ -314,6 +314,32 @@ where event_row.candidacy_id = pg_temp.fixture_candidacy()
 \gset
 
 select pg_temp.move('published', 'publication_batch', null, null, null)
+  as unsourced_publish_outcome \gset
+select pg_temp.move('published', 'campaign_membership', '00000000-0000-4000-8000-000000000799', null, null)
+  as missing_member_outcome \gset
+select pg_catalog.count(*)::integer as unsourced_event_count from app.candidate_state_events
+where candidacy_id = pg_temp.fixture_candidacy() \gset
+
+-- Owner-only upstream fixture establishes the immutable source before the move.
+insert into app.campaigns(id, company_id, role_id, status, created_by_member_id)
+values('00000000-0000-4000-8000-000000000791', '00000000-0000-4000-8000-000000000702',
+  '00000000-0000-4000-8000-000000000703', 'draft', '00000000-0000-4000-8000-000000000701');
+insert into app.campaign_versions(id, campaign_id, company_id, version_number, schema_version,
+  created_by_member_id, origin, content_hash)
+values('00000000-0000-4000-8000-000000000792', '00000000-0000-4000-8000-000000000791',
+  '00000000-0000-4000-8000-000000000702', 1, 1, '00000000-0000-4000-8000-000000000701',
+  'cpl_edited', private.campaign_sequence_content_hash('[]'::jsonb));
+insert into app.campaign_publication_batches(id, campaign_id, campaign_version_id, published_by_member_id,
+  idempotency_key, confirmed_at, request_hash)
+values('00000000-0000-4000-8000-000000000793', '00000000-0000-4000-8000-000000000791',
+  '00000000-0000-4000-8000-000000000792', '00000000-0000-4000-8000-000000000701',
+  'pipeline-membership-fixture', now(), private.campaign_publication_request_hash(array[pg_temp.fixture_candidacy()]));
+insert into app.campaign_memberships(id, campaign_id, campaign_version_id, publication_batch_id,
+  candidacy_id, role_id, person_id, published_at)
+values('00000000-0000-4000-8000-000000000794', '00000000-0000-4000-8000-000000000791',
+  '00000000-0000-4000-8000-000000000792', '00000000-0000-4000-8000-000000000793', pg_temp.fixture_candidacy(),
+  '00000000-0000-4000-8000-000000000703', '00000000-0000-4000-8000-000000000704', now());
+select pg_temp.move('published', 'campaign_membership', '00000000-0000-4000-8000-000000000794', null, null)
   as publish_outcome \gset
 select pg_temp.move('replied', 'reply', null, null, null)
   as reply_outcome \gset
@@ -451,6 +477,10 @@ select is(
   2,
   'the replay wrote no second event'
 );
+
+select is(:'unsourced_publish_outcome'::text, 'source_conflict', 'publication refuses the old unsourced batch vocabulary');
+select is(:'missing_member_outcome'::text, 'source_conflict', 'publication refuses a nonexistent membership');
+select is(:unsourced_event_count, 2, 'refused publication changes no pipeline history');
 
 select is(
   :'publish_outcome'::text,

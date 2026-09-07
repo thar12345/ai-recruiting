@@ -914,7 +914,7 @@ values (
 -- `published` the way the product would take it there.
 insert into app.candidate_state_events (
   id, candidacy_id, sequence_number, role_id, company_id,
-  from_state, to_state, actor_kind, actor_member_id, source_type, occurred_at
+  from_state, to_state, actor_kind, actor_member_id, source_type, source_id, occurred_at
 )
 values
   (
@@ -928,25 +928,35 @@ values
     'system',
     null,
     'pgtap-launch-gate',
+    null,
     pg_catalog.transaction_timestamp()
+  ),
+  (
+    '00000000-0000-4000-8000-0000000029c5',
+    '00000000-0000-4000-8000-000000002992', 2,
+    '00000000-0000-4000-8000-000000002931',
+    '00000000-0000-4000-8000-000000002921', 'surfaced', 'cpl_approved',
+    'member', '00000000-0000-4000-8000-000000002911',
+    'pgtap-launch-gate', null, pg_catalog.transaction_timestamp()
   ),
   (
     '00000000-0000-4000-8000-000000002993',
     '00000000-0000-4000-8000-000000002992',
-    2,
+    3,
     '00000000-0000-4000-8000-000000002931',
     '00000000-0000-4000-8000-000000002921',
-    'surfaced',
+    'cpl_approved',
     'published',
     'member',
     '00000000-0000-4000-8000-000000002911',
-    'pgtap-launch-gate',
+    'campaign_membership',
+    '00000000-0000-4000-8000-0000000029c4',
     pg_catalog.transaction_timestamp()
   );
 
 insert into app.campaign_publication_batches (
   id, campaign_id, campaign_version_id, published_by_member_id,
-  idempotency_key, confirmed_at
+  idempotency_key, confirmed_at, request_hash
 )
 values (
   '00000000-0000-4000-8000-000000002994',
@@ -954,14 +964,16 @@ values (
   '00000000-0000-4000-8000-0000000029a5',
   '00000000-0000-4000-8000-000000002911',
   'launch-gate-fixture-publication',
-  pg_catalog.transaction_timestamp()
+  pg_catalog.transaction_timestamp(),
+  private.campaign_publication_request_hash(array['00000000-0000-4000-8000-000000002992'::uuid])
 );
 
 insert into app.campaign_memberships (
-  campaign_id, campaign_version_id, publication_batch_id, candidacy_id,
+  id, campaign_id, campaign_version_id, publication_batch_id, candidacy_id,
   role_id, person_id, status, published_at
 )
 values (
+  '00000000-0000-4000-8000-0000000029c4',
   '00000000-0000-4000-8000-000000002961',
   '00000000-0000-4000-8000-0000000029a5',
   '00000000-0000-4000-8000-000000002994',

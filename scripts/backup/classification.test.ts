@@ -57,7 +57,14 @@ test("loads the checked production classification", () => {
       name: "app.strategy_ai_submission_policies",
     },
   ]);
-  assert.equal(exported.length, 99);
+  assert.equal(exported.length, 100);
+  assert.deepEqual(
+    exported.find(({ name }) => name === "app.campaign_batch_dismissals"),
+    {
+      disposition: "exported",
+      name: "app.campaign_batch_dismissals",
+    },
+  );
   assert.equal(
     exported.every(({ name }) => name.startsWith("app.")),
     true,
