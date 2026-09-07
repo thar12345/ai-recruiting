@@ -1,0 +1,1078 @@
+import { describe, expect, it, vi } from "vitest";
+import type {
+  ProviderCampaignSerialization,
+  SendingCampaignDay,
+} from "@provena/application";
+import {
+  createInstantlyReplySync,
+  createInstantlySendingCampaign,
+  type InstantlyCampaignTelemetryEvent,
+} from "../../src/outreach/instantly/index.ts";
+import {
+  API_KEY,
+  context,
+  createFakeFetch,
+  jsonResponse,
+  type FakeRoute,
+} from "./support.ts";
+
+const CAMPAIGN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const INBOX = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const LEAD = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const ENROLLMENT = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const NEXT = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const EMAIL = "candidate@example.invalid";
+const MAILBOX = "sender@example.invalid";
+const URL = "https://hooks.example.invalid/api/webhooks/instantly/test";
+const SECRET = "synthetic-webhook-secret";
+const FROM = "2026-09-07T00:00:00Z";
+const THROUGH = "2026-09-08T00:00:00Z";
+const NAME = `provena:${CAMPAIGN}:${INBOX}`;
+const DAY: SendingCampaignDay = {
+  policyDay: "2026-09-07",
+  timezone: "America/Chicago",
+  from: "08:00",
+  to: "16:00",
+  totalDailyLimit: 30,
+};
+const COPY: ProviderCampaignSerialization = {
+  serializerVersion: "sending-copy-v1",
+  sourceVersionId: CAMPAIGN,
+  senderSnapshot: {
+    inboxId: INBOX,
+    firstName: "Synthetic",
+    lastName: "Sender",
+    title: "Recruiter",
+    companyName: "Example",
+  },
+  roleTitle: "Engineer",
+  sourceSteps: [
+    { sourceStepId: CAMPAIGN, position: 1, dayOffset: 0 },
+    { sourceStepId: INBOX, position: 2, dayOffset: 3 },
+  ],
+  sequences: [
+    {
+      steps: [
+        {
+          type: "email",
+          delay: 3,
+          delay_unit: "days",
+          variants: [{ subject: "Hello", body: "<p>Hello {{firstName}}</p>" }],
+        },
+        {
+          type: "email",
+          delay: 0,
+          delay_unit: "days",
+          variants: [{ subject: "", body: "<p>Following up</p>" }],
+        },
+      ],
+    },
+  ],
+  payloadSha256: "a".repeat(64),
+};
+const PAGE = { cursor: null, previousCursors: [], limit: 10 };
+const MAIL_PAGE = {
+  ...PAGE,
+  campaignId: CAMPAIGN,
+  mailboxEmail: MAILBOX,
+  createdFrom: FROM,
+  createdThrough: THROUGH,
+};
+function campaign(overrides: Record<string, unknown> = {}) {
+  return {
+    id: CAMPAIGN,
+    name: NAME,
+    status: 0,
+    email_list: [MAILBOX],
+    daily_limit: 30,
+    daily_max_leads: 30,
+    stop_on_reply: true,
+    open_tracking: false,
+    link_tracking: false,
+    insert_unsubscribe_header: false,
+    sequences: COPY.sequences,
+    campaign_schedule: {
+      start_date: DAY.policyDay,
+      end_date: DAY.policyDay,
+      schedules: [
+        {
+          name: "day",
+          timezone: DAY.timezone,
+          timing: { from: DAY.from, to: DAY.to },
+          days: { "1": true },
+        },
+      ],
+    },
+    ...overrides,
+  };
+}
+function lead(overrides: Record<string, unknown> = {}) {
+  return {
+    id: LEAD,
+    campaign: CAMPAIGN,
+    email: EMAIL,
+    status: 1,
+    email_reply_count: 0,
+    lt_interest_status: null,
+    payload: { provena_enrollment_id: ENROLLMENT },
+    status_summary: {},
+    ...overrides,
+  };
+}
+function mail(overrides: Record<string, unknown> = {}) {
+  return {
+    id: LEAD,
+    message_id: "<synthetic@example.invalid>",
+    thread_id: "provider-thread",
+    campaign_id: CAMPAIGN,
+    lead_id: LEAD,
+    lead: EMAIL,
+    eaccount: MAILBOX,
+    timestamp_created: "2026-09-07T10:00:00Z",
+    timestamp_email: "2026-09-07T09:59:58Z",
+    subject: "Synthetic mail",
+    from_address_email: EMAIL,
+    to_address_email_list: MAILBOX,
+    body: { text: "Synthetic body", html: "<p>Synthetic body</p>" },
+    step: "1",
+    ue_type: 2,
+    ...overrides,
+  };
+}
+function webhook(overrides: Record<string, unknown> = {}) {
+  return {
+    id: INBOX,
+    campaign: null,
+    target_hook_url: URL,
+    event_type: "all_events",
+    status: 1,
+    headers: { Authorization: `Bearer ${SECRET}` },
+    ...overrides,
+  };
+}
+function harness(route: FakeRoute) {
+  const transport = createFakeFetch(route);
+  const events: InstantlyCampaignTelemetryEvent[] = [];
+  return {
+    ...transport,
+    events,
+    adapter: createInstantlySendingCampaign({
+      apiKey: API_KEY,
+      fetchApi: transport.fetchApi,
+      telemetry: { record: (event) => events.push(event) },
+    }),
+  };
+}
+
+describe("campaign contracts over the pinned SDK", () => {
+  it("creates inactive with one mailbox, exact canonical copy and a total day allowance", async () => {
+    const h = harness(() => jsonResponse(campaign()));
+    const result = await h.adapter.createCampaign(
+      { name: NAME, mailboxEmail: MAILBOX, copy: COPY, day: DAY },
+      context(),
+    );
+    expect(result).toMatchObject({
+      outcome: "accepted",
+      value: { status: "draft", day: DAY },
+    });
+    expect(h.requests).toHaveLength(1);
+    expect(h.requests[0]).toMatchObject({
+      method: "POST",
+      body: {
+        name: NAME,
+        email_list: [MAILBOX],
+        sequences: COPY.sequences,
+        daily_limit: 30,
+        daily_max_leads: 30,
+        stop_on_reply: true,
+        open_tracking: false,
+        link_tracking: false,
+        insert_unsubscribe_header: false,
+        campaign_schedule: {
+          start_date: "2026-09-07",
+          end_date: "2026-09-07",
+          schedules: [
+            {
+              name: "Provena authorized day",
+              timezone: "America/Chicago",
+              timing: { from: "08:00", to: "16:00" },
+              days: {
+                "0": false,
+                "1": true,
+                "2": false,
+                "3": false,
+                "4": false,
+                "5": false,
+                "6": false,
+              },
+            },
+          ],
+        },
+      },
+    });
+    expect(h.requests[0]?.url.pathname).toBe("/api/v2/campaigns");
+    expect(JSON.stringify(h.requests[0]?.body)).not.toContain("_1");
+  });
+  it.each([1, 2, 3, 999])(
+    "does not certify an unexpectedly non-draft create response %i",
+    async (status) => {
+      const h = harness(() => jsonResponse(campaign({ status })));
+      expect(
+        await h.adapter.createCampaign(
+          { name: NAME, mailboxEmail: MAILBOX, copy: COPY, day: DAY },
+          context(),
+        ),
+      ).toMatchObject({ outcome: "ambiguous" });
+      expect(h.requests).toHaveLength(1);
+    },
+  );
+  it.each([10, 14, 18, 22, 26, 30, 7])(
+    "configures total allowance %i unchanged, never account limits or headroom",
+    async (limit) => {
+      const h = harness(() => jsonResponse(campaign({ daily_limit: limit })));
+      await h.adapter.configureCampaignDay(
+        { campaignId: CAMPAIGN, day: { ...DAY, totalDailyLimit: limit } },
+        context(),
+      );
+      expect(h.requests[0]).toMatchObject({
+        method: "PATCH",
+        body: { daily_limit: limit, daily_max_leads: 30 },
+      });
+      expect(h.requests[0]?.url.pathname).toBe(`/api/v2/campaigns/${CAMPAIGN}`);
+    },
+  );
+  it.each([0, -1, 31, 2.5, NaN])(
+    "refuses an unsupported total allowance %s before HTTP",
+    async (limit) => {
+      const h = harness(() => jsonResponse(campaign()));
+      expect(
+        await h.adapter.configureCampaignDay(
+          { campaignId: CAMPAIGN, day: { ...DAY, totalDailyLimit: limit } },
+          context(),
+        ),
+      ).toMatchObject({
+        outcome: "rejected",
+        errorCode: "provider_request_invalid",
+      });
+      expect(h.requests).toHaveLength(0);
+    },
+  );
+  it.each([
+    { policyDay: "2026-02-30" },
+    { timezone: "not-a-zone" },
+    { from: "16:00", to: "08:00" },
+    { to: "24:00" },
+  ])("refuses malformed day windows %j", async (change) => {
+    const h = harness(() => jsonResponse(campaign()));
+    expect(
+      await h.adapter.configureCampaignDay(
+        { campaignId: CAMPAIGN, day: { ...DAY, ...change } },
+        context(),
+      ),
+    ).toMatchObject({ outcome: "rejected" });
+    expect(h.requests).toHaveLength(0);
+  });
+  it("updates only canonical sequence and safety switches", async () => {
+    const h = harness(() => jsonResponse(campaign()));
+    await h.adapter.updateCampaignSequence(
+      { campaignId: CAMPAIGN, copy: COPY },
+      context(),
+    );
+    expect(h.requests[0]?.body).toEqual({
+      sequences: COPY.sequences,
+      stop_on_reply: true,
+      open_tracking: false,
+      link_tracking: false,
+      insert_unsubscribe_header: false,
+    });
+  });
+  it.each([
+    ["activateCampaign", "activate", 1],
+    ["pauseCampaign", "pause", 2],
+  ] as const)(
+    "%s performs one explicit SDK mutation",
+    async (method, path, status) => {
+      const h = harness(() => jsonResponse(campaign({ status })));
+      expect(await h.adapter[method](CAMPAIGN, context())).toMatchObject({
+        outcome: "accepted",
+        value: { rawStatus: status },
+      });
+      expect(h.requests[0]?.url.pathname).toBe(
+        `/api/v2/campaigns/${CAMPAIGN}/${path}`,
+      );
+      expect(h.requests).toHaveLength(1);
+    },
+  );
+  it("preserves unknown statuses and missing readback operands without ready defaults", async () => {
+    const h = harness(() =>
+      jsonResponse({ id: CAMPAIGN, name: NAME, status: 876 }),
+    );
+    expect(await h.adapter.readCampaign(CAMPAIGN, context())).toMatchObject({
+      outcome: "accepted",
+      value: {
+        status: "unknown",
+        rawStatus: 876,
+        day: null,
+        mailboxEmails: null,
+        dailyLimit: null,
+        stopOnReply: null,
+      },
+    });
+    expect(h.events[0]?.unknownEnumCount).toBe(1);
+  });
+  it("keeps duplicate-name rows for full-traversal create reconciliation", async () => {
+    const h = harness(() =>
+      jsonResponse({
+        items: [campaign(), campaign({ id: INBOX })],
+        next_starting_after: NEXT,
+      }),
+    );
+    expect(
+      await h.adapter.listCampaigns({ ...PAGE, name: NAME }, context()),
+    ).toMatchObject({
+      outcome: "accepted",
+      value: {
+        items: [{ id: CAMPAIGN }, { id: INBOX }],
+        nextCursor: NEXT,
+        pagination: "more",
+      },
+    });
+  });
+  it("refuses a readback for a different campaign", async () => {
+    const h = harness(() => jsonResponse(campaign({ id: INBOX })));
+    expect(await h.adapter.readCampaign(CAMPAIGN, context())).toMatchObject({
+      outcome: "rejected",
+      errorCode: "provider_response_malformed",
+    });
+    expect(await h.adapter.pauseCampaign(CAMPAIGN, context())).toMatchObject({
+      outcome: "ambiguous",
+    });
+  });
+});
+
+describe("campaign-scoped lead contracts", () => {
+  const INPUT = {
+    campaignId: CAMPAIGN,
+    leads: [
+      {
+        enrollmentId: ENROLLMENT,
+        email: EMAIL,
+        firstName: "Synthetic",
+        lastName: null,
+      },
+    ],
+  };
+  it.each([
+    '<a href="https://example.invalid">Synthetic</a>',
+    "&lt;Synthetic&gt;",
+    "&#60;Synthetic",
+    "Ｓｙｎｔｈｅｔｉｃ＜name＞",
+    "A",
+    "  Synthetic",
+    "{first_name}",
+  ])(
+    "refuses unsafe or noncanonical first name %s before HTTP",
+    async (firstName) => {
+      const h = harness(() =>
+        jsonResponse({
+          status: "success",
+          total_sent: 1,
+          leads_uploaded: 1,
+          skipped_count: 0,
+        }),
+      );
+      expect(
+        await h.adapter.addLeads(
+          {
+            ...INPUT,
+            leads: [
+              {
+                enrollmentId: ENROLLMENT,
+                email: EMAIL,
+                firstName,
+                lastName: null,
+              },
+            ],
+          },
+          context(),
+        ),
+      ).toMatchObject({
+        outcome: "rejected",
+        errorCode: "provider_request_invalid",
+      });
+      expect(h.requests).toHaveLength(0);
+    },
+  );
+  it.each(["Élodie", "李明", "محمد", "O'Connor"])(
+    "preserves plain Unicode name %s",
+    async (firstName) => {
+      const h = harness(() =>
+        jsonResponse({
+          status: "success",
+          total_sent: 1,
+          leads_uploaded: 1,
+          skipped_count: 0,
+        }),
+      );
+      expect(
+        await h.adapter.addLeads(
+          {
+            ...INPUT,
+            leads: [
+              {
+                enrollmentId: ENROLLMENT,
+                email: EMAIL,
+                firstName,
+                lastName: "李",
+              },
+            ],
+          },
+          context(),
+        ),
+      ).toMatchObject({ outcome: "accepted" });
+      expect(h.requests[0]?.body).toMatchObject({
+        leads: [{ first_name: firstName, last_name: "李" }],
+      });
+    },
+  );
+  it("refuses unsafe optional surname and contradictory aggregate counts", async () => {
+    const h = harness(() =>
+      jsonResponse({
+        status: "success",
+        total_sent: 1,
+        leads_uploaded: 1,
+        skipped_count: 1,
+      }),
+    );
+    expect(await h.adapter.addLeads(INPUT, context())).toMatchObject({
+      outcome: "ambiguous",
+    });
+    expect(
+      await h.adapter.addLeads(
+        {
+          ...INPUT,
+          leads: [
+            {
+              enrollmentId: ENROLLMENT,
+              email: EMAIL,
+              firstName: "Synthetic",
+              lastName: "<b>Name</b>",
+            },
+          ],
+        },
+        context(),
+      ),
+    ).toMatchObject({
+      outcome: "rejected",
+      errorCode: "provider_request_invalid",
+    });
+    expect(h.requests).toHaveLength(1);
+  });
+  it("writes custom_variables, disables enrichment and preserves count-only uncertainty", async () => {
+    const h = harness(() =>
+      jsonResponse({
+        status: "success",
+        total_sent: 1,
+        leads_uploaded: 1,
+        skipped_count: 0,
+      }),
+    );
+    expect(await h.adapter.addLeads(INPUT, context())).toEqual({
+      outcome: "accepted",
+      value: { requested: 1, uploaded: 1, skipped: 0, created: [] },
+    });
+    expect(h.requests[0]?.body).toEqual({
+      campaign_id: CAMPAIGN,
+      leads: [
+        {
+          email: EMAIL,
+          first_name: "Synthetic",
+          custom_variables: { provena_enrollment_id: ENROLLMENT },
+        },
+      ],
+      verify_leads_on_import: false,
+      skip_if_in_workspace: false,
+      skip_if_in_campaign: false,
+      skip_if_in_list: false,
+    });
+    expect(h.requests[0]?.url.pathname).toBe("/api/v2/leads/add");
+  });
+  it("retains optional per-item receipts but refuses contradictory indices", async () => {
+    const valid = {
+      status: "success",
+      total_sent: 1,
+      leads_uploaded: 1,
+      skipped_count: 0,
+      created_leads: [{ id: LEAD, email: EMAIL, index: 0 }],
+    };
+    expect(
+      await harness(() => jsonResponse(valid)).adapter.addLeads(
+        INPUT,
+        context(),
+      ),
+    ).toMatchObject({
+      outcome: "accepted",
+      value: { created: valid.created_leads },
+    });
+    expect(
+      await harness(() =>
+        jsonResponse({
+          ...valid,
+          created_leads: [{ id: LEAD, email: EMAIL, index: 1 }],
+        }),
+      ).adapter.addLeads(INPUT, context()),
+    ).toMatchObject({ outcome: "ambiguous" });
+  });
+  it.each([
+    null,
+    {},
+    { provena_enrollment_id: "not-an-id" },
+    { another_owner: ENROLLMENT },
+  ])("does not invent ownership from missing metadata %j", async (payload) => {
+    const h = harness(() => jsonResponse({ items: [lead({ payload })] }));
+    expect(
+      await h.adapter.listLeads(
+        { ...PAGE, campaignId: CAMPAIGN, emails: [EMAIL] },
+        context(),
+      ),
+    ).toMatchObject({
+      outcome: "accepted",
+      value: { items: [{ enrollmentId: null }] },
+    });
+  });
+  it("reads exact enrollment metadata and observed step/status evidence", async () => {
+    const h = harness(() =>
+      jsonResponse({
+        items: [
+          lead({
+            status_summary: {
+              lastStep: {
+                stepID: INBOX,
+                from: "campaign",
+                timestamp_executed: FROM,
+              },
+            },
+          }),
+        ],
+      }),
+    );
+    expect(
+      await h.adapter.listLeads(
+        { ...PAGE, campaignId: CAMPAIGN, emails: [EMAIL] },
+        context(),
+      ),
+    ).toMatchObject({
+      outcome: "accepted",
+      value: {
+        items: [
+          {
+            enrollmentId: ENROLLMENT,
+            lastStep: { id: INBOX, source: "campaign", executedAt: FROM },
+          },
+        ],
+      },
+    });
+    expect(h.requests[0]?.body).toEqual({
+      campaign: CAMPAIGN,
+      contacts: [EMAIL],
+      limit: 10,
+    });
+  });
+  it.each([
+    ["stopLead", -1],
+    ["resumeLead", null],
+  ] as const)("%s always supplies campaign scope", async (method, interest) => {
+    const h = harness(() => jsonResponse({ message: "accepted" }, 202));
+    expect(
+      await h.adapter[method](
+        { campaignId: CAMPAIGN, email: EMAIL },
+        context(),
+      ),
+    ).toEqual({ outcome: "accepted", value: { acknowledged: true } });
+    expect(h.requests[0]?.body).toEqual({
+      campaign_id: CAMPAIGN,
+      lead_email: EMAIL,
+      interest_value: interest,
+    });
+    expect(h.requests[0]?.method).toBe("POST");
+  });
+  it("refuses an absent campaign before HTTP", async () => {
+    const h = harness(() => jsonResponse({ message: "accepted" }));
+    expect(
+      await h.adapter.stopLead({ campaignId: "", email: EMAIL }, context()),
+    ).toMatchObject({ outcome: "rejected" });
+    expect(h.requests).toHaveLength(0);
+  });
+});
+
+describe("complete mail page boundary and legacy compatibility", () => {
+  it.each(["2026-09-07T10:00:00.123Z", "opaque cursor+/=="])(
+    "round-trips opaque pagination token %s unchanged",
+    async (cursor) => {
+      const h = harness((request) =>
+        jsonResponse(
+          request.url.searchParams.has("starting_after")
+            ? { items: [] }
+            : { items: [mail()], next_starting_after: cursor },
+        ),
+      );
+      expect(
+        await h.adapter.fetchInboundPage(MAIL_PAGE, context()),
+      ).toMatchObject({
+        outcome: "accepted",
+        value: { nextCursor: cursor, pagination: "more" },
+      });
+      expect(
+        await h.adapter.fetchInboundPage({ ...MAIL_PAGE, cursor }, context()),
+      ).toMatchObject({
+        outcome: "accepted",
+        value: { pagination: "exhausted" },
+      });
+      expect(h.requests[1]?.url.searchParams.get("starting_after")).toBe(
+        cursor,
+      );
+      const repeated = harness(() =>
+        jsonResponse({ items: [mail()], next_starting_after: cursor }),
+      );
+      expect(
+        await repeated.adapter.fetchInboundPage(
+          { ...MAIL_PAGE, previousCursors: [cursor] },
+          context(),
+        ),
+      ).toMatchObject({ outcome: "rejected" });
+    },
+  );
+  it.each([
+    ["fetchInboundPage", "received", "inbound"],
+    ["fetchOutboundPage", "sent", "outbound"],
+  ] as const)(
+    "%s requests full chronological pages",
+    async (method, emailType, direction) => {
+      const h = harness(() =>
+        jsonResponse({ items: [mail()], next_starting_after: NEXT }),
+      );
+      expect(await h.adapter[method](MAIL_PAGE, context())).toMatchObject({
+        outcome: "accepted",
+        value: {
+          pagination: "more",
+          nextCursor: NEXT,
+          items: [
+            {
+              direction,
+              occurredAt: "2026-09-07T09:59:58Z",
+              createdAt: "2026-09-07T10:00:00Z",
+              bodyText: "Synthetic body",
+              bodyHtml: "<p>Synthetic body</p>",
+            },
+          ],
+        },
+      });
+      expect(Object.fromEntries(h.requests[0]?.url.searchParams ?? [])).toEqual(
+        {
+          email_type: emailType,
+          campaign_id: CAMPAIGN,
+          eaccount: MAILBOX,
+          min_timestamp_created: FROM,
+          max_timestamp_created: THROUGH,
+          limit: "10",
+          preview_only: "false",
+          mode: "emode_all",
+          latest_of_thread: "false",
+          scheduled_only: "false",
+          sort_order: "asc",
+        },
+      );
+    },
+  );
+  it("preserves null provider links for future provisional matching", async () => {
+    const h = harness(() =>
+      jsonResponse({
+        items: [
+          mail({
+            thread_id: null,
+            campaign_id: null,
+            lead_id: null,
+            lead: null,
+            from_address_email: null,
+            step: null,
+          }),
+        ],
+      }),
+    );
+    expect(
+      await h.adapter.fetchInboundPage(MAIL_PAGE, context()),
+    ).toMatchObject({
+      outcome: "accepted",
+      value: {
+        pagination: "exhausted",
+        items: [
+          {
+            externalConversationId: null,
+            campaignId: null,
+            leadId: null,
+            leadEmail: null,
+            fromEmail: null,
+            providerStep: null,
+          },
+        ],
+      },
+    });
+  });
+  it.each([
+    { thread_id: 10 },
+    { campaign_id: "wrong" },
+    { eaccount: "other@example.invalid" },
+    { campaign_id: INBOX },
+    { timestamp_created: "2026-09-01T00:00:00Z" },
+    { body: {} },
+    { to_address_email_list: "bad address" },
+  ])("refuses a malformed or out-of-scope whole page %j", async (change) => {
+    const h = harness(() =>
+      jsonResponse({ items: [mail(), mail({ ...change, id: NEXT })] }),
+    );
+    expect(
+      await h.adapter.fetchInboundPage(MAIL_PAGE, context()),
+    ).toMatchObject({
+      outcome: "rejected",
+      errorCode: "provider_response_malformed",
+    });
+  });
+  it.each([
+    { items: [mail()], next_starting_after: NEXT },
+    { items: [mail()], next_starting_after: INBOX },
+    { items: [], next_starting_after: LEAD },
+    { items: [mail()], has_more: true },
+    { items: [mail(), mail()] },
+  ])(
+    "refuses repeated, cyclic, empty-continuation or truncated pages %j",
+    async (body) => {
+      const h = harness(() => jsonResponse(body));
+      expect(
+        await h.adapter.fetchInboundPage(
+          { ...MAIL_PAGE, cursor: NEXT, previousCursors: [INBOX] },
+          context(),
+        ),
+      ).toMatchObject({ outcome: "rejected" });
+    },
+  );
+  it("follows returned cursors without dropping earlier pages", async () => {
+    const h = harness((request) =>
+      jsonResponse(
+        request.url.searchParams.has("starting_after")
+          ? {
+              items: [
+                mail({ id: INBOX, message_id: "<second@example.invalid>" }),
+              ],
+            }
+          : { items: [mail()], next_starting_after: NEXT },
+      ),
+    );
+    const first = await h.adapter.fetchOutboundPage(MAIL_PAGE, context());
+    expect(first.outcome).toBe("accepted");
+    const second = await h.adapter.fetchOutboundPage(
+      { ...MAIL_PAGE, cursor: NEXT },
+      context(),
+    );
+    expect(second).toMatchObject({
+      outcome: "accepted",
+      value: { pagination: "exhausted", items: [{ id: INBOX }] },
+    });
+    expect(h.requests[1]?.url.searchParams.get("starting_after")).toBe(NEXT);
+  });
+  it("refuses contradictory endpoint exhaustion and over-limit pages", async () => {
+    const contradictory = harness(() =>
+      jsonResponse({
+        items: [mail()],
+        next_starting_after: NEXT,
+        has_more: false,
+      }),
+    );
+    expect(
+      await contradictory.adapter.fetchInboundPage(MAIL_PAGE, context()),
+    ).toMatchObject({ outcome: "rejected" });
+    const oversized = harness(() =>
+      jsonResponse({ items: [mail(), mail({ id: NEXT })] }),
+    );
+    expect(
+      await oversized.adapter.fetchInboundPage(
+        { ...MAIL_PAGE, limit: 1 },
+        context(),
+      ),
+    ).toMatchObject({ outcome: "rejected" });
+  });
+  it("keeps the legacy port content-free and cursor-free for an unattributable page", async () => {
+    const h = harness(() =>
+      jsonResponse({
+        items: [mail(), mail({ id: NEXT, thread_id: null })],
+        next_starting_after: INBOX,
+      }),
+    );
+    const legacy = createInstantlyReplySync(
+      h.adapter,
+      { campaignId: CAMPAIGN, mailboxEmail: MAILBOX },
+      () => new Date(THROUGH),
+    );
+    await expect(
+      legacy.fetchPage(
+        { cursor: null, overlapFrom: new Date(FROM), limit: 10 },
+        context(),
+      ),
+    ).rejects.toMatchObject({
+      message: "provider_reply_page_unattributable",
+      retryable: false,
+    });
+  });
+  it("maps the complete attributable legacy page and its endpoint watermark", async () => {
+    const h = harness(() => jsonResponse({ items: [mail()] }));
+    const legacy = createInstantlyReplySync(
+      h.adapter,
+      { campaignId: CAMPAIGN, mailboxEmail: MAILBOX },
+      () => new Date(THROUGH),
+    );
+    expect(
+      await legacy.fetchPage(
+        { cursor: null, overlapFrom: new Date(FROM), limit: 10 },
+        context(),
+      ),
+    ).toMatchObject({
+      nextCursor: null,
+      watermarkAt: new Date(THROUGH),
+      observations: [
+        {
+          body: "Synthetic body",
+          externalConversationId: "provider-thread",
+          occurredAt: new Date("2026-09-07T09:59:58Z"),
+        },
+      ],
+    });
+  });
+});
+
+describe("webhook metadata operations", () => {
+  it.each(["readWebhook", "resumeWebhook"] as const)(
+    "%s refuses an unrelated registration id",
+    async (method) => {
+      const h = harness(() => jsonResponse(webhook({ id: NEXT })));
+      expect(await h.adapter[method](INBOX, context())).toMatchObject({
+        outcome: method === "readWebhook" ? "rejected" : "ambiguous",
+      });
+    },
+  );
+  it.each([
+    { id: NEXT },
+    { campaign: CAMPAIGN },
+    { target_hook_url: "https://other.example.invalid/hook" },
+  ])(
+    "updateWebhook keeps mismatched association ambiguous %j",
+    async (override) => {
+      const h = harness(() => jsonResponse(webhook(override)));
+      expect(
+        await h.adapter.updateWebhook(
+          { id: INBOX, campaignId: null, targetUrl: URL, bearerSecret: SECRET },
+          context(),
+        ),
+      ).toMatchObject({ outcome: "ambiguous" });
+    },
+  );
+  it.each([
+    { campaign: CAMPAIGN },
+    { target_hook_url: "https://other.example.invalid/hook" },
+  ])(
+    "createWebhook keeps mismatched association ambiguous %j",
+    async (override) => {
+      const h = harness(() => jsonResponse(webhook(override)));
+      expect(
+        await h.adapter.createWebhook(
+          { campaignId: null, targetUrl: URL, bearerSecret: SECRET },
+          context(),
+        ),
+      ).toMatchObject({ outcome: "ambiguous" });
+    },
+  );
+  it.each(["createWebhook", "updateWebhook"] as const)(
+    "%s sends all-events bearer settings but returns no secret",
+    async (method) => {
+      const h = harness(() => jsonResponse(webhook()));
+      const result = await h.adapter[method](
+        { id: INBOX, campaignId: null, targetUrl: URL, bearerSecret: SECRET },
+        context(),
+      );
+      expect(result).toMatchObject({
+        outcome: "accepted",
+        value: { id: INBOX, eventType: "all_events" },
+      });
+      expect(h.requests[0]?.body).toEqual({
+        campaign: null,
+        target_hook_url: URL,
+        event_type: "all_events",
+        headers: { Authorization: `Bearer ${SECRET}` },
+      });
+      expect(JSON.stringify(result)).not.toContain(SECRET);
+    },
+  );
+  it.each(["readWebhook", "resumeWebhook"] as const)(
+    "%s preserves unknown enums",
+    async (method) => {
+      const h = harness(() =>
+        jsonResponse(webhook({ event_type: "future-event", status: 123 })),
+      );
+      expect(await h.adapter[method](INBOX, context())).toMatchObject({
+        outcome: "accepted",
+        value: { eventType: "unknown", rawStatus: 123 },
+      });
+    },
+  );
+  it("lists registrations without dropping scope needed for URL reconciliation", async () => {
+    const h = harness(() => jsonResponse({ items: [webhook()] }));
+    expect(
+      await h.adapter.listWebhooks({ ...PAGE, campaignId: null }, context()),
+    ).toMatchObject({
+      outcome: "accepted",
+      value: {
+        pagination: "exhausted",
+        items: [{ campaignId: null, targetUrl: URL }],
+      },
+    });
+  });
+  it("returns delivery lag metadata, never payload, error text, lead address or URL", async () => {
+    const h = harness(() =>
+      jsonResponse({
+        items: [
+          {
+            id: LEAD,
+            timestamp_created: FROM,
+            success: false,
+            status_code: 503,
+            retry_count: 1,
+            will_retry: true,
+            retry_group_id: INBOX,
+            timestamp_next_retry: THROUGH,
+            webhook_url: URL,
+            payload: { body: "sensitive" },
+            lead_email: EMAIL,
+            error_message: "sensitive",
+          },
+        ],
+      }),
+    );
+    expect(
+      await h.adapter.listWebhookDeliveries(
+        {
+          ...PAGE,
+          targetUrl: URL,
+          fromDay: "2026-09-07",
+          throughDay: "2026-09-08",
+        },
+        context(),
+      ),
+    ).toEqual({
+      outcome: "accepted",
+      value: {
+        pagination: "exhausted",
+        nextCursor: null,
+        items: [
+          {
+            id: LEAD,
+            createdAt: FROM,
+            success: false,
+            statusCode: 503,
+            retryCount: 1,
+            willRetry: true,
+            retryGroupId: INBOX,
+            nextRetryAt: THROUGH,
+          },
+        ],
+      },
+    });
+  });
+});
+
+describe("operation-aware deadlines, refusal and telemetry", () => {
+  it.each([
+    [401, "unauthorized", false],
+    [403, "unauthorized", false],
+    [429, "rate_limited", true],
+    [500, "transient", true],
+    [503, "transient", true],
+  ] as const)("classifies read HTTP%i", async (status, kind, retryable) => {
+    const h = harness(() =>
+      jsonResponse({ message: `${API_KEY} ${EMAIL} private` }, status),
+    );
+    expect(await h.adapter.readCampaign(CAMPAIGN, context())).toMatchObject({
+      outcome: "rejected",
+      kind,
+      retryable,
+    });
+    expect(JSON.stringify(h.events)).not.toMatch(
+      /private|synthetic-instantly|candidate@/u,
+    );
+    expect(h.requests).toHaveLength(1);
+  });
+  it.each([408, 500, 503])(
+    "keeps mutation HTTP%i ambiguous with no automatic retry",
+    async (status) => {
+      const h = harness(() => jsonResponse({ message: API_KEY }, status));
+      expect(await h.adapter.pauseCampaign(CAMPAIGN, context())).toMatchObject({
+        outcome: "ambiguous",
+      });
+      expect(h.requests).toHaveLength(1);
+    },
+  );
+  it.each([{}, { id: "wrong" }])(
+    "keeps malformed mutation responses ambiguous %j",
+    async (body) => {
+      const h = harness(() => jsonResponse(body));
+      expect(await h.adapter.pauseCampaign(CAMPAIGN, context())).toMatchObject({
+        outcome: "ambiguous",
+      });
+      expect(h.events[0]?.statusBucket).toBe("http_2xx");
+    },
+  );
+  it("never exposes malformed JSON or socket errors", async () => {
+    const malformed = harness(
+      () => new Response("private response", { status: 200 }),
+    );
+    expect(
+      await malformed.adapter.pauseCampaign(CAMPAIGN, context()),
+    ).toMatchObject({ outcome: "ambiguous" });
+    const socket = harness(() => {
+      throw new Error(`${API_KEY} ${MAILBOX}`);
+    });
+    expect(
+      await socket.adapter.pauseCampaign(CAMPAIGN, context()),
+    ).toMatchObject({ outcome: "ambiguous" });
+    expect(JSON.stringify(socket.events)).not.toContain(API_KEY);
+  });
+  it("enforces the deadline even when the injected transport ignores abort", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness(() => new Promise<Response>(() => {}));
+      const pending = h.adapter.pauseCampaign(
+        CAMPAIGN,
+        context({ deadline: new Date(Date.now() + 50) }),
+      );
+      await vi.advanceTimersByTimeAsync(51);
+      expect(await pending).toMatchObject({
+        outcome: "ambiguous",
+        reasonCode: "provider_call_deadline_exceeded",
+      });
+      expect(h.requests[0]?.signal?.aborted).toBe(true);
+      expect(h.requests).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("does not dispatch after an already expired deadline", async () => {
+    const h = harness(() => jsonResponse(campaign()));
+    expect(
+      await h.adapter.pauseCampaign(
+        CAMPAIGN,
+        context({ deadline: new Date(0) }),
+      ),
+    ).toMatchObject({
+      outcome: "ambiguous",
+      reasonCode: "provider_deadline_expired_before_call",
+    });
+    expect(h.requests).toHaveLength(0);
+  });
+});
