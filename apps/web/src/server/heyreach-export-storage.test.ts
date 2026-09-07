@@ -7,6 +7,7 @@ import {
   heyReachExportMaximumBytes,
   prepareHeyReachExportRequest,
   type HeyReachExportReceipt,
+  type HeyReachExportDownloadDescriptor,
   type HeyReachExportUpload,
 } from "@provena/application";
 import { normalizeMemberEmail, renderHeyReachCsvV1 } from "@provena/domain";
@@ -84,6 +85,15 @@ async function receipt(): Promise<HeyReachExportReceipt> {
     artifact: uploadInput().artifact,
   };
 }
+function downloadDescriptor(): HeyReachExportDownloadDescriptor {
+  return {
+    exportId,
+    companyId,
+    roleId,
+    formatVersion: 1,
+    artifact: uploadInput().artifact,
+  };
+}
 const success = (objectPath = path) => ({
   data: {
     id: id(99),
@@ -102,7 +112,7 @@ const failure = (status: number) => ({
   },
 });
 async function fixture() {
-  const original = await receipt();
+  const original = downloadDescriptor();
   const order: string[] = [];
   const upload = vi.fn<HeyReachExportStorageTransport["upload"]>(async () => {
     order.push("upload");
@@ -124,7 +134,7 @@ async function fixture() {
   });
   const loadCommitted = vi.fn(async (): Promise<unknown> => {
     order.push("read");
-    return { outcome: "loaded", receipt: original };
+    return { outcome: "loaded", descriptor: original };
   });
   const storage = createHeyReachExportStorage({
     authorizeActor,
@@ -359,7 +369,7 @@ describe("authorized immutable export download preparation", () => {
       "Cache-Control": "private, no-store",
       "Content-Length": String(Buffer.byteLength(csv)),
     });
-    expect(result.receipt).toEqual(h.original);
+    expect(result.descriptor).toEqual(h.original);
     expect(h.upload).not.toHaveBeenCalled();
   });
   it.each([
@@ -403,33 +413,76 @@ describe("authorized immutable export download preparation", () => {
     ["wrong export", { exportId: id(90) }],
     ["wrong Company path", { companyId: id(90) }],
     [
-      "wrong scope with same hash",
+      "unexpected scope from a replay receipt",
       { scope: { kind: "member", membershipId: id(90) } },
     ],
     ["unknown format", { formatVersion: 2 }],
-    ["echoed arbitrary hash", { requestHash: "a".repeat(64) }],
+    ["unexpected request hash", { requestHash: "a".repeat(64) }],
     ["missing association", { artifact: null }],
-    ["zero rows", { rowCount: 0 }],
+    [
+      "wrong artifact UUID",
+      { artifact: { ...uploadInput().artifact, artifactId: id(90) } },
+    ],
+    [
+      "wrong artifact path",
+      {
+        artifact: {
+          ...uploadInput().artifact,
+          objectPath: `${companyId}/${id(90)}/${artifactId}/heyreach-v1.csv`,
+        },
+      },
+    ],
+    [
+      "zero artifact bytes",
+      { artifact: { ...uploadInput().artifact, sizeBytes: 0 } },
+    ],
+    ["unexpected row count", { rowCount: 0 }],
     ["additional field", { token: "private" }],
   ])("refuses %s metadata before any Storage read", async (_label, patch) => {
     const h = await fixture();
     h.loadCommitted.mockResolvedValue({
       outcome: "loaded",
-      receipt: { ...h.original, ...patch },
+      descriptor: { ...h.original, ...patch },
     });
     expect(
       await h.storage.downloadExportObject(query, h.loadCommitted),
     ).toEqual({ outcome: "unavailable" });
     expect(h.openTransport).not.toHaveBeenCalled();
   });
-  it("uses its immutable receipt snapshot when metadata changes after validation", async () => {
+  it("rejects a full replay receipt rather than requiring or deriving its unpersisted scope", async () => {
+    const h = await fixture();
+    h.loadCommitted.mockResolvedValue({
+      outcome: "loaded",
+      descriptor: await receipt(),
+    });
+    expect(
+      await h.storage.downloadExportObject(query, h.loadCommitted),
+    ).toEqual({ outcome: "unavailable" });
+    expect(h.openTransport).not.toHaveBeenCalled();
+  });
+  it("accepts a protected committed read for archived Role history without mutation eligibility", async () => {
+    const h = await fixture();
+    // M6's protected reader, not this adapter, decides the archived same-Role association.
+    h.loadCommitted.mockResolvedValue({
+      outcome: "loaded",
+      descriptor: downloadDescriptor(),
+    });
+    expect(
+      (await h.storage.downloadExportObject(query, h.loadCommitted)).outcome,
+    ).toBe("downloaded");
+    expect(h.loadCommitted).toHaveBeenCalledExactlyOnceWith(query);
+    expect(h.upload).not.toHaveBeenCalled();
+  });
+  it("uses its immutable descriptor snapshot when metadata changes after validation", async () => {
     const h = await fixture();
     const mutable = {
       ...h.original,
-      scope: { ...h.original.scope },
       artifact: { ...h.original.artifact },
     };
-    h.loadCommitted.mockResolvedValue({ outcome: "loaded", receipt: mutable });
+    h.loadCommitted.mockResolvedValue({
+      outcome: "loaded",
+      descriptor: mutable,
+    });
     h.openTransport.mockImplementation(async () => {
       mutable.artifact.objectPath = "changed";
       mutable.artifact.sha256 = "0".repeat(64);
@@ -438,8 +491,8 @@ describe("authorized immutable export download preparation", () => {
     const result = await h.storage.downloadExportObject(query, h.loadCommitted);
     expect(result.outcome).toBe("downloaded");
     if (result.outcome !== "downloaded")
-      throw new Error("Expected immutable receipt");
-    expect(result.receipt.artifact).toEqual(uploadInput().artifact);
+      throw new Error("Expected immutable descriptor");
+    expect(result.descriptor.artifact).toEqual(uploadInput().artifact);
     expect(h.download).toHaveBeenCalledExactlyOnceWith(path);
   });
   it.each([
@@ -529,7 +582,7 @@ describe("authorized immutable export download preparation", () => {
     const text = "x".repeat(heyReachExportMaximumBytes);
     h.loadCommitted.mockResolvedValue({
       outcome: "loaded",
-      receipt: {
+      descriptor: {
         ...h.original,
         artifact: {
           ...h.original.artifact,
@@ -718,10 +771,10 @@ describe("request-scoped SSR composition", () => {
         new Response(csv, { headers: { "Content-Type": "text/csv" } }),
     );
     const storage = createHeyReachExportStorage();
-    const committed = await receipt();
+    const committed = downloadDescriptor();
     const result = await storage.downloadExportObject(query, async () => ({
       outcome: "loaded",
-      receipt: committed,
+      descriptor: committed,
     }));
     expect(result.outcome).toBe("downloaded");
     expect(transport).toHaveBeenCalledTimes(1);

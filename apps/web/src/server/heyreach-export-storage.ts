@@ -3,13 +3,12 @@ import "server-only";
 import {
   heyReachExportMaximumBytes,
   parseHeyReachExportArtifact,
-  parseHeyReachExportReceipt,
-  prepareHeyReachExportRequest,
+  parseHeyReachExportDownloadDescriptor,
   type CampaignPublicationActor,
   type HeyReachExportPorts,
-  type HeyReachExportReceipt,
+  type HeyReachExportDownloadDescriptor,
+  type HeyReachExportDownloadQuery,
 } from "@provena/application";
-import { parseHeyReachExportRequest } from "@provena/domain";
 import { z } from "zod";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
@@ -39,16 +38,15 @@ const downloadSchema = z.strictObject({
   roleId: uuid,
   exportId: uuid,
 });
-export type HeyReachExportDownloadQuery = z.infer<typeof downloadSchema>;
 
 /**
  * M6 must supply an active-pair protected read of a COMMITTED export joined to
  * its same-Role/Company artifact. Archived committed history remains readable.
- * A structurally coherent receipt cannot prove that SQL association by itself.
+ * A structurally coherent descriptor cannot prove that SQL association by itself.
  */
 export type LoadCommittedHeyReachExport = (
   query: Readonly<HeyReachExportDownloadQuery>,
-) => Promise<unknown>; // {outcome:"loaded",receipt} | {outcome:"not_found"|"actor_forbidden"|"unavailable"}
+) => Promise<unknown>; // {outcome:"loaded",descriptor} | {outcome:"not_found"|"actor_forbidden"|"unavailable"}
 
 type UploadOptions = Readonly<{
   cacheControl: "0";
@@ -89,7 +87,7 @@ export type HeyReachExportDownloadResult =
     }>
   | Readonly<{
       outcome: "downloaded";
-      receipt: HeyReachExportReceipt;
+      descriptor: HeyReachExportDownloadDescriptor;
       /** Immutable original bytes. The future Route Handler streams body.stream(). */
       body: Blob;
       headers: Readonly<{
@@ -281,33 +279,19 @@ export function createHeyReachExportStorage(
         return { outcome: "actor_forbidden" };
       if (
         !record(loaded) ||
-        !exact(loaded, ["outcome", "receipt"]) ||
-        loaded.outcome !== "loaded" ||
-        !record(loaded.receipt)
+        !exact(loaded, ["outcome", "descriptor"]) ||
+        loaded.outcome !== "loaded"
       )
         return { outcome: "unavailable" };
-      const raw = loaded.receipt;
-      const request = parseHeyReachExportRequest({
-        roleId: query.roleId,
-        scope: raw.scope,
-        idempotencyKey: raw.idempotencyKey,
-      });
-      if (request === null || typeof raw.requestHash !== "string")
-        return { outcome: "unavailable" };
-      // Copy/validate the entire receipt before digesting. The echoed hash is
-      // independently recomputed below, never accepted as association evidence.
-      const receipt = parseHeyReachExportReceipt(raw, {
-        actor: query.actor,
-        request,
-        requestHash: raw.requestHash,
-      });
-      if (receipt === null || receipt.exportId !== query.exportId)
-        return { outcome: "unavailable" };
-      const prepared = await prepareHeyReachExportRequest(request);
-      if (!prepared.ok || prepared.value.requestHash !== receipt.requestHash)
-        return { outcome: "unavailable" };
+      // The original request scope is not persisted by M6. Download by export ID
+      // validates only committed facts; replay/commit retain their full receipt.
+      const descriptor = parseHeyReachExportDownloadDescriptor(
+        loaded.descriptor,
+        query,
+      );
+      if (descriptor === null) return { outcome: "unavailable" };
       const transport = await dependencies.openTransport();
-      const response = await transport.download(receipt.artifact.objectPath);
+      const response = await transport.download(descriptor.artifact.objectPath);
       const status = apiStatus(response);
       if (status === 404) return { outcome: "not_found" };
       if (status === 401 || status === 403)
@@ -321,13 +305,16 @@ export function createHeyReachExportStorage(
         return { outcome: "unavailable" };
       const bytes = await readBoundedBytes(
         response.data,
-        receipt.artifact.sizeBytes,
+        descriptor.artifact.sizeBytes,
       );
-      if (bytes === null || (await sha256(bytes)) !== receipt.artifact.sha256)
+      if (
+        bytes === null ||
+        (await sha256(bytes)) !== descriptor.artifact.sha256
+      )
         return { outcome: "corrupt" };
       return Object.freeze({
         outcome: "downloaded",
-        receipt,
+        descriptor,
         body: new Blob([bytes], { type: "text/csv" }),
         // The future route adds its protected Role-slug/date attachment filename.
         headers: Object.freeze({

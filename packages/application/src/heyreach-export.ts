@@ -59,6 +59,19 @@ export type HeyReachExportReceipt = Readonly<{
   rowCount: number;
   artifact: HeyReachExportArtifact;
 }>;
+/** Download identity does not depend on reconstructing an original request scope. */
+export type HeyReachExportDownloadQuery = Readonly<{
+  actor: CampaignPublicationActor;
+  roleId: string;
+  exportId: string;
+}>;
+export type HeyReachExportDownloadDescriptor = Readonly<{
+  exportId: string;
+  companyId: string;
+  roleId: string;
+  formatVersion: 1;
+  artifact: HeyReachExportArtifact;
+}>;
 export type HeyReachExportRefusal =
   | "idempotency_conflict"
   | "role_not_found"
@@ -266,6 +279,44 @@ export function parseHeyReachExportReceipt(
     artifact,
   });
 }
+/** Exact committed-download association; the protected read owns authorization and provenance. */
+export function parseHeyReachExportDownloadDescriptor(
+  value: unknown,
+  query: Pick<HeyReachExportDownloadQuery, "roleId" | "exportId">,
+): HeyReachExportDownloadDescriptor | null {
+  if (
+    !uuid(query.roleId) ||
+    !uuid(query.exportId) ||
+    !record(value) ||
+    !keys(value, [
+      "exportId",
+      "companyId",
+      "roleId",
+      "formatVersion",
+      "artifact",
+    ]) ||
+    value.exportId !== query.exportId ||
+    value.roleId !== query.roleId ||
+    !uuid(value.companyId) ||
+    value.formatVersion !== 1
+  )
+    return null;
+  const artifact = parseHeyReachExportArtifact(
+    value.artifact,
+    value.companyId,
+    query.roleId,
+  );
+  return artifact === null
+    ? null
+    : Object.freeze({
+        exportId: query.exportId,
+        companyId: value.companyId,
+        roleId: query.roleId,
+        formatVersion: 1,
+        artifact,
+      });
+}
+
 function parseCandidate(value: unknown): HeyReachExportCandidate | null {
   if (
     !record(value) ||
