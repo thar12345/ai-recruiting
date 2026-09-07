@@ -73,6 +73,8 @@ create function pg_temp.ce_success(p_email text,p_status text default 'deliverab
         'providerStatus',p_status,'verification',case p_status when 'deliverable' then 'verified' when 'catch_all' then 'risky' when 'invalid' then 'invalid' else 'unverified' end))));
 $fn$;
 
+grant execute on function pg_temp.ce_success(text,text) to provena_worker;
+
 select ok(exists(select 1 from app.schema_revisions where revision='20260907053807' and minimum_runtime_revision='20260907053807'),'M4 owns the worker contract/runtime floor');
 select is((select count(*)::integer from app.enrichment_call_gate),0,'migration leaves exported gate empty for restore');
 select ok(not pg_catalog.has_table_privilege('provena_worker','app.enrichment_work_items','SELECT') and not pg_catalog.has_table_privilege('provena_web','app.enrichment_attempts','UPDATE'),'runtime identities have no raw ledger access');
@@ -169,7 +171,7 @@ set local role provena_worker;
 select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_unavailable','connected alone cannot replace explicit field-grant proof') from ce_cases where slot=3;
 set local role provena_migrator;
 update app.provider_connections set config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
-update app.roles set status='archived' where id=pg_temp.ce_id(10001);
+update app.roles set status='archived',archived_at=now() where id=pg_temp.ce_id(10001);
 set local role provena_worker;
 select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','role_inactive','archived Role holds work before admission') from ce_cases where slot=10;
 select is(private.halt_enrichment_batch(batch_id,0,'provider_discovery_billed',pg_temp.ce_id(30))->>'outcome','halted','billed discovery is an explicit batch halt') from ce_cases where slot=18;
