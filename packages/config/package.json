@@ -10,6 +10,7 @@
     "./web-readiness": "./src/web-readiness.ts",
     "./workflows": "./src/workflows.ts",
     "./workflows-readiness": "./src/workflows-readiness.ts",
+    "./provider-free-test": "./src/provider-free-test.ts",
     "./release": "./src/release.ts",
     "./test": "./src/test.ts"
   },

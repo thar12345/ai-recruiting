@@ -131,6 +131,7 @@ function createHarness(options: HarnessOptions = {}) {
       createNetwork: () => false,
       inspectNetwork: () => ({ failure: "docker" as const }),
       inspectProjectContainers: () => ({ failure: "docker" as const }),
+      removeNetwork: () => false,
       removeProjectContainers: () => false,
     }),
     identity,

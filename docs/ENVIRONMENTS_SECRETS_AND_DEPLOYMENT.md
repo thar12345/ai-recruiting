@@ -17,6 +17,18 @@ This document defines environment isolation, every boot-time variable, and the r
 
 There is no hosted pull-request environment in V1. Pull requests run complete local Supabase and fake-provider CI. This avoids shared-schema drift, copied PII, surprise outreach, and per-branch credential sprawl. Add Vercel/Supabase/Inngest branch environments later only with isolated databases and side effects disabled by default.
 
+Codex development containers use `APP_ENV=local` and disposable Supabase, not
+the shared hosted staging resources. The checked
+[cloud setup scripts](./CODEX_CLOUD_ENVIRONMENT.md) install tools, provision the
+local runtime logins, and verify a same-namespace nested Docker daemon when
+running in Linux containers. They configure no hosted project or provider
+account, copy no operator credentials, and introduce no application environment
+variable. The managed runtime tested September 6, 2026 cannot satisfy that Docker
+preflight. Its separate tooling bootstrap supports code/unit/static/build work;
+database and browser acceptance require GitHub CI or a supported local host.
+Operational CLIs do not confer hosted account access. See the cloud guide for
+the separate, operator-owned agent-phase GitHub credential decision.
+
 Provision these hosted resources:
 
 | Platform      | Staging                                              | Production                                               |
@@ -189,6 +201,24 @@ three names are forbidden from runtime projections and Vercel `--env` input.
 | Supabase public values | only `API_URL` and `PUBLISHABLE_KEY` from pinned CLI status JSON; written to ignored root/web projections only when absent |
 
 Real provider credentials belong in the developer's password manager and uncommitted `.env.local`; `.env.example` contains names and safe fake values only.
+
+For local AI work, `OPENAI_API_KEY` belongs only in
+`apps/workflows/.env.local`. `pnpm local:ai:configure` accepts it through hidden
+TTY input and atomically preserves that file's other settings; it never copies
+the value to the root or web projections. The root file is insufficient for the
+workflows process. Configuration alone does not prove the running process
+loaded the value or authorize queued work, so follow the local backlog and
+restart procedure before execution. The two A4 switches remain independent,
+exact-`1` controls and stay blank until their prompt lifecycle is approved.
+
+After H4 approval, prompt activation in the verified local project is a narrow
+configuration exception. `pnpm local:ai:prompts -- preview` is read-only. The
+activation form accepts only the checked A4 IDs and changes only their one-way
+lifecycle timestamps under the local lifecycle lock. It neither writes an
+environment file nor enables either A4 switch. New prompt definitions and all
+hosted prompt activation still require reviewed forward migrations. Follow the
+exact command, IDs, hashes, evidence and rollback procedure in the
+[A4 provider activation preflight](./OPERATIONS_RUNBOOKS.md#a4-provider-activation-preflight).
 
 `pnpm local:setup` validates both web and worker projections, writes
 `.env.local`, `apps/web/.env.local`, and `apps/workflows/.env.local` with mode
@@ -628,7 +658,7 @@ forward-applied. Contract/drop migration automation and authenticated product
 smoke remain deferred to their owning capabilities.
 
 The current release checks require the canonical Inngest route to expose the
-exact eighteen-function A2/A3/A4/generic/Instantly registry and expected trigger
+exact twenty-function A2/A3/A4/generic/Instantly registry and expected trigger
 counts before cutover. That static release support does not mean A3 or A4 has
 been synced to a hosted Inngest environment: no checked A3/A4 branch in this
 stack was deployed, and no hosted Company Brain research, refresh, or Strategy

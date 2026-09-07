@@ -1,7 +1,7 @@
 # Provena OS Supabase Implementation
 
 **Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through A4 Strategy generation, persisted review/approval/readiness, durable confirmation-only agent conversation, and reviewed inactive Strategy prompt catalog, drift verification, runtime access/readiness, bootstrap/health, CI, hosted staging provisioning, production backup boundary, and recovery automation are checked. A5 sourcing execution, hosted Auth/provider activation, A3/A4 rollout or live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
-**Last updated:** September 4, 2026<br>
+**Last updated:** September 6, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
@@ -23,24 +23,43 @@ lock helper for future A5 composition. The generic, A2, singleton A3, and A4
 Strategy outbox claims remain disjoint. P4 adds the private conversation,
 messages, captured sources, exact-history turns, durable proposals, Member
 submit/retry/reject/confirm commands, and fenced agent worker path. P5 adds
-fixed, reviewed generation and agent prompt rows but leaves both inactive; the
+fixed, reviewed generation and agent prompt rows but leaves both inactive.
+Later additive refinements add inactive generation prompts v2 through v5 and
+agent prompt v2 with their same output schemas and more precise validity and
+recruiting guidance; the
 hosted Google or OpenAI providers are not activated by these migrations. Other
 protected recruiting commands, providers, workflows, and mutations still ship
 with their owning full-stack feature.
 
-The P5 seed fixes generation ID `a4000000-0000-4000-8000-000000000003`
-and agent ID `a4000000-0000-4000-8000-000000000004`, both at version 1 with
-provider `openai` and model alias `gpt-5.6-terra`. It defensively checks the
-reviewed prompt bytes, exact JSON schemas, and PostgreSQL `jsonb::text` schema
-hashes before inserting, and it rejects conflicting existing version or ID
-ownership. Neither row is active or retired. A future activation requires
+The P5 seed fixes immutable generation v1 ID
+`a4000000-0000-4000-8000-000000000003` and agent v1 ID
+`a4000000-0000-4000-8000-000000000004`. The refinement fixes reviewed
+generation v2 ID `a4000000-0000-4000-8000-000000000005`. Generation v3 uses ID
+`a4000000-0000-4000-8000-000000000006`; generation v4 fixes
+ID `a4000000-0000-4000-8000-000000000008` and template hash
+`4774f995d994da30d861ea93cc3062f7063d799ab4880c4fdfa9475b776c9147`.
+The latest generation refinement is v5, ID
+`a4000000-0000-4000-8000-000000000009`, template hash
+`ce99d56d96c2fcceb5093503f52bf08ea8943a35dc86e9d36264cbe039048cbb`.
+It changes recruiting guidance to favor broad relevant retrieval, grounded
+occupational synonyms, explicit alternatives, and complete positive criteria.
+It adds no new rejection threshold, schema shape, or provider field.
+The agent refinement fixes v2 ID `a4000000-0000-4000-8000-000000000007` and
+template hash
+`4aae4adafd570c893069a8c8eeaacda05b946136b585f582834bd43b6a3e46ee`.
+All use provider `openai` and model alias `gpt-5.6-terra`; each refinement reuses
+its exact v1 output schema. The seeds defensively check the reviewed prompt
+bytes, exact JSON schemas, and PostgreSQL `jsonb::text` schema hashes before
+inserting, and reject conflicting existing version or ID ownership. These rows
+are inactive and unretired. A future activation requires
 separate review of model-alias drift, hosted account entitlement, and evaluated
 output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 47 uniquely versioned migrations through
-`20260904100000`; the interleaved September 4 sending and A4 migrations retain
+The current checked inventory contains 65 uniquely versioned migrations through
+`20260906070000`; the interleaved September 4 sending, A4, campaign, and Role
+Brain recovery migrations retain
 their distinct revision rows.
 
 ```text
@@ -65,7 +84,17 @@ supabase/
 │   ├── 20260904080000_launch_gate_requires_sequence.sql
 │   ├── 20260904080001_seed_strategy_openai_prompts.sql
 │   ├── 20260904090000_fix_strategy_agent_grounding.sql
-│   └── 20260904100000_campaign_sequence_persistence.sql
+│   ├── 20260904100000_campaign_sequence_persistence.sql
+│   ├── ...                           # campaign sequence migrations through 20260904150000
+│   ├── 20260904170000_expand_role_brain_provider_failures.sql
+│   ├── ...                           # Role Brain recovery migrations through 20260904210000
+│   ├── 20260904220000_enforce_company_brain_outbox_causation.sql
+│   ├── 20260905190000_seed_strategy_generation_prompt_v2.sql
+│   ├── 20260905202000_seed_strategy_generation_prompt_v3.sql
+│   ├── 20260905211702_seed_strategy_agent_prompt_v2.sql
+│   ├── 20260906000000_seed_strategy_generation_prompt_v4.sql
+│   ├── 20260906064416_seed_strategy_generation_prompt_v5.sql
+│   └── 20260906070000_project_role_intake_setup.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -88,7 +117,11 @@ supabase/
 │   ├── 28_mailbox_title.test.sql
 │   ├── 28_strategy_openai_prompts.test.sql
 │   ├── 29_launch_gate_requires_sequence.test.sql
-│   └── 29_strategy_agent_grounding.test.sql
+│   ├── 29_strategy_agent_grounding.test.sql
+│   ├── 30_strategy_generation_prompt_v2.test.sql
+│   ├── 31_strategy_generation_prompt_v3.test.sql
+│   ├── 32_strategy_agent_prompt_v2.test.sql
+│   └── 33_strategy_generation_prompt_v4.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
@@ -283,6 +316,19 @@ Platform administration that cannot run as `provena_migrator`, such as enabling
 a reviewed extension, stays narrowly isolated before `SET ROLE` in the same
 migration.
 
+An empty `search_path` makes qualification mandatory, and qualifying the wrong
+thing fails only when the SQL executes. `least` and `greatest` are expressions
+rather than catalog functions, so `pg_catalog.least(...)` does not resolve and
+the migration fails on first apply; `boolean`, `integer`, `smallint`, `bigint`
+and `decimal` are SQL aliases rather than catalog type names, so
+`::pg_catalog.boolean` fails on first call. Both read as correctly-qualified
+neighbours. `pnpm lint:pg-catalog-names` needs no database and enforces the
+general form instead of a list of traps: every `pg_catalog.<name>` in
+`supabase/migrations` and `packages/database/src` must appear in
+`scripts/database/proven-pg-catalog-names.ts`, whose entries were seeded from
+references that have actually run. A deliberate addition is a one-line edit to
+that file, made after confirming the name resolves against a running database.
+
 The floor is never implicit: additive migrations retain the current effective
 floor. A contract migration uses its own reviewed revision only through the
 separate contract-release process; never lower a recorded floor to make a
@@ -355,12 +401,13 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-At the A4 P6 stack head, the checked maximum and web minimum revisions are
-`20260904090000`; proposal confirmation needs that revision's corrected
-mixed-source grounding planner. The worker minimum is `20260904080000` for the
-combined release contract; worker execution does not call the corrected helper.
-The database compatibility floor remains the additive foundation revision
-`20260827114317`.
+The checked maximum and web minimum are `20260906070000`, which includes the
+persisted Role intake projection. The database runtime floor and worker minimum are
+`20260904200000`. Role Brain diff claims,
+completion, and failure require a stored UUID fence and fixed 120-second lease.
+The web runtime also requires the exact-terminal retry command and recovery
+projection. The worker-fencing revision revokes prior unfenced
+signatures, so pause A2 diff work during a schema/runtime rollout or rollback.
 These are repository compatibility declarations, not evidence that a migration
 was applied to a hosted project.
 
@@ -1073,6 +1120,26 @@ Create the reusable infrastructure foundation in this order:
 25. A4 P6 mixed-source Strategy-agent grounding correction in
     `20260904090000`, preserving inherited sources for unchanged items and
     attributing only new or changed items to the originating Member message.
+26. the inactive Strategy generation prompt v2 refinement in
+    `20260905190000`, preserving the v1 output schema while making the domain
+    closure rules explicit.
+27. the inactive Strategy generation prompt v3 refinement in
+    `20260905202000`, preserving the reviewed schema while defining the exact
+    hard-leaf partition for correlated `all` and `any` groups.
+28. the inactive Strategy-agent prompt v2 refinement in `20260905211702`,
+    preserving the reviewed schema while defining full after-state and exact
+    Member-message/prior-Strategy source closure.
+29. the inactive Strategy generation prompt v4 refinement in
+    `20260906000000`, preserving the reviewed schema while requiring complete
+    anti-pattern coverage and exact coordinate and source grounding.
+30. the inactive Strategy generation prompt v5 in `20260906064416`, keeping
+    the same output schema and correctness checks while improving recall and
+    positive rubric coverage. Existing Strategies and historical canaries are
+    not rewritten.
+31. the protected Role intake setup projection in `20260906070000`, exposing
+    persisted hiring-manager, JD, scheduling, Slack-presence, and weekly-target
+    fields through the existing active-Member-pair-checked identity read. The
+    web runtime requires this revision; no provider or mutation is added.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
@@ -1085,7 +1152,9 @@ protected workspace read; P3 adds review/edit/approval and a future-A5 readiness
 seam; P4 adds durable confirmation-only agent chat without sourcing execution;
 P5 adds reviewed prompt provenance without activating either row or a hosted
 provider; P6 corrects confirmation grounding without changing the worker or
-provider boundary. Unowned provider
+provider boundary. The later generation and agent prompt refinements are
+immutable, inactive catalog data and change neither execution gate nor provider
+composition. Unowned provider
 integrations, live
 credential-store use, and the remaining protected commands/workflows still ship
 only with their owning slices.

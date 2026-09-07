@@ -145,6 +145,25 @@ function captureStopResult(
   }
 }
 
+/**
+ * Release this worktree's Docker network once its topology is proven absent.
+ *
+ * Every worktree derives its own project ID, so a network left behind by every
+ * stop consumes one of Docker's predefined address pools until no stack on the
+ * machine can start. The exact remover refuses an unsafe, unreadable or still
+ * attached network, and `docker network rm` refuses one that is still in use.
+ *
+ * A refusal is deliberately not surfaced: the stop contract is that the
+ * containers are down and the volumes are preserved, both already proven here,
+ * and a network Docker declined to release is reclaimed by the next stop.
+ */
+function releasedNetworkResult(
+  context: LocalSupabaseLifecycleContext,
+): LocalSupabaseStopResult {
+  if (context.identityIsCurrent()) context.runtime.docker.removeNetwork();
+  return absentResult;
+}
+
 async function executeStop(
   context: LocalSupabaseLifecycleContext,
 ): Promise<LocalSupabaseStopResult> {
@@ -155,22 +174,25 @@ async function executeStop(
     // remover independently revalidates every owned ID before mutation.
     if (initial.failure !== "probe") return failure(initial.failure);
   } else if (topologyIsAbsent(initial)) {
-    return absentResult;
+    return releasedNetworkResult(context);
   }
 
   if (!context.identityIsCurrent()) return failure("identity");
   context.runtime.docker.removeProjectContainers();
 
   const final = await context.verifyTopology();
-  return topologyIsAbsent(final) ? absentResult : failure("cleanup");
+  return topologyIsAbsent(final)
+    ? releasedNetworkResult(context)
+    : failure("cleanup");
 }
 
 /**
  * Stop only the exact containers owned by this physical worktree.
  *
  * The Supabase CLI stop command prunes by project label, so the local lifecycle
- * intentionally uses the captured exact-ID Docker capability instead. Volume
- * lifecycle remains separate.
+ * intentionally uses the captured exact-ID Docker capability instead. This
+ * worktree's own network is released afterwards; volume lifecycle remains
+ * separate.
  */
 export async function stopLocalSupabase(
   suppliedDependencies: LocalSupabaseStopDependencies = systemLocalSupabaseLifecycleDependencies,

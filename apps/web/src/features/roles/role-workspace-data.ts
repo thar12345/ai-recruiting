@@ -1,6 +1,10 @@
 import "server-only";
 
-import { loadRoleBrainApproval, loadRoleIdentity } from "@provena/application";
+import {
+  loadRoleBrainApproval,
+  loadRoleIdentity,
+  type RoleIdentity,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import {
@@ -13,9 +17,11 @@ import { redirect } from "next/navigation";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 export type RoleWorkspaceView = Readonly<{
+  companyId: string;
   companyName: string;
   companySlug: string;
   readiness: RoleReadinessProjection;
+  setup: RoleIdentity["setup"];
   roleId: string;
   status: RoleLifecycleStatus;
   title: string;
@@ -77,17 +83,25 @@ export async function loadRoleWorkspaceData(
             brainApproval.approval.latestApprovedVersionId,
         }
       : unavailable,
-    jobDescription: unavailable,
-    slackChannel: unavailable,
+    jobDescription: {
+      availability: "available",
+      met: result.identity.setup.jobDescription !== null,
+    },
+    slackChannel: {
+      availability: "available",
+      met: result.identity.setup.slackChannelConfigured,
+    },
     warmedInbox: unavailable,
   });
 
   return Object.freeze({
     status: "ready",
     view: Object.freeze({
+      companyId: result.identity.company.companyId,
       companyName: result.identity.company.name,
       companySlug: result.identity.company.slug,
       readiness,
+      setup: result.identity.setup,
       roleId: result.identity.roleId,
       status: result.identity.status,
       title: result.identity.title,

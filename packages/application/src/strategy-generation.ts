@@ -1,7 +1,6 @@
 import {
   strategyCrustdataGeneratedConformanceInputSchema,
   strategyCrustdataMappingContractId,
-  strategyGenerationOutputV1Schema,
   type StrategyGenerationOutputV1,
 } from "@provena/contracts";
 import {
@@ -22,6 +21,7 @@ import {
   type StrategyRadiusFilterLeafV1,
   type StrategySameEmploymentGroupV1,
   type StrategySameEmploymentHardConstraintV1,
+  type StrategyValidationErrorCode,
 } from "@provena/domain";
 
 export const strategyGenerationErrorCodes = Object.freeze([
@@ -386,9 +386,19 @@ export type RunStrategyGenerationResult = Readonly<{
     | "retryable_failure"
     | "stale";
   sourceCount: number;
+  validationErrorCode: StrategyGenerationValidationErrorCode | null;
   versionId: string | null;
   versionNumber: number | null;
 }>;
+
+export type StrategyGenerationValidationErrorCode =
+  | "strategy_anti_pattern_coverage_invalid"
+  | "strategy_coordinate_evidence_invalid"
+  | "strategy_generation_envelope_invalid"
+  | "strategy_generation_scope_invalid"
+  | "strategy_mapping_invalid"
+  | "strategy_source_manifest_invalid"
+  | StrategyValidationErrorCode;
 
 const canonicalUuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -586,6 +596,60 @@ function hasExactKeys(
   );
 }
 
+/**
+ * Validate untrusted generator output and emit the canonical persisted form.
+ * The provider JSON Schema cannot express every ordering and cross-field rule,
+ * so this boundary delegates those rules to the domain normalizers.
+ */
+export function normalizeStrategyGenerationProviderOutput(
+  value: unknown,
+): NormalizeStrategyGenerationProviderOutputResult {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ["content", "grounding", "schemaVersion"]) ||
+    value.schemaVersion !== 1
+  ) {
+    return Object.freeze({
+      errorCode: "strategy_generation_envelope_invalid" as const,
+      ok: false as const,
+    });
+  }
+  const content = normalizeStrategyContentV1(value.content);
+  if (!content.ok) {
+    return Object.freeze({
+      errorCode: content.error.code,
+      ok: false as const,
+    });
+  }
+  const grounding = normalizeStrategyGroundingManifestV1(
+    value.grounding,
+    content.value,
+    "brain_generation",
+  );
+  if (!grounding.ok) {
+    return Object.freeze({
+      errorCode: grounding.error.code,
+      ok: false as const,
+    });
+  }
+  return Object.freeze({
+    ok: true as const,
+    value: Object.freeze({
+      content: content.value,
+      grounding: grounding.value,
+      schemaVersion: 1,
+    }),
+  });
+}
+
+export type NormalizeStrategyGenerationProviderOutputResult =
+  | Readonly<{
+      errorCode:
+        "strategy_generation_envelope_invalid" | StrategyValidationErrorCode;
+      ok: false;
+    }>
+  | Readonly<{ ok: true; value: StrategyGenerationOutputV1 }>;
+
 /** Retry policy is application-owned and cannot be changed by an adapter. */
 export function strategyGenerationErrorIsRetryable(
   errorCode: StrategyGenerationErrorCode,
@@ -675,9 +739,94 @@ function safeRunResult(
     jobId,
     outcome,
     sourceCount: details.sourceCount ?? 0,
+    validationErrorCode: details.validationErrorCode ?? null,
     versionId: details.versionId ?? null,
     versionNumber: details.versionNumber ?? null,
   });
+}
+
+function canonicalEvidenceByAlias(input: ExactStrategyGenerationInput) {
+  const evidence = new Map<
+    string,
+    Readonly<{
+      contentChecksum: string;
+      sourceKind: "company_brain_item" | "role_brain_item";
+    }>
+  >();
+  for (const [sourceKind, items] of [
+    ["role_brain_item", input.roleBrain.items],
+    ["company_brain_item", input.companyBrain.items],
+  ] as const) {
+    for (const item of items) {
+      evidence.set(
+        item.sourceKey,
+        Object.freeze({
+          contentChecksum: item.contentChecksum,
+          sourceKind,
+        }),
+      );
+    }
+  }
+  return evidence;
+}
+
+/**
+ * Canonicalize metadata the application can derive from the model's choices.
+ * The criterion array owns ordinals, and the per-request source alias owns the
+ * checksum and kind. Unknown aliases remain untouched and fail validation.
+ */
+function canonicalizeStrategyGenerationMetadata(
+  input: ExactStrategyGenerationInput,
+  value: unknown,
+): unknown {
+  if (!isRecord(value)) return value;
+
+  const content = value.content;
+  let canonicalContent: unknown = content;
+  if (isRecord(content) && isRecord(content.criteria)) {
+    const criteria = content.criteria;
+    if (Array.isArray(criteria.items)) {
+      canonicalContent = {
+        ...content,
+        criteria: {
+          ...criteria,
+          items: criteria.items.map((item, ordinal) =>
+            isRecord(item) ? { ...item, ordinal } : item,
+          ),
+        },
+      };
+    }
+  }
+
+  const grounding = value.grounding;
+  let canonicalGrounding: unknown = grounding;
+  if (isRecord(grounding) && Array.isArray(grounding.entries)) {
+    const evidence = canonicalEvidenceByAlias(input);
+    canonicalGrounding = {
+      ...grounding,
+      entries: grounding.entries.map((entry) => {
+        if (!isRecord(entry) || !Array.isArray(entry.sources)) return entry;
+        return {
+          ...entry,
+          sources: entry.sources.map((source) => {
+            if (!isRecord(source) || typeof source.sourceKey !== "string") {
+              return source;
+            }
+            const canonical = evidence.get(source.sourceKey);
+            return canonical === undefined
+              ? source
+              : { ...source, ...canonical };
+          }),
+        };
+      }),
+    };
+  }
+
+  return {
+    ...value,
+    content: canonicalContent,
+    grounding: canonicalGrounding,
+  };
 }
 
 function sourceManifestIsExact(
@@ -864,6 +1013,7 @@ async function persistFailure(
     Readonly<{
       errorCode: StrategyGenerationErrorCode;
     }>,
+  validationErrorCode: StrategyGenerationValidationErrorCode | null = null,
 ): Promise<RunStrategyGenerationResult> {
   const failed = await store.failStrategyGeneration({
     aiRunId: claim.aiRunId,
@@ -882,6 +1032,7 @@ async function persistFailure(
   return safeRunResult(
     claim.jobId,
     failed.outcome === "retry_scheduled" ? "retryable_failure" : "failed",
+    { validationErrorCode },
   );
 }
 
@@ -952,10 +1103,16 @@ export async function runStrategyGeneration(
     loaded.input.company.id !== command.companyId ||
     loaded.input.role.id !== command.roleId
   ) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...unknownInvocationMetadata,
-      errorCode: "strategy_sources_invalid",
-    });
+    return persistFailure(
+      store,
+      claim,
+      command.claimToken,
+      {
+        ...unknownInvocationMetadata,
+        errorCode: "strategy_sources_invalid",
+      },
+      "strategy_generation_scope_invalid",
+    );
   }
 
   let generated: StrategyGeneratorOutcome;
@@ -973,68 +1130,81 @@ export async function runStrategyGeneration(
     return persistFailure(store, claim, command.claimToken, generated);
   }
 
-  const parsed = strategyGenerationOutputV1Schema.safeParse(generated.output);
-  if (!parsed.success) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...generated,
-      errorCode: "strategy_output_invalid",
-    });
-  }
-  const normalizedContent = normalizeStrategyContentV1(parsed.data.content);
-  if (!normalizedContent.ok) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...generated,
-      errorCode: "strategy_output_invalid",
-    });
-  }
-  const normalizedGrounding = normalizeStrategyGroundingManifestV1(
-    parsed.data.grounding,
-    normalizedContent.value,
-    "brain_generation",
+  const normalizedOutput = normalizeStrategyGenerationProviderOutput(
+    canonicalizeStrategyGenerationMetadata(loaded.input, generated.output),
   );
-  if (
-    !normalizedGrounding.ok ||
-    !sourceManifestIsExact(loaded.input, parsed.data)
-  ) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...generated,
-      errorCode: "strategy_sources_invalid",
-    });
+  if (!normalizedOutput.ok) {
+    return persistFailure(
+      store,
+      claim,
+      command.claimToken,
+      {
+        ...generated,
+        errorCode: "strategy_output_invalid",
+      },
+      normalizedOutput.errorCode,
+    );
   }
-  const output = Object.freeze({
-    content: normalizedContent.value,
-    grounding: normalizedGrounding.value,
-    schemaVersion: 1 as const,
-  });
+  const output = normalizedOutput.value;
+  if (!sourceManifestIsExact(loaded.input, output)) {
+    return persistFailure(
+      store,
+      claim,
+      command.claimToken,
+      {
+        ...generated,
+        errorCode: "strategy_sources_invalid",
+      },
+      "strategy_source_manifest_invalid",
+    );
+  }
   if (!generatedAntiPatternsAreCovered(loaded.input, output)) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...generated,
-      errorCode: "strategy_sources_invalid",
-    });
+    return persistFailure(
+      store,
+      claim,
+      command.claimToken,
+      {
+        ...generated,
+        errorCode: "strategy_sources_invalid",
+      },
+      "strategy_anti_pattern_coverage_invalid",
+    );
   }
   const brainCoordinateEvidence = groundedCoordinateEvidence(
     loaded.input,
     output,
   );
   if (brainCoordinateEvidence === null) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...generated,
-      errorCode: "strategy_sources_invalid",
-    });
+    return persistFailure(
+      store,
+      claim,
+      command.claimToken,
+      {
+        ...generated,
+        errorCode: "strategy_sources_invalid",
+      },
+      "strategy_coordinate_evidence_invalid",
+    );
   }
   const mapping = strategyCrustdataGeneratedConformanceInputSchema.safeParse({
     asOfDate: loaded.input.asOfDate,
-    filters: normalizedContent.value.filters,
+    filters: output.content.filters,
     generationContext: {
       brainCoordinateEvidence,
       kind: "brain_generation",
     },
   });
   if (!mapping.success) {
-    return persistFailure(store, claim, command.claimToken, {
-      ...generated,
-      errorCode: "strategy_output_invalid",
-    });
+    return persistFailure(
+      store,
+      claim,
+      command.claimToken,
+      {
+        ...generated,
+        errorCode: "strategy_output_invalid",
+      },
+      "strategy_mapping_invalid",
+    );
   }
 
   const [contentChecksum, groundingChecksum] = await Promise.all([

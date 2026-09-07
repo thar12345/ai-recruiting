@@ -8,6 +8,7 @@ import {
   applyRoleBrainDiff,
   decideRoleBrainDiff,
   requestRoleBrainDiff,
+  retryRoleBrainDiff,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase } from "@provena/database";
@@ -36,6 +37,23 @@ const requestSchema = z
     idempotencyKey: z.uuid(),
     roleId: z.uuid(),
     transcriptId: z.uuid(),
+  })
+  .strict();
+
+const retryKeys = new Set([
+  "expectedCurrentVersionId",
+  "expectedLockVersion",
+  "idempotencyKey",
+  "predecessorChangeSetId",
+  "roleId",
+]);
+const retrySchema = z
+  .object({
+    expectedCurrentVersionId: z.uuid(),
+    expectedLockVersion: z.coerce.number().int().nonnegative(),
+    idempotencyKey: z.uuid(),
+    predecessorChangeSetId: z.uuid(),
+    roleId: z.uuid(),
   })
   .strict();
 
@@ -90,12 +108,51 @@ function mapFailure(
   if (error.kind === "forbidden") redirect("/not-authorized");
   if (error.kind === "not_found") return failed("not_found");
   if (error.code === "role_brain_diff_pending") return failed("pending");
+  if (error.code === "role_brain_diff_not_retryable") {
+    return failed("not_retryable");
+  }
+  if (error.code === "role_brain_diff_retry_exhausted") {
+    return failed("retry_exhausted");
+  }
   if (error.code === "role_brain_diff_stale") return failed("stale");
   if (error.code === "role_brain_diff_transcript_not_newer") {
     return failed("transcript_not_newer");
   }
   if (error.kind === "unavailable") return failed("unavailable");
   return failed("conflict");
+}
+
+export async function retryRoleBrainDiffAction(
+  _previousState: RoleBrainDiffActionState,
+  formData: FormData,
+): Promise<RoleBrainDiffActionState> {
+  const actor = await requireActiveMember();
+  const input = retrySchema.safeParse(exactInput(formData, retryKeys));
+  if (!input.success) return failed("conflict");
+  const correlationId = randomUUID();
+  const database = createDatabase(loadWebServerConfig().databaseUrl, {
+    runtime: "web",
+  });
+  let result: Awaited<ReturnType<typeof retryRoleBrainDiff>>;
+  try {
+    result = await retryRoleBrainDiff(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId,
+      ...input.data,
+    });
+  } catch {
+    return failed("unavailable");
+  } finally {
+    await database.close().catch(() => undefined);
+  }
+  if (!result.ok) return mapFailure(result.error);
+  scheduleCommittedA2OutboxWake({
+    correlationId,
+    outboxEventId: result.diff.outboxEventId,
+  });
+  revalidatePath(`/roles/${input.data.roleId}`);
+  return Object.freeze({ action: "retried", status: "success" });
 }
 
 export async function requestRoleBrainDiffAction(

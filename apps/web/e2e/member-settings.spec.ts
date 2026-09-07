@@ -1,11 +1,26 @@
-import { type Page } from "@playwright/test";
+import { type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, test } from "./authenticated-test";
+import { waitForLandmark, workspaceMain } from "./landmarks";
 
 const auth = englishMessages.Product.Auth;
 const settings = englishMessages.Product.Settings;
+
+/**
+ * The Settings page's `main`, waited for through the page's own heading.
+ *
+ * The Members card is a `Card` -- a `div` carrying a `data-slot` and no
+ * landmark role -- so the page has no named region to scope to and `main` is
+ * the closest landmark. See `landmarks.ts` for why both halves are needed.
+ */
+async function settingsPage(page: Page): Promise<Locator> {
+  await waitForLandmark(
+    page.getByRole("heading", { exact: true, level: 1, name: settings.title }),
+  );
+  return workspaceMain(page);
+}
 
 async function addMember(page: Page, email: string): Promise<void> {
   await page
@@ -28,42 +43,57 @@ test("manages the authoritative allowlist with safe responsive states", async ({
   page,
 }, testInfo) => {
   await page.goto("/settings");
-  await expect(page.getByText(member.email, { exact: true })).toBeVisible();
+  const settingsMain = await settingsPage(page);
+  await expect(
+    settingsMain.getByText(member.email, { exact: true }),
+  ).toBeVisible();
 
   await addMember(page, "invalid");
   await expect(
-    page.getByText(settings.members.feedback.invalidEmail, { exact: true }),
+    settingsMain.getByText(settings.members.feedback.invalidEmail, {
+      exact: true,
+    }),
   ).toBeVisible();
 
   await addMember(page, allowlistEmail.toUpperCase());
   await expect(
-    page.getByText(settings.members.feedback.added, { exact: true }),
+    settingsMain.getByText(settings.members.feedback.added, { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText(allowlistEmail, { exact: true })).toBeVisible();
+  await expect(
+    settingsMain.getByText(allowlistEmail, { exact: true }),
+  ).toBeVisible();
 
   await addMember(page, allowlistEmail.toUpperCase());
   await expect(
-    page.getByText(settings.members.feedback.alreadyActive, { exact: true }),
+    settingsMain.getByText(settings.members.feedback.alreadyActive, {
+      exact: true,
+    }),
   ).toBeVisible();
 
   await removeMemberButton(page, allowlistEmail).click();
   await expect(
-    page.getByText(settings.members.feedback.revoked, { exact: true }),
+    settingsMain.getByText(settings.members.feedback.revoked, { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText(settings.members.feedback.alreadyActive, { exact: true }),
+    settingsMain.getByText(settings.members.feedback.alreadyActive, {
+      exact: true,
+    }),
   ).toHaveCount(0);
-  await expect(page.getByText(allowlistEmail, { exact: true })).toHaveCount(0);
+  await expect(
+    settingsMain.getByText(allowlistEmail, { exact: true }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("textbox", { name: settings.members.form.email }),
   ).toBeFocused();
 
   await addMember(page, allowlistEmail);
   await expect(
-    page.getByText(settings.members.feedback.reactivated, { exact: true }),
+    settingsMain.getByText(settings.members.feedback.reactivated, {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
-    page.getByText(settings.members.feedback.revoked, { exact: true }),
+    settingsMain.getByText(settings.members.feedback.revoked, { exact: true }),
   ).toHaveCount(0);
   await expect(removeMemberButton(page, allowlistEmail)).toBeVisible();
 
@@ -76,10 +106,12 @@ test("manages the authoritative allowlist with safe responsive states", async ({
   });
   await removeMemberButton(page, allowlistEmail).click();
   await expect(
-    page.getByText(settings.members.feedback.conflict, { exact: true }),
+    settingsMain.getByText(settings.members.feedback.conflict, { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText(settings.members.feedback.reactivated, { exact: true }),
+    settingsMain.getByText(settings.members.feedback.reactivated, {
+      exact: true,
+    }),
   ).toHaveCount(0);
   await expect(removeMemberButton(page, allowlistEmail)).toBeVisible();
   await expect(removeMemberButton(page, allowlistEmail)).toBeFocused();
@@ -98,9 +130,11 @@ test("manages the authoritative allowlist with safe responsive states", async ({
 
   await removeMemberButton(page, allowlistEmail).click();
   await expect(
-    page.getByText(settings.members.feedback.revoked, { exact: true }),
+    settingsMain.getByText(settings.members.feedback.revoked, { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText(allowlistEmail, { exact: true })).toHaveCount(0);
+  await expect(
+    settingsMain.getByText(allowlistEmail, { exact: true }),
+  ).toHaveCount(0);
 });
 
 test("prevents removal of the final active Member", async ({
@@ -108,12 +142,15 @@ test("prevents removal of the final active Member", async ({
   page,
 }) => {
   await page.goto("/settings");
+  const settingsMain = await settingsPage(page);
 
   await removeMemberButton(page, member.email).click();
 
   await expect(page).toHaveURL("/settings");
   await expect(
-    page.getByText(settings.members.feedback.lastActive, { exact: true }),
+    settingsMain.getByText(settings.members.feedback.lastActive, {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(removeMemberButton(page, member.email)).toBeVisible();
   await expect(removeMemberButton(page, member.email)).toBeFocused();

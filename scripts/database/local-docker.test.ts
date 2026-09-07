@@ -312,6 +312,27 @@ test("distinguishes a native Linux engine from Docker Desktop", () => {
   });
 });
 
+test("checks the resolved socket's host before contacting its daemon", () => {
+  const harness = createHarness();
+  let checkedEndpoint: string | undefined;
+  const preparation = prepareLocalDocker({
+    ...harness.dependencies,
+    hostProbeSupported: (endpoint) => {
+      checkedEndpoint = endpoint;
+      return false;
+    },
+  });
+  assert.deepEqual(preparation, { failure: "docker" });
+  assert.equal(checkedEndpoint, harness.endpoint);
+  assert.deepEqual(
+    harness.calls.map(({ arguments_ }) => arguments_.slice(0, 2)),
+    [
+      ["context", "show"],
+      ["context", "inspect"],
+    ],
+  );
+});
+
 test("snapshots every spawn result field exactly once", () => {
   const reads = { error: 0, signal: 0, status: 0, stdout: 0 };
   const harness = createHarness({

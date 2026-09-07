@@ -28,6 +28,7 @@ interface HarnessOptions {
   readonly dispose?: readonly (boolean | Error)[];
   readonly identity?: LocalSupabaseIdentity;
   readonly prepareFailure?: LocalSupabaseSessionPreparation;
+  readonly removeNetwork?: unknown;
   readonly removeProjectContainers?: unknown;
   readonly topologies?: readonly SuppliedTopology[];
 }
@@ -89,6 +90,11 @@ function createHarness(options: HarnessOptions = {}) {
       },
       inspectNetwork: () => ({ failure: "docker" as const }),
       inspectProjectContainers: () => ({ failure: "docker" as const }),
+      removeNetwork: (): boolean => {
+        events.push("remove-network");
+        if (options.removeNetwork instanceof Error) throw options.removeNetwork;
+        return (options.removeNetwork ?? true) as boolean;
+      },
       removeProjectContainers: (): boolean => {
         events.push("remove-containers");
         if (options.removeProjectContainers instanceof Error) {
@@ -146,6 +152,7 @@ test("stops a ready topology through exact-container removal", async () => {
     "verify:ready",
     "remove-containers",
     "verify:absent",
+    "remove-network",
     "dispose",
   ]);
 });
@@ -162,6 +169,7 @@ test("removes an exact-owned unsafe topology through the same boundary", async (
     "verify:unsafe",
     "remove-containers",
     "verify:absent",
+    "remove-network",
     "dispose",
   ]);
 });
@@ -173,7 +181,12 @@ test("treats a stable absent topology as idempotent", async () => {
     await stopLocalSupabase(harness.dependencies, harness.identity),
     { state: "absent" },
   );
-  assert.deepEqual(harness.events, ["prepare", "verify:absent", "dispose"]);
+  assert.deepEqual(harness.events, [
+    "prepare",
+    "verify:absent",
+    "remove-network",
+    "dispose",
+  ]);
 });
 
 test("uses verified absence instead of the removal return value", async (t) => {
@@ -202,6 +215,39 @@ test("uses verified absence instead of the removal return value", async (t) => {
         "verify:ready",
         "remove-containers",
         "verify:absent",
+        "remove-network",
+        "dispose",
+      ]);
+    });
+  }
+});
+
+test("keeps a proven stop successful when the network is not released", async (t) => {
+  for (const [name, suppliedRelease] of [
+    ["false", () => false],
+    ["non-boolean", () => "released"],
+    ["throwing", () => new Error("credential-bearing network removal failure")],
+    [
+      "rejected Promise",
+      () =>
+        Promise.reject(
+          new Error("credential-bearing network removal rejection"),
+        ),
+    ],
+  ] as const) {
+    await t.test(name, async () => {
+      const harness = createHarness({ removeNetwork: suppliedRelease() });
+      assert.deepEqual(
+        await stopLocalSupabase(harness.dependencies, harness.identity),
+        { state: "absent" },
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.deepEqual(harness.events, [
+        "prepare",
+        "verify:ready",
+        "remove-containers",
+        "verify:absent",
+        "remove-network",
         "dispose",
       ]);
     });
@@ -245,6 +291,7 @@ test("recovers an exact-owned stack when host probing is unavailable", async () 
     "verify:probe",
     "remove-containers",
     "verify:absent",
+    "remove-network",
     "dispose",
   ]);
 });

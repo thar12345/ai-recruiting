@@ -1,7 +1,7 @@
 import type { SpawnSyncOptionsWithStringEncoding } from "node:child_process";
-import { existsSync } from "node:fs";
-import { release } from "node:os";
 import path from "node:path";
+
+export { hostCanBeProbed } from "./local-docker-host.js";
 
 const minimumDockerVersion = [28, 3, 3] as const;
 const dockerProbeTimeoutMilliseconds = 10_000;
@@ -25,7 +25,7 @@ export type LocalDockerPreflightSpawn = (
 
 export interface LocalDockerPreflightDependencies {
   readonly endpointPlatform: NodeJS.Platform;
-  readonly hostProbeSupported: () => boolean;
+  readonly hostProbeSupported: (endpoint: string) => boolean;
   readonly spawn: LocalDockerPreflightSpawn;
 }
 
@@ -152,8 +152,6 @@ export function prepareLocalDocker(
   dependencies: LocalDockerPreflightDependencies,
 ): LocalDockerPreparation {
   try {
-    if (!dependencies.hostProbeSupported()) return dockerFailure;
-
     const context = capturedDockerCommand(dependencies, undefined, [
       "context",
       "show",
@@ -179,6 +177,8 @@ export function prepareLocalDocker(
     ) {
       return dockerFailure;
     }
+
+    if (!dependencies.hostProbeSupported(endpoint)) return dockerFailure;
 
     const versions = capturedDockerCommand(dependencies, endpoint, [
       "version",
@@ -225,14 +225,4 @@ export function prepareLocalDocker(
   } catch {
     return dockerFailure;
   }
-}
-
-export function hostCanBeProbed(): boolean {
-  const systemRelease = release().toLowerCase();
-  return (
-    !existsSync("/.dockerenv") &&
-    !existsSync("/run/.containerenv") &&
-    !systemRelease.includes("microsoft") &&
-    !systemRelease.includes("wsl")
-  );
 }

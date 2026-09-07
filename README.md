@@ -70,7 +70,34 @@ pnpm dev
 ```
 
 Stopping `pnpm dev` leaves Supabase running. Use `pnpm supabase:stop` when you
-want to stop it while preserving its Docker volumes.
+want to stop it while preserving its Docker volumes. It also releases this
+worktree's own Docker network, so running many worktrees does not exhaust
+Docker's address pool.
+
+### Codex cloud development
+
+The managed Codex runtime tested September 6, 2026 supports the Node/pnpm
+toolchain and Chromium, but denies the Docker namespaces and writable cgroups
+needed by this app. Use `bash scripts/codex/managed.sh` for both setup and
+maintenance after that script is on the default branch. It installs Node
+`24.19.0` through nvm (the package dropdown does not offer that exact version),
+the repository tools, Vercel, Sentry CLI, AWS CLI v2, and GitHub CLI. It does not
+start Supabase or reset data. Unit/static/build checks can run in cloud; full
+database and authenticated browser acceptance run in GitHub CI or locally.
+
+For a Docker-capable runtime, use `bash scripts/codex/setup.sh` and
+`bash scripts/codex/maintenance.sh`. Setup provisions the disposable stack;
+maintenance checks it without resetting data.
+
+Linux containers are supported only when the selected socket belongs to a
+`dockerd` process in the caller's network, mount, and PID namespaces. A mounted
+host socket or remote Docker endpoint is not a supported replacement. Missing
+Docker can be installed in a root-owned disposable Ubuntu 24.04 container; the
+platform must still permit nested Docker. Native Linux development VMs can use
+their existing Engine. See [Codex cloud setup](./docs/CODEX_CLOUD_ENVIRONMENT.md)
+for exact settings, CLI inventory, active-task CI repair, authentication, and
+acceptance checks. Installing `gh` does not authenticate it: managed testing
+confirmed that the repository connection alone did not grant it Actions access.
 
 ## How development works
 
@@ -153,7 +180,11 @@ the Role Brain is approved and the campaign is not launched, is the editor: an
 active Member writes two or three steps by hand and saves them, and every save
 appends a version. The body is a hand-built `contenteditable`; the stored copy
 crosses as the sanitiser's document model and is rendered as elements, because
-this deployable may neither inject nor parse markup. The server sanitiser is the
+this deployable may neither inject nor parse markup. Its toolbar inserts a
+link, a bullet list, and — when `private.load_campaign_sequence` carries them —
+the Role's job description address and the Company's website. Each of those two
+is one click, is resolved against the copy policy before it is offered, and is
+absent rather than empty when the Role or the Company has no such address. The server sanitiser is the
 authority on what may be stored, and its refusals name the step and the offending
 token against the field at fault. Every version the campaign has had is listed
 in the card's history sheet through `private.load_campaign_sequence_versions`,
@@ -242,9 +273,11 @@ fenced worker performs bounded, source-grounded OpenAI public-web research when
 the workflows-only key is configured; missing configuration persists a safe
 terminal state. Draft intake can persist pasted text
 or text extracted by the hardened, server-only public-HTTPS JD adapter after a
-read-only idempotency preflight and before its write transaction.
-The checked Role Brain slice accepts pasted text or validated `.txt`, `.md`, and
-`.vtt` uploads, stores immutable transcript versions and stable source lines,
+read-only idempotency preflight and before its write transaction. JD retrieval
+is deterministic HTTP processing and never calls OpenAI. Role Brain generation
+continues to accept only persisted transcript lines; stored JD text is not added
+to its prompt. The checked Role Brain slice accepts pasted text or validated
+`.txt`, `.md`, and `.vtt` uploads, stores immutable transcript versions and stable source lines,
 and asynchronously extracts a nine-section grounded draft. Four mutually
 exclusive dispatchers drain registered outbox events every minute: the A2 lane
 publishes exactly the two Role Brain events, the A3 lane publishes exactly the
@@ -255,14 +288,32 @@ events, and `provision-role-sending-v1` consumes the role-sending events. The
 Role Brain workers reload transcript text inside sensitive
 steps, use OpenAI Structured Outputs with `store: false`, validate every item or
 proposal against same-Role transcript lines, and persist content-free
-operational summaries. A later transcript can be compared with the exact current
-Brain to create reviewable grounded add/change/remove proposals. Active Members
+operational summaries. Initial extraction pins `gpt-5.6-luna`, sends the full
+bounded transcript in one foreground request with truncation disabled, and
+projects the unsupported `uniqueItems` keyword out of the provider schema while
+retaining duplicate-evidence enforcement at the runtime boundary. This request
+has provider-free compatibility coverage. Guarded local A14 canaries and the A15
+live-workflow acceptance run also passed initial generation and weekly diff with
+synthetic transcripts through the reviewed provider adapters and production
+application use cases. They did not activate a hosted path or persist product
+data. Initial extraction claims carry a database-enforced
+two-minute lease and token through completion or failure. A superseded pending
+request or expired claim is retained as terminal history; the visible Retry action
+atomically retires that exact attempt before creating one fresh durable request.
+A later transcript can be compared with the exact current Brain through the same
+foreground, non-stored, non-truncating request contract and provider-only schema
+projection. Duplicate evidence remains rejected at the runtime boundary. The
+worker creates reviewable grounded add/change/remove proposals. Active Members
+can create one causally linked retry attempt for the exact transcript/base tuple
+after a failed or dead-lettered comparison; the command preserves every prior
+attempt and changes neither Brain pointer. Active Members
 accept or reject each proposal explicitly; applying accepted proposals creates
 at most one new unapproved human-edit version, while all rejected creates none.
 Generation never changes Brain pointers, and apply preserves the prior approval
-pointer so the tabs relock until explicit reapproval. Missing configuration or
-provider credits produces a safe visible failure without changing the transcript
-or Brain. Tests use deterministic fakes and never call OpenAI. Active Members
+pointer so the tabs relock until explicit reapproval. Missing configuration,
+rejected authentication or permission, exhausted credits, request incompatibility,
+and transient provider failures produce safe visible states without changing the
+transcript or Brain. Tests use deterministic fakes and never call OpenAI. Active Members
 can edit any current Brain section into a new immutable human-authored version,
 with evidence retained or an explicit source-free exemption, and approve only
 the exact current version. Approval supplies the live A2 readiness operand; a
@@ -280,10 +331,25 @@ injected test fake, the A4 worker persists one immutable schema-v2 unapproved
 Strategy without approval or Feedback. The production workflow route selects
 the reviewed OpenAI generator or agent independently only when that
 capability's exact-`1`, default-off gate and the shared workflows-only key are
-both present; otherwise it injects the same unavailable port. Both reviewed
-prompt rows remain inactive, no hosted gate or provider account was activated,
-and this stack made no A4 provider call. The live Role Sourcing page loads that persisted workspace through an
-active-Member-pair-checked read and submits exact generation or eligible retry
+both present; otherwise it injects the same unavailable port. The reviewed
+Strategy generation prompt v5 and Strategy-agent prompt v2 are seeded inactive;
+their immutable predecessors remain stored. Generation v5 asks for broad
+occupational alternatives and grounded title equivalents, with mandatory
+eligibility outside those alternatives and positive ranking criteria covering
+the material Brain requirements. Flexible employer size, preferred technologies,
+and qualitative expectations stay in Criteria. The Filters schema and future
+Crustdata mapping are unchanged, and no new runtime rejection threshold was
+added. Synthetic candidate-cohort tests exercise recall and compatibility;
+live model quality and provider-pool performance remain unmeasured for v5.
+No hosted gate or provider account was activated. Guarded local A14 canaries
+and the A15 live-workflow acceptance
+run contacted the reviewed provider account with synthetic inputs. The final
+Strategy generation and Strategy-agent cases passed the production application
+schema, grounding and semantic checks; earlier failed canary evidence remains
+immutable. These manual calls did not activate prompts, persist product data or
+run through a hosted workflow. The live Role Sourcing page loads that persisted
+workspace through an active-Member-pair-checked read and submits exact generation
+or eligible retry
 commands without accepting a prompt. It distinguishes queued, processing,
 retrying, unreviewed, stale, legacy, inactive, failed, dead-lettered, and
 transport-unavailable states and shows stored version, Brain, prompt, model,
@@ -314,10 +380,12 @@ suppression persists through active-Member-pair-checked protected functions for
 apply, revoke, and the matching read. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
-server and exercises Strategy generation, direct edit, confirmation-only agent
-application, exact-current approval, and content-bearing readiness through the
-real local database with test-only fakes. The non-ready integration assertion is
-content-free. The
+server. It also exercises transcript storage, initial Role Brain generation and
+approval, weekly Role Brain diff, Company Brain retry, Strategy generation,
+direct edit, confirmation-only agent application, exact-current approval, and
+content-bearing readiness through the real local database with test-only fakes.
+Duplicate deliveries add no Role Brain version, and the non-ready Strategy
+assertion is content-free. The
 web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
 continuing Member authorization, logout, and an authoritative Settings
 allowlist around the remaining fixture-backed surfaces. The hosted Google
@@ -414,7 +482,10 @@ and intake suppression CSVs remain inactive. Create Role renders the CSV control
 disabled and non-submitting; a handcrafted upload fails closed before the Role
 creation database command runs, while creating a Draft without a CSV remains
 available.
-`/companies/[companyId]` now resolves an active persisted Company by slug and
+`/companies` lists active persisted Companies through an
+active-Member-pair-checked read, including Companies added inline from New Role,
+and links each one by slug to its detail page. `/companies/[companyId]` resolves
+an active persisted Company by slug and
 loads its current Company Brain, latest generation state, and exact
 Company-scoped Roles through active-Member-pair-checked protected reads. The
 Brain, Roles, and existing sending/suppression operations render independently,
@@ -435,16 +506,21 @@ keeps supported machine facts when a new result is unknown, and treats an
 intervening edit as stale. Active Members can request due refreshes, retry an
 exact terminal refresh, and explicitly re-research unedited legacy sections.
 All-human and no-change outcomes create no redundant Brain version. These A3
-paths are checked with synthetic data and injected provider fakes; no hosted A3
-rollout, provider-account activation, live OpenAI request, or Crunchbase
-integration was performed by this stack. `/companies` remains a deterministic,
-clearly labelled preview; its sample rows do not navigate into the persisted
-detail route.
+paths are checked with synthetic data and injected provider fakes. Guarded local
+A14 canaries and the A15 live-workflow acceptance run performed paid Company
+Brain requests with synthetic public-grounding and honest-unknown inputs; both
+final cases passed the production application schema, grounding and semantic
+checks. No hosted A3 rollout, provider-account activation, persisted product
+data or Crunchbase integration was performed by these runs. `/companies`
+remains a deterministic, clearly labelled preview; its sample rows do not
+navigate into the persisted detail route.
 The activity column is explicitly unavailable pending B-A1-READ. The live
-Overview keeps unread setup facts unavailable rather than treating fixture
-values as stored truth. Its publish checklist contains only JD, Slack channel,
-and warmed mailbox; each currently renders unavailable while the A1 setup
-projection and B-A1-READ are absent. Brain approval is a separate live gate. The
+Overview reads persisted intake setup facts rather than treating fixture values
+as stored truth: hiring manager, successfully parsed or pasted JD, scheduling
+link, Slack-channel presence, and weekly target. Its publish checklist contains
+only JD, Slack channel, and warmed mailbox; JD and Slack use those persisted
+facts while warmed-mailbox readiness remains unavailable pending B-A1-READ.
+Brain approval is a separate live gate. The
 transcript panel persists pasted or privately uploaded `.txt`, `.md`,
 and `.vtt` intake transcripts. The Role Brain panel queues extraction, polls
 bounded job state, renders all nine grounded sections, retries controlled
@@ -454,7 +530,11 @@ labelled as a weekly sync and can be compared with that exact current version;
 the panel shows grounded before/after/removal proposals, records one accept or
 reject decision per proposal, and applies the reviewed set atomically. Draft or
 stale approval keeps the Sourcing, Candidates, and Outreach controls disabled;
-exact current approval unlocks them, and an applied weekly change relocks them.
+weekly diff workers use bounded leased claims, reject late completions, and
+terminalize a superseded transcript or expired execution without changing Brain
+pointers. Exact-terminal retry remains unavailable until its protected command
+is wired to the card in the next stacked UI change. Exact current approval unlocks the controls, and an applied
+weekly change relocks them.
 This UI fallback does not guard direct sub-route URLs, and Role lifecycle remains
 Draft. Google-only login, session guards,
 current-Member reauthorization, real

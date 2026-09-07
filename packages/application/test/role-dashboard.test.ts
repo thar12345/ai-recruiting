@@ -70,6 +70,14 @@ describe("Role dashboard application", () => {
       .mockResolvedValue({
         identity: {
           company: storedRow.company,
+          setup: {
+            hiringManagerEmail: "hm@acme.example",
+            hiringManagerName: "Hiring Manager",
+            jobDescription: null,
+            schedulingUrl: null,
+            slackChannelConfigured: false,
+            weeklyApprovalTarget: 3,
+          },
           roleId,
           status: "active",
           title: storedRow.title,
@@ -204,6 +212,14 @@ describe("Role dashboard application", () => {
       {
         identity: {
           company: storedRow.company,
+          setup: {
+            hiringManagerEmail: "hm@acme.example",
+            hiringManagerName: "Hiring Manager",
+            jobDescription: null,
+            schedulingUrl: null,
+            slackChannelConfigured: false,
+            weeklyApprovalTarget: 3,
+          },
           roleId,
           status: "active",
           title: storedRow.title,

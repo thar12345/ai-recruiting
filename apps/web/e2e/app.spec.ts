@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { syntheticMemberDisplayName, test } from "./authenticated-test";
+import { waitForLandmark, workspaceMain } from "./landmarks";
 import { createStoredRoleFixture } from "./roles-dashboard-fixture";
 
 async function openApplicationThemeMenu(page: Page) {
@@ -103,11 +104,20 @@ test.describe("application shell", () => {
       const response = await page.goto(path);
 
       expect(response?.status(), path).toBe(200);
-      await expect(
-        page.getByText(visibleName, { exact: true }).first(),
-      ).toBeVisible();
+      // The heading is read first and by role, because the role engine
+      // excludes hidden subtrees while the text engine does not: it is what
+      // says the route is in the page rather than still in React's hidden
+      // streaming container. The container is appended to `body`, so scoping
+      // the text through `main` keeps a staged copy out of the match too.
+      // See `landmarks.ts`.
       await expect(
         page.getByRole("heading", { level: 1 }).first(),
+      ).toBeVisible();
+      // These routes have no one landmark in common, and several render their
+      // own name in both the tab list and the page body, so the first match is
+      // what this reads: it asserts the route names itself, not how often.
+      await expect(
+        workspaceMain(page).getByText(visibleName, { exact: true }).first(),
       ).toBeVisible();
       await expectNoAccessibilityViolations({
         attachmentName: `${auditName}-light-axe-results`,
@@ -260,9 +270,11 @@ test.describe("application shell", () => {
     );
 
     await page.goto(`/roles/${storedRole.roleId}/review`);
-    await expect(
-      page.getByText("Candidate 12 of 87", { exact: true }),
-    ).toBeVisible();
+    // The review screen's region is named by its own progress heading, so
+    // waiting on the landmark is the progress assertion. See `landmarks.ts`.
+    await waitForLandmark(
+      page.getByRole("region", { exact: true, name: "Candidate 12 of 87" }),
+    );
     await page
       .getByRole("button", { name: role.review.actions.reject })
       .click();

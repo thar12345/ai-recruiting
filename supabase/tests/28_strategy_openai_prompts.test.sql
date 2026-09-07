@@ -24,6 +24,7 @@ select results_eq(
       retired_at is null as is_unretired
     from app.ai_prompt_versions
     where capability in ('strategy_agent_response', 'strategy_generation')
+      and version_number = 1
     order by capability
   $$,
   $$
@@ -75,6 +76,7 @@ select results_eq(
       ) as prompt_hash
     from app.ai_prompt_versions
     where capability in ('strategy_agent_response', 'strategy_generation')
+      and version_number = 1
     order by capability
   $$,
   $$
@@ -96,6 +98,7 @@ select results_eq(
     select capability, schema_hash
     from app.ai_prompt_versions
     where capability in ('strategy_agent_response', 'strategy_generation')
+      and version_number = 1
     order by capability
   $$,
   $$

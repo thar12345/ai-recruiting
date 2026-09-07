@@ -39,15 +39,17 @@ export const outboxEventEnvelopeSchema = z
 export type OutboxEventEnvelope = z.infer<typeof outboxEventEnvelopeSchema>;
 
 /**
- * Inline Company creation is the producer for this event. `recordId` is the
- * pending Company Brain `app.job_runs.id`; the remaining nullable aggregate
- * identifiers must stay empty so consumers cannot infer unrelated work.
+ * Company creation, explicit retries, and fenced recovery produce this event.
+ * `recordId` is the pending Company Brain `app.job_runs.id`; `causationId`
+ * names the preceding outbox intent for retry/recovery and is null for new
+ * work. The remaining nullable aggregate identifiers must stay empty so
+ * consumers cannot infer unrelated work.
  */
 export const companyBrainGenerationRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
     .extend({
       candidacyId: z.null(),
-      causationId: z.null(),
+      causationId: z.uuid().nullable(),
       companyId: z.uuid(),
       outboxEventId: z.uuid(),
       roleId: z.null(),

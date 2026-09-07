@@ -103,8 +103,10 @@ function snapshot(
     clientReviewedByName: null,
     clientReviewedVersion: null,
     clientReviewedVersionId: null,
+    companyDomain: null,
     currentVersion: version(),
     currentVersionId: versionId,
+    jobDescriptionUrl: null,
     launchedAt: null,
     launchedVersionId: null,
     lockVersion: BigInt(4),
@@ -353,6 +355,72 @@ describe("the sequence view", () => {
       project(snapshot({ roleBrainApproved: false }), roleId, now)
         .roleBrainApproved,
     ).toBe(false);
+  });
+});
+
+// SC9. The toolbar's two one-click inserts. Each is a finished `href` or
+// nothing at all, so a control is either offered with an address the save
+// command accepts or is not offered.
+describe("the toolbar's link inserts", () => {
+  it("carries the job description address and the composed domain", () => {
+    expect(
+      project(
+        snapshot({
+          companyDomain: "warp.dev",
+          jobDescriptionUrl: "https://warp.dev/careers/senior-sdr",
+        }),
+        roleId,
+        now,
+      ).linkInserts,
+    ).toEqual({
+      companyDomainHref: "https://warp.dev",
+      jobDescriptionHref: "https://warp.dev/careers/senior-sdr",
+    });
+  });
+
+  it("offers neither when the Role and the Company carry neither", () => {
+    expect(
+      project(
+        snapshot({ companyDomain: null, jobDescriptionUrl: null }),
+        roleId,
+        now,
+      ).linkInserts,
+    ).toEqual({ companyDomainHref: null, jobDescriptionHref: null });
+  });
+
+  it("offers each independently of the other", () => {
+    expect(
+      project(
+        snapshot({ companyDomain: "warp.dev", jobDescriptionUrl: null }),
+        roleId,
+        now,
+      ).linkInserts,
+    ).toEqual({
+      companyDomainHref: "https://warp.dev",
+      jobDescriptionHref: null,
+    });
+  });
+
+  // A stored address the copy policy would refuse is not offered rather than
+  // inserted: a body refused by name for a link nobody typed is worse than a
+  // control that is simply absent. Create Role refuses a non-https address
+  // today, so this is the backstop and not the expected path.
+  it.each([
+    ["http://warp.dev/careers", "not https"],
+    ["warp.dev/careers", "not an address at all"],
+    ["https://{company_name}.dev", "carrying a variable"],
+  ])("hides a job description address that is %s", (stored) => {
+    expect(
+      project(snapshot({ jobDescriptionUrl: stored }), roleId, now).linkInserts
+        .jobDescriptionHref,
+    ).toBeNull();
+  });
+
+  it("hides a stored domain that is not a hostname", () => {
+    expect(
+      project(snapshot({ companyDomain: "https://warp.dev" }), roleId, now)
+        .linkInserts.companyDomainHref,
+    ).toBeNull();
   });
 });
 

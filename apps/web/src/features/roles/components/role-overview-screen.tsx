@@ -133,6 +133,19 @@ type RoleProperty = {
   href?: string;
 };
 
+export type PersistedRoleSetup = Readonly<{
+  hiringManagerEmail: string | null;
+  hiringManagerName: string | null;
+  jobDescription: Readonly<{
+    sourceKind: "pasted_text" | "uploaded_file" | "url";
+    sourceUrl: string | null;
+    versionId: string;
+  }> | null;
+  schedulingUrl: string | null;
+  slackChannelConfigured: boolean;
+  weeklyApprovalTarget: number;
+}>;
+
 type Submission = (typeof roleOverviewFixture.submissions)[number];
 type PipelineCandidate = (typeof roleOverviewFixture.pipeline)[number];
 
@@ -141,71 +154,142 @@ function RolePropertiesCard({
   detailsAvailable,
   model,
   initialEditingPropertyId,
+  setup,
 }: {
   companyName: string;
   detailsAvailable: boolean;
   model: RoleOverviewModel;
   initialEditingPropertyId?: RolePropertyId | undefined;
+  setup?: PersistedRoleSetup | undefined;
 }) {
   const t = useTranslations("Product.Role");
   const fixture = roleOverviewFixture.role;
   const [editingPropertyId, setEditingPropertyId] =
     useState<RolePropertyId | null>(initialEditingPropertyId ?? null);
-  const description = detailsAvailable
-    ? t("overview.properties.description")
-    : t("overview.properties.unavailableDescription");
+  const description =
+    setup !== undefined
+      ? t("overview.properties.persistedDescription")
+      : detailsAvailable
+        ? t("overview.properties.description")
+        : t("overview.properties.unavailableDescription");
   const companyProperty: RoleProperty = {
     id: "company",
     label: t("overview.properties.fields.company"),
     value: companyName,
     inputType: "text",
-    editable: detailsAvailable,
+    editable: detailsAvailable && setup === undefined,
   };
-  const properties: RoleProperty[] = detailsAvailable
-    ? [
-        companyProperty,
-        {
-          id: "hiring-manager",
-          label: t("overview.properties.fields.hiringManager"),
-          value: t("overview.properties.hiringManagerValue", {
-            name: fixture.hiringManager,
-            email: fixture.hiringManagerEmail,
-          }),
-          inputType: "text",
-        },
-        {
-          id: "job-description",
-          label: t("overview.properties.fields.jobDescription"),
-          value: fixture.jobDescriptionDisplay,
-          inputType: "url",
-          editValue: fixture.jobDescriptionUrl,
-          href: fixture.jobDescriptionUrl,
-        },
-        {
-          id: "scheduling-link",
-          label: t("overview.properties.fields.schedulingLink"),
-          value: fixture.schedulingDisplay,
-          inputType: "url",
-          editValue: fixture.schedulingUrl,
-          href: fixture.schedulingUrl,
-        },
-        {
-          id: "slack-channel",
-          label: t("overview.properties.fields.slackChannel"),
-          value: fixture.slackChannel,
-          inputType: "text",
-        },
-        {
-          id: "weekly-target",
-          label: t("overview.properties.fields.weeklyTarget"),
-          value: t("overview.properties.weeklyTargetValue", {
-            count: fixture.weeklyTarget,
-          }),
-          inputType: "number",
-          editValue: fixture.weeklyTarget,
-        },
-      ]
-    : [companyProperty];
+  const properties: RoleProperty[] =
+    setup !== undefined
+      ? [
+          companyProperty,
+          {
+            id: "hiring-manager",
+            label: t("overview.properties.fields.hiringManager"),
+            value:
+              setup.hiringManagerName !== null &&
+              setup.hiringManagerEmail !== null
+                ? t("overview.properties.hiringManagerValue", {
+                    name: setup.hiringManagerName,
+                    email: setup.hiringManagerEmail,
+                  })
+                : (setup.hiringManagerName ??
+                  setup.hiringManagerEmail ??
+                  t("overview.properties.notProvided")),
+            inputType: "text",
+            editable: false,
+          },
+          {
+            id: "job-description",
+            label: t("overview.properties.fields.jobDescription"),
+            value:
+              setup.jobDescription?.sourceUrl ??
+              (setup.jobDescription === null
+                ? t("overview.properties.notProvided")
+                : setup.jobDescription.sourceKind === "uploaded_file"
+                  ? t("overview.properties.uploadedJobDescription")
+                  : t("overview.properties.pastedJobDescription")),
+            inputType: "url",
+            editable: false,
+            ...(setup.jobDescription?.sourceUrl === null ||
+            setup.jobDescription === null
+              ? {}
+              : { href: setup.jobDescription.sourceUrl }),
+          },
+          {
+            id: "scheduling-link",
+            label: t("overview.properties.fields.schedulingLink"),
+            value: setup.schedulingUrl ?? t("overview.properties.notProvided"),
+            inputType: "url",
+            editable: false,
+            ...(setup.schedulingUrl === null
+              ? {}
+              : { href: setup.schedulingUrl }),
+          },
+          {
+            id: "slack-channel",
+            label: t("overview.properties.fields.slackChannel"),
+            value: setup.slackChannelConfigured
+              ? t("overview.properties.configured")
+              : t("overview.properties.notProvided"),
+            inputType: "text",
+            editable: false,
+          },
+          {
+            id: "weekly-target",
+            label: t("overview.properties.fields.weeklyTarget"),
+            value: t("overview.properties.weeklyTargetValue", {
+              count: setup.weeklyApprovalTarget,
+            }),
+            inputType: "number",
+            editable: false,
+          },
+        ]
+      : detailsAvailable
+        ? [
+            companyProperty,
+            {
+              id: "hiring-manager",
+              label: t("overview.properties.fields.hiringManager"),
+              value: t("overview.properties.hiringManagerValue", {
+                name: fixture.hiringManager,
+                email: fixture.hiringManagerEmail,
+              }),
+              inputType: "text",
+            },
+            {
+              id: "job-description",
+              label: t("overview.properties.fields.jobDescription"),
+              value: fixture.jobDescriptionDisplay,
+              inputType: "url",
+              editValue: fixture.jobDescriptionUrl,
+              href: fixture.jobDescriptionUrl,
+            },
+            {
+              id: "scheduling-link",
+              label: t("overview.properties.fields.schedulingLink"),
+              value: fixture.schedulingDisplay,
+              inputType: "url",
+              editValue: fixture.schedulingUrl,
+              href: fixture.schedulingUrl,
+            },
+            {
+              id: "slack-channel",
+              label: t("overview.properties.fields.slackChannel"),
+              value: fixture.slackChannel,
+              inputType: "text",
+            },
+            {
+              id: "weekly-target",
+              label: t("overview.properties.fields.weeklyTarget"),
+              value: t("overview.properties.weeklyTargetValue", {
+                count: fixture.weeklyTarget,
+              }),
+              inputType: "number",
+              editValue: fixture.weeklyTarget,
+            },
+          ]
+        : [companyProperty];
 
   if (detailsAvailable && model.lifecycleStatus !== "draft") {
     properties.push({
@@ -973,19 +1057,20 @@ function ThisWeekCard({
 }
 
 function CompanyBrainCard({
+  availability,
   companyName,
   companySlug,
-  detailsAvailable,
 }: {
+  availability: "available" | "unavailable";
   companyName: string;
   companySlug: string;
-  detailsAvailable: boolean;
 }) {
   const t = useTranslations("Product.Role");
-  const status = detailsAvailable
+  const available = availability === "available";
+  const status = available
     ? t("overview.companyBrain.ready")
     : t("overview.companyBrain.unavailable");
-  const summary = detailsAvailable
+  const summary = available
     ? t("overview.companyBrain.summary")
     : t("overview.companyBrain.unavailableSummary");
 
@@ -999,9 +1084,7 @@ function CompanyBrainCard({
           })}
         </CardDescription>
         <CardAction>
-          <Badge variant={detailsAvailable ? "success" : "secondary"}>
-            {status}
-          </Badge>
+          <Badge variant={available ? "success" : "secondary"}>{status}</Badge>
         </CardAction>
       </CardHeader>
       <CardContent>
@@ -1298,6 +1381,7 @@ function PipelineCard({
 }
 
 export type RoleOverviewScreenProps = {
+  companyBrainAvailability?: "available" | "unavailable";
   companyName: string;
   companySlug: string;
   readiness: RoleReadinessProjection;
@@ -1310,6 +1394,7 @@ export type RoleOverviewScreenProps = {
   roleBrainGenerationIdempotencyKey?: string;
   roleBrainReviewIdempotencyKey?: string;
   detailsAvailability?: "available" | "unavailable";
+  setup?: PersistedRoleSetup;
   model?: RoleOverviewModel;
   /** @deprecated Prefer model for new feature work. */
   state?: RoleWorkspaceState;
@@ -1321,6 +1406,7 @@ export type RoleOverviewScreenProps = {
 };
 
 export function RoleOverviewScreen({
+  companyBrainAvailability,
   companyName,
   companySlug,
   readiness,
@@ -1333,6 +1419,7 @@ export function RoleOverviewScreen({
   roleBrainGenerationIdempotencyKey,
   roleBrainReviewIdempotencyKey,
   detailsAvailability = "available",
+  setup,
   model,
   state = "active",
   initialEditingPropertyId,
@@ -1344,6 +1431,8 @@ export function RoleOverviewScreen({
   const t = useTranslations("Product.Role");
   const resolvedModel = model ?? roleOverviewModelsByState[state];
   const detailsAvailable = detailsAvailability === "available";
+  const resolvedCompanyBrainAvailability =
+    companyBrainAvailability ?? detailsAvailability;
   const roleBrainCardKey = [
     roleBrain?.currentVersion?.id ?? roleId,
     roleBrain?.diff.latestChangeSet?.changeSetId ?? "none",
@@ -1362,6 +1451,7 @@ export function RoleOverviewScreen({
               companyName={companyName}
               detailsAvailable={detailsAvailable}
               model={resolvedModel}
+              setup={setup}
               initialEditingPropertyId={initialEditingPropertyId}
             />
             {roleId !== undefined &&
@@ -1414,9 +1504,9 @@ export function RoleOverviewScreen({
               lifecycleStatus={resolvedModel.lifecycleStatus}
             />
             <CompanyBrainCard
+              availability={resolvedCompanyBrainAvailability}
               companyName={companyName}
               companySlug={companySlug}
-              detailsAvailable={detailsAvailable}
             />
             {detailsAvailable ? (
               <SubmissionsCard

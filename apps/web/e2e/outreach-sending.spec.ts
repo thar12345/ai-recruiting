@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { outreachTab, waitForLandmark, workspaceMain } from "./landmarks";
 import {
   countMailboxIntents,
   countSetupIntents,
@@ -39,11 +40,20 @@ async function withFixture(
   await body(await createOutreachFixture(state, memberId));
 }
 
-/** The setup card collapses once an inbox is warmed, so open it when closed. */
+/**
+ * The setup card collapses once an inbox is warmed, so open it when closed.
+ *
+ * The tab is waited for first, and everything is read through it: see
+ * `landmarks.ts` for why a page-wide text match against a route that is still
+ * streaming fails on its first attempt. The label is matched first because a
+ * Role can have three mailboxes and each row carries one; this only needs to
+ * know that some row is on screen.
+ */
 async function expandSendingSetup(page: Page): Promise<void> {
-  const toggle = page.getByRole("button", { name: sending.toggle });
+  const tab = await waitForLandmark(outreachTab(page));
+  const toggle = tab.getByRole("button", { name: sending.toggle });
   await expect(toggle).toBeVisible();
-  const detail = page.getByText(sending.inbox.safeToSendLabel).first();
+  const detail = tab.getByText(sending.inbox.safeToSendLabel).first();
 
   await expect(async () => {
     if (!(await detail.isVisible())) await toggle.click();
@@ -63,8 +73,9 @@ test.describe("outreach sending setup", () => {
         const response = await page.goto(`/roles/${fixture.roleId}/outreach`);
 
         expect(response?.status()).toBe(200);
+        const tab = await waitForLandmark(outreachTab(page));
         await expect(
-          page.getByText(/no sending domain for this role yet/iu),
+          tab.getByText(/no sending domain for this role yet/iu),
         ).toBeVisible();
 
         // PRD V1-OUT-4: the gate is shut, and the card says which gates are shut.
@@ -258,31 +269,23 @@ test.describe("outreach sending setup", () => {
       async (fixture) => {
         await page.goto(`/roles/${fixture.roleId}/outreach`);
 
+        const tab = await waitForLandmark(outreachTab(page));
         await expect(
-          page.getByText(`Sending domain · ${fixture.domainName ?? ""}`),
+          tab.getByText(`Sending domain · ${fixture.domainName ?? ""}`),
         ).toBeVisible();
         await expandSendingSetup(page);
         await expect(
-          page
-            .getByText("Mike Delgado · Recruiting Lead", { exact: true })
-            .first(),
+          tab.getByText("Mike Delgado · Recruiting Lead", { exact: true }),
         ).toBeVisible();
         const needed = fixture.minimumHealthScore;
-        // The progress label is briefly present twice while the server-rendered
-        // copy and its hydrated replacement overlap, so match the first rather
-        // than asserting a count this test does not care about.
         await expect(
-          page
-            .getByText(`health 61, needs ${String(needed)}`, { exact: false })
-            .first(),
+          tab.getByText(`health 61, needs ${String(needed)}`, { exact: false }),
         ).toBeVisible();
         await expect(
-          page
-            .getByText(`61 of ${String(needed)} needed`, { exact: false })
-            .first(),
+          tab.getByText(`61 of ${String(needed)} needed`, { exact: false }),
         ).toBeVisible();
         await expect(
-          page.getByText(sending.inbox.safeToSendLabel),
+          tab.getByText(sending.inbox.safeToSendLabel),
         ).toBeVisible();
         await expect(
           launchGate(page, sending.launch.gates.warmedInbox),
@@ -396,10 +399,13 @@ test.describe("outreach sending setup", () => {
       syntheticSession.ids.memberId,
       async (fixture) => {
         await page.goto(`/roles/${fixture.roleId}/outreach`);
+        const tab = await waitForLandmark(outreachTab(page));
         await expandSendingSetup(page);
 
-        await expect(page.getByText("15 per day").first()).toBeVisible();
-        await expect(page.getByRole("spinbutton")).toHaveCount(0);
+        // A Role can have three mailboxes and each states the same cap, so the
+        // first row is the one this reads.
+        await expect(tab.getByText("15 per day").first()).toBeVisible();
+        await expect(tab.getByRole("spinbutton")).toHaveCount(0);
         await expect(
           page.getByRole("button", { name: /lower cap/iu }),
         ).toHaveCount(0);
@@ -440,7 +446,8 @@ test.describe("outreach sending setup", () => {
       async (fixture) => {
         await page.goto(`/roles/${fixture.roleId}/outreach`);
 
-        await expect(page.getByText(sending.launch.liveTitle)).toBeVisible();
+        const tab = await waitForLandmark(outreachTab(page));
+        await expect(tab.getByText(sending.launch.liveTitle)).toBeVisible();
         await expect(
           page.getByRole("button", { name: sending.launch.action }),
         ).toHaveCount(0);
@@ -584,12 +591,13 @@ test.describe("outreach provisioning states", () => {
         async (fixture) => {
           await page.goto(`/roles/${fixture.roleId}/outreach`);
 
+          const tab = await waitForLandmark(outreachTab(page));
           await expect(
-            page.getByText(`Sending domain · ${fixture.domainName ?? ""}`),
+            tab.getByText(`Sending domain · ${fixture.domainName ?? ""}`),
           ).toBeVisible();
           await expectBadgeWithIcon(page, provisioningCase.badge);
           await expect(
-            page.getByText(provisioningCase.summary, { exact: true }),
+            tab.getByText(provisioningCase.summary, { exact: true }),
           ).toBeVisible();
           // A domain the provider has not accepted, or has refused, keeps the
           // launch gate shut and says why on the gate row.
@@ -655,13 +663,20 @@ test.describe("outreach provisioning states", () => {
           // The register reads the same rows in the same vocabulary.
           await page.setViewportSize({ height: 900, width: 1280 });
           await page.goto(`/companies/${fixture.companySlug}`);
+          // The register has no landmark of its own, so `main` is the closest
+          // scope and the Company's heading is what says the route is live.
+          // See `landmarks.ts`.
+          await waitForLandmark(
+            page.getByRole("heading", { level: 1, name: fixture.companyName }),
+          );
+          const registerPage = workspaceMain(page);
           await expect(
-            page.getByText(fixture.domainName ?? "", { exact: true }),
+            registerPage.getByText(fixture.domainName ?? "", { exact: true }),
           ).toBeVisible();
           await expectBadgeWithIcon(page, provisioningCase.registerBadge);
           if (failure !== undefined) {
             await expect(
-              page.getByRole("alert").filter({
+              registerPage.getByRole("alert").filter({
                 hasText: failure.registerReason,
               }),
             ).toBeVisible();

@@ -32,6 +32,11 @@ function providerRefusal() {
 }
 
 describe("OpenAI Strategy agent", () => {
+  it("keeps the reviewed output ceiling within the selected model limit", () => {
+    expect(strategyAgentOpenAIMaxOutputTokens).toBe(32_768);
+    expect(strategyAgentOpenAIMaxOutputTokens).toBeLessThanOrEqual(128_000);
+  });
+
   it("sends the exact prompt-driven, tool-free foreground request", async () => {
     const output = structuralReadiness.agentOutcomes[0];
     const sender = {

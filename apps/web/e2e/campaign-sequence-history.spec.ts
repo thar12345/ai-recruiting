@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { outreachTab, waitForLandmark } from "./landmarks";
 import {
   createOutreachFixture,
   markSequenceClientReviewed,
@@ -211,8 +212,11 @@ test.describe("a Role's campaign sequence history", () => {
       syntheticSession.ids.memberId,
     );
     await page.reload();
+    // `page.reload` resolves on `load`, so the tab is waited for again before
+    // its summary is read. See `landmarks.ts`.
+    const reviewedTab = await waitForLandmark(outreachTab(page));
     await expect(
-      page.getByText("2 steps · reviewed by ", { exact: false }),
+      reviewedTab.getByText("2 steps · reviewed by ", { exact: false }),
     ).toBeVisible();
     await expandCard(page);
     await openHistory(page);
@@ -276,13 +280,16 @@ test.describe("a Role's campaign sequence history", () => {
     // The reviewed pointer no longer equals the current one, so the tick is
     // cleared and the launch gate shuts.
     await page.reload();
+    const clearedTab = await waitForLandmark(outreachTab(page));
     await expect(
       // Two day offsets, so the locale's list format joins them with "and"
       // and no comma; the three-step line in the sibling spec reads
       // "day 0, 3, and 7".
-      page.getByText("2 steps · day 0 and 3 · not client-reviewed"),
+      clearedTab.getByText("2 steps · day 0 and 3 · not client-reviewed"),
     ).toBeVisible();
-    await expect(page.getByText(sequence.statuses.needsReview)).toBeVisible();
+    await expect(
+      clearedTab.getByText(sequence.statuses.needsReview),
+    ).toBeVisible();
   });
 
   test("renders the history legibly at a narrow viewport", async ({

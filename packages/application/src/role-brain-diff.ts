@@ -12,6 +12,9 @@ import type { RoleBrainActor } from "./role-brain.ts";
 export const roleBrainDiffErrorCodes = [
   "configuration_unavailable",
   "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_incomplete",
+  "provider_permission_denied",
   "provider_rate_limited",
   "provider_refused",
   "provider_timeout",
@@ -58,6 +61,30 @@ export type RequestRoleBrainDiffPortResult =
         | "transcript_not_newer";
     }>;
 
+export type RetryRoleBrainDiffCommand = RoleBrainActor &
+  Readonly<{
+    correlationId: string;
+    expectedCurrentVersionId: string;
+    expectedLockVersion: number;
+    idempotencyKey: string;
+    predecessorChangeSetId: string;
+    roleId: string;
+  }>;
+
+export type RetryRoleBrainDiffPortResult =
+  | (RequestedRoleBrainDiff & Readonly<{ outcome: "created" | "replayed" }>)
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "idempotency_conflict"
+        | "not_retryable"
+        | "prompt_unavailable"
+        | "retry_exhausted"
+        | "role_not_found"
+        | "stale"
+        | "transcript_not_found";
+    }>;
+
 export type RoleBrainDiffClaim = Readonly<{
   aiRunId: string;
   baseVersion: Readonly<{
@@ -66,6 +93,7 @@ export type RoleBrainDiffClaim = Readonly<{
     versionNumber: number;
   }>;
   changeSetId: string;
+  claimToken: string;
   companyId: string;
   jobId: string;
   model: string;
@@ -87,12 +115,15 @@ export type RoleBrainDiffClaim = Readonly<{
 }>;
 
 export type ClaimRoleBrainDiffPortResult =
-  | Readonly<{ outcome: "already_completed" | "not_found" | "stale" }>
+  | Readonly<{
+      outcome: "already_completed" | "lease_active" | "not_found" | "stale";
+    }>
   | Readonly<{ claim: RoleBrainDiffClaim; outcome: "claimed" }>;
 
 export type CompleteRoleBrainDiffCommand = Readonly<{
   aiRunId: string;
   changeSetId: string;
+  claimToken: string;
   costMinor: number;
   inputTokenCount: number;
   jobId: string;
@@ -220,6 +251,17 @@ export type RoleBrainDiffWorkspaceSnapshot = Readonly<{
       | "stale";
     transcriptId: string;
   }> | null;
+  recovery: Readonly<{
+    action:
+      | "fresh_newer_transcript"
+      | "fresh_obsolete_base"
+      | "none"
+      | "retry_exact"
+      | "retry_exhausted";
+    attemptNumber: number | null;
+    latestTranscriptId: string | null;
+    retryChangeSetId: string | null;
+  }>;
   roleId: string;
 }>;
 
@@ -236,6 +278,7 @@ export interface RoleBrainDiffPort {
   ) => Promise<ApplyRoleBrainDiffPortResult>;
   readonly claimRoleBrainDiff: (
     jobId: string,
+    claimToken: string,
   ) => Promise<ClaimRoleBrainDiffPortResult>;
   readonly completeRoleBrainDiff: (
     command: CompleteRoleBrainDiffCommand,
@@ -252,6 +295,7 @@ export interface RoleBrainDiffPort {
     command: Readonly<{
       aiRunId: string;
       changeSetId: string;
+      claimToken: string;
       errorCode: RoleBrainDiffErrorCode;
       jobId: string;
       retryable: boolean;
@@ -263,6 +307,9 @@ export interface RoleBrainDiffPort {
   readonly requestRoleBrainDiff: (
     command: RequestRoleBrainDiffCommand,
   ) => Promise<RequestRoleBrainDiffPortResult>;
+  readonly retryRoleBrainDiff: (
+    command: RetryRoleBrainDiffCommand,
+  ) => Promise<RetryRoleBrainDiffPortResult>;
 }
 
 export type RunRoleBrainDiffResult = Readonly<{
@@ -294,18 +341,46 @@ function safeRunResult(
   });
 }
 
+function evidenceBearingTranscriptLines(
+  lines: RoleBrainDiffClaim["transcript"]["lines"],
+): RoleBrainDiffClaim["transcript"]["lines"] {
+  return Object.freeze(lines.filter((line) => line.text.trim() !== ""));
+}
+
 /** Run one sensitive weekly comparison without persisting its prompt inputs. */
 export async function runRoleBrainDiff(
   port: RoleBrainDiffPort,
   extractor: RoleBrainDiffExtractorPort,
   jobId: string,
+  claimToken: string,
 ): Promise<RunRoleBrainDiffResult> {
-  if (!uuidPattern.test(jobId)) return safeRunResult(jobId, "not_found");
-  const claimed = await port.claimRoleBrainDiff(jobId);
+  if (!uuidPattern.test(jobId) || !uuidPattern.test(claimToken)) {
+    return safeRunResult(jobId, "not_found");
+  }
+  const claimed = await port.claimRoleBrainDiff(jobId, claimToken);
+  if (claimed.outcome === "lease_active") {
+    return safeRunResult(jobId, "retryable_failure");
+  }
   if (claimed.outcome !== "claimed") {
     return safeRunResult(jobId, claimed.outcome);
   }
   const { claim } = claimed;
+  const transcriptLines = evidenceBearingTranscriptLines(
+    claim.transcript.lines,
+  );
+  if (transcriptLines.length === 0) {
+    await port.failRoleBrainDiff({
+      aiRunId: claim.aiRunId,
+      changeSetId: claim.changeSetId,
+      claimToken: claim.claimToken,
+      errorCode: "role_brain_diff_evidence_invalid",
+      jobId,
+      retryable: false,
+    });
+    return safeRunResult(jobId, "failed", {
+      changeSetId: claim.changeSetId,
+    });
+  }
   let extracted: RoleBrainDiffExtractorOutcome;
   try {
     extracted = await extractor.extractDiff({
@@ -314,7 +389,7 @@ export async function runRoleBrainDiff(
       outputSchema: claim.outputSchema,
       promptTemplate: claim.promptTemplate,
       schemaVersion: claim.schemaVersion,
-      transcriptLines: claim.transcript.lines,
+      transcriptLines,
     });
   } catch {
     extracted = Object.freeze({
@@ -327,6 +402,7 @@ export async function runRoleBrainDiff(
     await port.failRoleBrainDiff({
       aiRunId: claim.aiRunId,
       changeSetId: claim.changeSetId,
+      claimToken: claim.claimToken,
       errorCode: extracted.errorCode,
       jobId,
       retryable: extracted.retryable,
@@ -342,6 +418,7 @@ export async function runRoleBrainDiff(
     await port.failRoleBrainDiff({
       aiRunId: claim.aiRunId,
       changeSetId: claim.changeSetId,
+      claimToken: claim.claimToken,
       errorCode: "role_brain_diff_output_invalid",
       jobId,
       retryable: false,
@@ -354,12 +431,13 @@ export async function runRoleBrainDiff(
     claim.changeSetId,
     parsed.data,
     claim.baseVersion.items,
-    claim.transcript.lines,
+    transcriptLines,
   );
   if (!grounded.ok) {
     await port.failRoleBrainDiff({
       aiRunId: claim.aiRunId,
       changeSetId: claim.changeSetId,
+      claimToken: claim.claimToken,
       errorCode: "role_brain_diff_evidence_invalid",
       jobId,
       retryable: false,
@@ -371,6 +449,7 @@ export async function runRoleBrainDiff(
   const completed = await port.completeRoleBrainDiff({
     aiRunId: claim.aiRunId,
     changeSetId: claim.changeSetId,
+    claimToken: claim.claimToken,
     costMinor: extracted.costMinor,
     inputTokenCount: extracted.inputTokenCount,
     jobId,
@@ -448,6 +527,62 @@ export async function requestRoleBrainDiff(
     transcript_not_newer: {
       code: "role_brain_diff_transcript_not_newer",
       kind: "conflict",
+    },
+  } as const;
+  return Object.freeze({
+    error: Object.freeze(errors[result.outcome]),
+    ok: false as const,
+  });
+}
+
+export async function retryRoleBrainDiff(
+  port: RoleBrainDiffPort,
+  command: RetryRoleBrainDiffCommand,
+) {
+  if (
+    !validActor(command) ||
+    !uuidPattern.test(command.correlationId) ||
+    !uuidPattern.test(command.expectedCurrentVersionId) ||
+    !uuidPattern.test(command.idempotencyKey) ||
+    !uuidPattern.test(command.predecessorChangeSetId) ||
+    !Number.isSafeInteger(command.expectedLockVersion) ||
+    command.expectedLockVersion < 0
+  ) {
+    return Object.freeze({
+      error: Object.freeze({
+        code: "role_brain_diff_conflict",
+        kind: "conflict",
+      }),
+      ok: false as const,
+    });
+  }
+  const result = await port.retryRoleBrainDiff(command);
+  if (result.outcome === "created" || result.outcome === "replayed") {
+    return Object.freeze({ diff: result, ok: true as const });
+  }
+  const errors = {
+    actor_forbidden: { code: "role_brain_diff_forbidden", kind: "forbidden" },
+    idempotency_conflict: {
+      code: "role_brain_diff_conflict",
+      kind: "conflict",
+    },
+    not_retryable: { code: "role_brain_diff_not_retryable", kind: "conflict" },
+    prompt_unavailable: {
+      code: "role_brain_diff_unavailable",
+      kind: "unavailable",
+    },
+    retry_exhausted: {
+      code: "role_brain_diff_retry_exhausted",
+      kind: "conflict",
+    },
+    role_not_found: {
+      code: "role_brain_diff_role_not_found",
+      kind: "not_found",
+    },
+    stale: { code: "role_brain_diff_stale", kind: "conflict" },
+    transcript_not_found: {
+      code: "role_brain_diff_transcript_not_found",
+      kind: "not_found",
     },
   } as const;
   return Object.freeze({

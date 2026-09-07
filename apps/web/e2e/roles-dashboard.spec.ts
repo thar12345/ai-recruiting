@@ -5,6 +5,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
+import { roleOverview, waitForLandmark } from "./landmarks";
 import {
   createRoleBrainReviewFixture,
   createRoleBrainWeeklyDiffFixture,
@@ -31,18 +32,16 @@ async function submitServerAction(page: Page, button: Locator): Promise<void> {
   expect(response.ok()).toBe(true);
 }
 
-async function expectDeferredRoleDependencies(
+async function expectRoleDependencies(
   page: Page,
   input: Readonly<{
     companySlug: string;
+    hasJobDescription: boolean;
     roleId: string;
   }>,
 ): Promise<void> {
   await expect(
     page.getByText(role.overview.companyBrain.ready, { exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    page.getByText(role.overview.checklist.complete, { exact: true }),
   ).toHaveCount(0);
   await expect(
     page.getByText(role.overview.companyBrain.unavailableSummary),
@@ -55,14 +54,25 @@ async function expectDeferredRoleDependencies(
     name: role.overview.checklist.title,
   });
   await expect(checklist.getByRole("listitem")).toHaveCount(3);
-  for (const item of [
-    role.overview.checklist.items.jobDescription,
-    role.overview.checklist.items.slackChannel,
-    role.overview.checklist.items.warmedInbox,
+  for (const [item, state] of [
+    [
+      role.overview.checklist.items.jobDescription,
+      input.hasJobDescription
+        ? role.overview.checklist.complete
+        : role.overview.checklist.incomplete,
+    ],
+    [
+      role.overview.checklist.items.slackChannel,
+      role.overview.checklist.incomplete,
+    ],
+    [
+      role.overview.checklist.items.warmedInbox,
+      role.overview.checklist.unavailable,
+    ],
   ]) {
     await expect(
       checklist.getByRole("listitem", {
-        name: `${item}: ${role.overview.checklist.unavailable}`,
+        name: `${item}: ${state}`,
       }),
     ).toBeVisible();
   }
@@ -134,11 +144,15 @@ test.describe("live Roles register", () => {
     ).toBeVisible();
     await page.getByRole("link", { name: fixture.draftRoleTitle }).click();
     await expect(page).toHaveURL(`/roles/${fixture.draftRoleId}`);
+    // `toHaveURL` resolves before the route's markup is in the page, and a
+    // client-side navigation streams exactly as `page.goto` does, so the
+    // landmark is waited for before anything is read. See `landmarks.ts`.
+    const overview = await waitForLandmark(roleOverview(page));
     await expect(
       page.getByText(role.header.status.draft, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText(role.overview.properties.fields.clientReview, {
+      overview.getByText(role.overview.properties.fields.clientReview, {
         exact: true,
       }),
     ).toHaveCount(0);
@@ -193,9 +207,17 @@ test.describe("live Roles register", () => {
         .locator("xpath=ancestor::dl"),
     ).toContainText(fixture.companyName);
     await expect(page.getByText("warp.dev/careers/sr-sdr")).toHaveCount(0);
+    const hiringManager = page
+      .getByText(role.overview.properties.fields.hiringManager, { exact: true })
+      .locator("xpath=ancestor::dl");
+    await expect(hiringManager).toContainText(
+      role.overview.properties.notProvided,
+    );
+    await expect(hiringManager.getByRole("button")).toHaveCount(0);
     await expect(page.getByText("#warp-recruiting")).toHaveCount(0);
-    await expectDeferredRoleDependencies(page, {
+    await expectRoleDependencies(page, {
       companySlug: fixture.companySlug,
+      hasJobDescription: false,
       roleId: fixture.activeRoleId,
     });
 
@@ -380,7 +402,7 @@ test.describe("live Roles register", () => {
     }
   });
 
-  test("queues grounded Role Brain extraction without requiring a live OpenAI call", async ({
+  test("recovers superseded Role Brain extraction without a live OpenAI call", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -418,6 +440,38 @@ test.describe("live Roles register", () => {
       brainCard.getByText(role.overview.brain.generation.processingTitle),
     ).toBeVisible();
     await page.reload();
+    await expect(
+      brainCard.getByText(role.overview.brain.generation.processingTitle),
+    ).toBeVisible();
+
+    await transcriptCard
+      .getByRole("tab", { name: role.overview.transcript.methods.upload })
+      .click();
+    await transcriptCard
+      .getByLabel(role.overview.transcript.uploadLabel)
+      .setInputFiles({
+        buffer: Buffer.from(
+          "Manager: Distributed systems and incident response are required.",
+          "utf8",
+        ),
+        mimeType: "text/markdown",
+        name: "recovery-transcript.md",
+      });
+    await submitServerAction(
+      page,
+      transcriptCard.getByRole("button", {
+        name: role.overview.transcript.saveUpload,
+      }),
+    );
+    await expect(
+      brainCard.getByText(role.overview.brain.generation.errors.superseded),
+    ).toBeVisible();
+    await submitServerAction(
+      page,
+      brainCard.getByRole("button", {
+        name: role.overview.brain.generation.retry,
+      }),
+    );
     await expect(
       brainCard.getByText(role.overview.brain.generation.processingTitle),
     ).toBeVisible();
@@ -684,7 +738,7 @@ test.describe("live Roles register", () => {
   test("renders controlled failed and stale weekly comparison states", async ({
     page,
     syntheticSession,
-  }) => {
+  }, testInfo) => {
     const fixture = await createRolesDashboardFixture({
       authUserId: syntheticSession.ids.authUserId,
       memberId: syntheticSession.ids.memberId,
@@ -696,11 +750,23 @@ test.describe("live Roles register", () => {
       state: "failed",
     });
     await page.goto(`/roles/${fixture.draftRoleId}`);
+    const failedOverview = await waitForLandmark(roleOverview(page));
     await expect(
-      page.getByText(role.overview.brain.diff.failedTitle),
+      failedOverview.getByText(role.overview.brain.diff.failedTitle),
     ).toBeVisible();
     await expect(
-      page.getByText(role.overview.brain.diff.providerErrors.rateLimited),
+      failedOverview.getByText(
+        role.overview.brain.diff.providerErrors.rateLimited,
+      ),
+    ).toBeVisible();
+    await submitServerAction(
+      page,
+      page.getByRole("button", {
+        name: role.overview.brain.diff.recovery.retry,
+      }),
+    );
+    await expect(
+      page.getByText(role.overview.brain.diff.processingTitle),
     ).toBeVisible();
 
     const staleFixture = await createRolesDashboardFixture({
@@ -714,12 +780,32 @@ test.describe("live Roles register", () => {
       state: "stale",
     });
     await page.goto(`/roles/${staleFixture.draftRoleId}`);
+    const staleOverview = await waitForLandmark(roleOverview(page));
     await expect(
-      page.getByText(role.overview.brain.diff.staleTitle),
+      staleOverview.getByText(role.overview.brain.diff.staleTitle),
     ).toBeVisible();
     await expect(
-      page.getByText(role.overview.brain.diff.staleDescription),
+      staleOverview.getByText(role.overview.brain.diff.staleDescription),
     ).toBeVisible();
+    await expect(
+      page.getByText(role.overview.brain.diff.recovery.obsoleteBase),
+    ).toBeVisible();
+    await submitServerAction(
+      page,
+      page.getByRole("button", {
+        name: role.overview.brain.diff.compare,
+      }),
+    );
+    await expect(
+      page.getByText(role.overview.brain.diff.processingTitle),
+    ).toBeVisible();
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectNoAccessibilityViolations({
+      attachmentName: "role-brain-diff-recovery-mobile-axe-results",
+      page,
+      testInfo,
+    });
   });
 
   test("falls back from an unsafe JD URL, creates one atomic Draft, and reopens it safely", async ({
@@ -1015,10 +1101,16 @@ test.describe("live Roles register", () => {
     await expect(
       page.getByRole("link", { name: fixture.companyName }),
     ).toHaveAttribute("href", `/companies/${fixture.companySlug}`);
-    await expectDeferredRoleDependencies(page, {
+    await expectRoleDependencies(page, {
       companySlug: fixture.companySlug,
+      hasJobDescription: true,
       roleId,
     });
+    const reloadedEvidence = await readCreatedDraftRoleEvidence(roleId);
+    expect(reloadedEvidence.jobDescription).toEqual(jobDescription);
+    expect(reloadedEvidence.role.currentJobDescriptionId).toBe(
+      jobDescription.id,
+    );
 
     expect(
       await readRoleIntakeArtifactCounts({

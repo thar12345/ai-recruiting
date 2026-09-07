@@ -19,6 +19,11 @@ import {
   strategyGenerationOpenAIJsonSchema,
 } from "../../src/strategy/openai-strategy.js";
 import {
+  createOfflineEvaluationReport,
+  evaluateLocalAiCase,
+  localAiEvaluationCorpus,
+} from "../local-ai-evaluation.js";
+import {
   exactAgentInput,
   exactGenerationInput,
   openAIResponse,
@@ -40,7 +45,9 @@ const runCommand = Object.freeze({
 });
 
 function generationStore(input: ExactStrategyGenerationInput) {
-  const completeStrategyGeneration = vi.fn(async () =>
+  const completeStrategyGeneration = vi.fn<
+    StrategyGenerationStore["completeStrategyGeneration"]
+  >(async () =>
     Object.freeze({
       criterionCount: 1,
       filterCount: 1,
@@ -155,6 +162,23 @@ describe("offline Strategy AI structural/adversarial readiness (not live model q
     );
   });
 
+  it("shares the predeclared hard-failure corpus without claiming model quality", () => {
+    const strategyCases = localAiEvaluationCorpus.cases.filter(
+      ({ capability }) => capability.startsWith("strategy_"),
+    );
+    expect(strategyCases).toHaveLength(4);
+    for (const testCase of strategyCases) {
+      expect(evaluateLocalAiCase(testCase)).toMatchObject(testCase.expected);
+      expect(
+        createOfflineEvaluationReport(testCase, {
+          modelIdentity: "synthetic_strategy_model",
+          promptIdentity: "strategy_prompt_v1",
+          schemaIdentity: "strategy_schema_v1",
+        }),
+      ).toMatchObject({ reviewer: { status: "pending" } });
+    }
+  });
+
   it("passes a grounded generation fixture through application validation", async () => {
     const input = exactGenerationInput(strategyGenerationOpenAIJsonSchema);
     const state = generationStore(input);
@@ -172,6 +196,29 @@ describe("offline Strategy AI structural/adversarial readiness (not live model q
     expect(sender.create).toHaveBeenCalledOnce();
     expect(state.failStrategyGeneration).not.toHaveBeenCalled();
     expect(state.completeStrategyGeneration).toHaveBeenCalledOnce();
+  });
+
+  it("canonicalizes provider grounding order before application validation", async () => {
+    const input = exactGenerationInput(strategyGenerationOpenAIJsonSchema);
+    const state = generationStore(input);
+    const providerOutput = structuredClone(structuralReadiness.generation);
+    providerOutput.grounding.entries.reverse();
+    const sender = {
+      create: vi.fn().mockResolvedValue(openAIResponse(providerOutput)),
+    };
+
+    const result = await runStrategyGeneration(
+      state.store,
+      createOpenAIStrategyGeneratorFromSender(sender),
+      runCommand,
+    );
+
+    expect(result).toMatchObject({ outcome: "completed" });
+    expect(state.failStrategyGeneration).not.toHaveBeenCalled();
+    const completed = state.completeStrategyGeneration.mock.calls[0]![0];
+    expect(completed.output.grounding.entries).toEqual(
+      structuralReadiness.generation.grounding.entries,
+    );
   });
 
   it.each(structuralReadiness.agentOutcomes)(

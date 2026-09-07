@@ -463,6 +463,9 @@ function captureRuntime(
     let suppliedInspectProjectContainers: CapturedLocalSupabasePropertyRead = {
       state: "missing",
     };
+    let suppliedRemoveNetwork: CapturedLocalSupabasePropertyRead = {
+      state: "missing",
+    };
     let suppliedRemoveProjectContainers: CapturedLocalSupabasePropertyRead = {
       state: "missing",
     };
@@ -485,6 +488,12 @@ function captureRuntime(
         "read",
         "inherited",
       );
+      const readRemoveNetwork = captureLocalSupabasePropertyReader(
+        docker,
+        "removeNetwork",
+        "read",
+        "inherited",
+      );
       const readRemoveProjectContainers = captureLocalSupabasePropertyReader(
         docker,
         "removeProjectContainers",
@@ -494,6 +503,7 @@ function captureRuntime(
       suppliedCreateNetwork = readCreateNetwork();
       suppliedInspectNetwork = readInspectNetwork();
       suppliedInspectProjectContainers = readInspectProjectContainers();
+      suppliedRemoveNetwork = readRemoveNetwork();
       suppliedRemoveProjectContainers = readRemoveProjectContainers();
       dockerKeys = sortedKeys(docker);
     }
@@ -513,11 +523,13 @@ function captureRuntime(
         "createNetwork",
         "inspectNetwork",
         "inspectProjectContainers",
+        "removeNetwork",
         "removeProjectContainers",
       ]) ||
       suppliedCreateNetwork.state !== "value" ||
       suppliedInspectNetwork.state !== "value" ||
       suppliedInspectProjectContainers.state !== "value" ||
+      suppliedRemoveNetwork.state !== "value" ||
       suppliedRemoveProjectContainers.state !== "value"
     ) {
       return null;
@@ -525,11 +537,13 @@ function captureRuntime(
     const createNetwork = suppliedCreateNetwork.value;
     const inspectNetwork = suppliedInspectNetwork.value;
     const inspectProjectContainers = suppliedInspectProjectContainers.value;
+    const removeNetwork = suppliedRemoveNetwork.value;
     const removeProjectContainers = suppliedRemoveProjectContainers.value;
     if (
       typeof createNetwork !== "function" ||
       typeof inspectNetwork !== "function" ||
       typeof inspectProjectContainers !== "function" ||
+      typeof removeNetwork !== "function" ||
       typeof removeProjectContainers !== "function"
     ) {
       return null;
@@ -565,6 +579,9 @@ function captureRuntime(
           return dockerInspectionFailure;
         }
       },
+      removeNetwork: (): boolean =>
+        identityIsCurrent(identity) &&
+        exactTrue(() => Reflect.apply(removeNetwork, docker, [])),
       removeProjectContainers: (): boolean =>
         identityIsCurrent(identity) &&
         exactTrue(() => Reflect.apply(removeProjectContainers, docker, [])),

@@ -15,6 +15,7 @@ vi.mock("@/features/roles/role-brain/diff-actions", () => ({
   applyRoleBrainDiffAction: vi.fn(),
   decideRoleBrainDiffAction: vi.fn(),
   requestRoleBrainDiffAction: vi.fn(),
+  retryRoleBrainDiffAction: vi.fn(),
 }));
 vi.mock("@/features/roles/role-brain/review-actions", () => ({
   approveRoleBrainAction: vi.fn(),
@@ -37,6 +38,165 @@ function renderOverview(readiness: ReturnType<typeof projectRoleReadiness>) {
 }
 
 describe("RoleOverviewScreen publish checklist", () => {
+  it.each([
+    { name: null, email: null, label: "Not provided" },
+    { name: "Sam Lee", email: null, label: "Sam Lee" },
+    { name: null, email: "sam@acme.example", label: "sam@acme.example" },
+  ])(
+    "renders stored hiring-manager details without inventing missing values",
+    ({ name, email, label }) => {
+      renderWithIntl(
+        <RoleOverviewScreen
+          companyBrainAvailability="available"
+          companyName="Acme"
+          companySlug="acme"
+          detailsAvailability="unavailable"
+          readiness={projectRoleReadiness({
+            brainApproval: unavailable,
+            jobDescription: { availability: "available", met: false },
+            slackChannel: { availability: "available", met: false },
+            warmedInbox: unavailable,
+          })}
+          setup={{
+            hiringManagerName: name,
+            hiringManagerEmail: email,
+            jobDescription: null,
+            schedulingUrl: null,
+            slackChannelConfigured: false,
+            weeklyApprovalTarget: 5,
+          }}
+        />,
+      );
+
+      const hiringManager = screen
+        .getByText("Hiring manager", { exact: true })
+        .closest("dl");
+      expect(hiringManager).not.toBeNull();
+      expect(
+        within(hiringManager!).getByText(label, { exact: true }),
+      ).toBeVisible();
+      expect(within(hiringManager!).queryByRole("button")).toBeNull();
+      expect(screen.getByText("Ready", { exact: true })).toBeVisible();
+    },
+  );
+
+  it.each([
+    { sourceKind: "pasted_text", label: "Pasted job description" },
+    { sourceKind: "uploaded_file", label: "Uploaded job description" },
+  ] as const)(
+    "labels a stored $sourceKind JD without an invented link",
+    ({ sourceKind, label }) => {
+      renderWithIntl(
+        <RoleOverviewScreen
+          companyName="Acme"
+          companySlug="acme"
+          detailsAvailability="unavailable"
+          readiness={projectRoleReadiness({
+            brainApproval: unavailable,
+            jobDescription: { availability: "available", met: true },
+            slackChannel: { availability: "available", met: false },
+            warmedInbox: unavailable,
+          })}
+          setup={{
+            hiringManagerName: null,
+            hiringManagerEmail: null,
+            jobDescription: {
+              sourceKind,
+              sourceUrl: null,
+              versionId: "00000000-0000-4000-8000-000000000601",
+            },
+            schedulingUrl: null,
+            slackChannelConfigured: false,
+            weeklyApprovalTarget: 5,
+          }}
+        />,
+      );
+
+      expect(screen.getByText(label, { exact: true })).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Open Job description" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("listitem", { name: "Job description: Complete" }),
+      ).toBeVisible();
+    },
+  );
+
+  it("renders successfully parsed persisted intake details without fixture values", () => {
+    renderWithIntl(
+      <RoleOverviewScreen
+        companyBrainAvailability="available"
+        companyName="Ashby"
+        companySlug="ashby"
+        detailsAvailability="unavailable"
+        readiness={projectRoleReadiness({
+          brainApproval: unavailable,
+          jobDescription: { availability: "available", met: true },
+          slackChannel: { availability: "available", met: false },
+          warmedInbox: unavailable,
+        })}
+        setup={{
+          hiringManagerEmail: "sam@ashby.example",
+          hiringManagerName: "Sam Lee",
+          jobDescription: {
+            sourceKind: "url",
+            sourceUrl: "https://jobs.ashbyhq.com/ashby/role-id",
+            versionId: "00000000-0000-4000-8000-000000000601",
+          },
+          schedulingUrl: "https://cal.example/sam",
+          slackChannelConfigured: false,
+          weeklyApprovalTarget: 4,
+        }}
+      />,
+    );
+
+    const properties = screen.getByText("Role properties").closest("div");
+    expect(properties).not.toBeNull();
+    expect(screen.getByText("Sam Lee · sam@ashby.example")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Open Job description" }),
+    ).toHaveAttribute("href", "https://jobs.ashbyhq.com/ashby/role-id");
+    expect(screen.getByText("4 approved / week")).toBeVisible();
+    expect(screen.getByText("Ready", { exact: true })).toBeVisible();
+    expect(screen.queryByText("Client review", { exact: true })).toBeNull();
+    expect(
+      screen.queryByText("Interview pipeline", { exact: true }),
+    ).toBeNull();
+    expect(screen.queryByText("Submissions", { exact: true })).toBeNull();
+    expect(
+      screen.queryByText("warp.dev/careers/sr-sdr"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows a generated Company Brain independently of deferred Role details", () => {
+    renderWithIntl(
+      <RoleOverviewScreen
+        companyBrainAvailability="available"
+        companyName="Acme"
+        companySlug="acme"
+        detailsAvailability="unavailable"
+        readiness={projectRoleReadiness({
+          brainApproval: unavailable,
+          jobDescription: unavailable,
+          slackChannel: unavailable,
+          warmedInbox: unavailable,
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Ready", { exact: true })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Company research, positioning, competitors, and reusable candidate sell-points.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "Company Brain status is not available for this role.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders the exact ordered checklist with distinct accessible states", () => {
     renderOverview(
       projectRoleReadiness({

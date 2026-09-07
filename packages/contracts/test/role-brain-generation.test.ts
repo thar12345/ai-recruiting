@@ -71,4 +71,45 @@ describe("Role Brain generation output", () => {
         .success,
     ).toBe(false);
   });
+
+  it("retains evidence uniqueness and size bounds at the runtime boundary", () => {
+    const duplicateEvidence = output();
+    duplicateEvidence.must_have!.items[0]!.evidenceLineNumbers = [1, 1];
+    expect(
+      roleBrainGenerationOutputSchema.safeParse(duplicateEvidence).success,
+    ).toBe(false);
+
+    const missingEvidence = output();
+    missingEvidence.must_have!.items[0]!.evidenceLineNumbers = [];
+    expect(
+      roleBrainGenerationOutputSchema.safeParse(missingEvidence).success,
+    ).toBe(false);
+
+    const excessiveEvidence = output();
+    excessiveEvidence.must_have!.items[0]!.evidenceLineNumbers = Array.from(
+      { length: 101 },
+      (_, index) => index + 1,
+    );
+    expect(
+      roleBrainGenerationOutputSchema.safeParse(excessiveEvidence).success,
+    ).toBe(false);
+
+    const excessiveText = output();
+    excessiveText.must_have!.items[0]!.displayText = "x".repeat(5_001);
+    expect(
+      roleBrainGenerationOutputSchema.safeParse(excessiveText).success,
+    ).toBe(false);
+
+    const excessiveItems = output();
+    excessiveItems.must_have!.items = Array.from(
+      { length: 51 },
+      (_, index) => ({
+        displayText: `Requirement ${index}`,
+        evidenceLineNumbers: [1],
+      }),
+    );
+    expect(
+      roleBrainGenerationOutputSchema.safeParse(excessiveItems).success,
+    ).toBe(false);
+  });
 });

@@ -1,4 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The section reaches the Server Action module, which is `server-only`.
@@ -91,6 +93,7 @@ function view(clientReview: CampaignClientReviewView): CampaignSequenceView {
     currentVersionId: versionId,
     draft: null,
     generatedAt: "2026-09-04T12:00:00.000Z",
+    linkInserts: { companyDomainHref: null, jobDescriptionHref: null },
     roleBrainApproved: true,
     roleId,
     summaryLine: Object.freeze({
@@ -126,6 +129,24 @@ describe("the client-review tick", () => {
       code: "reviewed",
       status: "success",
     });
+  });
+
+  it("has an accessible name in server HTML before hydration", () => {
+    const container = document.createElement("div");
+    container.innerHTML = renderToStaticMarkup(
+      <NextIntlClientProvider
+        locale="en"
+        messages={englishMessages}
+        now={new Date("2026-01-01T00:00:00.000Z")}
+        timeZone="UTC"
+      >
+        <ClientReviewSection view={view({ kind: "not_reviewed" })} />
+      </NextIntlClientProvider>,
+    );
+
+    expect(within(container).getByRole("checkbox")).toHaveAccessibleName(
+      sequence.review.checkboxLabel,
+    );
   });
 
   // SC17.

@@ -2,10 +2,13 @@ import { randomUUID } from "node:crypto";
 
 import {
   companyBrainGenerationErrorCodes,
+  dispatchCompanyBrainOutboxBatch,
   runCompanyBrainGeneration,
   type CompanyBrainGenerationPort,
+  type OutboxEventPublisherPort,
 } from "@provena/application";
-import { createDatabase } from "@provena/database";
+import { createDatabase, type Database } from "@provena/database";
+import { unavailableCompanyBrainResearch } from "@provena/integrations/company-brain/openai";
 import {
   FakeCompanyBrainResearch,
   type CompanyBrainFakeScenario,
@@ -56,7 +59,7 @@ export type SettledCompanyBrainJob = Readonly<{
 type HarnessRequest = Readonly<{
   companySlug: string;
   kind: "settle";
-  scenario: CompanyBrainFakeScenario;
+  scenario: CompanyBrainFakeScenario | "configuration_unavailable";
 }>;
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
@@ -65,8 +68,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isScenario(value: unknown): value is CompanyBrainFakeScenario {
+function isScenario(
+  value: unknown,
+): value is CompanyBrainFakeScenario | "configuration_unavailable" {
   if (
+    value === "configuration_unavailable" ||
     value === "empty" ||
     value === "full" ||
     value === "invalid_source" ||
@@ -98,7 +104,10 @@ function isRequest(value: unknown): value is HarnessRequest {
   );
 }
 
-async function publishLatestIntent(companySlug: string): Promise<PendingJob> {
+async function publishLatestIntent(
+  companySlug: string,
+  database: Database,
+): Promise<PendingJob> {
   const owner = new Client({
     application_name: "provena_e2e_company_brain_worker",
     connectionString: resolveLocalDatabaseConnectionUrl(),
@@ -108,9 +117,9 @@ async function publishLatestIntent(companySlug: string): Promise<PendingJob> {
 
   try {
     await owner.connect();
-    await owner.query("begin");
+    await owner.query("begin transaction read only");
     await owner.query("set local role provena_migrator");
-    const selected = await owner.query<{
+    const selection = await owner.query<{
       job_id: string;
       outbox_event_id: string;
     }>(
@@ -136,27 +145,53 @@ async function publishLatestIntent(companySlug: string): Promise<PendingJob> {
          and event_row.status = 'pending'::app.work_status
        order by job_row.attempt_number desc, job_row.created_at desc,
          job_row.id desc
-       limit 1
-       for update of job_row`,
+       limit 1`,
       [companySlug],
     );
-    const pending = selected.rows[0];
-    if (selected.rows.length !== 1 || pending === undefined) {
+    const pending = selection.rows[0];
+    if (selection.rows.length !== 1 || pending === undefined) {
       throw new Error(harnessFailureMessage);
     }
-    const published = await owner.query(
-      `update app.outbox_events
-       set status = 'succeeded'::app.work_status,
-         published_at = pg_catalog.transaction_timestamp()
-       where id = $1::uuid and status = 'pending'::app.work_status`,
-      [pending.outbox_event_id],
-    );
-    if (published.rowCount !== 1) throw new Error(harnessFailureMessage);
     await owner.query("commit");
-    return Object.freeze({
+    const pendingJob = Object.freeze({
       jobId: pending.job_id,
       outboxEventId: pending.outbox_event_id,
     });
+    const publications: Parameters<OutboxEventPublisherPort["publish"]>[0][] =
+      [];
+    const publisher: OutboxEventPublisherPort = Object.freeze({
+      publish: async (
+        event: Parameters<OutboxEventPublisherPort["publish"]>[0],
+      ) => {
+        publications.push(event);
+        return Object.freeze({
+          externalEventId: event.externalEventId,
+          outcome: "accepted" as const,
+        });
+      },
+    });
+    const dispatched = await dispatchCompanyBrainOutboxBatch(
+      { alerts: database, dispatch: database, publisher },
+      {
+        batchSize: 50,
+        claimToken: randomUUID(),
+        leaseSeconds: 300,
+        now: new Date(),
+        workerId: `e2e-a3-${randomUUID()}`,
+      },
+    );
+    if (
+      !publications.some(
+        ({ externalEventId }) => externalEventId === pendingJob.outboxEventId,
+      ) ||
+      !dispatched.outcomes.some(
+        ({ eventId, outcome }) =>
+          eventId === pendingJob.outboxEventId && outcome === "published",
+      )
+    ) {
+      throw new Error(harnessFailureMessage);
+    }
+    return pendingJob;
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
     throw new HarnessError("publish", { cause: error });
@@ -168,9 +203,8 @@ async function publishLatestIntent(companySlug: string): Promise<PendingJob> {
 /** Execute the real fenced worker against local PostgreSQL with an explicit fake port. */
 export async function settleLatestCompanyBrainJob(
   companySlug: string,
-  scenario: CompanyBrainFakeScenario,
+  scenario: CompanyBrainFakeScenario | "configuration_unavailable",
 ): Promise<SettledCompanyBrainJob> {
-  const pending = await publishLatestIntent(companySlug);
   const database = (() => {
     try {
       return createDatabase(localWorkerDatabaseUrl, {
@@ -180,10 +214,14 @@ export async function settleLatestCompanyBrainJob(
       throw new HarnessError("database", { cause: error });
     }
   })();
-  const research = new FakeCompanyBrainResearch(scenario);
-  const workflowRunId = randomUUID();
-
   try {
+    const pending = await publishLatestIntent(companySlug, database);
+    const fakeResearch =
+      scenario === "configuration_unavailable"
+        ? null
+        : new FakeCompanyBrainResearch(scenario);
+    const research = fakeResearch ?? unavailableCompanyBrainResearch;
+    const workflowRunId = randomUUID();
     const registered = await database.registerCompanyBrainWorkflowRun({
       jobId: pending.jobId,
       outboxEventId: pending.outboxEventId,
@@ -247,7 +285,7 @@ export async function settleLatestCompanyBrainJob(
     }
     return Object.freeze({
       outcome: result.outcome,
-      providerRequestCount: research.requests.length,
+      providerRequestCount: fakeResearch?.requests.length ?? 0,
     });
   } catch (error) {
     throw error instanceof HarnessError

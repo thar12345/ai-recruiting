@@ -32,6 +32,14 @@ function providerRefusal() {
 }
 
 describe("OpenAI Strategy generator", () => {
+  it("keeps the reviewed ceiling within the selected model's documented limit", () => {
+    const documentedTerraMaximumOutputTokens = 128_000;
+    expect(strategyGenerationOpenAIMaxOutputTokens).toBe(65_536);
+    expect(strategyGenerationOpenAIMaxOutputTokens).toBeLessThanOrEqual(
+      documentedTerraMaximumOutputTokens,
+    );
+  });
+
   it("sends the exact prompt-driven, tool-free foreground request", async () => {
     const sender = {
       create: vi
@@ -156,6 +164,8 @@ describe("OpenAI Strategy generator", () => {
     [new APIUserAbortError(), "provider_timeout"],
     [{ status: 401 }, "provider_authentication_failed"],
     [{ status: 403 }, "provider_permission_denied"],
+    [{ status: 400 }, "provider_unknown_failure"],
+    [{ status: 404 }, "provider_unknown_failure"],
     [{ status: 408 }, "provider_timeout"],
     [
       { error: { code: "credit_balance_exhausted" }, status: 429 },

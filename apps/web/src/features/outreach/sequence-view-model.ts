@@ -8,7 +8,11 @@ import type {
   CampaignVersionOrigin,
   CampaignVersionSnapshot,
 } from "@provena/application";
-import type { CampaignBodyModel } from "@provena/domain";
+import {
+  campaignLinkHrefForDomain,
+  validateCampaignLinkHref,
+  type CampaignBodyModel,
+} from "@provena/domain";
 
 /**
  * The serialisable shape the Sequence card renders. Everything it shows is
@@ -176,6 +180,23 @@ export type CampaignSequenceVersionView = Readonly<{
   versionNumber: number;
 }>;
 
+/**
+ * `screens.md` SC9. What one click on the editor's toolbar puts into a body.
+ *
+ * Both are finished `href`s rather than the facts they came from, and both are
+ * already through `validateCampaignLinkHref` -- the one function that decides
+ * what a stored body may link to. A null is a control the toolbar does not
+ * render at all, which is the whole reason the decision is made here: an
+ * address the save command would refuse can never be one click away, and an
+ * absent one inserts nothing rather than an empty link.
+ */
+export type CampaignSequenceLinkInsertsView = Readonly<{
+  /** `https://` and the Company's stored domain. Null when it has none. */
+  companyDomainHref: string | null;
+  /** The Role's job description address. Null unless it arrived as a URL. */
+  jobDescriptionHref: string | null;
+}>;
+
 export type CampaignSequenceView = Readonly<{
   campaignId: string | null;
   /**
@@ -203,6 +224,8 @@ export type CampaignSequenceView = Readonly<{
    * render agree.
    */
   generatedAt: string;
+  /** `screens.md` SC9. The two addresses the editor's toolbar can insert. */
+  linkInserts: CampaignSequenceLinkInsertsView;
   /**
    * PRD V1-OUT-27. Nothing is written against a Brain nobody approved, so the
    * card says why rather than offering an editor the command would refuse.
@@ -419,6 +442,33 @@ function toClientReview(
   });
 }
 
+/**
+ * The two toolbar addresses, decided once.
+ *
+ * The job description address is stored as the CPL typed it at intake and is
+ * checked here rather than assumed: Create Role refuses anything but `https://`
+ * today, but the copy policy is what a body is held to, so the policy is what
+ * says whether this may be inserted. The Company's domain is stored bare and
+ * `campaignLinkHrefForDomain` adds the scheme, refusing a stored value that is
+ * not a hostname rather than composing an address that would parse as one.
+ */
+function toLinkInserts(
+  snapshot: CampaignSequenceSnapshot,
+): CampaignSequenceLinkInsertsView {
+  const jobDescription =
+    snapshot.jobDescriptionUrl === null
+      ? null
+      : validateCampaignLinkHref(snapshot.jobDescriptionUrl);
+  return Object.freeze({
+    companyDomainHref:
+      snapshot.companyDomain === null
+        ? null
+        : campaignLinkHrefForDomain(snapshot.companyDomain),
+    jobDescriptionHref:
+      jobDescription !== null && jobDescription.ok ? jobDescription.href : null,
+  });
+}
+
 export function toCampaignSequenceView(
   snapshot: CampaignSequenceSnapshot,
   draft: CampaignCopyDraftStateSnapshot | null,
@@ -457,6 +507,7 @@ export function toCampaignSequenceView(
             stepPosition: draft.baseStepPosition,
           }),
     generatedAt: now.toISOString(),
+    linkInserts: toLinkInserts(snapshot),
     roleBrainApproved: snapshot.roleBrainApproved,
     roleId,
     summaryLine: toSummaryLine(snapshot, draft, companyBrainPending),

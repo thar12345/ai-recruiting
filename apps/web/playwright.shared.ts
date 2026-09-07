@@ -3,13 +3,13 @@ import {
   devices,
   type PlaywrightTestConfig,
 } from "@playwright/test";
+import { PROVIDER_FREE_TEST_OVERRIDES } from "@provena/config/provider-free-test";
 
 type BrowserSuiteOptions = {
   baseURL: string;
   command: string;
   readinessPath: string;
   reportName: string;
-  reuseExistingServer: boolean;
   testIgnore?: PlaywrightTestConfig["testIgnore"];
   testMatch?: PlaywrightTestConfig["testMatch"];
 };
@@ -19,7 +19,6 @@ export function createBrowserSuite({
   command,
   readinessPath,
   reportName,
-  reuseExistingServer,
   testIgnore,
   testMatch,
 }: BrowserSuiteOptions) {
@@ -73,9 +72,9 @@ export function createBrowserSuite({
     ],
     webServer: {
       command,
-      env: { APP_ORIGIN: baseURL },
+      env: { APP_ORIGIN: baseURL, ...PROVIDER_FREE_TEST_OVERRIDES },
       url: `${baseURL}${readinessPath}`,
-      reuseExistingServer,
+      reuseExistingServer: false,
       timeout: 120_000,
       stdout: "ignore",
       stderr: "pipe",

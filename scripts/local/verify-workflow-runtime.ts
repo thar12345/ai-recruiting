@@ -1,7 +1,9 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:net";
 import { pathToFileURL } from "node:url";
 
+import { providerFreeTestEnvironment } from "@provena/config/provider-free-test";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
@@ -21,7 +23,9 @@ import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology
  * Strategy fake. The outbox rows carry UUIDs only; the fixtures use generated
  * identifiers and a synthetic Company, Role, domain and mailbox on
  * `example.invalid`, and every row the lane writes is removed before it
- * exits.
+ * exits. Provider-free A2 checks carry protected transcript/generation and
+ * weekly-diff requests through the real dispatcher and workers, including
+ * reload, approval and duplicate-delivery assertions.
  */
 
 const failureMessage = "The local workflow runtime smoke test failed.";
@@ -37,6 +41,13 @@ const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
 const strategyIntegrationScript =
   "apps/workflows/testkit/verify-strategy-generation-integration.ts";
+const companyBrainRetryIntegrationModule =
+  "./apps/workflows/testkit/verify-company-brain-retry-dispatch-integration.ts";
+const roleBrainGenerationIntegrationModule =
+  "./apps/workflows/testkit/verify-role-brain-generation-integration.ts";
+const roleBrainDiffIntegrationModule =
+  "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
+const requiredOwnedPorts = [3_001, 8_288] as const;
 
 /** Function id and trigger count, as the deploy workflows assert them. */
 const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
@@ -84,6 +95,25 @@ function delay(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
+export async function requireAvailableLocalPorts(
+  ports: readonly number[],
+): Promise<void> {
+  for (const port of ports) {
+    await new Promise<void>((resolve, reject) => {
+      const server = createServer();
+      const fail = (): void => reject(new Error(failureMessage));
+      server.once("error", fail);
+      server.listen({ exclusive: true, host: "127.0.0.1", port }, () => {
+        server.removeListener("error", fail);
+        server.close((error) => {
+          if (error === undefined) resolve();
+          else reject(new Error(failureMessage));
+        });
+      });
+    });
+  }
+}
+
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -102,6 +132,7 @@ function startPnpm(arguments_: readonly string[]): ChildProcess {
   return spawn(pnpmCommand, arguments_, {
     cwd: repositoryRoot,
     detached: process.platform !== "win32",
+    env: providerFreeTestEnvironment(),
     stdio: "inherit",
   });
 }
@@ -207,6 +238,7 @@ function runInngestApi(arguments_: readonly string[]) {
     {
       cwd: repositoryRoot,
       encoding: "utf8",
+      env: providerFreeTestEnvironment(),
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
@@ -758,6 +790,7 @@ async function verifyStrategyGeneration(): Promise<void> {
     {
       cwd: repositoryRoot,
       detached: process.platform !== "win32",
+      env: providerFreeTestEnvironment(),
       stdio: "ignore",
     },
   );
@@ -770,11 +803,99 @@ async function verifyStrategyGeneration(): Promise<void> {
   if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
 }
 
+/** Run the protected Company retry through its real SQL producer and A3 port. */
+async function verifyCompanyBrainRetryDispatch(): Promise<void> {
+  const child = spawn(
+    process.execPath,
+    [
+      "--conditions=react-server",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "--eval",
+      `const check = await import("${companyBrainRetryIntegrationModule}"); await check.verifyCompanyBrainRetryDispatchIntegration();`,
+    ],
+    {
+      cwd: repositoryRoot,
+      detached: process.platform !== "win32",
+      env: providerFreeTestEnvironment(),
+      stdio: "ignore",
+    },
+  );
+  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
+  if (result === null) {
+    await stopChild(child);
+    throw new Error(failureMessage);
+  }
+  const [exitCode, signal] = result;
+  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
+}
+
+/** Run protected A2 transcript and initial generation through persisted state. */
+async function verifyRoleBrainGeneration(): Promise<void> {
+  const child = spawn(
+    process.execPath,
+    [
+      "--conditions=react-server",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "--eval",
+      `const check = await import("${roleBrainGenerationIntegrationModule}"); await check.verifyRoleBrainGenerationIntegration();`,
+    ],
+    {
+      cwd: repositoryRoot,
+      detached: process.platform !== "win32",
+      env: providerFreeTestEnvironment(),
+      stdio: "ignore",
+    },
+  );
+  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
+  if (result === null) {
+    await stopChild(child);
+    throw new Error(failureMessage);
+  }
+  const [exitCode, signal] = result;
+  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
+}
+
+/** Run protected A2 intent through the dispatcher and provider-free worker. */
+async function verifyRoleBrainDiff(): Promise<void> {
+  const child = spawn(
+    process.execPath,
+    [
+      "--conditions=react-server",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "--eval",
+      `const check = await import("${roleBrainDiffIntegrationModule}"); await check.verifyRoleBrainDiffIntegration();`,
+    ],
+    {
+      cwd: repositoryRoot,
+      detached: process.platform !== "win32",
+      env: providerFreeTestEnvironment(),
+      stdio: "ignore",
+    },
+  );
+  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
+  if (result === null) {
+    await stopChild(child);
+    throw new Error(failureMessage);
+  }
+  const [exitCode, signal] = result;
+  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
+}
+
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
   const children: ChildProcess[] = [];
   try {
-    // Run the direct function engines before the dev server can schedule A4's
-    // minute trigger against the same synthetic outbox row.
+    await requireAvailableLocalPorts(requiredOwnedPorts);
+    // Run direct database/function checks before the dev server's minute
+    // triggers can claim either synthetic outbox row.
+    await verifyCompanyBrainRetryDispatch();
+    await verifyRoleBrainGeneration();
+    await verifyRoleBrainDiff();
     await verifyStrategyGeneration();
     const workflows = startPnpm(["--filter", "@provena/workflows", "start"]);
     children.push(workflows);

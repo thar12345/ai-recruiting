@@ -15,6 +15,7 @@ const ids = {
   aiRunId: "00000000-0000-4000-8000-000000000901",
   baseVersionId: "00000000-0000-4000-8000-000000000701",
   changeSetId: "00000000-0000-4000-8000-000000000902",
+  claimToken: "00000000-0000-4000-8000-000000000903",
   companyId: "00000000-0000-4000-8000-000000000401",
   correlationId: "00000000-0000-4000-8000-000000000801",
   jobId: "00000000-0000-4000-8000-000000000803",
@@ -47,6 +48,7 @@ function database(
           versionNumber: 1,
         },
         changeSetId: ids.changeSetId,
+        claimToken: ids.claimToken,
         companyId: ids.companyId,
         jobId: ids.jobId,
         model: "gpt-5.6-luna",
@@ -79,6 +81,7 @@ function database(
     failRoleBrainDiff: vi.fn(),
     loadRoleBrainDiffWorkspace: vi.fn(),
     requestRoleBrainDiff: vi.fn(),
+    retryRoleBrainDiff: vi.fn(),
     ...overrides,
   };
 }
@@ -147,6 +150,48 @@ describe("weekly Role Brain diff workflow", () => {
         ],
       }),
     );
+    expect(port.applyRoleBrainDiff).not.toHaveBeenCalled();
+    expect(port.decideRoleBrainDiff).not.toHaveBeenCalled();
+  });
+
+  it("persists a no-change completion without applying or approving anything", async () => {
+    const port = database({
+      completeRoleBrainDiff: vi.fn().mockResolvedValue({
+        outcome: "completed",
+        proposalCount: 0,
+      }),
+    });
+    const extractor: RoleBrainDiffExtractorPort = {
+      extractDiff: vi.fn().mockResolvedValue({
+        costMinor: 0,
+        inputTokenCount: 10,
+        outcome: "succeeded",
+        output: { proposals: [] },
+        outputTokenCount: 5,
+      }),
+    };
+    const fn = createGenerateRoleBrainDiff(
+      new Inngest({ id: "role-brain-no-change-test", isDev: true }),
+      port,
+      extractor,
+    );
+
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [event],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      changeSetId: ids.changeSetId,
+      jobId: ids.jobId,
+      outcome: "completed",
+      proposalCount: 0,
+    });
+    expect(port.completeRoleBrainDiff).toHaveBeenCalledWith(
+      expect.objectContaining({ proposals: [] }),
+    );
+    expect(port.applyRoleBrainDiff).not.toHaveBeenCalled();
+    expect(port.decideRoleBrainDiff).not.toHaveBeenCalled();
   });
 
   it("fails the sensitive step so Inngest retries a credit or rate limit", async () => {
@@ -175,6 +220,7 @@ describe("weekly Role Brain diff workflow", () => {
     expect(port.failRoleBrainDiff).toHaveBeenCalledWith({
       aiRunId: ids.aiRunId,
       changeSetId: ids.changeSetId,
+      claimToken: ids.claimToken,
       errorCode: "provider_rate_limited",
       jobId: ids.jobId,
       retryable: true,

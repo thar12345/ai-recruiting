@@ -74,9 +74,19 @@ export type CampaignSequenceSnapshot = Readonly<{
    */
   clientReviewedVersion: CampaignVersionSnapshot | null;
   clientReviewedVersionId: string | null;
+  /**
+   * `screens.md` SC9. The Company's stored domain, bare: the toolbar's one
+   * click composes an address from it. Null when the Company carries none.
+   */
+  companyDomain: string | null;
   /** Null while the Role's campaign has not been opened. */
   currentVersion: CampaignVersionSnapshot | null;
   currentVersionId: string | null;
+  /**
+   * `screens.md` SC9. The Role's job description address, for the toolbar's
+   * other click. Null unless the job description arrived as a URL.
+   */
+  jobDescriptionUrl: string | null;
   /** When the campaign went live, for the collapsed card's "live since" line. */
   launchedAt: Date | null;
   launchedVersionId: string | null;

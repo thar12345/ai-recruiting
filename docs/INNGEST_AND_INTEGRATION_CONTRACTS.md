@@ -74,12 +74,12 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The eighteen-function list contains the triggerless PII-free canary, the
+The twenty-function list contains the triggerless PII-free canary, the
 mutually exclusive generic, A2, A3, and A4 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator, the fenced
-Strategy generator and Strategy agent, their five SDK-registered terminal
-failure handlers, the Company Brain refresh scheduler, `reconcile-provider-v1`,
-and `provision-role-sending-v1`. The route builds the Instantly adapter from
+Strategy generator and Strategy agent, `draft-campaign-copy-v1`, their six
+SDK-registered terminal failure handlers, the Company Brain refresh scheduler,
+`reconcile-provider-v1`, and `provision-role-sending-v1`. The route builds the Instantly adapter from
 `lib/sending-infrastructure.ts` once per request and hands the reconciler and
 provisioner `null` when `INSTANTLY_API_KEY` is absent. `pnpm test:integration`
 verifies that exact registry through the local Inngest server, invokes the
@@ -225,6 +225,22 @@ When the SDK supports two concurrency clauses, enforce both the total and keyed 
 - `409` is reconciled against provider state before retrying.
 - unknown errors retry only behind an idempotent step and alert after the retry budget.
 
+Initial Role Brain extraction is additionally fenced by a 120-second database lease and opaque claim token carried through claim, completion, and failure.
+Retryable Inngest executions may reclaim the same pending logical job only after
+the prior fenced failure returns. A newer transcript retires unclaimed work
+without a provider call. An expired processing claim is never reset in place:
+the protected Member request retires it and creates one lineage-linked successor,
+up to six recovery generations. The read projection exposes superseded and
+expired attempts as controlled retry states before that atomic recovery write.
+
+The weekly Role Brain diff worker also sends one foreground, non-streaming,
+non-stored request with disabled truncation. Its provider projection removes
+unsupported `uniqueItems` while the immutable prompt pin and runtime duplicate
+checks remain unchanged. Generation can persist only reviewable proposals; it
+cannot decide, apply, approve, or move a Brain pointer. If the base changes after
+claim, completion marks the change set stale and cannot persist proposals. Its
+claimed Job and AI Run recovery remains the explicit A07a boundary.
+
 Every provider call has an `AbortSignal` and explicit timeout. Initial HTTP timeouts are 10 seconds for interactive provider calls and 30 seconds for search/AI requests; longer operations must be asynchronous provider jobs or separate durable steps.
 
 ## Transactional outbox dispatcher
@@ -250,11 +266,15 @@ expired two-minute generation leases and ten-minute published-but-unregistered
 starts, then applies the same per-row publication discipline through the
 Company-only functions. A Company row older than 24 hours atomically
 dead-letters the row, fails its exact pending job, and opens a content-free
-operator task. The checked production composition registers the bounded
-research adapter. `enqueue-due-company-brain-refreshes-v1` runs daily at 02:17 UTC with
-concurrency one and calls only the bounded database enqueue function. The
-ordinary minute dispatcher later publishes those committed IDs-only intents;
-the scheduler never invokes OpenAI directly.
+operator task. New Company work carries a null `causationId`; manual initial or
+refresh retries and both execution/start recovery paths carry the preceding
+outbox UUID. The shared Company envelope accepts exactly those UUID-or-null
+values while keeping Role/Candidacy IDs null and rejecting extra payload keys.
+The checked production composition registers the bounded research adapter.
+`enqueue-due-company-brain-refreshes-v1` runs daily at 02:17 UTC with concurrency
+one and calls only the bounded database enqueue function. The ordinary minute
+dispatcher later publishes those committed IDs-only intents; the scheduler
+never invokes OpenAI directly.
 
 The A4 Strategy path is likewise isolated behind an exact two-event registry for
 generation and agent responses. Before each dispatch pass it recovers only

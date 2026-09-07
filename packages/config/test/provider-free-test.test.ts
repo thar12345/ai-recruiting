@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  PROVIDER_FREE_TEST_ENVIRONMENT_POLICY,
+  PROVIDER_FREE_TEST_OVERRIDES,
+  providerFreeTestEnvironment,
+  providerFreeTestPolicyCovers,
+} from "../src/provider-free-test.ts";
+import {
+  parseWorkflowsEnv,
+  WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES,
+} from "../src/internal/runtime-env.ts";
+import { createWorkflowsTestEnv } from "../src/test.ts";
+
+describe("provider-free test environment", () => {
+  it("classifies every workflows variable and rejects an unclassified addition", () => {
+    expect(
+      providerFreeTestPolicyCovers(
+        WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES,
+        PROVIDER_FREE_TEST_ENVIRONMENT_POLICY,
+      ),
+    ).toBe(true);
+    expect(
+      providerFreeTestPolicyCovers(
+        [...WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES, "FUTURE_PROVIDER_KEY"],
+        PROVIDER_FREE_TEST_ENVIRONMENT_POLICY,
+      ),
+    ).toBe(false);
+  });
+
+  it("blanks every reviewed provider credential and gate", () => {
+    expect(PROVIDER_FREE_TEST_OVERRIDES).toEqual({
+      A4_STRATEGY_AGENT_AI_ENABLED: "",
+      A4_STRATEGY_GENERATION_AI_ENABLED: "",
+      INSTANTLY_API_KEY: "",
+      OPENAI_API_KEY: "",
+    });
+    const inherited = createWorkflowsTestEnv({
+      A4_STRATEGY_AGENT_AI_ENABLED: "1",
+      A4_STRATEGY_GENERATION_AI_ENABLED: "1",
+      INSTANTLY_API_KEY: "synthetic-instantly-key",
+      OPENAI_API_KEY: "synthetic-openai-key",
+    });
+    const isolated = providerFreeTestEnvironment(inherited);
+    const parsed = parseWorkflowsEnv(isolated);
+
+    expect(inherited.OPENAI_API_KEY).toBe("synthetic-openai-key");
+    expect(isolated).toMatchObject(PROVIDER_FREE_TEST_OVERRIDES);
+    expect(parsed.openAiApiKey).toBeUndefined();
+    expect(parsed.instantlyApiKey).toBeUndefined();
+    expect(parsed.a4StrategyAgentAiEnabled).toBe(false);
+    expect(parsed.a4StrategyGenerationAiEnabled).toBe(false);
+  });
+});

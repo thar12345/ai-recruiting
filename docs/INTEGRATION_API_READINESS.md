@@ -96,11 +96,11 @@ uses injected fakes. No hosted A3 rollout or live OpenAI call was performed by
 the implementation stack.
 
 The generic, A2, A3, and A4 dispatchers are mutually exclusive. The complete
-checked Inngest route registers eighteen functions, including the four
+checked Inngest route registers twenty functions, including the four
 dispatchers, the two Role Brain generators, Company Brain generator, Strategy
-generator and Strategy agent, their five SDK failure handlers, the Company
-refresh scheduler, Instantly reconciler and sending provisioner, and
-infrastructure canary. A4 owns
+generator and Strategy agent, the campaign copy drafter, their six SDK failure
+handlers, the Company refresh scheduler, Instantly reconciler and sending
+provisioner, and infrastructure canary. A4 owns
 exactly two IDs-only events: Strategy generation and agent response. Its workers
 reload pinned inputs inside sensitive steps and are exercised against the real
 local database only with injected test fakes. Production composition selects
@@ -418,6 +418,24 @@ and the conflicting
 [search recipes](https://docs.crustdata.com/person-docs/search/introduction#more-recipes).
 
 ### Product-relevant filters
+
+The 2026-09-06 Strategy generation review keeps the existing Person Search
+mapping. Generation prompt v5 uses explicit alternative occupational routes,
+grounded conventional title equivalents, and person-location eligibility outside
+those alternatives. It leaves flexible employer characteristics and preferred
+skills in the ranking rubric. More filter leaves are not a quality target:
+additional conjunctions can remove qualified candidates before scoring.
+
+The synthetic cohort in
+`packages/integrations/test/strategy/strategy-generation-recall.test.ts`
+checks the application output contract and mapped Boolean/text/set behavior.
+It exercises varied engineering titles, unconventional titles supported by role
+descriptions, unrelated Staff titles, and eligibility across every alternative.
+The test matcher intentionally covers only its fixture operations; it is not a
+production compiler or evidence of live provider recall. A5 still needs account
+entitlement, indexed-value, tokenization, count, and cohort measurements before
+executing a reviewed Strategy. Historical paid Strategy canaries used earlier
+prompts and do not establish v5 model quality.
 
 The documented catalog is broad enough for V1:
 

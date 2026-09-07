@@ -133,11 +133,17 @@ describe("outbox event registry", () => {
     ).toBe(false);
   });
 
-  it("registers Company Brain generation as PII-free bulk work", () => {
+  it.each([
+    ["new work", null],
+    ["manual initial retry", "10000000-0000-4000-8000-000000000001"],
+    ["manual refresh retry", "10000000-0000-4000-8000-000000000002"],
+    ["expired execution recovery", "10000000-0000-4000-8000-000000000003"],
+    ["delayed workflow-start recovery", "10000000-0000-4000-8000-000000000004"],
+  ])("registers Company Brain %s as PII-free bulk work", (_, causationId) => {
     const result = validateOutboxEvent(
       "provena/company-brain.generate.requested.v1",
       1,
-      envelope({ roleId: null }),
+      envelope({ causationId, roleId: null }),
     );
     expect(result).toMatchObject({
       ok: true,
@@ -151,7 +157,7 @@ describe("outbox event registry", () => {
       envelope({ outboxEventId: null }),
       envelope({ roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" }),
       envelope({ candidacyId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" }),
-      envelope({ causationId: "9c9b77c4-02ed-49a8-8bbf-a8b2ba0e4f59" }),
+      envelope({ causationId: "not-a-uuid" }),
     ]) {
       const result = validateOutboxEvent(
         "provena/company-brain.generate.requested.v1",
@@ -163,6 +169,16 @@ describe("outbox event registry", () => {
         expect(result.error.code).toBe("invalid_event_payload");
       }
     }
+
+    const prose = validateOutboxEvent(
+      "provena/company-brain.generate.requested.v1",
+      1,
+      { ...envelope(), retryReason: "provider failed" },
+    );
+    expect(prose).toMatchObject({
+      error: { code: "event_payload_contains_personal_data" },
+      ok: false,
+    });
   });
 
   it("registers Strategy generation as exact PII-free bulk work", () => {

@@ -50,6 +50,7 @@ export type GroundRoleBrainResult =
         code:
           | "role_brain_duplicate_evidence"
           | "role_brain_evidence_out_of_range"
+          | "role_brain_missing_evidence"
           | "role_brain_invalid_evidence_line";
         kind: "validation";
       }>;
@@ -78,9 +79,11 @@ export function groundRoleBrainGeneration(
   }>[],
 ): GroundRoleBrainResult {
   const byNumber = new Map<number, (typeof lines)[number]>();
+  const lineIds = new Set<string>();
   for (const line of lines) {
     if (
       !canonicalUuidPattern.test(line.id) ||
+      lineIds.has(line.id) ||
       !Number.isSafeInteger(line.lineNumber) ||
       line.lineNumber < 1 ||
       line.text.trim() === "" ||
@@ -88,6 +91,7 @@ export function groundRoleBrainGeneration(
     ) {
       return invalid("role_brain_invalid_evidence_line");
     }
+    lineIds.add(line.id);
     byNumber.set(line.lineNumber, line);
   }
 
@@ -97,6 +101,9 @@ export function groundRoleBrainGeneration(
     const sectionOutput = output[section];
     coverage[section] = sectionOutput.coverage;
     for (const [ordinal, item] of sectionOutput.items.entries()) {
+      if (item.evidenceLineNumbers.length === 0) {
+        return invalid("role_brain_missing_evidence");
+      }
       const seen = new Set<number>();
       const evidence: GroundedRoleBrainItem["evidence"][number][] = [];
       for (const lineNumber of item.evidenceLineNumbers) {

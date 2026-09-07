@@ -323,12 +323,26 @@ Append-only human gate: `id`, UQ `role_brain_version_id`, `approved_by_member_id
 
 #### `role_brain_change_sets`, `role_brain_change_proposals`, and proposal evidence
 
-`role_brain_change_sets` stores one durable weekly comparison for an exact
-`role_brain_id`, `transcript_id`, and `base_version_id` tuple, plus its AI Run,
-status, optimistic `lock_version`, creator/correlation IDs, completion/error
-state, and optional applied version. Generation can make the set reviewable or
-terminal but never changes either Brain version pointer. A base that is no longer
-current marks the set stale rather than rebasing it.
+`role_brain_change_sets` stores one durable weekly comparison attempt for an
+exact `role_brain_id`, `transcript_id`, and `base_version_id` tuple, plus its AI
+Run, bounded attempt number, optional one-to-one predecessor, status, optimistic
+`lock_version`, creator/correlation IDs, completion/error state, and optional
+applied version. Attempt lineage is immutable, advances by exactly one from a
+failed or dead-lettered predecessor, and permits only one pending or processing
+attempt for the tuple. Generation can make the set reviewable or terminal but
+never changes either Brain version pointer. A base that is no longer current
+marks the set stale rather than rebasing it. A worker claim carries a stored
+120-second UUID fence and at most six executions. Redelivery keeps a live lease
+retryable and terminalizes an expired claim; a newer transcript terminalizes
+the pinned comparison as stale, and completion or failure with an old token
+changes no row. The Role, Brain,
+change set, job, and AI rows use the same lock order as transcript intake so a
+concurrent upload has one deterministic winner. The protected Member command
+creates at most one successor from an exact failed or dead-lettered attempt,
+rechecks the active Role/Company, current Brain/lock, latest transcript and
+active prompt under that lock order, and emits an IDs-only event caused by the
+predecessor event. The recovery read distinguishes fresh, obsolete-base, exact
+retry, exhausted, and no-action states.
 
 Ordered `role_brain_change_proposals` rows contain a fixed Brain section, an
 `add`, `change`, or `remove` operation, the existing stable key/checksum where
@@ -1194,7 +1208,7 @@ These functions accept expected versions/states for optimistic concurrency and w
 
 `save_campaign_sequence(actor_member_id, actor_auth_user_id, role_id, expected_lock_version, expected_current_version_id, steps jsonb, origin, restored_from_version_id, provenance jsonb, idempotency_key, correlation_id)` appends one immutable version and repoints the Campaign at it. `steps` is an array of two or three `{dayOffset, subject, body, variables}` entries whose bodies arrive already sanitised; the command re-checks everything the database can and writes `position` as the rank by day offset rather than as the caller gave it. Outcomes are `saved`, `unchanged`, `replayed`, `conflict`, `campaign_locked`, `invalid_request`, `role_brain_not_approved`, `role_not_found` and `actor_forbidden`. `unchanged` is the `content_hash` comparison: a save that changed nothing appends nothing and leaves the client-review pointer where it was. `campaign_locked` refuses a `launched` Campaign, whose copy is settled until it is paused (V1-OUT-12). The approved Role Brain is re-checked here rather than left to the Outreach tab's lock, because a lock is a screen and this is the door. It opens the Role a draft Campaign if none exists, contacts no provider and appends no outbox row: writing copy is not an order.
 
-`load_campaign_sequence(actor_member_id, actor_auth_user_id, role_id)` reads the Campaign, its current version and that version's steps as one jsonb document, separately from `load_role_outreach_summary` so the two halves of the Outreach tab fail independently. Since `20260904110000` it also carries the version the client last reviewed, as the same document, whenever that pointer names something other than the current version — the re-tick dialog diffs against it, and a version nobody has to be told about is not sent twice.
+`load_campaign_sequence(actor_member_id, actor_auth_user_id, role_id)` reads the Campaign, its current version and that version's steps as one jsonb document, separately from `load_role_outreach_summary` so the two halves of the Outreach tab fail independently. Since `20260904110000` it also carries the version the client last reviewed, as the same document, whenever that pointer names something other than the current version — the re-tick dialog diffs against it, and a version nobody has to be told about is not sent twice. Since `20260904160000` it also carries the two addresses the editor's toolbar inserts (`screens.md` SC9): `job_description_url`, which is the Role's current job description `source_url` and is null unless that job description arrived as a URL and the address is `https://`, and `company_domain`, which is `app.companies.primary_domain` bare. The scheme is deliberately not added here — what a body may link to is the copy policy's question, and `campaignLinkHrefForDomain` in `@provena/domain` answers it for the editor, the sanitiser and the save command alike. Both are read here rather than beside `load_role_outreach_summary` because the toolbar is inside the sequence half, and the two halves must keep failing independently.
 
 `set_campaign_client_review(actor_member_id, actor_auth_user_id, role_id, expected_lock_version, expected_version_id, reviewed, correlation_id)` records or withdraws the attestation of PRD V1-OUT-28 against an exact version. `campaigns_client_review_completeness_check` is why all three columns move together; the pointer design is why nothing clears them. A save appends a version, the reviewed pointer stops equalling the current one, and the launch gate shuts by arithmetic. Outcomes are `reviewed`, `withdrawn`, `conflict`, `campaign_live`, `campaign_archived`, `sequence_not_sendable`, `campaign_not_found`, `role_not_found`, `invalid_request` and `actor_forbidden`. `campaign_live` is not a policy the command chose: on a `launched` or `paused` Campaign, `campaigns_launch_requires_client_review_check` would reject the write, so the command names it instead of letting a constraint violation reach the caller. Any active Member may attest; V1 has no reviewer tier.
 

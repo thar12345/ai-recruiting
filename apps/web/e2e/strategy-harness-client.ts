@@ -1,6 +1,8 @@
 import { fork, type ChildProcess } from "node:child_process";
 import path from "node:path";
 
+import { providerFreeTestEnvironment } from "@provena/config/provider-free-test";
+
 import type {
   SettledStrategyAgentTurn,
   SettledStrategyJob,
@@ -120,6 +122,7 @@ export function settleLatestStrategyJob(
       [],
       {
         cwd: path.resolve(process.cwd(), "../.."),
+        env: providerFreeTestEnvironment(),
         execArgv: ["--conditions=react-server", "--import", "tsx"],
         stdio: ["ignore", "ignore", "ignore", "ipc"],
       },
@@ -188,6 +191,7 @@ export function settleLatestStrategyAgentTurn(
       [],
       {
         cwd: path.resolve(process.cwd(), "../.."),
+        env: providerFreeTestEnvironment(),
         execArgv: ["--conditions=react-server", "--import", "tsx"],
         stdio: ["ignore", "ignore", "ignore", "ipc"],
       },

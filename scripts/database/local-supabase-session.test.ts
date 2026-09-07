@@ -56,6 +56,7 @@ function runtimeFixture(
       createNetwork: () => true,
       inspectNetwork: () => ({ state: "absent" }),
       inspectProjectContainers: () => ({ state: "absent" }),
+      removeNetwork: () => true,
       removeProjectContainers: () => true,
     },
     identity,
@@ -106,6 +107,7 @@ test("owns one frozen identity, runtime facade, and exact cleanup order", (t) =>
     createNetwork: 0,
     inspectNetwork: 0,
     inspectProjectContainers: 0,
+    removeNetwork: 0,
     removeProjectContainers: 0,
   };
   let dependencyReceiverIsInert = true;
@@ -144,6 +146,11 @@ test("owns one frozen identity, runtime facade, and exact cleanup order", (t) =>
       events.push("docker:containers");
       return { state: "absent" as const };
     },
+    removeNetwork(this: unknown) {
+      dockerReceiverIsExact = dockerReceiverIsExact && this === docker;
+      events.push("docker:remove-network");
+      return true;
+    },
     removeProjectContainers(this: unknown) {
       dockerReceiverIsExact = dockerReceiverIsExact && this === docker;
       events.push("docker:remove");
@@ -155,6 +162,7 @@ test("owns one frozen identity, runtime facade, and exact cleanup order", (t) =>
     "createNetwork",
     "inspectNetwork",
     "inspectProjectContainers",
+    "removeNetwork",
     "removeProjectContainers",
   ] as const) {
     Object.defineProperty(docker, name, {
@@ -272,6 +280,7 @@ test("owns one frozen identity, runtime facade, and exact cleanup order", (t) =>
     createNetwork: 1,
     inspectNetwork: 1,
     inspectProjectContainers: 1,
+    removeNetwork: 1,
     removeProjectContainers: 1,
   });
 
@@ -285,6 +294,7 @@ test("owns one frozen identity, runtime facade, and exact cleanup order", (t) =>
     { state: "absent" },
   );
   assert.equal(preparation.session.runtime.docker.createNetwork(), true);
+  assert.equal(preparation.session.runtime.docker.removeNetwork(), true);
   assert.equal(
     preparation.session.runtime.docker.removeProjectContainers(),
     true,
@@ -298,6 +308,7 @@ test("owns one frozen identity, runtime facade, and exact cleanup order", (t) =>
     "docker:network",
     "docker:containers",
     "docker:create",
+    "docker:remove-network",
     "docker:remove",
     "runtime:dispose",
     "lock:release",
@@ -312,6 +323,7 @@ test("owns one frozen identity, runtime facade, and exact cleanup order", (t) =>
     { failure: "docker" },
   );
   assert.equal(preparation.session.runtime.docker.createNetwork(), false);
+  assert.equal(preparation.session.runtime.docker.removeNetwork(), false);
   assert.equal(
     preparation.session.runtime.docker.removeProjectContainers(),
     false,
@@ -879,6 +891,10 @@ test("does not release the session from inside an active runtime operation", (t)
       inspectProjectContainers: () => {
         rejectDisposal("containers");
         return { state: "absent" };
+      },
+      removeNetwork: () => {
+        rejectDisposal("remove-network");
+        return true;
       },
       removeProjectContainers: () => {
         rejectDisposal("remove");

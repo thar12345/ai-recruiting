@@ -1,9 +1,12 @@
 import { fork, type ChildProcess } from "node:child_process";
 import path from "node:path";
 
+import { providerFreeTestEnvironment } from "@provena/config/provider-free-test";
+
 const harnessFailureMessage = "Synthetic Company Brain worker failed.";
 
 export type CompanyBrainHarnessScenario =
+  | "configuration_unavailable"
   | "empty"
   | "full"
   | "partial"
@@ -51,6 +54,7 @@ export function settleLatestCompanyBrainJob(
       [],
       {
         cwd: path.resolve(process.cwd(), "../.."),
+        env: providerFreeTestEnvironment(),
         execArgv: ["--conditions=react-server", "--import", "tsx"],
         stdio: ["ignore", "ignore", "ignore", "ipc"],
       },

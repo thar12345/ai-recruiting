@@ -1,7 +1,10 @@
 import { useTranslations } from "next-intl";
-import { Building2Icon } from "lucide-react";
+import type { Route } from "next";
+import Link from "next/link";
+import { Building2Icon, CircleAlertIcon } from "lucide-react";
 
 import { PageHeader } from "@/components/product/page-header";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -19,87 +22,78 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { CompaniesPageState } from "@/features/companies/companies-page-data";
 
-const companies = [
-  {
-    id: "warp",
-    name: "Warp",
-    initials: "W",
-    roles: 2,
-    domains: 1,
-    readyInboxes: 2,
-  },
-  {
-    id: "nimbus-health",
-    name: "Nimbus Health",
-    initials: "NH",
-    roles: 1,
-    domains: 1,
-    readyInboxes: 1,
-  },
-] as const;
+function companyInitials(name: string): string {
+  return name
+    .split(/\s+/u)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toLocaleUpperCase())
+    .join("");
+}
 
-export function CompaniesScreen() {
+export function CompaniesScreen({ state }: { state: CompaniesPageState }) {
   const t = useTranslations("Product.Companies");
 
   return (
     <div className="flex min-h-svh flex-col">
       <PageHeader title={t("title")} description={t("description")} />
       <div className="p-4 sm:p-6">
-        <Card className="gap-0 py-0">
-          <CardHeader className="py-4">
-            <CardTitle>{t("table.title")}</CardTitle>
-            <CardDescription>{t("preview.description")}</CardDescription>
-          </CardHeader>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("table.columns.company")}</TableHead>
-                  <TableHead>{t("table.columns.status")}</TableHead>
-                  <TableHead className="text-right">
-                    {t("table.columns.roles")}
-                  </TableHead>
-                  <TableHead>{t("table.columns.infrastructure")}</TableHead>
-                  <TableHead>
-                    <span className="sr-only">
-                      {t("table.columns.actions")}
-                    </span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {companies.map((company) => (
-                  <TableRow key={company.id}>
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <Avatar>
-                          <AvatarFallback>{company.initials}</AvatarFallback>
-                        </Avatar>
-                        <span className="font-medium">{company.name}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="success">{t("status.active")}</Badge>
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {company.roles}
-                    </TableCell>
-                    <TableCell>
-                      {t("table.infrastructure", {
-                        domains: company.domains,
-                        inboxes: company.readyInboxes,
-                      })}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Badge variant="outline">{t("preview.label")}</Badge>
-                    </TableCell>
+        {state.status === "unavailable" ? (
+          <Alert variant="destructive">
+            <CircleAlertIcon />
+            <AlertTitle>{t("unavailable.title")}</AlertTitle>
+            <AlertDescription>{t("unavailable.description")}</AlertDescription>
+          </Alert>
+        ) : state.companies.length === 0 ? (
+          <CompaniesEmptyState />
+        ) : (
+          <Card className="gap-0 py-0">
+            <CardHeader className="py-4">
+              <CardTitle>{t("table.title")}</CardTitle>
+              <CardDescription>{t("table.description")}</CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("table.columns.company")}</TableHead>
+                    <TableHead>{t("table.columns.status")}</TableHead>
+                    <TableHead>{t("table.columns.domain")}</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+                </TableHeader>
+                <TableBody>
+                  {state.companies.map((company) => (
+                    <TableRow key={company.companyId}>
+                      <TableCell>
+                        <div className="flex items-center gap-3">
+                          <Avatar>
+                            <AvatarFallback>
+                              {companyInitials(company.name)}
+                            </AvatarFallback>
+                          </Avatar>
+                          <Link
+                            href={`/companies/${company.slug}` as Route}
+                            className="font-medium hover:underline hover:underline-offset-4"
+                          >
+                            {company.name}
+                          </Link>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="success">{t("status.active")}</Badge>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {company.primaryDomain ?? t("table.noDomain")}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   );
