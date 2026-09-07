@@ -93,6 +93,9 @@ create table app.enrichment_work_items (
   updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
   constraint enrichment_work_member_generation_key unique(campaign_membership_id,generation),
   constraint enrichment_work_attempt_scope_key unique(id,generation,campaign_membership_id,person_id),
+  -- The PK already guarantees this tuple; an explicit key makes Prisma's
+  -- inferred one-to-one current-attempt relation representable.
+  constraint enrichment_work_current_attempt_key unique(current_attempt_id,id,generation),
   constraint enrichment_work_membership_fkey foreign key(campaign_membership_id,publication_batch_id,person_id)
     references app.campaign_memberships(id,publication_batch_id,person_id) on delete restrict,
   constraint enrichment_work_contact_fkey foreign key(resolved_contact_method_id,person_id)
