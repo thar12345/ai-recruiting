@@ -276,7 +276,7 @@ test.describe("stored Outreach Members", () => {
     expect(refreshes).toBe(0);
   });
 
-  test("keeps the Members table and badges contained at 320/768/1440px in both themes and enlarged text", async ({
+  test("keeps the Members table readable and contained at 320/768/1440px in both themes and enlarged text", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -321,11 +321,17 @@ test.describe("stored Outreach Members", () => {
             const bounds = element.getBoundingClientRect();
             return Array.from(
               element.querySelectorAll<HTMLElement>(
-                'button, a, [data-slot="badge"], td, td span:not(.sr-only), p',
+                'button, a, [data-slot="badge"], th, td, td span:not(.sr-only), p',
               ),
             )
               .filter((child) => {
                 if (child.getClientRects().length === 0) return false;
+                const header = child.closest("thead");
+                if (
+                  header !== null &&
+                  getComputedStyle(header).position === "absolute"
+                )
+                  return false;
                 const rect = child.getBoundingClientRect();
                 return (
                   rect.left < bounds.left - 1 ||
@@ -361,8 +367,8 @@ test.describe("stored Outreach Members", () => {
         });
       }
 
-    // A wider sidebar or different font metrics can leave this much space at
-    // the desktop breakpoint. Captions must wrap within their own status cell.
+    // A sidebar can leave a narrow card even in a wide window. Members must
+    // use readable stacked rows instead of squeezing four desktop columns.
     await page.setViewportSize({ width: 768, height: 1000 });
     await page.evaluate(() => {
       document.documentElement.classList.remove("dark");
@@ -387,6 +393,7 @@ test.describe("stored Outreach Members", () => {
       const range = element.ownerDocument.createRange();
       range.selectNodeContents(element);
       return {
+        readableCell: bounds.width >= 405 * 0.6,
         captionFits:
           element.scrollWidth <= element.clientWidth + 1 &&
           element.getBoundingClientRect().left >= bounds.left - 1 &&
@@ -397,8 +404,54 @@ test.describe("stored Outreach Members", () => {
         ),
       };
     });
-    expect(metrics).toEqual({ captionFits: true, textLinesFit: true });
+    expect(metrics).toEqual({
+      readableCell: true,
+      captionFits: true,
+      textLinesFit: true,
+    });
     await testInfo.attach("members-narrow-status-cell-200", {
+      body: await card.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+
+    // Keep action labels inside their controls when enlarged text meets the
+    // card's nested padding, including the smaller latest-batch summary.
+    await card.evaluate((element) => {
+      element.style.maxWidth = "224px";
+    });
+    for (const name of [members.refresh, members.dismissBatch]) {
+      const button = card.getByRole("button", { name, exact: true });
+      await expect(button).toBeVisible();
+      const actionFits = await button.evaluate((element) => {
+        const parent = element.parentElement;
+        if (parent === null) throw new Error("Member action has no container");
+        const bounds = element.getBoundingClientRect();
+        const parentBounds = parent.getBoundingClientRect();
+        const label = element.querySelector("span");
+        if (label === null)
+          throw new Error("Member action has no visible label");
+        const range = element.ownerDocument.createRange();
+        range.selectNodeContents(label);
+        return {
+          buttonFits:
+            bounds.left >= parentBounds.left - 1 &&
+            bounds.right <= parentBounds.right + 1 &&
+            element.scrollWidth <= element.clientWidth + 1,
+          textLinesFit: Array.from(range.getClientRects()).every(
+            (line) =>
+              line.left >= bounds.left - 1 &&
+              line.right <= bounds.right + 1 &&
+              line.top >= bounds.top - 1 &&
+              line.bottom <= bounds.bottom + 1,
+          ),
+        };
+      });
+      expect(actionFits, name).toEqual({
+        buttonFits: true,
+        textLinesFit: true,
+      });
+    }
+    await testInfo.attach("members-narrow-actions-200", {
       body: await card.screenshot({ animations: "disabled" }),
       contentType: "image/png",
     });

@@ -93,6 +93,9 @@ create table app.enrichment_work_items (
   updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
   constraint enrichment_work_member_generation_key unique(campaign_membership_id,generation),
   constraint enrichment_work_attempt_scope_key unique(id,generation,campaign_membership_id,person_id),
+  -- The PK already guarantees this tuple; an explicit key makes Prisma's
+  -- inferred one-to-one current-attempt relation representable.
+  constraint enrichment_work_current_attempt_key unique(current_attempt_id,id,generation),
   constraint enrichment_work_membership_fkey foreign key(campaign_membership_id,publication_batch_id,person_id)
     references app.campaign_memberships(id,publication_batch_id,person_id) on delete restrict,
   constraint enrichment_work_contact_fkey foreign key(resolved_contact_method_id,person_id)
@@ -142,7 +145,7 @@ alter table app.enrichment_attempts
   add column provider_dispatched boolean,
   add column active_person_id uuid generated always as (case when status in ('pending','processing') then person_id else null::uuid end) stored,
   add constraint enrichment_attempt_work_scope_fkey foreign key(work_item_id,work_generation,campaign_membership_id,person_id)
-    references app.enrichment_work_items(id,generation,campaign_membership_id,person_id) on delete restrict,
+    references app.enrichment_work_items(id,generation,campaign_membership_id,person_id) on delete restrict deferrable initially deferred,
   add constraint enrichment_attempt_current_scope_key unique(id,work_item_id,work_generation),
   add constraint enrichment_attempt_evidence_check check((
     (work_item_id is null and work_generation is null and claim_token is null and call_admitted_at is null and call_permit_id is null) or
@@ -530,7 +533,7 @@ declare
   person_contact app.contact_methods%rowtype; prior_attempt app.enrichment_attempts%rowtype;
   intent jsonb; suppression_id uuid; role_id_value uuid; company_id_value uuid; profile_url text;
   now_value timestamptz:=pg_catalog.clock_timestamp(); wait_at timestamptz; wait_code text; halt_code text;
-  attempt_id uuid; token uuid; permit_id uuid; attempt_number_value integer; effect record; admission_count integer; budget_at timestamptz; proof jsonb; effective_spacing integer;
+  attempt_id uuid; token uuid; permit_id_value uuid; attempt_number_value integer; effect record; admission_count integer; budget_at timestamptz; proof jsonb; effective_spacing integer;
 begin
   if p_work_item_id is null or p_expected_generation is null or p_expected_generation not between 0 and 9007199254740991 or p_expected_delivery_ordinal is null or p_expected_delivery_ordinal not between 0 and 9007199254740991 or p_correlation_id is null then
     raise exception using errcode='22023',message='Invalid enrichment claim.'; end if;
@@ -651,14 +654,14 @@ begin
     return pg_catalog.jsonb_build_object('outcome','resolved','workState',private.enrichment_work_state(work));
   end if;
   now_value:=pg_catalog.clock_timestamp();
-  attempt_id:=pg_catalog.gen_random_uuid();token:=pg_catalog.gen_random_uuid();permit_id:=pg_catalog.gen_random_uuid();
+  attempt_id:=pg_catalog.gen_random_uuid();token:=pg_catalog.gen_random_uuid();permit_id_value:=pg_catalog.gen_random_uuid();
   select coalesce(max(attempt_number),0)+1 into attempt_number_value from app.enrichment_attempts where campaign_membership_id=member.id and provider='crust';
-  update app.enrichment_call_gate set permit_id=claim_enrichment_attempt.permit_id,work_item_id=work.id,claim_token=token,
+  update app.enrichment_call_gate set permit_id=permit_id_value,work_item_id=work.id,claim_token=token,
     acquired_at=now_value,expires_at=now_value+pg_catalog.make_interval(secs=>policy.call_permit_seconds) where singleton;
   insert into app.enrichment_attempts(id,campaign_membership_id,candidacy_id,person_id,provider_connection_id,provider,attempt_number,status,
     requested_at,idempotency_key,work_item_id,work_generation,claim_token,call_admitted_at,call_permit_id)
     values(attempt_id,member.id,member.candidacy_id,work.person_id,connection.id,'crust',attempt_number_value,'processing',now_value,
-      'v1|enrich_personal_email|'||attempt_id::text,work.id,work.generation,token,now_value,permit_id);
+      'v1|enrich_personal_email|'||attempt_id::text,work.id,work.generation,token,now_value,permit_id_value);
   select * into effect from private.claim_provider_effect('provider_effect:crust','v1|enrich_personal_email|'||attempt_id::text,'v1|enrich_personal_email|'||attempt_id::text,120);
   if effect.outcome<>'claimed' then raise exception using errcode='55000',message='Enrichment effect admission unavailable.';end if;
   update app.enrichment_work_items set state='processing',reason_code=null,next_eligible_at=null,current_attempt_id=attempt_id,claim_token=token,
@@ -666,7 +669,7 @@ begin
     recovery_at=now_value+pg_catalog.make_interval(mins=>policy.attempt_lease_minutes),updated_at=now_value where id=work.id;
   return pg_catalog.jsonb_build_object('outcome','admitted','workItemId',work.id,'profileUrl',profile_url,
     'fence',pg_catalog.jsonb_build_object('attemptId',attempt_id,'expectedGeneration',work.generation,'claimToken',token),
-    'permit',pg_catalog.jsonb_build_object('permitId',permit_id,'acquiredAt',private.enrichment_timestamp(now_value),
+    'permit',pg_catalog.jsonb_build_object('permitId',permit_id_value,'acquiredAt',private.enrichment_timestamp(now_value),
       'expiresAt',private.enrichment_timestamp(now_value+pg_catalog.make_interval(secs=>policy.call_permit_seconds))));
 end
 $function$;
@@ -1130,12 +1133,12 @@ begin
       and coalesce(enrichment_recovery_at,confirmed_at+pg_catalog.make_interval(mins=>policy.dispatch_recovery_after_minutes))<=now_value
     order by due,id limit p_batch_limit) as selected;
   select coalesce(pg_catalog.array_agg(id order by due,id),array[]::uuid[]) into work_ids from (
-    select work.id,case when work.state='processing' then work.lease_expires_at else work.recovery_at end as due
-    from app.enrichment_work_items as work join app.campaign_publication_batches as batch
-      on batch.id=work.publication_batch_id and batch.enrichment_generation=work.generation
-    where (work.state='processing' and work.lease_expires_at<=now_value)
-      or (work.state in ('queued','waiting') and batch.enrichment_halt_code is null and work.recovery_at<=now_value)
-    order by due,work.id limit p_work_item_limit) as selected;
+    select selected_work.id,case when selected_work.state='processing' then selected_work.lease_expires_at else selected_work.recovery_at end as due
+    from app.enrichment_work_items as selected_work join app.campaign_publication_batches as selected_batch
+      on selected_batch.id=selected_work.publication_batch_id and selected_batch.enrichment_generation=selected_work.generation
+    where (selected_work.state='processing' and selected_work.lease_expires_at<=now_value)
+      or (selected_work.state in ('queued','waiting') and selected_batch.enrichment_halt_code is null and selected_work.recovery_at<=now_value)
+    order by due,selected_work.id limit p_work_item_limit) as selected;
   select coalesce(pg_catalog.array_agg(distinct id order by id),array[]::uuid[]) into all_batches from (
     select pg_catalog.unnest(parent_ids) as id union select publication_batch_id from app.enrichment_work_items where id=any(work_ids)) as ids;
   perform private.lock_enrichment_batches(all_batches);
@@ -1178,9 +1181,9 @@ begin
   -- All ancestor/work locks are now owned, including any newly registered work.
   perform private.release_enrichment_permit(null,null,null);
   perform 1 from app.enrichment_attempts where work_item_id in(select id from app.enrichment_work_items where publication_batch_id=any(all_batches)) order by id for update;
-  perform 1 from app.idempotency_records as effect where effect.scope='provider_effect:crust' and effect.idempotency_key in(
-    select attempt.idempotency_key from app.enrichment_attempts as attempt join app.enrichment_work_items as work on work.id=attempt.work_item_id
-    where work.publication_batch_id=any(all_batches)) order by effect.id for update;
+  perform 1 from app.idempotency_records as selected_effect where selected_effect.scope='provider_effect:crust' and selected_effect.idempotency_key in(
+    select selected_attempt.idempotency_key from app.enrichment_attempts as selected_attempt join app.enrichment_work_items as selected_work on selected_work.id=selected_attempt.work_item_id
+    where selected_work.publication_batch_id=any(all_batches)) order by selected_effect.id for update;
   foreach subject_id in array work_ids loop
     work_examined:=work_examined+1;
     select * into work from app.enrichment_work_items where id=subject_id;

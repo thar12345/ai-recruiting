@@ -35,6 +35,12 @@ import {
 } from "./manifest.js";
 import { provisionBackupDatabaseLogin } from "./provision-database-login.js";
 import {
+  enrichmentRecoveryFixture,
+  seedEnrichmentRecoveryFixture,
+  cleanEnrichmentRecoveryFixture,
+  type EnrichmentRecoveryExpectation,
+} from "./enrichment-recovery-fixture.js";
+import {
   readProductionBackupRowCounts,
   restoreProductionBackupLocally,
   type ModernStrategyRecoveryFixtureExpectation,
@@ -134,18 +140,30 @@ const companyBrainCoverage = {
 const fixtureRowIncrements = Object.freeze({
   "app.ai_run_sources": 7n,
   "app.ai_runs": 3n,
-  "app.audit_events": 7n,
+  "app.audit_events": 8n,
   "app.campaign_copy_drafts": 1n,
-  "app.campaigns": 1n,
+  "app.campaigns": 2n,
+  "app.campaign_versions": 1n,
+  "app.campaign_steps": 2n,
+  "app.campaign_publication_batches": 1n,
+  "app.campaign_memberships": 1n,
+  "app.candidacies": 1n,
+  "app.candidate_state_events": 3n,
+  "app.people": 1n,
+  "app.person_identifiers": 1n,
+  "app.enrichment_work_items": 1n,
+  "app.enrichment_attempts": 1n,
+  "app.enrichment_call_gate": 1n,
+  "app.provider_connections": 1n,
   "app.companies": 2n,
   "app.company_brain_items": 1n,
   "app.company_brain_versions": 1n,
   "app.company_brains": 1n,
   "app.feedback_events": 1n,
-  "app.idempotency_records": 5n,
+  "app.idempotency_records": 6n,
   "app.job_runs": 3n,
   "app.members": 2n,
-  "app.outbox_events": 3n,
+  "app.outbox_events": 4n,
   "app.role_brain_approvals": 1n,
   "app.role_brain_items": 1n,
   "app.role_brain_versions": 2n,
@@ -310,6 +328,12 @@ async function runSmoke(): Promise<void> {
   const approvalCorrelationId = randomUUID();
   let initialRows: Readonly<Record<string, string>> = Object.freeze({});
   let modernExpectation: ModernStrategyRecoveryFixtureExpectation | undefined;
+  let enrichmentExpectation: EnrichmentRecoveryExpectation | undefined;
+  const enrichmentFixture = enrichmentRecoveryFixture(
+    syntheticCompanyId,
+    syntheticRoleId,
+    syntheticMemberId,
+  );
   try {
     await source.connect();
     sourceConnected = true;
@@ -1211,6 +1235,20 @@ async function runSmoke(): Promise<void> {
       throw error;
     }
     if (modernExpectation === undefined) fail();
+    await source.query("begin");
+    try {
+      await source.query("set constraints all deferred");
+      const expected = await seedEnrichmentRecoveryFixture(
+        source,
+        enrichmentFixture,
+      );
+      await source.query("set constraints all immediate");
+      await source.query("commit");
+      enrichmentExpectation = expected;
+    } catch (error) {
+      await source.query("rollback");
+      throw error;
+    }
 
     const owner = statSync(root);
     const environmentPath = path.join(root, "pg-dump.env");
@@ -1326,6 +1364,7 @@ async function runSmoke(): Promise<void> {
           submissionPolicyId: strategySubmissionPolicyId,
         },
         modernStrategy: modernExpectation,
+        enrichment: enrichmentExpectation,
       },
     );
     const restoredFixtureCountsAreExact = Object.entries(
@@ -1367,6 +1406,8 @@ async function runSmoke(): Promise<void> {
             await source.query(
               "set local session_replication_role = 'replica'",
             );
+            if (enrichmentExpectation !== undefined)
+              await cleanEnrichmentRecoveryFixture(source, enrichmentFixture);
             await source.query(
               `delete from app.strategy_message_sources
                where strategy_agent_turn_id in (
