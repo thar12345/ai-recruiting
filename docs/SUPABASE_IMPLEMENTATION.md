@@ -959,8 +959,13 @@ and accepted VTT bytes round-trip through private Storage without becoming
 publicly enumerable.
 
 M6's `heyreach-exports` bucket has only authenticated INSERT and SELECT policies.
-`private.authorize_heyreach_export_object(uuid,text,text)` binds `auth.uid()` to
-an active Member and the exact Company/Role/artifact path. INSERT can precede
+Each policy supplies `auth.uid()` as the `p_auth_user_id` argument to
+`private.authorize_heyreach_export_object(uuid,text,text)`, which binds that
+subject to an active Member and the exact Company/Role/artifact path. As in
+`authorize_intake_transcript_object`, the function does not re-derive the subject
+in-body: it is `security definer` owned by `provena_migrator`, which holds no
+`auth` schema usage, and the policies are its only reachable callers because
+`authenticated` has EXECUTE but no usage on schema `private`. INSERT can precede
 metadata commit on a fresh path while the Role/Company/campaign permits a new
 export. SELECT requires an immutable committed same-Role artifact; archived
 committed history remains readable. There is no UPDATE/DELETE policy, signed

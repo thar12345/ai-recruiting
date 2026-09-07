@@ -83,8 +83,10 @@ test.describe("stored Outreach Members", () => {
     await card
       .getByRole("button", { name: members.exports, exact: true })
       .click();
-    await expect(card.getByText(members.exportsUnavailable)).toBeVisible();
-    await expect(card.getByText(members.noExports)).toHaveCount(0);
+    // M6 installs the export reader, so this Role's empty history now loads
+    // instead of failing: the honest empty state, not an unavailable one.
+    await expect(card.getByText(members.noExports)).toBeVisible();
+    await expect(card.getByText(members.exportsUnavailable)).toHaveCount(0);
 
     await page.goto(`/roles/${fixture.roleId}/outreach?membersPage=4`);
     await expect(card).toContainText("101 members");

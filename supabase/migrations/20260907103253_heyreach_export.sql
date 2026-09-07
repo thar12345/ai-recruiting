@@ -319,12 +319,17 @@ begin
 end
 $function$;
 
+-- The subject arrives as p_auth_user_id rather than being re-derived in-body, matching
+-- authorize_intake_transcript_object. This body is security definer owned by provena_migrator,
+-- which holds no usage on schema auth, so an in-body auth.uid() raises permission denied and the
+-- bucket authorizes nothing. The storage.objects policies are the only reachable callers -- they
+-- pass auth.uid() literally -- because authenticated has EXECUTE but no usage on schema private.
 create function private.authorize_heyreach_export_object(p_auth_user_id uuid,p_object_path text,p_operation text)
 returns boolean language plpgsql stable security definer set search_path=''
 as $function$
 declare company_id_value uuid; role_id_value uuid; artifact_id_value uuid;
 begin
-  if p_auth_user_id is null or p_auth_user_id is distinct from auth.uid() or p_operation is null or p_operation not in('insert','select')
+  if p_auth_user_id is null or p_operation is null or p_operation not in('insert','select')
     or p_object_path is null or p_object_path !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/heyreach-v1[.]csv$' then return false; end if;
   company_id_value:=pg_catalog.split_part(p_object_path,'/',1)::uuid;
   role_id_value:=pg_catalog.split_part(p_object_path,'/',2)::uuid;

@@ -91,6 +91,11 @@ select is((select outcome from private.load_heyreach_export_candidates(pg_temp.e
 select is((select jsonb_array_length(snapshot_json->'candidates') from private.load_heyreach_export_candidates(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),pg_temp.exp_scope('campaign'))),54,'snapshot contains every eligible Role member including named missing URL');
 select is((select snapshot_json->'candidates'->53 from private.load_heyreach_export_candidates(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),pg_temp.exp_scope('campaign'))),jsonb_build_object('kind','skipped','membershipId',pg_temp.exp_id(44054),'fullName','Synthetic 054','reason','no_linkedin_url'),'missing URL is an exact named skip');
 select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('member',54),45001,46001,'[]')),'invalid_request','empty caller selection cannot create an artifact');
+-- Slot 54 is the only member without a URL, so a well-formed selection still
+-- renders an empty population: SQL must refuse the whole export rather than
+-- commit an artifact with no rows. The application returns without uploading.
+select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('member',54),45004,46004,
+ jsonb_build_array(jsonb_build_object('membershipId',pg_temp.exp_id(44054),'linkedinUrlSnapshot','https://www.linkedin.com/in/export-54')))),'nothing_to_export','an all-skipped scope commits nothing');
 select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('campaign'),45001,46001,value)),'invalid_request','malformed member boundary refuses without exception: '||value::text)
  from (values('null'::jsonb),('{}'::jsonb),('[null]'::jsonb),('[1]'::jsonb),('[[]]'::jsonb),('[{}]'::jsonb)) s(value);
 select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('campaign'),45001,46001,pg_temp.exp_members(pg_temp.exp_scope('member',1)))),'stale_selection','a subset cannot commit the full campaign scope');
@@ -126,6 +131,17 @@ select is((select count(*)::integer from private.heyreach_export_population(pg_t
 select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('campaign')) where membership_id=pg_temp.exp_id(44002)),0,'bounced member never enters automatic campaign export');
 select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('member',2),45003,46003,pg_temp.exp_members(pg_temp.exp_scope('member',2)))),'created','explicit bounced export succeeds without changing membership stop');
 select is((select blocked_reason from app.campaign_memberships where id=pg_temp.exp_id(44002)),'email_bounced','bounce stop remains');
+
+-- The population resolves suppression against the Role's Company through
+-- app.campaigns. A wrong Company would silently match nothing and quietly
+-- export a suppressed person, so measure the population before and after.
+select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('campaign'))),52,'campaign population before any suppression');
+select is((select outcome from private.apply_company_suppression(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42021),'Synthetic Suppressed Person','manual','manual',
+ '[{"kind":"linkedin_url","rawValue":"linkedin.com/in/export-3","normalizedValue":"linkedin.com/in/export-3"}]'::jsonb,now(),pg_temp.exp_id(45990))),'created','an active Company suppression is recorded');
+select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('campaign'))),51,'a suppressed person leaves the automatic campaign population');
+select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('member',3))),0,'suppression also empties that person''s explicit one-member scope');
+select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42402),pg_temp.exp_scope('campaign')) where person_id=pg_temp.exp_id(43055)),1,'the other Company keeps its own unsuppressed population');
+select is((select outcome from private.load_heyreach_export_replay(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),pg_temp.exp_scope('member',1),pg_temp.exp_id(45001))),'replayed','a committed export still replays after later suppression');
 
 -- Immutability covers both OLD purpose and an attempted conversion into it.
 select throws_ok(format('update app.exports set request_hash=%L where id=%L',repeat('d',64),:'original_export'),'55000',null,'export update is refused');
@@ -163,7 +179,10 @@ select is((select count(*)::integer from storage.objects where bucket_id='heyrea
 select is((select count(*)::integer from storage.objects where bucket_id='heyreach-exports' and name=pg_temp.exp_path(46050)),0,'an unreferenced upload is not readable');
 with overwritten as (update storage.objects set metadata=metadata where bucket_id='heyreach-exports' returning 1)
  select is((select count(*)::integer from overwritten),0,'an authenticated overwrite matches no object');
-select throws_ok('delete from storage.objects where bucket_id=''heyreach-exports''','P0001',
+-- Storage's protect_delete is a statement-level BEFORE DELETE trigger, so it
+-- raises before RLS narrows the statement to zero rows: deletion is refused by
+-- message, not by an empty result as the absent UPDATE policy is above.
+select throws_ok('delete from storage.objects where bucket_id=''heyreach-exports''','42501',
  'Direct deletion from storage tables is not allowed. Use the Storage API instead.','authenticated deletion is refused');
 select set_config('request.jwt.claim.sub',pg_temp.exp_id(42002)::text,true);
 select throws_ok(format('insert into storage.objects(bucket_id,name) values(%L,%L)','heyreach-exports',pg_temp.exp_path(46051)),

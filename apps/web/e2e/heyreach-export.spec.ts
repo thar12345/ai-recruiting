@@ -50,7 +50,7 @@ test.describe("private original HeyReach exports", () => {
     });
     expect(created.outcome).toBe("created");
     if (created.outcome !== "created")
-      throw new Error("Synthetic export did not commit");
+      throw new Error(`Synthetic export did not commit: ${created.outcome}`);
     expect(created.skipped).toEqual([
       expect.objectContaining({
         fullName: "No URL Candidate",
@@ -146,7 +146,7 @@ test.describe("private original HeyReach exports", () => {
       return { outcome: "uploaded" };
     });
     if (created.outcome !== "created")
-      throw new Error("Synthetic export did not commit");
+      throw new Error(`Synthetic export did not commit: ${created.outcome}`);
     expect(
       (
         await page.request.get(

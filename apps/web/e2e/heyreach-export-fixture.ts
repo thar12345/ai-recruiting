@@ -57,6 +57,13 @@ export async function createHeyReachBrowserFixture(
     });
     try {
       await web.connect();
+      // The command must run as the real runtime role, because the export
+      // functions are granted to provena_web alone. The local owner holds the
+      // admin option but not SET, so take it the way the pgTAP suites do;
+      // inherit stays false so nothing leaks in from the owner.
+      await web.query(
+        "grant provena_web to current_user with inherit false, set true",
+      );
       await web.query("set role provena_web");
       const args = (q: HeyReachExportQuery) => [
         q.actor.actorMemberId,
@@ -64,6 +71,13 @@ export async function createHeyReachBrowserFixture(
         q.request.roleId,
         JSON.stringify(q.request.scope),
       ];
+      // The use case matches each port result on its exact key set, so an
+      // outcome carrying no payload must arrive as {outcome} alone. Returning
+      // the raw row keeps a null receipt or snapshot alongside it, which
+      // matches nothing and surfaces as export_outcome_unknown rather than the
+      // real outcome. createHeyReachExportRepository narrows the same way.
+      const narrow = (row: Record<string, unknown>, payload: string) =>
+        row[payload] === null ? { outcome: row.outcome } : row;
       return await createHeyReachExport(
         {
           actor: { actorMemberId: memberId, actorAuthUserId: authId },
@@ -72,35 +86,44 @@ export async function createHeyReachBrowserFixture(
         },
         {
           loadExportReplay: async (q) =>
-            (
-              await web.query(
-                "select outcome,receipt_json as receipt from private.load_heyreach_export_replay($1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5::uuid)",
-                [...args(q), q.request.idempotencyKey],
-              )
-            ).rows[0],
+            narrow(
+              (
+                await web.query(
+                  "select outcome,receipt_json as receipt from private.load_heyreach_export_replay($1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5::uuid)",
+                  [...args(q), q.request.idempotencyKey],
+                )
+              ).rows[0],
+              "receipt",
+            ),
           loadExportCandidates: async (q) =>
-            (
-              await web.query(
-                "select outcome,snapshot_json as snapshot from private.load_heyreach_export_candidates($1::uuid,$2::uuid,$3::uuid,$4::jsonb)",
-                args(q),
-              )
-            ).rows[0],
+            narrow(
+              (
+                await web.query(
+                  "select outcome,snapshot_json as snapshot from private.load_heyreach_export_candidates($1::uuid,$2::uuid,$3::uuid,$4::jsonb)",
+                  args(q),
+                )
+              ).rows[0],
+              "snapshot",
+            ),
           commitExport: async (c) =>
-            (
-              await web.query(
-                "select outcome,receipt_json as receipt from private.create_heyreach_export($1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5::jsonb,$6::uuid,$7::text,$8::text,$9::bigint,$10::uuid,$11::uuid)",
-                [
-                  ...args(c),
-                  JSON.stringify(c.members),
-                  c.artifact.artifactId,
-                  c.artifact.objectPath,
-                  c.artifact.sha256,
-                  c.artifact.sizeBytes,
-                  c.request.idempotencyKey,
-                  c.correlationId,
-                ],
-              )
-            ).rows[0],
+            narrow(
+              (
+                await web.query(
+                  "select outcome,receipt_json as receipt from private.create_heyreach_export($1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5::jsonb,$6::uuid,$7::text,$8::text,$9::bigint,$10::uuid,$11::uuid)",
+                  [
+                    ...args(c),
+                    JSON.stringify(c.members),
+                    c.artifact.artifactId,
+                    c.artifact.objectPath,
+                    c.artifact.sha256,
+                    c.artifact.sizeBytes,
+                    c.request.idempotencyKey,
+                    c.correlationId,
+                  ],
+                )
+              ).rows[0],
+              "receipt",
+            ),
           allocateArtifactId: () => randomUUID(),
           uploadExportObject: upload,
         },
