@@ -276,7 +276,7 @@ test.describe("stored Outreach Members", () => {
     expect(refreshes).toBe(0);
   });
 
-  test("keeps the Members table and badges contained at 320/768/1440px in both themes and enlarged text", async ({
+  test("keeps the Members table readable and contained at 320/768/1440px in both themes and enlarged text", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -321,11 +321,17 @@ test.describe("stored Outreach Members", () => {
             const bounds = element.getBoundingClientRect();
             return Array.from(
               element.querySelectorAll<HTMLElement>(
-                'button, a, [data-slot="badge"], td, td span:not(.sr-only), p',
+                'button, a, [data-slot="badge"], th, td, td span:not(.sr-only), p',
               ),
             )
               .filter((child) => {
                 if (child.getClientRects().length === 0) return false;
+                const header = child.closest("thead");
+                if (
+                  header !== null &&
+                  getComputedStyle(header).position === "absolute"
+                )
+                  return false;
                 const rect = child.getBoundingClientRect();
                 return (
                   rect.left < bounds.left - 1 ||
@@ -361,8 +367,8 @@ test.describe("stored Outreach Members", () => {
         });
       }
 
-    // A wider sidebar or different font metrics can leave this much space at
-    // the desktop breakpoint. Captions must wrap within their own status cell.
+    // A sidebar can leave a narrow card even in a wide window. Members must
+    // use readable stacked rows instead of squeezing four desktop columns.
     await page.setViewportSize({ width: 768, height: 1000 });
     await page.evaluate(() => {
       document.documentElement.classList.remove("dark");
@@ -387,6 +393,7 @@ test.describe("stored Outreach Members", () => {
       const range = element.ownerDocument.createRange();
       range.selectNodeContents(element);
       return {
+        readableCell: bounds.width >= 405 * 0.6,
         captionFits:
           element.scrollWidth <= element.clientWidth + 1 &&
           element.getBoundingClientRect().left >= bounds.left - 1 &&
@@ -397,7 +404,11 @@ test.describe("stored Outreach Members", () => {
         ),
       };
     });
-    expect(metrics).toEqual({ captionFits: true, textLinesFit: true });
+    expect(metrics).toEqual({
+      readableCell: true,
+      captionFits: true,
+      textLinesFit: true,
+    });
     await testInfo.attach("members-narrow-status-cell-200", {
       body: await card.screenshot({ animations: "disabled" }),
       contentType: "image/png",
