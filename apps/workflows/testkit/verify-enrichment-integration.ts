@@ -33,6 +33,7 @@ import {
 import {
   createEnrichCampaignMember,
   deadLetterEnrichmentMember,
+  enrichmentMemberMaximumCycles,
 } from "../src/inngest/enrich-campaign-member.js";
 import {
   createEnrichPublication,
@@ -176,6 +177,15 @@ async function member(
   const history: unknown[] = [];
   const run = await new InngestTestEngine({
     function: createEnrichCampaignMember(client(), store, provider),
+    // Sleep is a non-runnable SDK checkpoint. Resolve only its named transport
+    // boundary; every claim still uses real DB time and the persisted deadline.
+    steps: Array.from(
+      { length: enrichmentMemberMaximumCycles - 1 },
+      (_, cycle) => ({
+        id: `wait-for-enrichment-admission-${cycle}`,
+        handler: () => undefined,
+      }),
+    ),
     transformCtx: (context) => {
       const mocked = mockCtx(context);
       const original = mocked.step.run;
@@ -377,6 +387,7 @@ async function exercise(
   const waited = await member(database, unused, original);
   assert.equal(waited.error, undefined);
   assert.equal(resultField(waited.result, "outcome"), "deferred");
+  assert.equal(waited.history.length, enrichmentMemberMaximumCycles);
   assert.equal(unused.dispatches.length, 0);
   for (const acknowledged of [true, false]) {
     if (!acknowledged)
@@ -699,7 +710,10 @@ async function exercise(
 /** Existing checked runner only: no standalone CLI, production flag or provider lookup. */
 export async function verifyEnrichmentIntegration(): Promise<void> {
   const prepared = prepareLocalSupabaseSession();
-  if (!("session" in prepared)) throw new Error(failureMessage);
+  if (!("session" in prepared)) {
+    console.error("Synthetic enrichment verification stage: prepare.");
+    throw new Error(failureMessage);
+  }
   const owner = new Client({
     application_name: "provena_enrichment_workflow_integration_owner",
     connectionString: resolveLocalDatabaseConnectionUrl(),
@@ -713,6 +727,7 @@ export async function verifyEnrichmentIntegration(): Promise<void> {
   let connected = false;
   let ownsGate = false;
   let failed = false;
+  let stage = "topology";
   const termination = new AbortController();
   const stop = () => {
     failed = true;
@@ -725,8 +740,10 @@ export async function verifyEnrichmentIntegration(): Promise<void> {
     );
     assert.ok("state" in topology && topology.state === "ready");
     termination.signal.throwIfAborted();
+    stage = "connect";
     await owner.connect();
     connected = true;
+    stage = "empty-state";
     await owner.query("set role provena_migrator");
     const existing = await owner.query<{ count: number }>(`select (
       (select count(*) from app.provider_connections where provider='crust' and scope_type='global' and scope_key='global') +
@@ -739,6 +756,7 @@ export async function verifyEnrichmentIntegration(): Promise<void> {
     ownsGate = true;
     database = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
     web = createDatabase(localWebDatabaseUrl, { runtime: "web" });
+    stage = "exercise";
     await exercise(
       owner,
       database,
@@ -748,6 +766,7 @@ export async function verifyEnrichmentIntegration(): Promise<void> {
       termination.signal,
     );
   } catch {
+    console.error(`Synthetic enrichment verification stage: ${stage}.`);
     failed = true;
   } finally {
     if (web)
@@ -765,6 +784,7 @@ export async function verifyEnrichmentIntegration(): Promise<void> {
         providerId,
         ownsGate,
       ).catch(() => {
+        console.error("Synthetic enrichment verification stage: cleanup.");
         failed = true;
       });
     if (connected)
