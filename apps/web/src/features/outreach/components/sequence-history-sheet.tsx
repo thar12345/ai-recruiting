@@ -3,7 +3,6 @@
 import { useActionState, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useFormatter, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
 
 import {
   CheckCircle2Icon,
@@ -285,7 +284,6 @@ export function SequenceHistorySheet({
   view,
 }: Readonly<{ view: CampaignSequenceView }>) {
   const t = useTranslations("Product.Outreach.sequence");
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [expandedVersionId, setExpandedVersionId] = useState<string | null>(
     null,
@@ -320,11 +318,6 @@ export function SequenceHistorySheet({
       setConfirming(null);
       if (result.status === "success") {
         setExpandedVersionId(null);
-        // The Server Action revalidates the route cache, while this refresh
-        // asks the open tab for the new Server Component payload immediately.
-        // Without it, the editor and preview keep the pre-restore props until
-        // the CPL manually reloads the page.
-        router.refresh();
         // The pointers moved, so the list the sheet is showing is stale.
         setHistory(await loadCampaignSequenceHistoryAction(view.roleId));
       }
