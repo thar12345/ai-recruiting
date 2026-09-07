@@ -22,6 +22,14 @@ type Fixture = Readonly<{
   candidacyId: string;
   membershipId: string;
 }>;
+
+// Shared only by the loopback-only workflow verifier. These helpers create and
+// remove synthetic fixture graphs; neither is imported by production code.
+export type { Fixture as EnrichmentRuntimeFixture };
+export {
+  seed as seedEnrichmentRuntimeFixture,
+  clean as cleanEnrichmentRuntimeFixtures,
+};
 function connection(url: string, name: string): Client {
   return new Client({
     connectionString: url,
@@ -298,6 +306,12 @@ async function clean(
       );
       await owner.query("delete from app.people where id=$1::uuid", [personId]);
     }
+    // M5 workflow verification appends safe discovery audits on this same owned
+    // random connection. Remove them before the fixture connection itself.
+    await owner.query(
+      "delete from app.audit_events where resource_type='provider_connection' and resource_id=$1::uuid",
+      [providerId],
+    );
     await owner.query(
       "delete from app.provider_connections where id=$1::uuid",
       [providerId],
@@ -329,6 +343,7 @@ async function clean(
         (select count(*) from app.idempotency_records where scope in(select 'enrichment_batch_retry:'||id::text from unnest($5::uuid[]) as batches(id))) +
         (select count(*) from app.enrichment_attempts where provider_connection_id=$7::uuid) +
         (select count(*) from app.provider_connections where id=$7::uuid) +
+        (select count(*) from app.audit_events where resource_type='provider_connection' and resource_id=$7::uuid) +
         (select count(*) from app.people where id=any($8::uuid[])) +
         (select count(*) from app.contact_methods where person_id=any($8::uuid[])) +
         (select count(*) from app.person_identifiers where person_id=any($8::uuid[]))

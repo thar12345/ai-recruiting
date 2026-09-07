@@ -104,6 +104,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "once", "removeListener"]),
   ],
   [
+    "apps/workflows/testkit/verify-enrichment-integration.ts",
+    new Set(["once", "removeListener"]),
+  ],
+  [
     "apps/web/e2e/local-auth-runtime.ts",
     new Set(["connected", "disconnect", "exit", "once", "send"]),
   ],
@@ -1424,6 +1428,11 @@ export function inspectEnvironmentAccess(
 function verifyRuleFixtures(): number {
   const allowedFixtures = [
     {
+      path: "apps/workflows/testkit/verify-enrichment-integration.ts",
+      source:
+        'const stop = () => {}; process.once("SIGTERM", stop); process.removeListener("SIGTERM", stop);',
+    },
+    {
       path: "scripts/providers/crustdata-probe-cases.ts",
       source:
         'globalThis.fetch = async () => { throw new Error("Network forbidden"); };',
@@ -1671,6 +1680,18 @@ function verifyRuleFixtures(): number {
     {
       path: "scripts/providers/unreviewed-probe.test.ts",
       source: "const executable = process.execPath;",
+    },
+    {
+      path: "apps/workflows/testkit/unreviewed-integration.ts",
+      source: 'process.once("SIGTERM", () => {});',
+    },
+    {
+      path: "apps/workflows/testkit/verify-enrichment-integration.ts",
+      source: "const environment = process.env;",
+    },
+    {
+      path: "apps/workflows/testkit/verify-enrichment-integration.ts",
+      source: "const arguments_ = process.argv;",
     },
     {
       path: "scripts/providers/outreach-spikes/crust-probe.mjs",
