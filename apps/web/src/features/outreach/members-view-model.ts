@@ -75,6 +75,13 @@ export type MembersBatchView = Readonly<{
 export type MembersOptionalView<T> =
   | Readonly<{ status: "available"; value: T }>
   | Readonly<{ status: "unavailable" }>;
+/** Display metadata for one stored export. The artifact is read by its own route. */
+export type MembersExportView = Readonly<{
+  id: string;
+  createdAt: string;
+  createdByName: string | null;
+  rowCount: number;
+}>;
 export type MembersSummary =
   | Readonly<{ kind: "empty"; readyCount: number | null }>
   | Readonly<{ kind: "archived"; total: number }>
@@ -100,14 +107,7 @@ export type MembersView = Readonly<{
   sendingAvailable: boolean;
   unmatchedReplies: number | null;
   batches: MembersOptionalView<readonly MembersBatchView[]>;
-  exports: MembersOptionalView<
-    readonly Readonly<{
-      id: string;
-      createdAt: string;
-      createdByName: string | null;
-      rowCount: number;
-    }>[]
-  >;
+  exports: MembersOptionalView<readonly MembersExportView[]>;
 }>;
 export type MembersData =
   | Readonly<{ status: "ready"; view: MembersView }>
