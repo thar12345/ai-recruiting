@@ -38,14 +38,20 @@ test("hostile provider values are blank through child and grandchild processes",
     A4_STRATEGY_AGENT_AI_ENABLED: "1",
     A4_STRATEGY_GENERATION_AI_ENABLED: "1",
     INSTANTLY_API_KEY: "synthetic-instantly-secret",
+    CRUSTDATA_API_KEY: "synthetic-crust-secret",
     OPENAI_API_KEY: "synthetic-openai-secret",
     REQUIRED_LOCAL_VALUE: "preserved",
   };
   const isolated = providerFreeTestEnvironment(inherited);
 
-  assert.deepEqual(childValues(isolated), ["", "", "", ""]);
+  assert.deepEqual(childValues(isolated), ["", "", "", "", ""]);
   assert.equal(isolated.REQUIRED_LOCAL_VALUE, "preserved");
   assert.equal(inherited.OPENAI_API_KEY, "synthetic-openai-secret");
+  assert.equal(inherited.CRUSTDATA_API_KEY, "synthetic-crust-secret");
+  assert.equal(
+    JSON.stringify(isolated).includes("synthetic-crust-secret"),
+    false,
+  );
   assert.equal(
     JSON.stringify(isolated).includes("synthetic-openai-secret"),
     false,
@@ -63,7 +69,7 @@ test("blank child overrides take precedence over Next local environment files", 
   try {
     await writeFile(
       path.join(directory, ".env.local"),
-      "OPENAI_API_KEY=synthetic-file-openai\nINSTANTLY_API_KEY=synthetic-file-instantly\nA4_STRATEGY_GENERATION_AI_ENABLED=1\nA4_STRATEGY_AGENT_AI_ENABLED=1\n",
+      "OPENAI_API_KEY=synthetic-file-openai\nINSTANTLY_API_KEY=synthetic-file-instantly\nCRUSTDATA_API_KEY=synthetic-file-crust\nA4_STRATEGY_GENERATION_AI_ENABLED=1\nA4_STRATEGY_AGENT_AI_ENABLED=1\n",
     );
     const source = `
       const { loadEnvConfig } = require("@next/env");
@@ -86,13 +92,14 @@ test("blank child overrides take precedence over Next local environment files", 
       "1",
       "1",
       "synthetic-file-instantly",
+      "synthetic-file-crust",
     ]);
 
     const isolated = run(
       providerFreeTestEnvironment({ NODE_ENV: "production" }),
     );
     assert.equal(isolated.status, 0);
-    assert.deepEqual(JSON.parse(isolated.stdout), ["", "", "", ""]);
+    assert.deepEqual(JSON.parse(isolated.stdout), ["", "", "", "", ""]);
     assert.equal(
       (await readFile(path.join(directory, ".env.local"), "utf8")).includes(
         "synthetic-file-openai",

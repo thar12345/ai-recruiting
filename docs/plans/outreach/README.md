@@ -1,10 +1,12 @@
 # Outreach: Publish · Contact Enrichment · Sending
 
-**Status: implementation plans ready, 2026-09-06; implementation not started.**
-The owner accepted the reviewed architecture baseline and requested the delivery
-plans and Linear tracking. Main was merged into this planning branch; the current
-planning HEAD is `917a6a458f573ace43e35ff43d5eb74c598b0e62`, including main
-`9bd06cefa8b7f7d51907e24c0560e63782d31cc5`.
+**Status: implementation in progress, 2026-09-06 (Toronto).**
+The owner authorized autonomous implementation, parallel project work and merges
+after exact-head CI and Database checks. The planning baseline is merged (PR298),
+and the first Publish contract ticket is merged (PR300). The
+[implementation checkpoint](./implementation-state.json) records current
+branches, commits, leases and validation; [execution-state.md](./execution-state.md)
+retains the planning handoff and links to that live checkpoint.
 
 | Project            | Accepted product / architecture                   | Implementation plan                      | Linear                                                                                                          |
 | ------------------ | ------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
