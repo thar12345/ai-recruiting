@@ -908,6 +908,8 @@ export type {
 
 export {
   createHeyReachExport,
+  parseHeyReachExportArtifact,
+  parseHeyReachExportReceipt,
   heyReachExportMaximumBytes,
   type HeyReachExportArtifact,
   type HeyReachExportCandidate,

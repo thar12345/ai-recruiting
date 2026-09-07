@@ -187,12 +187,15 @@ function objectPath(
 ): string {
   return `${companyId}/${roleId}/${artifactId}/heyreach-v1.csv`;
 }
-function parseArtifact(
+/** Structural association only; authorization and committed ownership belong to protected ports. */
+export function parseHeyReachExportArtifact(
   value: unknown,
   companyId: string,
   roleId: string,
 ): HeyReachExportArtifact | null {
   if (
+    !uuid(companyId) ||
+    !uuid(roleId) ||
     !record(value) ||
     !keys(value, ["artifactId", "objectPath", "sha256", "sizeBytes"]) ||
     !uuid(value.artifactId) ||
@@ -211,7 +214,8 @@ function parseArtifact(
     sizeBytes: value.sizeBytes,
   });
 }
-function parseReceipt(
+/** Validate a receipt against a separately prepared canonical request/hash. */
+export function parseHeyReachExportReceipt(
   value: unknown,
   query: HeyReachExportQuery,
 ): HeyReachExportReceipt | null {
@@ -239,7 +243,7 @@ function parseReceipt(
   )
     return null;
   const scope = sameScope(value.scope, query.request);
-  const artifact = parseArtifact(
+  const artifact = parseHeyReachExportArtifact(
     value.artifact,
     value.companyId,
     query.request.roleId,
@@ -382,7 +386,7 @@ function receiptOutcome(
   return record(value) &&
     keys(value, ["outcome", "receipt"]) &&
     value.outcome === outcome
-    ? parseReceipt(value.receipt, query)
+    ? parseHeyReachExportReceipt(value.receipt, query)
     : null;
 }
 
