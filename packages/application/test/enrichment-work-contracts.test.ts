@@ -210,6 +210,28 @@ describe("command fencing and strict scope", () => {
       }),
     ).toBeNull();
   });
+  it.each([undefined, null, -1, 0.5, Number.MAX_SAFE_INTEGER + 1])(
+    "refuses an absent or invalid delivery ordinal %#",
+    (expectedDeliveryOrdinal) => {
+      expect(
+        parseClaimEnrichmentAttemptCommand({
+          ...command,
+          expectedDeliveryOrdinal,
+        }),
+      ).toBeNull();
+    },
+  );
+  it("requires the delivery ordinal independently of correlation and token", () => {
+    const missing = { ...command };
+    Reflect.deleteProperty(missing, "expectedDeliveryOrdinal");
+    expect(parseClaimEnrichmentAttemptCommand(missing)).toBeNull();
+    expect(
+      parseClaimEnrichmentAttemptCommand({
+        ...command,
+        expectedDeliveryOrdinal: Number.MAX_SAFE_INTEGER,
+      }),
+    ).toMatchObject({ expectedDeliveryOrdinal: Number.MAX_SAFE_INTEGER });
+  });
   it("settlement cannot accept arbitrary generic effect keys or lose any fence operand", () => {
     const fence = admitted().fence;
     expect(parseEnrichmentAttemptFence(fence)).toEqual(fence);

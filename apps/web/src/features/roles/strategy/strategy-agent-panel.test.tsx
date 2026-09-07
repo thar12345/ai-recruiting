@@ -646,7 +646,8 @@ describe("StrategyAgentPanel", () => {
     );
     expect(screen.getByRole("textbox")).toBe(composer);
     expect(composer).toHaveFocus();
-    expect(composer).toHaveValue("");
+    // The action's invocation precedes useActionState committing its success.
+    await waitFor(() => expect(composer).toHaveValue(""));
 
     view.rerender(
       <StrategyAgentPanel

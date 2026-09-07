@@ -218,9 +218,20 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
 ]);
 
 const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
+  // The Members refresh owner checks visible overlays and owns one browser timer.
+  [
+    "apps/web/src/features/outreach/components/members-refresher.tsx",
+    new Set(["getComputedStyle", "setInterval", "clearInterval"]),
+  ],
   // Isolated synthetic child denies network while importing the actual manual CLI.
   ["scripts/providers/crustdata-probe-cases.ts", new Set(["fetch"])],
   ["apps/web/e2e/app.spec.ts", new Set(["getComputedStyle", "localStorage"])],
+  // Test-only component executor: no app route or provider capability is mounted.
+  ["apps/web/e2e/publish-candidates.spec.ts", new Set(["publishHarness"])],
+  [
+    "apps/web/e2e/publish-harness/main.tsx",
+    new Set(["location", "publishHarness"]),
+  ],
   // One conformance case carries a script that would open a dialog and stall
   // the run; the spec neutralises it rather than editing the case.
   ["apps/web/e2e/campaign-copy-conformance.spec.ts", new Set(["alert"])],
@@ -1558,6 +1569,11 @@ function verifyRuleFixtures(): number {
         'window.localStorage.setItem("key", "value"); window.getComputedStyle(document.body);',
     },
     {
+      path: "apps/web/src/features/outreach/components/members-refresher.tsx",
+      source:
+        "window.getComputedStyle(document.body); const timer = window.setInterval(() => {}, 20000); window.clearInterval(timer);",
+    },
+    {
       path: "packages/domain/src/types.ts",
       source:
         "export type RuntimeProcess = typeof process; export type Root = typeof globalThis; export type Callback = Function;",
@@ -1566,6 +1582,16 @@ function verifyRuleFixtures(): number {
       path: "packages/domain/src/shadowed.ts",
       source:
         'function run(eval: (source: string) => string, Function: (source: string) => string) { return [eval("safe"), Function("safe")]; }',
+    },
+    {
+      path: "apps/web/e2e/publish-candidates.spec.ts",
+      source:
+        "window.publishHarness.releaseRead(); window.publishHarness.requests();",
+    },
+    {
+      path: "apps/web/e2e/publish-harness/main.tsx",
+      source:
+        "const query = window.location.search; window.publishHarness = { requests: () => [] };",
     },
   ] as const;
 
@@ -1593,6 +1619,30 @@ function verifyRuleFixtures(): number {
   assert.equal(localSupabaseEnvironment.reviewedWholeEnvironmentReads, 1);
 
   const forbiddenFixtures: readonly RuleFixture[] = [
+    {
+      path: "apps/web/src/features/outreach/components/unreviewed-refresher.tsx",
+      source: "window.getComputedStyle(document.body);",
+    },
+    {
+      path: "apps/web/src/features/outreach/components/unreviewed-refresher.tsx",
+      source: "window.setInterval(() => {}, 20000);",
+    },
+    {
+      path: "apps/web/src/features/outreach/components/unreviewed-refresher.tsx",
+      source: "window.clearInterval(1);",
+    },
+    {
+      path: "apps/web/src/features/outreach/components/members-refresher.tsx",
+      source: 'window.fetch("https://example.test");',
+    },
+    {
+      path: "apps/web/src/features/outreach/components/members-refresher.tsx",
+      source: "const root = window; root.getComputedStyle(document.body);",
+    },
+    {
+      path: "apps/web/src/features/outreach/components/members-refresher.tsx",
+      source: "window.process.env;",
+    },
     {
       path: "scripts/providers/unreviewed-probe-cases.ts",
       source:
@@ -1804,6 +1854,29 @@ function verifyRuleFixtures(): number {
       path: INVENTORY_PATH,
       source:
         "function configuredEnvironmentNames() { return Object.keys(globalThis.process.env); }",
+    },
+    ...[
+      "apps/web/e2e/publish-candidates.spec.ts",
+      "apps/web/e2e/publish-harness/main.tsx",
+    ].flatMap((path) =>
+      [
+        'window.fetch("https://synthetic.example.invalid");',
+        "window.process.cwd();",
+        "const key = process.env.INSTANTLY_API_KEY;",
+        "const root = window; root.publishHarness.requests();",
+      ].map((source) => ({ path, source })),
+    ),
+    {
+      path: "apps/web/e2e/publish-candidates-helper.ts",
+      source: "window.publishHarness.requests();",
+    },
+    {
+      path: "apps/web/e2e/publish-harness/neighbor.tsx",
+      source: "window.publishHarness.requests();",
+    },
+    {
+      path: "apps/web/e2e/publish-candidates.spec.ts",
+      source: "const query = window.location.search;",
     },
   ];
 

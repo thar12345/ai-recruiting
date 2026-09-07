@@ -194,7 +194,9 @@ test.describe("drafting a Role's sequence", () => {
     await page.goto(`/roles/${fixture.roleId}/outreach`);
 
     const tab = await waitForLandmark(outreachTab(page));
-    const status = page.getByRole("status");
+    const status = tab.getByRole("status").filter({
+      hasText: sequence.drafting.inFlightTitle,
+    });
     await expect(status).toHaveCount(1);
     await expect(status).toContainText(sequence.drafting.inFlightTitle);
     await expect(
@@ -261,7 +263,9 @@ test.describe("drafting a Role's sequence", () => {
     await page.goto(`/roles/${fixture.roleId}/outreach`);
 
     const tab = await waitForLandmark(outreachTab(page));
-    const status = page.getByRole("status");
+    const status = tab.getByRole("status").filter({
+      hasText: sequence.awaitingCompanyBrain.title,
+    });
     await expect(status).toHaveCount(1);
     await expect(status).toContainText(sequence.awaitingCompanyBrain.title);
     await expect(

@@ -38,12 +38,14 @@ generation v2 ID `a4000000-0000-4000-8000-000000000005`. Generation v3 uses ID
 `a4000000-0000-4000-8000-000000000006`; generation v4 fixes
 ID `a4000000-0000-4000-8000-000000000008` and template hash
 `4774f995d994da30d861ea93cc3062f7063d799ab4880c4fdfa9475b776c9147`.
-The latest generation refinement is v5, ID
-`a4000000-0000-4000-8000-000000000009`, template hash
-`ce99d56d96c2fcceb5093503f52bf08ea8943a35dc86e9d36264cbe039048cbb`.
-It changes recruiting guidance to favor broad relevant retrieval, grounded
-occupational synonyms, explicit alternatives, and complete positive criteria.
-It adds no new rejection threshold, schema shape, or provider field.
+Generation v5 uses ID `a4000000-0000-4000-8000-000000000009`. The latest
+generation refinement is v6, ID
+`a4000000-0000-4000-8000-00000000000a`, template hash
+`612a76b2779bcdca5e3d580536c0a2c6304473311b03cb4f62e33dc5ada763d6`.
+It adds an explicit Role Brain inventory and Filter coverage pass, encourages
+distinct supported retrieval paths, and clarifies that the Role Brain—not raw
+transcript text—is the worker input. It adds no new rejection threshold, schema
+shape, or provider field.
 The agent refinement fixes v2 ID `a4000000-0000-4000-8000-000000000007` and
 template hash
 `4aae4adafd570c893069a8c8eeaacda05b946136b585f582834bd43b6a3e46ee`.
@@ -95,7 +97,11 @@ supabase/
 │   ├── 20260906000000_seed_strategy_generation_prompt_v4.sql
 │   ├── 20260906064416_seed_strategy_generation_prompt_v5.sql
 │   ├── 20260906070000_project_role_intake_setup.sql
-│   └── 20260907020840_member_blocked_reason.sql
+│   ├── 20260907020840_member_blocked_reason.sql
+│   ├── 20260907023923_publish_campaign_members.sql
+│   ├── 20260907045029_improve_strategy_filter_coverage.sql
+│   ├── 20260907051537_launch_requires_verified_email.sql
+│   └── 20260907053807_contact_enrichment_ledger.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -122,7 +128,13 @@ supabase/
 │   ├── 30_strategy_generation_prompt_v2.test.sql
 │   ├── 31_strategy_generation_prompt_v3.test.sql
 │   ├── 32_strategy_agent_prompt_v2.test.sql
-│   └── 33_strategy_generation_prompt_v4.test.sql
+│   ├── 33_strategy_generation_prompt_v4.test.sql
+│   ├── ...                           # reviewed campaign/Strategy suites through 36
+│   ├── 37_member_blocked_reason.test.sql
+│   ├── 38_publish_campaign_members.test.sql
+│   ├── 39_launch_requires_verified_email.test.sql
+│   ├── 40_contact_enrichment_ledger.test.sql
+│   └── 51_strategy_generation_prompt_v6.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
@@ -408,12 +420,15 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and web minimum are `20260907051537`, which makes the
+The checked maximum, database runtime floor and worker minimum are
+`20260907053807`, which adds fenced Contact Enrichment work and atomic
+settlement. The web minimum remains `20260907051537`, which makes the
 Launch membership operand email-eligible and replaces the sending summary
 scalar with its exact six-status count object. The web runtime requires that
 new read shape. Protected publication and scoped snapshot reads remain at
-`20260907023923`. The database runtime floor and worker minimum are
-`20260904200000`. Role Brain diff claims,
+`20260907023923`. The intervening `20260907045029` adds the inactive
+Strategy generation v6 Filter-coverage refinement without changing those read
+contracts. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
 The web runtime also requires the exact-terminal retry command and recovery
 projection. The worker-fencing revision revokes prior unfenced
@@ -1163,11 +1178,25 @@ Create the reusable infrastructure foundation in this order:
     intent is registered, but no public Publish action or consumer is wired.
     Only the checked maximum advances; web, worker and database minima stay put.
 
-34. the email-eligible Launch revision `20260907051537`, changing only the
+34. the inactive Strategy generation prompt v6 in `20260907045029`, preserving
+    the reviewed schema and safety checks while requiring an explicit Role Brain
+    inventory and fuller coverage of material schema-expressible search signals.
+    Raw transcript text remains outside the worker input. Existing Strategies
+    and historical canaries are not rewritten.
+
+35. the email-eligible Launch revision `20260907051537`, changing only the
     membership gate operand and the protected summary count shape. The Launch
     card reports empty, pending and ineligible pools distinctly. The checked
     maximum and web minimum advance; worker and database minima remain
     `20260904200000`. No provider or worker execution is added.
+
+36. the Contact Enrichment ledger revision `20260907053807`, adding protected
+    generation-scoped work, durable call admission and atomic business/effect
+    settlement, transport acknowledgements, bounded recovery and Member Retry.
+    The policy is migration-recreated; work, attempts and the lazy call gate
+    are included in recovery. MAX, worker minimum and database runtime floor
+    advance to this revision; web minimum stays `20260907051537`. No worker
+    registration, connection-proof writer or public Retry action is added.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

@@ -689,7 +689,11 @@ describe("LaunchCard", () => {
     ],
     [
       { ...emptyMemberCounts, linkedinOnly: 2, blocked: 1 },
-      "3 published, none with a verified email — export them to HeyReach",
+      "3 published, none eligible for email — export 2 LinkedIn-only candidates to HeyReach",
+    ],
+    [
+      { ...emptyMemberCounts, linkedinOnly: 1, blocked: 2 },
+      "3 published, none eligible for email — export 1 LinkedIn-only candidate to HeyReach",
     ],
   ] as const)(
     "explains an unmet email gate without treating publication as eligibility %#",
@@ -704,6 +708,27 @@ describe("LaunchCard", () => {
         />,
       );
       expect(badgeNamed(detail)).toBeVisible();
+      expect(screen.getByLabelText("Candidates published")).not.toBeChecked();
+      expect(
+        screen.getByRole("button", { name: "Launch campaign" }),
+      ).toBeDisabled();
+    },
+  );
+
+  it.each(["blocked", "enrolled", "completed"] as const)(
+    "does not imply %s members lack verified email or can all be exported",
+    (status) => {
+      renderWithIntl(
+        <LaunchCard
+          view={view({
+            memberCounts: { ...emptyMemberCounts, [status]: 2 },
+            launchGates: ["published_members"],
+            state: "published",
+          })}
+        />,
+      );
+      expect(badgeNamed("2 published, none eligible for email")).toBeVisible();
+      expect(screen.queryByText(/HeyReach/iu)).not.toBeInTheDocument();
       expect(screen.getByLabelText("Candidates published")).not.toBeChecked();
       expect(
         screen.getByRole("button", { name: "Launch campaign" }),

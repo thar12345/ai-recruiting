@@ -231,15 +231,44 @@ dialog performs.
 The protected Publish command now exists in PostgreSQL, but has no public web
 action. `private.publish_campaign_members` locks approval and contact-safety
 operands, checks exact-current client review, and writes one immutable batch,
-eligible memberships, membership-sourced pipeline events and one IDs-only
+memberships awaiting enrichment, membership-sourced pipeline events and one IDs-only
 enrichment outbox intent atomically. Exact selection replay returns the prior
 batch; a changed selection under the same key is refused. The transition command
 requires the matching Membership source before a Candidacy can become published.
 Ready, Members and batch reads are active-Member scoped, and the Members adapter
 coordinates one repeatable-read, read-only connection with savepoints for
 independently unavailable reads. Counts and batch summaries remain available
-independently of page rows. Per-Member batch dismissal preserves history. No
-production candidate creation command, enrichment consumer or Publish button is wired yet.
+independently of page rows. The Outreach Members card reads that protected
+snapshot in its own loading/failure boundary, with 50-row pages, complete
+campaign totals and persisted batch/exclusion history. Per-Member batch dismissal
+survives reload and preserves that history. Pending rows refresh every twenty
+seconds while the tab is visible, with automatic refresh paused behind dialogs,
+sheets or a batch-dismissal write. Unavailable enrichment, export and sending
+detail stays labelled unavailable. Archived history is readable without mutation
+controls. No production candidate creation command or Publish button is wired
+yet; the enrichment child worker below has no publication parent or recovery
+scheduler caller yet.
+
+The Contact Enrichment database contracts now exist in revision
+`20260907053807`. Canonical publication intent binds generation-scoped work;
+worker-only commands register, admit, settle, acknowledge and recover it. The
+active-Member Retry command creates a fenced successor generation but has no web
+action yet. Admission rechecks suppression, lifecycle, fresh contact reuse,
+Membership retry budgets, Person-wide spacing and concurrency, and a durable global call permit. It requires a fresh,
+explicit account-grant proof, whose scheduled writer is not wired yet.
+`enrich-campaign-member-v1` is registered with its failure handler. Its strict
+child event contains identifiers, generation, delivery ordinal and correlation
+only. One sensitive step checks delivery association, obtains admission fenced
+by the exact ordinal under the work lock, calls the injected provider at most
+once, and atomically settles attempt/effect/contact/membership/permit evidence.
+Profiles, addresses, claim tokens and raw errors do not cross the step result.
+Transport retries and waits re-enter admission; they do not grant a paid retry.
+Interrupted or ambiguous calls remain durable evidence for recovery. The parent
+fanout, scheduled recovery and account-proof writer remain absent. Registration
+is source behavior, not hosted activation or proof of an end-to-end publication;
+no provider was called for this change and nothing sends email. The detailed
+worker/recovery boundary is in
+[the integration contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership).
 
 ### Roles home and the Role overview
 
@@ -322,9 +351,12 @@ composition selects the reviewed OpenAI Strategy generator and agent ports
 independently only when that capability's exact-`1`, default-off gate and the
 shared workflows-only key are both present; every other branch injects the same
 unavailable port. The latest prompt rows are seeded inactive. Generation prompt
-v5 asks for broad occupational alternatives, conventional title equivalents
-grounded in Brain concepts, firm eligibility across every route, and complete
-positive ranking criteria. Flexible size, preferred technologies, and qualitative
+v6 asks for broad occupational alternatives, conventional title equivalents
+grounded in Brain concepts, and an explicit inventory of Role Brain search
+signals so schema-expressible routes are not dropped merely to minimize the
+filter tree. It names the Role Brain as the worker’s transcript-grounded input;
+raw transcript text is not supplied. Firm eligibility applies across every
+route, and positive ranking criteria remain complete. Flexible size, preferred technologies, and qualitative
 expectations remain ranking considerations. It preserves the Filters schema and
 Crustdata mapping and adds no new runtime rejection threshold. Synthetic cohort
 tests verify example recall and compatibility, not live model or provider-pool
@@ -466,9 +498,12 @@ shared key, and its inactive prompts still block new intent, so checked default
 composition makes no A4 call. The only other checked provider network paths are
 the no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
-`reconcile-provider-v1` probe and warm-up sync, and `draft-campaign-copy-v1`'s
-single Responses request. Nothing sends email, and no Slack, HeyReach, webhook,
-or enrichment integration is wired. Contact Enrichment has a tested, inert
+`reconcile-provider-v1` probe and warm-up sync, and the member-enrichment Crust
+adapter selected by `lib/enrichment-member-provider.ts` only when the existing
+workflows key is configured. Its registered child still requires M4 admission;
+missing proof waits without a call, and missing configuration selects the
+unavailable port. Nothing sends email, and no Slack, HeyReach or webhook
+integration is wired. Contact Enrichment has a separate tested, inert
 account-discovery factory in `apps/workflows/src/lib/contact-enrichment.ts`:
 the optional workflows-only `CRUSTDATA_API_KEY` selects bounded permissions and
 credits reads, while its absence selects the unavailable port. No worker or
@@ -476,7 +511,9 @@ route calls that factory yet. Endpoint access and both personal-email and
 per-address status grants must be explicit; partial evidence and unknown
 credits stay distinct from readiness. A reported discovery charge returns
 `provider_discovery_billed` for the future probe owner to halt its cadence.
-Paid enrichment admission, scheduling and health persistence are still absent.
+Protected paid-call admission and atomic settlement now exist as described
+above. Parent fanout, scheduled recovery, account-proof writes and persisted
+connection-health updates remain absent.
 The manual `scripts/providers/crustdata-probe.ts` tool defaults to preview and
 reads no credential on import. Explicit Phase A uses the same bounded free
 account reads. Paid Phase B remains unavailable before credential loading or
@@ -485,8 +522,16 @@ most two credits for a response that can match multiple people. The probe
 projects only validated shape, closed status tokens and synthetic replacements;
 raw contacts and request identifiers never enter its output or fixtures. No
 probe was executed for this slice, and no runtime or scheduler calls the tool.
-Other product mutations remain inactive
-until their feature-owned vertical slices land.
+
+An explicitly constructed, injected-fetch
+Instantly campaign adapter now implements `SendingCampaignPort` for campaign/day
+configuration, scoped lead control, webhook metadata and mail-page retrieval.
+Only synthetic tests select it; no production composition calls a campaign
+control or reply-sync consumer. Rich mail observations retain nullable provider
+links, and the compatibility `ReplySyncPort` factory is also unused in production.
+Physical cap/window, continuation, complaint and complete-history evidence remain
+release gates. Other product mutations remain inactive until their feature-owned
+vertical slices land.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

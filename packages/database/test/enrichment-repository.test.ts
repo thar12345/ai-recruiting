@@ -73,6 +73,7 @@ const register = {
 const claim = {
   workItemId: ids.work,
   expectedGeneration: 0,
+  expectedDeliveryOrdinal: 0,
   expectedClaimToken: null,
   correlationId: ids.correlation,
 };
@@ -201,7 +202,7 @@ const cases: readonly Case[] = [
         expiresAt: "2026-09-07T14:00:40.000Z",
       },
     },
-    parameters: [ids.work, 0, null, ids.correlation],
+    parameters: [ids.work, 0, 0, null, ids.correlation],
   },
   {
     name: "complete_enrichment_attempt",

@@ -574,7 +574,7 @@ lost ownership or database failure leaves prompt state unchanged.
 Activate only the reviewed capability needed for the approved run:
 
 ```bash
-pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000009 --confirm-reviewed-local
+pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-00000000000a --confirm-reviewed-local
 pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000007 --confirm-reviewed-local
 ```
 
@@ -648,7 +648,7 @@ environment change:
 | Database window   | Checked head and web minimum `20260906070000`; worker and database runtime minimum `20260904200000`; application compatibility floor `20260828111059`                                                                                   |
 | Generation gate   | `A4_STRATEGY_GENERATION_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                   |
 | Agent gate        | `A4_STRATEGY_AGENT_AI_ENABLED`; enabled only by exact string `1`                                                                                                                                                                        |
-| Generation prompt | ID `a4000000-0000-4000-8000-000000000009`, version 5, inactive; template hash `ce99d56d96c2fcceb5093503f52bf08ea8943a35dc86e9d36264cbe039048cbb`; stored schema hash `a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf` |
+| Generation prompt | ID `a4000000-0000-4000-8000-00000000000a`, version 6, inactive; template hash `612a76b2779bcdca5e3d580536c0a2c6304473311b03cb4f62e33dc5ada763d6`; stored schema hash `a7662c4217067e22b7e588efac3d2c17487bc9d988e4befb8654179f09b8cdcf` |
 | Agent prompt      | ID `a4000000-0000-4000-8000-000000000007`, version 2, inactive; template hash `4aae4adafd570c893069a8c8eeaacda05b946136b585f582834bd43b6a3e46ee`; stored schema hash `a7967de3bb009c137dcdf6a4365703eb455c72f512e16b12fa588508097d8395` |
 | Provider/model    | OpenAI Responses with prompt-pinned `gpt-5.6-terra`; no tools, `store: false`, zero SDK retries, 30-second timeout                                                                                                                      |
 | Output ceilings   | 65,536 tokens for generation; 32,768 for agent response                                                                                                                                                                                 |
@@ -1073,6 +1073,40 @@ old completion, or mark either row successful. Six lineage-linked recovery
 generations are the hard limit. During rollback, pause the A2 dispatcher and
 generator before applying a compatible forward runtime because revision
 `20260904180000` advances the database runtime floor.
+
+### Contact Enrichment ledger recovery and release
+
+Revision `20260907053807` adds local protected enrichment work and raises the
+worker minimum and database runtime floor. It does not activate Crust or
+register an enrichment worker. Hosted migration and activation require the
+separate release authority and verified target. The historical empty-staging
+exception in `provision-hosted-database` still permits only
+`20260827114317` → `20260904200000`; its flag cannot authorize this new floor.
+Prepare and review the M4-specific runtime transition before any hosted apply.
+The old runtime must fail readiness after the floor advances; a rollback needs
+a compatible forward runtime and preserved work/effect history, not a lowered
+floor or deleted attempts.
+
+Recovery exports enrichment work, immutable attempts and the singleton call
+gate, including permits and cooldown. The gate is created lazily after locking
+and is never seeded over restored evidence. `enrichment_policy` is
+migration-recreated, as the current Sending policy is: restore reinstates the
+checked defaults. Before activation, review and reapply approved policy tuning
+and a proven credit price/currency through the separately authorized operator
+procedure. Missing price is unknown monetary cost, never zero. Historical
+attempt credits and money remain immutable exported evidence.
+
+M4 admission requires the strict
+`provider_connections.config_json.contactEnrichmentAdmissionV1` proof: explicit
+endpoint, personal-email and per-address-status grants, canonical observed and
+expiry times, and a positive lifetime of at most fifteen minutes. M5 will own its
+writer and must clear it after incomplete, failed or billed discovery. Unknown
+credits can remain null; known zero credits hold work. Known zero RPM waits
+without a call, and positive observed limits can only tighten the stored global
+spacing. The fifteen-minute proof lifetime is a conservative local admission
+lease, not a provider guarantee. Retain revoked state and unrelated connection
+configuration. Restoring a proof does not grant release or live-call authority;
+verify current account evidence and all external gates before activation.
 
 ### Company Brain provider compatibility and canary fixture
 

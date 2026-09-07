@@ -243,8 +243,14 @@ progress, dispatch counts or ambiguity allowance. Event ids alone prove no
 committed Publish. A late event for an older generation is a no-op.
 
 `private.claim_enrichment_attempt(work_item_id, expected_generation,
-expected_claim_token, correlation_id)` admits or resumes work under the locks
-above. It first rechecks canonical intent/generation, batch halt, Company/Role
+expected_delivery_ordinal, expected_claim_token, correlation_id)` admits or
+resumes work under the locks above. The mandatory delivery ordinal is checked
+inside that same transaction before recording a claim or changing recovery
+state. A preceding transport acknowledgement is insufficient: recovery may
+issue a successor between acknowledgement and admission. This execution
+clarification (2026-09-07) preserves the existing delayed-delivery fence without
+changing the migration owner or paid-call budget. The command rechecks canonical
+intent/generation, batch halt, Company/Role
 lifecycle, Role publication order, membership status, Company suppression
 (person, normalized LinkedIn URL and stored emails), then fresh verified reuse.
 A suppression match blocks with `suppressed`, clears selection and records one
@@ -706,3 +712,12 @@ status/billing behavior and per-client licence reuse; controlled live enrichment
 proof. The pilot Instantly order and explicit first-real-send authorization are
 separate hosted Sending gates. No second vendor, address editor, raw viewer,
 profile enrichment, candidate writer or Triage implementation is introduced here.
+
+## Members ordering implementation clarification — 2026-09-07
+
+[The shared ordering contract](../outreach/member-ordering.md) assigns the
+existing protected base-reader extensions to PUB-07/M6 and CE-07/M7; SND-16/M13
+preserves the composed result. Each database owner sorts before pagination and
+retains M2 authorization/snapshot/summary regressions. PUB-09/PUB-11 consume that
+order without client re-sorting or unbounded all-Member hydration. This preserves
+signed D16 and the thirteen-migration merge order.

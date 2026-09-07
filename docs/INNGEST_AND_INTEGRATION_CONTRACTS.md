@@ -1,6 +1,6 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, the A4 Strategy generation/agent lane, campaign copy drafting, the Instantly provider reconciler, and the Instantly sending provisioner are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3/A4 sets, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`, and `dispatch-a4-strategy-outbox-v1` claims exactly the Strategy generation and agent-response events. A4 registers fenced generation and agent workers plus reviewed OpenAI adapters selected independently by default-off capability gates and the shared workflows key; missing either operand keeps the unavailable port. Its reviewed prompts remain inactive, only test factories inject deterministic fakes, and no hosted A4 provider was activated or called. Synchronous Strategy edit, approval, readiness, proposal reject, and proposal confirmation make no provider call. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. `provision-role-sending-v1` consumes Role-sending setup and add-mailbox events through idempotently fenced provider effects; without `INSTANTLY_API_KEY` the order fails closed as `provider_not_configured`. The capability-specific dispatchers cannot claim Outreach or Engineer B events. `provena/campaign-copy.draft.requested.v1` is claimed by the generic dispatcher, because it is neither an A2, A3 nor A4 event, and consumed by `draft-campaign-copy-v1` with five retries and four-total/one-per-Role concurrency. Its whole attempt is one `step.run`, because the prompt it builds carries both Brains, the job description and the CPL's redraft complaint, and Inngest persists step inputs and outputs; the event carries the job id alone and everything else is reloaded inside the claim. It makes one OpenAI Responses request with strict Structured Outputs, `store: false`, `maxRetries: 0`, a thirty-second deadline and no tools, and persists no version when the output fails the schema, the copy policy or the grounding validator. `onFailure` dead-letters the draft as `workflow_retries_exhausted`. Without `OPENAI_API_KEY` it fails closed as `configuration_unavailable` and no request is made. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, the A4 Strategy generation/agent lane, campaign copy drafting, the Instantly provider reconciler, and the Instantly sending provisioner are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3/A4 sets, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`, and `dispatch-a4-strategy-outbox-v1` claims exactly the Strategy generation and agent-response events. A4 registers fenced generation and agent workers plus reviewed OpenAI adapters selected independently by default-off capability gates and the shared workflows key; missing either operand keeps the unavailable port. Its reviewed prompts remain inactive, only test factories inject deterministic fakes, and no hosted A4 provider was activated or called. Synchronous Strategy edit, approval, readiness, proposal reject, and proposal confirmation make no provider call. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. `provision-role-sending-v1` consumes Role-sending setup and add-mailbox events through idempotently fenced provider effects; without `INSTANTLY_API_KEY` the order fails closed as `provider_not_configured`. The capability-specific dispatchers cannot claim Outreach or Engineer B events. `provena/campaign-copy.draft.requested.v1` is claimed by the generic dispatcher, because it is neither an A2, A3 nor A4 event, and consumed by `draft-campaign-copy-v1` with five retries and four-total/one-per-Role concurrency. Its whole attempt is one `step.run`, because the prompt it builds carries both Brains, the job description and the CPL's redraft complaint, and Inngest persists step inputs and outputs; the event carries the job id alone and everything else is reloaded inside the claim. It makes one OpenAI Responses request with strict Structured Outputs, `store: false`, `maxRetries: 0`, a thirty-second deadline and no tools, and persists no version when the output fails the schema, the copy policy or the grounding validator. `onFailure` dead-letters the draft as `workflow_retries_exhausted`. Without `OPENAI_API_KEY` it fails closed as `configuration_unavailable` and no request is made. The member-enrichment child and its failure handler are also registered against M4 admission; publication fanout, scheduled enrichment recovery and the account-proof writer remain absent. This registration claims no hosted/provider activation or end-to-end publication acceptance. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
 **Last updated:** September 7, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
@@ -51,12 +51,14 @@ apps/workflows/src/
 ├── app/api/internal/sending-orders/route.ts
 ├── lib/
 │   ├── bearer-token.ts
+│   ├── enrichment-member-provider.ts
 │   ├── sending-infrastructure.ts
 │   └── strategy-ai.ts
 └── inngest/
     ├── a2-outbox-dispatcher.ts
     ├── a4-strategy-outbox-dispatcher.ts
     ├── client.ts
+    ├── enrich-campaign-member.ts
     ├── generate-role-brain-diff.ts
     ├── generate-role-brain.ts
     ├── generate-strategy.ts
@@ -74,11 +76,11 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The twenty-function list contains the triggerless PII-free canary, the
+The 22 registered functions contain the triggerless PII-free canary, the
 mutually exclusive generic, A2, A3, and A4 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator, the fenced
-Strategy generator and Strategy agent, `draft-campaign-copy-v1`, their six
-SDK-registered terminal failure handlers, the Company Brain refresh scheduler,
+Strategy generator and Strategy agent, `draft-campaign-copy-v1`,
+`enrich-campaign-member-v1`, their seven SDK-registered failure handlers, the Company Brain refresh scheduler,
 `reconcile-provider-v1`, and `provision-role-sending-v1`. The route builds the Instantly adapter from
 `lib/sending-infrastructure.ts` once per request and hands the reconciler and
 provisioner `null` when `INSTANTLY_API_KEY` is absent. `pnpm test:integration`
@@ -118,10 +120,11 @@ The exact registered function IDs are:
 - `reconcile-provider-v1`
 - `provision-role-sending-v1`
 - `draft-campaign-copy-v1` and `draft-campaign-copy-v1-failure`
+- `enrich-campaign-member-v1` and `enrich-campaign-member-v1-failure`
 
-This is a checked local/release contract, not evidence that the A3/A4 functions
-were synced to a hosted environment, that either A4 gate was enabled, or that a
-provider was called.
+This is a checked local/release contract, not evidence that these functions
+were synced to a hosted environment, that an A4 gate or enrichment capability
+was enabled, or that a provider was called.
 
 `apps/workflows/src/app/api/internal/sending-orders/route.ts` is the checked
 internal route through which the web app asks whether a sending domain is
@@ -206,6 +209,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `respond-to-strategy-message-v1`                | Strategy-agent event                                | interactive | 5       | 4 total; 1 per Role                            |
 | `execute-sourcing-run-v1`                       | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
 | `evaluate-candidates-v1`                        | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
+| `enrich-campaign-member-v1` (registered)        | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item                       |
 | `enrich-publication-v1`                         | publication event                                   | integration | 8       | 10 total; 2 per Company/provider               |
 | `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 20 total; 1 per Candidacy and 2 per connection |
 | `classify-reply-v1`                             | Reply event                                         | interactive | 5       | 10 total                                       |
@@ -424,6 +428,40 @@ charge. No worker, route, health writer or scheduled probe calls it yet. The
 Contact Enrichment probe ticket owns persistence and stopping the cadence on
 that billing failure; constructing the port authorizes no paid contact request.
 
+The registered child worker uses the separate
+[`enrichment-member-provider.ts`](../apps/workflows/src/lib/enrichment-member-provider.ts)
+factory: the existing workflows-only `CRUSTDATA_API_KEY` selects the Crust adapter; without it the
+port is unavailable. Construction makes no request. The parent fanout and
+scheduled recovery consumer are absent, and the M5 proof writer is not wired;
+missing account proof therefore waits without a paid call.
+
+[`enrich-campaign-member-v1`](../apps/workflows/src/inngest/enrich-campaign-member.ts)
+consumes `provena/campaign-member.enrich.requested.v1`. Its strict child schema
+carries work, membership, request-outbox and correlation IDs, generation and
+delivery ordinal; it adds no outbox registry entry. One sensitive operation acknowledges
+the complete delivery and then claims through M4 with `expectedDeliveryOrdinal`.
+The admission transaction checks that ordinal under the work lock: recovery
+between acknowledgement and claim makes the old request stale before it can
+reset successor evidence or call. Acknowledgement alone is never call permission.
+Only an admitted attempt with a current permit can make the one bounded,
+thirty-second provider call; atomic settlement owns the attempt, provider effect,
+contact, membership and permit together. Profiles, addresses, claim tokens and
+provider responses stay inside the operation. Driver/unknown-settlement errors
+become fixed `enrichment_member_unavailable` errors inside `step.run`, without a
+raw cause or compensating settlement.
+
+Five transport retries are distinct from M4's paid-call and ambiguity budgets.
+Every persisted wait uses `step.sleepUntil` outside the sensitive operation and a
+new step ID for fresh admission on wake. After 32 waiting cycles the worker
+returns `deferred` with the persisted next-eligible time; it does not fail the
+work or spend a lost-fanout allowance. M4's claimed-wait recovery contract keeps
+it discoverable after that deadline and owns any successor ordinal; the CE05
+scheduled consumer and actual runtime proof remain pending. The registered
+`onFailure` checks the original request/generation/ordinal again and can fail
+only unadmitted transport work. Processing, stale and possibly paid owners remain
+recovery-owned; its unavailable error is the fixed
+`enrichment_member_failure_unavailable`. No error path dispatches directly.
+
 The separate manual Crust probe reuses these adapters and the paid adapter's
 bounded transport through a private observation hook. Its public proof result
 contains known schema paths, counts, closed status tokens and replacement
@@ -433,6 +471,18 @@ Phase A requires explicit operator invocation, and Phase B remains unavailable
 until reviewed evidence proves the total request cost is at most two credits.
 Retrospective charge headers never authorize a repeat. This slice made no
 provider request and added no worker or cron.
+
+The checked `SendingCampaignPort` Instantly adapter is explicitly constructed
+with an injected transport and has no production caller. It validates campaign
+and day configuration, scoped lead mutations, webhook metadata and complete
+mail-page responses. Mutating timeouts or undecodable successes retain ambiguity
+for future durable effect/readback orchestration; the adapter never authorizes a
+retry. Rich mail observations retain nullable provider links. The separate legacy
+`ReplySyncPort` wrapper refuses incomplete attribution without advancing a cursor,
+and is also unused by production. No worker, provider credential, runtime gate or
+SQL change accompanies this contract. Synthetic tests prove request/response
+handling; physical pacing, continuation, complaint and full-history capabilities
+still require the separately authorized proof worksheet.
 
 | Adapter          | Canonical Provena ownership                                         | Required V1 operations                                                                                              | Capability gate before live use                                               |
 | ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |

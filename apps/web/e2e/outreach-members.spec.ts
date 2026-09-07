@@ -1,0 +1,406 @@
+import { expect } from "@playwright/test";
+
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test } from "./authenticated-test";
+import {
+  createMembersFixture,
+  readMembersDismissals,
+  settlePendingMembers,
+} from "./outreach-members-fixture";
+
+const members = englishMessages.Product.Outreach.members;
+const sequence = englishMessages.Product.Outreach.sequence;
+
+test.describe("stored Outreach Members", () => {
+  test("pages 101 members in protected batch/severity/name order and retains saved exclusions after dismissal", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      Array.from({ length: 101 }, (_, index) => ({
+        name:
+          index === 100
+            ? "Zoe blocked newest"
+            : `${index < 50 ? "Older" : "Newer"} ${String(index).padStart(3, "0")}`,
+        status:
+          index === 100
+            ? ("blocked" as const)
+            : ("pending_enrichment" as const),
+        batch: index < 50 ? 0 : 1,
+      })),
+      { excludedName: "Saved excluded synthetic candidate" },
+    );
+    await page.goto(`/roles/${fixture.roleId}/outreach?context=preserved`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    const rows = card.getByRole("table").getByRole("row");
+    await expect(rows).toHaveCount(51);
+    await expect(rows.nth(1)).toContainText("Zoe blocked newest");
+    await expect(card).toContainText("101 members");
+    await expect(
+      card.getByRole("button", {
+        name: /publish|download|export to|stop|resume/i,
+      }),
+    ).toHaveCount(0);
+    await card.getByRole("link", { name: members.nextPage }).click();
+    await expect(page).toHaveURL(
+      `/roles/${fixture.roleId}/outreach?context=preserved&membersPage=2`,
+    );
+    await expect(rows).toHaveCount(51);
+    await expect(rows.nth(1)).toContainText("Newer 099");
+    await card.getByRole("link", { name: members.nextPage }).click();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(1)).toContainText("Older 049");
+    await expect(
+      card.getByRole("link", { name: members.nextPage }),
+    ).toHaveAttribute("aria-disabled", "true");
+
+    await card.getByRole("button", { name: members.dismissBatch }).click();
+    await expect(
+      card.getByRole("complementary", { name: members.latestBatch }),
+    ).toHaveCount(0);
+    await expect(
+      card.getByRole("heading", { name: members.title }),
+    ).toBeFocused();
+    const latestBatch = fixture.batches[1];
+    if (latestBatch === undefined)
+      throw new Error("Synthetic latest batch missing");
+    await expect
+      .poll(() => readMembersDismissals(latestBatch))
+      .toEqual([syntheticSession.ids.memberId]);
+    await page.reload();
+    await expect(
+      card.getByRole("button", { name: members.dismissBatch }),
+    ).toHaveCount(0);
+    await card
+      .getByRole("button", { name: members.batches, exact: true })
+      .click();
+    await expect(
+      card.getByText("Saved excluded synthetic candidate"),
+    ).toBeVisible();
+    await expect(card.getByText(members.exclusions.notReady)).toBeVisible();
+    await card
+      .getByRole("button", { name: members.exports, exact: true })
+      .click();
+    await expect(card.getByText(members.exportsUnavailable)).toBeVisible();
+    await expect(card.getByText(members.noExports)).toHaveCount(0);
+
+    await page.goto(`/roles/${fixture.roleId}/outreach?membersPage=4`);
+    await expect(card).toContainText("101 members");
+    await expect(card.getByText(members.emptyPage)).toBeVisible();
+    await expect(
+      card.getByRole("link", { name: members.previousPage }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${fixture.roleId}/outreach?membersPage=3`,
+    );
+  });
+
+  test("the 51st member stays on its own page", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      Array.from({ length: 51 }, (_, index) => ({
+        name: `Candidate ${String(index).padStart(3, "0")}`,
+        status: "linkedin_only" as const,
+      })),
+    );
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    await expect(card.getByRole("table").getByRole("row")).toHaveCount(51);
+    await card.getByRole("link", { name: members.nextPage }).click();
+    await expect(card.getByRole("table").getByRole("row")).toHaveCount(2);
+    await expect(card.getByText("Candidate 050")).toBeVisible();
+  });
+
+  for (const scenario of [
+    "no_sequence",
+    "empty_pool",
+    "ready_pool",
+    "review_needed",
+    "brain_locked",
+  ] as const) {
+    test(`shows the persisted ${scenario} state without a Publish action`, async ({
+      page,
+      syntheticSession,
+    }) => {
+      const fixture = await createMembersFixture(
+        syntheticSession.ids.memberId,
+        [],
+        {
+          sequence: scenario !== "no_sequence",
+          reviewed: scenario !== "review_needed",
+          brainApproved: scenario !== "brain_locked",
+          ...(scenario === "ready_pool"
+            ? { readyName: "Synthetic ready candidate" }
+            : {}),
+        },
+      );
+      await page.goto(`/roles/${fixture.roleId}/outreach`);
+      const card = page.getByRole("region", {
+        name: members.title,
+        exact: true,
+      });
+      const expected =
+        scenario === "no_sequence"
+          ? members.noSequence
+          : scenario === "empty_pool"
+            ? members.poolEmpty
+            : scenario === "ready_pool"
+              ? "1 CPL-approved candidate is ready to publish."
+              : scenario === "review_needed"
+                ? members.reviewNeeded
+                : sequence.brainLocked.title;
+      await expect(card.getByText(expected, { exact: true })).toBeVisible();
+      await expect(card.getByRole("button", { name: /publish/i })).toHaveCount(
+        0,
+      );
+      await expect(card.getByRole("table")).toHaveCount(0);
+    });
+  }
+
+  test("reads pre-launch eligibility and archived history while refusing to invent live progress", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const eligible = await createMembersFixture(syntheticSession.ids.memberId, [
+      { name: "Synthetic eligible person", status: "email_eligible" },
+    ]);
+    await page.goto(`/roles/${eligible.roleId}/outreach`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    await expect(
+      card.getByText(members.status.emailEligible, { exact: true }),
+    ).toBeVisible();
+    await expect(card.getByText(members.totals, { exact: true })).toBeVisible();
+
+    const live = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [
+        { name: "Synthetic enrolled person", status: "enrolled" },
+        { name: "Synthetic completed person", status: "completed" },
+      ],
+      { launched: true },
+    );
+    await page.goto(`/roles/${live.roleId}/outreach`);
+    await expect(card.getByText(members.sendingUnavailable)).toBeVisible();
+    await expect(card.getByRole("table")).toContainText(
+      members.status.unavailable,
+    );
+    await expect(
+      card.getByText(members.status.replied, { exact: true }),
+    ).toHaveCount(0);
+    await expect(card.getByText(members.totals, { exact: true })).toHaveCount(
+      0,
+    );
+
+    const archived = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [{ name: "Synthetic archived person", status: "linkedin_only" }],
+      { archived: true },
+    );
+    await page.goto(`/roles/${archived.roleId}/outreach`);
+    await expect(card.getByText("Synthetic archived person")).toBeVisible();
+    await expect(card.getByText(members.archived)).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: members.dismissBatch }),
+    ).toHaveCount(0);
+    await card
+      .getByRole("button", { name: members.batches, exact: true })
+      .click();
+    await expect(card.getByText(/Published 1 · Not published 0/)).toBeVisible();
+  });
+
+  test("refreshes pending members without changing page/focus/disclosures and pauses behind the History sheet", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createMembersFixture(syntheticSession.ids.memberId, [
+      { name: "Synthetic pending person", status: "pending_enrichment" },
+    ]);
+    await page.clock.install();
+    await page.goto(`/roles/${fixture.roleId}/outreach?context=polling`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    await expect(
+      card.getByText(members.status.stillFinding, { exact: true }),
+    ).toBeVisible();
+    const disclosure = card.getByRole("button", {
+      name: members.batches,
+      exact: true,
+    });
+    await disclosure.click();
+    await page
+      .getByRole("button", { name: sequence.toggle, exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: sequence.history.open, exact: true })
+      .click();
+    const history = page.getByRole("dialog", {
+      name: sequence.history.title,
+      exact: true,
+    });
+    await expect(history).toBeVisible();
+    await settlePendingMembers(fixture.roleId);
+    await page.clock.runFor(20_000);
+    await expect(
+      card.getByText(members.status.stillFinding, { exact: true }),
+    ).toBeVisible();
+    await history
+      .getByRole("button", { name: sequence.history.close, exact: true })
+      .click();
+    await disclosure.focus();
+    await page.clock.runFor(20_000);
+    await expect(
+      card
+        .getByRole("table")
+        .getByText(members.status.linkedinOnly, { exact: true }),
+    ).toBeVisible();
+    await expect(disclosure).toBeFocused();
+    await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    await expect(page).toHaveURL(
+      `/roles/${fixture.roleId}/outreach?context=polling`,
+    );
+    let refreshes = 0;
+    page.on("request", (request) => {
+      if (
+        request.headers().rsc === "1" &&
+        new URL(request.url()).pathname.endsWith(
+          `/roles/${fixture.roleId}/outreach`,
+        )
+      )
+        refreshes += 1;
+    });
+    await page.clock.runFor(60_000);
+    expect(refreshes).toBe(0);
+  });
+
+  test("keeps the Members table and badges contained at 320/768/1440px in both themes and enlarged text", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [
+        {
+          name: "Synthetic candidate with a deliberately long name to verify wrapping",
+          status: "pending_enrichment",
+        },
+        { name: "Synthetic LinkedIn-only person", status: "linkedin_only" },
+        { name: "Synthetic blocked person", status: "blocked" },
+      ],
+      { excludedName: "Synthetic excluded candidate with another long name" },
+    );
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    await expect(card.getByRole("table")).toBeVisible();
+    await card
+      .getByRole("button", { name: members.batches, exact: true })
+      .click();
+    for (const width of [320, 768, 1440])
+      for (const theme of ["light", "dark"]) {
+        await page.setViewportSize({ width, height: 1000 });
+        await page.evaluate((value) => {
+          document.documentElement.classList.toggle("dark", value === "dark");
+          document.documentElement.classList.toggle("light", value === "light");
+        }, theme);
+        for (const scale of [1, 2]) {
+          await page.evaluate((value) => {
+            document.documentElement.style.fontSize = `${16 * value}px`;
+          }, scale);
+          await expect
+            .poll(() =>
+              card.evaluate(
+                (element) => element.scrollWidth <= element.clientWidth + 1,
+              ),
+            )
+            .toBe(true);
+          const overflow = await card.evaluate((element) => {
+            const bounds = element.getBoundingClientRect();
+            return Array.from(
+              element.querySelectorAll<HTMLElement>(
+                'button, a, [data-slot="badge"], td, td span:not(.sr-only), p',
+              ),
+            )
+              .filter((child) => {
+                if (child.getClientRects().length === 0) return false;
+                const rect = child.getBoundingClientRect();
+                return (
+                  rect.left < bounds.left - 1 ||
+                  rect.right > bounds.right + 1 ||
+                  child.scrollWidth > child.clientWidth + 1
+                );
+              })
+              .map((child) => ({
+                tag: child.tagName,
+                text: child.textContent,
+                clientWidth: child.clientWidth,
+                scrollWidth: child.scrollWidth,
+                left: child.getBoundingClientRect().left,
+                right: child.getBoundingClientRect().right,
+                cardLeft: bounds.left,
+                cardRight: bounds.right,
+              }));
+          });
+          expect(overflow, `${width}px ${theme} text ${scale}`).toEqual([]);
+          await testInfo.attach(`members-${width}-${theme}-text-${scale}`, {
+            body: await card.screenshot({ animations: "disabled" }),
+            contentType: "image/png",
+          });
+        }
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = "16px";
+        });
+        await expectNoAccessibilityViolations({
+          page,
+          testInfo,
+          include: '[data-testid="members-card"]',
+          attachmentName: `members-${width}-${theme}-axe`,
+        });
+      }
+
+    // A wider sidebar or different font metrics can leave this much space at
+    // the desktop breakpoint. Captions must wrap within their own status cell.
+    await page.setViewportSize({ width: 768, height: 1000 });
+    await page.evaluate(() => {
+      document.documentElement.classList.remove("dark");
+      document.documentElement.classList.add("light");
+      document.documentElement.style.fontSize = "32px";
+    });
+    await card.evaluate((element) => {
+      element.style.width = "100%";
+      element.style.maxWidth = "405px";
+    });
+    const cardWidth = await card.evaluate(
+      (element) => element.getBoundingClientRect().width,
+    );
+    expect(cardWidth).toBeGreaterThan(0);
+    expect(cardWidth).toBeLessThanOrEqual(405);
+    const caption = card.getByText(members.noVerifiedEmail, { exact: true });
+    await expect(caption).toBeVisible();
+    const metrics = await caption.evaluate((element) => {
+      const cell = element.closest("td");
+      if (cell === null) throw new Error("Status caption has no table cell");
+      const bounds = cell.getBoundingClientRect();
+      const range = element.ownerDocument.createRange();
+      range.selectNodeContents(element);
+      return {
+        captionFits:
+          element.scrollWidth <= element.clientWidth + 1 &&
+          element.getBoundingClientRect().left >= bounds.left - 1 &&
+          element.getBoundingClientRect().right <= bounds.right + 1,
+        textLinesFit: Array.from(range.getClientRects()).every(
+          (line) =>
+            line.left >= bounds.left - 1 && line.right <= bounds.right + 1,
+        ),
+      };
+    });
+    expect(metrics).toEqual({ captionFits: true, textLinesFit: true });
+    await testInfo.attach("members-narrow-status-cell-200", {
+      body: await card.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+  });
+});

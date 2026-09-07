@@ -50,6 +50,7 @@ export function parseRegisterEnrichmentWorkCommand(
 export type ClaimEnrichmentAttemptCommand = Readonly<{
   workItemId: string;
   expectedGeneration: number;
+  expectedDeliveryOrdinal: number;
   expectedClaimToken: string | null;
   correlationId: string;
 }>;
@@ -60,17 +61,20 @@ export function parseClaimEnrichmentAttemptCommand(
   return enrichmentRecord(input, [
     "workItemId",
     "expectedGeneration",
+    "expectedDeliveryOrdinal",
     "expectedClaimToken",
     "correlationId",
   ]) &&
     enrichmentUuid(input.workItemId) &&
     enrichmentNatural(input.expectedGeneration) &&
+    enrichmentNatural(input.expectedDeliveryOrdinal) &&
     (input.expectedClaimToken === null ||
       enrichmentUuid(input.expectedClaimToken)) &&
     enrichmentUuid(input.correlationId)
     ? {
         workItemId: input.workItemId,
         expectedGeneration: input.expectedGeneration,
+        expectedDeliveryOrdinal: input.expectedDeliveryOrdinal,
         expectedClaimToken: input.expectedClaimToken,
         correlationId: input.correlationId,
       }
