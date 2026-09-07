@@ -4,9 +4,12 @@ import { useActionState, useId } from "react";
 import { useFormStatus } from "react-dom";
 import { useFormatter, useTranslations } from "next-intl";
 import {
+  ArchiveIcon,
   CheckCircle2Icon,
   CircleAlertIcon,
+  CircleHelpIcon,
   LoaderCircleIcon,
+  PauseIcon,
 } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -27,12 +30,17 @@ import {
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
+import {
+  PauseCampaignForm,
+  ResumeCampaignForm,
+} from "@/features/outreach/components/campaign-controls";
 import { launchCampaignAction } from "@/features/outreach/sending-actions";
 import {
   idleSendingMutationState,
   type SendingMutationState,
 } from "@/features/outreach/sending-action-state";
 import type { OutreachSendingView } from "@/features/outreach/sending-view-model";
+import type { CampaignControlTarget } from "@/features/outreach/sequence-view-model";
 import { countOutreachMembers, type CampaignLaunchGate } from "@provena/domain";
 
 /**
@@ -42,6 +50,13 @@ import { countOutreachMembers, type CampaignLaunchGate } from "@provena/domain";
  * warm-up gate is the only one: V1-OUT-28's client review and V1-OUT-16's
  * explicit publish are separate blocks owned by other slices, and the database
  * rejects a launch that satisfies only this one.
+ *
+ * After the click the card stops being a checklist and becomes the campaign's
+ * state (`screens.md` A). Only what is persisted is stated: the campaign row
+ * says whether it was launched, paused or stopped, and nothing in this
+ * deployable yet records what a mailbox released, sent or had delivered. The
+ * card says so rather than standing a zero or a cap in for evidence it has not
+ * got.
  */
 
 /** The gates the "warmed mailbox" row on the card stands for. */
@@ -180,7 +195,150 @@ function GateRow({
   );
 }
 
-export function LaunchCard({ view }: Readonly<{ view: OutreachSendingView }>) {
+/**
+ * Nothing in this deployable records a release, a send or a delivery, and no
+ * worker asks the provider what it did with a launched campaign. Every state
+ * after the launch therefore carries this: the launch is a Provena fact, and
+ * the counts a CPL would read next are absent rather than zero.
+ */
+function SendingEvidenceUnavailable() {
+  const t = useTranslations("Product.Outreach.sending.launch");
+
+  return (
+    <Alert variant="info" role="status">
+      <CircleHelpIcon aria-hidden="true" />
+      <AlertTitle>{t("evidenceUnavailableTitle")}</AlertTitle>
+      <AlertDescription>{t("evidenceUnavailableDescription")}</AlertDescription>
+    </Alert>
+  );
+}
+
+/** Said wherever a control needs the sequence half that could not be read. */
+function ControlsUnavailable() {
+  const t = useTranslations("Product.Outreach.sending.launch");
+
+  return (
+    <p className="text-xs text-muted-foreground">{t("controlsUnavailable")}</p>
+  );
+}
+
+/**
+ * `screens.md` SS15. An archived Role's campaign is stopped by
+ * `roles_archive_stops_campaign`, so there is nothing to launch and no new
+ * work to offer. What the provider did with any enrolment it already held is
+ * not a fact Provena holds, so the card does not claim it.
+ */
+export function LaunchStoppedCard() {
+  const t = useTranslations("Product.Outreach.sending.launch");
+
+  return (
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle>{t("title")}</CardTitle>
+        <CardDescription>{t("stopped.description")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Alert variant="warning" role="status">
+          <ArchiveIcon aria-hidden="true" />
+          <AlertTitle>{t("stopped.alertTitle")}</AlertTitle>
+          <AlertDescription>{t("stopped.alertDescription")}</AlertDescription>
+        </Alert>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** `screens.md` SS8 and decision M1: the campaign is resumed from here. */
+function LaunchPausedCard({
+  control,
+}: Readonly<{ control: CampaignControlTarget | null }>) {
+  const t = useTranslations("Product.Outreach.sending.launch");
+
+  return (
+    // The paused campaign is the one state where a Role looks busy and is
+    // sending nothing, so the border says so as well as the copy, matching the
+    // Sequence card's paused treatment.
+    <Card className="border-warning/40" size="sm">
+      <CardHeader>
+        <CardTitle>{t("title")}</CardTitle>
+        <CardDescription>{t("paused.description")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <Alert variant="warning" role="status">
+          <PauseIcon aria-hidden="true" />
+          <AlertTitle>{t("paused.alertTitle")}</AlertTitle>
+          <AlertDescription>{t("paused.alertDescription")}</AlertDescription>
+        </Alert>
+        <p className="text-xs text-muted-foreground">
+          {t("paused.enrolmentUnavailable")}
+        </p>
+      </CardContent>
+      <CardFooter>
+        {control === null ? (
+          <ControlsUnavailable />
+        ) : (
+          <ResumeCampaignForm control={control} />
+        )}
+      </CardFooter>
+    </Card>
+  );
+}
+
+/** `screens.md` SS5, less every line the stored data cannot support. */
+function LaunchLiveCard({
+  control,
+  view,
+}: Readonly<{
+  control: CampaignControlTarget | null;
+  view: OutreachSendingView;
+}>) {
+  const t = useTranslations("Product.Outreach.sending.launch");
+  const campaignInbox = view.inboxes.find(
+    (inbox) => inbox.id === view.campaignInboxId,
+  );
+
+  return (
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle>{t("title")}</CardTitle>
+        <CardDescription>{t("liveDescription")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <Alert variant="success" role="status">
+          <CheckCircle2Icon aria-hidden="true" />
+          <AlertTitle>{t("liveTitle")}</AlertTitle>
+          <AlertDescription>
+            {campaignInbox === undefined
+              ? t("liveUnknownInbox")
+              : t("liveInbox", {
+                  cap: campaignInbox.effectiveDailyCap,
+                  inbox: campaignInbox.email,
+                })}
+          </AlertDescription>
+        </Alert>
+        <SendingEvidenceUnavailable />
+      </CardContent>
+      <CardFooter>
+        {control === null ? (
+          <ControlsUnavailable />
+        ) : (
+          <PauseCampaignForm control={control} />
+        )}
+      </CardFooter>
+    </Card>
+  );
+}
+
+export function LaunchCard({
+  control = null,
+  roleArchived = false,
+  view,
+}: Readonly<{
+  /** The pause/resume operands, or null when the sequence read failed. */
+  control?: CampaignControlTarget | null;
+  roleArchived?: boolean;
+  view: OutreachSendingView;
+}>) {
   const t = useTranslations("Product.Outreach.sending");
   const format = useFormatter();
   const [state, action] = useActionState(
@@ -261,29 +419,14 @@ export function LaunchCard({ view }: Readonly<{ view: OutreachSendingView }>) {
     return t("launch.gates.candidatesPublished");
   }
 
+  // An archived Role's campaign is stopped by the archive trigger, so both
+  // facts say the same thing; either alone is enough to know nothing can
+  // launch here, and the Role's own status is readable when the campaign is
+  // not.
+  if (roleArchived || view.state === "stopped") return <LaunchStoppedCard />;
+  if (view.state === "paused") return <LaunchPausedCard control={control} />;
   if (view.state === "live") {
-    return (
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>{t("launch.title")}</CardTitle>
-          <CardDescription>{t("launch.liveDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Alert variant="success" role="status">
-            <CheckCircle2Icon aria-hidden="true" />
-            <AlertTitle>{t("launch.liveTitle")}</AlertTitle>
-            <AlertDescription>
-              {campaignInbox === undefined
-                ? t("launch.liveUnknownInbox")
-                : t("launch.liveInbox", {
-                    cap: campaignInbox.effectiveDailyCap,
-                    inbox: campaignInbox.email,
-                  })}
-            </AlertDescription>
-          </Alert>
-        </CardContent>
-      </Card>
-    );
+    return <LaunchLiveCard control={control} view={view} />;
   }
 
   return (

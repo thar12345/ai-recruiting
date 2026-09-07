@@ -3,6 +3,7 @@ import { expect } from "@playwright/test";
 import messages from "../messages/en.json";
 import { test } from "./authenticated-test";
 import { createOutreachFixture } from "./outreach-fixture";
+import { sequenceCard } from "./outreach-page";
 
 const sequence = messages.Product.Outreach.sequence;
 
@@ -21,7 +22,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page
       .getByRole("button", { name: sequence.toggle, exact: true })
       .click();
-    await page
+    await sequenceCard(page)
       .getByRole("button", { name: sequence.live.pause, exact: true })
       .click();
     const editor = page.getByRole("form", {

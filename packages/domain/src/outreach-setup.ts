@@ -112,7 +112,14 @@ export type SendingDomainState =
   | "ready"
   | "warming";
 
-export type OutreachSetupState = SendingDomainState | "live" | "published";
+/**
+ * The infrastructure states plus what the campaign row says about itself. A
+ * launched campaign, one paused to edit and one stopped by its Role being
+ * archived are three different things to a CPL, so they are three states here
+ * rather than one "live".
+ */
+export type OutreachSetupState =
+  SendingDomainState | "live" | "paused" | "published" | "stopped";
 
 export const outreachSetupStates = Object.freeze([
   "no_domain",
@@ -124,6 +131,8 @@ export const outreachSetupStates = Object.freeze([
   "ready",
   "published",
   "live",
+  "paused",
+  "stopped",
 ] as const satisfies readonly OutreachSetupState[]);
 
 export type SendingInboxSnapshot = Readonly<{
@@ -420,19 +429,21 @@ export function deriveSendingDomainState(
 
 /**
  * PRD V1-SCR-10 states 1-5, plus the pre-warm-up states a provider order adds.
- * Ordering matters: a launched campaign is live whatever its inbox now
- * reports, because pausing a warmed inbox must not make a live campaign look
- * like it never launched.
+ * Ordering matters: a campaign that has been launched keeps its own state
+ * whatever its inbox now reports, because pausing a warmed inbox must not make
+ * a launched campaign look like it never launched.
+ *
+ * `paused` and `stopped` are separated from `live` for the same reason in the
+ * other direction: a paused campaign sends nothing, and the archive trigger
+ * `roles_archive_stops_campaign` archives the campaign of an archived Role, so
+ * reporting either as live would claim sending that cannot be happening.
  */
 export function deriveOutreachSetupState(
   input: OutreachSetupInput,
 ): OutreachSetupState {
-  if (
-    input.campaignStatus === "launched" ||
-    input.campaignStatus === "paused"
-  ) {
-    return "live";
-  }
+  if (input.campaignStatus === "launched") return "live";
+  if (input.campaignStatus === "paused") return "paused";
+  if (input.campaignStatus === "archived") return "stopped";
   const domainState = deriveSendingDomainState({
     anySendable: input.inboxes.some((candidate) => candidate.sendable),
     domainStatus: input.domainStatus,

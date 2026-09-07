@@ -103,6 +103,8 @@ export type OutreachSummaryLine =
   | Readonly<{ kind: "provisioning" }>
   | Readonly<{ firstReadyAt: string | null; kind: "warming" }>
   | Readonly<{ capacity: number; kind: "ready"; mailboxCount: number }>
+  | Readonly<{ kind: "paused" }>
+  | Readonly<{ kind: "stopped" }>
   | Readonly<{ kind: "needs_attention"; reason: OutreachAttentionReason }>;
 
 export type OutreachSendingView = Readonly<{
@@ -293,6 +295,10 @@ function toSummaryLine(
         firstReadyAt: firstProjectedReadyAt(inboxes),
         kind: "warming",
       });
+    case "paused":
+      return Object.freeze({ kind: "paused" });
+    case "stopped":
+      return Object.freeze({ kind: "stopped" });
     case "ready":
     case "published":
     case "live":

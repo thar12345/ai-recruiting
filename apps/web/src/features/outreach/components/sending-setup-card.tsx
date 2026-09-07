@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useFormatter, useTranslations } from "next-intl";
 import {
+  ArchiveIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
   CircleAlertIcon,
@@ -11,6 +12,7 @@ import {
   Clock3Icon,
   LoaderCircleIcon,
   MailIcon,
+  PauseIcon,
   SendIcon,
 } from "lucide-react";
 
@@ -93,6 +95,7 @@ function InboxRow({
   inbox,
   minimumHealthScore,
   minimumWarmupHours,
+  roleArchived,
   roleId,
 }: Readonly<{
   domainName: string;
@@ -100,6 +103,7 @@ function InboxRow({
   inbox: OutreachInboxView;
   minimumHealthScore: number;
   minimumWarmupHours: number;
+  roleArchived: boolean;
   roleId: string;
 }>) {
   const t = useTranslations("Product.Outreach.sending");
@@ -250,7 +254,7 @@ function InboxRow({
           `private.update_sending_inbox_identity` refuses the same edit, and the
           freeze trigger refuses it again behind that.
         */}
-        {canEditIdentity(inbox) ? (
+        {!roleArchived && canEditIdentity(inbox) ? (
           <EditMailboxDialog
             domainName={domainName}
             inbox={inbox}
@@ -421,6 +425,20 @@ function DomainStateBadge({ state }: Readonly<{ state: OutreachSetupState }>) {
           {t("domain.states.live")}
         </Badge>
       );
+    case "paused":
+      return (
+        <Badge variant="warning">
+          <PauseIcon data-icon="inline-start" aria-hidden="true" />
+          {t("domain.states.paused")}
+        </Badge>
+      );
+    case "stopped":
+      return (
+        <Badge variant="secondary">
+          <ArchiveIcon data-icon="inline-start" aria-hidden="true" />
+          {t("domain.states.stopped")}
+        </Badge>
+      );
   }
 }
 
@@ -454,11 +472,13 @@ function DomainFailureAlert({
   domainName,
   failure,
   onRetired,
+  roleArchived,
   roleId,
 }: Readonly<{
   domainName: string;
   failure: OutreachDomainFailure;
   onRetired: (mailboxes: readonly MailboxDraft[]) => void;
+  roleArchived: boolean;
   roleId: string;
 }>) {
   const t = useTranslations("Product.Outreach.sending");
@@ -509,7 +529,7 @@ function DomainFailureAlert({
         <span>
           {t(`domain.failures.descriptions.${key}`, { domain: domainName })}
         </span>
-        {failure.kind === "cpl_fixable" ? (
+        {failure.kind === "cpl_fixable" && !roleArchived ? (
           <form action={action}>
             <input type="hidden" name="roleId" value={roleId} />
             <RetireButton />
@@ -544,6 +564,10 @@ function useSummaryText(): (line: OutreachSummaryLine) => string {
           capacity: line.capacity,
           count: line.mailboxCount,
         });
+      case "paused":
+        return t("summary.paused");
+      case "stopped":
+        return t("summary.stopped");
       case "needs_attention":
         return t("summary.needsAttention", {
           reason: t(
@@ -558,6 +582,8 @@ const collapsedStates: ReadonlySet<OutreachSetupState> = new Set([
   "ready",
   "published",
   "live",
+  "paused",
+  "stopped",
 ]);
 
 /**
@@ -599,10 +625,33 @@ export function canAddMailbox(view: OutreachSendingView): boolean {
   );
 }
 
+/**
+ * An archived Role's sending assets stay attached so un-archiving restores
+ * them, but nothing may be ordered or changed while it is archived. The
+ * controls are absent rather than disabled, and the card says why: a disabled
+ * Setup Sending button on an archived Role reads as a temporary wait.
+ */
+function ArchivedRoleNotice() {
+  const t = useTranslations("Product.Outreach.sending");
+
+  return (
+    <Alert variant="warning" role="status">
+      <ArchiveIcon aria-hidden="true" />
+      <AlertTitle>{t("archivedTitle")}</AlertTitle>
+      <AlertDescription>{t("archivedDescription")}</AlertDescription>
+    </Alert>
+  );
+}
+
 export function SendingSetupCard({
   openOrderDialog = false,
+  roleArchived = false,
   view,
-}: Readonly<{ openOrderDialog?: boolean; view: OutreachSendingView }>) {
+}: Readonly<{
+  openOrderDialog?: boolean;
+  roleArchived?: boolean;
+  view: OutreachSendingView;
+}>) {
   const t = useTranslations("Product.Outreach.sending");
   const format = useFormatter();
   // The dialog unmounts the moment the order is recorded, so what the CPL
@@ -620,6 +669,23 @@ export function SendingSetupCard({
   const summaryText = useSummaryText();
 
   if (view.domain === null || view.summaryLine === null) {
+    // Held in a name rather than written inline: the copy lint reads a literal
+    // inside a JSX conditional as user-facing text, and the dialog's remount
+    // key is neither.
+    const setupAction = (
+      <CardAction>
+        <SetupSendingDialog
+          key={retiredMailboxes === null ? "first" : "after-retire"}
+          defaultOpen={openOrderDialog || retiredMailboxes !== null}
+          onOrdered={setOrderNote}
+          {...(retiredMailboxes === null
+            ? {}
+            : { prefilledMailboxes: retiredMailboxes })}
+          view={view}
+        />
+      </CardAction>
+    );
+
     return (
       <Card size="sm">
         <CardHeader>
@@ -627,28 +693,22 @@ export function SendingSetupCard({
           <CardDescription>
             {t("noDomainDescription", { company: view.companyName })}
           </CardDescription>
-          <CardAction>
-            <SetupSendingDialog
-              key={retiredMailboxes === null ? "first" : "after-retire"}
-              defaultOpen={openOrderDialog || retiredMailboxes !== null}
-              onOrdered={setOrderNote}
-              {...(retiredMailboxes === null
-                ? {}
-                : { prefilledMailboxes: retiredMailboxes })}
-              view={view}
-            />
-          </CardAction>
+          {roleArchived ? null : setupAction}
         </CardHeader>
         <CardContent>
-          <Alert variant="warning" role="status">
-            <Clock3Icon aria-hidden="true" />
-            <AlertTitle>{t("leadTimeTitle")}</AlertTitle>
-            <AlertDescription>
-              {t("leadTimeDescription", {
-                days: Math.ceil(view.minimumWarmupHours / 24),
-              })}
-            </AlertDescription>
-          </Alert>
+          {roleArchived ? (
+            <ArchivedRoleNotice />
+          ) : (
+            <Alert variant="warning" role="status">
+              <Clock3Icon aria-hidden="true" />
+              <AlertTitle>{t("leadTimeTitle")}</AlertTitle>
+              <AlertDescription>
+                {t("leadTimeDescription", {
+                  days: Math.ceil(view.minimumWarmupHours / 24),
+                })}
+              </AlertDescription>
+            </Alert>
+          )}
         </CardContent>
       </Card>
     );
@@ -673,7 +733,7 @@ export function SendingSetupCard({
           */}
           <CardDescription>{summaryText(view.summaryLine)}</CardDescription>
           <CardAction className="col-start-1 row-span-1 row-start-3 mt-2 flex flex-wrap items-center gap-2 justify-self-start sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:justify-self-end">
-            {canAddMailbox(view) ? (
+            {!roleArchived && canAddMailbox(view) ? (
               <AddMailboxDialog
                 domainName={domain.name}
                 onAdded={() => setMailboxAdded(true)}
@@ -699,12 +759,19 @@ export function SendingSetupCard({
           </CardAction>
         </CardHeader>
 
+        {roleArchived ? (
+          <CardContent>
+            <ArchivedRoleNotice />
+          </CardContent>
+        ) : null}
+
         {domain.failure === null ? null : (
           <CardContent>
             <DomainFailureAlert
               domainName={domain.name}
               failure={domain.failure}
               onRetired={setRetiredMailboxes}
+              roleArchived={roleArchived}
               roleId={view.roleId}
             />
           </CardContent>
@@ -779,6 +846,7 @@ export function SendingSetupCard({
                     inbox={inbox}
                     minimumHealthScore={view.minimumHealthScore}
                     minimumWarmupHours={view.minimumWarmupHours}
+                    roleArchived={roleArchived}
                     roleId={view.roleId}
                   />
                 ))}

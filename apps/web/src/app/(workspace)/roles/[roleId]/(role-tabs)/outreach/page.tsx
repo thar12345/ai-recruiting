@@ -49,6 +49,8 @@ export default async function RoleOutreachPage(
   return (
     <OutreachScreen
       companyName={workspace.view.companyName}
+      companySlug={workspace.view.companySlug}
+      roleStatus={workspace.view.status}
       roleTitle={workspace.view.title}
       sequence={sequence}
       sending={sending}

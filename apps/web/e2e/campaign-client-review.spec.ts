@@ -8,6 +8,7 @@ import {
   readCurrentSequenceSteps,
   readSequenceVersions,
 } from "./outreach-fixture";
+import { sequenceCard } from "./outreach-page";
 
 const sequence = englishMessages.Product.Outreach.sequence;
 const launch = englishMessages.Product.Outreach.sending.launch;
@@ -137,7 +138,7 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
     await page
       .getByRole("button", { exact: true, name: sequence.toggle })
       .click();
-    const pause = page.getByRole("button", {
+    const pause = sequenceCard(page).getByRole("button", {
       exact: true,
       name: sequence.live.pause,
     });
@@ -202,7 +203,10 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
     // The card going back to live is the confirmation: the save and the resume
     // both landed, and the version now going out is the edited one.
     await expect(
-      page.getByRole("button", { exact: true, name: sequence.live.pause }),
+      sequenceCard(page).getByRole("button", {
+        exact: true,
+        name: sequence.live.pause,
+      }),
     ).toHaveCount(1);
     // The Launch card is back in its live shape, which carries no gate rows.
     await expect(clientReviewGate(page)).toHaveCount(0);
@@ -228,7 +232,7 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
     await page
       .getByRole("button", { exact: true, name: sequence.toggle })
       .click();
-    await page
+    await sequenceCard(page)
       .getByRole("button", { exact: true, name: sequence.live.pause })
       .click();
     await stepCard(sequenceEditor(page), 1)

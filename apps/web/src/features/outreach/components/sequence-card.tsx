@@ -40,7 +40,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { ClientReviewSection } from "@/features/outreach/components/client-review-section";
-import { PauseCampaignForm } from "@/features/outreach/components/pause-campaign-form";
+import { PauseCampaignForm } from "@/features/outreach/components/campaign-controls";
 import {
   DraftSequenceButton,
   RedraftButton,
@@ -48,11 +48,12 @@ import {
 import { SequenceEditor } from "@/features/outreach/components/sequence-editor";
 import { SequenceHistorySheet } from "@/features/outreach/components/sequence-history-sheet";
 import type { CampaignPreviewContext } from "@/features/outreach/sequence-preview-model";
-import type {
-  CampaignSequenceStepView,
-  CampaignSequenceSummaryLine,
-  CampaignSequenceVersionView,
-  CampaignSequenceView,
+import {
+  toCampaignControlTarget,
+  type CampaignSequenceStepView,
+  type CampaignSequenceSummaryLine,
+  type CampaignSequenceVersionView,
+  type CampaignSequenceView,
 } from "@/features/outreach/sequence-view-model";
 
 /**
@@ -277,6 +278,7 @@ export function SequenceCard({
     view.summaryLine.kind === "drafting" ||
     view.summaryLine.kind === "paused_for_editing";
   const paused = view.summaryLine.kind === "paused_for_editing";
+  const control = toCampaignControlTarget(view);
 
   // The request action refreshes the route when it queues the work, but the
   // workflow completes later. Keep loading persisted state while this render
@@ -494,7 +496,9 @@ export function SequenceCard({
               paused one offers neither, because its resume carries the tick.
             */}
             {view.summaryLine.kind === "live" ? (
-              <PauseCampaignForm view={view} />
+              control === null ? null : (
+                <PauseCampaignForm control={control} />
+              )
             ) : paused ? null : (
               <ClientReviewSection view={view} />
             )}

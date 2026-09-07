@@ -2052,32 +2052,14 @@
           }
         }
       },
-      "actions": {
-        "addSuppression": "Add suppression",
-        "cancel": "Cancel",
-        "closeDialog": "Close dialog"
-      },
       "cards": {
         "suppression": {
           "title": "Suppression",
-          "description": "Every candidate is checked against {company} suppression before each send."
-        }
-      },
-      "dialogs": {
-        "suppression": {
-          "title": "Add company suppression",
-          "description": "Prevent this person from being contacted for any current or future {company} role.",
-          "fields": {
-            "name": "Name",
-            "email": "Email",
-            "linkedin": "LinkedIn URL",
-            "linkedinPlaceholder": "https://www.linkedin.com/in/…",
-            "identifierDescription": "Provide an email, a LinkedIn URL, or both.",
-            "reason": "Reason"
-          },
+          "description": "Every candidate is checked against {company} suppression before each send.",
           "noticeTitle": "Company-wide suppression",
           "noticeDescription": "This record is checked when candidates surface and again immediately before every send.",
-          "confirm": "Add to suppression"
+          "manageDescription": "Suppression records belong to {company} rather than to this role, so they are added and revoked on the company page.",
+          "manageLink": "Open {company}"
         }
       },
       "sequence": {
@@ -2443,7 +2425,9 @@
             "noInbox": "No mailboxes",
             "warming": "Warming up",
             "ready": "Ready",
-            "live": "Live"
+            "live": "Launched",
+            "paused": "Paused",
+            "stopped": "Stopped"
           },
           "failures": {
             "cplFixableTitle": "Sending setup needs a change",
@@ -2477,7 +2461,9 @@
           "warming": "Warming · first mailbox ready {date}",
           "warmingUnscheduled": "Warming · no mailbox has started warm-up",
           "ready": "Ready · {count, plural, one {# mailbox} other {# mailboxes}} · {capacity, number} a day",
-          "needsAttention": "Needs attention · {reason}"
+          "needsAttention": "Needs attention · {reason}",
+          "paused": "Paused to edit · nothing is sending",
+          "stopped": "Stopped · the role is archived"
         },
         "toggle": "Toggle sending setup details",
         "noInboxTitle": "No mailboxes yet",
@@ -2614,10 +2600,10 @@
         "launch": {
           "title": "Launch",
           "description": "Every gate must pass before any email is sent. None of them can be overridden.",
-          "liveTitle": "The campaign is live",
-          "liveDescription": "Sending is under way within the configured daily cap.",
-          "liveInbox": "Sending from {inbox}, up to {cap, number} emails a day.",
-          "liveUnknownInbox": "Sending from this role's mailboxes.",
+          "liveTitle": "The campaign is launched",
+          "liveDescription": "This campaign is launched. Pause it to change the copy it sends.",
+          "liveInbox": "Launched against {inbox}, whose daily allowance is {cap, number} emails.",
+          "liveUnknownInbox": "Launched against this role's mailboxes.",
           "unavailableTitle": "Launch gates could not be checked",
           "unavailableDescription": "The sending setup is unreadable, so no gate can be confirmed. Launching stays blocked until it can.",
           "gatesLegend": "Campaign launch gates",
@@ -2661,6 +2647,25 @@
             "blockedTitle": "Launch refused",
             "conflict": "The campaign changed while you were looking at it. Reload and try again.",
             "missing": "This campaign no longer exists."
+          },
+          "evidenceUnavailableTitle": "Sending has not been confirmed",
+          "evidenceUnavailableDescription": "Provena records that this campaign was launched. It does not record what any mailbox released, sent or had delivered, so this card cannot show today's counts or confirm that an email has gone out.",
+          "controlsUnavailable": "The sequence could not be read, so pausing and resuming are unavailable here. Reload the page; nothing has been changed.",
+          "paused": {
+            "description": "Nothing is sending while this campaign is paused.",
+            "alertTitle": "Paused to edit — nothing is sending",
+            "alertDescription": "Edit the copy on the Sequence card above, or resume as it is. Candidates who enter the sequence after you resume receive the version stored now.",
+            "enrolmentUnavailable": "How many candidates are already part-way through the sequence is not recorded yet, so this card cannot say who a change to the copy reaches."
+          },
+          "resume": {
+            "action": "Resume",
+            "pending": "Resuming…",
+            "unavailableVersion": "The current sequence version could not be read, so this campaign cannot be resumed from here."
+          },
+          "stopped": {
+            "description": "This role is archived, so nothing can be launched.",
+            "alertTitle": "Stopped — role archived",
+            "alertDescription": "Archiving the role stopped its campaign and left its sending domain and mailboxes attached. Provena has recorded the stop; nothing here confirms what the sending provider did with any candidate already in the sequence."
           }
         },
         "editMailbox": {
@@ -2689,7 +2694,9 @@
             "nothingToRetire": "This role has no sending domain to retire. Reload the page.",
             "invalid": "The domain could not be retired. Reload the page and try again."
           }
-        }
+        },
+        "archivedTitle": "This role is archived",
+        "archivedDescription": "Its sending domain and mailboxes stay attached and dormant. Nothing can be ordered or changed here until the role is active again."
       }
     },
     "Triage": {
