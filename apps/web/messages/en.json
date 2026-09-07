@@ -1749,7 +1749,8 @@
           "manual": "Added by hand",
           "not_interested": "Not interested",
           "other": "Other",
-          "unsubscribe": "Unsubscribed"
+          "unsubscribe": "Unsubscribed",
+          "complaint": "Spam complaint"
         },
         "dialog": {
           "title": "Add to suppression list",
@@ -1995,7 +1996,48 @@
         "noMembers": "No candidates have been published into this campaign.",
         "enrichmentUnavailable": "Enrichment details could not be loaded. Stored membership states remain visible; no failure or retry is inferred.",
         "sendingUnavailable": "Sending details could not be loaded. Sequence progress and reply outcomes are unavailable.",
-        "unmatchedReplies": "{count, plural, one {# email reply awaits a match.} other {# email replies await a match.}} Reply matching is not available here yet."
+        "unmatchedReplies": "{count, plural, one {# email reply awaits a match.} other {# email replies await a match.}} Reply matching is not available here yet.",
+        "publish": {
+          "title": "Publish candidates",
+          "description": "Choose candidates from the Ready pool. Suppression and eligibility are checked again when you confirm.",
+          "close": "Close",
+          "loading": "Loading the Ready pool",
+          "poolUnavailable": "The Ready pool could not be loaded — nothing was published.",
+          "selectAll": "Select all",
+          "clear": "Clear selection",
+          "selected": "{count, plural, one {# candidate selected} other {# candidates selected}}",
+          "limit": "Publish up to 500 candidates at a time",
+          "candidates": "Ready candidates",
+          "empty": "The Ready pool is empty.",
+          "confirm": "Publish {count, plural, one {# candidate} other {# candidates}}",
+          "publishing": "Publishing…",
+          "retryCheck": "Retry to check",
+          "gateUnavailable": "The publish requirements could not be confirmed. Close and try again.",
+          "beforeLaunch": "Publishing runs paid enrichment on {count, plural, one {this candidate} other {these # candidates}} — it finds and verifies a personal email for each. No email is sent; sending starts at Launch.",
+          "afterLaunch": "Publishing runs paid enrichment on {count, plural, one {this candidate} other {these # candidates}} — it finds and verifies a personal email for each. Members with a verified email join the queue and are released under the daily cap.",
+          "candidateMeta": "{title} at {company}",
+          "tier": "Tier {tier, number}",
+          "otherRole": "Also in {role}’s campaign",
+          "suppressed": "Suppressed — cannot be published",
+          "suppressedBy": "Added by {name} · {date} · {reason}",
+          "memberUnavailable": "Member name unavailable",
+          "reasonUnavailable": "Suppression reason unavailable",
+          "exclusion": "{name} — {reason}",
+          "refusals": {
+            "client_review_required": "Client review needed before publishing — mark the current sequence as client-reviewed first.",
+            "role_brain_not_approved": "Approve the Role Brain before publishing.",
+            "campaign_not_found": "Draft or write the sequence first.",
+            "check_unavailable": "Could not confirm the suppression list; nothing was published.",
+            "idempotency_conflict": "This publish was already confirmed with a different selection; close and open the dialog again.",
+            "nothing_published": "Nothing was published.",
+            "campaign_archived": "This Role is archived. Candidates cannot be published.",
+            "role_not_found": "This Role is no longer available. Candidates cannot be published.",
+            "actor_forbidden": "Your membership could not be confirmed. Reload the page.",
+            "invalid_request": "Publishing is unavailable right now — nothing was published.",
+            "precommit_unavailable": "Publishing is unavailable right now — nothing was published.",
+            "outcome_unknown": "We could not confirm whether these candidates were published. Retry to check."
+          }
+        }
       },
       "actions": {
         "addSuppression": "Add suppression",
