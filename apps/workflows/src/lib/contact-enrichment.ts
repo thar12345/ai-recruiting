@@ -10,7 +10,7 @@ import {
   type CrustAccountDiscoveryOptions,
 } from "@provena/integrations/outreach/crust";
 
-/** Inert composition only. CE-06 owns scheduled probes and persisted health. */
+/** Construction is inert; both callers require the shared protected M5 probe lease. */
 export function createContactEnrichmentDiscovery(
   config: Pick<WorkflowsConfig, "crustDataApiKey">,
   options: Omit<CrustAccountDiscoveryOptions, "apiKey">,

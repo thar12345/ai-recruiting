@@ -47,6 +47,65 @@ type Case = Readonly<{
 }>;
 const cases: readonly Case[] = [
   {
+    name: "connection read",
+    invoke: (db) =>
+      db.loadEnrichmentConnectionSummary({
+        actorMemberId: id,
+        actorAuthUserId: token,
+      }),
+    result: null,
+    sql: "load_enrichment_connection_summary",
+    runtime: "web",
+  },
+  {
+    name: "discovery reserve",
+    invoke: (db) =>
+      db.reserveEnrichmentDiscoveryProbe({
+        probeToken: token,
+        correlationId: id,
+        requestedAt: "2026-09-07T10:00:00.000Z",
+      }),
+    result: { outcome: "stale" },
+    sql: "reserve_enrichment_discovery_probe",
+    runtime: "worker",
+  },
+  {
+    name: "discovery settle",
+    invoke: (db) =>
+      db.settleEnrichmentDiscoveryProbe({
+        connectionId: id,
+        probeToken: token,
+        correlationId: request,
+        observation: {
+          schemaVersion: 1,
+          observedAt: "2026-09-07T10:00:00.000Z",
+          status: "disconnected",
+          errorCode: "provider_not_configured",
+          admissionProof: null,
+          observedAccess: null,
+          creditsRemaining: null,
+          retryAfterMs: null,
+          billingEvidence: null,
+        },
+      }),
+    result: { outcome: "stale" },
+    sql: "record_provider_connection_probe",
+    runtime: "worker",
+  },
+  {
+    name: "discovery billing",
+    invoke: (db) =>
+      db.latchEnrichmentDiscoveryBilling({
+        connectionId: id,
+        correlationId: request,
+        discoveryStage: "credits",
+        creditsUsed: 1.25,
+      }),
+    result: { outcome: "latched" },
+    sql: "latch_enrichment_discovery_billing",
+    runtime: "worker",
+  },
+  {
     name: "register",
     invoke: (db) =>
       db.registerEnrichmentWork({

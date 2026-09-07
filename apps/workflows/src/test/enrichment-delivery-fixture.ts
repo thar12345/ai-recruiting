@@ -49,6 +49,25 @@ export function enrichmentFixture(count = 1, generation = 0) {
       requestOutboxId,
     }));
   const database = {
+    reserveEnrichmentDiscoveryProbe: vi
+      .fn<EnrichPublicationDatabase["reserveEnrichmentDiscoveryProbe"]>()
+      .mockImplementation(async (command) => ({
+        outcome: "admitted",
+        lease: {
+          connectionId: enrichmentTestId(55),
+          probeToken: command.probeToken,
+          startedAt: command.requestedAt,
+          expiresAt: new Date(
+            Date.parse(command.requestedAt) + 30_000,
+          ).toISOString(),
+        },
+      })),
+    settleEnrichmentDiscoveryProbe: vi
+      .fn<EnrichPublicationDatabase["settleEnrichmentDiscoveryProbe"]>()
+      .mockResolvedValue({ outcome: "recorded" }),
+    latchEnrichmentDiscoveryBilling: vi
+      .fn<EnrichPublicationDatabase["latchEnrichmentDiscoveryBilling"]>()
+      .mockResolvedValue({ outcome: "latched" }),
     loadEnrichmentIntent: vi
       .fn<EnrichPublicationDatabase["loadEnrichmentIntent"]>()
       .mockResolvedValue({ outcome: "available", intent }),
@@ -119,7 +138,28 @@ export function enrichmentFixture(count = 1, generation = 0) {
           tokenLimitRpm: null,
           creditsRemaining: null,
         },
-        receipts: [],
+        receipts: [
+          {
+            endpoint: "permissions",
+            httpStatus: 200,
+            metadata: {
+              creditsUsed: null,
+              requestId: null,
+              retryAfterMs: null,
+              rateRemaining: null,
+            },
+          },
+          {
+            endpoint: "credits",
+            httpStatus: 200,
+            metadata: {
+              creditsUsed: null,
+              requestId: null,
+              retryAfterMs: null,
+              rateRemaining: null,
+            },
+          },
+        ],
       }),
   } satisfies ContactEnrichmentDiscoveryPort;
   return {

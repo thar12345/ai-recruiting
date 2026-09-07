@@ -28,6 +28,7 @@ import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-o
 import { createInngestClient } from "../../../inngest/client";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
+import { createContactEnrichmentDiscovery } from "../../../lib/contact-enrichment";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
@@ -84,6 +85,9 @@ function createHandlers(config: WorkflowsConfig) {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
   });
+  const enrichmentDiscovery = createContactEnrichmentDiscovery(config, {
+    fetchApi: fetch,
+  });
   const strategyAi = createStrategyAiPorts(config);
   const enrichment = createEnrichmentMemberProvider(config, {
     fetchApi: fetch,
@@ -105,10 +109,14 @@ function createHandlers(config: WorkflowsConfig) {
         createRespondToStrategyMessage(client, database, strategyAi.agent),
         createRefreshCompanyBrains(client, database),
         createEnrichCampaignMember(client, database, enrichment),
-        // CE06 must install the persisted discovery/billing gate before this
-        // parent's default unavailable discovery can be replaced by a live port.
-        createEnrichPublication(client, database),
-        createReconcileProvider(client, database, sendingInfrastructure),
+        createEnrichPublication(client, database, enrichmentDiscovery),
+        createReconcileProvider(
+          client,
+          database,
+          sendingInfrastructure,
+          undefined,
+          enrichmentDiscovery,
+        ),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createDraftCampaignCopy(
           client,

@@ -4,6 +4,9 @@ import { cron, type Inngest } from "inngest";
 
 import {
   syncSendingInfrastructure,
+  unavailableContactEnrichmentDiscovery,
+  type ContactEnrichmentDiscoveryPort,
+  type EnrichmentDiscoveryProbePort,
   type OperatorAlertPort,
   type SendingInfrastructurePort,
   type SendingSyncCounts,
@@ -19,6 +22,7 @@ import {
 
 import { workflowsLogger } from "../observability";
 import type { EnrichmentDeliveryDatabase } from "./enrichment-delivery";
+import { probeEnrichmentConnection } from "./enrichment-connection-probe";
 import { recoverEnrichmentDeliveries } from "./enrichment-recovery";
 
 /**
@@ -48,7 +52,8 @@ export interface ReconcileProviderDependencies {
 export type ReconcileProviderDatabase = OperatorAlertPort &
   ProviderEffectStore &
   SendingSyncDatabaseStore &
-  EnrichmentDeliveryDatabase;
+  EnrichmentDeliveryDatabase &
+  EnrichmentDiscoveryProbePort;
 
 const productionDependencies: ReconcileProviderDependencies = Object.freeze({
   correlationId: randomUUID,
@@ -78,6 +83,7 @@ export function createReconcileProvider(
   database: ReconcileProviderDatabase,
   provider: SendingInfrastructurePort | null,
   dependencies: ReconcileProviderDependencies = productionDependencies,
+  discovery: ContactEnrichmentDiscoveryPort = unavailableContactEnrichmentDiscovery,
 ) {
   return inngest.createFunction(
     {
@@ -95,7 +101,25 @@ export function createReconcileProvider(
         step,
         dependencies.correlationId(),
       );
-      const summary = await step.run(
+      // Schedule independently: either provider can checkpoint while the other
+      // retries. Only Crust's retained safe settlement can retry, never its HTTP.
+      const crustProbe = (async () => {
+        const correlation = await step.run(
+          "checkpoint-crust-probe-correlation",
+          async () => dependencies.correlationId(),
+        );
+        return probeEnrichmentConnection(
+          database,
+          discovery,
+          step,
+          correlation,
+          {
+            now: dependencies.now,
+            createProbeToken: dependencies.correlationId,
+          },
+        );
+      })();
+      const sendingProbe = step.run(
         "sync-sending-infrastructure",
         async (): Promise<SendingSyncCounts> => {
           try {
@@ -123,7 +147,12 @@ export function createReconcileProvider(
           }
         },
       );
+      const [crust, summary] = await Promise.all([crustProbe, sendingProbe]);
       await step.run("record-provider-reconcile-summary", () => {
+        workflowsLogger.info(
+          { outcome: crust.outcome },
+          "enrichment_discovery_completed",
+        );
         workflowsLogger.info(
           {
             outcome: enrichment.outcome,

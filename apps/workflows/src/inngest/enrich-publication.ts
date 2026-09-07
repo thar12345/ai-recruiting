@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { eventType, type Inngest } from "inngest";
 
 import {
@@ -7,6 +8,7 @@ import {
   parseRegisterEnrichmentWorkResult,
   unavailableContactEnrichmentDiscovery,
   type ContactEnrichmentDiscoveryPort,
+  type EnrichmentDiscoveryProbePort,
   type EnrichmentIntentReadPort,
   type EnrichmentWorkPort,
   type HaltEnrichmentBatchCommand,
@@ -19,6 +21,11 @@ import {
   type EnrichmentDeliverySteps,
 } from "./enrichment-delivery";
 
+import {
+  probeEnrichmentConnection,
+  type EnrichmentConnectionProbeResult,
+} from "./enrichment-connection-probe";
+
 export const publicationEnrichmentRequestedEvent = eventType(
   "provena/publication.enrich.requested.v1",
   { schema: publicationEnrichmentRequestedEnvelopeSchema, version: "1" },
@@ -26,6 +33,7 @@ export const publicationEnrichmentRequestedEvent = eventType(
 
 export type EnrichPublicationDatabase = EnrichmentDeliveryDatabase &
   EnrichmentIntentReadPort &
+  EnrichmentDiscoveryProbePort &
   Pick<EnrichmentWorkPort, "registerEnrichmentWork" | "haltEnrichmentBatch">;
 
 type ProbeDisposition =
@@ -35,70 +43,46 @@ type ProbeDisposition =
       errorCode: HaltEnrichmentBatchCommand["errorCode"];
     }>;
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function nullableNonnegative(value: unknown) {
-  return (
-    value === null ||
-    (typeof value === "number" && Number.isFinite(value) && value >= 0)
-  );
-}
-
-/** Reduce provider observations inside the step; none are durable step output. */
-function probeDisposition(value: unknown): ProbeDisposition {
-  if (!record(value)) return { outcome: "halt", errorCode: "dispatch_failed" };
-  if (!Array.isArray(value.receipts) || value.receipts.length > 2)
-    return { outcome: "halt", errorCode: "dispatch_failed" };
-  for (const receipt of value.receipts) {
-    if (
-      !record(receipt) ||
-      !record(receipt.metadata) ||
-      !nullableNonnegative(receipt.metadata.creditsUsed)
-    )
-      return { outcome: "halt", errorCode: "dispatch_failed" };
-    if (
-      typeof receipt.metadata.creditsUsed === "number" &&
-      receipt.metadata.creditsUsed > 0
-    )
-      return { outcome: "halt", errorCode: "provider_discovery_billed" };
-  }
-  if (value.outcome === "available" && record(value.value)) {
-    const account = value.value;
-    if (
-      account.personalEmailGranted !== true ||
-      account.personalEmailStatusGranted !== true ||
-      !nullableNonnegative(account.creditsRemaining) ||
-      !nullableNonnegative(account.effectiveRateLimitRpm) ||
-      !nullableNonnegative(account.tokenLimitRpm)
-    )
-      return { outcome: "halt", errorCode: "dispatch_failed" };
-    if (account.creditsRemaining === 0)
+/** Safe M5 observation only: no direct parent discovery can bypass the shared gate. */
+function probeDisposition(
+  value: EnrichmentConnectionProbeResult,
+): ProbeDisposition {
+  if (value.outcome === "billing_stopped")
+    return { outcome: "halt", errorCode: "provider_discovery_billed" };
+  if (value.outcome === "revoked")
+    return { outcome: "halt", errorCode: "provider_authentication_failed" };
+  if (value.outcome === "current")
+    return value.proof.effectiveRateLimitRpm === 0 ||
+      value.proof.tokenLimitRpm === 0
+      ? { outcome: "deferred" }
+      : { outcome: "ready" };
+  if (value.outcome !== "recorded" && value.outcome !== "refused")
+    return { outcome: "deferred" };
+  if (value.outcome === "recorded") {
+    if (value.observation.creditsRemaining === 0)
       return { outcome: "halt", errorCode: "provider_credits_exhausted" };
-    if (account.effectiveRateLimitRpm === 0 || account.tokenLimitRpm === 0)
+    if (value.observation.status === "connected")
+      return value.observation.admissionProof?.effectiveRateLimitRpm === 0 ||
+        value.observation.admissionProof?.tokenLimitRpm === 0
+        ? { outcome: "deferred" }
+        : { outcome: "ready" };
+  }
+  const errorCode =
+    value.outcome === "refused" ? value.errorCode : value.observation.errorCode;
+  switch (errorCode) {
+    case "provider_not_configured":
+    case "provider_authentication_failed":
+    case "provider_credits_exhausted":
+    case "provider_not_entitled":
+    case "provider_discovery_billed":
+      return { outcome: "halt", errorCode };
+    case "provider_rate_limited":
+    case "provider_unavailable":
+    case "provider_timeout":
       return { outcome: "deferred" };
-    return { outcome: "ready" };
+    default:
+      return { outcome: "halt", errorCode: "dispatch_failed" };
   }
-  if (value.outcome === "failed") {
-    if (value.errorCode === "provider_discovery_billed")
-      return { outcome: "halt", errorCode: "provider_discovery_billed" };
-    if (value.creditsRemaining === 0)
-      return { outcome: "halt", errorCode: "provider_credits_exhausted" };
-    switch (value.errorCode) {
-      case "provider_not_configured":
-      case "provider_authentication_failed":
-      case "provider_credits_exhausted":
-      case "provider_not_entitled":
-      case "provider_discovery_billed":
-        return { outcome: "halt", errorCode: value.errorCode };
-      case "provider_rate_limited":
-      case "provider_unavailable":
-      case "provider_timeout":
-        return { outcome: "deferred" };
-    }
-  }
-  return { outcome: "halt", errorCode: "dispatch_failed" };
 }
 
 export type EnrichPublicationSummary = Readonly<{
@@ -112,9 +96,8 @@ export type EnrichPublicationSummary = Readonly<{
 
 /**
  * Bounded durable fanout only. No paid executor is available to this function.
- * CE06 must install its persisted billed-discovery gate before production
- * composition can inject network discovery. Available discovery cannot clear a
- * prior hold or manufacture M5 admission proof; M4 still checks both on claim.
+ * Shared M5 admission precedes any network discovery. Available discovery cannot
+ * clear a prior batch hold; M4 checks fresh proof and lifecycle again on claim.
  */
 export async function enrichPublication(
   database: EnrichPublicationDatabase,
@@ -122,6 +105,7 @@ export async function enrichPublication(
   eventData: unknown,
   discovery: ContactEnrichmentDiscoveryPort = unavailableContactEnrichmentDiscovery,
   now: () => Date = () => new Date(),
+  createProbeToken: () => string = randomUUID,
 ): Promise<EnrichPublicationSummary> {
   const counts = {
     acknowledged: 0,
@@ -196,20 +180,18 @@ export async function enrichPublication(
       return summary("unavailable");
     workItemCount = registered.workItemCount;
     if (workItemCount === 0) return summary("completed");
+    const disposition = probeDisposition(
+      await probeEnrichmentConnection(
+        database,
+        discovery,
+        steps,
+        canonical.correlationId,
+        { now, createProbeToken },
+      ),
+    );
     const preflight = await steps.run(
       "check-enrichment-discovery",
       async () => {
-        let disposition: ProbeDisposition;
-        try {
-          disposition = probeDisposition(
-            await discovery.discover({
-              correlationId: canonical.correlationId,
-              deadline: new Date(now().getTime() + 10_000),
-            }),
-          );
-        } catch {
-          return "deferred";
-        }
         if (disposition.outcome !== "halt") return disposition.outcome;
         try {
           const halted = parseHaltEnrichmentBatchResult(

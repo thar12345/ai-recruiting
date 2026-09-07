@@ -13,6 +13,12 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
+  it("M5 expands MAX without raising web, worker or shared runtime minima", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260907085155");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260907051537");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260907053807");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260907053807");
+  });
   it.each([
     {
       currentRevision: MIN_SCHEMA_REVISION,

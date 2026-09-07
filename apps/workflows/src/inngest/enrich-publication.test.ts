@@ -54,12 +54,12 @@ describe("publication enrichment fanout", () => {
     );
     expect(
       [...s.persisted.values()].some((value) =>
-        JSON.stringify(value).includes("creditsRemaining"),
+        /requestId|httpStatus|receipts|profileUrl/.test(JSON.stringify(value)),
       ),
     ).toBe(false);
   });
 
-  it("fans out all 500 explicit members in five pages and at most 518 durable steps", async () => {
+  it("fans out all 500 explicit members in five pages and at most 521 durable steps", async () => {
     const f = enrichmentFixture(500);
     const s = enrichmentSteps();
     const result = await enrichPublication(
@@ -76,7 +76,7 @@ describe("publication enrichment fanout", () => {
     expect(f.database.listEnrichmentWork).toHaveBeenCalledTimes(5);
     expect(
       s.steps.run.mock.calls.length + s.steps.sendEvent.mock.calls.length,
-    ).toBe(518);
+    ).toBe(521);
     expect(new Set(s.events.map((event) => event.id)).size).toBe(500);
     expect(s.events.map((event) => event.data)).toHaveLength(500);
   });
@@ -189,7 +189,21 @@ describe("publication enrichment fanout", () => {
         errorCode,
         observedAccess: null,
         creditsRemaining: null,
-        receipts: [],
+        receipts:
+          errorCode === "provider_discovery_billed"
+            ? [
+                {
+                  endpoint: "permissions",
+                  httpStatus: 200,
+                  metadata: {
+                    creditsUsed: 1.25,
+                    requestId: null,
+                    retryAfterMs: null,
+                    rateRemaining: null,
+                  },
+                },
+              ]
+            : [],
       });
       expect(
         await enrichPublication(f.database, s.steps, f.envelope, f.discovery),
@@ -232,7 +246,7 @@ describe("publication enrichment fanout", () => {
     },
   );
 
-  it("keeps production discovery unavailable until the durable CE06 discovery gate exists", async () => {
+  it("records disconnected and holds the batch when no discovery provider is configured", async () => {
     const f = enrichmentFixture();
     expect(
       await enrichPublication(f.database, enrichmentSteps().steps, f.envelope),
@@ -277,7 +291,28 @@ describe("publication enrichment fanout", () => {
           effectiveRateLimitRpm: null,
           tokenLimitRpm: null,
         },
-        receipts: [],
+        receipts: [
+          {
+            endpoint: "permissions",
+            httpStatus: 200,
+            metadata: {
+              creditsUsed: null,
+              requestId: null,
+              retryAfterMs: null,
+              rateRemaining: null,
+            },
+          },
+          {
+            endpoint: "credits",
+            httpStatus: 200,
+            metadata: {
+              creditsUsed: null,
+              requestId: null,
+              retryAfterMs: null,
+              rateRemaining: null,
+            },
+          },
+        ],
       });
       expect(
         await enrichPublication(
