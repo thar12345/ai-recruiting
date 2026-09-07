@@ -132,3 +132,13 @@ export {
   createRoleIntakeRepository,
   type RoleIntakeQueryExecutor,
 } from "./role-intake-repository.ts";
+
+export {
+  createCampaignPublicationRepository,
+  type CampaignPublicationQueryExecutor,
+} from "./campaign-publication-repository.ts";
+export {
+  createCampaignMembersRepository,
+  type CampaignMembersReadTransaction,
+  type CampaignMembersOptionalReaderFactories,
+} from "./campaign-members-repository.ts";

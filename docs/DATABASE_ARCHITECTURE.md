@@ -148,7 +148,7 @@ The catalog is intentionally normalized and represents the full PRD-capable V1. 
 | Brains and AI                  | `company_brains`, `company_brain_versions`, `company_brain_items`, `company_brain_sources`, `role_brains`, `role_brain_versions`, `role_brain_items`, `role_brain_item_evidence`, `role_brain_approvals`, `ai_prompt_versions`, `ai_runs`, `ai_run_sources`                                                                                                                                                                                                                                                                                                                                   |
 | Sourcing and review            | `strategies`, `strategy_versions`, `strategy_criteria`, `strategy_content_sources`, `strategy_approvals`, `strategy_ai_submission_policies`, `strategy_ai_submission_buckets`, `strategy_generation_jobs`, `strategy_expansion_proposals`, `strategy_feedback_reviews`, `strategy_feedback_review_inputs`, `sourcing_runs`, `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights`, `candidacies`, `sourcing_run_results`, `candidate_evaluations`, `criterion_evaluations`, `review_actions`, `review_bulk_operations`, `candidate_state_events`, `feedback_events` |
 | Contact safety                 | `contact_methods`, `enrichment_attempts`, `company_suppressions`, `company_suppression_identifiers`, `suppression_events`, `contact_safety_subjects`, `contact_safety_checks`                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Outreach                       | `sending_policy`, `sending_domains`, `sending_inboxes`, `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_copy_drafts`, `campaign_publication_batches`, `campaign_memberships`, `sequence_enrollments`, `sequence_step_executions`                                                                                                                                                                                                                                                                                                                                                |
+| Outreach                       | `sending_policy`, `sending_domains`, `sending_inboxes`, `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_copy_drafts`, `campaign_publication_batches`, `campaign_batch_dismissals`, `campaign_memberships`, `sequence_enrollments`, `sequence_step_executions`                                                                                                                                                                                                                                                                                                                   |
 | Messaging and client decisions | `conversations`, `messages`, `message_participants`, `message_delivery_events`, `replies`, `reply_label_events`, `triage_edge_cases`, `message_drafts`, `message_draft_sources`, `submissions`, `submission_decisions`                                                                                                                                                                                                                                                                                                                                                                        |
 | Integrations                   | `provider_connections`, `slack_installations`, `slack_channels`, `provider_object_mappings`, `integration_sync_cursors`, `oauth_states`                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Reliability                    | `webhook_dedupe_keys`, `webhook_inbox`, `outbox_events`, `idempotency_records`, `job_runs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -848,6 +848,22 @@ differently as it is an invention, and refusing on it would refuse good copy.
 
 One explicit CPL confirmation. Columns: `id`, `campaign_id`, `campaign_version_id`, `published_by_member_id`, `idempotency_key`, `confirmed_at`, `created_at`. UQ `(campaign_id, idempotency_key)`. This row proves publication was human-initiated rather than a side effect of approval.
 
+Revision `20260907023923_publish_campaign_members` adds a required canonical
+`request_hash` and immutable schema-versioned `excluded_json`. The protected
+command derives the UUID-sorted selection hash itself and replays only the same
+selection under the same key. It locks current approval and contact safety,
+then commits the batch, Memberships, Membership-sourced pipeline events and one
+IDs-only enrichment intent together. The web Publish action and enrichment
+consumer are not wired yet. Existing synthetic batch hashes are backfilled
+without inventing new operational intent.
+
+`campaign_batch_dismissals` records one acknowledgement per `(batch_id, member_id)`
+with `dismissed_at`, preserving the immutable batch. It is default-deny, read
+through scoped protected functions, and included in the backup projection.
+Ready/Members/batch reads use one repeatable-read, read-only adapter connection;
+whole-campaign summary operands are independent of page rows, and each optional
+read has a savepoint so its failure does not abort the base result.
+
 #### `campaign_memberships`
 
 One published Candidacy in a Campaign.
@@ -869,7 +885,7 @@ One published Candidacy in a Campaign.
 
 The unused `personalized_hook` and `personalization_ai_run_id` columns were removed by `20260907020840_member_blocked_reason`. One sequence is drafted per Role; a Membership carries no copy of its own. The closed blocked reasons are `suppressed`, `send_check_blocked`, `send_check_unavailable`, `lead_rejected` and `email_bounced`. A blocked Membership requires a reason, and `email_bounced` requires its selected Contact Method to be cleared. Other blocked reasons preserve the selection without asserting that the address is safe to send. Company suppression now writes `suppressed` with the blocked status. These constraints create no publication command or enrichment/send path.
 
-Composite FKs bind Campaign to Role, Candidacy to Role/Person, and the selected Contact Method to Person; the publication batch and version must belong to the same Campaign. Indexes: `(campaign_id, status)`, `(candidacy_id)`. Creating a Membership and transitioning the Candidacy to `published` are one transaction. Enrichment starts only from the resulting outbox event.
+Composite FKs bind Campaign to Role, Candidacy to Role/Person, and the selected Contact Method to Person; the publication batch and version must belong to the same Campaign. Indexes: `(campaign_id, status)`, `(candidacy_id)`. Creating a Membership and transitioning the Candidacy to `published` are one transaction. The transition command requires its exact Membership source, preventing direct publication without membership. The resulting outbox intent is registered; its enrichment consumer remains separate work.
 
 #### `sequence_enrollments`
 
@@ -1267,6 +1283,16 @@ execute; the four worker functions and the for-Role request are its own owner's.
 `check_sending_domain_availability(actor_member_id, actor_auth_user_id, domain_name)` answers whether Provena has already ordered a name, from Provena's own rows only. **Nothing calls it.** The Setup Sending dialog's availability check goes to the provider through the workflows app's internal route instead, because a name free in our records can still be registered to someone else. The function and its adapter are kept rather than deleted while whether to wire it is decided; it is not evidence that a Provena-side check runs.
 
 `launch_campaign(...)` reads the Role's mailboxes through its domain and asks whether **any** of them can send, not whether one named mailbox can (V1-OUT-4, unchanged as a hard block; the operands and thresholds of V1-OUT-27 are unchanged too). A Role with one warm mailbox launches at one mailbox's worth of capacity rather than waiting for the other two, and a mailbox added later warms without blocking a running campaign. When nothing is sendable the refusal is computed against the mailbox closest to ready, so the CPL is told the operand they are actually waiting on. `effective_daily_cap` returned by the function is `sending_policy.inbox_daily_send_cap` times the sendable count. Its `sequence_version` gate reads `app.campaign_steps` rather than the `current_version_id` pointer: the current version must carry at least two steps, a nonblank body on each, and a nonblank subject on the first, so a version with no copy in it is refused (A5, `20260904080000`).
+
+Revision `20260907051537_launch_requires_verified_email` restricts the
+`published_members` launch operand to memberships in `email_eligible` status.
+Its existing audit field `publishedMembers` records that eligible count. The
+protected sending summary replaces the former scalar count with
+`member_counts_json`, containing exactly `pending`, `eligible`, `linkedinOnly`,
+`blocked`, `enrolled` and `completed`; the application validates
+all six counts before deriving a total. The command retains its other gates,
+authorization, lock/version handling and local write effects. No provider
+request or new outbox intent is added.
 
 Define privileged functions with an empty `search_path`, fully qualify every referenced object, revoke `EXECUTE` from `PUBLIC`, `anon`, and `authenticated`, and grant it only to the runtime role that needs the command. Do not give application code permission to bypass them for protected columns.
 

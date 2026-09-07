@@ -98,7 +98,9 @@ supabase/
 │   ├── 20260906064416_seed_strategy_generation_prompt_v5.sql
 │   ├── 20260906070000_project_role_intake_setup.sql
 │   ├── 20260907020840_member_blocked_reason.sql
-│   └── 20260907045029_improve_strategy_filter_coverage.sql
+│   ├── 20260907023923_publish_campaign_members.sql
+│   ├── 20260907045029_improve_strategy_filter_coverage.sql
+│   └── 20260907051537_launch_requires_verified_email.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -125,7 +127,12 @@ supabase/
 │   ├── 30_strategy_generation_prompt_v2.test.sql
 │   ├── 31_strategy_generation_prompt_v3.test.sql
 │   ├── 32_strategy_agent_prompt_v2.test.sql
-│   └── 33_strategy_generation_prompt_v4.test.sql
+│   ├── 33_strategy_generation_prompt_v4.test.sql
+│   ├── ...                           # reviewed campaign/Strategy suites through 36
+│   ├── 37_member_blocked_reason.test.sql
+│   ├── 38_publish_campaign_members.test.sql
+│   ├── 39_launch_requires_verified_email.test.sql
+│   └── 51_strategy_generation_prompt_v6.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
@@ -411,10 +418,13 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260907045029`, which adds the inactive Strategy
-generation v6 Filter-coverage refinement. The preceding `20260907020840` adds
-dormant membership coherence and the publication safety phase. The web minimum stays `20260906070000` for the
-persisted Role intake projection. The database runtime floor and worker minimum are
+The checked maximum and web minimum are `20260907051537`, which makes the
+Launch membership operand email-eligible and replaces the sending summary
+scalar with its exact six-status count object. The web runtime requires that
+new read shape. Protected publication and scoped snapshot reads remain at
+`20260907023923`. The intervening `20260907045029` adds the inactive
+Strategy generation v6 Filter-coverage refinement without changing those read
+contracts. The database runtime floor and worker minimum are
 `20260904200000`. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
 The web runtime also requires the exact-terminal retry command and recovery
@@ -1157,11 +1167,25 @@ Create the reusable infrastructure foundation in this order:
     copy columns and adding the publication safety phase. Existing Company
     suppression writes a coherent blocked reason; no Publish command, provider
     consumer or send path is activated. Only the checked maximum advances.
-33. the inactive Strategy generation prompt v6 in `20260907045029`, preserving
+33. the protected Publish revision `20260907023923`, adding immutable selection
+    hashes and exclusions, per-Member batch dismissal, atomic publication/replay,
+    normalized all-Person suppression matching and the Membership transition
+    source guard. Active-Member Ready/Members/batch reads support one read-only
+    snapshot with independent optional-read savepoints. The generic enrichment
+    intent is registered, but no public Publish action or consumer is wired.
+    Only the checked maximum advances; web, worker and database minima stay put.
+
+34. the inactive Strategy generation prompt v6 in `20260907045029`, preserving
     the reviewed schema and safety checks while requiring an explicit Role Brain
     inventory and fuller coverage of material schema-expressible search signals.
     Raw transcript text remains outside the worker input. Existing Strategies
     and historical canaries are not rewritten.
+
+35. the email-eligible Launch revision `20260907051537`, changing only the
+    membership gate operand and the protected summary count shape. The Launch
+    card reports empty, pending and ineligible pools distinctly. The checked
+    maximum and web minimum advance; worker and database minima remain
+    `20260904200000`. No provider or worker execution is added.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

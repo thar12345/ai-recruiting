@@ -10,6 +10,7 @@ import {
   type CampaignLaunchGate,
   type SendingPolicy,
   type OutreachSetupState,
+  type OutreachMemberCounts,
   type SendingDomainStatus,
   type ProposedSenderName,
   type SendingInboxReadiness,
@@ -74,7 +75,7 @@ export type RoleOutreachSetupSnapshot = Readonly<{
   hiringManagerName: string | null;
   inboxes: readonly SendingInboxSnapshot[];
   policy: SendingPolicy;
-  publishedMemberCount: number;
+  memberCounts: OutreachMemberCounts;
   roleId: string;
   roleTitle: string;
 }>;
@@ -282,7 +283,7 @@ export type RoleOutreachSetup = Readonly<{
   launchGates: readonly CampaignLaunchGate[];
   policy: SendingPolicy;
   proposedSenderName: ProposedSenderName | null;
-  publishedMemberCount: number;
+  memberCounts: OutreachMemberCounts;
   roleId: string;
   /** The inboxes this Role holds. Capacity and the gate read these. */
   /**
@@ -323,13 +324,13 @@ export function projectRoleOutreachSetup(
     campaignStatus: snapshot.campaign?.status ?? null,
     domainStatus: snapshot.domain?.status ?? null,
     inboxes,
-    publishedMemberCount: snapshot.publishedMemberCount,
+    memberCounts: snapshot.memberCounts,
   });
   const launch = evaluateCampaignLaunch({
     clientReviewedVersionId: snapshot.campaign?.clientReviewedVersionId ?? null,
     currentVersionId: snapshot.campaign?.currentVersionId ?? null,
     inbox: campaignInbox,
-    publishedMemberCount: snapshot.publishedMemberCount,
+    memberCounts: snapshot.memberCounts,
     sequenceIsSendable: snapshot.campaign?.sequenceIsSendable ?? false,
   });
 
@@ -344,7 +345,7 @@ export function projectRoleOutreachSetup(
     launchGates: launch.ok ? Object.freeze([]) : launch.unmet,
     policy: snapshot.policy,
     proposedSenderName,
-    publishedMemberCount: snapshot.publishedMemberCount,
+    memberCounts: snapshot.memberCounts,
     roleId: snapshot.roleId,
     roleTitle: snapshot.roleTitle,
     sendingCapacity,

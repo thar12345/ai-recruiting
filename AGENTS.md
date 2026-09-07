@@ -31,6 +31,13 @@ attestation, pause and resume are stored too, through
 `private.set_campaign_client_review`, `private.pause_campaign` and
 `private.resume_campaign`.
 
+Launch requires at least one campaign membership in `email_eligible` status.
+Pending, LinkedIn-only, blocked, enrolled and completed memberships cannot
+satisfy that operand. The protected sending summary returns the full six-status
+counts; the Launch card uses them to distinguish an empty pool, enrichment in
+progress and published candidates without a verified email. This gate records
+local campaign state only; no send worker or provider activation is added.
+
 A Role owns one live sending domain and up to three mailboxes on it, each
 mailbox carrying the person it sends as: a required first name, last name and
 title. Nothing is sent to Instantly as an account signature; Provena composes
@@ -221,6 +228,26 @@ Provena's own rows: `private.check_sending_domain_availability` exists and has
 an adapter, but nothing calls it, and it must not be described as the check the
 dialog performs.
 
+The protected Publish command now exists in PostgreSQL, but has no public web
+action. `private.publish_campaign_members` locks approval and contact-safety
+operands, checks exact-current client review, and writes one immutable batch,
+memberships awaiting enrichment, membership-sourced pipeline events and one IDs-only
+enrichment outbox intent atomically. Exact selection replay returns the prior
+batch; a changed selection under the same key is refused. The transition command
+requires the matching Membership source before a Candidacy can become published.
+Ready, Members and batch reads are active-Member scoped, and the Members adapter
+coordinates one repeatable-read, read-only connection with savepoints for
+independently unavailable reads. Counts and batch summaries remain available
+independently of page rows. The Outreach Members card reads that protected
+snapshot in its own loading/failure boundary, with 50-row pages, complete
+campaign totals and persisted batch/exclusion history. Per-Member batch dismissal
+survives reload and preserves that history. Pending rows refresh every twenty
+seconds while the tab is visible, with automatic refresh paused behind dialogs,
+sheets or a batch-dismissal write. Unavailable enrichment, export and sending
+detail stays labelled unavailable. Archived history is readable without mutation
+controls. No production candidate creation command, enrichment consumer or
+Publish button is wired yet.
+
 ### Roles home and the Role overview
 
 The Roles home is a read-only exception: its lifecycle tabs, event-derived
@@ -409,8 +436,12 @@ person writes through `private.apply_company_suppression` and
 `private.find_active_company_suppressions`. Applying suppression sets both the
 blocked Membership status and `blocked_reason = 'suppressed'`. Dormant Campaign
 Memberships now enforce the five closed blocked reasons and a cleared selection
-for `email_bounced`; the two unused personalization columns are removed. No
-Publish command, enrichment consumer or send path is activated by those checks.
+for `email_bounced`; the two unused personalization columns are removed.
+Publish and suppression share bounded SQL/TypeScript identifier normalization.
+Suppression finds every matching Person, holds the strong Company guard before
+sorted Person/contact-safety and descendant locks, and scopes Membership changes
+to that Company. The existing Person-wide dormant enrollment cascade still awaits Sending's final replacement;
+no provider stop or email-send path is activated here.
 The Company page's sending register
 is a read-only projection of the same stored domains and mailboxes the Outreach
 tab sets up; setup belongs to a Role, so the register records and never orders.
@@ -464,8 +495,16 @@ most two credits for a response that can match multiple people. The probe
 projects only validated shape, closed status tokens and synthetic replacements;
 raw contacts and request identifiers never enter its output or fixtures. No
 probe was executed for this slice, and no runtime or scheduler calls the tool.
-Other product mutations remain inactive
-until their feature-owned vertical slices land.
+
+An explicitly constructed, injected-fetch
+Instantly campaign adapter now implements `SendingCampaignPort` for campaign/day
+configuration, scoped lead control, webhook metadata and mail-page retrieval.
+Only synthetic tests select it; no production composition calls a campaign
+control or reply-sync consumer. Rich mail observations retain nullable provider
+links, and the compatibility `ReplySyncPort` factory is also unused in production.
+Physical cap/window, continuation, complaint and complete-history evidence remain
+release gates. Other product mutations remain inactive until their feature-owned
+vertical slices land.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

@@ -21,6 +21,15 @@ import {
 } from "../src/index.js";
 import { proposeSenderName, type SendingInboxSnapshot } from "@provena/domain";
 
+const emptyMemberCounts = Object.freeze({
+  pending: 0,
+  eligible: 0,
+  linkedinOnly: 0,
+  blocked: 0,
+  enrolled: 0,
+  completed: 0,
+});
+
 const actor: OutreachActor = Object.freeze({
   actorAuthUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
@@ -91,7 +100,7 @@ function snapshot(
       minimumHealthScore: 90,
       minimumWarmupHours: 96,
     }),
-    publishedMemberCount: 0,
+    memberCounts: emptyMemberCounts,
     roleId: "66666666-6666-4666-8666-666666666666",
     roleTitle: "Senior SDR",
     ...overrides,

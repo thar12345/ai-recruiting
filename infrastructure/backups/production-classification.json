@@ -18,6 +18,10 @@
       "disposition": "exported"
     },
     {
+      "disposition": "exported",
+      "name": "app.campaign_batch_dismissals"
+    },
+    {
       "name": "app.campaign_copy_drafts",
       "disposition": "exported"
     },

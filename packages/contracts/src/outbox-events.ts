@@ -169,12 +169,28 @@ export type RoleSendingMailboxRequestedEnvelope = z.infer<
   typeof roleSendingMailboxRequestedEnvelopeSchema
 >;
 
+/** Publish pins the batch and canonical initial outbox UUID; retries retain IDs-only lineage. */
+export const publicationEnrichmentRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type PublicationEnrichmentRequestedEnvelope = z.infer<
+  typeof publicationEnrichmentRequestedEnvelopeSchema
+>;
+
 export type OutboxEventName =
   | "provena/campaign-copy.draft.requested.v1"
   | "provena/company-brain.generate.requested.v1"
   | "provena/outbox.scan.requested.v1"
   | "provena/provider-command.execute.requested.v1"
   | "provena/provider.reconcile.requested.v1"
+  | "provena/publication.enrich.requested.v1"
   | "provena/role-brain.diff.requested.v1"
   | "provena/role-brain.generate.requested.v1"
   | "provena/role-sending.mailbox.requested.v1"
@@ -221,6 +237,11 @@ export const outboxEventRegistry: Readonly<
   "provena/provider.reconcile.requested.v1": Object.freeze({
     lane: "integration",
     schema: outboxEventEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/publication.enrich.requested.v1": Object.freeze({
+    lane: "integration",
+    schema: publicationEnrichmentRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/role-brain.diff.requested.v1": Object.freeze({

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { verifyPublicationDatabaseAccess } from "./verify-publication-database-access.ts";
 import { pathToFileURL } from "node:url";
 
 import {
@@ -1569,6 +1570,10 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       fail();
     }
 
+    await verifyPublicationDatabaseAccess(
+      resolveLocalDatabaseConnectionUrl(),
+      localWebDatabaseUrl,
+    );
     await verifyProviderEffects(owner, worker, createProviderEffectSubjectId);
     await verifySendingSync(owner, worker, sendingSyncFixture);
     await verifyProvisioning(owner, worker, provisioningFixture);

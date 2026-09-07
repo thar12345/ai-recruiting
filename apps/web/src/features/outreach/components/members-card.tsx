@@ -1,0 +1,293 @@
+"use client";
+
+import { useId, useState } from "react";
+import { useTranslations } from "next-intl";
+import { CircleAlertIcon, LockIcon, UsersIcon } from "lucide-react";
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import type {
+  MembersData,
+  MembersGate,
+  MembersSummary,
+  MembersView,
+} from "../members-view-model";
+import { LatestMembersBatch, MembersHistory } from "./members-batches";
+import { MembersRefresher, MembersRefreshProvider } from "./members-refresher";
+import { MembersCounts } from "./members-status";
+import { MembersTable } from "./members-table";
+
+const phaseKeys = {
+  working: "phase.working",
+  enriched: "phase.enriched",
+  attention: "phase.attention",
+  live: "phase.live",
+  unavailable: "phase.unavailable",
+} as const;
+
+function MembersSummaryLine({
+  summary,
+  gate,
+}: {
+  summary: MembersSummary;
+  gate: MembersGate;
+}) {
+  const t = useTranslations("Product.Outreach.members");
+  if (summary.kind === "archived")
+    return (
+      <p className="text-muted-foreground">
+        {t("summary.archived", { count: summary.total })}
+      </p>
+    );
+  if (summary.kind === "members")
+    return (
+      <div className="space-y-2">
+        <p className="font-medium">
+          {t("summary.members", { count: summary.total })}
+        </p>
+        <MembersCounts counts={summary.counts} />
+      </div>
+    );
+  if (gate === "no_sequence")
+    return <p className="text-muted-foreground">{t("summary.noSequence")}</p>;
+  if (gate === "review_needed")
+    return <p className="text-muted-foreground">{t("summary.reviewNeeded")}</p>;
+  if (summary.readyCount === null)
+    return (
+      <p className="text-muted-foreground">{t("summary.poolUnavailable")}</p>
+    );
+  return (
+    <p className="text-muted-foreground">
+      {summary.readyCount === 0
+        ? t("summary.poolEmpty")
+        : t("summary.poolWaiting", { count: summary.readyCount })}
+    </p>
+  );
+}
+
+function MembersBody({
+  view,
+  gate,
+  onDismissed,
+}: {
+  view: MembersView;
+  gate: MembersGate;
+  onDismissed: (batchId: string) => void;
+}) {
+  const t = useTranslations("Product.Outreach.members");
+  // Only the newest batch can be a banner. Dismissing it cannot resurrect an older batch.
+  const latest =
+    view.batches.status === "available" ? view.batches.value[0] : undefined;
+  return (
+    <div className="min-w-0 space-y-4">
+      {view.archived ? (
+        <Alert variant="info" role="status">
+          <AlertTitle>{t("archived")}</AlertTitle>
+        </Alert>
+      ) : null}
+      {view.campaignPaused && !view.archived ? (
+        <p className="font-medium">{t("campaignPaused")}</p>
+      ) : null}
+      {!view.archived && gate === "review_needed" ? (
+        <p className="text-muted-foreground">{t("reviewNeeded")}</p>
+      ) : null}
+      {!view.archived && gate === "unavailable" ? (
+        <p className="text-muted-foreground">{t("gateUnavailable")}</p>
+      ) : null}
+      {view.total === 0 ? (
+        <div className="space-y-2 rounded-lg border border-dashed p-5">
+          <UsersIcon
+            aria-hidden="true"
+            className="size-5 text-muted-foreground"
+          />
+          <p>
+            {gate === "no_sequence" && !view.archived
+              ? t("noSequence")
+              : view.summary.kind === "empty" &&
+                  view.summary.readyCount !== null
+                ? view.summary.readyCount > 0
+                  ? t("poolWaiting", { count: view.summary.readyCount })
+                  : t("poolEmpty")
+                : t("noMembers")}
+          </p>
+        </div>
+      ) : null}
+      {latest !== undefined && !view.archived ? (
+        <LatestMembersBatch
+          key={latest.id}
+          batch={latest}
+          roleId={view.roleId}
+          onDismissed={onDismissed}
+        />
+      ) : null}
+      {view.total > 0 ? (
+        <>
+          {view.preLaunch ? (
+            <div className="space-y-2 rounded-lg bg-muted/50 p-3">
+              <h4 className="type-label font-medium">{t("totals")}</h4>
+              <MembersCounts counts={view.totals} />
+            </div>
+          ) : null}
+          {!view.enrichmentAvailable ? (
+            <p className="type-caption text-muted-foreground">
+              {t("enrichmentUnavailable")}
+            </p>
+          ) : null}
+          {!view.preLaunch && !view.sendingAvailable ? (
+            <p className="type-caption text-muted-foreground">
+              {t("sendingUnavailable")}
+            </p>
+          ) : null}
+          {view.unmatchedReplies !== null && view.unmatchedReplies > 0 ? (
+            <p className="type-caption text-muted-foreground">
+              {t("unmatchedReplies", { count: view.unmatchedReplies })}
+            </p>
+          ) : null}
+          <MembersTable view={view} />
+        </>
+      ) : null}
+      <MembersHistory view={view} />
+    </div>
+  );
+}
+
+export function MembersCard({
+  data,
+  gate,
+}: {
+  data: MembersData;
+  gate: MembersGate;
+}) {
+  const t = useTranslations("Product.Outreach.members");
+  const sequenceT = useTranslations("Product.Outreach.sequence");
+  const headingId = useId();
+  const [dismissedBatchId, setDismissedBatchId] = useState<string | null>(null);
+  function onDismissed(batchId: string) {
+    setDismissedBatchId(batchId);
+    document.getElementById(headingId)?.focus({ preventScroll: true });
+  }
+  const phaseVariant =
+    data.status === "ready" &&
+    data.view.summary.kind === "members" &&
+    data.view.summary.phase === "attention"
+      ? "warning"
+      : "secondary";
+  const locked =
+    data.status === "ready" && !data.view.archived && gate === "brain_locked";
+  return (
+    <MembersRefreshProvider
+      pendingMembers={
+        data.status === "ready" &&
+        data.view.pending &&
+        !locked &&
+        !data.view.archived
+      }
+    >
+      <section
+        aria-labelledby={headingId}
+        className="min-w-0"
+        data-testid="members-card"
+      >
+        <Card size="sm" className="min-w-0">
+          <CardHeader className="min-w-0 gap-3">
+            <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+              <CardTitle>
+                <h3 id={headingId} tabIndex={-1} className="outline-offset-4">
+                  {t("title")}
+                </h3>
+              </CardTitle>
+              {!locked ? (
+                <MembersRefresher retry={data.status !== "ready"} />
+              ) : null}
+            </div>
+            {data.status === "ready" && !locked ? (
+              <>
+                <MembersSummaryLine summary={data.view.summary} gate={gate} />
+                {data.view.summary.kind === "members" ? (
+                  <Badge
+                    variant={phaseVariant}
+                    className="h-auto max-w-full whitespace-normal motion-reduce:transition-none"
+                  >
+                    {t(phaseKeys[data.view.summary.phase])}
+                  </Badge>
+                ) : data.view.archived ? (
+                  <Badge variant="secondary">{t("phase.archived")}</Badge>
+                ) : null}
+              </>
+            ) : null}
+          </CardHeader>
+          <CardContent className="min-w-0">
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className="sr-only"
+            >
+              {dismissedBatchId !== null ? (
+                <span key={dismissedBatchId}>{t("dismissedSuccess")}</span>
+              ) : null}
+            </div>
+            {data.status !== "ready" ? (
+              <Alert variant="destructive" role="alert">
+                <CircleAlertIcon aria-hidden="true" />
+                <AlertTitle>
+                  {data.status === "not_found"
+                    ? t("notFoundTitle")
+                    : t("unavailableTitle")}
+                </AlertTitle>
+                <AlertDescription>
+                  {data.status === "not_found"
+                    ? t("notFoundDescription")
+                    : t("unavailableDescription")}
+                </AlertDescription>
+              </Alert>
+            ) : locked ? (
+              <Alert variant="info" role="status">
+                <LockIcon aria-hidden="true" />
+                <AlertTitle>{sequenceT("brainLocked.title")}</AlertTitle>
+                <AlertDescription>
+                  {sequenceT("brainLocked.description")}
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <MembersBody
+                view={data.view}
+                gate={gate}
+                onDismissed={onDismissed}
+              />
+            )}
+          </CardContent>
+        </Card>
+      </section>
+    </MembersRefreshProvider>
+  );
+}
+
+export function MembersSkeleton() {
+  const t = useTranslations("Product.Outreach.members");
+  return (
+    <section aria-label={t("title")} aria-busy="true">
+      <Card size="sm">
+        <CardHeader>
+          <CardTitle>{t("title")}</CardTitle>
+          <Skeleton
+            className="h-4 w-2/3 motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <span className="sr-only">{t("loading")}</span>
+          {[0, 1, 2, 3, 4].map((row) => (
+            <Skeleton
+              key={row}
+              className="h-10 w-full motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          ))}
+        </CardContent>
+      </Card>
+    </section>
+  );
+}

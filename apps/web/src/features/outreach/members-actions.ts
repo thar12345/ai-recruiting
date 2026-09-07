@@ -1,0 +1,81 @@
+"use server";
+
+import "server-only";
+
+import { loadWebServerConfig } from "@provena/config/web-server";
+import { createDatabase, type Database } from "@provena/database";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+
+import { requireActiveMember } from "@/lib/auth/require-member";
+import type { MembersDismissalState } from "./members-action-state";
+
+const inputSchema = z.object({ roleId: z.uuid(), batchId: z.uuid() }).strict();
+
+/** A per-Member presentation acknowledgement, never a publication or sending command. */
+export async function dismissMembersBatchAction(
+  _previous: MembersDismissalState,
+  formData: FormData,
+): Promise<MembersDismissalState> {
+  const actor = await requireActiveMember();
+  const keys = Array.from(formData.keys()).filter(
+    (key) => !key.startsWith("$ACTION_"),
+  );
+  if (
+    keys.length !== 2 ||
+    keys.some((key) => formData.getAll(key).length !== 1)
+  )
+    return { status: "error", code: "invalid_request" };
+  const input = inputSchema.safeParse(
+    Object.fromEntries(keys.map((key) => [key, formData.get(key)])),
+  );
+  if (!input.success) return { status: "error", code: "invalid_request" };
+  let database: Database | undefined;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
+    const actorPair = {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+    };
+    const result = await database.loadCampaignMembersSnapshot({
+      ...actorPair,
+      roleId: input.data.roleId,
+      offset: 0,
+      limit: 1,
+    });
+    if (result.outcome === "actor_forbidden")
+      return { status: "error", code: "actor_forbidden" };
+    if (result.outcome === "role_not_found")
+      return { status: "error", code: "not_found" };
+    if (
+      result.outcome !== "loaded" ||
+      result.snapshot.batches.kind !== "available"
+    )
+      return { status: "error", code: "unavailable" };
+    if (result.snapshot.base.roleArchived)
+      return { status: "error", code: "archived" };
+    if (
+      !result.snapshot.batches.value.some(
+        (batch) => batch.batchId === input.data.batchId,
+      )
+    )
+      return { status: "error", code: "not_found" };
+    const dismissal = await database.dismissPublicationBatchSummary({
+      ...actorPair,
+      batchId: input.data.batchId,
+    });
+    if (
+      dismissal.outcome === "not_found" ||
+      dismissal.outcome === "actor_forbidden"
+    )
+      return { status: "error", code: dismissal.outcome };
+    revalidatePath(`/roles/${input.data.roleId}/outreach`);
+    return { status: "success", batchId: input.data.batchId };
+  } catch {
+    return { status: "error", code: "unavailable" };
+  } finally {
+    await database?.close().catch(() => undefined);
+  }
+}

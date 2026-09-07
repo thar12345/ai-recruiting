@@ -29,11 +29,11 @@ describe("schema compatibility", () => {
     expect(Object.isFrozen(result)).toBe(true);
   });
 
-  it("requires Role Brain diff recovery for the web runtime", () => {
+  it("requires the verified-email Launch counts for the web runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260904200000",
+          currentRevision: "20260907023923",
           minimumRuntimeRevision: MIN_SCHEMA_REVISION,
         },
         WEB_MIN_SCHEMA_REVISION,

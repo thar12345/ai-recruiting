@@ -311,6 +311,16 @@ function databaseHandle(
     startCompanyBrainGeneration: vi.fn(),
     submitMessage: vi.fn(),
     editCompanyBrain: vi.fn(),
+    publishCampaignMembers: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadReadyPool: vi.fn().mockResolvedValue({ outcome: "actor_forbidden" }),
+    dismissPublicationBatchSummary: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadCampaignMembersSnapshot: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
   } satisfies Database;
 }
 

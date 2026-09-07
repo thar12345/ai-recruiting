@@ -927,11 +927,30 @@ async function walkPipeline(
 
   for (const [index, state] of path.entries()) {
     const isOutcome = state === "cpl_rejected" || state === "client_passed";
+    const membershipId =
+      state === "published" ? fixtureId(`membership:${candidate.slug}`) : null;
+    if (membershipId !== null) {
+      await query(
+        `insert into app.campaign_memberships(id, campaign_id, campaign_version_id,
+        publication_batch_id, candidacy_id, role_id, person_id, status, published_at)
+        values($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid, $7::uuid, 'pending_enrichment', $8::timestamptz)`,
+        [
+          membershipId,
+          fixtureId("campaign:sr-sdr"),
+          fixtureId("campaign-version:sr-sdr-1"),
+          fixtureId("publication-batch:sr-sdr"),
+          candidacyId,
+          fixtureId(role.label),
+          fixtureId(`person:${candidate.slug}`),
+          timestamps[index] ?? now,
+        ],
+      );
+    }
     const result = await query(
       `select result.outcome
        from private.transition_candidate(
          $1::uuid, $2::app.candidate_pipeline_state, 'member', $3::uuid,
-         null, null, null, $4::text, null, $5::text, null, $6::timestamptz,
+         null, null, null, $4::text, $7::uuid, $5::text, null, $6::timestamptz,
          null, null, null
        ) as result`,
       [
@@ -941,6 +960,7 @@ async function walkPipeline(
         sourceTypeFor(state),
         isOutcome ? candidate.outcomeReason : null,
         timestamps[index] ?? now,
+        membershipId,
       ],
     );
     if (result.rows[0]?.outcome !== "transitioned") fail();
@@ -1009,6 +1029,7 @@ async function applySeed(query: QueryRunner, now: Date): Promise<SeedSummary> {
   await seedRoleBrain(query, now);
   await seedSendingInfrastructure(query, now);
 
+  const opened: { candidacyId: string; candidate: FixtureCandidate }[] = [];
   for (const candidate of candidates) {
     const snapshotId = await seedPerson(query, now, candidate);
     const candidacyId = await openCandidacy(
@@ -1018,6 +1039,32 @@ async function applySeed(query: QueryRunner, now: Date): Promise<SeedSummary> {
       candidate,
       snapshotId,
     );
+    opened.push({ candidacyId, candidate });
+  }
+
+  const published = opened.filter(({ candidate }) =>
+    pathTo(candidate.finalState).includes("published"),
+  );
+  if (published.length > 0) {
+    // Upstream-only owner fixture: one immutable batch, no publish command or
+    // outbox intent. Each later published transition names its actual member.
+    await query(
+      `insert into app.campaign_publication_batches(
+      id, campaign_id, campaign_version_id, published_by_member_id,
+      idempotency_key, confirmed_at, request_hash, excluded_json)
+      values($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'seed-membership-history', $5::timestamptz,
+        private.campaign_publication_request_hash($6::uuid[]), '{"schemaVersion":1,"excluded":[]}'::jsonb)`,
+      [
+        fixtureId("publication-batch:sr-sdr"),
+        fixtureId("campaign:sr-sdr"),
+        fixtureId("campaign-version:sr-sdr-1"),
+        fixtureId(cplMember.label),
+        daysAgo(now, 15),
+        published.map(({ candidacyId }) => candidacyId),
+      ],
+    );
+  }
+  for (const { candidacyId, candidate } of opened) {
     await walkPipeline(query, now, candidacyId, candidate);
     await seedFeedbackEvent(query, now, candidacyId, candidate);
   }

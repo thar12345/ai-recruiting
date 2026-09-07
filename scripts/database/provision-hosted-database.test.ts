@@ -462,10 +462,22 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260907020840",
   }),
   Object.freeze({
+    filename: "20260907023923_publish_campaign_members.sql",
+    name: "publish_campaign_members",
+    statements: Object.freeze(["select 67"]),
+    version: "20260907023923",
+  }),
+  Object.freeze({
     filename: "20260907045029_improve_strategy_filter_coverage.sql",
     name: "improve_strategy_filter_coverage",
-    statements: Object.freeze(["select 67"]),
+    statements: Object.freeze(["select 68"]),
     version: "20260907045029",
+  }),
+  Object.freeze({
+    filename: "20260907051537_launch_requires_verified_email.sql",
+    name: "launch_requires_verified_email",
+    statements: Object.freeze(["select 69"]),
+    version: "20260907051537",
   }),
 ]);
 
@@ -606,7 +618,7 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: "20260907045029",
+                current_revision: "20260907051537",
                 minimum_runtime_revision: "20260904200000",
               },
             ],
@@ -767,7 +779,7 @@ test("restricts the empty staging exception to the reviewed floor transition", a
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
     floor = "20260904200000";
-    revision = "20260907045029";
+    revision = "20260907051537";
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );

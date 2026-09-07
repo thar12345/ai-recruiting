@@ -1,6 +1,15 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+const emptyMemberCounts = Object.freeze({
+  pending: 0,
+  eligible: 0,
+  linkedinOnly: 0,
+  blocked: 0,
+  enrolled: 0,
+  completed: 0,
+});
+
 const mocks = vi.hoisted(() => ({
   addRoleSendingMailboxAction: vi.fn(),
   checkSendingDomainAction: vi.fn(),
@@ -125,7 +134,7 @@ function view(
     proposedInboxLocalParts: Object.freeze([] as const),
     proposedFirstName: "Sarah",
     proposedLastName: "Chen",
-    publishedMemberCount: 0,
+    memberCounts: emptyMemberCounts,
     roleId: "66666666-6666-4666-8666-666666666666",
     sendingCapacity: 15,
     state: "ready",
@@ -435,7 +444,7 @@ describe("SendingSetupCard", () => {
       <SendingSetupCard
         view={view({
           launchGates: Object.freeze([]),
-          publishedMemberCount: 22,
+          memberCounts: { ...emptyMemberCounts, eligible: 22 },
           state: "live",
         })}
       />,
@@ -672,6 +681,83 @@ describe("LaunchCard", () => {
     mocks.launchCampaignAction.mockReset();
   });
 
+  it.each([
+    [emptyMemberCounts, "No candidates published yet"],
+    [
+      { ...emptyMemberCounts, pending: 3, linkedinOnly: 2 },
+      "3 still finding an email",
+    ],
+    [
+      { ...emptyMemberCounts, linkedinOnly: 2, blocked: 1 },
+      "3 published, none eligible for email — export 2 LinkedIn-only candidates to HeyReach",
+    ],
+    [
+      { ...emptyMemberCounts, linkedinOnly: 1, blocked: 2 },
+      "3 published, none eligible for email — export 1 LinkedIn-only candidate to HeyReach",
+    ],
+  ] as const)(
+    "explains an unmet email gate without treating publication as eligibility %#",
+    (memberCounts, detail) => {
+      renderWithIntl(
+        <LaunchCard
+          view={view({
+            memberCounts,
+            launchGates: ["published_members"],
+            state: "published",
+          })}
+        />,
+      );
+      expect(badgeNamed(detail)).toBeVisible();
+      expect(screen.getByLabelText("Candidates published")).not.toBeChecked();
+      expect(
+        screen.getByRole("button", { name: "Launch campaign" }),
+      ).toBeDisabled();
+    },
+  );
+
+  it.each(["blocked", "enrolled", "completed"] as const)(
+    "does not imply %s members lack verified email or can all be exported",
+    (status) => {
+      renderWithIntl(
+        <LaunchCard
+          view={view({
+            memberCounts: { ...emptyMemberCounts, [status]: 2 },
+            launchGates: ["published_members"],
+            state: "published",
+          })}
+        />,
+      );
+      expect(badgeNamed("2 published, none eligible for email")).toBeVisible();
+      expect(screen.queryByText(/HeyReach/iu)).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Candidates published")).not.toBeChecked();
+      expect(
+        screen.getByRole("button", { name: "Launch campaign" }),
+      ).toBeDisabled();
+    },
+  );
+
+  it("shows the eligible count rather than the mixed campaign total", () => {
+    renderWithIntl(
+      <LaunchCard
+        view={view({
+          memberCounts: {
+            ...emptyMemberCounts,
+            eligible: 1,
+            pending: 3,
+            blocked: 2,
+          },
+          launchGates: [],
+          state: "published",
+        })}
+      />,
+    );
+    expect(badgeNamed("1 with a verified email")).toBeVisible();
+    expect(screen.getByLabelText("Candidates published")).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: "Launch campaign" }),
+    ).toBeEnabled();
+  });
+
   // PRD V1-OUT-4 is a hard block, and PRD V1-OUT-28/16 are separate blocks. The
   // card must not imply the warm-up gate is the only one.
   it("shows all three gates and disables launch while any is unmet", () => {
@@ -747,7 +833,7 @@ describe("LaunchCard", () => {
       <LaunchCard
         view={view({
           launchGates: Object.freeze([]),
-          publishedMemberCount: 22,
+          memberCounts: { ...emptyMemberCounts, eligible: 22 },
         })}
       />,
     );

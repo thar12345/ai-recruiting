@@ -156,7 +156,10 @@ name and title — add a second or third mailbox
 to a domain the Role already has, correct the person an unsent mailbox sends as,
 retire a refused domain and its mailboxes so a different domain can be set up
 with the same people, and refuse a launch whose warm-up, client-review or
-publication gates are unmet. Retiring is refused once a mailbox has sent and
+publication gates are unmet. Publication satisfies Launch only when at least
+one membership is email-eligible; the Launch card distinguishes no candidates,
+those still finding an email and those without a verified email using protected
+whole-campaign counts. Retiring is refused once a mailbox has sent and
 while the Role's campaign is launched or paused. No mailbox stores a free-text
 signature and none is sent to Instantly: Provena composes the closing itself, as
 the sender's name over the title and the Company, through the one
@@ -390,8 +393,21 @@ suppression persists through active-Member-pair-checked protected functions for
 apply, revoke, and the matching read. Applying suppression now writes the
 `suppressed` reason with a blocked dormant Campaign Membership. Membership
 constraints close the reason vocabulary and require bounced selections to be
-cleared; unused per-person copy columns are removed. These changes create no
-Publish command, enrichment worker or send path. The mutually exclusive generic, A2, A3,
+cleared; unused per-person copy columns are removed. Publish and suppression now
+share bounded identifier normalization, and suppression finds all matching
+Persons while keeping Membership changes Company scoped. The dormant Person-wide
+enrollment cascade awaits Sending's scoped replacement before consumers ship. The protected
+`private.publish_campaign_members` command atomically writes a replayable batch,
+Memberships awaiting enrichment, Membership-sourced pipeline events and an IDs-only
+enrichment intent. Its Members and batch reads share one repeatable-read,
+read-only adapter snapshot; optional sibling reads have independent savepoints.
+The Ready pool is a separate protected read. Counts do not depend on a populated page. The Outreach Members card now reads
+that stored snapshot with 50-row pagination, complete totals and batch/exclusion
+history. Its per-Member dismissal survives reload and preserves history. Pending
+members refresh every twenty seconds while visible, pausing behind dialogs and
+sheets. Missing sibling details are explicitly unavailable, and archived history
+has no mutation controls. There is still no public Publish action, production candidate
+creation command, enrichment consumer or sending path. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
 server. It also exercises transcript storage, initial Role Brain generation and
@@ -562,10 +578,14 @@ explicit placeholders until their slices land. Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
 above still belong to their vertical feature owners. Nothing sends email: the
-checked Instantly paths order domains and mailboxes, probe the connection, and
-read warm-up state, and no campaign, lead, or send call exists. Hosted Google
-Auth and A3 provider-account activation remain inactive until separately
-approved.
+runtime Instantly paths order domains and mailboxes, probe the connection, and
+read warm-up state. The separately constructed `SendingCampaignPort` adapter has
+synthetic coverage for campaign/day configuration, scoped lead control, webhook
+metadata and mail pages, but no production caller. Its rich mail observations
+keep nullable provider links explicit; the compatibility reply-sync factory is
+also unused in production. These tests do not establish physical pacing, complete
+history or complaint capability. Hosted Google Auth and A3 provider-account
+activation remain inactive until separately approved.
 
 | Route                              | Current surface                                            |
 | ---------------------------------- | ---------------------------------------------------------- |

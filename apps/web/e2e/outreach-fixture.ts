@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
+import type { CampaignMembershipStatus } from "@provena/domain";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 
@@ -146,8 +147,13 @@ export async function createOutreachFixture(
      */
     jobDescriptionUrl?: string;
     researchCompanyBrain?: boolean;
+    /** PUB-04. Synthetic published-state operands for the verified-email gate. */
+    memberStatuses?: readonly CampaignMembershipStatus[];
   }> = {},
 ): Promise<OutreachFixture> {
+  if (options.memberStatuses !== undefined && state !== "published") {
+    fail(new Error("Member status overrides require a published fixture."));
+  }
   const approveRoleBrain = options.approveRoleBrain ?? false;
   const researchCompanyBrain = options.researchCompanyBrain ?? false;
   const companyPrimaryDomain = options.companyPrimaryDomain ?? null;
@@ -482,11 +488,15 @@ export async function createOutreachFixture(
         }
       }
 
-      if (isPublished) {
+      for (const [memberIndex, memberStatus] of (isPublished
+        ? (options.memberStatuses ?? [isLive ? "enrolled" : "email_eligible"])
+        : []
+      ).entries()) {
         const personId = randomUUID();
         const candidacyId = randomUUID();
         const stateEventId = randomUUID();
         const batchId = randomUUID();
+        const membershipId = randomUUID();
 
         await owner.query(
           `insert into app.people (id, full_name) values ($1::uuid, 'Published Fixture Person')`,
@@ -500,6 +510,72 @@ export async function createOutreachFixture(
            values ($1::uuid, $2::uuid, $3::uuid, 'published', $4::uuid, $5::timestamptz)`,
           [candidacyId, roleId, personId, stateEventId, hoursAgo(72)],
         );
+
+        await owner.query(
+          `insert into app.campaign_publication_batches (
+             id, campaign_id, campaign_version_id, published_by_member_id,
+             idempotency_key, confirmed_at, request_hash
+           )
+           values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text, $6::timestamptz, private.campaign_publication_request_hash(array[$7::uuid]))`,
+          [
+            batchId,
+            campaignId,
+            versionId,
+            memberId,
+            `e2e-${suffix}-${memberIndex}`,
+            hoursAgo(48),
+            candidacyId,
+          ],
+        );
+        // A suppressed member can retain a verified email while being
+        // ineligible. Exercise that distinction rather than implying every
+        // blocked member is missing an address.
+        const selectedContactMethodId = [
+          "email_eligible",
+          "blocked",
+          "enrolled",
+          "completed",
+        ].includes(memberStatus)
+          ? randomUUID()
+          : null;
+        if (selectedContactMethodId !== null) {
+          await owner.query(
+            `insert into app.contact_methods (id, person_id, kind, classification, value, normalized_value,
+               verification_status, verified_at, first_seen_at, last_seen_at)
+             values ($1::uuid, $2::uuid, 'email', 'personal', $3::text, $3::text, 'verified', now(), now(), now())`,
+            [
+              selectedContactMethodId,
+              personId,
+              `published-${personId}@example.test`,
+            ],
+          );
+        }
+        await owner.query(
+          `insert into app.campaign_memberships (
+             id, campaign_id, campaign_version_id, publication_batch_id,
+             candidacy_id, role_id, person_id, status, published_at,
+             selected_contact_method_id, linkedin_only_at, blocked_reason
+           )
+           values (
+             $8::uuid, $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
+             $9::app.campaign_member_status, $7::timestamptz,
+             $10::uuid, case when $9::text = 'linkedin_only' then $7::timestamptz end,
+             case when $9::text = 'blocked' then 'suppressed' end
+           )`,
+          [
+            campaignId,
+            versionId,
+            batchId,
+            candidacyId,
+            roleId,
+            personId,
+            hoursAgo(48),
+            membershipId,
+            memberStatus,
+            selectedContactMethodId,
+          ],
+        );
+
         // A candidacy's history must start at sequence one with `surfaced`
         // and walk legal edges from there, so the fixture writes the real
         // three-step path rather than a single fabricated event.
@@ -513,13 +589,13 @@ export async function createOutreachFixture(
             `insert into app.candidate_state_events (
                id, candidacy_id, sequence_number, role_id, company_id,
                from_state, to_state, actor_kind, actor_member_id,
-               source_type, occurred_at
+               source_type, source_id, occurred_at
              )
              values (
                $1::uuid, $2::uuid, $3::bigint, $4::uuid, $5::uuid,
                $6::app.candidate_pipeline_state,
                $7::app.candidate_pipeline_state,
-               'member', $8::uuid, 'e2e_fixture', $9::timestamptz
+               'member', $8::uuid, $10::text, $11::uuid, $9::timestamptz
              )`,
             [
               index === pipeline.length - 1 ? stateEventId : randomUUID(),
@@ -531,44 +607,11 @@ export async function createOutreachFixture(
               step.to,
               memberId,
               hoursAgo(72 - index * 4),
+              step.to === "published" ? "campaign_membership" : "e2e_fixture",
+              step.to === "published" ? membershipId : null,
             ],
           );
         }
-
-        await owner.query(
-          `insert into app.campaign_publication_batches (
-             id, campaign_id, campaign_version_id, published_by_member_id,
-             idempotency_key, confirmed_at
-           )
-           values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text, $6::timestamptz)`,
-          [
-            batchId,
-            campaignId,
-            versionId,
-            memberId,
-            `e2e-${suffix}`,
-            hoursAgo(48),
-          ],
-        );
-        await owner.query(
-          `insert into app.campaign_memberships (
-             campaign_id, campaign_version_id, publication_batch_id,
-             candidacy_id, role_id, person_id, status, published_at
-           )
-           values (
-             $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::uuid,
-             'pending_enrichment', $7::timestamptz
-           )`,
-          [
-            campaignId,
-            versionId,
-            batchId,
-            candidacyId,
-            roleId,
-            personId,
-            hoursAgo(48),
-          ],
-        );
 
         // A launched campaign has sent, and messages_sender_actor_check
         // reserves sender_sending_inbox_id for provider sends, which is the

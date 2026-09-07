@@ -35,6 +35,7 @@ describe("outbox event registry", () => {
       "provena/outbox.scan.requested.v1",
       "provena/provider-command.execute.requested.v1",
       "provena/provider.reconcile.requested.v1",
+      "provena/publication.enrich.requested.v1",
       "provena/role-brain.diff.requested.v1",
       "provena/role-brain.generate.requested.v1",
       "provena/role-sending.mailbox.requested.v1",
@@ -87,6 +88,36 @@ describe("outbox event registry", () => {
         ),
       ).toMatchObject({ ok: false });
     }
+  });
+
+  it("pins Publish's canonical batch/outbox identity in the generic integration lane", () => {
+    const name = "provena/publication.enrich.requested.v1";
+    const payload = envelope({
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(validateOutboxEvent(name, 1, payload)).toMatchObject({
+      ok: true,
+      value: { lane: "integration" },
+    });
+    expect(genericOutboxEventNames).toContain(name);
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: payload.recordId },
+      { ...payload, schemaVersion: 2 },
+      { ...payload, email: "synthetic@example.test" },
+      { ...payload, generation: 0 },
+    ])
+      expect(validateOutboxEvent(name, 1, invalid)).toMatchObject({
+        ok: false,
+      });
+    expect(
+      validateOutboxEvent(name, 1, {
+        ...payload,
+        causationId: payload.recordId,
+      }),
+    ).toMatchObject({ ok: true });
   });
 
   it("requires the exact A2 Role Brain generation identifiers", () => {
@@ -311,6 +342,7 @@ describe("outbox event registry", () => {
       "provena/outbox.scan.requested.v1",
       "provena/provider-command.execute.requested.v1",
       "provena/provider.reconcile.requested.v1",
+      "provena/publication.enrich.requested.v1",
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
       "provena/webhook.process.requested.v1",

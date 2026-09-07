@@ -1,0 +1,291 @@
+import type {
+  CampaignMembersSnapshot,
+  ReadyPoolResult,
+} from "@provena/application";
+import {
+  campaignMemberSummaryBuckets,
+  projectCampaignMemberBucket,
+  type CampaignMemberBlockedReason,
+  type CampaignMemberSummaryBucket,
+  type CampaignMembershipStatus,
+  type CampaignPublicationExclusionReason,
+} from "@provena/domain";
+
+import type { CampaignSequenceData } from "./sequence-view-model";
+
+export const membersPageSize = 50;
+
+/** A bounded URL operand, never a client-selected SQL offset or page size. */
+export function parseMembersPage(value: string | string[] | undefined): number {
+  if (typeof value !== "string" || !/^[1-9][0-9]{0,6}$/u.test(value)) return 1;
+  return Number(value);
+}
+
+export type MembersGate =
+  "open" | "brain_locked" | "no_sequence" | "review_needed" | "unavailable";
+
+/** Presentation only. Publishing remains a separate protected command. */
+export function toMembersGate(sequence: CampaignSequenceData): MembersGate {
+  if (sequence.status !== "ready") return "unavailable";
+  if (!sequence.view.roleBrainApproved) return "brain_locked";
+  if (
+    sequence.view.campaignId === null ||
+    sequence.view.currentVersion === null ||
+    sequence.view.currentVersion.steps.length === 0
+  )
+    return "no_sequence";
+  if (sequence.view.clientReview.kind === "unavailable") return "unavailable";
+  return sequence.view.clientReview.kind === "current"
+    ? "open"
+    : "review_needed";
+}
+
+export type MembersCount = Readonly<{
+  bucket: CampaignMemberSummaryBucket;
+  count: number;
+}>;
+export type MemberView = Readonly<{
+  id: string;
+  fullName: string;
+  title: string | null;
+  company: string | null;
+  otherRoleTitle: string | null;
+  bucket: CampaignMemberSummaryBucket;
+  blockedReason: CampaignMemberBlockedReason | null;
+  detailUnavailable: "enrichment" | "sending" | null;
+  findingMinutes: number | null;
+  exportedAt: string | null;
+}>;
+export type MembersBatchView = Readonly<{
+  id: string;
+  confirmedAt: string;
+  publishedByName: string | null;
+  publishedCount: number;
+  dismissed: boolean;
+  counts: readonly Readonly<{
+    status: CampaignMembershipStatus;
+    count: number;
+  }>[];
+  exclusions: readonly Readonly<{
+    candidacyId: string;
+    fullName: string | null;
+    reason: CampaignPublicationExclusionReason;
+  }>[];
+}>;
+export type MembersOptionalView<T> =
+  | Readonly<{ status: "available"; value: T }>
+  | Readonly<{ status: "unavailable" }>;
+export type MembersSummary =
+  | Readonly<{ kind: "empty"; readyCount: number | null }>
+  | Readonly<{ kind: "archived"; total: number }>
+  | Readonly<{
+      kind: "members";
+      total: number;
+      counts: readonly MembersCount[];
+      phase: "working" | "enriched" | "attention" | "live" | "unavailable";
+    }>;
+export type MembersView = Readonly<{
+  roleId: string;
+  archived: boolean;
+  preLaunch: boolean;
+  campaignPaused: boolean;
+  summary: MembersSummary;
+  total: number;
+  page: number;
+  pageCount: number;
+  pending: boolean;
+  totals: readonly MembersCount[];
+  rows: readonly MemberView[];
+  enrichmentAvailable: boolean;
+  sendingAvailable: boolean;
+  unmatchedReplies: number | null;
+  batches: MembersOptionalView<readonly MembersBatchView[]>;
+  exports: MembersOptionalView<
+    readonly Readonly<{
+      id: string;
+      createdAt: string;
+      createdByName: string | null;
+      rowCount: number;
+    }>[]
+  >;
+}>;
+export type MembersData =
+  | Readonly<{ status: "ready"; view: MembersView }>
+  | Readonly<{ status: "unavailable" | "not_found" }>;
+
+function positiveCounts(
+  counts: Readonly<Record<CampaignMemberSummaryBucket, number>>,
+): readonly MembersCount[] {
+  return campaignMemberSummaryBuckets.flatMap((bucket) =>
+    counts[bucket] > 0 ? [{ bucket, count: counts[bucket] }] : [],
+  );
+}
+
+/** Keep protected global order verbatim; this projection neither sorts nor pages. */
+export function toMembersView(
+  snapshot: CampaignMembersSnapshot,
+  readyPool: ReadyPoolResult,
+  now: Date,
+): MembersView {
+  const { base } = snapshot;
+  const preLaunch =
+    base.campaignStatus === "draft" || base.campaignStatus === "ready";
+  const enrichment = new Map(
+    snapshot.enrichment.kind === "available"
+      ? snapshot.enrichment.value.members.map((row) => [row.membershipId, row])
+      : [],
+  );
+  const sending = new Map(
+    snapshot.sending.kind === "available"
+      ? snapshot.sending.value.members.map((row) => [row.membershipId, row])
+      : [],
+  );
+  const counts = positiveCounts(snapshot.buckets);
+  const rows = base.rows.map((row): MemberView => {
+    const enrichmentRow = enrichment.get(row.membershipId);
+    const sendingRow = sending.get(row.membershipId);
+    const projection = projectCampaignMemberBucket({
+      member: { status: row.status, blockedReason: row.blockedReason },
+      campaignStatus: base.campaignStatus ?? "draft",
+      enrichment:
+        enrichmentRow?.baseStatus === row.status ? enrichmentRow.summary : null,
+      sending:
+        sendingRow?.baseStatus === row.status ? sendingRow.summary : null,
+    });
+    return {
+      id: row.membershipId,
+      fullName: row.fullName,
+      title: row.currentTitle,
+      company: row.currentCompanyName,
+      otherRoleTitle: row.otherRoleTitle,
+      bucket: projection.bucket,
+      blockedReason: row.status === "blocked" ? row.blockedReason : null,
+      // Summary facets carry no detailed reason, attempt, mailbox or threading proof.
+      detailUnavailable:
+        row.status === "pending_enrichment" || row.status === "linkedin_only"
+          ? "enrichment"
+          : !preLaunch &&
+              ["email_eligible", "enrolled", "completed"].includes(row.status)
+            ? "sending"
+            : null,
+      findingMinutes:
+        projection.bucket === "still_finding"
+          ? Math.max(
+              0,
+              Math.floor((now.getTime() - row.publishedAt.getTime()) / 60_000),
+            )
+          : null,
+      exportedAt: row.exportedAt?.toISOString() ?? null,
+    };
+  });
+  const summary: MembersSummary = base.roleArchived
+    ? { kind: "archived", total: base.summary.totalMembers }
+    : base.summary.totalMembers === 0
+      ? {
+          kind: "empty",
+          readyCount:
+            readyPool.outcome === "loaded" ? readyPool.rows.length : null,
+        }
+      : {
+          kind: "members",
+          total: base.summary.totalMembers,
+          counts,
+          phase:
+            snapshot.buckets.failed > 0 ||
+            snapshot.buckets.blocked > 0 ||
+            snapshot.buckets.bounced > 0
+              ? "attention"
+              : snapshot.buckets.status_unavailable > 0
+                ? "unavailable"
+                : !preLaunch
+                  ? "live"
+                  : base.summary.statusCounts.pending_enrichment > 0
+                    ? "working"
+                    : "enriched",
+        };
+  return {
+    roleId: base.roleId,
+    archived: base.roleArchived,
+    preLaunch,
+    campaignPaused: base.campaignStatus === "paused",
+    summary,
+    total: base.summary.totalMembers,
+    page: Math.floor(base.summary.offset / membersPageSize) + 1,
+    pageCount: base.summary.pageCount,
+    pending: base.summary.statusCounts.pending_enrichment > 0,
+    // Retain the four signed figures at zero and every other nonzero bucket.
+    // The panel must account for the whole campaign, including unknown outcomes.
+    totals: campaignMemberSummaryBuckets
+      .filter(
+        (bucket) =>
+          [
+            "email_eligible",
+            "linkedin_only",
+            "still_finding",
+            "blocked",
+          ].includes(bucket) || snapshot.buckets[bucket] > 0,
+      )
+      .map((bucket) => ({ bucket, count: snapshot.buckets[bucket] })),
+    rows,
+    enrichmentAvailable: snapshot.enrichment.kind === "available",
+    sendingAvailable: snapshot.sending.kind === "available",
+    unmatchedReplies:
+      snapshot.sending.kind === "available"
+        ? snapshot.sending.value.summary.unmatchedReplyCount
+        : null,
+    batches:
+      snapshot.batches.kind === "unavailable"
+        ? { status: "unavailable" }
+        : {
+            status: "available",
+            value: snapshot.batches.value.map((batch) => {
+              const names = new Map(
+                batch.excludedNames.map((row) => [
+                  row.candidacyId,
+                  row.fullName,
+                ]),
+              );
+              // M2 exposes canonical per-batch counts, not sibling outcomes by batch.
+              // Enrolled/completed must not become guessed replies or sequence positions.
+              const batchCounts = (
+                [
+                  "pending_enrichment",
+                  "email_eligible",
+                  "linkedin_only",
+                  "blocked",
+                  "enrolled",
+                  "completed",
+                ] as const
+              ).map((status) => ({
+                status,
+                count: batch.statusCounts[status],
+              }));
+              return {
+                id: batch.batchId,
+                confirmedAt: batch.confirmedAt.toISOString(),
+                publishedByName: batch.publishedByName,
+                publishedCount: batch.publishedCount,
+                dismissed: batch.dismissed,
+                counts: batchCounts.filter((count) => count.count > 0),
+                exclusions: batch.exclusions.excluded.map((item) => ({
+                  ...item,
+                  fullName: names.get(item.candidacyId) ?? null,
+                })),
+              };
+            }),
+          },
+    // Only display metadata crosses RSC. Storage paths and artifacts never do.
+    exports:
+      snapshot.exports.kind === "unavailable"
+        ? { status: "unavailable" }
+        : {
+            status: "available",
+            value: snapshot.exports.value.map((row) => ({
+              id: row.exportId,
+              createdAt: row.createdAt.toISOString(),
+              createdByName: row.createdByName,
+              rowCount: row.rowCount,
+            })),
+          },
+  };
+}

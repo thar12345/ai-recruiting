@@ -5,6 +5,18 @@ import { loadRoleWorkspaceData } from "@/features/roles/role-workspace-data";
 import { requireMember } from "@/lib/auth/require-member";
 import { notFound } from "next/navigation";
 
+async function MembersSection({
+  roleId,
+  page,
+  gate,
+}: {
+  roleId: string;
+  page: number;
+  gate: MembersGate;
+}) {
+  return <MembersCard data={await loadMembersData(roleId, page)} gate={gate} />;
+}
+
 /**
  * PRD V1-SCR-10. One route renders all five Outreach states; which one appears
  * is decided by the data this page loads, never by a different page.
@@ -22,6 +34,7 @@ export default async function RoleOutreachPage(
 ) {
   await requireMember();
   const { roleId } = await props.params;
+  const searchParams = await props.searchParams;
   const [sending, sequence, workspace] = await Promise.all([
     loadOutreachSendingData(roleId),
     loadCampaignSequenceData(roleId),
@@ -39,6 +52,27 @@ export default async function RoleOutreachPage(
       roleTitle={workspace.view.title}
       sequence={sequence}
       sending={sending}
+      members={
+        <Suspense fallback={<MembersSkeleton />}>
+          <MembersSection
+            roleId={roleId}
+            page={parseMembersPage(searchParams.membersPage)}
+            gate={toMembersGate(sequence)}
+          />
+        </Suspense>
+      }
     />
   );
 }
+import { Suspense } from "react";
+
+import {
+  MembersCard,
+  MembersSkeleton,
+} from "@/features/outreach/components/members-card";
+import { loadMembersData } from "@/features/outreach/members-data";
+import {
+  parseMembersPage,
+  toMembersGate,
+  type MembersGate,
+} from "@/features/outreach/members-view-model";

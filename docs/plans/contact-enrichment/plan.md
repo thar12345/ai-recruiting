@@ -651,3 +651,12 @@ Implementation has not started; phase acceptance and dependencies remain above.
 | CE-10      | [PRO-119](https://linear.app/provena-os/issue/PRO-119/ce-10-cross-project-safety-and-bounce-seam-proof)           | Cross-project safety and bounce seam proof           |
 | CE-11      | [PRO-120](https://linear.app/provena-os/issue/PRO-120/ce-11-integrated-local-cpl-acceptance-and-durable-handoff)  | Integrated local CPL acceptance and durable handoff  |
 | CE-12      | [PRO-121](https://linear.app/provena-os/issue/PRO-121/ce-12-reviewed-bounded-probe-and-external-proof-dossier)    | Reviewed bounded probe and external proof dossier    |
+
+## Members ordering implementation clarification — 2026-09-07
+
+[The shared ordering contract](../outreach/member-ordering.md) assigns the
+existing protected base-reader extensions to PUB-07/M6 and CE-07/M7; SND-16/M13
+preserves the composed result. Each database owner sorts before pagination and
+retains M2 authorization/snapshot/summary regressions. PUB-09/PUB-11 consume that
+order without client re-sorting or unbounded all-Member hydration. This preserves
+signed D16 and the thirteen-migration merge order.

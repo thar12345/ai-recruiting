@@ -21,6 +21,8 @@ export {
   a3CompanyBrainOutboxEventNames,
   a4StrategyOutboxEventNames,
   campaignCopyDraftRequestedEnvelopeSchema,
+  publicationEnrichmentRequestedEnvelopeSchema,
+  type PublicationEnrichmentRequestedEnvelope,
   companyBrainGenerationRequestedEnvelopeSchema,
   genericOutboxEventNames,
   isOutboxEventName,

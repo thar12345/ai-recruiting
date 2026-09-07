@@ -15,6 +15,7 @@ import type {
 import {
   inboxWarmupStatuses,
   isCampaignLaunchGate,
+  parseOutreachMemberCounts,
   sendingDomainStatuses,
   type CampaignLaunchGate,
   type InboxWarmupStatus,
@@ -82,7 +83,7 @@ const summaryKeys = Object.freeze([
   "policyInboxDailySendCap",
   "policyMinimumHealthScore",
   "policyMinimumWarmupHours",
-  "publishedMemberCount",
+  "memberCounts",
   "roleId",
   "roleTitle",
   "sendingDomainId",
@@ -676,7 +677,7 @@ export function createOutreachSendingRepository(
             loaded.launched_version_id as "launchedVersionId",
             loaded.client_reviewed_version_id as "clientReviewedVersionId",
             loaded.campaign_sequence_sendable as "campaignSequenceSendable",
-            loaded.published_member_count as "publishedMemberCount",
+            loaded.member_counts_json as "memberCounts",
             loaded.policy_minimum_warmup_hours as "policyMinimumWarmupHours",
             loaded.policy_minimum_health_score as "policyMinimumHealthScore",
             loaded.policy_inbox_daily_send_cap as "policyInboxDailySendCap"
@@ -691,6 +692,8 @@ export function createOutreachSendingRepository(
         const row = readSingleRow(rows, summaryKeys);
         if (readNullableUuid(row.roleId) === null) return null;
 
+        const memberCounts = parseOutreachMemberCounts(row.memberCounts);
+        if (memberCounts === null) fail();
         const domain = mapDomain(row);
         const inboxes =
           domain === null
@@ -728,7 +731,7 @@ export function createOutreachSendingRepository(
               8_760,
             ),
           }),
-          publishedMemberCount: Number(readBigInt(row.publishedMemberCount)),
+          memberCounts,
           roleId: readUuid(row.roleId),
           roleTitle: readText(row.roleTitle),
         });

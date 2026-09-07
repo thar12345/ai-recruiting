@@ -706,3 +706,12 @@ status/billing behavior and per-client licence reuse; controlled live enrichment
 proof. The pilot Instantly order and explicit first-real-send authorization are
 separate hosted Sending gates. No second vendor, address editor, raw viewer,
 profile enrichment, candidate writer or Triage implementation is introduced here.
+
+## Members ordering implementation clarification — 2026-09-07
+
+[The shared ordering contract](../outreach/member-ordering.md) assigns the
+existing protected base-reader extensions to PUB-07/M6 and CE-07/M7; SND-16/M13
+preserves the composed result. Each database owner sorts before pagination and
+retains M2 authorization/snapshot/summary regressions. PUB-09/PUB-11 consume that
+order without client re-sorting or unbounded all-Member hydration. This preserves
+signed D16 and the thirteen-migration merge order.
