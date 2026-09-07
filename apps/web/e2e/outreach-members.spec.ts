@@ -321,7 +321,7 @@ test.describe("stored Outreach Members", () => {
             const bounds = element.getBoundingClientRect();
             return Array.from(
               element.querySelectorAll<HTMLElement>(
-                'button, a, [data-slot="badge"], td, p',
+                'button, a, [data-slot="badge"], td, td span:not(.sr-only), p',
               ),
             )
               .filter((child) => {
@@ -360,5 +360,47 @@ test.describe("stored Outreach Members", () => {
           attachmentName: `members-${width}-${theme}-axe`,
         });
       }
+
+    // A wider sidebar or different font metrics can leave this much space at
+    // the desktop breakpoint. Captions must wrap within their own status cell.
+    await page.setViewportSize({ width: 768, height: 1000 });
+    await page.evaluate(() => {
+      document.documentElement.classList.remove("dark");
+      document.documentElement.classList.add("light");
+      document.documentElement.style.fontSize = "32px";
+    });
+    await card.evaluate((element) => {
+      element.style.width = "100%";
+      element.style.maxWidth = "405px";
+    });
+    const cardWidth = await card.evaluate(
+      (element) => element.getBoundingClientRect().width,
+    );
+    expect(cardWidth).toBeGreaterThan(0);
+    expect(cardWidth).toBeLessThanOrEqual(405);
+    const caption = card.getByText(members.noVerifiedEmail, { exact: true });
+    await expect(caption).toBeVisible();
+    const metrics = await caption.evaluate((element) => {
+      const cell = element.closest("td");
+      if (cell === null) throw new Error("Status caption has no table cell");
+      const bounds = cell.getBoundingClientRect();
+      const range = element.ownerDocument.createRange();
+      range.selectNodeContents(element);
+      return {
+        captionFits:
+          element.scrollWidth <= element.clientWidth + 1 &&
+          element.getBoundingClientRect().left >= bounds.left - 1 &&
+          element.getBoundingClientRect().right <= bounds.right + 1,
+        textLinesFit: Array.from(range.getClientRects()).every(
+          (line) =>
+            line.left >= bounds.left - 1 && line.right <= bounds.right + 1,
+        ),
+      };
+    });
+    expect(metrics).toEqual({ captionFits: true, textLinesFit: true });
+    await testInfo.attach("members-narrow-status-cell-200", {
+      body: await card.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
   });
 });

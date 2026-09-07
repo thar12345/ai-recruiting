@@ -68,12 +68,12 @@ export function MemberStatus({ member }: { member: MemberView }) {
         </span>
       </Badge>
       {member.findingMinutes !== null ? (
-        <span className="type-caption text-muted-foreground">
+        <span className="max-w-full min-w-0 type-caption break-words text-muted-foreground">
           {t("findingDuration", { minutes: member.findingMinutes })}
         </span>
       ) : null}
       {member.bucket === "linkedin_only" ? (
-        <span className="type-caption text-muted-foreground">
+        <span className="max-w-full min-w-0 type-caption break-words text-muted-foreground">
           {member.exportedAt === null
             ? t("noVerifiedEmail")
             : t("exportedAt", {
