@@ -1,7 +1,4 @@
 import type {
-  ContactEnrichmentOutcome,
-  ContactEnrichmentPort,
-  ContactEnrichmentRequest,
   OutreachSendPort,
   OutreachSendRequest,
   OutreachStopRequest,
@@ -364,29 +361,5 @@ export class FakeReplySyncProvider implements ReplySyncPort {
       observations: Object.freeze(page),
       watermarkAt: last?.occurredAt ?? null,
     });
-  };
-}
-
-export class FakeContactEnrichmentProvider implements ContactEnrichmentPort {
-  readonly requests: {
-    context: ProviderCallContext;
-    request: ContactEnrichmentRequest;
-  }[] = [];
-  #outcome: ContactEnrichmentOutcome = Object.freeze({
-    outcome: "no_contact_found",
-  });
-
-  constructor(readonly provider: "clay" | "crust") {}
-
-  respondWith(outcome: ContactEnrichmentOutcome): void {
-    this.#outcome = outcome;
-  }
-
-  enrich = async (
-    request: ContactEnrichmentRequest,
-    context: ProviderCallContext,
-  ): Promise<ContactEnrichmentOutcome> => {
-    this.requests.push({ context, request });
-    return this.#outcome;
   };
 }

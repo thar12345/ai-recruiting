@@ -513,3 +513,15 @@ export {
   type SuppressionSubjectIntent,
   type SuppressionSubjectResult,
 } from "./company-suppression.ts";
+export {
+  classifyContactEnrichment,
+  decideContactVerificationWrite,
+  mapContactProviderStatus,
+  selectEnrichedPersonalEmail,
+  type ContactEnrichmentDisposition,
+  type ContactEnrichmentValue,
+  type ContactProviderStatus,
+  type ContactVerification,
+  type ContactVerificationWrite,
+  type PersonalEmailObservation,
+} from "./contact-enrichment.ts";

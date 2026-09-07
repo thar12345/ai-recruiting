@@ -445,11 +445,6 @@ export {
 } from "./campaign-review.ts";
 export {
   describeOutreachSendRequest,
-  type ContactEnrichmentOutcome,
-  type ContactEnrichmentPort,
-  type ContactEnrichmentRequest,
-  type ContactEvidence,
-  type EnrichmentProvider,
   type OutreachRecipient,
   type OutreachSendDescription,
   type OutreachSendPort,
@@ -736,3 +731,12 @@ export {
   type ResolvedPublicJobDescription,
   type ResolvePublicJobDescriptionInput,
 } from "./job-descriptions/index.ts";
+export {
+  unavailableContactEnrichment,
+  type ContactEnrichmentCallContext,
+  type ContactEnrichmentErrorCode,
+  type ContactEnrichmentMetadata,
+  type ContactEnrichmentOutcome,
+  type ContactEnrichmentPort,
+  type ContactEnrichmentRequest,
+} from "./contact-enrichment-port.ts";

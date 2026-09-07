@@ -32,7 +32,6 @@ export {
   type ProviderEffectConformanceResult,
 } from "./provider-effect-conformance.ts";
 export {
-  FakeContactEnrichmentProvider,
   FakeOutreachSendProvider,
   FakeReplySyncProvider,
   InMemoryProviderIdempotency,
@@ -99,3 +98,7 @@ export {
   type RoutedObservation,
   type WebhookRow,
 } from "./webhook-fakes.ts";
+export {
+  FakeContactEnrichmentProvider,
+  type FakeCrustContactResponse,
+} from "./contact-enrichment-fake.ts";

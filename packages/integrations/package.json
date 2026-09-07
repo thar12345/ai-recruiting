@@ -20,7 +20,11 @@
     "./role-brain/openai-diff": "./src/role-brain/openai-role-brain-diff.ts",
     "./strategy": "./src/strategy/unavailable-strategy-generator.ts",
     "./strategy/openai": "./src/strategy/openai-strategy.ts",
-    "./strategy/openai-agent": "./src/strategy/openai-strategy-agent.ts"
+    "./strategy/openai-agent": "./src/strategy/openai-strategy-agent.ts",
+    "./outreach/crust": {
+      "types": "./src/outreach/crust/index.ts",
+      "default": "./src/outreach/crust/index.ts"
+    }
   },
   "scripts": {
     "test": "vitest run",
