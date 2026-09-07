@@ -912,3 +912,43 @@ export {
   type EnrichmentMemberOperationResult,
   type EnrichmentMemberStore,
 } from "./enrichment-member.ts";
+
+export {
+  enrichmentDiscoveryLeaseMs,
+  enrichmentDiscoveryCooldownMs,
+  enrichmentConnectionErrorCodes,
+  isEnrichmentAdmissionProofCurrent,
+  loadEnrichmentConnectionSummary,
+  parseEnrichmentAccountAccess,
+  parseEnrichmentAdmissionProof,
+  parseEnrichmentConnectionHealth,
+  parseEnrichmentConnectionSummary,
+  type EnrichmentAdmissionProof,
+  type EnrichmentConnectionErrorCode,
+  type EnrichmentConnectionHealth,
+  type EnrichmentConnectionSummary,
+  type EnrichmentConnectionReadPort,
+} from "./enrichment-connection.ts";
+export {
+  parseEnrichmentDiscoveryBillingEvidence,
+  projectEnrichmentDiscoveryObservation,
+  readEnrichmentDiscoveryBillingEvidence,
+  type EnrichmentDiscoveryBillingEvidence,
+  type EnrichmentDiscoveryObservation,
+} from "./enrichment-discovery-observation.ts";
+export {
+  parseEnrichmentDiscoveryObservation,
+  parseEnrichmentDiscoveryProbeLease,
+  parseLatchEnrichmentDiscoveryBilling,
+  parseReserveEnrichmentDiscoveryProbe,
+  parseReserveEnrichmentDiscoveryProbeResult,
+  parseSettleEnrichmentDiscoveryProbe,
+  type EnrichmentDiscoveryProbeLease,
+  type EnrichmentDiscoveryProbePort,
+  type ReserveEnrichmentDiscoveryProbe,
+  type ReserveEnrichmentDiscoveryProbeResult,
+  type SettleEnrichmentDiscoveryProbe,
+  type SettleEnrichmentDiscoveryProbeResult,
+  type LatchEnrichmentDiscoveryBilling,
+  type LatchEnrichmentDiscoveryBillingResult,
+} from "./enrichment-discovery-probe.ts";

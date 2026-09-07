@@ -29,6 +29,7 @@ import {
   type SettingsMember,
 } from "@/features/settings/components/member-allowlist";
 import type { SettingsConnectionView } from "@/features/settings/settings-connection-data";
+import type { SettingsEnrichmentView } from "@/features/settings/settings-enrichment-data";
 
 const connectChannels = ["#warp-provena", "#nimbus-provena"] as const;
 
@@ -65,13 +66,23 @@ type ReasonKey =
   | "reasons.rateLimited"
   | "reasons.transient"
   | "reasons.unauthorized"
-  | "reasons.unknown";
+  | "reasons.unknown"
+  | "reasons.notEntitled"
+  | "reasons.creditsExhausted"
+  | "reasons.discoveryBilled";
 
 const reasonKeys: Readonly<Record<string, ReasonKey>> = Object.freeze({
   provider_not_configured: "reasons.notConfigured",
   rate_limited: "reasons.rateLimited",
   transient: "reasons.transient",
   unauthorized: "reasons.unauthorized",
+  provider_authentication_failed: "reasons.unauthorized",
+  provider_not_entitled: "reasons.notEntitled",
+  provider_credits_exhausted: "reasons.creditsExhausted",
+  provider_rate_limited: "reasons.rateLimited",
+  provider_unavailable: "reasons.transient",
+  provider_timeout: "reasons.transient",
+  provider_discovery_billed: "reasons.discoveryBilled",
 });
 
 function statusIcon(status: ConnectionTileStatus): ReactNode {
@@ -235,12 +246,100 @@ function ConnectionHealth({
   );
 }
 
+function EnrichmentConnectionCard({
+  view,
+}: Readonly<{ view: SettingsEnrichmentView }>) {
+  const t = useTranslations("Product.Settings.connections");
+  const format = useFormatter();
+  const health = view.health;
+  const reason = t(
+    health?.lastErrorCode === null || health?.lastErrorCode === undefined
+      ? "reasons.unknown"
+      : (reasonKeys[health.lastErrorCode] ?? "reasons.unknown"),
+  );
+  return (
+    <ConnectionCard
+      name={t("crust.name")}
+      description={t("crust.description")}
+      status={health?.status ?? "unavailable"}
+    >
+      <div
+        className="flex min-w-0 flex-col gap-3 wrap-anywhere"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {health === null ? (
+          <Alert variant="destructive">
+            <CircleAlertIcon />
+            <AlertDescription>{t("unavailable")}</AlertDescription>
+          </Alert>
+        ) : (
+          <>
+            {health.status === "pending" ? (
+              <p className="text-sm text-muted-foreground">
+                {t("notConfigured")}
+              </p>
+            ) : null}
+            {health.status === "degraded" ? (
+              <Alert variant="warning">
+                <TriangleAlertIcon />
+                <AlertDescription>
+                  {reason} {t("crust.retryBatch")}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {health.status === "disconnected" ? (
+              <Alert variant="destructive">
+                <CircleAlertIcon />
+                <AlertDescription>
+                  {reason} {t("notified")}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            <p className="text-sm text-muted-foreground">
+              {health.lastHealthCheckAt === null
+                ? t("neverChecked")
+                : t("lastChecked", {
+                    date: format.dateTime(
+                      new Date(health.lastHealthCheckAt),
+                      "shortDateTime",
+                    ),
+                  })}
+            </p>
+          </>
+        )}
+        {health?.status !== "pending" ? (
+          <div className="flex flex-col gap-2">
+            <h2 className="font-heading type-section-title font-semibold">
+              {t("crust.figuresTitle")}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {t("crust.figuresUnavailable")}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {view.credits.outcome === "unavailable"
+                ? t("crust.creditsUnavailable")
+                : view.credits.remaining === null
+                  ? t("crust.creditsNotReported")
+                  : t("crust.creditsRemaining", {
+                      count: view.credits.remaining,
+                    })}
+            </p>
+          </div>
+        ) : null}
+      </div>
+    </ConnectionCard>
+  );
+}
+
 export function SettingsScreen({
   connection,
+  enrichment,
   currentMemberId,
   members,
 }: Readonly<{
   connection: SettingsConnectionView | null;
+  enrichment?: SettingsEnrichmentView;
   currentMemberId: string;
   members: readonly SettingsMember[] | null;
 }>) {
@@ -289,6 +388,9 @@ export function SettingsScreen({
               <ConnectionHealth connection={connection} />
             )}
           </ConnectionCard>
+          {enrichment === undefined ? null : (
+            <EnrichmentConnectionCard view={enrichment} />
+          )}
           <ConnectionCard
             name={t("connections.heyReach.name")}
             description={t("connections.heyReach.description")}

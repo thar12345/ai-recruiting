@@ -33,3 +33,12 @@ addresses even when blocked members retained verified contacts. The implementati
 keeps all eligibility, suppression and export rules; its correction describes
 email eligibility and recommends only the actual LinkedIn-only export subset.
 This is a wording correction, not permission to export blocked members or send.
+
+Implementation clarification, 2026-09-07 (Crust discovery): a known positive
+account-check charge stops both scheduled and batch preflight probes. A revoked
+connection is preserved byte-for-byte even if a late charge arrives; only a
+redacted audit is appended. Before environment-owned reactivation, review that
+late-billing evidence and the existing billed-discovery stop. This is an
+activation responsibility, not an application audit-read admission rule or a
+new gate on provider-free implementation. No new provider call or activation
+is authorized by this clarification.
