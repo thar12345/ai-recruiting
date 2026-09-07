@@ -958,3 +958,27 @@ export {
   type LatchEnrichmentDiscoveryBilling,
   type LatchEnrichmentDiscoveryBillingResult,
 } from "./enrichment-discovery-probe.ts";
+
+export {
+  invalidateContactMethodForBounce,
+  parseContactInvalidationResult,
+  parseInvalidateContactMethodForBounceCommand,
+  type ContactBounceApplication,
+  type ContactInvalidationResult,
+  type ContactInvalidationStore,
+  type InvalidateContactMethodForBounceCommand,
+} from "./contact-invalidation.ts";
+export {
+  parseEnrichmentProductFigureOperands,
+  parseEnrichmentVendorFigureOperands,
+  projectEnrichmentProductFigure,
+  projectEnrichmentVendorFigures,
+  type EnrichmentCreditsPerVerifiedEmail,
+  type EnrichmentProductFigure,
+  type EnrichmentProductFigureOperands,
+  type EnrichmentProductFigureScope,
+  type EnrichmentVendorCounts,
+  type EnrichmentVendorFigureOperands,
+  type EnrichmentVendorFigures,
+  type EnrichmentVendorRate,
+} from "./enrichment-figures.ts";
