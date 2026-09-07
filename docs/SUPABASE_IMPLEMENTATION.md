@@ -408,10 +408,11 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260907023923`, which adds protected publication,
-normalized suppression, Membership-sourced transitions and scoped snapshot reads.
-The web minimum stays `20260906070000` for the
-persisted Role intake projection. The database runtime floor and worker minimum are
+The checked maximum and web minimum are `20260907051537`, which makes the
+Launch membership operand email-eligible and replaces the sending summary
+scalar with its exact six-status count object. The web runtime requires that
+new read shape. Protected publication and scoped snapshot reads remain at
+`20260907023923`. The database runtime floor and worker minimum are
 `20260904200000`. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
 The web runtime also requires the exact-terminal retry command and recovery
@@ -1161,6 +1162,12 @@ Create the reusable infrastructure foundation in this order:
     snapshot with independent optional-read savepoints. The generic enrichment
     intent is registered, but no public Publish action or consumer is wired.
     Only the checked maximum advances; web, worker and database minima stay put.
+
+34. the email-eligible Launch revision `20260907051537`, changing only the
+    membership gate operand and the protected summary count shape. The Launch
+    card reports empty, pending and ineligible pools distinctly. The checked
+    maximum and web minimum advance; worker and database minima remain
+    `20260904200000`. No provider or worker execution is added.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

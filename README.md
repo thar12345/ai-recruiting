@@ -156,7 +156,10 @@ name and title — add a second or third mailbox
 to a domain the Role already has, correct the person an unsent mailbox sends as,
 retire a refused domain and its mailboxes so a different domain can be set up
 with the same people, and refuse a launch whose warm-up, client-review or
-publication gates are unmet. Retiring is refused once a mailbox has sent and
+publication gates are unmet. Publication satisfies Launch only when at least
+one membership is email-eligible; the Launch card distinguishes no candidates,
+those still finding an email and those without a verified email using protected
+whole-campaign counts. Retiring is refused once a mailbox has sent and
 while the Role's campaign is launched or paused. No mailbox stores a free-text
 signature and none is sent to Instantly: Provena composes the closing itself, as
 the sender's name over the title and the Company, through the one

@@ -1,0 +1,236 @@
+import { expect } from "@playwright/test";
+import type { CampaignMembershipStatus } from "@provena/domain";
+
+import messages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test } from "./authenticated-test";
+import {
+  createOutreachFixture,
+  markSequenceClientReviewed,
+} from "./outreach-fixture";
+
+const launch = messages.Product.Outreach.sending.launch;
+const cases: readonly Readonly<{
+  title: string;
+  statuses: readonly CampaignMembershipStatus[];
+  detail: string;
+  eligible: boolean;
+}>[] = [
+  {
+    title: "nothing published",
+    statuses: [],
+    detail: "No candidates published yet",
+    eligible: false,
+  },
+  {
+    title: "pending only",
+    statuses: ["pending_enrichment", "pending_enrichment"],
+    detail: "2 still finding an email",
+    eligible: false,
+  },
+  {
+    title: "LinkedIn only",
+    statuses: ["linkedin_only"],
+    detail: "1 published, none with a verified email — export them to HeyReach",
+    eligible: false,
+  },
+  {
+    title: "blocked only",
+    statuses: ["blocked"],
+    detail: "1 published, none with a verified email — export them to HeyReach",
+    eligible: false,
+  },
+  {
+    title: "enrolled only",
+    statuses: ["enrolled"],
+    detail: "1 published, none with a verified email — export them to HeyReach",
+    eligible: false,
+  },
+  {
+    title: "completed only",
+    statuses: ["completed"],
+    detail: "1 published, none with a verified email — export them to HeyReach",
+    eligible: false,
+  },
+  {
+    title: "one eligible",
+    statuses: ["email_eligible"],
+    detail: "1 with a verified email",
+    eligible: true,
+  },
+  {
+    title: "mixed with one eligible",
+    statuses: [
+      "pending_enrichment",
+      "linkedin_only",
+      "blocked",
+      "email_eligible",
+      "enrolled",
+      "completed",
+    ],
+    detail: "1 with a verified email",
+    eligible: true,
+  },
+];
+
+for (const scenario of cases) {
+  test(`the verified-email Launch gate agrees with stored ${scenario.title}`, async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createOutreachFixture(
+      "published",
+      syntheticSession.ids.memberId,
+      {
+        approveRoleBrain: true,
+        memberStatuses: scenario.statuses,
+      },
+    );
+    await markSequenceClientReviewed(
+      fixture.roleId,
+      syntheticSession.ids.memberId,
+    );
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const gates = page.getByRole("group", {
+      name: launch.gatesLegend,
+      exact: true,
+    });
+    await expect(
+      gates.getByText(scenario.detail, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      gates.getByRole("checkbox", {
+        name: launch.gates.warmedInbox,
+        exact: true,
+      }),
+    ).toBeChecked();
+    await expect(
+      gates.getByRole("checkbox", {
+        name: launch.gates.clientReview,
+        exact: true,
+      }),
+    ).toBeChecked();
+    const memberGate = gates.getByRole("checkbox", {
+      name: launch.gates.candidatesPublished,
+      exact: true,
+    });
+    const button = page.getByRole("button", {
+      name: launch.action,
+      exact: true,
+    });
+    await expectNoAccessibilityViolations({
+      attachmentName: `launch-${scenario.title}-axe`,
+      page,
+      testInfo,
+    });
+
+    if (scenario.eligible) {
+      await expect(memberGate).toBeChecked();
+      await expect(button).toBeEnabled();
+      await button.click();
+      await expect(
+        page.getByText(launch.liveTitle, { exact: true }),
+      ).toBeVisible();
+      await page.reload();
+      await expect(
+        page.getByText(launch.liveTitle, { exact: true }),
+      ).toBeVisible();
+    } else {
+      await expect(memberGate).not.toBeChecked();
+      await expect(button).toBeDisabled();
+      // Force the existing form to prove that the protected command, rather
+      // than disabled presentation alone, refuses this same count operand.
+      await button.evaluate((element: HTMLButtonElement) => {
+        element.disabled = false;
+      });
+      await button.click();
+      const refusal = page
+        .getByRole("alert")
+        .filter({ hasText: launch.feedback.blockedTitle });
+      await expect(refusal).toContainText(launch.reasons.noMembers);
+      await page.reload();
+      await expect(
+        gates.getByText(scenario.detail, { exact: true }),
+      ).toBeVisible();
+      await expect(button).toBeDisabled();
+    }
+  });
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`keeps the full no-verified-email explanation readable in ${colorScheme}`, async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createOutreachFixture(
+      "published",
+      syntheticSession.ids.memberId,
+      { approveRoleBrain: true, memberStatuses: ["linkedin_only"] },
+    );
+    await markSequenceClientReviewed(
+      fixture.roleId,
+      syntheticSession.ids.memberId,
+    );
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const gates = page.getByRole("group", {
+      name: launch.gatesLegend,
+      exact: true,
+    });
+    const detail = gates.getByText(
+      "1 published, none with a verified email — export them to HeyReach",
+      { exact: true },
+    );
+    await expect(detail).toBeVisible();
+
+    for (const width of [320, 768, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      for (const textScale of [1, 2]) {
+        await page.evaluate((scale) => {
+          document.documentElement.style.fontSize = `${String(scale * 100)}%`;
+        }, textScale);
+        await detail.scrollIntoViewIfNeeded();
+        const evidenceName = `launch-gates-${colorScheme}-${String(width)}-text-${String(textScale * 100)}`;
+        await expect
+          .poll(
+            async () =>
+              gates.evaluate((element) => {
+                const rectangle = element.getBoundingClientRect();
+                const badges = [
+                  ...element.querySelectorAll<HTMLElement>(
+                    '[data-slot="badge"]',
+                  ),
+                ];
+                return {
+                  badgeCount: badges.length,
+                  contained:
+                    rectangle.left >= 0 &&
+                    rectangle.right <= document.documentElement.clientWidth,
+                  clipped: badges.filter((badge) => {
+                    const bounds = badge.getBoundingClientRect();
+                    return (
+                      bounds.left < rectangle.left ||
+                      bounds.right > rectangle.right ||
+                      badge.scrollWidth > badge.clientWidth + 1 ||
+                      badge.scrollHeight > badge.clientHeight + 1
+                    );
+                  }).length,
+                };
+              }),
+            { message: evidenceName },
+          )
+          .toEqual({ badgeCount: 3, contained: true, clipped: 0 });
+        await expect(detail).toBeInViewport();
+        await testInfo.attach(evidenceName, {
+          body: await gates.screenshot({
+            path: testInfo.outputPath(`${evidenceName}.png`),
+          }),
+          contentType: "image/png",
+        });
+      }
+    }
+    await expect(
+      page.getByRole("button", { name: launch.action, exact: true }),
+    ).toBeDisabled();
+  });
+}
