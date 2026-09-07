@@ -193,15 +193,17 @@ describe("distinct actual sends and outstanding execution obligations", () => {
     ).toMatchObject({ reason: "evidence_conflict" });
     expect(account([], [], -1)).toMatchObject({ reason: "invalid_accounting" });
   });
-  it("is invariant under replay/order and never frees admission room as reserved executions become sent", () => {
-    for (let size = 0; size <= 50; size += 1) {
+  it.each(Array.from({ length: 51 }, (_, size) => size))(
+    "preserves replay/order and admission room as %i reserved executions become sent",
+    (size) => {
       const reserved = Array.from({ length: size }, (_, index) =>
         obligation(`execution-${index}`),
       );
       const expected = available(account([], reserved));
       for (let sent = 0; sent <= size; sent += 1) {
         const facts = sends(sent);
-        const result = available(account(facts, reserved));
+        const baseline = account(facts, reserved);
+        const result = available(baseline);
         expect(result.committedCount).toBe(size);
         expect(result.admissionHeadroom).toBe(expected.admissionHeadroom);
         expect(
@@ -209,10 +211,10 @@ describe("distinct actual sends and outstanding execution obligations", () => {
             [...facts, ...facts].toReversed(),
             [...reserved, ...reserved].toReversed(),
           ),
-        ).toEqual(account(facts, reserved));
+        ).toEqual(baseline);
       }
-    }
-  });
+    },
+  );
   it("headroom cannot increase when a new physical send or unresolved obligation is added", () => {
     for (let size = 0; size <= 40; size += 1) {
       const before = available(account(sends(size)));
