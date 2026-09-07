@@ -10,10 +10,11 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "pnpm test:e2e:production && pnpm test:e2e:development",
+    "test:e2e": "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish",
     "test:e2e:production": "playwright test",
     "test:e2e:development": "playwright test --config=playwright.dev.config.ts",
-    "test:e2e:install": "playwright install --with-deps --no-shell chromium"
+    "test:e2e:install": "playwright install --with-deps --no-shell chromium",
+    "test:e2e:publish": "playwright test --config=playwright.publish.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
@@ -71,6 +72,7 @@
     "pg": "8.23.0",
     "tailwindcss": "^4",
     "typescript": "5.9.3",
+    "vite": "8.2.2",
     "vitest": "^4.1.11"
   }
 }
