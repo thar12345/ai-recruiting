@@ -47,6 +47,8 @@ const roleBrainGenerationIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-generation-integration.ts";
 const roleBrainDiffIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
+const enrichmentIntegrationModule =
+  "./apps/workflows/testkit/verify-enrichment-integration.ts";
 const requiredOwnedPorts = [3_001, 8_288] as const;
 
 /** Function id and trigger count, as the deploy workflows assert them. */
@@ -890,6 +892,34 @@ async function verifyRoleBrainDiff(): Promise<void> {
   if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
 }
 
+/** Real enrichment SQL and worker factories; only provider/transport I/O is fake. */
+async function verifyEnrichment(): Promise<void> {
+  const child = spawn(
+    process.execPath,
+    [
+      "--conditions=react-server",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "--eval",
+      `const check = await import("${enrichmentIntegrationModule}"); await check.verifyEnrichmentIntegration();`,
+    ],
+    {
+      cwd: repositoryRoot,
+      detached: process.platform !== "win32",
+      env: providerFreeTestEnvironment(),
+      stdio: "ignore",
+    },
+  );
+  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
+  if (result === null) {
+    await stopChild(child, strategyCleanupTimeoutMilliseconds);
+    throw new Error(failureMessage);
+  }
+  const [exitCode, signal] = result;
+  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
+}
+
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
   const children: ChildProcess[] = [];
   try {
@@ -900,6 +930,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyRoleBrainGeneration();
     await verifyRoleBrainDiff();
     await verifyStrategyGeneration();
+    await verifyEnrichment();
     const workflows = startPnpm(["--filter", "@provena/workflows", "start"]);
     children.push(workflows);
     await waitForJson(
