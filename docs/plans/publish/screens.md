@@ -9,8 +9,15 @@
 | Last verified            | `2026-09-06`                                                                |
 | Rendered mockups         | — (none yet)                                                                |
 
-**No new routes.** Everything is the third card on `/roles/[roleId]/outreach`,
-plus one dialog (Publish) and one sheet (HeyReach exports). Forty-six states.
+Architecture review amendments, 2026-09-06: the product-owner's revision-3.1
+screen signoff remains. This copy incorporates architecture revision 4's factual
+recovery and uncertain-outcome states; it adds no new product decision or live
+feature. The owner subsequently accepted architecture revision 4 as the
+delivery-planning baseline; implementation has not started.
+
+**No new product page.** Everything is the third card on `/roles/[roleId]/outreach`,
+plus one dialog (Publish) and one sheet (HeyReach exports). The private download
+handler is an attachment endpoint, not another product screen.
 The Launch card gains no element; its third row starts turning green. Screen
 decisions this draft took without a requirement behind them are numbered at
 the end, so the product owner can accept or change them in one place.
@@ -99,10 +106,12 @@ Enrichment's count and the line after it is Enrichment's verbatim reason
 (V1-OUT-68, Enrichment screens §C). The line's buckets are fixed and every
 member falls into exactly one — email-eligible · still finding · failed ·
 LinkedIn-only · blocked · bounced · queued · in sequence · replied · no response
-· stopped — so the line and the table always agree; "in sequence", "queued",
+· stopped · status unavailable — so the line and the table always agree; "in sequence", "queued",
 "replied", "no response" and "stopped" are Sending's words (V1-OUT-91) rolled
 up. A count of zero is omitted from the line rather than printed as "0
-LinkedIn-only".
+LinkedIn-only". The member, batch and available sibling reads share one database
+snapshot; unavailable sibling detail contributes a visible **Status unavailable**
+bucket instead of a guessed outcome. Counts remain available on an empty page.
 
 Beneath the line, two optional lines, each absent at zero:
 
@@ -162,17 +171,25 @@ Reached from _Publish candidates_ / _Publish more_. A modal over the tab
 (wireframe `2t`, `2w`), never a new route, because the CPL is choosing from a
 list and returning to the same card.
 
-| Id    | Element                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PS11  | **The list.** Every Ready-pool candidacy, newest first: checkbox, name, _position at company_, tier pill, ranking reason in one line. No email, no LinkedIn URL (requirements B2). Fifty rows before the list scrolls inside the dialog; the body never scrolls horizontally.                                                                                                                                                                                                                                                                                               |
-| PS11a | **Loading.** The dialog opens at once with its title and a skeleton of five rows; _Select all_ and the primary button are disabled until the pool has loaded. Never a blank modal.                                                                                                                                                                                                                                                                                                                                                                                          |
-| PS11b | **Pool could not be loaded.** The Ready-pool read is a protected read that can answer `unavailable`. The dialog then shows one alert — _The Ready pool could not be loaded — nothing was published._ — and its close control is the only action; nothing can be selected or confirmed.                                                                                                                                                                                                                                                                                      |
-| PS12  | **Suppressed rows.** Rendered in place, disabled, with the label **Suppressed — cannot be published** and a second line _added by Sam Whitfield · 2 Sep · client do-not-contact_. The reason word comes from the same map the Company page uses, including `complaint` (requirements B3). Excluded from the count and from Select all.                                                                                                                                                                                                                                      |
-| PS13  | **Cross-Role note.** A row whose person is already a member of another Role's campaign at this Company shows _Also in Senior SDR's campaign_ under the name. Selectable (P4).                                                                                                                                                                                                                                                                                                                                                                                               |
-| PS14  | **Select all.** A real checkbox in the list header with an indeterminate state; selects every enabled row shown. The primary button reads **Publish {n} candidates** with the live count, disabled at zero. Before launch the note beneath reads: _Publishing runs paid enrichment on these {n} — it finds and verifies a personal email for each. No email is sent; sending starts at Launch._ After launch: _… Members with a verified email join the queue and go out under the daily cap._                                                                              |
-| PS15  | **Confirming.** What the CPL sees on a slow confirm, assertable in a spec: the primary button reads _Publishing…_ and is disabled, every checkbox and _Select all_ is disabled, the dialog carries `aria-busy="true"`, and the close control is disabled until the command answers. On success the dialog closes and focus returns to the header action; the batch summary (PS16) announces the result.                                                                                                                                                                     |
-| PS16  | **Batch summary.** Renders above the table after confirm and after every later batch: _Published 26 · Not published 2_, then the live split for that batch, computed from the same rows the table shows — _12 email-eligible · 3 LinkedIn-only · 8 still finding · 1 blocked · 2 failed — {Enrichment's line}_ (Sample B) — with _18 of 26 resolved_ while any member is pending, the batch-scoped _Export {k} to HeyReach_ once any member is LinkedIn-only, and _Retry batch_ when Enrichment reports failures. Dismissable; the dismissal is remembered per Member (P9). |
-| PS17  | **Not published.** Inside PS16, a disclosure listing each excluded person by name with one reason: _Suppressed at Warp_ · _Already published_ · _No longer in the Ready pool_. Survives reload, and survives dismissal: the same names sit on the batch's row in the Batches disclosure (§B), because the batch record is where they are stored (requirements V1-OUT-46, H4).                                                                                                                                                                                               |
+| Id    | Element                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PS11  | **The list.** Every Ready-pool candidacy, newest first: checkbox, name, _position at company_, tier pill, ranking reason in one line. No email, no LinkedIn URL (requirements B2). Fifty rows before the list scrolls inside the dialog; the body never scrolls horizontally.                                                                                                                                                                                                                                                                                                                                                                  |
+| PS11a | **Loading.** The dialog opens at once with its title and a skeleton of five rows; _Select all_ and the primary button are disabled until the pool has loaded. Never a blank modal.                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| PS11b | **Pool could not be loaded.** The Ready-pool read is a protected read that can answer `unavailable`. The dialog then shows one alert — _The Ready pool could not be loaded — nothing was published._ — and its close control is the only action; nothing can be selected or confirmed.                                                                                                                                                                                                                                                                                                                                                         |
+| PS12  | **Suppressed rows.** Rendered in place, disabled, with the label **Suppressed — cannot be published** and a second line _added by Sam Whitfield · 2 Sep · client do-not-contact_. The reason word comes from the same map the Company page uses, including `complaint` (requirements B3). Excluded from the count and from Select all.                                                                                                                                                                                                                                                                                                         |
+| PS13  | **Cross-Role note.** A row whose person is already a member of another Role's campaign at this Company shows _Also in Senior SDR's campaign_ under the name. Selectable (P4).                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| PS14  | **Select all.** A real checkbox in the list header with an indeterminate state; selects every enabled row shown. The primary button reads **Publish {n} candidates** with the live count, disabled at zero. Before launch the note beneath reads: _Publishing runs paid enrichment on these {n} — it finds and verifies a personal email for each. No email is sent; sending starts at Launch._ After launch: _… Members with a verified email join the queue and go out under the daily cap._                                                                                                                                                 |
+| PS15  | **Confirming.** What the CPL sees on a slow confirm, assertable in a spec: the primary button reads _Publishing…_ and is disabled, every checkbox and _Select all_ is disabled, the dialog carries `aria-busy="true"`, and the close control is disabled until the command answers. On success the dialog closes and focus returns to the header action; the batch summary (PS16) announces the result.                                                                                                                                                                                                                                        |
+| PS16  | **Batch summary.** Renders above the table after confirm and after every later batch: _Published 26 · Not published 2_, then the live split for that batch, computed from the same rows the table shows — _12 email-eligible · 3 LinkedIn-only · 8 still finding · 1 blocked · 2 failed — {Enrichment's line}_ (Sample B) — with _18 of 26 resolved_ while any member is pending, the batch-scoped _Export {k} to HeyReach_ once any member is LinkedIn-only, and _Retry batch_ when Enrichment's generation-fenced eligibility says it is allowed; otherwise its retry time/reason. Dismissable; the dismissal is remembered per Member (P9). |
+| PS17  | **Not published.** Inside PS16, a disclosure listing each excluded person by name with one reason: _Suppressed at Warp_ · _Already published_ · _No longer in the Ready pool_. Survives reload, and survives dismissal: the same names sit on the batch's row in the Batches disclosure (§B), because the batch record is where they are stored (requirements V1-OUT-46, H4).                                                                                                                                                                                                                                                                  |
+
+**PS16a · Batch work needs attention.** A stored dispatch/fan-out failure or
+lifecycle hold may leave members pending with no enrichment attempt. The summary
+renders Enrichment's factual work-state line and its retry eligibility; it does
+not invent "enrichment failed" rows. **Retry batch** posts the exact displayed
+generation and a fresh key; an obsolete result cannot clear a later halt.
+Ordinary slow pending PS19 retains no action. This is the recovery variant of
+PS16, not a new table or per-person retry.
 
 The dialog is built from the shipped primitives only — `dialog`, `checkbox`,
 `badge`, `skeleton`, `alert`, `button` — and the Members card from `card`,
@@ -194,10 +211,14 @@ live region. Each is one sentence a CPL can act on; none names a code.
 - **Nothing was published.** — followed by the named list from PS17, when every
   selected candidate was excluded. (`nothing_published`)
 
-`campaign_archived` and `role_not_found` never reach the dialog: the card is
-already read-only (PS8). `invalid_request` and an infrastructure failure share
-the tab's generic error, _Publishing is unavailable right now — nothing was
-published_, because neither is something the CPL can fix from here.
+A Role can be archived while this dialog is open. `campaign_archived` or
+`role_not_found` then preserves the selection and names that publishing is no
+longer available for this Role; the next read renders PS8. Malformed requests
+and a known pre-commit failure can say _Publishing is unavailable right now —
+nothing was published_. An unknown commit result instead reads _We could not
+confirm whether these candidates were published. Retry to check._ and retains
+the original key and selection for safe replay. It never asserts that nothing
+happened merely because a response was lost.
 
 ---
 
@@ -266,9 +287,24 @@ has a list to read as well as an action to take.
 | PS35  | **Moves nobody.** A line beneath the action: _Exporting records who went to HeyReach. It does not mark anyone as contacted; replies match on the LinkedIn URL._ (requirements E9)                                                                                                                                                                 |
 | PS36  | **Result.** _Exported 6 · Skipped 1_ with the skipped person named and the reason — _no LinkedIn URL on record_ — then a **Download** for the file just written. The skipped member stays awaiting export (E6).                                                                                                                                   |
 | PS37  | **Past exports.** _30 Aug · Sam Whitfield · 6 rows · Download_, newest first. Downloads are served from the stored artifact; re-downloading creates nothing (E4, E8).                                                                                                                                                                             |
-| PS38  | **Failed.** _Nothing was exported_ with the cause in plain words; no `exports` row exists to list.                                                                                                                                                                                                                                                |
+| PS38  | **Definite failure.** _Nothing was exported_ with the cause in plain words, only when no export transaction committed. A stale/empty selection is named and may be tried again under a fresh request. Retained unreferenced uploads never appear in this list.                                                                                    |
 
 ---
+
+**PS38a · Outcome could not be confirmed.** _We could not confirm whether the
+export was saved. Retry to check; this will not create a duplicate export._
+The sheet keeps its original scope and key. If replay finds the committed
+export, it shows the original Download and bytes. It never replaces a stored
+file with the current candidate selection, and it never says _Nothing was
+exported_ while a commit may have succeeded.
+
+A changed scope under the same key reads _This export was already requested
+with a different selection. Close and open the sheet again._ The original
+export is untouched. Concurrent duplicate requests produce one history entry.
+The uploader writes a fresh immutable private path per invocation; there is no
+Member delete/update or cleanup action, and unreferenced objects remain
+unreadable and absent from history. These implementation safeguards add no
+extra confirmation step to the export flow.
 
 ## F · Outside the Members card
 

@@ -7,10 +7,18 @@
 | Target                   | V1 — PRD §3.4 "Publishing & sending"                                           |
 | Amends                   | V1-OUT-16, V1-OUT-18 (the flag half), V1-OUT-19                                |
 | Adds                     | V1-OUT-40…54                                                                   |
-| Sibling projects         | Contact Enrichment (V1-OUT-55…69), Sending (V1-OUT-70…99)                      |
+| Sibling projects         | Contact Enrichment (V1-OUT-55…69), Sending (V1-OUT-70…96)                      |
 | Decisions applied        | D1 (revised), D3, D7, P1–P12 in `docs/plans/outreach/decisions.md`             |
 | Verified repository base | `5f00f87b61d2691236bd12d5a27bd71c001c7aee`                                     |
-| Last verified            | `2026-09-05`                                                                   |
+| Last verified            | `2026-09-06`                                                                   |
+
+Architecture review amendments, 2026-09-06: the product-owner signoff and
+revision-3 product decisions remain unchanged. This copy folds in the reviewed
+implementation corrections from [architecture revision 4](./architecture.md):
+membership-sourced pipeline events, serialized gates/replay, normalized suppression
+in both directions, immutable export upload/commit ordering, truthful unknown
+outcomes, and generation-fenced enrichment recovery. These are mechanism and
+failure-state clarifications; no feature is implemented by these documents.
 
 This document is the requirements input for the Publish slice. It is not a
 delivery plan: it defines behaviour precisely enough that an architecture and a
@@ -72,8 +80,8 @@ automatically; the CPL decides.
 manager through the copy and marks the sequence client-reviewed → the CPL
 publishes → enrichment finds addresses → the CPL launches. Publishing requires
 three things and only three (D1, revised): the Role Brain is approved at its
-exact current version, the campaign's client-review pointer equals its current
-sequence version — the same operand Launch uses — and the campaign is not
+exact current version, the campaign's current sequence version is non-null and its client-review pointer
+equals that version — the same operand Launch uses — and the campaign is not
 archived. Publishing is **not** gated by a ready mailbox: warm-up gates Launch
 only. So enrichment still runs while the domain warms, and by the time the first
 mailbox is ready the Launch card already knows how many members have a
@@ -124,14 +132,15 @@ suppressed them and when (P3); V1 has no pipeline state for that case.
 **The client-review pointer.** The campaign stores which exact sequence version
 the CPL attested the hiring manager reviewed (V1-OUT-28). It is a pointer, not a
 boolean: a save appends a version and the pointer stops matching. Publish reads
-it exactly as Launch does — "pointer equals current version" — and refuses by
-the same arithmetic when it does not.
+it exactly as Launch does — "a current version exists and the reviewed pointer equals it" —
+and refuses when it does not. Two null pointers are never client review.
 
 **Batch.** One publication — one confirm click — recorded as one row in the
 precreated `app.campaign_publication_batches`: who confirmed, when, into which
 campaign, against which sequence version, under which idempotency key. The row
 is the proof that a human did this. Every member points at the batch that
-created it, and every Published pipeline event names the batch as its source.
+created it, and every Published pipeline event names its membership as its source;
+that membership points back to the batch.
 
 **Member.** One candidacy inside one campaign, recorded in the precreated
 `app.campaign_memberships`. A candidacy is a member of its Role's campaign at
@@ -280,8 +289,10 @@ is.
 and reads that everyone LinkedIn-only has already been exported, with the past
 exports one click away. A member with no stored LinkedIn URL cannot be exported;
 the export completes for the rest and names the skipped person and why. A
-failure to write the file writes no `exports` row and shows an error naming
-that nothing was exported.
+definite upload failure writes no `exports` row and says nothing was exported.
+An unknown metadata-commit outcome says it could not be confirmed and offers a
+safe retry of the same key; it never claims that nothing was exported while a
+commit may have succeeded. Stored downloads are immutable across every retry.
 
 ### V1-OUT-40 (new) — who may publish, and the three preconditions
 
@@ -290,8 +301,8 @@ Any active Member may publish. There is no permission tier. The OS stores who.
 Publishing requires exactly three things:
 
 1. the Role's Brain is approved at its exact current version;
-2. the campaign's client-review pointer equals its current sequence version —
-   the same test Launch applies;
+2. the campaign's current sequence version is non-null and its client-review
+   pointer equals that version — the complete test Launch applies;
 3. the campaign exists and is not archived. A campaign in `draft`, `launched` or
    `paused` accepts a batch.
 
@@ -358,8 +369,8 @@ or Company is refused whole as `invalid_request`; no partial publish occurs.
 Confirming writes, in one protected transaction: one batch row stamped with the
 client-reviewed sequence version; one membership per eligible candidacy in
 `pending_enrichment` with `published_at` set and the same version; one pipeline
-transition `cpl_approved → published` per candidacy with the batch as its
-source; one `contact_safety_checks` row per candidacy checked (V1-OUT-43); one
+transition `cpl_approved → published` per candidacy with its membership as
+source (which points to the batch); one `contact_safety_checks` row per candidacy checked (V1-OUT-43); one
 IDs-only outbox event for the batch on the generic lane; one redacted audit
 event. Nothing else. No provider is called, no email is sent, no mailbox is
 touched.
@@ -373,10 +384,12 @@ half-state where a candidate is Published but has no membership, or has a
 membership but no enrichment request. The version stamp is never null because
 the review gate guarantees a version exists (P1).
 
-**Failure.** Any failure inside the transaction rolls back everything and the
-CPL sees one error: nothing was published, try again. A database outage reads
-"Publishing is unavailable right now"; the pool and the Members card keep
-rendering from their last successful read. The click is safe to repeat
+**Failure.** A known transaction refusal/rollback writes nothing and says so.
+A response lost after commit is different: the action preserves the original key
+and selection, resolves replay, and if it cannot read the outcome says "We could
+not confirm whether these candidates were published. Retry to check." A database
+outage never proves rollback. The pool and Members card keep their last
+successful read while publication is unavailable. The click is safe to repeat
 (V1-OUT-45).
 
 ### V1-OUT-43 (new) — suppression is checked at publish, per person, before any money is spent
@@ -395,6 +408,14 @@ than a sentence in a document.
 The check runs twice: when the dialog loads the pool, to show suppressed rows
 disabled so the CPL is not surprised at confirm; and inside the publish
 transaction, which is the check that counts. Both read the same stored list.
+
+Normalization is bidirectional: a later suppression must resolve and block every
+existing person matched by those same identifiers, including a full stored
+LinkedIn URL compared with its canonical suppression slug and plus-tagged email.
+The commands share a Company/person lock order so a suppression committed first
+excludes the person, while a publication committed first is followed by its
+suppression cascade. Nobody at another Company is affected. Publishing does
+not rewrite historical/raw identifiers to obtain the match.
 
 **Rationale.** D3: suppression is checked three times — surface, publish, send
 — and publish-time refusal is per person, named, and never spends money. A
@@ -419,8 +440,8 @@ attempt — from a stale dialog, a replayed request, a colleague's parallel clic
 membership. The database's `unique (campaign_id, candidacy_id)` is the backstop;
 the state check is the first line.
 
-A pipeline transition to `published` is legal **only** with a publication batch
-as its source. No manual state change, import, bulk action or worker may move a
+A pipeline transition to `published` is legal **only** with its own campaign membership as the source; that membership must
+belong to the candidacy and its Role and point at the confirmed batch. No manual state change, import, bulk action or worker may move a
 candidate to `published`; the database refuses it, not just the UI.
 
 **Rationale.** BUILD_PLAN B3's never-cut line: "No code path adds a member
@@ -433,7 +454,7 @@ enrichment — and the only way to be sure is to make the database say no.
 call; this change to it is a coordination point for the sourcing and Triage
 owners, announced in the plan, not a private edit.
 
-**Failure.** A transition to `published` without a batch source is refused with
+**Failure.** A transition to `published` without that matching membership source is refused with
 a named outcome (`source_required` / `source_conflict`, both already in the
 function's vocabulary) and writes no event. The same person cannot be a member
 twice through two candidacies on one Role because a Role has one candidacy per
@@ -453,6 +474,13 @@ new outbox event. The same key with a different selection is refused as
 A publish that could be duplicated by a slow network would either create two
 enrichment requests for the same people (money) or fail on a unique violation
 the CPL cannot read. Neither is acceptable for a paid action.
+
+The command serializes same-campaign requests before its authoritative replay
+lookup. Identical concurrent confirms return the same successful result; they
+do not become an all-excluded attempt merely because the winner published first.
+Exact-current Brain/review/lifecycle predicates remain protected through commit.
+The browser supplies no campaign lock version: a concurrent edit is resolved by
+transaction ordering, not an additional optimistic conflict field.
 
 **Failure.** A replay is indistinguishable to the CPL from the first success.
 An `idempotency_conflict` reads "This publish was already confirmed with a
@@ -477,8 +505,8 @@ retry is busywork with the same outcome; hiding the exclusions is worse.
 **Failure.** This requirement _is_ the failure behaviour. Its tests cover: one
 suppressed among many; one already published by a concurrent batch; all
 excluded; and the exclusion list surviving a page reload (it is derived from
-the batch's audit record and the current state of the excluded candidacies,
-not from client memory).
+the batch's schema-tagged `excluded_json` record, with current names joined at
+read time, not from client memory or by reading private audit payloads).
 
 ### V1-OUT-47 (new) — every member shows a status the CPL can act on
 
@@ -576,8 +604,8 @@ independently of the member table.
 
 ### V1-OUT-51 (new) — Publish performs one pipeline transition and never any other
 
-Publish moves a candidate `cpl_approved → published`, once, with the batch as
-source. It never moves anyone to `in_sequence` (Sending, when the member is
+Publish moves a candidate `cpl_approved → published`, once, with its membership
+as source and the confirmed batch reachable through that membership. It never moves anyone to `in_sequence` (Sending, when the member is
 enrolled), `replied` (reply ingestion), `cpl_rejected`, or back to
 `cpl_approved`. It never rewrites a state event. It never changes a member's
 status after writing `pending_enrichment`.
@@ -681,16 +709,16 @@ Each rule is stated so it becomes a test without a further conversation.
 
 ### A · Lifecycle and gates
 
-| Id  | Rule                                                                                                                                                                                                                                                                                                   |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A1  | Publish requires an active Member (the active-pair check every protected function performs), an exact-current approved Role Brain, a client-review pointer equal to the campaign's current sequence version, and a non-archived campaign on a non-archived Role under an active Company. Nothing else. |
-| A2  | Publish does not read warm-up state, the sending domain, the Role header checklist, or the campaign's launch status. A Role with no domain ordered publishes exactly as one with three ready mailboxes.                                                                                                |
-| A3  | The campaign must already exist. It is opened by the first sequence save, by a draft request or by sending setup — never by Publish. With none, the control says to draft or write the sequence first.                                                                                                 |
-| A4  | A batch may be published into a campaign in `draft`, `launched` or `paused`. `archived` refuses. A paused campaign whose current version is ahead of its reviewed version refuses `client_review_required` — the arithmetic, not a status.                                                             |
-| A5  | The Launch gate `published_members` is met when at least one member is `email_eligible`. Pending, LinkedIn-only, blocked, enrolled and completed members do not satisfy it.                                                                                                                            |
-| A6  | Nothing in this slice contacts a provider. The only external cost it causes is the enrichment request it hands to Contact Enrichment through the outbox.                                                                                                                                               |
-| A7  | The current fixture logic that reads "a Role with no inbox has nothing to publish against" is retired; it contradicts A2.                                                                                                                                                                              |
-| A8  | The Role header checklist (JD · Slack channel · ready mailbox) gates nothing here. Its wording in V1-INT-17 and V1-SCR-5 belongs to the Role overview's owner; this slice requests that change and does not make it.                                                                                   |
+| Id  | Rule                                                                                                                                                                                                                                                                                                                               |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | Publish requires an active Member, an exact-current approved Role Brain, a non-null current sequence version with an equal client-review pointer, and a non-archived campaign on a non-archived Role under an active Company. Authoritative checks are serialized with mutation and remain protected through commit. Nothing else. |
+| A2  | Publish does not read warm-up state, the sending domain, the Role header checklist, or the campaign's launch status. A Role with no domain ordered publishes exactly as one with three ready mailboxes.                                                                                                                            |
+| A3  | The campaign must already exist. It is opened by the first sequence save, by a draft request or by sending setup — never by Publish. With none, the control says to draft or write the sequence first.                                                                                                                             |
+| A4  | A batch may be published into a campaign in `draft`, `launched` or `paused`. `archived` refuses. A paused campaign whose current version is ahead of its reviewed version refuses `client_review_required` — the arithmetic, not a status.                                                                                         |
+| A5  | The Launch gate `published_members` is met when at least one member is `email_eligible`. Pending, LinkedIn-only, blocked, enrolled and completed members do not satisfy it.                                                                                                                                                        |
+| A6  | Nothing in this slice contacts a provider. The only external cost it causes is the enrichment request it hands to Contact Enrichment through the outbox.                                                                                                                                                                           |
+| A7  | The current fixture logic that reads "a Role with no inbox has nothing to publish against" is retired; it contradicts A2.                                                                                                                                                                                                          |
+| A8  | The Role header checklist (JD · Slack channel · ready mailbox) gates nothing here. Its wording in V1-INT-17 and V1-SCR-5 belongs to the Role overview's owner; this slice requests that change and does not make it.                                                                                                               |
 
 ### B · The Ready pool and selection
 
@@ -715,15 +743,15 @@ the implementation's.
 
 | Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| C1  | Order of checks: actor → request shape → idempotency replay → Role/Company/campaign state → Brain approval → client-review arithmetic → per-candidacy eligibility → write.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| C1  | Decision order: actor → request shape → idempotency replay → Role/Company/campaign state → Brain approval → client-review arithmetic → per-candidacy eligibility → write. Identity-only reads acquire the common root/person lock set; the campaign serialization lock precedes the authoritative replay lookup. Locks do not add another product gate.                                                                                                                                                                                                                                                                                                   |
 | C2  | Whole-batch refusals, each writing nothing: `actor_forbidden` (redirect to not-authorised) · `invalid_request` ("The request was malformed; nothing was published") · `role_not_found` (Role missing or archived, Company inactive) · `campaign_not_found` ("Draft or write the sequence first") · `campaign_archived` · `role_brain_not_approved` ("Approve the Role Brain before publishing") · `client_review_required` ("Client review needed before publishing — mark the current sequence as client-reviewed first.") · `check_unavailable` ("Could not confirm the suppression list; nothing was published") · `idempotency_conflict` (V1-OUT-45). |
 | C3  | Per-candidacy exclusions, reported in the result and never fatal to the batch: `suppressed` ("Suppressed at {Company}") · `already_published` · `not_in_ready_pool` (state is no longer `cpl_approved`). A candidacy from another Role or Company is not an exclusion — it makes the whole request `invalid_request`.                                                                                                                                                                                                                                                                                                                                     |
 | C4  | Every candidacy in the request gets one `contact_safety_checks` row, phase `publish`, outcome `allowed` or `blocked`, in the same transaction (P7) — including those excluded for other reasons, since the check ran.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | C5  | If every candidacy is excluded: no batch row, no memberships, no outbox event; the safety-check rows and one audit event recording the attempt and its exclusions are still written; outcome `nothing_published` with the list.                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| C6  | Otherwise: batch row (`confirmed_at` = now, `published_by_member_id` = actor, `campaign_version_id` = the client-reviewed current version), memberships in `pending_enrichment` with `published_at` = now and the same version, one `cpl_approved → published` event per member with `source_type = 'campaign_publication_batch'` and `source_id` = the batch id, one outbox event on the generic lane whose `recordId` is the batch id, one audit event. Outcome `published` with the counts and the exclusion list.                                                                                                                                     |
+| C6  | Otherwise: batch row (`confirmed_at` = now, `published_by_member_id` = actor, `campaign_version_id` = the client-reviewed current version), memberships in `pending_enrichment` with `published_at` = now and the same version, one `cpl_approved → published` event per member with `source_type = 'campaign_membership'` and `source_id` = the membership id, one outbox event on the generic lane whose `recordId` is the batch id, one audit event. Outcome `published` with the counts and the exclusion list.                                                                                                                                       |
 | C7  | Replay under the same key returns `replayed` with the original result. The dialog treats `published` and `replayed` identically.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | C8  | On `published`/`replayed` the dialog closes, the Members card shows the new batch's summary with "{n} of {m} resolved", and the excluded people are listed under it. On any whole-batch refusal the dialog stays open with the refusal as a live-region alert and the selection intact.                                                                                                                                                                                                                                                                                                                                                                   |
-| C9  | The command does not take the campaign's `lock_version`. A colleague saving the sequence during a publish does not make the publish conflict — it makes the review arithmetic fail, which is the right refusal; a colleague publishing concurrently makes the overlap `already_published` per candidacy.                                                                                                                                                                                                                                                                                                                                                  |
+| C9  | The command does not take the campaign's `lock_version`. If a copy/Brain/lifecycle change commits before Publish acquires its root locks, Publish re-reads and refuses the changed gate. If Publish holds those locks first, the batch commits before the later edit. A colleague publishing the same key produces replay; a different key produces per-candidacy `already_published` exclusions on overlap.                                                                                                                                                                                                                                              |
 
 ### D · The Members list and member statuses as results arrive
 
@@ -749,30 +777,50 @@ minutes, read by both Publish and Enrichment (P8).
 | D10 | `enrolled`                                                                 | Sending's line (step, last send, provider state).                                       | Sending's actions.                                     |
 | D11 | `completed`                                                                | Sending's line (replied / no response / stopped, with the reason).                      | Sending's actions.                                     |
 
-| Id  | Rule                                                                                                                                                                                                                                                                                                           |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D12 | Status is conveyed by a word and a pill, never by colour alone.                                                                                                                                                                                                                                                |
-| D13 | The card refreshes itself while any member of the campaign is `pending_enrichment`, and stops when none is. A manual refresh is also available. Refresh reads PostgreSQL; nothing polls a provider from the browser.                                                                                           |
-| D14 | Pre-launch, the card leads with the current totals — "{a} with a verified email · {b} LinkedIn-only · {c} still finding · {d} blocked" — then the table. Post-launch the totals block never returns; the latest batch's summary renders above the live table and can be dismissed, remembered per Member (P9). |
-| D15 | The Members card renders Contact Enrichment's product hit-rate figure (its G1 read) in a reserved slot, only when Enrichment publishes that read. No vendor name, threshold or trigger copy exists anywhere (Enrichment E5); Publish computes nothing.                                                         |
-| D16 | Rows sort by batch (newest first), then by status severity (blocked, failed, pending, LinkedIn-only awaiting export, queued, eligible, enrolled, completed), then by name. The sort is stable across refreshes so a row does not jump while the CPL reads.                                                     |
-| D17 | The table is virtualised or paginated past 100 members; a Role at 300 members must render without a visible stall.                                                                                                                                                                                             |
-| D18 | No LinkedIn URL column on the Outreach Members table (P11). The URL is in the candidate drawer and in the export.                                                                                                                                                                                              |
+| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D12 | Status is conveyed by a word and a pill, never by colour alone.                                                                                                                                                                                                                                                                                                                                                                                                |
+| D13 | The card refreshes while any member remains `pending_enrichment` and offers manual refresh. Refresh reads PostgreSQL, never a provider. The database coordinates members, batches and available sibling facets in one short read-only snapshot, retaining independent unavailable results with per-read savepoints. A completed update cannot produce contradictory base/facet status buckets inside one render; missing detail is unavailable, never guessed. |
+| D14 | Pre-launch, the card leads with the current totals — "{a} with a verified email · {b} LinkedIn-only · {c} still finding · {d} blocked" — then the table. Post-launch the totals block never returns; the latest batch's summary renders above the live table and can be dismissed, remembered per Member (P9).                                                                                                                                                 |
+| D15 | The Members card renders Contact Enrichment's product hit-rate figure (its G1 read) in a reserved slot, only when Enrichment publishes that read. No vendor name, threshold or trigger copy exists anywhere (Enrichment E5); Publish computes nothing.                                                                                                                                                                                                         |
+| D16 | Rows sort by batch (newest first), then by status severity (blocked, failed, pending, LinkedIn-only awaiting export, queued, eligible, enrolled, completed), then by name. The sort is stable across refreshes so a row does not jump while the CPL reads.                                                                                                                                                                                                     |
+| D17 | The table is virtualised or paginated past 100 members; a Role at 300 members must render without a visible stall.                                                                                                                                                                                                                                                                                                                                             |
+| D18 | No LinkedIn URL column on the Outreach Members table (P11). The URL is in the candidate drawer and in the export.                                                                                                                                                                                                                                                                                                                                              |
+
+A persisted batch-work failure (including failed dispatch/fan-out) is distinct
+from an enrichment attempt failing. Enrichment's facet supplies the factual
+work-state line and `retryEligibility` with the current generation. Publish
+shows **Retry batch** only when that result allows it, or the supplied retry
+availability time/reason otherwise. This can recover pending members with no
+paid-attempt row without inventing an enrichment error. Merely crossing fifteen
+minutes remains a signal with no Retry. The batch action submits the exact
+generation and its own idempotency key; stale/replayed recovery never clears a
+newer halt.
 
 ### E · LinkedIn-only and the HeyReach export
 
-| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| E1  | The export action is enabled when at least one `linkedin_only` member of the campaign has no `export_rows` row. Its label carries the count: "Export {n} to HeyReach". Members in any other status — including `blocked`/`email_bounced` — are never in this set.                                                                                                                                                                                                         |
-| E2  | The batch-summary variant exports the LinkedIn-only members of that batch not yet exported.                                                                                                                                                                                                                                                                                                                                                                               |
-| E3  | One click writes, in one transaction: an `exports` row (`type = 'heyreach_candidates'`, `format_version`, actor), one `export_rows` row per member with `row_number` and the `linkedin_url_snapshot` exactly as written to the file, the file as a private `file_artifacts` object, and one audit event.                                                                                                                                                                  |
-| E4  | The CSV is generated from the stored rows, not the other way round: the rows are written first, the file is rendered from them, and the download is served from the stored artifact. Re-download creates nothing.                                                                                                                                                                                                                                                         |
-| E5  | Format version 1: one row per member, UTF-8, header row, RFC 4180 quoting, columns in this order — `first_name`, `last_name`, `linkedin_url`, `company`, `position`, `location` (P6; HeyReach's three mandatory fields then its three optional standard fields; header names are not load-bearing because HeyReach maps columns by hand at import). `linkedin_url` is the canonical `https://www.linkedin.com/in/<slug>` form. No email column and no Provena identifier. |
-| E6  | A member with no stored LinkedIn URL is skipped, named in the export's result, and stays awaiting export so the gap is visible until someone fixes the identifier. If every candidate is skipped, no `exports` row is written.                                                                                                                                                                                                                                            |
-| E7  | The member's row reads "exported to HeyReach {date}" from the presence of an `export_rows` row. There is no separate flag to forget.                                                                                                                                                                                                                                                                                                                                      |
-| E8  | Past exports are listed on the Members card — when, who, how many rows — each downloadable. The list and the download are active-Member reads; the artifact is never a public URL.                                                                                                                                                                                                                                                                                        |
-| E9  | Exporting changes no membership status and no pipeline state. A LinkedIn-only member stays `published` until a matched reply moves them to `replied` — a transition owned by the HeyReach sync and Triage, not by this slice.                                                                                                                                                                                                                                             |
-| E10 | The single-member export command, which the candidate drawer calls when the Candidates tab is built, accepts a `linkedin_only` member or a `blocked`/`email_bounced` member (P12) and refuses every other status by name. It writes the same `exports`/`export_rows`/artifact triple with one row. Publish ships the command; the drawer button ships with the Candidates tab (§6).                                                                                       |
+| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1  | The export action is enabled when at least one `linkedin_only` member of the campaign has no `export_rows` row. Its label carries the count: "Export {n} to HeyReach". Members in any other status — including `blocked`/`email_bounced` — are never in this set.                                                                                                                                                                                                                                                                                                                       |
+| E2  | The batch-summary variant exports the LinkedIn-only members of that batch not yet exported.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| E3  | One click uploads a fresh immutable private CSV snapshot, then writes one protected transaction: `exports` (`type = 'heyreach_candidates'`, format version, actor, request identity), `export_rows` with row number and exact LinkedIn URL snapshot, `file_artifacts` metadata referring to those bytes, and one audit. No Storage/network request runs inside the transaction. A failed metadata commit creates no export row; an unknown commit is resolved by replay before declaring an outcome.                                                                                    |
+| E4  | The CSV is rendered from a protected candidate read. The final transaction serializes campaign exports, resolves same-key replay before current eligibility, and rechecks member set/status/previous exports and URL snapshots before committing. Downloads always serve the original committed artifact; replay never rebuilds or changes it. Each upload invocation has a fresh artifact identity. No upload is overwritten or deleted by this slice; unreferenced uploads are retained, unreadable to Members, and absent from export history. There is no cleanup/sweeper in scope. |
+| E5  | Format version 1: one row per member, UTF-8, header row, RFC 4180 quoting, columns in this order — `first_name`, `last_name`, `linkedin_url`, `company`, `position`, `location` (P6; HeyReach's three mandatory fields then its three optional standard fields; header names are not load-bearing because HeyReach maps columns by hand at import). `linkedin_url` is the canonical `https://www.linkedin.com/in/<slug>` form. No email column and no Provena identifier.                                                                                                               |
+| E6  | A member with no stored LinkedIn URL is skipped, named in the export's result, and stays awaiting export so the gap is visible until someone fixes the identifier. If every candidate is skipped, no `exports` row is written.                                                                                                                                                                                                                                                                                                                                                          |
+| E7  | The member's row reads "exported to HeyReach {date}" from the presence of an `export_rows` row. There is no separate flag to forget.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| E8  | Past exports are listed on the Members card — when, who, rows — each downloadable, including an archived Role's history. Reads/downloads recheck the active Member and stored Role/Company association. Only committed artifacts are readable; no public or signed URL is minted. Member Storage UPDATE/DELETE is denied.                                                                                                                                                                                                                                                               |
+| E9  | Exporting changes no membership status and no pipeline state. A LinkedIn-only member stays `published` until a matched reply moves them to `replied` — a transition owned by the HeyReach sync and Triage, not by this slice.                                                                                                                                                                                                                                                                                                                                                           |
+| E10 | The single-member export command, which the candidate drawer calls when the Candidates tab is built, accepts a `linkedin_only` member or a `blocked`/`email_bounced` member (P12) and refuses every other status by name. It writes the same `exports`/`export_rows`/artifact triple with one row. Publish ships the command; the drawer button ships with the Candidates tab (§6).                                                                                                                                                                                                     |
+
+Export retries preserve one canonical request identity (Role, scope and format
+version). A changed request under the same key is refused as
+`idempotency_conflict`; concurrent same-key calls return the original result.
+Different-key automatic exports serialize their overlapping selections so the
+second cannot silently export the same formerly-unexported members. A definite
+empty/stale/refused result names that outcome. An unresolved database response
+says **"We could not confirm whether the export was saved. Retry to check; this
+will not create a duplicate export."** and keeps the key. It does not say
+"Nothing was exported" unless the absence of a committed export is known.
 
 ### F · Publishing while launched, paused or archived
 
@@ -800,7 +848,7 @@ minutes, read by both Publish and Enrichment (P8).
 | Id  | Rule                                                                                                                                                                                                                                                                          |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | H1  | Audit events: `campaign.members_published` (batch id, counts, excluded candidacy ids with reason codes), `campaign.publish_refused` for a `nothing_published` attempt, `campaign.members_exported` (export id, row count). Actor is the Member. Never a name, address or URL. |
-| H2  | Each Published pipeline event carries the batch as source and the actor as a Member; the event is what the candidate's timeline (V1-SCR-9) shows.                                                                                                                             |
+| H2  | Each Published pipeline event carries its membership as source (which points to the batch) and the actor as a Member; the event is what the candidate's timeline (V1-SCR-9) shows.                                                                                            |
 | H3  | Each publish-time suppression check is a `contact_safety_checks` row, phase `publish`, one per candidacy, pass or fail (P7).                                                                                                                                                  |
 | H4  | The Members card lists batches (when, who, published/excluded counts, current outcome split) and exports (when, who, rows, download). Both reads are active-Member-checked.                                                                                                   |
 | H5  | Batch rows, membership rows, export rows, safety-check rows and audit rows are never deleted. There is no un-publish (§6).                                                                                                                                                    |
@@ -916,19 +964,15 @@ minutes, read by both Publish and Enrichment (P8).
 
 ---
 
-## 7. Decisions still open
+## 7. External ownership handoff
 
-Everything the first draft listed is closed by D1 (revised) and P1–P12 and now
-lives in the rules above. Two items remain, neither blocking the architecture:
+D1 (revised), P1–P12 and E14 settle Publish's product and stored-state decisions.
+The bounced pair is `blocked` / `email_bounced` with a cleared selection; it is
+not an open enum choice. Architecture revision 4 clarifies its enforcement and
+failure handling without reopening the accepted behavior.
 
-1. **Who builds the Candidates tab and drawer** that wires the single-member
-   export and the manual bounced-member export (E10, V1-OUT-54). The tab is
-   unassigned in the ownership split; Publish ships the commands either way.
-   _Default: raise in the plan's handoff section; do not block on it._
-2. **The bounced member's stored status.** P12 fixes the presentation and the
-   owner of the command; this document resolves the storage as `blocked` with
-   reason `email_bounced` and the selection cleared, because the enum has no
-   sixth value and `email_eligible` cannot hold a null selection. _Default: as
-   written; Enrichment's V1-OUT-69 and Sending's bounce path cite it. If the
-   owner prefers a new enum value, it is one additive migration and the
-   presentation rules do not change._
+The Candidates tab and drawer remain assigned outside this slice. Publish ships
+the single-member export command and the Outreach bounced-row action, so their
+absence does not block the one-person decision. The [delivery plan](./plan.md) assigns the Outreach action to PUB-08 and
+records the future Candidates drawer handoff as separately owned; [Linear
+tracking](../outreach/linear-map.json) records the implementation tickets.

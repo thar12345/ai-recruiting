@@ -8,6 +8,10 @@
 | Verified repository base | `5f00f87b61d2691236bd12d5a27bd71c001c7aee`                                  |
 | Last verified            | `2026-09-06`                                                                |
 
+The product composition and copy decisions remain signed off. Technical
+clarifications on 2026-09-06 below align retry eligibility, replay and incomplete
+cost evidence with the accepted [revision-4 architecture](./architecture.md).
+
 **No new routes, one new card, no dialogs.** Enrichment is plumbing (PRD §3.4:
 "the CPL never touches any of this"), so almost everything it shows is a string
 another card renders. This document is short on purpose.
@@ -125,12 +129,12 @@ Credits per verified email   2.2   62 credits over 28 verified
 Credits remaining            412
 ```
 
-| Id   | Element                                                                                                                                                                                                                                                                                           |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SE7  | **Two rates**, each as a percentage **and** its raw fraction (requirements G2/G3). Until the hundredth qualifying attempt both rows read _not yet · {n} of 100_ with no percentage; at 100 the first row locks with its date and the second begins to roll. Never a percentage of fewer than 100. |
-| SE8  | **Not counted**, one muted line: errors, couldn't check (ambiguous), couldn't confirm the person. Reported beside the rates, never inside them.                                                                                                                                                   |
-| SE9  | **Credits per verified email**, with the fraction that produced it, from the first verified attempt; _not yet_ before it. **Credits remaining** beneath, from the probe, or _not reported_.                                                                                                       |
-| SE10 | **Empty state** before any attempt: _No enrichment attempts yet._ One line, plus credits remaining; no zeros dressed as figures.                                                                                                                                                                  |
+| Id   | Element                                                                                                                                                                                                                                                                                                                                                |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| SE7  | **Two rates**, each as a percentage **and** its raw fraction (requirements G2/G3). Until the hundredth qualifying attempt both rows read _not yet · {n} of 100_ with no percentage; at 100 the first row locks with its date and the second begins to roll. Never a percentage of fewer than 100.                                                      |
+| SE8  | **Not counted**, one muted line: errors, couldn't check (ambiguous), couldn't confirm the person. Reported beside the rates, never inside them.                                                                                                                                                                                                        |
+| SE9  | **Credits per verified email**, recorded credits divided by immutable verified-personal attempt count; later bounces affect the rates, not this denominator. Show the known fraction plus _{n} attempts with credits not reported_ when incomplete; _not yet_ with zero verified attempts. **Credits remaining** is the probe value or _not reported_. |
+| SE10 | **Empty state** before any attempt: _No enrichment attempts yet._ One line, plus credits remaining; no zeros dressed as figures.                                                                                                                                                                                                                       |
 
 The product figure (per batch, per Role) is not here; Publish renders it on the
 Members card in its reserved slot (Publish D15).
@@ -160,21 +164,37 @@ the detail line (M5):
 **Enrichment failed** — pill **Failed**, words **Enrichment failed**, then the
 detail line; _Retry batch_ on the batch summary where the line says so:
 
-| Row reads                                                                             | What now                     |
-| ------------------------------------------------------------------------------------- | ---------------------------- |
-| **Failed** · Enrichment failed · Crust Data isn't configured                          | After configuration          |
-| **Failed** · Enrichment failed · Contact enrichment isn't enabled on the account      | After Crust enables it       |
-| **Failed** · Enrichment failed · Crust Data refused Provena's credential              | After the key is fixed       |
-| **Failed** · Enrichment failed · The Crust Data account has no credits left           | After topping up             |
-| **Failed** · Enrichment failed · Crust Data is rate limiting — will retry             | Nothing; automatic           |
-| **Failed** · Enrichment failed · Crust Data didn't answer — will retry                | Nothing; automatic           |
-| **Failed** · Enrichment failed · Crust Data timed out — will retry                    | Nothing; automatic           |
-| **Failed** · Enrichment failed · Crust Data answered in a shape Provena doesn't trust | Retry batch                  |
-| **Failed** · Enrichment failed · Crust Data rejected the request for this person      | Retry batch                  |
-| **Failed** · Enrichment failed · Couldn't check — retry                               | Retry batch                  |
-| **Failed** · Enrichment failed · Gave up after five tries                             | Retry batch                  |
-| **Failed** · Enrichment failed · No LinkedIn URL on record for this person            | Nothing; needs a profile     |
-| **Failed** · Enrichment failed · Paused — the Role was archived                       | Retry batch after un-archive |
+| Row reads                                                                             | What now                       |
+| ------------------------------------------------------------------------------------- | ------------------------------ |
+| **Failed** · Enrichment failed · Crust Data isn't configured                          | After configuration            |
+| **Failed** · Enrichment failed · Contact enrichment isn't enabled on the account      | After Crust enables it         |
+| **Failed** · Enrichment failed · Crust Data refused Provena's credential              | After the key is fixed         |
+| **Failed** · Enrichment failed · The Crust Data account has no credits left           | After topping up               |
+| **Failed** · Enrichment failed · Crust Data is rate limiting — will retry             | Nothing; automatic             |
+| **Failed** · Enrichment failed · Crust Data didn't answer — will retry                | Nothing; automatic             |
+| **Failed** · Enrichment failed · Crust Data timed out — will retry                    | Nothing; automatic             |
+| **Failed** · Enrichment failed · Crust Data answered in a shape Provena doesn't trust | Retry batch                    |
+| **Failed** · Enrichment failed · Crust Data rejected the request for this person      | Retry batch                    |
+| **Failed** · Enrichment failed · Couldn't check — retry                               | Retry batch                    |
+| **Failed** · Enrichment failed · Gave up after five tries                             | Retry batch when budget allows |
+| **Failed** · Enrichment failed · No LinkedIn URL on record for this person            | Nothing; needs a profile       |
+| **Failed** · Enrichment failed · Paused — the Role was archived                       | Retry batch after un-archive   |
+
+A durable `dispatch_failed` work result uses the existing Failed / Enrichment
+failed treatment with detail _Enrichment could not start — retry_ and the same
+Retry batch action. This is a proven exhausted handoff failure, not the
+fifteen-minute slowness signal. A lifecycle hold uses the existing Role-inactive
+line even when no provider attempt exists.
+
+Retry availability comes from the current generation's protected facet
+(`allowed`, `after`, or `unavailable`), not the latest attempt alone. While the
+rolling budget blocks admission, show its server-provided next eligible time;
+posting an old generation cannot clear a newer halt. While unaffected members
+or an admitted call are still running, keep Retry unavailable with the factual
+detail _Finishing this batch_ or _Recovering an interrupted check_; show a time
+only when the server knows one. A terminalized ambiguous result does not itself
+disable explicit Retry forever. No new retry dialog or
+per-member action is added.
 
 "Will retry" lines carry no button; the worker is already scheduled. No second
 word such as "still pending" appears under the pill (audit E2). The
@@ -188,7 +208,8 @@ from the shared policy value.
 > `provider_authentication_failed`, `provider_credits_exhausted`,
 > `provider_rate_limited`, `provider_unavailable`, `provider_timeout`,
 > `provider_response_malformed`, `provider_invalid_request`, `ambiguous`,
-> `retries_exhausted`, `identifier_missing`, `role_inactive`.
+> `retries_exhausted`, `identifier_missing`, `role_inactive`; the additional
+> no-call handoff reason is `dispatch_failed`.
 
 **Blocked by the pre-call re-check** — `blocked` / `suppressed` — renders
 Publish's V1-OUT-53 line, _Blocked — suppressed at {Company}_; this slice adds
@@ -260,11 +281,11 @@ member at a time, never in a list view, never selectable, never editable
 
 ---
 
-## Screen decisions taken by this draft
+## Signed screen decisions
 
 Numbered as the round-1 screens review labelled them (E-1…E-4), plus the
-mockup-audit decisions and two the reviews did not list. None is settled by the requirements; each is a default the
-product owner may overturn without touching a requirement.
+mockup-audit decisions and two the reviews did not list. These are the signed
+screen decisions; this technical clarification does not reopen them. The companion requirements now record the settled health tones.
 
 1. **E-1 — The Crust card is a second `ConnectionCard`**, the shipped component
    with the shipped tones, statuses and reason strings, plus two new reason keys
@@ -277,8 +298,8 @@ product owner may overturn without touching a requirement.
 3. **E-3 — "Endpoint disabled" is a distinct Degraded state (SE3)** written by
    the probe with code `provider_not_entitled`, using the same line §C uses on a
    member row; the operator instruction is the alert's second sentence (audit
-   C11). Requirements K4 should name that code as one the probe can write
-   (review F12) when the requirements are next touched.
+   C11). Requirements K4 now names that code as one the probe can write; the
+   provider must enable both the endpoint and required personal-email/status fields.
 4. **M5 — One vocabulary:** pill **LinkedIn-only**, words **No verified email**,
    detail line from §C; the failed row is pill **Failed**, words **Enrichment
    failed**, detail line. Both docs and both canvases print the same strings
@@ -289,12 +310,13 @@ product owner may overturn without touching a requirement.
    This draft supplies it; the Candidates drawer's owner places it when that tab
    is built, and until then it renders nowhere. The bounced row's action is
    Publish's _Add to export_ → one-member sheet (PS32/PS33a), not the drawer
-   (audit-2 N3). **Owner attention:** requirements F7 says the one-row address
-   display is the Members card — say whether F7 should read "drawer", or whether
-   the string should be dropped and the bounced row carry no address at all.
-7. **"Will retry" lines carry no button;** only terminal codes offer _Retry
-   batch_, and that button is Publish's. Consistent with requirements D6/J2.
+   (audit-2 N3). The signed placement remains the future Candidates drawer; the
+   current Outreach row exposes no address. Requirements F7 is an access constraint,
+   not authorization to add another address display to this slice.
+7. **"Will retry" lines carry no button;** terminal attempt or durable work
+   failures offer _Retry batch_ through the current generation's protected
+   eligibility, and that button is Publish's. Budget-limited Retry names the
+   next eligible time. Ordinary slow pending remains informational.
 8. **SE5 renders `disconnected` plus a reason** the way the shipped Instantly
-   card does, rather than the bare "Not configured" of requirements V1-OUT-66
-   (review F11). SE5 is the better precedent; V1-OUT-66's sentence is amended
-   when the requirements are next touched.
+   card does. V1-OUT-66 now distinguishes the no-row _Not configured_ state
+   from observed _Disconnected_ with its reason.

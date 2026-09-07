@@ -8,16 +8,39 @@
 | Target                   | V1 — PRD §3.4 "Publishing & sending", §3.2 V1-SRC-19/20, §3.5 V1-TRI-1 as the boundary only                         |
 | Amends                   | V1-OUT-4, 5, 20, 21, 22, 23, 24, 26, 27; V1-SRC-19, V1-SRC-20                                                       |
 | Cross-references         | V1-OUT-32, 34, 35 (owned by `docs/plans/campaign-sequences/requirements.md`; Sending's side is V1-OUT-93, 94, 95)   |
-| Adds                     | V1-OUT-70…95                                                                                                        |
+| Adds                     | V1-OUT-70…96                                                                                                        |
 | Bakes in                 | `docs/plans/outreach/decisions.md` D1 (revised), D2, D3, D5 (clarified), D6, D7, D8 (clarified), P12, E14, S0–S12   |
-| Siblings                 | Publish rev 2 (V1-OUT-40–54) and Contact Enrichment rev 2 (V1-OUT-55–69); this document consumes what they produce  |
+| Siblings                 | Publish rev 3 (V1-OUT-40–54) and Contact Enrichment rev 3 (V1-OUT-55–69); this document consumes what they produce  |
 | Review                   | `docs/plans/outreach/review-round-1.md` — every Sending blocker, should-fix and nit is addressed in this revision   |
 | Verified repository base | `5f00f87b61d2691236bd12d5a27bd71c001c7aee`                                                                          |
-| Last verified            | `2026-09-05`                                                                                                        |
+| Last verified            | `2026-09-06`                                                                                                        |
+
+**Dated amendment — 2026-09-06.** The original revision-4 product sign-off stands;
+the owner additionally approved S2's campaign-enforcement direction on this date:
+Provena chooses each mailbox/day allowance (ramp 10→30) and its one-mailbox
+Instantly campaign **Daily Limit** enforces total first emails plus follow-ups.
+Mailbox/account `daily_limit` remains untouched. [Decisions.md](../outreach/decisions.md)
+is the policy authority. The owner subsequently accepted [architecture revision 4.1](./architecture.md)
+as the delivery-planning baseline. Provider activity, pilot and real-send
+authorization remain separate. The selected staged/readback day-control protocol needs provider proof;
+unavailable proof/configuration keeps campaigns inactive/paused and release
+blocked. Earlier engineering corrections to launch, stop, Reassign, callback
+identity and historical facts remain. Full-history, complaint protection and
+Triage remain required outcomes with unmet capability/dependency gates; unavailable
+is never measured zero or a shipped outcome.
+
+**Dated consistency clarification — 2026-09-06.** The settled mockup decision
+“Reassign only on members whose mailbox is unusable” and [screens SS33](./screens.md#c--member-rows-as-rendered-in-publishs-table)
+govern V1-OUT-94 and the campaign-sequences handoff below. Reassign requires
+`mailbox_unusable`; a threshold-driven `mailbox_health` halt is handled by
+**Resume sends**, not Reassign. This reconciles earlier broader wording with
+the existing accepted decision; it is not a new product choice. The separate
+next-unsent-step provider-proof gate and every independent hold still apply.
 
 This document is the requirements input for the Sending slice. It is not a
 delivery plan: it defines behaviour precisely enough that an architecture and a
-delivery graph can be written from it without a further conversation. It names
+delivery graph can be written while preserving the explicit provider-proof
+and capability gates; those gates cannot be declared complete by documentation. It names
 existing tables, ports and functions only as constraints on what a design must
 fit; it prescribes no SQL and no code.
 
@@ -69,8 +92,9 @@ the last breakup, this is what happens and who does it:
    the launched version's copy serialised for that mailbox: that person's name
    resolved into `{sender_first_name}`, that person's composed closing under
    the body, stop-on-reply on, every tracking switch off, no unsubscribe header
-   and no footer. Each creation is a separately recorded provider effect, so a
-   retry cannot create twice. Then it activates each. If any step fails, the
+   and no footer. Each creation has durable immutable effect identity; an
+   ambiguous result is reconciled before a retry can issue another creation. Then it configures and verifies the current day’s total limit/window before
+   activating inside that window; outside it the campaign stays inactive/Scheduled. If any step fails, the
    card says exactly where: "Launching — failed at creating campaign for
    sarah@" with a Retry.
 3. **Provena releases members to the provider a day at a time.** Every
@@ -126,16 +150,14 @@ for their remaining steps. Instantly's job is to press send inside the window,
 thread the follow-ups, stop on reply, and report back. It is never the source of
 truth for anything, and the CPL never opens its dashboard.
 
-Two things Provena never delegates, and the reasons are structural:
+Provena owns both policies; the provider executes the confirmed controls:
 
-- **The cap.** Thirty a day per mailbox is Provena's number, stored in
-  `sending_policy`, and it governs by controlling what Provena _releases_ — not
-  by asking the provider to hold back. Provena never writes a mailbox's
-  `daily_limit`. The provider campaign's own limit fields are set explicitly to
-  the provider's standard ceiling so they can never bind below Provena's
-  release, and are recorded as non-governing (S2). A cap the provider enforces
-  is a cap Provena can only hope is being honoured; a cap Provena enforces by
-  not handing over the lead is one it can prove.
+- **The cap.** Provena computes the total physical mailbox/day allowance from
+  cap/ramp/window policy and any lower reported account cap. Its one-mailbox
+  campaign Daily Limit enforces that total for first emails and follow-ups.
+  Mailbox `daily_limit` is never written. Admission accounting still controls the
+  queue; architecture §3.2 owns verified day authorization and its proof gates.
+
 - **Suppression.** The suppression list is checked in Provena immediately before
   every release, and a suppression applied while the provider holds a member's
   schedule is pushed to the provider as a stop and confirmed by reading the
@@ -267,25 +289,29 @@ and the campaign's capacity line falling accordingly.
 
 ### V1-OUT-5 (amended, rewritten) — thirty a day, Provena's, a ceiling not a target
 
-A mailbox sends at most **30 emails a day**, and that number is Provena's, not
-the provider's. It lives in `sending_policy.inbox_daily_send_cap`, changes by
-migration rather than deploy, and governs by release: Provena releases to a
-mailbox only what that mailbox may still send today. **A mailbox's `daily_limit`
-at the provider is never written** (D5). The provider campaign's own limit
-fields are **set explicitly to the provider's documented standard ceiling** so
-that they can never bind below Provena's release, and the provider-campaign row
-records them as non-governing (S2) — the house rule that critical provider
-controls are set, never defaulted, is honoured without making the provider the
-enforcer. Where Provena's number and the provider's disagree, the lower
-governs, and the lower must be Provena's; if the provider ever reports a lower
-mailbox figure, the disagreement is displayed and the release worker honours
-the lower number rather than ignoring it.
+A mailbox sends at most **30 emails a day**, reduced by its stored ramp and any
+lower reported account cap. Provena computes that total from
+`sending_policy.inbox_daily_send_cap` and the canonical policy day/window. Under
+the owner-approved S2 amendment, its sole one-mailbox provider campaign's
+**Daily Limit** is set to that total and enforces first emails plus follow-ups
+combined. **A mailbox/account `daily_limit` is never written.**
+
+The campaign limit is the **whole-day total**, never remaining headroom: after 6
+of a 10 allowance have sent, the campaign limit remains 10 and Provena's local
+remaining headroom is 4. Pause/update/resume never resets its spent count or grants
+another 10. `daily_max_leads` controls new leads only and is not the all-email
+safety ceiling. Every activation waits for current-day total-limit/window readback
+under the ordered, fenced control protocol; outside the window it remains inactive.
+Provider behavior must be proved before using this mechanism; policy approval
+alone enables no real send. The lower reported account figure is honored without
+changing the account's configuration.
 
 **Why thirty.** Fifteen was chosen when the model assumed a single shared
 mailbox and unmeasured complaint risk. The model is now three named people per
 Role, each writing one-to-one about a candidate's own career, with bounce and
-complaint rates measured per mailbox from the first send (V1-OUT-27) and stored
-thresholds that halt release automatically (V1-OUT-84). Thirty is Instantly's
+complaint rates required per mailbox from the first send (V1-OUT-27) and stored
+thresholds required to halt release (V1-OUT-84). A complaint signal is not yet
+established; the protection is a capability blocker, not measured current truth. Thirty is Instantly's
 own guidance for a standard mailbox; Provena holds itself to that figure rather
 than under it because the protection has moved from "send less" to "measure,
 and stop the moment the measurement says so". The cap still moves only by a
@@ -303,7 +329,8 @@ headroom for a second batch landing before the first has drained.
 **A cap is a ceiling, not a target.** Demand above the day's allowance queues
 and drains over the following days. Fifty members published on day one into a
 Role with one freshly ready mailbox do not go out in two days; they go out over
-about a week and a half while the ramp climbs (§4·C worked example). The CPL
+a feasible schedule accounting for the ramp and every remaining step. The old
+§4·C example is a counterexample, so it supplies no valid drain promise. The CPL
 sees the queue and its projected drain, never a refusal.
 
 **Ramp.** A mailbox's first real sending day releases about **10**, rising by a
@@ -327,9 +354,9 @@ send executes through the Instantly API. Provena creates the provider campaign
 per mailbox (V1-OUT-71), pushes each mailbox's serialisation of the launched
 version's copy (V1-OUT-75), and releases members as leads under the cap
 (V1-OUT-72). Instantly schedules each released lead's steps inside the send
-window and at the sequence's day offsets; **which day a member is released is
-Provena's decision, so how many a mailbox sends on any day is Provena's
-decision too.**
+window and at the sequence's day offsets; **Provena chooses admission, but that alone does not prove the physical
+all-step daily cap once Instantly holds follow-ups.** The enforcement mechanism
+must satisfy the explicit proof gate in architecture §3.2 before activation.
 
 **Fails visibly as:** a provider campaign that cannot be created or activated
 is "Launching — failed at <step>" with Retry; a lead the provider rejects is a
@@ -384,7 +411,7 @@ confirmed raises an operator task.
 
 A hard bounce moves the enrollment to `bounced`, cancels its remaining step
 executions, records the delivery event and the ledger count, and **calls
-Enrichment's invalidation command** (Contact Enrichment rev 2 §4·L) with the
+Enrichment's invalidation command** (Contact Enrichment rev 3 §4·L) with the
 contact method id, the membership id, the observation time and the delivery
 event reference. That command — not Sending — marks the `contact_methods` row
 invalid with reason `bounce`, clears the member's `selected_contact_method_id`,
@@ -485,12 +512,15 @@ V1-OUT-12 states as fact what V1-OUT-78 here says is documented and unobserved.
 
 Launch writes `campaigns.status = launched` and one intent row in the same
 transaction and contacts no provider. A worker then performs, per ready
-mailbox, **create provider campaign → push the first release → activate**, each
+mailbox, **create inactive → configure/verify current-day total limit and window →
+in-window activate**, each
 as a separately claimed provider effect (`claim_provider_effect`) with a
 reconcile that lists the provider, because Instantly documents no idempotency
 key. A failure at any step leaves the provider campaign in `failed at <step>`
 and the card reads "Launching — failed at <step> for <mailbox>" with Retry;
-retry resumes from the failed step and never repeats a completed one. **The
+retry reloads its immutable intent and reconciles unfinished effects; a completed
+effect replays its result, and a superseded intent never reactivates the campaign.
+The sole release worker performs the first push at the next eligible slot. **The
 campaign is shown as live only when every provider campaign for a ready mailbox
 is live; when some are and some are not, the card says "Partially live" and
 names the mailbox that is not** — never plain "Live" over a mailbox that is not
@@ -507,7 +537,8 @@ A Provena campaign maps to **one Instantly campaign per sending mailbox**, each
 with exactly one sender account (S1). A Role with three ready mailboxes has
 three provider campaigns carrying identical copy up to the sender's variables
 and closing. A mailbox that reaches `ready` after launch gets its provider
-campaign created and activated on the next release run. The CPL sees one
+campaign created inactive on the next release run and activated only after the
+same current-day total-limit/window authorization. Outside the window it waits. The CPL sees one
 campaign.
 
 **Rationale.** Three things need Provena to control which mailbox a member
@@ -531,9 +562,11 @@ address, not by thread** — a reply landing on a mailbox is matched to whicheve
 lead on that mailbox carries the sender's address, in any campaign. Two rules
 follow. **Provena never enrols one address in two provider campaigns on one
 mailbox**; in V1 a mailbox serves one campaign and an address has one
-non-terminal enrollment per member, so this holds by construction, and the
-`lead_duplicate` state remains only for a re-release the provider reports as a
-duplicate within the campaign. A person with two candidacies on two Roles at one
+non-terminal enrollment per member; those constraints alone do not establish
+address ownership because different contact rows/people can hold the same email.
+The architecture therefore preserves normalized mailbox/address ownership across
+provider history and refuses conflicting adoption, including terminal leads and
+Reassign targets. The provider's duplicate count alone identifies no member. A person with two candidacies on two Roles at one
 Company (rare under V1-SRC-18) is on two different mailboxes — two Roles have
 two domains — so their replies cannot cross. Campaign creation is **not
 idempotent by name** (observed: same name twice, two campaigns), so Provena
@@ -547,46 +580,37 @@ Launch card reads "Partially live".
 
 ### V1-OUT-72 (new) — Provena releases; the provider schedules what it has been given
 
-Members are released to the provider in daily, cap-sized slices per mailbox. A
-release worker runs every thirty minutes inside the send window (S9); for each
-releasable mailbox on a live campaign it computes today's remaining allowance
-(V1-OUT-5, V1-OUT-73) minus the follow-ups projected to go out from that
-mailbox today, runs the send-time check per member, releases that many queued
-members (oldest publication first), and pushes them as leads to that mailbox's
-provider campaign in one bulk call inside one effect. Provena does not hand
-every member over at launch and hope the provider paces them; the provider
-campaign's limit fields are set to the provider's standard ceiling and never
-govern (S2).
+The sole release worker runs every thirty minutes inside the stored window and
+releases queued members oldest-publication-first through one durable bulk request
+per mailbox/slot. It checks suppression and selected verified personal email at
+admission, persists immutable batch identity before HTTP, and replays the same
+batch after a crash. Ambiguous provider acceptance remains pending and retains
+its capacity liability; absence from a partial/eventually consistent listing is
+not refusal. Counts alone never identify rejected inputs.
 
-**Rationale, against the readiness dossier.** The dossier's documented way to
-pace a campaign is the campaign's `daily_limit` and `daily_max_leads` — the
-provider as enforcer. D5 forbids that being the mechanism. Releasing only what
-may go today is the one mechanism under which Provena can prove, from its own
-ledger, that no mailbox exceeded thirty. It also yields the queue as a
-first-class, visible object and lets a late publish join without relaunch
-(V1-OUT-74). What it cannot control is the follow-ups the provider already
-holds, which is why the allowance subtracts them first.
+The provider holds the full remaining sequence of an admitted lead. Cap and ramp
+apply to **all physical messages sent that day**, including previously admitted
+follow-ups and delayed carry-over. The old subtraction of currently scheduled
+follow-ups plus today's releases does not prove this bound (§4 C). The mechanism
+must account monotonically for distinct obligations and actual sends, replan the
+whole remaining horizon for weekends/paused edits, and prove physical control
+before activation. These accounting repairs alone are insufficient against
+provider delay. Amended S2 therefore uses the campaign all-email Daily Limit
+to enforce Provena's chosen total allowance, with bounded current-day authorization
+and verified counter/window behavior (architecture §3.2). Mailbox `daily_limit`
+is never written. Proof/configuration missing means inactive/paused and release
+blocked; the owner's policy approval is not provider proof.
 
-**Pacing, observed.** Instantly spaces a campaign's sends by a minimum gap of
-**9 minutes plus up to 5 random** — per campaign, not per account: two
-campaigns on one mailbox sent 33 seconds apart while each campaign's own sends
-were exactly nine minutes apart. So 30 sends from one provider campaign take
-4.5–7 hours: the cap and the eight-hour window (V1-OUT-88) are compatible but
-near the ceiling, and a day's allowance released late in the window will not
-all leave that day — the ledger counts confirmed sends, not releases, so the
-carry-over is visible rather than lost. Because Instantly does not pace across
-a mailbox's campaigns, **Provena's release (S9) is the only cross-campaign
-governor** a mailbox has; with one campaign per mailbox (S1) that is also the
-only pacing that matters. The bulk add answers with counts (`leads_uploaded`,
-`duplicated_leads`, `invalid_email_count`, `in_blocklist`, `skipped_count`) and
-no per-lead ids; the enrollment's provider lead id is obtained by listing the
-campaign's leads after the push, keyed on Provena's own `provena_enrollment_id`
-custom payload, which the lead read returns.
+**Dated observation, not cap proof:** the spike saw a campaign gap of nine minutes
+plus up to five random minutes and much shorter separation between two campaigns
+on one mailbox. This pacing does not establish Provena's allowance. Late sends
+count on their actual day and reduce that day's room. With a worker down, no new
+batch is admitted, but already-held provider follow-ups remain a physical-control
+liability; never imply that worker downtime stops them.
 
-**Fails visibly as:** with the release worker down, nothing new is released and
-the card shows the queue not draining with "Last release <time>"; a release
-that the provider partly rejects marks each rejected member individually
-(V1-OUT-86); no state is ever inferred from a bulk count alone.
+**Fails visibly as:** Starting/awaiting provider confirmation for an ambiguous
+batch; definite individually evidenced refusals use V1-OUT-86. Missing physical
+cap proof prevents real-send activation; arithmetic overages are never hidden.
 
 ### V1-OUT-73 (new) — the ramp is Provena's, per mailbox, from its first real sending day
 
@@ -694,9 +718,9 @@ therefore assumes every edit reaches in-flight members, and the projected
 follow-up dates of enrolled members are recomputed on resume from the resumed
 version's offsets. **Copy behaves the same way (observed, spike complete 03:15
 UTC):** a step 2 updated after enrolment went out reading the edited text, on
-the same ~20-minute tick. So, definitively: **after pause → edit → re-tick →
-resume, the new version is what members mid-sequence receive from their next
-step on**, and members released after resume are enrolled on it. Two things
+the same ~20-minute tick. The target is that **after pause → edit → re-tick →
+resume, remaining steps use the new version**; exact sent attribution through
+the observed reevaluation lag still requires the evidence gate in V1-OUT-95, and members released after resume are enrolled on it. Two things
 follow. Version-at-send is recorded per send (V1-OUT-95), because a member's
 step 1 and step 2 can legitimately come from different versions. And the
 client-review pointer must equal the version in force before resume — already
@@ -716,9 +740,10 @@ route reads the raw body once, bounds it, verifies a high-entropy
 constant time (Instantly documents no HMAC, signed delivery id or replay
 window), writes a `webhook_inbox` row with the payload, its SHA-256, the
 provider's event type verbatim, and a dedupe identity, and answers 2xx. The
-dedupe identity is **Instantly's event id** — every delivery has a stable id in
-the provider's delivery log (observed) — and a content fingerprint only for a
-payload that carries none. A duplicate is acknowledged and not stored twice.
+dedupe identity is a canonical content fingerprint over stable payload fields.
+The spike observed an ID only in the delivery log, not the callback payload;
+the log exposed no replayable payload. A duplicate is acknowledged once.
+
 Processing happens in a separate worker, per item, idempotently, with retry and
 dead-letter to an operator task. An unauthenticated call is refused with no
 body and no inbox row.
@@ -739,9 +764,11 @@ makes reprocessing a matter of re-running rows.
 ### V1-OUT-80 (new) — callbacks are never trusted as complete
 
 Independently of webhooks, a reconcile run polls the provider for each live
-provider campaign every five minutes with a fifteen-minute overlap: sent and
-bounced emails, complaints, replies, lead status, campaign status, and the
-webhook subscription's own status. Anything the poll finds that the inbox did
+provider campaign on a five-minute schedule: full outbound/inbound history,
+lead/campaign state and webhook status. Durable per-resource creation-time
+cursors, pagination and fair rotation survive long outages; fifteen-minute
+overlap supplements them. Complaint polling needs a selected supported source,
+currently absent. A latest-step summary alone cannot reconstruct missed sends. Anything the poll finds that the inbox did
 not is recorded through the same processing path; anything the inbox recorded
 is not recorded twice. A disabled webhook subscription is resumed and raised as
 an operator task. Webhooks are entitled and deliver on the account (observed),
@@ -772,12 +799,13 @@ When a suppression is applied for a person — by any of the paths in V1-OUT-22
 or a manual add — every non-terminal enrollment of that person at the Company
 moves to `stopping` and an intent row is written in the same transaction (the
 existing command's `queued_provider_stop_count` becomes real). The worker
-issues a stop per enrollment as an effect — **the interest-status call**, which
+issues a stop per immutable control transition as an effect — **the interest-status call**, which
 answers 202, reads back as `lt_interest_status = -1`, and was observed to hold:
 the stopped lead's next step window passed with no send and the lead later read
 completed; deleting a lead answers 400 and is not a stop path — reads the lead
 back, and moves the enrollment to `suppressed` only when the provider shows it
-stopped or its next step window has passed without a send. Remaining
+stopped for the current transition by scoped readback. Absence of a send or
+status from an older hold is never confirmation. Remaining
 step executions are cancelled. Queued members of that person are `blocked` with
 reason `suppressed`. This cascade lives in one body shared by the Member-actor
 command and the worker-callable command (V1-OUT-92), so Triage's button and the
@@ -795,9 +823,9 @@ provider's own per-lead event for this is
 "sequence-completed" name was wrong) and is a confirmation, not the trigger.
 The provider's lead `status` reads `completed` for a replied lead and a
 finished-without-reply lead alike (observed); Provena distinguishes them by the
-reply it recorded, never by that status. The campaign-level `campaign_completed`
-event means only "no live leads in this provider campaign right now" and is
-informational — a later release clears it (V1-OUT-74). A reply
+reply it recorded, never by that status. The campaign-level `campaign_completed` event is informational and may also
+mean date-bound expiry with unfinished leads; it never proves member completion.
+Reopening/date-bound behavior needs separate provider proof (architecture §3.2). A reply
 that arrives afterwards — common on breakups — is still recorded, still moves
 the candidacy to `replied`, still reaches Triage; the enrollment stays
 `completed_no_response`, because the sequence did complete. **No pipeline state
@@ -824,11 +852,15 @@ provider campaign, moves its non-terminal enrollments to `paused` with reason
 `mailbox_health`, shows those members as "Paused — mailbox health", shows the
 tripping rate on the mailbox card and on Settings, and raises an operator task
 naming the rate and the policy it questions. **A Member resumes**: an explicit,
-audited action on the mailbox card that lifts the halt and resumes its paused
-enrollments on the same mailbox; changing a threshold or the warm-up floor is a
+audited action on the mailbox card that lifts only that halt and requests
+confirmed resumption for otherwise eligible enrollments on the same mailbox;
+reply/Role/other holds remain, changing a threshold or the warm-up floor is a
 migration. Complaints are the only non-reply stop signal in the whole system
 (S4), so this rate carries weight: it is the one place a recipient's objection
-reaches Provena without a human reading it.
+reaches Provena without a human reading it. No source for that signal is yet
+established: candidate rollout requires a selected vendor-supported path and
+evidence. Until then counts/rates read unavailable, and the required protection
+remains unmet; an owner must explicitly accept any reduced promise.
 
 ### V1-OUT-85 (new) — a Role archive stops the provider
 
@@ -854,23 +886,23 @@ ambiguous effect is settled by an operator, never re-performed.
 
 ### V1-OUT-87 (new) — a reply is recorded before it is handed to Triage
 
-Sending's obligation to Triage is exactly this: for every inbound reply, an
-inbound `messages` row with the provider's message and thread ids, subject and
-body, linked to the candidacy, person, Role, Company and campaign; a `replies`
-row in `unread` with `match_status = matched` and no label; the enrollment in
-`replied`; the candidacy in `replied` (from `in_sequence`, or from `published`
-if the reply lands before the lead's acceptance was recorded — both edges the
-state machine already allows); and an intent row for classification that
-Triage's worker will consume. Sending does not label, does not render an inbox,
-does not send replies, and does not read reply text for "stop" — that is the
-CPL's reading in Triage. A `reply_received` payload carries the lead's custom
-payload, so **matching is by Provena's own `provena_enrollment_id`** (observed),
-never by address or thread. The reply's sender address is recorded as observed;
-when it differs from the enrollment's address the reply row is still matched
-but flagged `address_differs` for Triage to confirm, and the "use my other
-email" path (V1-TRI-13) is Triage's and has no provider path yet (§7). What
-happens when the sender's address matches no lead on that mailbox is
-V1-OUT-96.
+Sending durably captures every inbound reply before classification: message
+and protected body, nullable provider IDs recovered later, matched ownership when
+supported (otherwise stable unmatched capture), unread reply, eligible candidacy/
+membership transition and one pending classification handoff plus IDs-only intent.
+Triage owns the registered consumer, durable acknowledgement, recoverable backfill
+and persisted matched/Unmatched UI. None exists in checked code today; successful
+outbox publication does not establish delivery. Candidate reply-ready rollout
+requires that dependency. Until then pending capture is visible as “Reply
+recorded; Triage unavailable”, with no fixture destination presented as live.
+
+Provider custom enrollment IDs are observed hints validated against connection,
+provider campaign, mailbox and historical normalized-address/lead ownership. They
+are not sole authority; contradictory available thread evidence becomes a
+conflict. Store an observed different sender address with address_differs only
+when association remains supported; do not create/verify a contact. Sending
+never classifies, sends a reply or reads reply text for “stop”. “Use my other
+email” stays Triage-owned and its provider path remains unresolved.
 
 ### V1-OUT-96 (new) — an email reply can arrive unmatched, and Provena must catch it
 
@@ -883,9 +915,10 @@ at all, in which case **no `reply_received` fires**. The PRD's assumption that
 (V1-TRI-24) is false at the edge, so two rules hold it:
 
 - **One address, one lead per mailbox.** Provena never enrols the same address
-  in two provider campaigns on one mailbox (V1-OUT-71), so a reply attached by
-  address is attached to the right person or to nobody, never to the wrong
-  person.
+  in two provider campaigns on one mailbox (V1-OUT-71), including historical
+  ownership. This prevents ambiguous address reuse; it does not prove a human
+  reply's intended identity. Available custom-ID/address/thread conflicts remain
+  unmatched/operator evidence rather than authorizing a guessed mutation.
 - **Unattributed inbound mail is polled.** V1-OUT-80's reconcile reads each
   sending mailbox's inbound mail and creates, for any inbound message not
   attributed to a lead, an inbound `messages` row and a `replies` row with
@@ -894,10 +927,11 @@ at all, in which case **no `reply_received` fires**. The PRD's assumption that
   enrollment changes; a human links it (V1-TRI-24), and the linking moves the
   enrollment to `replied` through the same path as F2.
 
-**Fails visibly as:** an unmatched email reply appears in Triage's Unmatched
-tab — which must therefore accept email as well as LinkedIn (§5 request) —
+**Fails visibly as:** once the required Triage dependency is ready, an unmatched
+email reply appears in its Unmatched tab — which must therefore accept email as well as LinkedIn (§5 request) —
 with the mailbox, subject and time; it never sits silently in the provider's
-inbox.
+inbox. Until Triage is ready, durable pending capture and its unavailable state
+remain visible; they do not satisfy the final reply-ready obligation.
 
 ### V1-OUT-88 (new) — the send window and calendar are stored policy
 
@@ -927,14 +961,16 @@ campaign `live`, no rate threshold halt. Any of these turning false stops
 releases to it at the next run and, for the last three, pauses its provider
 campaign and moves its non-terminal enrollments to `paused` with reason
 `mailbox_unusable` (or `mailbox_health` for a threshold halt). Members already
-released stay on it under V1-OUT-94 until a Member presses Resume or Reassign.
+released retain their mailbox under V1-OUT-94: a threshold halt uses Resume
+sends; an unusable mailbox permits the applicable individual Resume/Reassign
+recovery. All independent holds and provider-proof gates remain enforced.
 
 ### V1-OUT-91 (new) — Sending owns the member facet from "queued" onward
 
 Publish renders each member's row from a closed facet; Publish owns the rows for
 `pending_enrichment`, `linkedin_only` and every `blocked` reason, and **Sending
 owns the map from enrollment state and reason to membership status and row
-copy for everything from queued onward** (Publish rev 2 §5). The map is the
+copy for everything from queued onward** (Publish rev 3 §5). The map is the
 table in §4·B, and it is the only source of those words: a state the map does
 not know renders "Status unavailable" with the raw code, never a guess.
 Sending writes only `enrolled` and `completed` on the member itself; every
@@ -1004,34 +1040,43 @@ most remaining allowance today; ties go to the fewest non-terminal enrollments,
 then to the mailbox least recently assigned (§4·B). The assignment is written on
 the enrollment.
 
-If the mailbox becomes unusable mid-sequence — provider error, health below the
-floor, or a threshold halt — its provider campaign is paused and the member's
-enrollment moves to `paused` with the reason; the row reads "Paused — mailbox
-health" or "Paused — mailbox unavailable" and offers two actions (S8):
+If the mailbox becomes unusable mid-sequence — provider error or health below the
+readiness floor — its provider campaign is paused and the member's enrollment
+moves to `paused` with `mailbox_unusable`. SS33 offers two recovery actions (S8):
 **Resume**, once the mailbox is releasable again, continuing on the same
 mailbox; or **Reassign** to another releasable mailbox, which the Member
 chooses knowing the follow-up will arrive from a different person. Nothing
-reassigns automatically. Retiring a Role's sending is already refused while the
+reassigns automatically. A bounce/complaint threshold halt is the separate
+`mailbox_health` state (SS34): the Member uses **Resume sends** for that mailbox;
+it does not make its enrollments eligible for Reassign. Neither action clears
+unrelated reply, suppression or Role-pause controls. Reassign remains disabled
+until the next-unsent-step provider capability is proven. Retiring a Role's
+sending is already refused while the
 campaign is launched or paused; retiring one mailbox is not built and, if
 built, must refuse while any enrollment on it is non-terminal.
 
-### V1-OUT-95 (new) — a send records the version serialised into its provider campaign when it was sent
+### V1-OUT-95 (new) — a send records the version and step that actually produced it
 
-Sending executes campaign-sequences' V1-OUT-35: each step execution stores the
-`campaign_version_id` and `campaign_step_id` that produced it. The version
-recorded is **the version serialised into that mailbox's provider campaign at
-the moment the send was confirmed** — the launched version at enrolment for
-members never mid-sequence during an edit, and the resumed version for steps
-that go out after a resume re-serialised it (V1-OUT-78). Provena records what it
-pushed; it does not infer what the provider read. Reply rate per version
-(replied ÷ step-1s sent) is a read Sending exposes from these rows; where it is
-shown is campaign-sequences' choice.
+Campaign-sequences' V1-OUT-35 requires exact sent version/step history. Preserve
+immutable provider serialization history and actual outbound evidence. A delayed
+callback must never copy the current serialization pointer: the provider can
+reevaluate copy after a lag, and a lead's latest step cannot recover every missed
+send. Sent history is immutable; replies and sends can span versions legitimately.
+
+Capture incomplete observations durably with explicit unresolved version/step
+attribution until supporting evidence resolves them. Actual-day sends, contacted
+and identity freeze still record when those facts are established. Exact-version
+rates expose incomplete coverage and exclude unresolved attribution; they never
+invent precision. Full-history and exact-copy recovery are required capability
+proofs before candidate rollout; any reduced promise requires owner acceptance.
+The concrete evidence/attribution protocol is architecture §3.6.
 
 ---
 
 ## 4. Behaviour, without gaps
 
-Each rule is stated so it becomes a test without a further conversation.
+Each rule defines the required outcome; provider proof for the selected mechanism
+and other unresolved capabilities remain explicit gates rather than silently weakened acceptance criteria.
 
 ### A · Launch as a durable multi-step operation
 
@@ -1045,186 +1090,180 @@ and the disabled state names the gate; when no mailbox is ready it names the
 one closest. Under revised D1 the second gate is also Publish's precondition, so
 every member present was published against reviewed copy.
 
-| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                      |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A1  | Launch writes `campaigns.status = launched`, `launched_version_id`, `launched_at`, one provider-campaign row in `queued` per ready mailbox, and one outbox intent, in one transaction. It contacts no provider. Replay on the same idempotency key returns `already_launched`.                                                                                            |
-| A2  | The worker, per provider campaign, performs **create → push first release → activate**, each a separately claimed effect keyed on the provider-campaign row and step. A completed step is never repeated on retry; an in-flight step is reconciled by listing the provider's campaigns and leads.                                                                         |
-| A3  | Create sets explicitly: exactly one sender account (the mailbox address); the serialised copy (V1-OUT-75); `stop_on_reply` on; link and open tracking off; `insert_unsubscribe_header = false`; the stored send window and timezone; the campaign limit fields at the provider's standard ceiling, recorded as non-governing.                                             |
-| A4  | The first release is the ordinary release computation (§C) run once for that mailbox; if it releases zero the step completes with zero and activation proceeds. A provider campaign with no leads is activated so late publishes need no relaunch.                                                                                                                        |
-| A5  | Failure at any step: provider-campaign state `failed at <create/serialise/push/activate>` with the closed failure code; the campaign stays `launched`; the card reads "Launching — failed at <step> for <mailbox>: <reason>" with Retry. Retry re-enqueues the intent for that provider campaign only.                                                                    |
-| A6  | Launch card states: **Launching** (any provider campaign in `queued/creating/created/activating` and none failed); **Live** (every provider campaign for a ready mailbox `live`); **Partially live — <mailbox> not sending** (at least one live and at least one `failed`, `paused` or `missing`); **Pausing** / **Paused**; **Failed** (none live, at least one failed). |
-| A7  | A mailbox reaching `ready` after launch gets a provider campaign created and activated on the next release run, through the same steps and effects.                                                                                                                                                                                                                       |
-| A8  | The Launch card shows `effective_daily_cap` as today's summed allowance across releasable mailboxes (ramp-aware), not `cap × mailboxes`.                                                                                                                                                                                                                                  |
+| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | Launch writes `campaigns.status = launched`, `launched_version_id`, `launched_at`, one provider-campaign row in `queued` per ready mailbox, and one outbox intent, in one transaction. It contacts no provider. Replay on the same idempotency key returns `already_launched`.                                                                                                                                   |
+| A2  | The worker creates each provider campaign inactive, then uses the same current mailbox/day authorization protocol as daily renewal, join, Resume and Resume sends. Only after total-limit/window readback, current-generation/hold checks and in-window confirmation can it activate. Completed effects replay evidence; ambiguous predecessors resolve before conflicting calls. No lead push occurs in launch. |
+| A3  | Create sets exactly one sender mailbox, serialized copy, stop_on_reply on, tracking and unsubscribe header off, and explicit bounded policy-window and total campaign daily_limit configuration. daily_max_leads is a separate non-binding new-lead ceiling. Creation outside the window stays inactive; neither account limits nor daily spent counters are modified.                                           |
+| A4  | The sole release worker owns the first push at the next eligible slot after confirmed activation and readiness gates. The Launch card reports that next slot; zero eligible demand does not require a second launch.                                                                                                                                                                                             |
+| A5  | Failure records the exact create/serialise/configure-day/verify-day/activate step and closed code; campaign remains locally launched. Retry targets only the affected provider campaign and current desired generation. UI states what is confirmed, not that an ambiguous activation could never have sent.                                                                                                     |
+| A6  | Derived Launch states remain Launching, Live, Partially live, Pausing/Paused and Failed, with mailbox reasons. Add Scheduled/next-window when creation succeeded but campaigns are inactive awaiting the next authorized window; this is not a failure or an assertion that mail is sending. Live requires current-window authorized, confirmed eligible provider state.                                         |
+| A7  | A mailbox reaching ready after launch creates its provider campaign and joins through the same current-day total-limit/window authorization; outside the window it waits inactive. No mailbox bypasses day authorization.                                                                                                                                                                                        |
+| A8  | The Launch card shows `effective_daily_cap` as today's summed allowance across releasable mailboxes (ramp-aware), not `cap × mailboxes`.                                                                                                                                                                                                                                                                         |
 
 ### B · Enrollment, mailbox assignment, and the member facet
 
-| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| B1  | At launch, every `email_eligible` member is **queued**: no enrollment row, not at the provider. `pending_enrichment`, `linkedin_only` and `blocked` members are not.                                                                                                                                                                                                                                                                                         |
-| B2  | A member that becomes `email_eligible` while the campaign is `launched` or `paused` is queued the moment it does. Nothing relaunches.                                                                                                                                                                                                                                                                                                                        |
-| B3  | Queue order is publication time, then membership creation time. Release takes from the head; a member held for no first name (V1-OUT-76) is skipped, not dequeued.                                                                                                                                                                                                                                                                                           |
-| B4  | The mailbox is chosen at release, among releasable mailboxes: most remaining allowance today; tie → fewest non-terminal enrollments; tie → least recently assigned. Written on the enrollment as `sending_inbox_id`; changed only by Reassign (B9).                                                                                                                                                                                                          |
-| B5  | Release creates the enrollment (`pending`, version = the version serialised into that provider campaign, contact method = the member's selected verified address) and the member moves to `enrolled`, in the transaction before the provider call, after the send-time check (§H6).                                                                                                                                                                          |
-| B6  | The bulk add answers with counts only (observed); acceptance of a lead is confirmed by listing the campaign's leads after the push and finding the one carrying that enrollment's `provena_enrollment_id`. That moves the enrollment to `active`, records the provider lead id as its mapping, creates the step executions as `scheduled` with their computed dates, and transitions the candidacy `published → in_sequence` through `transition_candidate`. |
-| B7  | A lead the bulk add counts as invalid moves that enrollment to `failed` (`lead_rejected`) and the member to `blocked` with reason `lead_rejected`; one the provider counts as a duplicate within the campaign is `lead_duplicate`, surfaced, not retried. Which input each count refers to is learned from the post-push listing (B6), never assumed from the counts. Other leads in the batch are unaffected.                                               |
-| B8  | Two candidacies for one person at one Company can hold two enrollments in two provider campaigns; a reply on either pauses the other as `replied_on_other_role` (§F4).                                                                                                                                                                                                                                                                                       |
-| B9  | **Resume** on a `paused` enrollment (reasons `mailbox_unusable`, `mailbox_health`) requires the mailbox to be releasable and continues on it; **Reassign** picks another releasable mailbox, rewrites `sending_inbox_id`, and re-releases the member into that mailbox's provider campaign at their next unsent step. Both are explicit, audited Member actions; nothing resumes automatically.                                                              |
-| B10 | "Contacted" for the Roles home stat is the first confirmed send (S12); a HeyReach export never counts. The same definition is Sending's request to sourcing for V1-SRC-18's ninety days (§5).                                                                                                                                                                                                                                                                |
+| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1  | At launch, every `email_eligible` member is **queued**: no enrollment row, not at the provider. `pending_enrichment`, `linkedin_only` and `blocked` members are not.                                                                                                                                                                                                                                                                                                                              |
+| B2  | A member that becomes `email_eligible` while the campaign is `launched` or `paused` is queued the moment it does. Nothing relaunches.                                                                                                                                                                                                                                                                                                                                                             |
+| B3  | Queue order is publication time, then membership creation time. Release takes from the head; a member held for no first name (V1-OUT-76) is skipped, not dequeued.                                                                                                                                                                                                                                                                                                                                |
+| B4  | Choose the releasable mailbox with most remaining allowance, then fewest non-terminal enrollments, then least-recent assignment. Enrollment sending_inbox_id is immutable; Reassign creates a successor (B9).                                                                                                                                                                                                                                                                                     |
+| B5  | Release creates the enrollment (`pending`, version = the version serialised into that provider campaign, contact method = the member's selected verified address) and the member moves to `enrolled`, in the transaction before the provider call, after the send-time check (§H6).                                                                                                                                                                                                               |
+| B6  | Acceptance requires consistent individual provider evidence: connection/campaign/mailbox/normalized address and enrollment custom ID agree. The dated spike returned counts only; parse any supported per-item response evidence and retain fully paginated listing recovery. Accepted enrollment becomes active and candidacy published→in_sequence unless a concurrent cancel/hold requires stopping first.                                                                                     |
+| B7  | Only definite, individually evidenced invalid/duplicate outcomes fail the named enrollment and block its member with lead_rejected. Aggregate counts and a missing lead in a partial/eventually consistent list do not prove refusal; ambiguous members remain Starting with retained liabilities. Never adopt another enrollment’s provider lead.                                                                                                                                                |
+| B8  | Two candidacies for one person at one Company can hold two enrollments in two provider campaigns; a reply on either pauses the other as `replied_on_other_role` (§F4).                                                                                                                                                                                                                                                                                                                            |
+| B9  | Resume removes only the explicitly addressed hold after eligibility recheck, requests a new scoped provider transition and waits for confirmation on the same mailbox; other causes remain. Reassign ends the old enrollment and creates an immutable successor linked to it at the next unsent step, after confirmed stop and target address-ownership checks. It remains disabled until provider step-N capability is proven; no fallback is assumed. Both are explicit audited Member actions. |
+| B10 | "Contacted" for the Roles home stat is the first confirmed send (S12); a HeyReach export never counts. The same definition is Sending's request to sourcing for V1-SRC-18's ninety days (§5).                                                                                                                                                                                                                                                                                                     |
 
 **The member facet Sending owns** (V1-OUT-91). Publish renders these words
 verbatim; membership status is what Sending writes on the member.
 
-| Enrollment state · reason                   | Membership status                    | Row copy                                                    | Actions                   |
-| ------------------------------------------- | ------------------------------------ | ----------------------------------------------------------- | ------------------------- |
-| none · campaign launched, mailbox available | `email_eligible`                     | "Queued · waiting for today's allowance"                    | —                         |
-| none · campaign paused                      | `email_eligible`                     | "Queued — campaign paused"                                  | —                         |
-| none · no releasable mailbox                | `email_eligible`                     | "Queued — no mailbox can send"                              | —                         |
-| none · no usable first name                 | `email_eligible`                     | "Needs attention — no first name"                           | Fix name (person record)  |
-| `pending`                                   | `enrolled`                           | "Releasing to <mailbox>…"                                   | —                         |
-| `active`                                    | `enrolled`                           | "In sequence · step N of M · from <mailbox>"                | Stop                      |
-| `active` · campaign paused                  | `enrolled`                           | "In sequence · paused with campaign · step N of M"          | —                         |
-| `paused` · `mailbox_unusable`               | `enrolled`                           | "Paused — mailbox unavailable"                              | Resume · Reassign · Stop  |
-| `paused` · `mailbox_health`                 | `enrolled`                           | "Paused — mailbox health"                                   | Resume · Reassign · Stop  |
-| `paused` · `replied_on_other_role`          | `enrolled`                           | "Paused — replied on <Role>"                                | Resume · Stop             |
-| `stopping`                                  | `enrolled`                           | "Stopping at provider…"                                     | —                         |
-| `replied`                                   | `completed`                          | "Replied · in Triage"                                       | —                         |
-| `completed_no_response`                     | `completed`                          | "Completed · no response"                                   | —                         |
-| `stopped` · `role_archived`                 | `completed`                          | "Stopped — Role archived"                                   | —                         |
-| `stopped` · `manual`                        | `completed`                          | "Stopped by <Member> · <date>"                              | —                         |
-| `suppressed`                                | `blocked` · `suppressed`             | Publish's copy (V1-OUT-53)                                  | —                         |
-| `bounced`                                   | `blocked` · `email_bounced`          | Publish's copy (V1-OUT-54), written by Enrichment's command | Manual export from drawer |
-| `failed` · `lead_rejected`                  | `blocked` · `lead_rejected`          | Publish's copy (V1-OUT-53)                                  | —                         |
-| `failed` · `lead_duplicate`                 | `blocked` · `lead_rejected`          | Publish's copy; detail "already a lead at provider"         | —                         |
-| none · send-time check blocked              | `blocked` · `send_check_blocked`     | Publish's copy (V1-OUT-53)                                  | —                         |
-| none · send-time check unavailable          | `blocked` · `send_check_unavailable` | Publish's copy (V1-OUT-53)                                  | —                         |
+| Enrollment state · reason                   | Membership status                    | Row copy                                                                    | Actions                       |
+| ------------------------------------------- | ------------------------------------ | --------------------------------------------------------------------------- | ----------------------------- |
+| none · campaign launched, mailbox available | `email_eligible`                     | "Queued · waiting for today's allowance"                                    | —                             |
+| none · campaign paused                      | `email_eligible`                     | "Queued — campaign paused"                                                  | —                             |
+| none · no releasable mailbox                | `email_eligible`                     | "Queued — no mailbox can send"                                              | —                             |
+| none · no usable first name                 | `email_eligible`                     | "Needs attention — no first name"                                           | — (no V1 person-edit command) |
+| `pending`                                   | `enrolled`                           | "Releasing to <mailbox>…"                                                   | —                             |
+| `active`                                    | `enrolled`                           | "In sequence · step N of M · from <mailbox>"                                | Stop                          |
+| `active` · campaign paused                  | `enrolled`                           | "In sequence · paused with campaign · step N of M"                          | —                             |
+| `paused` · `mailbox_unusable`               | `enrolled`                           | "Paused — mailbox unavailable"                                              | Resume · Reassign · Stop      |
+| `paused` · `mailbox_health`                 | `enrolled`                           | "Paused — mailbox health"                                                   | Resume sends · Stop           |
+| `paused` · `replied_on_other_role`          | `enrolled`                           | "Paused — replied on <Role>"                                                | Resume · Stop                 |
+| `stopping`                                  | `enrolled`                           | "Stopping at provider…"                                                     | —                             |
+| `replied`                                   | `completed`                          | "Replied · in Triage" when ready; else "Reply recorded; Triage unavailable" | —                             |
+| `completed_no_response`                     | `completed`                          | "Completed · no response"                                                   | —                             |
+| `stopped` · `role_archived`                 | `completed`                          | "Stopped — Role archived"                                                   | —                             |
+| `stopped` · `manual`                        | `completed`                          | "Stopped by <Member> · <date>"                                              | —                             |
+| `suppressed`                                | `blocked` · `suppressed`             | Publish's copy (V1-OUT-53)                                                  | —                             |
+| `bounced`                                   | `blocked` · `email_bounced`          | Publish's copy (V1-OUT-54), written by Enrichment's command                 | Manual export from drawer     |
+| `failed` · `lead_rejected`                  | `blocked` · `lead_rejected`          | Publish's copy (V1-OUT-53)                                                  | —                             |
+| `failed` · `lead_duplicate`                 | `blocked` · `lead_rejected`          | Publish's copy; detail "already a lead at provider"                         | —                             |
+| none · send-time check blocked              | `blocked` · `send_check_blocked`     | Publish's copy (V1-OUT-53)                                                  | —                             |
+| none · send-time check unavailable          | `blocked` · `send_check_unavailable` | Publish's copy (V1-OUT-53)                                                  | —                             |
 
 ### C · The cap and the ramp
 
-**What "release" means against Instantly's model.** Instantly holds, per
-provider campaign, the leads Provena has pushed and a schedule for each lead's
-remaining steps. Provena cannot change when Instantly sends a follow-up already
-scheduled; it can only decide when a lead enters. So the day's allowance for a
-mailbox is spent twice over: first by the follow-ups Instantly will send from
-it today (fixed by earlier releases), then by the new step-1s Provena chooses
-to release. The release computation subtracts the first before spending the
-second.
+**Policy is settled; the mechanism is not yet proven.** Instantly autonomously
+holds remaining sequence steps. Provena must enforce the all-step cap/ramp/window
+through provider delays, weekends, carry-over and paused edits. The accepted target
+architecture §3.2 retains historical release-only counterexamples and specifies
+the owner-selected campaign Daily Limit protocol. Its provider proof remains
+outstanding. Cap/ramp/window values stand; C9 incorporates the dated S2 amendment.
 
-| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                    |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| C1  | `allowance(mailbox, day) = min(cap, ramp(mailbox, day), provider_reported_mailbox_cap if lower)`. Cap and ramp values are `sending_policy` rows. The provider figure is display-only unless it is lower, in which case it is honoured and the disagreement displayed.                                                                                                                   |
-| C2  | `projected_followups(mailbox, day)` = active enrollments on the mailbox with a `scheduled` step execution whose send day, adjusted to the next window day if it falls outside the window, is `day`.                                                                                                                                                                                     |
-| C3  | `remaining(mailbox, day) = allowance − projected_followups − step1_released_today`. Never below zero.                                                                                                                                                                                                                                                                                   |
-| C4  | The release worker runs every 30 minutes during the send window (S9), in the policy timezone, and releases `min(remaining, queued)` members per mailbox per run, in one bulk add per mailbox. It never runs outside the window and never releases on a non-window day.                                                                                                                  |
-| C5  | Accounting is **per mailbox across everything it sends**: if a mailbox ever serves more than one campaign, the ledger is per mailbox and the allowance is shared. In V1 a mailbox serves exactly one Role's campaign, so the two coincide.                                                                                                                                              |
-| C6  | Ramp: sending day N allowance is `min(cap, ramp_start + (N−1) × ramp_increment)`, defaults 10 and 4. N counts window days on which the mailbox had positive allowance, from its first release. Seven or more consecutive calendar days with zero confirmed sends restart N at 1.                                                                                                        |
-| C7  | Excess demand queues. The card projects drain as `ceil(queued / mean remaining over the next five window days)` in sending days.                                                                                                                                                                                                                                                        |
-| C8  | The ledger stores, per mailbox per day: allowance, projected follow-ups at each run, releases made, confirmed sends. Confirmed sends above allowance raise an operator task and are shown as "over", never clipped.                                                                                                                                                                     |
-| C9  | Provena never writes a mailbox's `daily_limit` (a connected account reads 30 by default — observed). The provider campaign's limit fields are set explicitly to the provider's standard ceiling at create and re-asserted at every update, and the row records them as non-governing (S2); when unset they are unreadable through the API (observed), which is why they are always set. |
-| C10 | Instantly's own pacing is a 9-minute floor plus up to 5 random minutes between a campaign's sends, per campaign (observed). Follow-ups and step-1s in one provider campaign share that gap, so a mailbox's 30 fit an eight-hour window with little to spare; sends not made by window close carry into the next window's confirmed count, never into a second day's allowance.          |
+| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1  | `allowance(mailbox, day) = min(cap, ramp(mailbox, day), provider_reported_mailbox_cap if lower)`. Cap and ramp values are `sending_policy` rows. The provider figure is display-only unless it is lower, in which case it is honoured and the disagreement displayed.                                                                                                                                                                              |
+| C2  | Each remaining execution has a window-adjusted planned day and a durable obligation. Recompute the whole remaining horizon for delays, weekends and paused copy/timing changes; scheduled→sent never removes an already-spent debit. Future dates remain estimates.                                                                                                                                                                                |
+| C3  | Account for distinct actual-day sends plus outstanding obligations/liabilities without double counting or forgetting a sent follow-up. Local remaining admission capacity is clamped at zero; campaign daily_limit stays the total canonical allowance, never this remainder. Architecture §3.2’s fenced, read-back day authorization gates all release/activation.                                                                                |
+| C4  | The release worker runs every 30 minutes in the stored window and admits min(remaining,queued) per mailbox in one immutable bulk request. It considers current-day authorization before demand/capacity short circuits, including existing campaigns with outstanding follow-ups and no new queued members. Day renewal does not rerun the initial Launch email_eligible-member gate; all lifecycle/approval/hold/proof gates still apply.         |
+| C5  | Accounting is **per mailbox across everything it sends**: if a mailbox ever serves more than one campaign, the ledger is per mailbox and the allowance is shared. In V1 a mailbox serves exactly one Role's campaign, so the two coincide.                                                                                                                                                                                                         |
+| C6  | Ramp: sending day N allowance is `min(cap, ramp_start + (N−1) × ramp_increment)`, defaults 10 and 4. N counts window days on which the mailbox had positive allowance, from its first release. Seven or more consecutive calendar days with zero confirmed sends restart N at 1.                                                                                                                                                                   |
+| C7  | Excess demand queues. Drain is an estimate from a feasible full-sequence horizon, labelled as such; zero capacity, unresolved liabilities or incomplete provider evidence makes the estimate unavailable. The withdrawn example below is not an ETA.                                                                                                                                                                                               |
+| C8  | The ledger stores, per mailbox per day: allowance, projected follow-ups at each run, releases made, confirmed sends. Confirmed sends above allowance raise an operator task and are shown as "over", never clipped.                                                                                                                                                                                                                                |
+| C9  | Owner-approved S2 amendment, 2026-09-06: the sole one-mailbox campaign daily_limit equals Provena’s total day allowance and enforces first emails plus follow-ups. Read back the exact total and bounded window before activation; never write mailbox daily_limit, reset daily spent count, or use remaining headroom as the total limit. Missing expiry/reset/update/resume/reopen proof keeps the campaign inactive/paused and release blocked. |
+| C10 | Observed per-campaign pacing has a nine-minute floor plus up to five random minutes. Every delayed send counts on its actual day and consumes that day’s allowance; carry-over is explanatory, never subtracted from physical sends or an overage. Identify carry-over by each execution’s planned day, not its enrollment release day.                                                                                                            |
 
-**Worked example.** Fifty members become eligible on a Monday into a Role whose
-one mailbox clears warm-up that morning; sequence at days 0/3/7; window
-Mon–Fri.
-
-| Day | Sending day | Allowance | Follow-ups due                               | Step-1 released | Queue after |
-| --- | ----------- | --------- | -------------------------------------------- | --------------- | ----------- |
-| Mon | 1           | 10        | 0                                            | 10              | 40          |
-| Tue | 2           | 14        | 0                                            | 14              | 26          |
-| Wed | 3           | 18        | 0                                            | 18              | 8           |
-| Thu | 4           | 22        | 10 (Mon's day-3)                             | 8               | 0           |
-| Fri | 5           | 26        | 14 (Tue's day-3)                             | 0               | 0           |
-| Mon | 6           | 30        | 18 + 8 (Wed d3, Thu d3\*) + 10 (Mon's day-7) | 0               | 0           |
-
-\* Thursday's day-3 falls on Sunday and moves to Monday. Every step-1 is out by
-Thursday; the last breakup goes out on the second Monday; no day exceeds its
-allowance. With three warm mailboxes the same fifty are released by Tuesday.
+**Withdrawn worked example — synthetic counterexample (2026-09-06).** Fifty
+eligible members, one freshly ready Monday mailbox, offsets 0/3/7, Mon–Fri
+window. The old algorithm released 10/14/18/8 on Monday–Thursday and forecast
+second-Monday follow-ups of `18 + 8 + 10 = 36` against allowance 30. Wednesday's
+and Thursday's day-3 steps converge with Monday's breakup; later cohorts still
+have breakups after that Monday. Therefore neither “no day exceeds allowance”
+nor “last breakup on second Monday” follows. This is a synthetic inference
+failure, not an observed send count; a provider account ceiling might clip some
+traffic without enforcing the restarted ramp. Architecture §3.2 also records
+same-day debit loss, carry-over, restart and resume-edit counterexamples. A valid
+replacement schedule waits for proof of the selected campaign control behavior
+and is not promised here.
 
 ### D · Copy hand-off
 
-| Id  | Rule                                                                                                                                                                                                                                                                        |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | Serialisation input is the version in force: `campaign_steps` ordered by position, canonical HTML bodies, step 1's subject, absolute day offsets.                                                                                                                           |
-| D2  | Provena resolves `{sender_first_name}`, `{sender_title}` from the mailbox, `{role_title}` from the Role, `{company_name}` from the Company, in text runs only, per provider campaign. `{first_name}` is rewritten to the provider's lead first-name merge field.            |
-| D3  | The composed closing (`composeSenderClosing`) is appended as one paragraph with a line break between its two lines. The account signature at the provider is never set.                                                                                                     |
-| D4  | Steps 2 and 3 carry an empty subject (V1-OUT-93, observed to thread). Day offsets become gap delays in days (`delay_unit = days`; minutes and hours also exist — observed) in one named function with a test table (`[0,3,7] → [3,4]`; `[0,5] → [5]`; `[0,1,14] → [1,13]`). |
-| D5  | The bulk add carries per lead: email, first name, last name if known, and Provena's enrollment id as the custom payload field `provena_enrollment_id`, which the lead read and the `reply_received` webhook both return (observed). Nothing else about the person crosses.  |
-| D6  | A resolved body that still contains any `{…}` token, has any top-level text node (V1-OUT-75, observed to be stripped), or exceeds the provider's documented size, is refused before the push: `failed at serialising copy`.                                                 |
-| D7  | The provider campaign records the version id and time of every serialisation. Each step execution copies that version at the moment the send is confirmed (V1-OUT-95).                                                                                                      |
-| D8  | Tracking off, `insert_unsubscribe_header = false`, no footer: set at create, re-asserted at every update. Threading via empty subject is observed (V1-OUT-93); Provena never composes "Re:".                                                                                |
+| Id  | Rule                                                                                                                                                                                                                                                                       |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Serialisation input is the version in force: `campaign_steps` ordered by position, canonical HTML bodies, step 1's subject, absolute day offsets.                                                                                                                          |
+| D2  | Provena resolves `{sender_first_name}`, `{sender_title}` from the mailbox, `{role_title}` from the Role, `{company_name}` from the Company, in text runs only, per provider campaign. `{first_name}` is rewritten to the provider's lead first-name merge field.           |
+| D3  | The composed closing (`composeSenderClosing`) is appended as one paragraph with a line break between its two lines. The account signature at the provider is never set.                                                                                                    |
+| D4  | Steps2/3 serialize empty subjects; threading was observed, but the empty-subject input itself remains inferred and pilot-verified (V1-OUT-93). Convert absolute offsets to gap delays in days with named tests ([0,3,7]→[3,4], [0,5]→[5], [0,1,14]→[1,13]).                |
+| D5  | The bulk add carries per lead: email, first name, last name if known, and Provena's enrollment id as the custom payload field `provena_enrollment_id`, which the lead read and the `reply_received` webhook both return (observed). Nothing else about the person crosses. |
+| D6  | A resolved body that still contains any `{…}` token, has any top-level text node (V1-OUT-75, observed to be stripped), or exceeds the provider's documented size, is refused before the push: `failed at serialising copy`.                                                |
+| D7  | Retain every serialization’s immutable source version, step mapping, payload hash and timing; bind actual sends using historical plus outbound evidence, never the mutable current pointer (V1-OUT-95).                                                                    |
+| D8  | Tracking off, insert_unsubscribe_header=false and no footer are set at create and reasserted at update. Threading is observed; blank-subject serialization is inferred pending pilot. Provena composes no Re: in sent payloads.                                            |
 
 ### E · In-flight edits
 
-| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| E1  | Pause: `paused` locally plus one intent; worker pauses each provider campaign as an effect; release suspended immediately on the local status, before confirmation. Card: "Pausing…" → "Paused to edit — nothing is sending".                                                                                                                                                                                                                                                                     |
-| E2  | Edits while paused create versions as today; nothing reaches the provider until resume. Publishing into a paused campaign is allowed and is refused by arithmetic while mid-edit (D1, P5); new members queue.                                                                                                                                                                                                                                                                                     |
-| E3  | Resume requires the tick on the current version (as today); it writes `launched_version_id = current` and one intent. Worker: re-serialise into each provider campaign (update, preserving leads), then activate, each an effect.                                                                                                                                                                                                                                                                 |
-| E4  | Members mid-sequence, copy: remaining steps go out from the resumed version (observed — an edited step 2 reached an already-enrolled lead on the ~20-minute tick). Provena records the version serialised at the time of each send. Sent mail is untouched.                                                                                                                                                                                                                                       |
-| E5  | Step count 3 → 2: a member who has not reached step 3 does not receive it; their `scheduled` step-3 execution is `cancelled` on resume and the reconcile confirms no send. Step count 2 → 3: a member who has not passed step 2 receives step 3 on the resumed offsets. Members released after resume get the full resumed sequence. Terminal enrollments are never reopened.                                                                                                                     |
-| E6  | Members mid-sequence, timing: a day-offset change reaches them (observed, corrected 03:05 UTC — an enrolled lead was rescheduled about twenty minutes after the update, on the provider's slow tick, not at its next send slot). On resume Provena recomputes every enrolled member's projected follow-up dates from the resumed offsets, and the release ledger (C2) uses the recomputed dates; a step whose new offset is already past is due at the provider's next tick, counted on that day. |
-| E7  | Queued members released after resume are enrolled on the resumed version, with its offsets.                                                                                                                                                                                                                                                                                                                                                                                                       |
-| E8  | The paused card states the observed behaviour: "Nothing is sending while paused. When you resume, everyone still in the sequence gets this version from their next step." Campaign-sequences' V1-OUT-12 stands as written, with the lag noted (§5).                                                                                                                                                                                                                                               |
+| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                     |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1  | Pause: `paused` locally plus one intent; worker pauses each provider campaign as an effect; release suspended immediately on the local status, before confirmation. Card: "Pausing…" → "Paused to edit — nothing is sending".                                                                                                                                                            |
+| E2  | Edits while paused create versions as today; nothing reaches the provider until resume. Publishing into a paused campaign is allowed and is refused by arithmetic while mid-edit (D1, P5); new members queue.                                                                                                                                                                            |
+| E3  | Resume requires review on the current version, appends immutable update intent and preserves provider leads. The ordered worker reserializes while inactive, then verifies the same current-day total-limit/window authorization and applicable campaign/mailbox holds before in-window activation. Same-day spent count is preserved; outside the window it remains Scheduled/inactive. |
+| E4  | Remaining steps target the resumed version; the dated spike observed edited step2 after a slow reevaluation tick. Preserve exact sent history from evidence, including unresolved attribution during lag; a successful update alone does not prove which words an already-queued send used.                                                                                              |
+| E5  | Removed unsent steps are cancelled in the plan; added steps apply to eligible non-terminal members. Resume requires confirmed provider control and revised horizon/physical-cap proof; absence of a send alone is not confirmation of a cancelled step. Terminal enrollments are never reopened.                                                                                         |
+| E6  | Day-offset edits replan the remaining horizon including already-past offsets and window adjustment. Detect converging demand before activation; do not resume until the selected physical mechanism can honor allowance. The spike observed approximately twenty-minute reevaluation lag, not an exact send-time guarantee.                                                              |
+| E7  | Queued members released after resume are enrolled on the resumed version, with its offsets.                                                                                                                                                                                                                                                                                              |
+| E8  | The paused card states the observed behaviour: "Nothing is sending while paused. When you resume, everyone still in the sequence gets this version from their next step." Campaign-sequences' V1-OUT-12 stands as written, with the lag noted (§5).                                                                                                                                      |
 
 ### F · Stop on reply
 
-| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| F1  | `stop_on_reply` is set explicitly on every provider campaign at create and re-asserted at every update.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| F2  | A reply event (webhook or poll) matched by the `provena_enrollment_id` it carries: inbound `messages` row; `replies` row (`unread`, `matched`, no label; `address_differs` flag when the sender is not the enrollment's address); enrollment `active → replied`; remaining step executions `cancelled`; member `completed`; candidacy → `replied` from `in_sequence`, or from `published` if acceptance was not yet recorded; classification intent for Triage. One transaction. Stop-on-reply was observed to be immediate: the lead read completed within the same second as the webhook. |
-| F3  | The next reconcile reads the lead, allowing for the observed lag; if the provider shows it still active after that, Provena issues the interest-status stop as an effect and the enrollment is `stopping` until confirmed; two failed confirmations raise an operator task. The `lead_not_interested` echo of Provena's own stop is self-caused (V1-OUT-81).                                                                                                                                                                                                                                |
-| F4  | Every other non-terminal enrollment of the same person at the same Company moves to `paused`, reason `replied_on_other_role`, paused at the provider as an effect, and listed on its own Role as "Paused — replied on <Role>" with Resume and Stop (S6). Other Companies are unaffected.                                                                                                                                                                                                                                                                                                    |
-| F5  | A reply after `completed_no_response`: F2 without the enrollment change; the enrollment stays completed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| F6  | A reply from a different address than the one sent to reaches Provena only if the provider attached it to a lead; V1-OUT-96 governs the rest. When it does arrive, it is matched by `provena_enrollment_id`, flagged `address_differs`, and recorded with the observed address; no contact method is created or verified by Sending. The reply payload's `step` field names the step the lead was on, not the step replied to (observed), and is recorded as such.                                                                                                                          |
-| F7  | Sending never labels, never renders Triage, never sends a reply, never reads a reply for "stop".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| F1  | `stop_on_reply` is set explicitly on every provider campaign at create and re-asserted at every update.                                                                                                                                                                                                                                                                                                                                                            |
+| F2  | Match a reply using consistent provider connection/campaign/mailbox/address/custom-ID evidence; write inbound message, unread reply, independent reply fact and pending classification handoff atomically with eligible member/candidacy transitions. Preserve nullable IDs for later recovery. Triage acknowledges durable acceptance separately from outbox publication; its registered consumer and persisted UI are required before claiming reply-ready.      |
+| F3  | The next reconcile reads the lead, allowing for the observed lag; if the provider shows it still active after that, Provena issues the interest-status stop as an effect and the enrollment is `stopping` until confirmed; two failed confirmations raise an operator task. The `lead_not_interested` echo of Provena's own stop is self-caused (V1-OUT-81).                                                                                                       |
+| F4  | Other non-terminal memberships of the same Person at this Company acquire an independent replied_on_other_role hold and a fresh scoped lead-stop transition; other Companies are untouched. Existing mailbox/Role holds remain. Resume and Stop are explicit; a reply on an old reassigned lead first resolves this membership’s current successor rather than treating it as another Role.                                                                        |
+| F5  | Late replies after completed/stopped/reassigned history still persist and reach recoverable Triage handoff. Preserve historical enrollment disposition; locate any eligible active successor for the same membership and stop/complete it consistently. Never drop the fact through a generic terminal short circuit.                                                                                                                                              |
+| F6  | A reply from a different address than the one sent to reaches Provena only if the provider attached it to a lead; V1-OUT-96 governs the rest. When it does arrive, it is matched by `provena_enrollment_id`, flagged `address_differs`, and recorded with the observed address; no contact method is created or verified by Sending. The reply payload's `step` field names the step the lead was on, not the step replied to (observed), and is recorded as such. |
+| F7  | Sending never labels, never renders Triage, never sends a reply, never reads a reply for "stop".                                                                                                                                                                                                                                                                                                                                                                   |
 
 ### G · Webhooks
 
-| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| G1  | One route in the workflows app, addressed by the connection's public id; raw body read once, bounded (64 KiB); `Authorization` compared in constant time against a high-entropy value Provena generated and set on the subscription; 401 with no body otherwise; `Cache-Control: no-store`.                                                                                                                                                                                                                                                                                                                                                    |
-| G2  | Accepted delivery → `webhook_inbox` row: payload, SHA-256, provider event type verbatim, received time, verification time, dedupe identity = Instantly's event id (stable per delivery — observed in the delivery log; carried on the delivery where present), else a fingerprint over (event type, provider timestamp, provider campaign id, lead address, email id, step). Then 2xx.                                                                                                                                                                                                                                                         |
-| G3  | A delivery whose dedupe identity already exists is acknowledged 2xx and not stored. A failed delivery is retried by the provider one hour later (observed); the retry carries the same event id and is deduped the same way.                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| G4  | Processing is a separate worker per inbox row, retried on the domain's schedule (8 attempts), dead-lettered to an operator task. Reprocessing a row is idempotent: every effect it produces is keyed on the row or on the provider ids it carries.                                                                                                                                                                                                                                                                                                                                                                                             |
-| G5  | Ordering: effects are applied against the enrollment's current state, not the event's arrival order. A reply before its `sent` still stops; a `sent` after `replied` records the send and changes nothing else; a bounce after `replied` records the delivery event and invalidates the address but does not reopen the enrollment.                                                                                                                                                                                                                                                                                                            |
-| G6  | Closed set of effects, event names as observed: `email_sent` → step execution `sent`, outbound message, delivery event, ledger confirmed send, first-send freeze, contacted; `reply_received` → §F; `email_bounced` (hard; observed 6 s after the send) → §H1, (soft, if ever distinguished) → delivery event only; spam complaint (name not yet observed) → §H3; `campaign_completed_for_lead_without_reply` → §I2; `campaign_completed` → informational, no effect; `lead_not_interested` → confirmation of Provena's own stop when it matches one, else operator task; `account_error` (not yet observed) → §K5. Anything else → V1-OUT-81. |
-| G7  | Provena creates the subscription at first launch as an effect (per workspace, the required event types only, the generated header), records its id, and verifies it exists and is enabled on every reconcile; disabled → resume effect + operator task.                                                                                                                                                                                                                                                                                                                                                                                        |
-| G8  | Every processing outcome (`applied`, `duplicate`, `unknown_event`, `unmatched`, `failed`) is telemetry with the event type and outcome and no payload content.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| G9  | Inbox rows are retained per the existing retention column; provider activity retention (three days) is never relied on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | One route in the workflows app, addressed by the connection's public id; raw body read once, bounded (64 KiB); `Authorization` compared in constant time against a high-entropy value Provena generated and set on the subscription; 401 with no body otherwise; `Cache-Control: no-store`.                                                                                                                           |
+| G2  | Accepted payload is stored with hash, verbatim event type, received/verified time and domain-separated canonical content dedupe over event type, provider timestamp, campaign, normalized lead address, step and optional email ID. The observed payload has no event ID; delivery-log ID is metadata, never payload identity.                                                                                        |
+| G3  | A content-duplicate delivery returns2xx without another inbox row. The spike observed an approximately one-hour retry carrying original payload timestamps; content identity remains stable. Recovery from mail resources dedupes domain facts independently.                                                                                                                                                         |
+| G4  | Processing is a separate worker per inbox row, retried on the domain's schedule (8 attempts), dead-lettered to an operator task. Reprocessing a row is idempotent: every effect it produces is keyed on the row or on the provider ids it carries.                                                                                                                                                                    |
+| G5  | Record distinct facts independent of arrival order and terminal state, then apply the explicit reducer in architecture §3.6. Late sends still count/freeze identity, late replies still hand off, late bounces still invalidate their old address. Do not fabricate timestamps/version/step from latest provider state.                                                                                               |
+| G6  | Observed email_sent/reply_received/email_bounced/per-lead completion drive their fact reducers; campaign_completed is informational and never means all member steps finished. Own interest-status echoes require exact current transition matching. Complaint ingestion requires an actual vendor-supported source contract, currently unproven; account-error can use account reads. Unknown events mutate nothing. |
+| G7  | Reconcile ensures the all_events subscription once the required secret is configured, as one durable workspace effect; stores ID/URL/schema; verifies/resumes disabled subscriptions through fresh identified transitions. A missing previously-created subscription requires operator resolution. Health JSON updates preserve its identity fields.                                                                  |
+| G8  | Every processing outcome (`applied`, `duplicate`, `unknown_event`, `unmatched`, `failed`) is telemetry with the event type and outcome and no payload content.                                                                                                                                                                                                                                                        |
+| G9  | Inbox rows are retained per the existing retention column; provider activity retention (three days) is never relied on.                                                                                                                                                                                                                                                                                               |
 
 ### H · Bounce, complaint, and the send-time check
 
-| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| H1  | Hard bounce (D7, P12, E14): enrollment → `bounced`; remaining executions `cancelled`; delivery event `bounced`; ledger bounce count; then **call Enrichment's invalidation command** (§4·L there) with contact method id, membership id, observation time, delivery event id, correlation id. Sending writes neither `contact_methods` nor membership status. Idempotent on the provider message id. |
-| H2  | Soft bounce: delivery event only; enrollment, address and member unchanged; the provider retries. The spike observed only a hard bounce (`email_bounced`, a 550, 6 s after the send); until the provider is observed to distinguish (§7), every `email_bounced` is hard.                                                                                                                             |
-| H3  | Spam complaint (S4): delivery event of kind complaint; ledger complaint count; `apply_triggered_company_suppression` (V1-OUT-92) with reason `complaint`, actor the provider connection, source the inbox row; then V1-OUT-82's cascade.                                                                                                                                                             |
-| H4  | Triage's Not Interested (another slice) calls the existing Member-actor `apply_company_suppression` with reason `not_interested`; a manual add calls it with `manual`. Both run the same cascade body as H3. Sending does not read reply text to detect "stop".                                                                                                                                      |
-| H5  | Every entry point writes `blocked_reason = 'suppressed'` on the person's members (Publish's fix, V1-OUT-53) and the real `queued_provider_stop_count`.                                                                                                                                                                                                                                               |
-| H6  | Send-time check (V1-SRC-20): per member, in the release transaction, `checkCompanySuppressionAtSend` against the Company's active suppressions by person id, email and LinkedIn URL, writing a `contact_safety_checks` row (`phase = send`). Blocked → member `blocked` / `send_check_blocked`, not released. Check unavailable → `blocked` / `send_check_unavailable`, fail closed.                 |
-| H7  | Belt: every reconcile compares each live provider campaign's active leads against the Company's active suppressions; any match is stopped as an effect and raised as an operator task, because it means H3–H6 missed.                                                                                                                                                                                |
-| H8  | No provider blocklist is written (S5). The workspace blocklist is cross-Company; suppression is per Company.                                                                                                                                                                                                                                                                                         |
-| H9  | Normalisation: the address written to `contact_methods.normalized_value` by Enrichment and the address compared at H6 use the one email normaliser in `packages/domain` that suppression already uses. A mismatch here is a silent miss and is a Sending acceptance test.                                                                                                                            |
+| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| H1  | Hard bounce persists an independent delivery fact, updates applicable same-address enrollment state and cancels its future executions; then calls Enrichment’s invalidation use case with immutable observation/contact/membership IDs. Sending writes no contact or bounce membership projection. Shared-address invalidation already done must not prevent this named membership’s eligible projection; old-address/new-selection and terminal history stay protected. |
+| H2  | Soft bounce: delivery event only; enrollment, address and member unchanged; the provider retries. The spike observed only a hard bounce (`email_bounced`, a 550, 6 s after the send); until the provider is observed to distinguish (§7), every `email_bounced` is hard.                                                                                                                                                                                                 |
+| H3  | Spam complaint (S4): delivery event of kind complaint; ledger complaint count; `apply_triggered_company_suppression` (V1-OUT-92) with reason `complaint`, actor the provider connection, source the inbox row; then V1-OUT-82's cascade.                                                                                                                                                                                                                                 |
+| H4  | Triage's Not Interested (another slice) calls the existing Member-actor `apply_company_suppression` with reason `not_interested`; a manual add calls it with `manual`. Both run the same cascade body as H3. Sending does not read reply text to detect "stop".                                                                                                                                                                                                          |
+| H5  | Every entry point writes `blocked_reason = 'suppressed'` on the person's members (Publish's fix, V1-OUT-53) and the real `queued_provider_stop_count`.                                                                                                                                                                                                                                                                                                                   |
+| H6  | Release takes the shared Company→Role/Brain/campaign→global Person→descendants order, rechecks selected same-Person verified personal noninvalid email and Company suppression, and records a send safety check atomically. Missing/failed checks fail closed. A suppression during provider HTTP creates cancellation liability until add is definitely absent or accepted-and-stopped; local commit cannot cancel an already accepted provider call.                   |
+| H7  | Belt: every reconcile compares each live provider campaign's active leads against the Company's active suppressions; any match is stopped as an effect and raised as an operator task, because it means H3–H6 missed.                                                                                                                                                                                                                                                    |
+| H8  | No provider blocklist is written (S5). The workspace blocklist is cross-Company; suppression is per Company.                                                                                                                                                                                                                                                                                                                                                             |
+| H9  | Use the one domain normal form plus Publish-owned equivalent SQL normalize_email/normalize_linkedin_url and SHA-256 vectors. Company row locking protects insertion of new suppression keys; Person guards serialize contact reuse/selection/invalidation. Canonicalization and all-matching-Person cascade must agree.                                                                                                                                                  |
 
 ### I · Completed — no response
 
-| Id  | Rule                                                                                                                                                                                                                                                                                               |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| I1  | When the last step's execution is confirmed `sent` and the enrollment is `active`: enrollment → `completed_no_response`, `completed_at` = the send's confirmed time; member → `completed`.                                                                                                         |
-| I2  | The provider's `campaign_completed_for_lead_without_reply` event (observed name) is a confirmation and produces the same outcome idempotently; it is not required. The provider's lead `status` is `completed` for replied and unreplied leads alike (observed) and is never used to decide which. |
-| I3  | Pipeline state stays `in_sequence` (S7); the Members table and the Candidates tab show the disposition "Completed · no response" from the enrollment.                                                                                                                                              |
-| I4  | Runway = queued + non-terminal enrollments. Exhausted = terminal enrollments. Both are shown on the Outreach tab with the projected drain (C7). Nothing returns an exhausted member to the Ready pool.                                                                                             |
-| I5  | Roles home "Contacted / In-sequence" (B-A1-READ): Contacted = members with at least one confirmed send (S12); In-sequence = non-terminal enrollments. LinkedIn-only members and HeyReach exports never count as contacted; a synced LinkedIn reply may count later (Triage).                       |
+| Id  | Rule                                                                                                                                                                                                                                                                                            |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| I1  | When the last step's execution is confirmed `sent` and the enrollment is `active`: enrollment → `completed_no_response`, `completed_at` = the send's confirmed time; member → `completed`.                                                                                                      |
+| I2  | Supported per-lead no-reply completion may corroborate final-step delivery but cannot substitute for missing send history. Lead Completed covers replies too; campaign Completed can result from schedule expiry with unfinished leads. Neither status alone establishes completed_no_response. |
+| I3  | Pipeline state stays `in_sequence` (S7); the Members table and the Candidates tab show the disposition "Completed · no response" from the enrollment.                                                                                                                                           |
+| I4  | Runway = queued + non-terminal enrollments. Exhausted = terminal enrollments. Both are shown on the Outreach tab with the projected drain (C7). Nothing returns an exhausted member to the Ready pool.                                                                                          |
+| I5  | Roles home "Contacted / In-sequence" (B-A1-READ): Contacted = members with at least one confirmed send (S12); In-sequence = non-terminal enrollments. LinkedIn-only members and HeyReach exports never count as contacted; a synced LinkedIn reply may count later (Triage).                    |
 
 ### J · Observability
 
-| Id  | Rule                                                                                                                                                                                                                                                                      |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| J1  | Per mailbox, from the first confirmed send: sends, hard bounces, spam complaints, as running counts and as trailing-seven-day windows; rates derived, never stored. There is no unsubscribe count (S4).                                                                   |
-| J2  | Shown on each mailbox card ("Since first send: 212 sent · 1.4% bounced · 0.0% complaints") and rolled up on the Settings Instantly card across all mailboxes; when halted, both show the rate that tripped.                                                               |
-| J3  | Thresholds are stored settings (S11): bounce 2.0%, complaint 0.10%, minimum 50 sends in the window. Crossing either: V1-OUT-84's halt, members "Paused — mailbox health", operator task naming the rate and "review the warm-up floor before onboarding a second client". |
-| J4  | Resuming a halted mailbox is an explicit, audited Member action on the mailbox card that lifts the halt and resumes its paused enrollments. It does not change a setting.                                                                                                 |
-| J5  | Reply rate per campaign version (replied ÷ step-1s confirmed sent) is a read Sending exposes from step executions and replies; campaign-sequences decides where it is shown.                                                                                              |
-| J6  | Telemetry per provider call and per webhook processing outcome carries method, outcome, code, buckets and correlation id; never an address, name, subject or body.                                                                                                        |
+| Id  | Rule                                                                                                                                                                                                                                                                        |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| J1  | Per mailbox, from the first confirmed send: sends, hard bounces, spam complaints, as running counts and as trailing-seven-day windows; rates derived, never stored. There is no unsubscribe count (S4).                                                                     |
+| J2  | Mailbox and Settings reads show measured counts/rates with completeness. Complaints read unavailable until a supported source is proven, never 0.0% from no source. Exact-version rates label unresolved coverage; halted state still names the measured rate that tripped. |
+| J3  | Thresholds are stored settings (S11): bounce 2.0%, complaint 0.10%, minimum 50 sends in the window. Crossing either: V1-OUT-84's halt, members "Paused — mailbox health", operator task naming the rate and "review the warm-up floor before onboarding a second client".   |
+| J4  | Resume sends is an audited request clearing only mailbox-health holds; it never clears reply/Role/suppression causes or resets today’s spent count. Provider resumption is confirmed before eligible enrollment state projects active.                                      |
+| J5  | Reply rate per campaign version uses evidenced sent-version attribution and labels incomplete coverage; unresolved records are excluded, never guessed. Campaign-sequences decides where it is shown.                                                                       |
+| J6  | Telemetry per provider call and per webhook processing outcome carries method, outcome, code, buckets and correlation id; never an address, name, subject or body.                                                                                                          |
 
 ### K · Archive and retire interactions
 
@@ -1253,14 +1292,14 @@ allowance. With three warm mailboxes the same fifty are released by Tuesday.
 | `reply_unattributed`      | Inbound mail on a sending mailbox that the provider attached to no lead (observed: replies match by address)                                               | `replies` row `unmatched`; Triage   | Triage Unmatched tab entry with mailbox, subject, time (V1-OUT-96)                 | A human links it; no enrollment changes until then                                                                                                                                        |
 | `webhook_disabled`        | Subscription reported disabled                                                                                                                             | Connection row `degraded`           | Settings card "Webhooks disabled — polling only"                                   | Resume effect; operator task; polling carries ingress                                                                                                                                     |
 | `serialisation_refused`   | Resolved copy still carries a token or exceeds bounds                                                                                                      | Provider campaign `failed`          | "Launching — failed at serialising copy"                                           | Terminal; fix the copy (pause / edit / resume)                                                                                                                                            |
-| `stop_unconfirmed`        | Interest-status stop accepted (202), lead still active and its next step window not yet passed after two reconciles                                        | Enrollment `stopping`               | "Stopping at provider…" then operator task                                         | Operator settles at the provider; lead deletion is not a path (observed 400)                                                                                                              |
+| `stop_unconfirmed`        | Current interest-status stop not confirmed by scoped readback after two reconciles                                                                         | Enrollment `stopping`               | "Stopping at provider…" then operator task                                         | Operator settles at the provider; lead deletion is not a path (observed 400)                                                                                                              |
 | `invalidation_mismatch`   | Enrichment's command answers `selection_mismatch` / `status_conflict` — not `already_terminal`, the expected bounce-after-reply case, which raises nothing | Enrollment `bounced`; operator task | Publish's bounce copy if the pair was written, else "Status unavailable"           | Address is invalidated regardless; operator reconciles the member                                                                                                                         |
 
 ---
 
 ## 5. Contract with sibling projects
 
-**Consumes from Publish (rev 2).** `campaign_memberships` rows on the Role's
+**Consumes from Publish (rev 3).** `campaign_memberships` rows on the Role's
 campaign; `email_eligible` as the only status Sending releases; publication
 order as queue order; the `published_members` gate counting `email_eligible`
 only (V1-OUT-49); the `published` transition already made, so Sending performs
@@ -1273,7 +1312,7 @@ member facet map in §4·B (V1-OUT-91), rendered verbatim; `enrolled` and
 `completed` on the member; "Queued" as the word for an `email_eligible` member
 on a launched or paused campaign.
 
-**Consumes from Contact Enrichment (rev 2).** One `contact_methods` row per
+**Consumes from Contact Enrichment (rev 3).** One `contact_methods` row per
 eligible member — `personal`, `verified`, not invalidated — referenced by
 `selected_contact_method_id`, normalised with the domain package's email
 normaliser; the person's usable first name. **Calls:** the invalidation command
@@ -1285,7 +1324,12 @@ soft bounce.
 
 **Hands to Triage (V1-TRI-1 boundary).** For every reply: the inbound message
 with provider ids, the `replies` row unread and matched, the enrollment and
-candidacy in `replied`, and a classification intent. Triage's Not Interested
+candidacy in `replied`, and a durable pending classification handoff plus intent. Triage must register
+a classifier/recovery consumer, acknowledge durable acceptance and supply
+persisted matched/Unmatched reads; publisher acceptance is insufficient. Pending
+work is backfilled recoverably. Until that seam exists, show “Reply recorded;
+Triage unavailable” with no fixture destination presented as live; candidate
+rollout remains gated. Triage's Not Interested
 calls the existing Member-actor `apply_company_suppression` with reason
 `not_interested` and gets the confirmed provider stop from the shared cascade;
 Triage's Reply and the V1-SCH-2 intro on the same thread through
@@ -1308,10 +1352,12 @@ V1-OUT-32 stands as written.
 **And V1-OUT-34**, which says a
 member "is never moved to another mailbox", is amended to permit exactly one
 exception (S8, the product owner's decision): an explicit, Member-initiated
-**Reassign** of enrollments paused for `mailbox_unusable` or `mailbox_health`
+**Reassign** of enrollments paused for `mailbox_unusable`
 to another releasable mailbox, audited, with the sender change acknowledged in
 the confirm dialog. The system never moves a member; a person may, once,
-knowingly.
+knowingly. A `mailbox_health` threshold halt uses **Resume sends**, not Reassign,
+under the settled SS33-only decision. Independent holds and the provider
+next-unsent-step proof gate remain enforced.
 
 **Requests of Owner A.** (1) The Role archive command, when built, appends
 Sending's stop intent in the same transaction as the archive (V1-OUT-85). (2)
@@ -1365,13 +1411,18 @@ in it first.
 Every product decision the first draft left open is closed in
 `docs/plans/outreach/decisions.md` S0–S12 and applied above. The 2026-09-06 spike
 (`docs/plans/outreach/instantly-spike-findings.md`, complete 03:15 UTC) answered
-every design-changing question. What remains is an observation not yet made;
-each item says what changes under each outcome so nothing waits on it.
+many provider questions; it did not establish a complete physical-cap,
+exact-history or complaint-signal proof, and Triage remains unimplemented.
+These are explicit architecture/dependency blockers for promised rollout, not
+merely routine pilot checks. Architecture §9 is the current gate inventory;
+the dated observation list below remains evidence, not a ready-to-build claim.
 
-1. **Spam complaint event** (V1-OUT-22, §4·H3). Cannot be produced on a
-   throwaway account. Name and payload unknown; until observed, H3 is keyed on
-   whatever event the provider documents for a complaint and V1-OUT-81 catches
-   a renamed one.
+1. **Spam complaint source** (V1-OUT-22, §4 H3). The public event inventory
+   provides no established complaint signal and the spike observed none. A
+   concrete vendor-supported source/schema must be selected and proved before
+   measurement/automatic halt can satisfy policy. Until then the capability is
+   unavailable. Unknown-event handling cannot implement it; any reduced
+   protection requires owner acceptance, not a synthetic spam test.
 2. **`lead_unsubscribed`** (V1-OUT-81). Cannot occur without an unsubscribe
    mechanism (S4); if the provider ever emits one it is an unknown event.
 3. **`account_error`** (§4·K5). Not producible on demand; the reconcile's
@@ -1434,7 +1485,9 @@ of the two design-changing items (threading, webhook shape) remains open.
 - [x] **Campaign limit fields and account default.** _OBSERVED: `daily_limit`
       / `daily_max_leads` are absent from the campaign read when unset and
       present when set (50/50 shown in the UI); a connected account reads
-      `daily_limit: 30` by default. S2 confirmed as the only safe choice._
+      `daily_limit: 30` by default. This was the spike-era rationale; the owner
+      later amended S2 to campaign enforcement on 2026-09-06. The observed account
+      figure is not proof of that new control protocol._
 - [x] **In-flight delay edit.** _OBSERVED (corrected 03:05 UTC): PATCHing
       sequences on an active campaign is accepted (200, stays active); the
       already-enrolled `+nofirst` lead, enrolled under hour delays and

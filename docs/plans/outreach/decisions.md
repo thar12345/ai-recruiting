@@ -52,7 +52,8 @@ notes where they conflict. Requirements drafts must bake these in, not re-open t
   idempotency key, reconcile by listing). Mid-failure shows "launching — failed at <step>"
   with retry; never silently half-live.
 - D5 **Cap is 30/mailbox/day (was 15), Provena's, stored in
-  `sending_policy.inbox_daily_send_cap`, never written to Instantly's `daily_limit`.** Provena
+  `sending_policy.inbox_daily_send_cap`, never written to Instantly's MAILBOX `daily_limit`.**
+  The campaign limit enforces Provena's daily allowance under amended S2. Provena
   releases only what may go today; ramp is ~10 → 30 over the first sending week. A cap is a
   ceiling, not a target: excess demand queues and drains over more days. PRD V1-OUT-5 text
   (rationale, sizing math: 90/day with three warm) must be rewritten, not just the number.
@@ -131,9 +132,19 @@ notes where they conflict. Requirements drafts must bake these in, not re-open t
 - S1 Topology: one Instantly campaign per mailbox (sticky sender and per-mailbox cap by
   construction). CPL sees one campaign. Reverse only if Instantly limits campaign count or refuses
   an account in several campaigns.
-- S2 D5 clarified: the MAILBOX `daily_limit` is never written; the CAMPAIGN-level limit fields are
-  set explicitly to the provider's standard ceiling so they can never bind below Provena's release,
-  recorded on the row as non-governing.
+- S2 **Amended by Tharsihan, 2026-09-06:** the MAILBOX `daily_limit` is never written.
+  Provena chooses each mailbox's daily allowance from its stored cap and ramp;
+  its one-mailbox Instantly CAMPAIGN `daily_limit` is set to that total allowance
+  and acts as an enforcement backstop for **first emails and follow-ups together**.
+  The target remains 30 at full ramp, starting around 10; a lower provider-reported
+  mailbox cap is honored. This supersedes the former standard-ceiling,
+  non-governing campaign instruction: controlling new-lead admission alone did
+  not bound autonomous follow-ups. The all-email limit is the day's total, not
+  remaining headroom; changing it must not reset already-spent capacity.
+  Activation is gated on verified dated allowance/window controls and pilot proof
+  of counting, reset, update, expiry and resume behavior. This approves the
+  planning direction, not the whole architecture, provider configuration, a pilot
+  order or any real send.
 - S3 Ramp restarts after 7+ consecutive calendar days with zero real sends.
 - S4 **D8 clarified: no unsubscribe footer, no `List-Unsubscribe` header, no open/link tracking.**
   It must look like personal email. Consequence: the only "stop" signals are a reply (Triage → Not
@@ -194,4 +205,20 @@ notes where they conflict. Requirements drafts must bake these in, not re-open t
   "push leads" step becomes the first release; the CPL still sees a multi-step launch with retry).
 - A5 A stop is confirmed by provider read-back only, never by absence of a send.
 - A6 Halt/resume are per-mailbox effects, never the campaign-level pause.
-- Binding sequence: `docs/plans/outreach/arch-alignment.md` rev 2 (13 migrations, pgTAP 36–49).
+- Binding sequence: [architecture alignment revision 3.2](./arch-alignment.md) (13 migrations, pgTAP 37–50; unchanged ownership and compatibility-floor positions).
+
+## Corrective architecture review status — 2026-09-06
+
+The [due-diligence ledger](./architecture-due-diligence.md) records engineering
+repairs and remaining proof obligations. Publish and Enrichment revision 4 and
+Sending revision 4.1 are accepted by the owner as the delivery-planning baseline.
+**The owner approved the S2 amendment and subsequently requested the three
+implementation plans and Linear tickets on 2026-09-06.** The campaign-limit backstop is the selected planning direction;
+its provider behavior still requires proof before activation. The cap/ramp,
+complaint protection, exact-history and Triage promises are not waived by this
+policy approval, the review or a pilot.
+Historical ready-to-build summaries do not certify the corrective drafts.
+
+The delivery baseline includes main `9bd06cefa8b7f7d51907e24c0560e63782d31cc5`.
+Alignment revision 3.2 shifts future pgTAP suites to 37–50 because main now owns
+36; migration order/ownership and product decisions do not change.
