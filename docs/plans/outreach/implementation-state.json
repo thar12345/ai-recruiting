@@ -148,7 +148,7 @@
       "path": "/private/tmp/provena-outreach-publish",
       "branch": "feat/publish-protected-command",
       "base": "09ece0f597b3b8a0facc3dc591118276d36c96a1",
-      "state": "Localsetup passed; SQL Unicode probe caught Tamil numeric-category mismatch; exact pinned JS L/N predicate under repair; pgTAP/concurrency/foundation pending",
+      "state": "53pgTAP files/2014 assertions passed including143 suite38; full Unicode scalar parity and79sharedvectors passed;53adapter tests and independent review passed; real concurrency/snapshot and fullfoundation next",
       "pgTAP": [38, 6]
     },
     "CE-12": {
@@ -168,8 +168,11 @@
       "agent": "root",
       "path": "/private/tmp/provena-outreach-sequence-review",
       "branch": "feat/sequence-review-before-resume",
-      "base": "50d50ba8ae9b7c9756765846f90ee32ead936411",
-      "state": "Review P1 repaired and independently rechecked;43focusedtests passed; final fullcheck running; localbrowser lease pending"
+      "base": "a14ed0b0845ab9aadccbefc8fa23ca8c9ae11af4",
+      "state": "Feature fullcheck and independent43tests passed; post-main43tests/typecheck passed; combined finalbrowser queued",
+      "head": "4fa2c73f8f952c705ac8e0cf887e27dd67a3a2a9",
+      "pr": 306,
+      "url": "https://github.com/provena-eng/provena-os/pull/306"
     },
     "SND-03": {
       "linear": "PRO-124",
@@ -189,8 +192,8 @@
     },
     "heavyBuild": {
       "owner": "root",
-      "path": "/private/tmp/provena-outreach-sequence-review",
-      "purpose": "final SEQ repair fullcheck52150; then PUB03 foundation when ready"
+      "path": "/private/tmp/provena-outreach-baseline-current",
+      "purpose": "combined six-ticket fullcheck; PUB03 targeted DB testing independently"
     },
     "migration": {
       "owner": "overview_sending_visuals",
@@ -221,5 +224,23 @@
     "Return DB lease for frozen SND02 final fullPlaywright and SEQ-DIFF browser validation",
     "Continue binding ticket DAG and migration sequence; preserve external activation gates"
   ],
-  "operatorInputs": "docs/plans/outreach/operator-inputs.md"
+  "operatorInputs": "docs/plans/outreach/operator-inputs.md",
+  "integrationBatch": {
+    "branch": "feat/outreach-contracts-integration",
+    "path": "/private/tmp/provena-outreach-baseline-current",
+    "base": "a14ed0b0845ab9aadccbefc8fa23ca8c9ae11af4",
+    "sourceUnionCommit": "a1aea6b1fc553a5b6f73ea23bebe6fcbd48ae272",
+    "included": {
+      "CE-01": "7ed1cd63bbff245798dc8e501140b89c48622f3b",
+      "CE-02": "d16521dbfce6e018f6941965e63a1b3a42ce5598",
+      "CE-12": "0f2c75c751b2a182cb2474eb68e291596c073cf7",
+      "SND-01": "b14a9f5fb0692ad77118c2ac249cbb0b7db742aa",
+      "SND-02": "1a58b475cbafb38a6fb2ad66c513b97e50a6c07b",
+      "SEQ-DIFF": "4fa2c73f8f952c705ac8e0cf887e27dd67a3a2a9"
+    },
+    "purpose": "Validate the reviewed ticket union once against actual main, retaining individual PR histories and avoiding repeated strict-main CI refreshes.",
+    "status": "Independent union review and combined fullcheck in progress; full browser and exact-head CI/Database required before main merge.",
+    "manualResolution": "Additive application/domain export blocks only; editor and canonical docs automerged. No new migration or runtime activation.",
+    "mergeRule": "No approval or CI bypass; combined PR must pass both exact-head workflows and all applicable local acceptance. Individual ticket status stays in progress until included in accepted main."
+  }
 }
