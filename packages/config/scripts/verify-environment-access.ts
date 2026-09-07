@@ -218,6 +218,8 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
 ]);
 
 const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
+  // Isolated synthetic child denies network while importing the actual manual CLI.
+  ["scripts/providers/crustdata-probe-cases.ts", new Set(["fetch"])],
   ["apps/web/e2e/app.spec.ts", new Set(["getComputedStyle", "localStorage"])],
   // One conformance case carries a script that would open a dialog and stall
   // the run; the spec neutralises it rather than editing the case.
@@ -1410,6 +1412,11 @@ export function inspectEnvironmentAccess(
 function verifyRuleFixtures(): number {
   const allowedFixtures = [
     {
+      path: "scripts/providers/crustdata-probe-cases.ts",
+      source:
+        'globalThis.fetch = async () => { throw new Error("Network forbidden"); };',
+    },
+    {
       path: "packages/config/src/crust-probe.ts",
       source:
         "const environment = { CRUSTDATA_API_KEY: process.env.CRUSTDATA_API_KEY };",
@@ -1585,6 +1592,19 @@ function verifyRuleFixtures(): number {
   assert.equal(localSupabaseEnvironment.reviewedWholeEnvironmentReads, 1);
 
   const forbiddenFixtures: readonly RuleFixture[] = [
+    {
+      path: "scripts/providers/unreviewed-probe-cases.ts",
+      source:
+        'globalThis.fetch = async () => { throw new Error("Network forbidden"); };',
+    },
+    {
+      path: "scripts/providers/crustdata-probe-cases.ts",
+      source: "const timer = globalThis.setTimeout;",
+    },
+    {
+      path: "scripts/providers/crustdata-probe-cases.ts",
+      source: "const secret = globalThis.process.env.CRUSTDATA_API_KEY;",
+    },
     {
       path: "packages/config/src/crust-probe.ts",
       source: "const key = process.env.DATABASE_URL;",
