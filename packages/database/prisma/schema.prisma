@@ -151,10 +151,10 @@ model campaign_memberships {
   campaign_publication_batches                                                                                                      campaign_publication_batches @relation(fields: [publication_batch_id, campaign_id, campaign_version_id], references: [id, campaign_id, campaign_version_id], onUpdate: NoAction, map: "campaign_memberships_publication_batch_fkey")
   contact_methods                                                                                                                   contact_methods?             @relation(fields: [selected_contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "campaign_memberships_selected_contact_method_id_fkey")
   enrichment_attempts                                                                                                               enrichment_attempts[]
+  enrichment_work_items                                                                                                             enrichment_work_items[]
   export_rows                                                                                                                       export_rows[]
   sequence_enrollments_sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships sequence_enrollments[]       @relation("sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships")
   sequence_enrollments_sequence_enrollments_campaign_membership_id_contact_method_idTocampaign_memberships                          sequence_enrollments[]       @relation("sequence_enrollments_campaign_membership_id_contact_method_idTocampaign_memberships")
-  enrichment_work_items                                                                                                             enrichment_work_items[]
 
   @@unique([campaign_id, candidacy_id], map: "campaign_memberships_campaign_candidacy_key")
   @@unique([id, campaign_id, candidacy_id], map: "campaign_memberships_id_campaign_candidacy_key")
@@ -190,11 +190,6 @@ model campaign_publication_batches {
   created_at                          DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   request_hash                        String
   excluded_json                       Json                        @default("{\"excluded\": [], \"schemaVersion\": 1}")
-  campaign_batch_dismissals           campaign_batch_dismissals[]
-  campaign_memberships                campaign_memberships[]
-  campaigns                           campaigns                   @relation(fields: [campaign_id], references: [id], onUpdate: NoAction)
-  campaign_versions                   campaign_versions           @relation(fields: [campaign_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_publication_batches_campaign_version_fkey")
-  members                             members                     @relation(fields: [published_by_member_id], references: [id], onUpdate: NoAction)
   enrichment_generation               BigInt                      @default(0)
   enrichment_request_outbox_id        String?                     @db.Uuid
   enrichment_retry_idempotency_key    String?
@@ -209,7 +204,12 @@ model campaign_publication_batches {
   enrichment_recovery_at              DateTime?                   @db.Timestamptz(6)
   enrichment_halt_code                String?
   enrichment_halted_at                DateTime?                   @db.Timestamptz(6)
+  campaign_batch_dismissals           campaign_batch_dismissals[]
+  campaign_memberships                campaign_memberships[]
+  campaigns                           campaigns                   @relation(fields: [campaign_id], references: [id], onUpdate: NoAction)
+  campaign_versions                   campaign_versions           @relation(fields: [campaign_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_publication_batches_campaign_version_fkey")
   enrichment_request                  outbox_events?              @relation(fields: [enrichment_request_outbox_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members                             members                     @relation(fields: [published_by_member_id], references: [id], onUpdate: NoAction)
   enrichment_work_items               enrichment_work_items[]
 
   @@unique([campaign_id, idempotency_key], map: "campaign_publication_batches_campaign_idempotency_key")
@@ -637,10 +637,10 @@ model contact_methods {
   provider_connections_contact_methods_source_provider_connection_idToprovider_connections       provider_connections?   @relation("contact_methods_source_provider_connection_idToprovider_connections", fields: [source_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   provider_connections_contact_methods_verification_provider_connection_idToprovider_connections provider_connections?   @relation("contact_methods_verification_provider_connection_idToprovider_connections", fields: [verification_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   enrichment_attempts                                                                            enrichment_attempts[]
+  enrichment_work_items                                                                          enrichment_work_items[]
   message_participants                                                                           message_participants[]
   messages                                                                                       messages[]
   sequence_enrollments                                                                           sequence_enrollments[]
-  enrichment_work_items                                                                          enrichment_work_items[]
 
   @@unique([id, person_id], map: "contact_methods_id_person_key")
   @@unique([person_id, normalized_value], map: "contact_methods_person_normalized_key")
@@ -744,41 +744,41 @@ model criterion_evaluations {
 }
 
 model enrichment_attempts {
-  id                     String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  campaign_membership_id String                  @db.Uuid
-  candidacy_id           String                  @db.Uuid
-  person_id              String                  @db.Uuid
-  provider_connection_id String                  @db.Uuid
+  id                     String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campaign_membership_id String                 @db.Uuid
+  candidacy_id           String                 @db.Uuid
+  person_id              String                 @db.Uuid
+  provider_connection_id String                 @db.Uuid
   provider               String
   attempt_number         Int
-  status                 work_status             @default(pending)
+  status                 work_status            @default(pending)
   outcome                String?
-  contact_method_id      String?                 @db.Uuid
-  requested_at           DateTime                @db.Timestamptz(6)
-  completed_at           DateTime?               @db.Timestamptz(6)
+  contact_method_id      String?                @db.Uuid
+  requested_at           DateTime               @db.Timestamptz(6)
+  completed_at           DateTime?              @db.Timestamptz(6)
   provider_cost_minor    BigInt?
   currency               String?
   raw_payload_ref        String?
   error_code             String?
   idempotency_key        String
-  campaign_memberships   campaign_memberships    @relation(fields: [campaign_membership_id, candidacy_id, person_id], references: [id, candidacy_id, person_id], onUpdate: NoAction, map: "enrichment_attempts_campaign_membership_id_fkey")
-  candidacies            candidacies             @relation(fields: [candidacy_id], references: [id], onUpdate: NoAction)
-  contact_methods        contact_methods?        @relation(fields: [contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "enrichment_attempts_contact_method_id_fkey")
-  people                 people                  @relation(fields: [person_id], references: [id], onUpdate: NoAction)
-  provider_connections   provider_connections    @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "enrichment_attempts_provider_connection_fkey")
-  provider_credits_used  Decimal?                @db.Decimal
+  provider_credits_used  Decimal?               @db.Decimal
   provider_request_id    String?
   provider_status        String?
   identity_match         String?
-  work_item_id           String?                 @db.Uuid
+  work_item_id           String?                @db.Uuid
   work_generation        BigInt?
-  claim_token            String?                 @db.Uuid
-  call_admitted_at       DateTime?               @db.Timestamptz(6)
-  call_permit_id         String?                 @db.Uuid
+  claim_token            String?                @db.Uuid
+  call_admitted_at       DateTime?              @db.Timestamptz(6)
+  call_permit_id         String?                @db.Uuid
   provider_dispatched    Boolean?
-  active_person_id       String?                 @unique(map: "enrichment_attempt_active_person_key") @default(dbgenerated("\nCASE\n    WHEN (status = ANY (ARRAY['pending'::app.work_status, 'processing'::app.work_status])) THEN person_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
-  work_item              enrichment_work_items?  @relation("enrichment_attempt_work", fields: [work_item_id, work_generation, campaign_membership_id, person_id], references: [id, generation, campaign_membership_id, person_id], onDelete: Restrict, onUpdate: NoAction, map: "enrichment_attempt_work_scope_fkey")
-  current_work           enrichment_work_items[] @relation("enrichment_work_current_attempt")
+  active_person_id       String?                @unique(map: "enrichment_attempt_active_person_key") @default(dbgenerated("\nCASE\n    WHEN (status = ANY (ARRAY['pending'::app.work_status, 'processing'::app.work_status])) THEN person_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
+  work_item              enrichment_work_items? @relation("enrichment_attempt_work", fields: [work_item_id, work_generation, campaign_membership_id, person_id], references: [id, generation, campaign_membership_id, person_id], onUpdate: NoAction, map: "enrichment_attempt_work_scope_fkey")
+  campaign_memberships   campaign_memberships   @relation(fields: [campaign_membership_id, candidacy_id, person_id], references: [id, candidacy_id, person_id], onUpdate: NoAction, map: "enrichment_attempts_campaign_membership_id_fkey")
+  candidacies            candidacies            @relation(fields: [candidacy_id], references: [id], onUpdate: NoAction)
+  contact_methods        contact_methods?       @relation(fields: [contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "enrichment_attempts_contact_method_id_fkey")
+  people                 people                 @relation(fields: [person_id], references: [id], onUpdate: NoAction)
+  provider_connections   provider_connections   @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "enrichment_attempts_provider_connection_fkey")
+  current_work           enrichment_work_items? @relation("enrichment_work_current_attempt")
 
   @@unique([provider_connection_id, idempotency_key], map: "enrichment_attempts_connection_idempotency_key")
   @@unique([campaign_membership_id, provider, attempt_number], map: "enrichment_attempts_membership_provider_attempt_key")
@@ -1144,6 +1144,7 @@ model members {
   company_suppressions_company_suppressions_created_by_member_idTomembers company_suppressions[]           @relation("company_suppressions_created_by_member_idTomembers")
   company_suppressions_company_suppressions_revoked_by_member_idTomembers company_suppressions[]           @relation("company_suppressions_revoked_by_member_idTomembers")
   contact_safety_checks                                                   contact_safety_checks[]
+  enrichment_policy                                                       enrichment_policy[]
   exports                                                                 exports[]
   feedback_events                                                         feedback_events[]
   file_artifacts                                                          file_artifacts[]
@@ -1193,7 +1194,6 @@ model members {
   submissions                                                             submissions[]
   suppression_events                                                      suppression_events[]
   triage_edge_cases                                                       triage_edge_cases[]
-  enrichment_policy                                                       enrichment_policy[]
 
   @@index([status, email])
   @@schema("app")
@@ -1441,11 +1441,11 @@ model outbox_events {
   lease_expires_at         DateTime?                      @db.Timestamptz(6)
   last_error_code          String?
   created_at               DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  enrichment_batches       campaign_publication_batches[]
+  enrichment_work_items    enrichment_work_items[]
   job_runs                 job_runs[]
   strategy_agent_turns     strategy_agent_turns[]
   strategy_generation_jobs strategy_generation_jobs[]
-  enrichment_batches       campaign_publication_batches[]
-  enrichment_work_items    enrichment_work_items[]
 
   @@index([status, available_at, created_at], map: "outbox_events_dispatch_idx")
   @@index([lease_expires_at], map: "outbox_events_lease_expires_idx")
@@ -1475,6 +1475,7 @@ model people {
   contact_methods                                                                          contact_methods[]
   contact_safety_checks                                                                    contact_safety_checks[]
   enrichment_attempts                                                                      enrichment_attempts[]
+  enrichment_work_items                                                                    enrichment_work_items[]
   feedback_events                                                                          feedback_events[]
   import_rows                                                                              import_rows[]
   message_participants                                                                     message_participants[]
@@ -1488,7 +1489,6 @@ model people {
   sourcing_run_results                                                                     sourcing_run_results[]
   submission_decisions                                                                     submission_decisions[]
   suppression_events                                                                       suppression_events[]
-  enrichment_work_items                                                                    enrichment_work_items[]
 
   @@schema("app")
 }
@@ -3300,17 +3300,18 @@ model enrichment_work_items {
   ambiguity_replacements_used   Int                          @default(0) @db.SmallInt
   created_at                    DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                    DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  campaign_memberships          campaign_memberships         @relation(fields: [campaign_membership_id, publication_batch_id, person_id], references: [id, publication_batch_id, person_id], onDelete: Restrict, onUpdate: NoAction, map: "enrichment_work_membership_fkey")
-  campaign_publication_batches  campaign_publication_batches @relation(fields: [publication_batch_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  people                        people                       @relation(fields: [person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  outbox_events                 outbox_events                @relation(fields: [request_outbox_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  contact_methods               contact_methods?             @relation(fields: [resolved_contact_method_id, person_id], references: [id, person_id], onDelete: Restrict, onUpdate: NoAction, map: "enrichment_work_contact_fkey")
-  current_attempt               enrichment_attempts?         @relation("enrichment_work_current_attempt", fields: [current_attempt_id, id, generation], references: [id, work_item_id, work_generation], onDelete: NoAction, onUpdate: NoAction, map: "enrichment_work_current_attempt_fkey")
   attempts                      enrichment_attempts[]        @relation("enrichment_attempt_work")
   enrichment_call_gate          enrichment_call_gate[]
+  contact_methods               contact_methods?             @relation(fields: [resolved_contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "enrichment_work_contact_fkey")
+  current_attempt               enrichment_attempts?         @relation("enrichment_work_current_attempt", fields: [current_attempt_id, id, generation], references: [id, work_item_id, work_generation], onDelete: NoAction, onUpdate: NoAction, map: "enrichment_work_current_attempt_fkey")
+  people                        people                       @relation(fields: [person_id], references: [id], onUpdate: NoAction)
+  campaign_publication_batches  campaign_publication_batches @relation(fields: [publication_batch_id], references: [id], onUpdate: NoAction)
+  outbox_events                 outbox_events                @relation(fields: [request_outbox_id], references: [id], onUpdate: NoAction)
+  campaign_memberships          campaign_memberships         @relation(fields: [campaign_membership_id, publication_batch_id, person_id], references: [id, publication_batch_id, person_id], onUpdate: NoAction, map: "enrichment_work_membership_fkey")
 
   @@unique([campaign_membership_id, generation], map: "enrichment_work_member_generation_key")
   @@unique([id, generation, campaign_membership_id, person_id], map: "enrichment_work_attempt_scope_key")
+  @@unique([current_attempt_id, id, generation], map: "enrichment_work_current_attempt_key")
   @@index([publication_batch_id, generation, id], map: "enrichment_work_batch_page_idx")
   @@index([recovery_at, id], map: "enrichment_work_recovery_idx")
   @@index([person_id, id], map: "enrichment_work_person_idx")

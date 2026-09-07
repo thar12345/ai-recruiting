@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { executeEnrichmentWork } from "../../packages/application/src/enrichment-work-executor.ts";
 import { createDatabase } from "../../packages/database/src/client.ts";
-import { createEnrichmentWorkRepository } from "../../packages/database/src/enrichment-work-repository.ts";
+import {
+  createEnrichmentWorkRepository,
+  createRetryEnrichmentBatchRepository,
+} from "../../packages/database/src/enrichment-work-repository.ts";
 import type { EnrichmentQueryExecutor } from "../../packages/database/src/enrichment-repository-values.ts";
 
 type Fixture = Readonly<{
@@ -27,15 +30,17 @@ function connection(url: string, name: string): Client {
     query_timeout: 15_000,
   });
 }
-function repository(client: Client) {
-  const execute: EnrichmentQueryExecutor = async (parts, ...values) => {
+function executor(client: Client): EnrichmentQueryExecutor {
+  return async (parts, ...values) => {
     const sql = parts.reduce(
       (text, part, index) => text + (index === 0 ? "" : `$${index}`) + part,
       "",
     );
     return (await client.query(sql, [...values])).rows;
   };
-  return createEnrichmentWorkRepository(execute);
+}
+function repository(client: Client) {
+  return createEnrichmentWorkRepository(executor(client));
 }
 async function seed(
   owner: Client,
@@ -214,9 +219,14 @@ async function clean(
         "delete from app.enrichment_work_items where publication_batch_id=$1::uuid",
         [f.batchId],
       );
-      await owner.query("delete from app.outbox_events where id=$1::uuid", [
-        f.requestId,
-      ]);
+      await owner.query(
+        "delete from app.outbox_events where aggregate_type='campaign_publication_batch' and aggregate_id=$1::uuid",
+        [f.batchId],
+      );
+      await owner.query(
+        "delete from app.idempotency_records where scope='enrichment_batch_retry:'||$1::text",
+        [f.batchId],
+      );
       await owner.query(
         "delete from app.contact_safety_checks where role_id=$1::uuid",
         [f.roleId],
@@ -315,7 +325,8 @@ async function clean(
         (select count(*) from auth.users where id=any($4::uuid[])) +
         (select count(*) from app.enrichment_work_items where publication_batch_id=any($5::uuid[])) +
         (select count(*) from app.campaign_publication_batches where id=any($5::uuid[])) +
-        (select count(*) from app.outbox_events where id=any($6::uuid[])) +
+        (select count(*) from app.outbox_events where id=any($6::uuid[]) or (aggregate_type='campaign_publication_batch' and aggregate_id=any($5::uuid[]))) +
+        (select count(*) from app.idempotency_records where scope in(select 'enrichment_batch_retry:'||id::text from unnest($5::uuid[]) as batches(id))) +
         (select count(*) from app.enrichment_attempts where provider_connection_id=$7::uuid) +
         (select count(*) from app.provider_connections where id=$7::uuid) +
         (select count(*) from app.people where id=any($8::uuid[])) +
@@ -399,6 +410,7 @@ export async function verifyEnrichmentDatabaseAccess(
   let ownsGate = false;
   const database = createDatabase(workerUrl, { runtime: "worker" });
   const web = connection(webUrl, "provena_enrichment_verify_web");
+  const webPeer = connection(webUrl, "provena_enrichment_verify_web_peer");
   let scenario = "initialization";
   try {
     const opened = await Promise.allSettled([
@@ -407,6 +419,7 @@ export async function verifyEnrichmentDatabaseAccess(
       second.connect(),
       inspector.connect(),
       web.connect(),
+      webPeer.connect(),
     ]);
     const failed = opened.find((result) => result.status === "rejected");
     if (failed?.status === "rejected") throw failed.reason;
@@ -440,6 +453,8 @@ export async function verifyEnrichmentDatabaseAccess(
     const c = await seed(owner, fixtures);
     const d = await seed(owner, fixtures);
     const e = await seed(owner, fixtures);
+    const retryReplayFixture = await seed(owner, fixtures);
+    const retryConflictFixture = await seed(owner, fixtures);
     const works = new Map<string, string>();
     for (const f of fixtures) {
       const intent = await database.loadEnrichmentIntent({
@@ -485,12 +500,85 @@ export async function verifyEnrichmentDatabaseAccess(
     const firstPid = await pid(first);
     const secondPid = await pid(second);
     const ownerPid = await pid(owner);
+    const webPid = await pid(web);
+    const webPeerPid = await pid(webPeer);
+    for (const [fixture, sameKey] of [
+      [retryReplayFixture, true],
+      [retryConflictFixture, false],
+    ] as const) {
+      scenario = sameKey
+        ? "simultaneous Retry replay"
+        : "simultaneous Retry generation conflict";
+      const failed = await database.failUnadmittedEnrichmentWork({
+        ...command(fixture),
+        requestOutboxId: fixture.requestId,
+        errorCode: "dispatch_failed",
+      });
+      assert.equal(failed.outcome, "failed");
+      const retryCommand = {
+        actorMemberId: fixture.memberId,
+        actorAuthUserId: fixture.authId,
+        batchId: fixture.batchId,
+        expectedGeneration: 0,
+        idempotencyKey: randomUUID(),
+        correlationId: randomUUID(),
+      };
+      await web.query("begin");
+      const firstRetry = await createRetryEnrichmentBatchRepository(
+        executor(web),
+      ).retryEnrichmentBatch(retryCommand);
+      assert.equal(firstRetry.outcome, "retried");
+      const secondRetry = createRetryEnrichmentBatchRepository(
+        executor(webPeer),
+      ).retryEnrichmentBatch({
+        ...retryCommand,
+        idempotencyKey: sameKey ? retryCommand.idempotencyKey : randomUUID(),
+      });
+      void secondRetry.catch(() => undefined);
+      await blocked(inspector, webPeerPid, webPid);
+      await web.query("commit");
+      const replay = await secondRetry;
+      assert.equal(replay.outcome, sameKey ? "replayed" : "stale_generation");
+      if (firstRetry.outcome !== "retried")
+        throw new Error("Missing synthetic Retry result.");
+      if (sameKey)
+        assert.deepEqual(replay, { ...firstRetry, outcome: "replayed" });
+      const state = await owner.query<{
+        generation: string;
+        works: string;
+        events: string;
+        retries: string;
+        attempts: string;
+      }>(
+        `select enrichment_generation::text as generation,
+          (select count(*)::text from app.enrichment_work_items where publication_batch_id=$1::uuid) as works,
+          (select count(*)::text from app.outbox_events where aggregate_type='campaign_publication_batch' and aggregate_id=$1::uuid) as events,
+          (select count(*)::text from app.idempotency_records where scope='enrichment_batch_retry:'||$1::text) as retries,
+          (select count(*)::text from app.enrichment_attempts where campaign_membership_id=$2::uuid) as attempts
+         from app.campaign_publication_batches where id=$1::uuid`,
+        [fixture.batchId, fixture.membershipId],
+      );
+      assert.deepEqual(state.rows, [
+        {
+          generation: "1",
+          works: "2",
+          events: "2",
+          retries: "1",
+          attempts: "0",
+        },
+      ]);
+    }
     scenario = "duplicate same-work admission";
     await first.query("begin");
     const admitted = await firstRepo.claimEnrichmentAttempt(command(a));
     assert.equal(admitted.outcome, "admitted");
     if (admitted.outcome !== "admitted")
       throw new Error("Missing synthetic admission.");
+    assert.equal(
+      Date.parse(admitted.permit.expiresAt) -
+        Date.parse(admitted.permit.acquiredAt),
+      40_000,
+    );
     const duplicate = secondRepo.claimEnrichmentAttempt(command(a));
     void duplicate.catch(() => undefined);
     await blocked(inspector, secondPid, firstPid);
@@ -512,6 +600,20 @@ export async function verifyEnrichmentDatabaseAccess(
         )
       ).rows[0]?.count,
       "1",
+    );
+    scenario = "Retry refuses a possible in-flight call";
+    assert.deepEqual(
+      await createRetryEnrichmentBatchRepository(
+        executor(web),
+      ).retryEnrichmentBatch({
+        actorMemberId: a.memberId,
+        actorAuthUserId: a.authId,
+        batchId: a.batchId,
+        expectedGeneration: 0,
+        idempotencyKey: randomUUID(),
+        correlationId: randomUUID(),
+      }),
+      { outcome: "unavailable", reasonCode: "batch_in_progress" },
     );
     scenario = "suppression wins over late completion";
     const suppressed = await web.query<{ outcome: string }>(
@@ -539,6 +641,30 @@ export async function verifyEnrichmentDatabaseAccess(
     assert.equal(settled.outcome, "settled");
     if (settled.outcome === "settled")
       assert.equal(settled.workState.state, "blocked");
+    scenario = "settled Person retains sixty-second admission spacing";
+    const spaced = await secondRepo.claimEnrichmentAttempt(command(b));
+    assert.equal(spaced.outcome, "resolved");
+    if (spaced.outcome === "resolved") {
+      assert.equal(spaced.workState.state, "waiting");
+      if (spaced.workState.state === "waiting")
+        assert.equal(spaced.workState.reasonCode, "person_spacing");
+    }
+    scenario = "release starts the six-second global gate";
+    const gated = await firstRepo.claimEnrichmentAttempt(command(c));
+    assert.equal(gated.outcome, "resolved");
+    if (gated.outcome === "resolved") {
+      assert.equal(gated.workState.state, "waiting");
+      if (gated.workState.state === "waiting")
+        assert.equal(gated.workState.reasonCode, "call_gate");
+    }
+    assert.equal(
+      (
+        await owner.query<{ spacing: string }>(
+          "select extract(epoch from next_allowed_at-last_released_at)::text as spacing from app.enrichment_call_gate where singleton",
+        )
+      ).rows[0]?.spacing,
+      "6.000000",
+    );
     scenario = "entitlement rechecked after gate wait";
     await owner.query(
       "update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton",
@@ -656,6 +782,8 @@ export async function verifyEnrichmentDatabaseAccess(
       first.query("rollback"),
       second.query("rollback"),
       owner.query("rollback"),
+      web.query("rollback"),
+      webPeer.query("rollback"),
     ]);
     await database.close().catch(() => undefined);
     try {
@@ -668,6 +796,7 @@ export async function verifyEnrichmentDatabaseAccess(
         second.end(),
         inspector.end(),
         web.end(),
+        webPeer.end(),
       ]);
     }
   }
