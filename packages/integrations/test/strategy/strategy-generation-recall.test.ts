@@ -35,7 +35,7 @@ import {
 
 const migration = readFileSync(
   new URL(
-    "../../../../supabase/migrations/20260906064416_seed_strategy_generation_prompt_v5.sql",
+    "../../../../supabase/migrations/20260907045029_improve_strategy_filter_coverage.sql",
     import.meta.url,
   ),
   "utf8",
@@ -423,6 +423,20 @@ function wireFilters(filters: StrategyFiltersV1) {
 }
 
 describe("Strategy generation candidate recall", () => {
+  it("requires systematic Filter coverage without pretending raw transcripts are available", () => {
+    expect(prompt).toContain("inventory every Role Brain item");
+    expect(prompt).toContain(
+      "Represent each material searchable item in Filters",
+    );
+    expect(prompt).toContain("Few filters are not inherently safer or better");
+    expect(prompt).toContain(
+      "raw transcript text is deliberately not supplied",
+    );
+    expect(prompt).toContain(
+      "a generic skill by itself is not an occupational route",
+    );
+  });
+
   it("replays a complete broad strategy through the real provider and application boundaries", async () => {
     const input = richInput();
     const output = richOutput(input);

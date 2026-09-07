@@ -38,12 +38,14 @@ generation v2 ID `a4000000-0000-4000-8000-000000000005`. Generation v3 uses ID
 `a4000000-0000-4000-8000-000000000006`; generation v4 fixes
 ID `a4000000-0000-4000-8000-000000000008` and template hash
 `4774f995d994da30d861ea93cc3062f7063d799ab4880c4fdfa9475b776c9147`.
-The latest generation refinement is v5, ID
-`a4000000-0000-4000-8000-000000000009`, template hash
-`ce99d56d96c2fcceb5093503f52bf08ea8943a35dc86e9d36264cbe039048cbb`.
-It changes recruiting guidance to favor broad relevant retrieval, grounded
-occupational synonyms, explicit alternatives, and complete positive criteria.
-It adds no new rejection threshold, schema shape, or provider field.
+Generation v5 uses ID `a4000000-0000-4000-8000-000000000009`. The latest
+generation refinement is v6, ID
+`a4000000-0000-4000-8000-00000000000a`, template hash
+`612a76b2779bcdca5e3d580536c0a2c6304473311b03cb4f62e33dc5ada763d6`.
+It adds an explicit Role Brain inventory and Filter coverage pass, encourages
+distinct supported retrieval paths, and clarifies that the Role Brain—not raw
+transcript text—is the worker input. It adds no new rejection threshold, schema
+shape, or provider field.
 The agent refinement fixes v2 ID `a4000000-0000-4000-8000-000000000007` and
 template hash
 `4aae4adafd570c893069a8c8eeaacda05b946136b585f582834bd43b6a3e46ee`.
@@ -95,7 +97,8 @@ supabase/
 │   ├── 20260906000000_seed_strategy_generation_prompt_v4.sql
 │   ├── 20260906064416_seed_strategy_generation_prompt_v5.sql
 │   ├── 20260906070000_project_role_intake_setup.sql
-│   └── 20260907020840_member_blocked_reason.sql
+│   ├── 20260907020840_member_blocked_reason.sql
+│   └── 20260907045029_improve_strategy_filter_coverage.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -408,8 +411,9 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260907020840`, which adds dormant membership coherence
-and the publication safety phase. The web minimum stays `20260906070000` for the
+The checked maximum is `20260907045029`, which adds the inactive Strategy
+generation v6 Filter-coverage refinement. The preceding `20260907020840` adds
+dormant membership coherence and the publication safety phase. The web minimum stays `20260906070000` for the
 persisted Role intake projection. The database runtime floor and worker minimum are
 `20260904200000`. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
@@ -1153,6 +1157,11 @@ Create the reusable infrastructure foundation in this order:
     copy columns and adding the publication safety phase. Existing Company
     suppression writes a coherent blocked reason; no Publish command, provider
     consumer or send path is activated. Only the checked maximum advances.
+33. the inactive Strategy generation prompt v6 in `20260907045029`, preserving
+    the reviewed schema and safety checks while requiring an explicit Role Brain
+    inventory and fuller coverage of material schema-expressible search signals.
+    Raw transcript text remains outside the worker input. Existing Strategies
+    and historical canaries are not rewritten.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
