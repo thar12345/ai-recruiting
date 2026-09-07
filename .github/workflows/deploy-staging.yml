@@ -948,7 +948,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 20 and
+            .function_count == 23 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1104,7 +1104,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 20 and
+            .function_count == 23 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1158,7 +1158,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 20 and
+            .data.functionCount == 23 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1177,9 +1177,9 @@ jobs:
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${functions_file}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=20"
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=23"
           jq --exit-status '
-            (.data | length) == 20 and
+            (.data | length) == 23 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1192,6 +1192,9 @@ jobs:
               "draft-campaign-copy-v1",
               "draft-campaign-copy-v1-failure",
               "enqueue-due-company-brain-refreshes-v1",
+              "enrich-campaign-member-v1",
+              "enrich-campaign-member-v1-failure",
+              "enrich-publication-v1",
               "generate-company-brain-v1",
               "generate-company-brain-v1-failure",
               "generate-role-brain-diff-v1",
@@ -1214,6 +1217,9 @@ jobs:
               ["draft-campaign-copy-v1", 1],
               ["draft-campaign-copy-v1-failure", 1],
               ["enqueue-due-company-brain-refreshes-v1", 1],
+              ["enrich-campaign-member-v1", 1],
+              ["enrich-campaign-member-v1-failure", 1],
+              ["enrich-publication-v1", 1],
               ["generate-company-brain-v1", 1],
               ["generate-company-brain-v1-failure", 1],
               ["generate-role-brain-diff-v1", 1],

@@ -1832,7 +1832,10 @@
           "transient": "The provider did not answer the last check.",
           "unauthorized": "The provider refused Provena's credential.",
           "notConfigured": "The provider is not configured for this environment.",
-          "unknown": "The provider reported a problem on the last check."
+          "unknown": "The provider reported a problem on the last check.",
+          "notEntitled": "Contact enrichment isn't enabled on the account.",
+          "creditsExhausted": "The Crust Data account has no credits left.",
+          "discoveryBilled": "Crust Data charged for an account check. Further checks are paused until Provena reviews the charge."
         },
         "mailboxes": {
           "title": "Mailboxes",
@@ -1861,6 +1864,16 @@
             "description": "Invite the Provena-owned app to the shared Connect channel, then select that channel on the role.",
             "copy": "Copy invite instructions"
           }
+        },
+        "crust": {
+          "name": "Crust Data",
+          "description": "Personal-email lookup for published candidates.",
+          "retryBatch": "Retry the batch from the Role's Outreach tab once this is fixed.",
+          "figuresTitle": "Verified personal email rate",
+          "figuresUnavailable": "Enrichment figures are temporarily unavailable.",
+          "creditsUnavailable": "Credits remaining are temporarily unavailable.",
+          "creditsNotReported": "Credits not reported.",
+          "creditsRemaining": "{count, number} credits remaining."
         }
       }
     },

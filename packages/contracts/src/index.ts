@@ -1,6 +1,11 @@
 // Server-side schemas and data contracts are exported from this boundary.
 export {};
 export {
+  campaignMemberEnrichmentRequestedEventName,
+  campaignMemberEnrichmentRequestedSchema,
+  type CampaignMemberEnrichmentRequested,
+} from "./enrichment-events.ts";
+export {
   campaignCopyDraftJsonSchema,
   campaignCopyDraftOutputSchema,
   campaignCopyDraftStepSchema,

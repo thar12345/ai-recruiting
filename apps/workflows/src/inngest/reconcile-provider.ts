@@ -4,6 +4,9 @@ import { cron, type Inngest } from "inngest";
 
 import {
   syncSendingInfrastructure,
+  unavailableContactEnrichmentDiscovery,
+  type ContactEnrichmentDiscoveryPort,
+  type EnrichmentDiscoveryProbePort,
   type OperatorAlertPort,
   type SendingInfrastructurePort,
   type SendingSyncCounts,
@@ -18,6 +21,9 @@ import {
 } from "@provena/database";
 
 import { workflowsLogger } from "../observability";
+import type { EnrichmentDeliveryDatabase } from "./enrichment-delivery";
+import { probeEnrichmentConnection } from "./enrichment-connection-probe";
+import { recoverEnrichmentDeliveries } from "./enrichment-recovery";
 
 /**
  * The reconcile wake carries no schema, on the same terms as the outbox scan:
@@ -45,7 +51,9 @@ export interface ReconcileProviderDependencies {
 
 export type ReconcileProviderDatabase = OperatorAlertPort &
   ProviderEffectStore &
-  SendingSyncDatabaseStore;
+  SendingSyncDatabaseStore &
+  EnrichmentDeliveryDatabase &
+  EnrichmentDiscoveryProbePort;
 
 const productionDependencies: ReconcileProviderDependencies = Object.freeze({
   correlationId: randomUUID,
@@ -75,6 +83,7 @@ export function createReconcileProvider(
   database: ReconcileProviderDatabase,
   provider: SendingInfrastructurePort | null,
   dependencies: ReconcileProviderDependencies = productionDependencies,
+  discovery: ContactEnrichmentDiscoveryPort = unavailableContactEnrichmentDiscovery,
 ) {
   return inngest.createFunction(
     {
@@ -85,7 +94,32 @@ export function createReconcileProvider(
       triggers: [providerReconcileRequestedTrigger, cron("*/15 * * * *")],
     },
     async ({ step }) => {
-      const summary = await step.run(
+      // Independent durable steps: a Crust recovery outage cannot throw into the
+      // existing Instantly retry policy, and an Instantly outage cannot starve it.
+      const enrichment = await recoverEnrichmentDeliveries(
+        database,
+        step,
+        dependencies.correlationId(),
+      );
+      // Schedule independently: either provider can checkpoint while the other
+      // retries. Only Crust's retained safe settlement can retry, never its HTTP.
+      const crustProbe = (async () => {
+        const correlation = await step.run(
+          "checkpoint-crust-probe-correlation",
+          async () => dependencies.correlationId(),
+        );
+        return probeEnrichmentConnection(
+          database,
+          discovery,
+          step,
+          correlation,
+          {
+            now: dependencies.now,
+            createProbeToken: dependencies.correlationId,
+          },
+        );
+      })();
+      const sendingProbe = step.run(
         "sync-sending-infrastructure",
         async (): Promise<SendingSyncCounts> => {
           try {
@@ -113,19 +147,39 @@ export function createReconcileProvider(
           }
         },
       );
-      workflowsLogger.info(
-        {
-          ambiguous_count: summary.ambiguous,
-          configured_count: summary.configured,
-          failed_count: summary.failed,
-          identity_patched_count: summary.identityPatched,
-          listed_count: summary.listed,
-          observed_count: summary.observed,
-          probed_count: summary.probed,
-          skipped_count: summary.skipped,
-        },
-        "provider_reconcile_completed",
-      );
+      const [crust, summary] = await Promise.all([crustProbe, sendingProbe]);
+      await step.run("record-provider-reconcile-summary", () => {
+        workflowsLogger.info(
+          { outcome: crust.outcome },
+          "enrichment_discovery_completed",
+        );
+        workflowsLogger.info(
+          {
+            outcome: enrichment.outcome,
+            batches_examined: enrichment.batchesExamined,
+            work_items_examined: enrichment.workItemsExamined,
+            acknowledged_count: enrichment.acknowledged,
+            accepted_ack_unknown_count: enrichment.acceptedAckUnknown,
+            stale_count: enrichment.stale,
+            unavailable_count: enrichment.unavailable,
+          },
+          "enrichment_recovery_completed",
+        );
+        workflowsLogger.info(
+          {
+            ambiguous_count: summary.ambiguous,
+            configured_count: summary.configured,
+            failed_count: summary.failed,
+            identity_patched_count: summary.identityPatched,
+            listed_count: summary.listed,
+            observed_count: summary.observed,
+            probed_count: summary.probed,
+            skipped_count: summary.skipped,
+          },
+          "provider_reconcile_completed",
+        );
+        return null;
+      });
       return summary;
     },
   );

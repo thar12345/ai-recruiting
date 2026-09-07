@@ -245,8 +245,9 @@ survives reload and preserves that history. Pending rows refresh every twenty
 seconds while the tab is visible, with automatic refresh paused behind dialogs,
 sheets or a batch-dismissal write. Unavailable enrichment, export and sending
 detail stays labelled unavailable. Archived history is readable without mutation
-controls. No production candidate creation command, enrichment consumer or
-Publish button is wired yet.
+controls. No production candidate creation command or Publish button is wired
+yet; the enrichment workers below consume only existing canonical publication
+intent and durable work.
 
 The Contact Enrichment database contracts now exist in revision
 `20260907053807`. Canonical publication intent binds generation-scoped work;
@@ -254,12 +255,31 @@ worker-only commands register, admit, settle, acknowledge and recover it. The
 active-Member Retry command creates a fenced successor generation but has no web
 action yet. Admission rechecks suppression, lifecycle, fresh contact reuse,
 Membership retry budgets, Person-wide spacing and concurrency, and a durable global call permit. It requires a fresh,
-explicit account-grant proof, whose scheduled writer is not wired yet. An
-injected application executor can make one admitted provider call and delegates
-atomic attempt/effect/contact/membership/permit settlement to PostgreSQL.
-Interrupted or ambiguous calls remain durable evidence for recovery, never a
-reason to dispatch blindly. These contracts have no registered enrichment worker
-or public Publish caller yet; they do not activate a provider or send email.
+explicit account-grant proof. The shared parent/cron probe writes that proof
+through M5 after bounded discovery; admission locks the Crust connection after
+the global call gate and rechecks expiry before writing an attempt.
+`enrich-campaign-member-v1` is registered with its failure handler. Its strict
+child event contains identifiers, generation, delivery ordinal and correlation
+only. One sensitive step checks delivery association, obtains admission fenced
+by the exact ordinal under the work lock, calls the injected provider at most
+once, and atomically settles attempt/effect/contact/membership/permit evidence.
+Profiles, addresses, claim tokens and raw errors do not cross the step result.
+Transport retries and waits re-enter admission; they do not grant a paid retry.
+Interrupted or ambiguous calls remain durable evidence for recovery.
+`enrich-publication-v1` reloads the exact committed envelope, registers its
+generation and fans out only the complete bounded work set. Each child handoff
+reserves the persisted delivery ordinal, uses it in the SDK step/event identity
+and acknowledges transport afterward. The existing `reconcile-provider-v1`
+runs separate bounded parent/child recovery scans before its Instantly step;
+recovery cannot create business intent or authorize a paid retry. The parent's
+production discovery uses the same persisted lease and billing stop as the
+scheduled probe. Safe discovery settlement can retry without another HTTP call,
+and Instantly synchronization is independently checkpointed. These workers never
+clear a batch hold. Registration
+is source behavior, not hosted activation or proof of an end-to-end publication;
+no provider was called for this change and nothing sends email. The detailed
+worker/recovery boundary is in
+[the integration contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership).
 
 ### Roles home and the Role overview
 
@@ -475,8 +495,11 @@ connection row's status, last check time and error code, plus mailbox counts by
 warm-up state across every Role, through
 `private.load_sending_connection_summary`. The first probe creates that row, so
 an environment that has never probed has none and the card reads "Not
-configured" rather than claiming a connection. The HeyReach and Slack cards
-render a placeholder from a constant until their slices land.
+configured" rather than claiming a connection. Settings also loads Crust health
+and known or unknown credits through the active-pair protected
+`private.load_enrichment_connection_summary`. Missing reads stay unavailable,
+and cohort figures remain unavailable until their own projection lands. The
+HeyReach and Slack cards remain placeholders until their slices land.
 
 ### What is still inactive
 
@@ -489,18 +512,22 @@ shared key, and its inactive prompts still block new intent, so checked default
 composition makes no A4 call. The only other checked provider network paths are
 the no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
-`reconcile-provider-v1` probe and warm-up sync, and `draft-campaign-copy-v1`'s
-single Responses request. Nothing sends email, and no Slack, HeyReach, webhook,
-or enrichment integration is wired. Contact Enrichment has a tested, inert
-account-discovery factory in `apps/workflows/src/lib/contact-enrichment.ts`:
-the optional workflows-only `CRUSTDATA_API_KEY` selects bounded permissions and
-credits reads, while its absence selects the unavailable port. No worker or
-route calls that factory yet. Endpoint access and both personal-email and
-per-address status grants must be explicit; partial evidence and unknown
-credits stay distinct from readiness. A reported discovery charge returns
-`provider_discovery_billed` for the future probe owner to halt its cadence.
-Protected paid-call admission and atomic settlement now exist as described
-above. Runtime scheduling and persisted connection-health updates remain absent.
+`reconcile-provider-v1` probe and warm-up sync, and the member-enrichment Crust
+adapter selected by `lib/enrichment-member-provider.ts` only when the existing
+workflows key is configured. Its registered child still requires M4 admission;
+missing proof waits without a call, and missing configuration selects the
+unavailable port. Nothing sends email, and no Slack, HeyReach or webhook
+integration is wired. Contact Enrichment also uses the separate account-discovery
+factory in `apps/workflows/src/lib/contact-enrichment.ts`. The parent and existing
+reconciler share a persisted thirty-second lease, fifteen-minute minimum cadence
+and stable request identity before calling its bounded permissions/credits port.
+The optional workflows-only `CRUSTDATA_API_KEY` selects that port; absence records
+disconnected configuration without a network request. Endpoint access and both
+personal-email and per-address status grants must be explicit. Partial evidence
+cannot grant admission, and unknown credits remain distinct from zero. A reported
+discovery charge persists a monotonic stop and clears proof; a revoked connection
+is left unchanged, with only redacted late-billing audit evidence. No hosted
+account was activated and no provider was called for this change.
 The manual `scripts/providers/crustdata-probe.ts` tool defaults to preview and
 reads no credential on import. Explicit Phase A uses the same bounded free
 account reads. Paid Phase B remains unavailable before credential loading or
