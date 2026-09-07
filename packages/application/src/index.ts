@@ -736,3 +736,17 @@ export {
   type ResolvedPublicJobDescription,
   type ResolvePublicJobDescriptionInput,
 } from "./job-descriptions/index.ts";
+
+export {
+  resolveCampaignText,
+  resolveCampaignBodyModel,
+  type CampaignVariableValues,
+} from "./campaign-copy-resolution.ts";
+export {
+  serializeProviderCampaign,
+  type ProviderCampaignCopyInput,
+  type ProviderCampaignCopyLimits,
+  type ProviderCampaignSerialization,
+  type ProviderCampaignSerializationResult,
+  type SerializedProviderEmailStep,
+} from "./sending/serialize-campaign.ts";

@@ -545,3 +545,12 @@ export {
   type SendingDayControlCheck,
   type SendingDayProofRequirement,
 } from "./sending/day-authorization.ts";
+export {
+  deriveSendingStepGapDelays,
+  normalizeSendingRecipientFirstName,
+} from "./sending/copy-policy.ts";
+export {
+  sendingCopyConformanceCases,
+  sendingCopyConformanceContext,
+  type SendingCopyConformanceCase,
+} from "./sending/copy-conformance.ts";

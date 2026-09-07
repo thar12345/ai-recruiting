@@ -36,8 +36,12 @@ mailbox carrying the person it sends as: a required first name, last name and
 title. Nothing is sent to Instantly as an account signature; Provena composes
 the closing itself, and `composeSenderClosing` in `packages/domain` is the one
 function that produces it: the sender's name, then the title and the Company as
-`Head of Talent @ Warp`, with no closing word. The sequence preview is the one
-thing that consumes that composer; no send path does, because nothing sends.
+`Head of Talent @ Warp`, with no closing word. The sequence preview and the
+pure `serializeProviderCampaign` application function consume that composer.
+Preview and serialization share the framework-free copy resolver, while the
+serializer validates canonical copy, leaves only the supported recipient-name
+merge field and enforces post-expansion bounds. It has conformance tests but no
+production send/control consumer; nothing sends.
 
 A Role's campaign sequence persists. A version holds two or three steps, the
 first on day 0, offsets strictly increasing to at most day 14, `position` the

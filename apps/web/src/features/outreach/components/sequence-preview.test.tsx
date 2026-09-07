@@ -11,7 +11,12 @@ import {
   type CampaignPreviewContext,
 } from "@/features/outreach/sequence-preview-model";
 import type { OutreachInboxView } from "@/features/outreach/sending-view-model";
-import type { CampaignBodyModel } from "@provena/domain";
+import {
+  sendingCopyConformanceCases,
+  sendingCopyConformanceContext,
+  type CampaignBodyModel,
+} from "@provena/domain";
+import { resolveCampaignBodyModel as sharedResolveCampaignBodyModel } from "@provena/application";
 
 /**
  * `screens.md` SC13-SC16 and requirements F1-F5.
@@ -337,4 +342,35 @@ describe("toCampaignPreviewSenders", () => {
       ]).map((sender) => sender.id),
     ).toEqual([priya.id, mike.id]);
   });
+});
+
+describe("Sending shared copy conformance in the actual preview", () => {
+  it("uses the application's one resolver through the compatible web export", () => {
+    expect(resolveCampaignBodyModel).toBe(sharedResolveCampaignBodyModel);
+  });
+  it.each(sendingCopyConformanceCases)(
+    "renders the serializer fixture: $name",
+    (fixture) => {
+      renderWithIntl(
+        <SequencePreview
+          context={{
+            companyName: sendingCopyConformanceContext.companyName,
+            roleTitle: sendingCopyConformanceContext.roleTitle,
+            senders: [priya],
+          }}
+          steps={[step({ body: fixture.model })]}
+          unsaved
+        />,
+      );
+      expect(bodyTextOf(1)).toBe(fixture.previewText);
+      expect(within(email(1)).getByText("Priya Nair")).toBeVisible();
+      expect(
+        within(email(1)).getByText("Talent Partner @ Warp & Co"),
+      ).toBeVisible();
+      expect(
+        within(previewRegion()).getByText(preview.unsavedMarker),
+      ).toBeVisible();
+      expect(within(email(1)).queryByText(/\{\{firstName\}\}/u)).toBeNull();
+    },
+  );
 });
