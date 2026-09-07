@@ -1855,21 +1855,17 @@ function verifyRuleFixtures(): number {
       source:
         "function configuredEnvironmentNames() { return Object.keys(globalThis.process.env); }",
     },
-  ];
-
-  for (const fixturePath of [
-    "apps/web/e2e/publish-candidates.spec.ts",
-    "apps/web/e2e/publish-harness/main.tsx",
-  ]) {
-    for (const source of [
-      'window.fetch("https://synthetic.example.invalid");',
-      "window.process.cwd();",
-      "const key = process.env.INSTANTLY_API_KEY;",
-      "const root = window; root.publishHarness.requests();",
-    ])
-      forbiddenFixtures.push({ path: fixturePath, source });
-  }
-  forbiddenFixtures.push(
+    ...[
+      "apps/web/e2e/publish-candidates.spec.ts",
+      "apps/web/e2e/publish-harness/main.tsx",
+    ].flatMap((path) =>
+      [
+        'window.fetch("https://synthetic.example.invalid");',
+        "window.process.cwd();",
+        "const key = process.env.INSTANTLY_API_KEY;",
+        "const root = window; root.publishHarness.requests();",
+      ].map((source) => ({ path, source })),
+    ),
     {
       path: "apps/web/e2e/publish-candidates-helper.ts",
       source: "window.publishHarness.requests();",
@@ -1882,7 +1878,7 @@ function verifyRuleFixtures(): number {
       path: "apps/web/e2e/publish-candidates.spec.ts",
       source: "const query = window.location.search;",
     },
-  );
+  ];
 
   for (const fixture of forbiddenFixtures) {
     const inspection = inspectEnvironmentAccess(

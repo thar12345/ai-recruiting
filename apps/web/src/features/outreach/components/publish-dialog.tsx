@@ -272,20 +272,22 @@ function PublishDialogSession({
       disablePointerDismissal={state.pending}
     >
       <DialogContent
-        className="min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-2xl"
+        className="min-h-0 min-w-0 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] overflow-hidden pt-10 sm:max-w-2xl"
         closeLabel={t("close")}
         closeDisabled={state.pending}
         initialFocus={() => firstRef.current ?? titleRef.current ?? false}
         finalFocus={returnFocus}
         aria-busy={state.pending}
       >
-        <DialogHeader className="min-w-0 pr-8">
-          <DialogTitle ref={titleRef} tabIndex={-1}>
-            {t("title")}
-          </DialogTitle>
-          <DialogDescription>{t("description")}</DialogDescription>
-        </DialogHeader>
-        <div className="grid min-h-0 min-w-0 gap-4 overflow-y-auto overscroll-contain">
+        <div className="grid min-h-0 min-w-0 auto-rows-max grid-cols-1 gap-4 overflow-y-auto overscroll-contain">
+          <DialogHeader className="min-w-0 pr-8">
+            <DialogTitle ref={titleRef} tabIndex={-1}>
+              {t("title")}
+            </DialogTitle>
+            <DialogDescription className="break-words">
+              {t("description")}
+            </DialogDescription>
+          </DialogHeader>
           {state.pool === null ? (
             <>
               <label className="flex items-center gap-2">
@@ -370,7 +372,7 @@ function PublishDialogSession({
               ) : null}
               <ul
                 aria-label={t("candidates")}
-                className="grid max-h-96 min-h-0 min-w-0 gap-3 overflow-y-auto overscroll-contain pr-2"
+                className="grid max-h-96 min-h-0 min-w-0 grid-cols-1 gap-3 overflow-y-auto overscroll-contain pr-2"
               >
                 {rows.map((row) => (
                   <CandidateRow
@@ -494,7 +496,7 @@ const CandidateRow = memo(function CandidateRow({
         onCheckedChange={(checked) => onChange(row, checked)}
         className="mt-1 motion-reduce:transition-none"
       />
-      <div className="grid min-w-0 flex-1 gap-1">
+      <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
         <label
           id={`${id}-name`}
           htmlFor={id}
@@ -502,7 +504,7 @@ const CandidateRow = memo(function CandidateRow({
         >
           {row.fullName}
         </label>
-        <div id={`${id}-details`} className="grid min-w-0 gap-1">
+        <div id={`${id}-details`} className="grid min-w-0 grid-cols-1 gap-1">
           {row.title !== null || row.company !== null ? (
             <p className="break-words text-muted-foreground">
               {row.title !== null && row.company !== null
@@ -534,8 +536,8 @@ const CandidateRow = memo(function CandidateRow({
             </p>
           ) : null}
           {row.suppression !== null ? (
-            <div className="grid gap-1 type-caption text-muted-foreground">
-              <p>{t("suppressed")}</p>
+            <div className="grid min-w-0 grid-cols-1 gap-1 type-caption text-muted-foreground">
+              <p className="break-words">{t("suppressed")}</p>
               <p className="break-words">
                 {t("suppressedBy", {
                   name: row.suppression.addedByName ?? t("memberUnavailable"),

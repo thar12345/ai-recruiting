@@ -283,7 +283,16 @@ test.describe("synthetic unmounted Publish dialog", () => {
                 child.scrollWidth > child.clientWidth + 1
               );
             })
-            .map((child) => ({ tag: child.tagName, text: child.textContent }));
+            .map((child) => ({
+              tag: child.tagName,
+              text: child.textContent,
+              clientWidth: child.clientWidth,
+              scrollWidth: child.scrollWidth,
+              left: child.getBoundingClientRect().left,
+              right: child.getBoundingClientRect().right,
+              dialogLeft: bounds.left,
+              dialogRight: bounds.right,
+            }));
         });
         expect(overflow).toEqual([]);
         await expect(
