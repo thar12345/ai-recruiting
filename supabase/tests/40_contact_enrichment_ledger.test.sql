@@ -440,6 +440,21 @@ select ok((select state='waiting' and delivery_ordinal=1 and delivery_correlatio
 select is((select count(*)::integer from app.enrichment_attempts where campaign_membership_id in(select member_id from ce_cases where slot in(22,23))),0,'claimed-wait renewal creates no admitted attempt');
 update app.provider_connections set config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
 
+-- The durable M5 billing latch dominates a contradictory healthy status/proof.
+-- Its presence is sufficient; malformed historical evidence must never reopen it.
+select pg_temp.ce_fixture(24);
+set local role provena_worker;
+select private.register_enrichment_work(batch_id,request_id,0) from ce_cases where slot=24;
+set local role provena_migrator;
+update ce_cases as fixture set work_id=work.id from app.enrichment_work_items as work where fixture.slot=24 and work.campaign_membership_id=fixture.member_id;
+update app.provider_connections set status='connected',last_error_code=null,
+  config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof(),'contactEnrichmentBillingV1',null) where id=pg_temp.ce_id(40);
+set local role provena_worker;
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_discovery_billed','a present null billing latch prevents admission despite healthy status and full proof') from ce_cases where slot=24;
+set local role provena_migrator;
+select is((select count(*)::integer from app.enrichment_attempts where campaign_membership_id=(select member_id from ce_cases where slot=24)),0,'billing stop creates no attempt or paid debit');
+select ok((select enrichment_halt_code='provider_discovery_billed' from app.campaign_publication_batches where id=(select batch_id from ce_cases where slot=24)),'billing stop is durable on the affected batch');
+
 set constraints all immediate;
 select * from finish();
 rollback;
