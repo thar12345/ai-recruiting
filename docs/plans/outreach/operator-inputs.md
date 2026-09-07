@@ -17,3 +17,12 @@ interpret elapsed time as approval or invent provider evidence.
 No new product decision or credential request is needed to commence. Append
 specific questions here only when code/provider evidence makes them necessary,
 including the exact blocked behavior, alternatives and work that remains safe.
+
+CE-12 observation, 2026-09-06 (Toronto): the public
+[Crust pricing contract](https://docs.crustdata.com/general/pricing) charges
+personal-email requests per matched person. A single URL/request therefore does
+not, by itself, establish the signed two-credit total bound if plural matches
+are possible. The checked operator CLI keeps paid Phase B unavailable until
+reviewed provider/account evidence establishes that bound. A balance read,
+after-response charge check, or operator checkbox is insufficient to enforce it.
+Injected tests can verify the single-dispatch path without claiming live proof.
