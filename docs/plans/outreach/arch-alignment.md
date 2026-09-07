@@ -18,6 +18,16 @@ the generic lane. Proposed objects remain unimplemented. The
 the [due-diligence ledger](./architecture-due-diligence.md) preserves historical
 findings and provider evidence limits.
 
+**Execution reconciliation, 2026-09-07:** main PR312 independently added
+`20260907045029_improve_strategy_filter_coverage.sql` and used suite38, which
+this plan already reserves for Publish M2. Integration preserves every Outreach
+allocation below and renames that Strategy-only suite to
+`51_strategy_generation_prompt_v6.test.sql`, the first unreserved number. Its
+assertions and migration remain unchanged. The Strategy migration sorts between
+actual M2 and M3; the thirteen Outreach slots and compatibility-floor positions
+are unchanged. Current implementation evidence is in the
+[implementation checkpoint](./implementation-state.json).
+
 ## 1. Thirteen migrations, one ownership sequence
 
 Positions, owners and compatibility-floor positions are unchanged. The current

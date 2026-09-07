@@ -342,15 +342,18 @@ Strategy without approval or Feedback. The production workflow route selects
 the reviewed OpenAI generator or agent independently only when that
 capability's exact-`1`, default-off gate and the shared workflows-only key are
 both present; otherwise it injects the same unavailable port. The reviewed
-Strategy generation prompt v5 and Strategy-agent prompt v2 are seeded inactive;
-their immutable predecessors remain stored. Generation v5 asks for broad
-occupational alternatives and grounded title equivalents, with mandatory
-eligibility outside those alternatives and positive ranking criteria covering
-the material Brain requirements. Flexible employer size, preferred technologies,
+Strategy generation prompt v6 and Strategy-agent prompt v2 are seeded inactive;
+their immutable predecessors remain stored. Generation v6 keeps broad
+occupational alternatives and grounded title equivalents, and adds an explicit
+Role Brain inventory pass so every material, schema-expressible search signal is
+considered for a distinct Filter route rather than dropped merely to minimize
+the tree. The worker receives the Role Brain synthesized from the transcript,
+not raw transcript text. Mandatory eligibility remains outside the alternatives,
+and positive ranking criteria cover material Brain requirements. Flexible employer size, preferred technologies,
 and qualitative expectations stay in Criteria. The Filters schema and future
 Crustdata mapping are unchanged, and no new runtime rejection threshold was
 added. Synthetic candidate-cohort tests exercise recall and compatibility;
-live model quality and provider-pool performance remain unmeasured for v5.
+live model quality and provider-pool performance remain unmeasured for v6.
 No hosted gate or provider account was activated. Guarded local A14 canaries
 and the A15 live-workflow acceptance
 run contacted the reviewed provider account with synthetic inputs. The final
