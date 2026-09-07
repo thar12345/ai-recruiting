@@ -25,6 +25,7 @@ export const enrichmentHaltCodes = Object.freeze([
   "provider_authentication_failed",
   "provider_credits_exhausted",
   "provider_not_entitled",
+  "provider_discovery_billed",
   "dispatch_failed",
 ] as const);
 export type EnrichmentHaltCode = (typeof enrichmentHaltCodes)[number];

@@ -54,11 +54,11 @@ describe("schema compatibility", () => {
     });
   });
 
-  it("requires the combined worker database seam for the worker runtime", () => {
+  it("requires the enrichment ledger and ownership seam for the worker runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260904070001",
+          currentRevision: "20260907051537",
           minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
         },
         WORKER_MIN_SCHEMA_REVISION,

@@ -135,6 +135,16 @@ function fail(): never {
   throw new HostedDatabaseProvisioningError();
 }
 
+// This retired, exact transition is deliberately not extended when a new
+// worker floor lands. Typed parameters keep the historical comparison valid
+// while the current exported floor remains a string literal.
+function isLegacyEmptyStagingFloorUpgrade(
+  from: string | null,
+  to: string,
+): boolean {
+  return from === "20260827114317" && to === "20260904200000";
+}
+
 export async function verifyHostedReleaseCompatibility(
   config: HostedDatabaseProvisioningConfig,
   inventory: readonly MigrationFile[],
@@ -233,8 +243,10 @@ export async function verifyHostedReleaseCompatibility(
           (row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION &&
             !(
               emptyStagingUpgrade &&
-              row.minimum_runtime_revision === "20260827114317" &&
-              MINIMUM_RUNTIME_SCHEMA_REVISION === "20260904200000"
+              isLegacyEmptyStagingFloorUpgrade(
+                row.minimum_runtime_revision,
+                MINIMUM_RUNTIME_SCHEMA_REVISION,
+              )
             )) ||
           typeof row.current_revision !== "string" ||
           (emptyStagingUpgrade &&

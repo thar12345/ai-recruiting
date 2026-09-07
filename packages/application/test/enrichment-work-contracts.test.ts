@@ -254,6 +254,19 @@ describe("command fencing and strict scope", () => {
       correlationId: ids.correlation,
     };
     expect(parseHaltEnrichmentBatchCommand(halt)).toEqual(halt);
+    const chargedDiscovery = {
+      ...halt,
+      errorCode: "provider_discovery_billed",
+    };
+    expect(parseHaltEnrichmentBatchCommand(chargedDiscovery)).toEqual(
+      chargedDiscovery,
+    );
+    expect(
+      parseEnrichmentWorkState({
+        state: "held",
+        reasonCode: "provider_discovery_billed",
+      }),
+    ).toEqual({ state: "held", reasonCode: "provider_discovery_billed" });
     expect(
       parseHaltEnrichmentBatchCommand({
         ...halt,

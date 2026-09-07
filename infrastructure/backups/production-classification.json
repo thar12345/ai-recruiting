@@ -114,6 +114,18 @@
       "disposition": "exported"
     },
     {
+      "name": "app.enrichment_call_gate",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.enrichment_policy",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.enrichment_work_items",
+      "disposition": "exported"
+    },
+    {
       "name": "app.export_rows",
       "disposition": "exported"
     },

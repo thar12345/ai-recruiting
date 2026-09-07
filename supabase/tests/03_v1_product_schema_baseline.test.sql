@@ -36,6 +36,9 @@ values
   ('conversations'),
   ('criterion_evaluations'),
   ('enrichment_attempts'),
+  ('enrichment_call_gate'),
+  ('enrichment_policy'),
+  ('enrichment_work_items'),
   ('export_rows'),
   ('exports'),
   ('external_actors'),
@@ -132,7 +135,7 @@ select is(
     )
     from expected_v1_product_tables as expected
   ),
-  'the application schema contains exactly the 102 accepted product tables'
+  'the application schema contains exactly the 106 accepted product tables'
 );
 
 select is(
@@ -165,7 +168,7 @@ select is(
     from expected_v1_product_tables as expected
     inner join pg_catalog.pg_class as relation
       on relation.oid = pg_catalog.to_regclass('app.' || expected.name)
-    where expected.name <> 'strategy_ai_submission_policies'
+    where expected.name not in ('strategy_ai_submission_policies','enrichment_policy')
       and not pg_catalog.has_table_privilege(
       'provena_backup',
       relation.oid,
@@ -182,7 +185,7 @@ select is(
     from expected_v1_product_tables as expected
     inner join pg_catalog.pg_class as relation
       on relation.oid = pg_catalog.to_regclass('app.' || expected.name)
-    where expected.name <> 'strategy_ai_submission_policies'
+    where expected.name not in ('strategy_ai_submission_policies','enrichment_policy')
       and not exists (
       select 1
       from pg_catalog.pg_policy as policy

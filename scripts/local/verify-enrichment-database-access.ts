@@ -1,0 +1,673 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { Client } from "pg";
+import { executeEnrichmentWork } from "../../packages/application/src/enrichment-work-executor.ts";
+import { createDatabase } from "../../packages/database/src/client.ts";
+import { createEnrichmentWorkRepository } from "../../packages/database/src/enrichment-work-repository.ts";
+import type { EnrichmentQueryExecutor } from "../../packages/database/src/enrichment-repository-values.ts";
+
+type Fixture = Readonly<{
+  authId: string;
+  memberId: string;
+  companyId: string;
+  roleId: string;
+  campaignId: string;
+  versionId: string;
+  batchId: string;
+  requestId: string;
+  personId: string;
+  candidacyId: string;
+  membershipId: string;
+}>;
+function connection(url: string, name: string): Client {
+  return new Client({
+    connectionString: url,
+    application_name: name,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 15_000,
+  });
+}
+function repository(client: Client) {
+  const execute: EnrichmentQueryExecutor = async (parts, ...values) => {
+    const sql = parts.reduce(
+      (text, part, index) => text + (index === 0 ? "" : `$${index}`) + part,
+      "",
+    );
+    return (await client.query(sql, [...values])).rows;
+  };
+  return createEnrichmentWorkRepository(execute);
+}
+async function seed(
+  owner: Client,
+  fixtures: Fixture[],
+  personId: string = randomUUID(),
+): Promise<Fixture> {
+  const fixture: Fixture = {
+    authId: randomUUID(),
+    memberId: randomUUID(),
+    companyId: randomUUID(),
+    roleId: randomUUID(),
+    campaignId: randomUUID(),
+    versionId: randomUUID(),
+    batchId: randomUUID(),
+    requestId: randomUUID(),
+    personId,
+    candidacyId: randomUUID(),
+    membershipId: randomUUID(),
+  };
+  fixtures.push(fixture);
+  await owner.query("reset role");
+  await owner.query("begin");
+  try {
+    await owner.query("insert into auth.users(id) values($1::uuid)", [
+      fixture.authId,
+    ]);
+    await owner.query("set local role provena_migrator");
+    await owner.query("set constraints all deferred");
+    await owner.query(
+      "insert into app.members(id,auth_user_id,email,display_name) values($1::uuid,$2::uuid,$3,'Synthetic enrichment CPL')",
+      [
+        fixture.memberId,
+        fixture.authId,
+        `enrichment-${fixture.memberId}@example.test`,
+      ],
+    );
+    await owner.query(
+      "insert into app.companies(id,name,slug,time_zone,created_by_member_id) values($1::uuid,'Synthetic enrichment Company',$2,'UTC',$3::uuid)",
+      [fixture.companyId, `enrichment-${fixture.companyId}`, fixture.memberId],
+    );
+    await owner.query(
+      "insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values($1::uuid,$2::uuid,'Synthetic enrichment Role','active','UTC',$3::uuid)",
+      [fixture.roleId, fixture.companyId, fixture.memberId],
+    );
+    await owner.query(
+      "insert into app.campaigns(id,company_id,role_id,created_by_member_id) values($1::uuid,$2::uuid,$3::uuid,$4::uuid)",
+      [fixture.campaignId, fixture.companyId, fixture.roleId, fixture.memberId],
+    );
+    await owner.query(
+      "insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,created_by_member_id,origin,content_hash) values($1::uuid,$2::uuid,$3::uuid,1,1,$4::uuid,'cpl_edited',repeat('a',64))",
+      [
+        fixture.versionId,
+        fixture.campaignId,
+        fixture.companyId,
+        fixture.memberId,
+      ],
+    );
+    await owner.query(
+      "insert into app.campaign_steps(campaign_version_id,position,day_offset,subject_template,body_template,template_variables_json) values($1::uuid,1,0,'Synthetic subject','<p>Synthetic opening.</p>','[]'),($1::uuid,2,3,null,'<p>Synthetic follow-up.</p>','[]')",
+      [fixture.versionId],
+    );
+    await owner.query(
+      "update app.campaigns set current_version_id=$2::uuid where id=$1::uuid",
+      [fixture.campaignId, fixture.versionId],
+    );
+    const person = await owner.query(
+      "insert into app.people(id,full_name) values($1::uuid,'Synthetic enrichment Person') on conflict(id) do nothing returning id",
+      [fixture.personId],
+    );
+    if (person.rowCount === 1)
+      await owner.query(
+        "insert into app.person_identifiers(person_id,kind,raw_value,normalized_value,is_primary,first_seen_at,last_seen_at) values($1::uuid,'linkedin_url',$2,$3,true,now(),now())",
+        [
+          fixture.personId,
+          `https://www.linkedin.com/in/${fixture.personId}`,
+          `linkedin.com/in/${fixture.personId}`,
+        ],
+      );
+    const eventId = randomUUID();
+    await owner.query(
+      "insert into app.candidacies(id,role_id,person_id,current_pipeline_state,current_state_event_id,surfaced_at) values($1::uuid,$2::uuid,$3::uuid,'surfaced',$4::uuid,now())",
+      [fixture.candidacyId, fixture.roleId, fixture.personId, eventId],
+    );
+    await owner.query(
+      "insert into app.candidate_state_events(id,candidacy_id,sequence_number,role_id,company_id,from_state,to_state,actor_kind,source_type,occurred_at) values($1::uuid,$2::uuid,1,$3::uuid,$4::uuid,null,'surfaced','system','enrichment_fixture',now())",
+      [eventId, fixture.candidacyId, fixture.roleId, fixture.companyId],
+    );
+    await owner.query(
+      "select * from private.transition_candidate($1::uuid,'cpl_approved','member',$2::uuid,null,null,null,'review_action',null,null,null,now(),null,null,null)",
+      [fixture.candidacyId, fixture.memberId],
+    );
+    await owner.query(
+      "insert into app.campaign_publication_batches(id,campaign_id,campaign_version_id,published_by_member_id,idempotency_key,confirmed_at,request_hash) values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,now(),private.campaign_publication_request_hash(array[$6::uuid]))",
+      [
+        fixture.batchId,
+        fixture.campaignId,
+        fixture.versionId,
+        fixture.memberId,
+        randomUUID(),
+        fixture.candidacyId,
+      ],
+    );
+    await owner.query(
+      "insert into app.campaign_memberships(id,campaign_id,campaign_version_id,publication_batch_id,candidacy_id,role_id,person_id,status,published_at) values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,'pending_enrichment',now())",
+      [
+        fixture.membershipId,
+        fixture.campaignId,
+        fixture.versionId,
+        fixture.batchId,
+        fixture.candidacyId,
+        fixture.roleId,
+        fixture.personId,
+      ],
+    );
+    await owner.query(
+      "select * from private.transition_candidate($1::uuid,'published','member',$2::uuid,null,null,null,'campaign_membership',$3::uuid,null,null,now(),null,null,null)",
+      [fixture.candidacyId, fixture.memberId, fixture.membershipId],
+    );
+    const correlationId = randomUUID();
+    await owner.query(
+      "insert into app.outbox_events(id,aggregate_type,aggregate_id,event_type,payload_json,payload_schema_version,idempotency_key,correlation_id) values($1::uuid,'campaign_publication_batch',$2::uuid,'provena/publication.enrich.requested.v1',$3::jsonb,1,$4,$5::uuid)",
+      [
+        fixture.requestId,
+        fixture.batchId,
+        JSON.stringify({
+          schemaVersion: 1,
+          outboxEventId: fixture.requestId,
+          companyId: fixture.companyId,
+          roleId: fixture.roleId,
+          recordId: fixture.batchId,
+          candidacyId: null,
+          causationId: null,
+          correlationId,
+        }),
+        `publication.enrich.requested.v1:${fixture.batchId}`,
+        correlationId,
+      ],
+    );
+    await owner.query("commit");
+    await owner.query("set role provena_migrator");
+    return fixture;
+  } catch (error) {
+    await owner.query("rollback");
+    throw error;
+  }
+}
+async function clean(
+  owner: Client,
+  fixtures: readonly Fixture[],
+  providerId: string,
+  ownsGate: boolean,
+) {
+  await owner.query("reset role");
+  await owner.query("begin");
+  try {
+    // Local foundation-only random-ID graphs. Immutable evidence cannot be
+    // removed by either runtime login, so only this owner cleanup disables FKs.
+    await owner.query("set local session_replication_role = replica");
+    await owner.query("set local role provena_migrator");
+    if (ownsGate)
+      await owner.query("delete from app.enrichment_call_gate where singleton");
+    for (const f of fixtures) {
+      await owner.query(
+        "delete from app.idempotency_records where scope='provider_effect:crust' and idempotency_key in(select idempotency_key from app.enrichment_attempts where campaign_membership_id=$1::uuid)",
+        [f.membershipId],
+      );
+      await owner.query(
+        "delete from app.audit_events where member_id=$1::uuid or resource_id in(select id from app.enrichment_attempts where campaign_membership_id=$2::uuid) or resource_id in(select id from app.enrichment_work_items where campaign_membership_id=$2::uuid) or resource_id=$2::uuid",
+        [f.memberId, f.membershipId],
+      );
+      await owner.query(
+        "delete from app.enrichment_attempts where campaign_membership_id=$1::uuid",
+        [f.membershipId],
+      );
+      await owner.query(
+        "delete from app.enrichment_work_items where publication_batch_id=$1::uuid",
+        [f.batchId],
+      );
+      await owner.query("delete from app.outbox_events where id=$1::uuid", [
+        f.requestId,
+      ]);
+      await owner.query(
+        "delete from app.contact_safety_checks where role_id=$1::uuid",
+        [f.roleId],
+      );
+      await owner.query(
+        "delete from app.campaign_memberships where id=$1::uuid",
+        [f.membershipId],
+      );
+      await owner.query(
+        "delete from app.campaign_publication_batches where id=$1::uuid",
+        [f.batchId],
+      );
+      await owner.query(
+        "delete from app.candidate_state_events where role_id=$1::uuid",
+        [f.roleId],
+      );
+      await owner.query("delete from app.candidacies where id=$1::uuid", [
+        f.candidacyId,
+      ]);
+      await owner.query(
+        "delete from app.campaign_steps where campaign_version_id=$1::uuid",
+        [f.versionId],
+      );
+      await owner.query("delete from app.campaign_versions where id=$1::uuid", [
+        f.versionId,
+      ]);
+      await owner.query("delete from app.campaigns where id=$1::uuid", [
+        f.campaignId,
+      ]);
+      await owner.query(
+        "delete from app.role_target_events where role_id=$1::uuid",
+        [f.roleId],
+      );
+      await owner.query("delete from app.strategies where role_id=$1::uuid", [
+        f.roleId,
+      ]);
+      await owner.query("delete from app.roles where id=$1::uuid", [f.roleId]);
+      await owner.query(
+        "delete from app.suppression_events where suppression_id in(select id from app.company_suppressions where company_id=$1::uuid)",
+        [f.companyId],
+      );
+      await owner.query(
+        "delete from app.company_suppression_identifiers where suppression_id in(select id from app.company_suppressions where company_id=$1::uuid)",
+        [f.companyId],
+      );
+      await owner.query(
+        "delete from app.company_suppressions where company_id=$1::uuid",
+        [f.companyId],
+      );
+      await owner.query(
+        "delete from app.contact_safety_subjects where company_id=$1::uuid",
+        [f.companyId],
+      );
+      await owner.query("delete from app.companies where id=$1::uuid", [
+        f.companyId,
+      ]);
+      await owner.query("delete from app.members where id=$1::uuid", [
+        f.memberId,
+      ]);
+    }
+    for (const personId of new Set(fixtures.map((f) => f.personId))) {
+      await owner.query(
+        "delete from app.person_identifiers where person_id=$1::uuid",
+        [personId],
+      );
+      await owner.query(
+        "delete from app.contact_methods where person_id=$1::uuid",
+        [personId],
+      );
+      await owner.query("delete from app.people where id=$1::uuid", [personId]);
+    }
+    await owner.query(
+      "delete from app.provider_connections where id=$1::uuid",
+      [providerId],
+    );
+    await owner.query("reset role");
+    for (const f of fixtures)
+      await owner.query("delete from auth.users where id=$1::uuid", [f.authId]);
+    await owner.query("commit");
+    const residue = await owner.query<{ count: string }>(
+      `select (
+        (select count(*) from app.roles where id=any($1::uuid[])) +
+        (select count(*) from app.strategies where role_id=any($1::uuid[])) +
+        (select count(*) from app.candidacies where role_id=any($1::uuid[])) +
+        (select count(*) from app.candidate_state_events where role_id=any($1::uuid[])) +
+        (select count(*) from app.campaigns where role_id=any($1::uuid[])) +
+        (select count(*) from app.campaign_memberships where role_id=any($1::uuid[])) +
+        (select count(*) from app.contact_safety_checks where role_id=any($1::uuid[])) +
+        (select count(*) from app.companies where id=any($2::uuid[])) +
+        (select count(*) from app.company_suppressions where company_id=any($2::uuid[])) +
+        (select count(*) from app.company_suppression_identifiers where company_id=any($2::uuid[])) +
+        (select count(*) from app.contact_safety_subjects where company_id=any($2::uuid[])) +
+        (select count(*) from app.members where id=any($3::uuid[])) +
+        (select count(*) from app.suppression_events where actor_member_id=any($3::uuid[])) +
+        (select count(*) from app.audit_events where member_id=any($3::uuid[])) +
+        (select count(*) from auth.users where id=any($4::uuid[])) +
+        (select count(*) from app.enrichment_work_items where publication_batch_id=any($5::uuid[])) +
+        (select count(*) from app.campaign_publication_batches where id=any($5::uuid[])) +
+        (select count(*) from app.outbox_events where id=any($6::uuid[])) +
+        (select count(*) from app.enrichment_attempts where provider_connection_id=$7::uuid) +
+        (select count(*) from app.provider_connections where id=$7::uuid) +
+        (select count(*) from app.people where id=any($8::uuid[])) +
+        (select count(*) from app.contact_methods where person_id=any($8::uuid[])) +
+        (select count(*) from app.person_identifiers where person_id=any($8::uuid[]))
+      )::text as count`,
+      [
+        fixtures.map((f) => f.roleId),
+        fixtures.map((f) => f.companyId),
+        fixtures.map((f) => f.memberId),
+        fixtures.map((f) => f.authId),
+        fixtures.map((f) => f.batchId),
+        fixtures.map((f) => f.requestId),
+        providerId,
+        fixtures.map((f) => f.personId),
+      ],
+    );
+    assert.equal(
+      residue.rows[0]?.count,
+      "0",
+      "owned enrichment fixture graph was fully removed",
+    );
+  } catch (error) {
+    await owner.query("rollback");
+    throw error;
+  }
+}
+async function pid(client: Client): Promise<number> {
+  const value = (
+    await client.query<{ pid: number }>("select pg_backend_pid() as pid")
+  ).rows[0]?.pid;
+  assert.equal(typeof value, "number");
+  return value!;
+}
+async function blocked(
+  owner: Client,
+  waiter: number,
+  blocker: number,
+): Promise<void> {
+  for (let n = 0; n < 200; n++) {
+    const result = await owner.query<{ blocked: boolean }>(
+      "select $1::integer=any(pg_blocking_pids($2::integer)) as blocked",
+      [blocker, waiter],
+    );
+    if (result.rows[0]?.blocked) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(
+    "Enrichment concurrency fixture did not reach its expected lock.",
+  );
+}
+const emptyResult = {
+  outcome: "accepted",
+  dispatched: true,
+  metadata: {
+    creditsUsed: null,
+    requestId: null,
+    retryAfterMs: null,
+    rateRemaining: null,
+  },
+  value: {
+    identityMatch: "matched",
+    personalObservations: [],
+    discardedBusinessCount: 0,
+    unrecognizedStatusCount: 0,
+  },
+} as const;
+
+/** Called only by the existing loopback-only foundation runner; never a CLI or provider probe. */
+export async function verifyEnrichmentDatabaseAccess(
+  ownerUrl: string,
+  webUrl: string,
+  workerUrl: string,
+): Promise<void> {
+  const owner = connection(ownerUrl, "provena_enrichment_verify_owner");
+  const first = connection(workerUrl, "provena_enrichment_verify_first");
+  const second = connection(workerUrl, "provena_enrichment_verify_second");
+  const inspector = connection(ownerUrl, "provena_enrichment_verify_inspector");
+  const fixtures: Fixture[] = [];
+  const providerId = randomUUID();
+  let ownsGate = false;
+  const database = createDatabase(workerUrl, { runtime: "worker" });
+  const web = connection(webUrl, "provena_enrichment_verify_web");
+  let scenario = "initialization";
+  try {
+    const opened = await Promise.allSettled([
+      owner.connect(),
+      first.connect(),
+      second.connect(),
+      inspector.connect(),
+      web.connect(),
+    ]);
+    const failed = opened.find((result) => result.status === "rejected");
+    if (failed?.status === "rejected") throw failed.reason;
+    await owner.query("set role provena_migrator");
+    assert.equal(
+      (
+        await owner.query<{ count: string }>(
+          "select count(*)::text from app.enrichment_call_gate",
+        )
+      ).rows[0]?.count,
+      "0",
+    );
+    const proof = {
+      schemaVersion: 1,
+      observedAt: new Date(Date.now() - 1000).toISOString(),
+      expiresAt: new Date(Date.now() + 14 * 60_000).toISOString(),
+      endpointGranted: true,
+      personalEmailGranted: true,
+      personalEmailStatusGranted: true,
+      creditsRemaining: null,
+      effectiveRateLimitRpm: null,
+      tokenLimitRpm: null,
+    };
+    await owner.query(
+      "insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,connected_at,config_json,capabilities_json) values($1::uuid,'crust','global','global','Synthetic enrichment runtime proof','connected',now(),$2::jsonb,'{}')",
+      [providerId, JSON.stringify({ contactEnrichmentAdmissionV1: proof })],
+    );
+    ownsGate = true;
+    const a = await seed(owner, fixtures);
+    const b = await seed(owner, fixtures, a.personId);
+    const c = await seed(owner, fixtures);
+    const d = await seed(owner, fixtures);
+    const e = await seed(owner, fixtures);
+    const works = new Map<string, string>();
+    for (const f of fixtures) {
+      const intent = await database.loadEnrichmentIntent({
+        batchId: f.batchId,
+        requestOutboxId: f.requestId,
+      });
+      assert.equal(intent.outcome, "available");
+      assert.equal(
+        (
+          await database.registerEnrichmentWork({
+            batchId: f.batchId,
+            requestOutboxId: f.requestId,
+            generation: 0,
+          })
+        ).outcome,
+        "registered",
+      );
+      const page = await database.listEnrichmentWork({
+        batchId: f.batchId,
+        requestOutboxId: f.requestId,
+        generation: 0,
+        afterWorkItemId: null,
+        limit: 100,
+      });
+      assert.equal(page.outcome, "available");
+      if (page.outcome !== "available")
+        throw new Error("Missing synthetic work page.");
+      assert.equal(page.items.length, 1);
+      assert.equal(page.nextWorkItemId, null);
+      const work = page.items[0];
+      assert.ok(work);
+      works.set(f.batchId, work.workItemId);
+    }
+    const command = (f: Fixture) => ({
+      workItemId: works.get(f.batchId)!,
+      expectedGeneration: 0,
+      expectedClaimToken: null,
+      correlationId: randomUUID(),
+    });
+    const firstRepo = repository(first);
+    const secondRepo = repository(second);
+    const firstPid = await pid(first);
+    const secondPid = await pid(second);
+    const ownerPid = await pid(owner);
+    scenario = "duplicate same-work admission";
+    await first.query("begin");
+    const admitted = await firstRepo.claimEnrichmentAttempt(command(a));
+    assert.equal(admitted.outcome, "admitted");
+    if (admitted.outcome !== "admitted")
+      throw new Error("Missing synthetic admission.");
+    const duplicate = secondRepo.claimEnrichmentAttempt(command(a));
+    void duplicate.catch(() => undefined);
+    await blocked(inspector, secondPid, firstPid);
+    await first.query("commit");
+    assert.equal((await duplicate).outcome, "stale");
+    scenario = "cross-Company active Person fence";
+    const competing = await secondRepo.claimEnrichmentAttempt(command(b));
+    assert.equal(competing.outcome, "resolved");
+    if (competing.outcome === "resolved") {
+      assert.equal(competing.workState.state, "waiting");
+      if (competing.workState.state === "waiting")
+        assert.equal(competing.workState.reasonCode, "person_in_flight");
+    }
+    assert.equal(
+      (
+        await owner.query<{ count: string }>(
+          "select count(*)::text from app.enrichment_attempts where person_id=$1::uuid",
+          [a.personId],
+        )
+      ).rows[0]?.count,
+      "1",
+    );
+    scenario = "suppression wins over late completion";
+    const suppressed = await web.query<{ outcome: string }>(
+      "select outcome from private.apply_company_suppression($1::uuid,$2::uuid,$3::uuid,'Synthetic suppressed Person','manual','manual_add',$4::jsonb,now(),$5::uuid)",
+      [
+        a.memberId,
+        a.authId,
+        a.companyId,
+        JSON.stringify([
+          {
+            kind: "linkedin_url",
+            rawValue: `https://www.linkedin.com/in/${a.personId}`,
+            normalizedValue: `linkedin.com/in/${a.personId}`,
+          },
+        ]),
+        randomUUID(),
+      ],
+    );
+    assert.equal(suppressed.rows[0]?.outcome, "created");
+    const settled = await database.completeEnrichmentAttempt({
+      fence: admitted.fence,
+      result: emptyResult,
+      correlationId: randomUUID(),
+    });
+    assert.equal(settled.outcome, "settled");
+    if (settled.outcome === "settled")
+      assert.equal(settled.workState.state, "blocked");
+    scenario = "entitlement rechecked after gate wait";
+    await owner.query(
+      "update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton",
+    );
+    await owner.query("begin");
+    await owner.query(
+      "select singleton from app.enrichment_call_gate where singleton for update",
+    );
+    const waiting = firstRepo.claimEnrichmentAttempt(command(c));
+    void waiting.catch(() => undefined);
+    await blocked(inspector, firstPid, ownerPid);
+    await owner.query(
+      "update app.provider_connections set config_json='{}' where id=$1::uuid",
+      [providerId],
+    );
+    await owner.query("commit");
+    const refused = await waiting;
+    assert.equal(refused.outcome, "resolved");
+    if (refused.outcome === "resolved") {
+      assert.equal(refused.workState.state, "waiting");
+      if (refused.workState.state === "waiting")
+        assert.equal(refused.workState.reasonCode, "provider_unavailable");
+    }
+    assert.equal(
+      (
+        await owner.query<{ count: string }>(
+          "select count(*)::text from app.enrichment_attempts where campaign_membership_id=$1::uuid",
+          [c.membershipId],
+        )
+      ).rows[0]?.count,
+      "0",
+    );
+    scenario = "proof expiry evaluated with post-lock time";
+    await owner.query(
+      "update app.provider_connections set config_json=$2::jsonb where id=$1::uuid",
+      [providerId, JSON.stringify({ contactEnrichmentAdmissionV1: proof })],
+    );
+    await owner.query("begin");
+    await owner.query(
+      "select singleton from app.enrichment_call_gate where singleton for update",
+    );
+    const expiring = firstRepo.claimEnrichmentAttempt(command(e));
+    void expiring.catch(() => undefined);
+    await blocked(inspector, firstPid, ownerPid);
+    // The claim has already started. Keep its original valid observedAt, and
+    // expire after that start but before releasing the proven gate barrier.
+    await owner.query(
+      "update app.provider_connections set config_json=jsonb_set(config_json,'{contactEnrichmentAdmissionV1,expiresAt}',to_jsonb(private.enrichment_timestamp(clock_timestamp()+interval '50 milliseconds'))) where id=$1::uuid",
+      [providerId],
+    );
+    await owner.query("select pg_sleep(0.1)");
+    await owner.query("commit");
+    const expired = await expiring;
+    assert.equal(expired.outcome, "resolved");
+    if (expired.outcome === "resolved") {
+      assert.equal(expired.workState.state, "waiting");
+      if (expired.workState.state === "waiting")
+        assert.equal(expired.workState.reasonCode, "provider_unavailable");
+    }
+    assert.equal(
+      (
+        await owner.query<{ count: string }>(
+          "select count(*)::text from app.enrichment_attempts where campaign_membership_id=$1::uuid",
+          [e.membershipId],
+        )
+      ).rows[0]?.count,
+      "0",
+    );
+    scenario = "real protected adapter with injected provider";
+    await owner.query(
+      "update app.provider_connections set config_json=$2::jsonb where id=$1::uuid",
+      [providerId, JSON.stringify({ contactEnrichmentAdmissionV1: proof })],
+    );
+    let calls = 0;
+    const executed = await executeEnrichmentWork(
+      {
+        work: database,
+        provider: {
+          provider: "crust",
+          async enrich() {
+            calls++;
+            return emptyResult;
+          },
+        },
+      },
+      command(d),
+      { now: () => new Date() },
+    );
+    assert.equal(calls, 1);
+    assert.equal(executed.outcome, "settled");
+    if (executed.outcome === "settled")
+      assert.equal(executed.workState.state, "miss");
+    await executeEnrichmentWork(
+      {
+        work: database,
+        provider: {
+          provider: "crust",
+          async enrich() {
+            calls++;
+            return emptyResult;
+          },
+        },
+      },
+      command(d),
+      { now: () => new Date() },
+    );
+    assert.equal(calls, 1);
+  } catch {
+    // Only a fixed scenario label reaches the enclosing runner; SQL errors,
+    // connection URLs and provider/contact fields never enter its output.
+    console.error(`Enrichment database scenario failed: ${scenario}.`);
+    throw new Error(`Enrichment database verification failed (${scenario}).`);
+  } finally {
+    await Promise.allSettled([
+      first.query("rollback"),
+      second.query("rollback"),
+      owner.query("rollback"),
+    ]);
+    await database.close().catch(() => undefined);
+    try {
+      if (fixtures.length > 0 || ownsGate)
+        await clean(owner, fixtures, providerId, ownsGate);
+    } finally {
+      await Promise.allSettled([
+        owner.end(),
+        first.end(),
+        second.end(),
+        inspector.end(),
+        web.end(),
+      ]);
+    }
+  }
+}

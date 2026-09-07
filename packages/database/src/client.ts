@@ -1,6 +1,10 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   ApprovedStrategyForSourcingStore,
+  EnrichmentWorkPort,
+  EnrichmentRecoveryPort,
+  EnrichmentIntentReadPort,
+  RetryEnrichmentBatchPort,
   CampaignCopyDraftPort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
@@ -56,6 +60,11 @@ import {
   WEB_MIN_SCHEMA_REVISION,
   WORKER_MIN_SCHEMA_REVISION,
 } from "./schema-compatibility.ts";
+import {
+  createEnrichmentWorkRepository,
+  createRetryEnrichmentBatchRepository,
+} from "./enrichment-work-repository.ts";
+import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-repository.ts";
 import {
   createCampaignCopyDraftRepository,
   createCampaignCopyDraftStateRepository,
@@ -137,6 +146,10 @@ export interface CreateDatabaseOptions {
 export interface Database
   extends
     ApprovedStrategyForSourcingStore,
+    EnrichmentWorkPort,
+    EnrichmentRecoveryPort,
+    EnrichmentIntentReadPort,
+    RetryEnrichmentBatchPort,
     CampaignCopyDraftPort,
     CampaignCopyDraftStatePort,
     CampaignReviewPort,
@@ -411,6 +424,15 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const enrichmentWork = createEnrichmentWorkRepository(
+    executeMemberAccessQuery,
+  );
+  const enrichmentRecovery = createEnrichmentRecoveryRepository(
+    executeMemberAccessQuery,
+  );
+  const enrichmentRetry = createRetryEnrichmentBatchRepository(
+    executeMemberAccessQuery,
+  );
   const providerEffects = createProviderEffectRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -676,6 +698,106 @@ export function createDatabase(
     // The provider-effect store keeps its own member names because the port's
     // `claim` shares a name with the outbox dispatch claim above;
     // `providerIdempotencyFor(database)` presents them as the port.
+    registerEnrichmentWork: async (
+      ...arguments_: Parameters<EnrichmentWorkPort["registerEnrichmentWork"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentWork.registerEnrichmentWork(...arguments_);
+    },
+    claimEnrichmentAttempt: async (
+      ...arguments_: Parameters<EnrichmentWorkPort["claimEnrichmentAttempt"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentWork.claimEnrichmentAttempt(...arguments_);
+    },
+    completeEnrichmentAttempt: async (
+      ...arguments_: Parameters<EnrichmentWorkPort["completeEnrichmentAttempt"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentWork.completeEnrichmentAttempt(...arguments_);
+    },
+    failEnrichmentAttempt: async (
+      ...arguments_: Parameters<EnrichmentWorkPort["failEnrichmentAttempt"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentWork.failEnrichmentAttempt(...arguments_);
+    },
+    failUnadmittedEnrichmentWork: async (
+      ...arguments_: Parameters<
+        EnrichmentWorkPort["failUnadmittedEnrichmentWork"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentWork.failUnadmittedEnrichmentWork(...arguments_);
+    },
+    haltEnrichmentBatch: async (
+      ...arguments_: Parameters<EnrichmentWorkPort["haltEnrichmentBatch"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentWork.haltEnrichmentBatch(...arguments_);
+    },
+    currentEnrichmentPolicy: async (
+      ...arguments_: Parameters<EnrichmentWorkPort["currentEnrichmentPolicy"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentWork.currentEnrichmentPolicy(...arguments_);
+    },
+    reserveEnrichmentDelivery: async (
+      ...arguments_: Parameters<
+        EnrichmentRecoveryPort["reserveEnrichmentDelivery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentRecovery.reserveEnrichmentDelivery(...arguments_);
+    },
+    acknowledgeEnrichmentDelivery: async (
+      ...arguments_: Parameters<
+        EnrichmentRecoveryPort["acknowledgeEnrichmentDelivery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentRecovery.acknowledgeEnrichmentDelivery(...arguments_);
+    },
+    recoverEnrichmentWork: async (
+      ...arguments_: Parameters<EnrichmentRecoveryPort["recoverEnrichmentWork"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentRecovery.recoverEnrichmentWork(...arguments_);
+    },
+    loadEnrichmentIntent: async (
+      ...arguments_: Parameters<
+        EnrichmentIntentReadPort["loadEnrichmentIntent"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentRecovery.loadEnrichmentIntent(...arguments_);
+    },
+    listEnrichmentWork: async (
+      ...arguments_: Parameters<EnrichmentIntentReadPort["listEnrichmentWork"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentRecovery.listEnrichmentWork(...arguments_);
+    },
+    retryEnrichmentBatch: async (
+      ...arguments_: Parameters<
+        RetryEnrichmentBatchPort["retryEnrichmentBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return enrichmentRetry.retryEnrichmentBatch(...arguments_);
+    },
     claimProviderEffect: async (
       ...arguments_: Parameters<ProviderIdempotencyPort["claim"]>
     ) => {
