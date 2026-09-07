@@ -419,6 +419,17 @@
       "state": "Clean five-path unmounted Retry action/state preparation committed after root review/86 focused tests. Author final143 tests and webtypes/scopedlint/catalogue/dependencies passed. Exact submitted key retained on uncertainty, complete protected batch scope and archive replay preserved. M7 facet, public binding, actual browser and fullcheck remain pending.",
       "head": "7385a78346274ce17d550ed5874e38e0f3197219",
       "handoff": "/private/tmp/provena-ce-08-handoff.md"
+    },
+    "CE-09": {
+      "linear": "PRO-118",
+      "agent": "enrichment_runtime_qa",
+      "path": "/private/tmp/provena-ce-09",
+      "branch": "test/enrichment-runtime-recovery",
+      "base": "1733c9f6d474dd2684f1fb2d0b3d8e8a32800dff",
+      "head": "645a0152653c07b93e6761c1d157327ceef5d416",
+      "state": "Partial. Provider-free, database-free lane and registration proof committed. One committed Publish enrichment intent placed in front of all four real registered dispatchers proves only the generic lane claims and publishes it, once, under its own outbox row id, and the member child event belongs to no outbox lane. The composition root now pins both enrichment workers' exact trigger descriptors, closing a duplicate runnable entry point the count-only deploy gates cannot see. Both assertions mutation-checked non-vacuous.",
+      "blocked": "The database/runtime lease is held elsewhere. Still open: driving the intent through the real dispatcher and both workers against PostgreSQL and Inngest; persisting a true miss, account halt and bounded error in the durable runtime; kill/restart at the admitted-dispatch boundary; and the fake-clock contention measurement of actual dispatch starts against the real SQL call gate.",
+      "verified": "workflows 28 files / 280 tests, contracts 8 files / 114 tests, workflows typecheck and lint, prettier on touched files, lint:dependencies. No database, no provider call, no migration."
     }
   },
   "leases": {
