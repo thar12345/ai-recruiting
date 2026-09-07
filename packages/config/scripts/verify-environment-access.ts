@@ -141,6 +141,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/infrastructure/create-inngest-get-signature.ts",
     new Set(["argv", "exitCode"]),
   ],
+  [
+    "scripts/infrastructure/activate-staging-strategy-prompts.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   ["scripts/database/local-supabase-cli.ts", new Set(["argv", "exitCode"])],
   ["scripts/database/verify-drift.ts", new Set(["argv", "exitCode"])],
   [

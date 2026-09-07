@@ -60,6 +60,7 @@ interface HostedDatabaseProvisioningDependencies {
   readonly verifyReleaseCompatibility: (
     config: HostedDatabaseProvisioningConfig,
     inventory: readonly MigrationFile[],
+    emptyStagingUpgrade?: boolean,
   ) => Promise<void>;
   readonly waitForSsl: (milliseconds: number) => Promise<void>;
 }
@@ -137,7 +138,9 @@ function fail(): never {
 export async function verifyHostedReleaseCompatibility(
   config: HostedDatabaseProvisioningConfig,
   inventory: readonly MigrationFile[],
+  emptyStagingUpgrade = false,
 ): Promise<void> {
+  if (emptyStagingUpgrade && config.environment !== "staging") fail();
   const versions = inventory.map(({ version }) => version);
   if (
     !versions.includes(MAX_SCHEMA_REVISION) ||
@@ -166,6 +169,30 @@ export async function verifyHostedReleaseCompatibility(
     );
     const discovered = discovery.rows[0];
     if (discovery.rows.length !== 1 || discovered === undefined) fail();
+
+    if (emptyStagingUpgrade) {
+      if (
+        !discovered.has_migration_ledger ||
+        !discovered.has_revision_table ||
+        !discovered.has_state_function
+      )
+        fail();
+      const empty = await client.query<{ empty: boolean }>(
+        `select
+          not exists (select 1 from auth.users)
+          and not exists (select 1 from auth.identities)
+          and not exists (select 1 from app.members)
+          and not exists (select 1 from app.companies)
+          and not exists (select 1 from app.roles)
+          and not exists (select 1 from app.sending_domains)
+          and not exists (select 1 from app.sending_inboxes)
+          and not exists (select 1 from app.job_runs)
+          and not exists (select 1 from app.outbox_events)
+          and not exists (select 1 from app.webhook_inbox)
+          and not exists (select 1 from app.ai_runs) as empty`,
+      );
+      if (empty.rows.length !== 1 || empty.rows[0]?.empty !== true) fail();
+    }
 
     if (!discovered.has_revision_table) {
       if (discovered.has_state_function) fail();
@@ -203,8 +230,16 @@ export async function verifyHostedReleaseCompatibility(
         if (
           state.rows.length !== 1 ||
           row === undefined ||
-          row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION ||
+          (row.minimum_runtime_revision !== MINIMUM_RUNTIME_SCHEMA_REVISION &&
+            !(
+              emptyStagingUpgrade &&
+              row.minimum_runtime_revision === "20260827114317" &&
+              MINIMUM_RUNTIME_SCHEMA_REVISION === "20260904200000"
+            )) ||
           typeof row.current_revision !== "string" ||
+          (emptyStagingUpgrade &&
+            (typeof row.minimum_runtime_revision !== "string" ||
+              row.minimum_runtime_revision > row.current_revision)) ||
           !versions.includes(row.current_revision)
         ) {
           fail();
@@ -812,8 +847,17 @@ export async function runHostedDatabaseProvisioningCli(
 ): Promise<number> {
   const normalized = normalizedArguments(arguments_);
   const environmentName = normalized[0];
+  const mode = normalized[1];
+  const emptyStagingUpgrade =
+    mode === "--verify-empty-staging-upgrade" ||
+    mode === "--apply-empty-staging-upgrade";
   if (
-    normalized.length !== 1 ||
+    (normalized.length !== 1 &&
+      !(
+        normalized.length === 2 &&
+        emptyStagingUpgrade &&
+        environmentName === "staging"
+      )) ||
     (environmentName !== "staging" && environmentName !== "production")
   ) {
     dependencies.stderr(
@@ -835,7 +879,17 @@ export async function runHostedDatabaseProvisioningCli(
       ),
       config,
     );
-    await dependencies.verifyReleaseCompatibility(config, inventory);
+    await dependencies.verifyReleaseCompatibility(
+      config,
+      inventory,
+      emptyStagingUpgrade,
+    );
+    if (mode === "--verify-empty-staging-upgrade") {
+      dependencies.stdout(
+        "Empty staging upgrade preflight passed; no database changes made.",
+      );
+      return 0;
+    }
 
     const sslStatusArguments = [
       "ssl-enforcement",
@@ -892,6 +946,7 @@ export async function runHostedDatabaseProvisioningCli(
     }
 
     if (
+      config.environment === "production" &&
       !successful(
         dependencies.runSupabase(
           ["test", "db", "--db-url", config.directUrl],

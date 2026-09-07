@@ -661,6 +661,11 @@ recovery are not operational yet.
 Check the deployment and operations documents below for the current activation
 status and run evidence.
 
+The [empty staging upgrade procedure](infrastructure/vercel/README.md#empty-staging-contract-upgrade)
+handles the reviewed worker-contract change before the first operator admission.
+It requires green CI for the exact release, closed Auth, and an unused staging
+database; ordinary releases continue to require compatible serving applications.
+
 ## Documentation
 
 - [Repository instructions for coding agents](AGENTS.md)
