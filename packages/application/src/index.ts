@@ -982,3 +982,16 @@ export {
   type EnrichmentVendorFigures,
   type EnrichmentVendorRate,
 } from "./enrichment-figures.ts";
+
+export {
+  parseEnrichmentMemberFacetsQuery,
+  parseEnrichmentMemberFacets,
+  type EnrichmentMemberFacetsQuery,
+  type EnrichmentMemberFacets,
+  type EnrichmentBatchFacet,
+  type EnrichmentBatchRetryEligibility,
+  type EnrichmentMemberDetail,
+  type EnrichmentMemberWorkFact,
+  type EnrichmentMemberAttemptFact,
+  type EnrichmentMemberFailureFact,
+} from "./enrichment-member-facets.ts";

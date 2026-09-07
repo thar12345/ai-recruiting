@@ -583,7 +583,8 @@ LinkedIn-only transition or operator task for the expected completed case.
 
 ### 3.7 S7 — facets and trustworthy figures (migration #7)
 
-`private.load_enrichment_member_facets(actor_pair, campaign_id)` implements
+`private.load_enrichment_member_facets(member_id uuid, auth_user_id uuid,
+campaign_id uuid, page_membership_ids uuid[])` implements
 Publish's `CampaignMemberEnrichmentFacetPort`. Return canonical member status,
 latest attempt outcome/error/time and counts, identity-match evidence, current
 work state/generation/current request-outbox id/reason/next-eligible time, batch halt, slow threshold and
@@ -601,6 +602,28 @@ facet does not erase the base card; implementations must not secretly use anothe
 connection. Return summary envelopes independently of paginated member rows.
 Partial/missing facets remain explicitly unavailable. Publish neither computes
 failure eligibility from row age nor totals the visible page as the batch total.
+
+**Engineering clarification, 2026-09-07 — bounded detail context.** The still-unimplemented
+M7 reader has this single four-argument signature, with no three-argument overload.
+It returns one scalar JSONB envelope: `{kind: "available", value: ...}` or
+`{kind: "unavailable"}`. The adapter selects the function `as result` and expects
+exactly one row containing only that result column, never a set-returning row shape.
+The common facet query adds optional `pageMembershipIds`; the enrichment adapter
+requires an explicit distinct list of zero to one hundred canonical UUIDs, supplied
+only from `base.rows` already loaded in the same protected snapshot. Missing page
+context is unavailable, never permission to hydrate all rich member history. SQL
+rechecks that every requested membership belongs to the exact campaign. Its response
+keeps the full-scope minimum summary members, batch Retry facts and product aggregates
+separate from rich `details` covering exactly those page IDs. An empty or out-of-range
+page therefore retains complete totals and batch controls. A successful member from
+a prior generation may have `currentWork: null`; its latest attempt remains history
+and cannot invent a current failure. The parser checks current failure evidence
+against work and batch generation, while SQL owns the predicate shared with M7
+ordering before LIMIT. No claim token, address, profile or raw provider field crosses
+this read boundary. The function-only adapter uses the coordinator's exact executor,
+opens no connection and preserves proven serialization/deadlock exceptions for whole-
+snapshot retry. The additive query/DTO preparation does not bind the coordinator,
+create M7 SQL, alter product ranking or change any migration owner/order.
 
 All figures are derived at read time; no percentage/threshold is stored:
 
