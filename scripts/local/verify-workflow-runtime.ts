@@ -313,18 +313,28 @@ async function invokeFunction(functionId: string): Promise<string> {
   throw new Error(failureMessage);
 }
 
-async function waitForCompletedRun(
+interface CompletedRunDependencies {
+  readonly now: () => number;
+  readonly read: (runId: string) => Record<string, unknown> | undefined;
+  readonly wait: (milliseconds: number) => Promise<void>;
+}
+
+const completedRunDependencies: CompletedRunDependencies = {
+  now: Date.now,
+  read: (runId) =>
+    runInngestApi(["get-function-run", runId, "--include-output"]),
+  wait: delay,
+};
+
+export async function waitForCompletedRun(
   runId: string,
   functionId: string,
   timeoutMilliseconds: number,
+  dependencies: CompletedRunDependencies = completedRunDependencies,
 ): Promise<Record<string, unknown> | undefined> {
-  const deadline = Date.now() + timeoutMilliseconds;
-  while (Date.now() < deadline) {
-    const response = runInngestApi([
-      "get-function-run",
-      runId,
-      "--include-output",
-    ]);
+  const deadline = dependencies.now() + timeoutMilliseconds;
+  while (dependencies.now() < deadline) {
+    const response = dependencies.read(runId);
     const data = asRecord(response?.data);
     if (data?.status === "COMPLETED") {
       const app = asRecord(data.app);
@@ -332,12 +342,19 @@ async function waitForCompletedRun(
       if (app?.id !== workflowsAppId || function_?.id !== functionId) {
         throw new Error(failureMessage);
       }
+      // The local API can expose COMPLETED before its final-output projection.
+      // Poll this same run within the original deadline; callers still validate
+      // the exact final output, and a missing output can never satisfy them.
+      if (!Object.hasOwn(data, "output")) {
+        await dependencies.wait(pollIntervalMilliseconds);
+        continue;
+      }
       return asRecord(data.output);
     }
     if (data?.status === "FAILED" || data?.status === "CANCELLED") {
       throw new Error(failureMessage);
     }
-    await delay(pollIntervalMilliseconds);
+    await dependencies.wait(pollIntervalMilliseconds);
   }
   throw new Error(failureMessage);
 }
@@ -704,6 +721,18 @@ async function openProviderReconcileFixture() {
     ownerConnected = true;
     if ((await readGlobalConnections(owner)).length !== 0)
       throw new Error(failureMessage);
+    await owner.query("begin transaction read only");
+    try {
+      await owner.query("set local role provena_migrator");
+      const gate = await owner.query<{ count: string }>(
+        "select count(*)::text as count from app.enrichment_call_gate",
+      );
+      if (gate.rows[0]?.count !== "0") throw new Error(failureMessage);
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
   } catch {
     if (ownerConnected) await owner.end();
     prepared.session.dispose();
@@ -779,9 +808,18 @@ async function openProviderReconcileFixture() {
             "delete from app.provider_connections where id=any($1::uuid[])",
             [ids],
           );
+          // The empty-state preflight established ownership of a lazily created
+          // no-key recovery gate. Never erase a permit, cooldown, or work liability.
+          await owner.query(`delete from app.enrichment_call_gate where singleton
+            and permit_id is null and work_item_id is null and claim_token is null
+            and acquired_at is null and expires_at is null and last_released_at is null
+            and next_allowed_at='-infinity'::timestamptz and cooldown_until is null
+            and not exists(select 1 from app.enrichment_work_items)
+            and not exists(select 1 from app.enrichment_attempts)`);
           const residue = await owner.query<{ count: string }>(
             `select ((select count(*) from app.provider_connections where id=any($1::uuid[])) +
-              (select count(*) from app.audit_events where resource_type='provider_connection' and resource_id=any($1::uuid[])))::text as count`,
+              (select count(*) from app.audit_events where resource_type='provider_connection' and resource_id=any($1::uuid[])) +
+              (select count(*) from app.enrichment_call_gate))::text as count`,
             [ids],
           );
           if (residue.rows[0]?.count !== "0") throw new Error(failureMessage);
