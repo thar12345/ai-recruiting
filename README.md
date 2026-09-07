@@ -422,6 +422,20 @@ continuing Member authorization, logout, and an authoritative Settings
 allowlist around the remaining fixture-backed surfaces. The hosted Google
 provider, hook selection, and Member bootstrap remain inactive pending separate
 approval.
+HeyReach CSV exports now have protected snapshot, replay, commit, history and
+artifact-read functions. One private insert-only Storage object is created before
+immutable metadata; the transaction rechecks the full eligible membership and
+normalized LinkedIn URL set. A repeated key returns the original result, and an
+unknown commit keeps the same request identity. Members export history shares the
+read snapshot; awaiting/exported LinkedIn ordering happens before pagination.
+The guarded export action is ready for PUB08's future control. The authenticated
+`/roles/[roleId]/outreach/exports/[exportId]` attachment route returns verified
+original bytes with private/no-store headers. The private bucket rejects overwrite,
+delete and uncommitted-object reads. No export button or HeyReach provider call is
+wired. M6 refuses a nonempty legacy export table because those rows have no proven
+request identity; the [Operations runbook](docs/OPERATIONS_RUNBOOKS.md) describes
+its preflight and recovery boundary.
+
 Protected database functions belong in `private`.
 Any feature that evolves the baseline still includes a forward migration,
 revision record, grants and RLS changes, pgTAP coverage, matching Prisma
