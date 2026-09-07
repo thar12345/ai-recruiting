@@ -592,6 +592,16 @@ Add Inngest functions under `apps/workflows/src/inngest/` and register them in
 Inngest Dev Server shows registered functions, events, runs, retries, steps,
 and output.
 
+The Contact Enrichment discovery factory in
+`apps/workflows/src/lib/contact-enrichment.ts` is tested but has no runtime
+caller. With the optional workflows-only `CRUSTDATA_API_KEY`, it reads Crust's
+permissions and credits through at most two bounded GETs; without it, it returns
+the unavailable port. It requires explicit endpoint, personal-email and
+per-address status grants, preserves partial evidence and unknown credits, and
+returns `provider_discovery_billed` if discovery reports a positive charge.
+No paid enrichment, scheduled probe or persisted health update is wired yet.
+Provider-free tests blank this key even when a local environment contains it.
+
 The workflows app also serves `POST /api/internal/sending-orders`, which the
 web app calls with the shared `INTERNAL_SERVICE_TOKEN` from
 `apps/web/src/lib/workflows/sending-orders-client.ts` to check a sending

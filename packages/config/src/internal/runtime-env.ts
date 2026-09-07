@@ -64,6 +64,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
+  "CRUSTDATA_API_KEY",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -111,6 +112,7 @@ const workflowsSchema = z.object({
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
+  CRUSTDATA_API_KEY: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -161,6 +163,7 @@ export interface WorkflowsConfig {
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
+  readonly crustDataApiKey?: string;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -409,6 +412,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
+    CRUSTDATA_API_KEY: environment.CRUSTDATA_API_KEY,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -482,6 +486,16 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ),
     );
   }
+  if (parsed.CRUSTDATA_API_KEY !== undefined) {
+    pushIssue(
+      issues,
+      rejectPlaceholder(
+        parsed.APP_ENV,
+        "CRUSTDATA_API_KEY",
+        parsed.CRUSTDATA_API_KEY,
+      ),
+    );
+  }
 
   validateLocalInngest(
     parsed.APP_ENV,
@@ -514,6 +528,9 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.INSTANTLY_API_KEY === undefined
       ? {}
       : { instantlyApiKey: parsed.INSTANTLY_API_KEY }),
+    ...(parsed.CRUSTDATA_API_KEY === undefined
+      ? {}
+      : { crustDataApiKey: parsed.CRUSTDATA_API_KEY }),
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),

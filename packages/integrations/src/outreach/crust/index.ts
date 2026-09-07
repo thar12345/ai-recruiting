@@ -35,48 +35,7 @@ export type CrustContactEnrichmentOptions = Readonly<{
   telemetry?: (event: CrustContactEnrichmentTelemetry) => void;
 }>;
 
-class MalformedBodyError extends Error {}
-class DeadlineError extends Error {}
-
-async function readJson(
-  response: Response,
-  signal: AbortSignal,
-): Promise<unknown> {
-  if (!response.body) throw new MalformedBodyError();
-  const reader = response.body.getReader();
-  const cancel = () => {
-    void reader.cancel().catch(() => undefined);
-  };
-  signal.addEventListener("abort", cancel, { once: true });
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let bytes = 0;
-  let body = "";
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (signal.aborted) throw new DeadlineError();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > crustContactResponseByteLimit) {
-        void reader.cancel().catch(() => undefined);
-        throw new MalformedBodyError();
-      }
-      try {
-        body += decoder.decode(value, { stream: true });
-      } catch {
-        throw new MalformedBodyError();
-      }
-    }
-    try {
-      return JSON.parse(body + decoder.decode());
-    } catch {
-      throw new MalformedBodyError();
-    }
-  } finally {
-    signal.removeEventListener("abort", cancel);
-    reader.releaseLock();
-  }
-}
+import { readJson, MalformedBodyError, DeadlineError } from "./http.ts";
 
 /**
  * Exactly one bounded paid dispatch; no SDK, automatic retry, or production wiring.
@@ -182,7 +141,11 @@ export function createCrustContactEnrichment(
           // This HTTP refusal remains authoritative if its optional error body is unusable.
           try {
             body = await Promise.race([
-              readJson(response, controller.signal),
+              readJson(
+                response,
+                controller.signal,
+                crustContactResponseByteLimit,
+              ),
               timeout,
             ]);
           } catch {
@@ -190,7 +153,11 @@ export function createCrustContactEnrichment(
           }
         } else if (response.ok) {
           body = await Promise.race([
-            readJson(response, controller.signal),
+            readJson(
+              response,
+              controller.signal,
+              crustContactResponseByteLimit,
+            ),
             timeout,
           ]);
         } else {
@@ -226,3 +193,8 @@ export function createCrustContactEnrichment(
     },
   };
 }
+
+export {
+  createCrustAccountDiscovery,
+  type CrustAccountDiscoveryOptions,
+} from "./account.ts";

@@ -740,3 +740,13 @@ export {
   type ContactEnrichmentPort,
   type ContactEnrichmentRequest,
 } from "./contact-enrichment-port.ts";
+
+export {
+  unavailableContactEnrichmentDiscovery,
+  type ContactEnrichmentDiscoveryEndpoint,
+  type ContactEnrichmentDiscoveryReceipt,
+  type ContactEnrichmentAccountAccess,
+  type ContactEnrichmentDiscoveryErrorCode,
+  type ContactEnrichmentDiscoveryOutcome,
+  type ContactEnrichmentDiscoveryPort,
+} from "./contact-enrichment-discovery.ts";

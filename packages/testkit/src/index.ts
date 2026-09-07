@@ -102,3 +102,5 @@ export {
   FakeContactEnrichmentProvider,
   type FakeCrustContactResponse,
 } from "./contact-enrichment-fake.ts";
+
+export { FakeContactEnrichmentDiscovery } from "./contact-enrichment-discovery-fake.ts";
