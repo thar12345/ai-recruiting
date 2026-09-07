@@ -27,6 +27,7 @@ import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher"
 import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
+import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
 import { createGenerateStrategy } from "../../../inngest/generate-strategy";
@@ -43,6 +44,7 @@ import {
   instantlyTelemetry,
 } from "../../../lib/sending-infrastructure";
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
+import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -82,6 +84,9 @@ function createHandlers(config: WorkflowsConfig) {
     telemetry: instantlyTelemetry,
   });
   const strategyAi = createStrategyAiPorts(config);
+  const enrichment = createEnrichmentMemberProvider(config, {
+    fetchApi: fetch,
+  });
   return {
     database,
     handlers: serve({
@@ -98,6 +103,7 @@ function createHandlers(config: WorkflowsConfig) {
         createGenerateStrategy(client, database, strategyAi.generator),
         createRespondToStrategyMessage(client, database, strategyAi.agent),
         createRefreshCompanyBrains(client, database),
+        createEnrichCampaignMember(client, database, enrichment),
         createReconcileProvider(client, database, sendingInfrastructure),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createDraftCampaignCopy(

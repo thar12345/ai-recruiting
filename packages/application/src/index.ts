@@ -905,3 +905,10 @@ export type {
   SendingMailObservation,
   SendingMailPageResult,
 } from "./sending-campaign-port.ts";
+
+export {
+  runEnrichmentMember,
+  failEnrichmentMemberDelivery,
+  type EnrichmentMemberOperationResult,
+  type EnrichmentMemberStore,
+} from "./enrichment-member.ts";
