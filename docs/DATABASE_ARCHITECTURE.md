@@ -1284,6 +1284,16 @@ execute; the four worker functions and the for-Role request are its own owner's.
 
 `launch_campaign(...)` reads the Role's mailboxes through its domain and asks whether **any** of them can send, not whether one named mailbox can (V1-OUT-4, unchanged as a hard block; the operands and thresholds of V1-OUT-27 are unchanged too). A Role with one warm mailbox launches at one mailbox's worth of capacity rather than waiting for the other two, and a mailbox added later warms without blocking a running campaign. When nothing is sendable the refusal is computed against the mailbox closest to ready, so the CPL is told the operand they are actually waiting on. `effective_daily_cap` returned by the function is `sending_policy.inbox_daily_send_cap` times the sendable count. Its `sequence_version` gate reads `app.campaign_steps` rather than the `current_version_id` pointer: the current version must carry at least two steps, a nonblank body on each, and a nonblank subject on the first, so a version with no copy in it is refused (A5, `20260904080000`).
 
+Revision `20260907051537_launch_requires_verified_email` restricts the
+`published_members` launch operand to memberships in `email_eligible` status.
+Its existing audit field `publishedMembers` records that eligible count. The
+protected sending summary replaces the former scalar count with
+`member_counts_json`, containing exactly `pending`, `eligible`, `linkedinOnly`,
+`blocked`, `enrolled` and `completed`; the application validates
+all six counts before deriving a total. The command retains its other gates,
+authorization, lock/version handling and local write effects. No provider
+request or new outbox intent is added.
+
 Define privileged functions with an empty `search_path`, fully qualify every referenced object, revoke `EXECUTE` from `PUBLIC`, `anon`, and `authenticated`, and grant it only to the runtime role that needs the command. Do not give application code permission to bypass them for protected columns.
 
 ## Candidate state machine
