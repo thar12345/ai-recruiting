@@ -2,6 +2,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   ApprovedStrategyForSourcingStore,
   EnrichmentWorkPort,
+  EnrichmentConnectionReadPort,
+  EnrichmentDiscoveryProbePort,
   EnrichmentRecoveryPort,
   EnrichmentIntentReadPort,
   RetryEnrichmentBatchPort,
@@ -64,6 +66,10 @@ import {
   createEnrichmentWorkRepository,
   createRetryEnrichmentBatchRepository,
 } from "./enrichment-work-repository.ts";
+import {
+  createEnrichmentConnectionRepository,
+  createEnrichmentDiscoveryProbeRepository,
+} from "./enrichment-connection-repository.ts";
 import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-repository.ts";
 import {
   createCampaignCopyDraftRepository,
@@ -147,6 +153,8 @@ export interface Database
   extends
     ApprovedStrategyForSourcingStore,
     EnrichmentWorkPort,
+    EnrichmentConnectionReadPort,
+    EnrichmentDiscoveryProbePort,
     EnrichmentRecoveryPort,
     EnrichmentIntentReadPort,
     RetryEnrichmentBatchPort,
@@ -424,6 +432,12 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const enrichmentConnection = createEnrichmentConnectionRepository(
+    executeMemberAccessQuery,
+  );
+  const enrichmentProbe = createEnrichmentDiscoveryProbeRepository(
+    executeMemberAccessQuery,
+  );
   const enrichmentWork = createEnrichmentWorkRepository(
     executeMemberAccessQuery,
   );
@@ -698,6 +712,43 @@ export function createDatabase(
     // The provider-effect store keeps its own member names because the port's
     // `claim` shares a name with the outbox dispatch claim above;
     // `providerIdempotencyFor(database)` presents them as the port.
+    loadEnrichmentConnectionSummary: async (
+      ...arguments_: Parameters<
+        EnrichmentConnectionReadPort["loadEnrichmentConnectionSummary"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return enrichmentConnection.loadEnrichmentConnectionSummary(
+        ...arguments_,
+      );
+    },
+    reserveEnrichmentDiscoveryProbe: async (
+      ...arguments_: Parameters<
+        EnrichmentDiscoveryProbePort["reserveEnrichmentDiscoveryProbe"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentProbe.reserveEnrichmentDiscoveryProbe(...arguments_);
+    },
+    settleEnrichmentDiscoveryProbe: async (
+      ...arguments_: Parameters<
+        EnrichmentDiscoveryProbePort["settleEnrichmentDiscoveryProbe"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentProbe.settleEnrichmentDiscoveryProbe(...arguments_);
+    },
+    latchEnrichmentDiscoveryBilling: async (
+      ...arguments_: Parameters<
+        EnrichmentDiscoveryProbePort["latchEnrichmentDiscoveryBilling"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrichmentProbe.latchEnrichmentDiscoveryBilling(...arguments_);
+    },
     registerEnrichmentWork: async (
       ...arguments_: Parameters<EnrichmentWorkPort["registerEnrichmentWork"]>
     ) => {

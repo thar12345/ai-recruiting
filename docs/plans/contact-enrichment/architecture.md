@@ -212,10 +212,17 @@ never upgrading and never acquiring an earlier rank after a later one:
    approval or client tick after a valid Publish; it checks current lifecycle.
 4. Global `app.people FOR NO KEY UPDATE`, in UUID order.
 5. Safety subjects → sending domains/inboxes/ledger → candidacies → contact
-   methods → memberships → enrichment work items → call gate → enrichment
-   attempts → provider-effect idempotency rows → Sending descendants. Audit and
+   methods → memberships → enrichment work items → call gate → global Crust
+   provider connection → enrichment attempts → provider-effect idempotency rows → Sending descendants. Audit and
    outbox inserts last. Skip unused ranks. Existing rows within each table are
    locked in UUID order; the common safety/ledger composite order still applies.
+
+**Engineering clarification — 2026-09-07 (M4/M5).** M4 holds the global Crust
+connection from the post-gate proof check through attempt admission and samples
+fresh time after its lock. M5 takes only the connection and then audit; it never
+takes the gate, batch, Person or other ancestors afterward. The connection lock
+serializes admission against billing/revocation, while the final pre-write
+freshness check refuses a proof that expires during preceding reads.
 
 IDs may be pre-read only to discover this set; authoritative status, suppression,
 selection and ownership predicates are re-read after locking. The Person guard
@@ -461,10 +468,13 @@ Instantly results and grants unchanged. Merge only the caller-owned versioned
 observation keys into `config_json`; preserve sibling Sending webhook keys and a
 revoked row. Crust keys include credits remaining, endpoint/required-field
 entitlement and effective RPM. `private.load_enrichment_connection_summary`
-serves active Members. A separate never-throwing `probe-crust` step in existing
-fifteen-minute `reconcile-provider-v1` has its own bounded deadline and never
-inherits the Instantly step's eight retries or 200-second budget. Free calls are
-still bounded and share discovered provider cooldown information where relevant.
+serves active Members. The shared Crust coordinator and the existing Instantly
+step are scheduled independently in fifteen-minute `reconcile-provider-v1`.
+Crust network observation has its own at-most-ten-second deadline and one durable
+admission; it never inherits Instantly's 200-second budget or repeats HTTP under
+its eight-retry workflow policy. Only retained, content-free settlement/billing
+evidence is retried by the workflow. Either provider can checkpoint while the
+other retries. Free calls share discovered provider cooldown information.
 If discovery becomes billed, stop its fifteen-minute schedule until a reviewed
 daily gate is configured; do not silently incur that charge.
 
@@ -532,8 +542,8 @@ only a redacted audit and returns revoked. Revocation already blocks all probes.
 Environment-owned reactivation must review that late-billing evidence; the
 application never reads audits as an admission rule. These are implementation
 safety boundaries, not a new operator approval gate for ordinary local work.
-The current CE-06 preparation defines DTOs and UI states only; M5 persistence,
-shared runtime composition and actual fault/browser acceptance remain required.
+The CE-06 source now includes M5 persistence and shared parent/cron composition;
+actual fault/browser acceptance remains required.
 
 ### 3.6 S6 — bounce invalidation (migration #7)
 

@@ -352,6 +352,10 @@ function databaseHandle(
     }),
     loadEnrichmentIntent: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
     listEnrichmentWork: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
+    loadEnrichmentConnectionSummary: async () => null,
+    reserveEnrichmentDiscoveryProbe: async () => ({ outcome: "unavailable" }),
+    settleEnrichmentDiscoveryProbe: async () => ({ outcome: "unavailable" }),
+    latchEnrichmentDiscoveryBilling: async () => ({ outcome: "unavailable" }),
     retryEnrichmentBatch: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),

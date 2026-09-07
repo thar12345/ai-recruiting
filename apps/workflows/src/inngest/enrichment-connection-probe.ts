@@ -145,7 +145,7 @@ async function observe(
 }
 
 /**
- * Shared parent/cron coordinator, not registered or composed before M5. Only the
+ * Shared parent/cron coordinator behind protected M5 admission. Only the
  * first sensitive step can call CE02; every subsequent step receives validated,
  * content-free evidence and can retry without network. If that first step loses
  * its result, its stable token cannot reserve again and the lease becomes unknown.

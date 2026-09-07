@@ -72,7 +72,7 @@ export type LatchEnrichmentDiscoveryBillingResult = Readonly<{
   outcome: "latched" | "already_latched" | "revoked" | "unavailable";
 }>;
 
-/** Prepared M5 worker boundary; no database adapter or production caller exists yet. */
+/** Protected M5 worker boundary shared by scheduled and publication probes. */
 export interface EnrichmentDiscoveryProbePort {
   /**
    * Lock the canonical global Crust connection. Revocation and positive billing refuse

@@ -119,7 +119,7 @@ needed mode first, with no later upgrade or acquisition of an earlier rank:
 4. Global `app.people`, UUID order, `FOR NO KEY UPDATE`.
 5. Safety subjects → sending domains → sending inboxes → mailbox ledger →
    candidacies → contact methods → memberships → enrichment work items →
-   enrichment call gate → enrichment attempts → provider-effect idempotency
+   enrichment call gate → global Crust provider connection → enrichment attempts → provider-effect idempotency
    rows → enrollments → executions → conversations → messages → replies →
    delivery rows. Append-only audit/outbox last.
 
@@ -131,6 +131,13 @@ after locks. Gate-only cleanup never later takes ancestors. New Sending control,
 reservation and observation writers must place their related row acquisitions
 consistently around these ranks and include implicit/trigger locks in the
 implementation trace; naming a queue is not a lock-graph proof.
+
+**Engineering clarification — 2026-09-07 (M4/M5).** Admission takes work →
+global call gate → global Crust provider connection → attempt/effect, retaining
+the connection through admission and evaluating proof freshness after acquiring
+it. M5 takes only that connection and then append-only audit; it never acquires
+the gate, batch, Person or other ancestors afterward. Billing-key presence and
+revocation cannot commit between the admission proof read and its attempt.
 
 Cross-Company invalidation takes Person → contact methods → affected memberships
 → bounce-application receipt, then audit, and **never** subsequently Company, Role, Brain, campaign or mailbox. All contact

@@ -153,3 +153,8 @@ export {
   type EnrichmentRepositoryErrorCode,
   type EnrichmentQueryExecutor,
 } from "./enrichment-repository-values.ts";
+
+export {
+  createEnrichmentConnectionRepository,
+  createEnrichmentDiscoveryProbeRepository,
+} from "./enrichment-connection-repository.ts";
