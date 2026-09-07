@@ -513,3 +513,35 @@ export {
   type SuppressionSubjectIntent,
   type SuppressionSubjectResult,
 } from "./company-suppression.ts";
+export {
+  addSendingCalendarDays,
+  deriveSendingDayAllowance,
+  parseSendingDayPolicy,
+  type SendingAllowance,
+  type SendingDayPolicy,
+  type SendingHistoryDay,
+  type SendingModelResult,
+  type SendingModelUnavailableReason,
+} from "./sending/day-policy.ts";
+export {
+  nextSendingWindow,
+  projectSendingExecutionDays,
+  resolveSendingDayWindow,
+  sendingPolicyDayAt,
+  type SendingWindow,
+} from "./sending/calendar.ts";
+export {
+  accountForSendingDay,
+  estimateSendingDrain,
+  type SendingDayAccounting,
+  type SendingDrainHorizon,
+  type SendingExecutionObligation,
+  type SendingPhysicalSend,
+} from "./sending/day-accounting.ts";
+export {
+  checkSendingDayControl,
+  sendingDayProofRequirements,
+  type SendingDayAuthorizationSnapshot,
+  type SendingDayControlCheck,
+  type SendingDayProofRequirement,
+} from "./sending/day-authorization.ts";
