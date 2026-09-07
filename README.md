@@ -407,7 +407,8 @@ history. Its per-Member dismissal survives reload and preserves history. Pending
 members refresh every twenty seconds while visible, pausing behind dialogs and
 sheets. Missing sibling details are explicitly unavailable, and archived history
 has no mutation controls. There is still no public Publish action, production candidate
-creation command, enrichment consumer or sending path. The mutually exclusive generic, A2, A3,
+creation command, publication-enrichment parent or sending path. The registered
+enrichment child is described below. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
 server. It also exercises transcript storage, initial Role Brain generation and
@@ -637,11 +638,19 @@ Protected admission and settlement now exist in
 `20260907053807_contact_enrichment_ledger.sql`. The database binds work to exact
 publication intent and Retry generations, enforces Membership retry budgets,
 Person spacing and concurrency, and the global call gate. It atomically settles provider-effect evidence with contact selection,
-Membership state and permit release. The application executor is injected and
-has no registered worker caller. Admission requires a fresh explicit account
-proof; its scheduled writer and the persisted Settings health projection are
-not wired yet. Missing proof waits without spending or reporting a false miss.
-No paid runtime path is activated.
+Membership state and permit release. The registered `enrich-campaign-member-v1`
+child consumes the strict IDs-only delivery event. Its sensitive application
+operation checks the delivery, obtains exact-ordinal-fenced admission, calls once
+and settles atomically. Provider data and raw errors stay inside that operation;
+waits and transport retries always re-enter admission. The separate
+`lib/enrichment-member-provider.ts` factory selects the Crust adapter only with
+the existing workflows key and otherwise returns the unavailable port. Admission
+requires a fresh explicit account proof; its scheduled writer, publication
+parent, recovery schedule and persisted Settings health projection are not wired
+yet. Missing proof waits without spending or reporting a false miss. This source
+registration does not activate a hosted provider or establish end-to-end
+publication. See [the worker contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership)
+for ordinal fencing, wait recovery and transport-budget boundaries.
 Provider-free tests blank this key even when a local environment contains it.
 
 The separate manual `scripts/providers/crustdata-probe.ts` defaults to a

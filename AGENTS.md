@@ -245,8 +245,9 @@ survives reload and preserves that history. Pending rows refresh every twenty
 seconds while the tab is visible, with automatic refresh paused behind dialogs,
 sheets or a batch-dismissal write. Unavailable enrichment, export and sending
 detail stays labelled unavailable. Archived history is readable without mutation
-controls. No production candidate creation command, enrichment consumer or
-Publish button is wired yet.
+controls. No production candidate creation command or Publish button is wired
+yet; the enrichment child worker below has no publication parent or recovery
+scheduler caller yet.
 
 The Contact Enrichment database contracts now exist in revision
 `20260907053807`. Canonical publication intent binds generation-scoped work;
@@ -254,12 +255,20 @@ worker-only commands register, admit, settle, acknowledge and recover it. The
 active-Member Retry command creates a fenced successor generation but has no web
 action yet. Admission rechecks suppression, lifecycle, fresh contact reuse,
 Membership retry budgets, Person-wide spacing and concurrency, and a durable global call permit. It requires a fresh,
-explicit account-grant proof, whose scheduled writer is not wired yet. An
-injected application executor can make one admitted provider call and delegates
-atomic attempt/effect/contact/membership/permit settlement to PostgreSQL.
-Interrupted or ambiguous calls remain durable evidence for recovery, never a
-reason to dispatch blindly. These contracts have no registered enrichment worker
-or public Publish caller yet; they do not activate a provider or send email.
+explicit account-grant proof, whose scheduled writer is not wired yet.
+`enrich-campaign-member-v1` is registered with its failure handler. Its strict
+child event contains identifiers, generation, delivery ordinal and correlation
+only. One sensitive step checks delivery association, obtains admission fenced
+by the exact ordinal under the work lock, calls the injected provider at most
+once, and atomically settles attempt/effect/contact/membership/permit evidence.
+Profiles, addresses, claim tokens and raw errors do not cross the step result.
+Transport retries and waits re-enter admission; they do not grant a paid retry.
+Interrupted or ambiguous calls remain durable evidence for recovery. The parent
+fanout, scheduled recovery and account-proof writer remain absent. Registration
+is source behavior, not hosted activation or proof of an end-to-end publication;
+no provider was called for this change and nothing sends email. The detailed
+worker/recovery boundary is in
+[the integration contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership).
 
 ### Roles home and the Role overview
 
@@ -489,9 +498,12 @@ shared key, and its inactive prompts still block new intent, so checked default
 composition makes no A4 call. The only other checked provider network paths are
 the no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
-`reconcile-provider-v1` probe and warm-up sync, and `draft-campaign-copy-v1`'s
-single Responses request. Nothing sends email, and no Slack, HeyReach, webhook,
-or enrichment integration is wired. Contact Enrichment has a tested, inert
+`reconcile-provider-v1` probe and warm-up sync, and the member-enrichment Crust
+adapter selected by `lib/enrichment-member-provider.ts` only when the existing
+workflows key is configured. Its registered child still requires M4 admission;
+missing proof waits without a call, and missing configuration selects the
+unavailable port. Nothing sends email, and no Slack, HeyReach or webhook
+integration is wired. Contact Enrichment has a separate tested, inert
 account-discovery factory in `apps/workflows/src/lib/contact-enrichment.ts`:
 the optional workflows-only `CRUSTDATA_API_KEY` selects bounded permissions and
 credits reads, while its absence selects the unavailable port. No worker or
@@ -500,7 +512,8 @@ per-address status grants must be explicit; partial evidence and unknown
 credits stay distinct from readiness. A reported discovery charge returns
 `provider_discovery_billed` for the future probe owner to halt its cadence.
 Protected paid-call admission and atomic settlement now exist as described
-above. Runtime scheduling and persisted connection-health updates remain absent.
+above. Parent fanout, scheduled recovery, account-proof writes and persisted
+connection-health updates remain absent.
 The manual `scripts/providers/crustdata-probe.ts` tool defaults to preview and
 reads no credential on import. Explicit Phase A uses the same bounded free
 account reads. Paid Phase B remains unavailable before credential loading or
