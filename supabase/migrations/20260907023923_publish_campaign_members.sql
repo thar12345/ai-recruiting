@@ -1215,7 +1215,7 @@ begin
     ) as other_role on true
     where candidacy.role_id = p_role_id
       and candidacy.current_pipeline_state = 'cpl_approved'::app.candidate_pipeline_state
-    order by candidacy.current_tier nulls last, candidacy.updated_at desc, candidacy.id;
+    order by candidacy.updated_at desc, candidacy.id;
 end
 $function$;
 
