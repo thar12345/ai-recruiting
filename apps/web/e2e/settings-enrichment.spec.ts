@@ -254,6 +254,34 @@ test("keeps Crust account failure readable across widths, themes and enlarged te
               ),
             )
             .toBe(true);
+          expect(
+            await page.evaluate(
+              () =>
+                document.documentElement.scrollWidth <=
+                document.documentElement.clientWidth + 1,
+            ),
+            `${width}px ${theme} text ${scale}: document`,
+          ).toBe(true);
+          const controls = await page
+            .locator('[data-slot="card"] button')
+            .evaluateAll((elements) =>
+              elements
+                .filter((element) => element.getClientRects().length > 0)
+                .filter((element) => {
+                  const bounds = element.getBoundingClientRect();
+                  return (
+                    bounds.left < -1 ||
+                    bounds.right > document.documentElement.clientWidth + 1 ||
+                    element.scrollWidth > element.clientWidth + 1 ||
+                    element.scrollHeight > element.clientHeight + 1
+                  );
+                })
+                .map((element) => element.textContent),
+            );
+          expect(
+            controls,
+            `${width}px ${theme} text ${scale}: Settings controls`,
+          ).toEqual([]);
           const overflow = await card.evaluate((element) => {
             const bounds = element.getBoundingClientRect();
             if (
