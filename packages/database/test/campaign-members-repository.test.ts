@@ -64,6 +64,112 @@ const base = [
   { outcome: "loaded", row: null, summary },
   { outcome: "loaded", row, summary: null },
 ];
+
+describe("optional same-snapshot export counts", () => {
+  it.each([
+    undefined,
+    null,
+    { campaign: { awaitingCount: -1, exportableCount: 0 }, batches: [] },
+  ])(
+    "preserves Members and optional readers when export operands are absent or malformed: %j",
+    async (exportSummary) => {
+      const value = [
+        {
+          ...base[0],
+          summary: {
+            ...summary,
+            ...(exportSummary === undefined ? {} : { exportSummary }),
+          },
+        },
+        base[1],
+      ];
+      const { port } = setup(value);
+      const result = await port.loadCampaignMembersSnapshot(query);
+      expect(result.outcome).toBe("loaded");
+      if (result.outcome !== "loaded")
+        throw new Error("Expected stored Members");
+      expect(result.snapshot.base.summary.totalMembers).toBe(3);
+      expect(result.snapshot.base.summary.exportSummary).toEqual({
+        kind: "unavailable",
+      });
+      expect(result.snapshot.batches.kind).toBe("available");
+      expect(result.snapshot.base.rows).toHaveLength(1);
+    },
+  );
+  it.each([0, 100, 150])(
+    "retains full export counts across a 123-member campaign at offset %s",
+    async (offset) => {
+      const allMembers = Array.from({ length: 123 }, (_, n) => ({
+        membershipId: id(1000 + n),
+        status: "linkedin_only",
+        blockedReason: null,
+      }));
+      const exportSummary = {
+        campaign: { awaitingCount: 122, exportableCount: 120 },
+        batches: [
+          { batchId: id(40), awaitingCount: 122, exportableCount: 120 },
+        ],
+      };
+      const value = [
+        {
+          outcome: "loaded",
+          row: null,
+          summary: {
+            ...summary,
+            roleArchived: true,
+            offset,
+            limit: 50,
+            pageCount: 3,
+            totalMembers: 123,
+            members: allMembers,
+            statusCounts: {
+              pending_enrichment: 0,
+              email_eligible: 0,
+              linkedin_only: 123,
+              blocked: 0,
+              enrolled: 0,
+              completed: 0,
+            },
+            exportSummary,
+          },
+        },
+        ...allMembers
+          .slice(offset, offset + 50)
+          .map((member, n) => ({
+            outcome: "loaded",
+            summary: null,
+            row: {
+              ...row,
+              ...member,
+              candidacyId: id(2000 + offset + n),
+              personId: id(3000 + offset + n),
+            },
+          })),
+      ];
+      const { port, calls, transaction } = setup(value);
+      const result = await port.loadCampaignMembersSnapshot({
+        ...query,
+        offset,
+        limit: 50,
+      });
+      expect(result.outcome).toBe("loaded");
+      if (result.outcome !== "loaded")
+        throw new Error("Expected stored Members");
+      expect(result.snapshot.base.summary.exportSummary).toEqual({
+        kind: "available",
+        value: exportSummary,
+      });
+      expect(result.snapshot.base.roleArchived).toBe(true);
+      expect(result.snapshot.base.rows).toHaveLength(
+        Math.min(50, Math.max(0, 123 - offset)),
+      );
+      expect(transaction).toHaveBeenCalledOnce();
+      expect(
+        calls.some((call) => call.includes("load_heyreach_export_candidates")),
+      ).toBe(false);
+    },
+  );
+});
 function setup(
   baseValue: unknown = base,
   factories: CampaignMembersOptionalReaderFactories = {},

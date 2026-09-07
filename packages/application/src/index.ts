@@ -986,3 +986,9 @@ export {
   type LatchEnrichmentDiscoveryBilling,
   type LatchEnrichmentDiscoveryBillingResult,
 } from "./enrichment-discovery-probe.ts";
+
+export {
+  parseCampaignExportSummary,
+  type CampaignExportCounts,
+  type CampaignExportSummary,
+} from "./campaign-export-summary.ts";

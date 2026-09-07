@@ -12,6 +12,7 @@ import type {
   HeyReachExportHistoryRow,
   HeyReachExportHistoryQuery,
 } from "@provena/application";
+import { parseCampaignExportSummary } from "@provena/application";
 import {
   campaignMembershipStatuses,
   parseCampaignMembershipState,
@@ -167,7 +168,8 @@ function parseBase(
     return { outcome: head.outcome };
   if (head.outcome !== "loaded" || head.row !== null)
     throw new TypeError("Missing publication summary.");
-  const summary = publicationKeys(head.summary, [
+  const summaryRecord = publicationRecord(head.summary);
+  const summary = publicationKeys(summaryRecord, [
     "companyId",
     "roleId",
     "campaignId",
@@ -179,6 +181,7 @@ function parseBase(
     "limit",
     "pageCount",
     "members",
+    ...(Object.hasOwn(summaryRecord, "exportSummary") ? ["exportSummary"] : []),
   ]);
   const members = publicationRows(summary.members).map(summaryMember);
   const counts = statusCounts(summary.statusCounts);
@@ -243,6 +246,10 @@ function parseBase(
         offset,
         limit,
         pageCount,
+        exportSummary: parseCampaignExportSummary(
+          summary.exportSummary,
+          counts.linkedin_only,
+        ),
       }),
     }),
   };
