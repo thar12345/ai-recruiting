@@ -6,3 +6,5 @@ bbc64f68eadf1ecfc2d77b864cafdf54cccc516b:scripts/local/health.test.ts:generic-ap
 000d075bcb0adde34f93152db839e29777e43883:packages/config/test/web-public.test.ts:generic-api-key:35
 000d075bcb0adde34f93152db839e29777e43883:packages/config/test/web-server.test.ts:generic-api-key:39
 392e296424292289458c1e85513349aec157da3f:docs/plans/a3-company-brain.md:generic-api-key:2105
+# Reviewed schema-field prose in the enrichment architecture, not a credential.
+b98890a918d10d0fe581b987b3420a24a4e9fc61:docs/plans/contact-enrichment/architecture.md:generic-api-key:164

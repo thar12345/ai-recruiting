@@ -196,6 +196,11 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exit", "exitCode", "stdout"]),
   ],
   [
+    "scripts/providers/outreach-spikes/crust-probe.mjs",
+    new Set(["argv", "exit"]),
+  ],
+  ["scripts/providers/outreach-spikes/instantly-spike.mjs", new Set(["exit"])],
+  [
     "packages/config/scripts/verify-environment-access.ts",
     new Set(["cwd", "exitCode"]),
   ],
@@ -262,6 +267,16 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
   ["scripts/providers/instantly-observe.ts", new Set(["INSTANTLY_API_KEY"])],
+  // Historical, manually invoked evidence tools. Each reads only its own key once;
+  // these entries do not grant any runtime import or provider-call capability.
+  [
+    "scripts/providers/outreach-spikes/crust-probe.mjs",
+    new Set(["CRUSTDATA_API_KEY"]),
+  ],
+  [
+    "scripts/providers/outreach-spikes/instantly-spike.mjs",
+    new Set(["INSTANTLY_API_KEY"]),
+  ],
   [
     "scripts/members/bootstrap.ts",
     new Set([
@@ -1384,6 +1399,16 @@ export function inspectEnvironmentAccess(
 function verifyRuleFixtures(): number {
   const allowedFixtures = [
     {
+      path: "scripts/providers/outreach-spikes/crust-probe.mjs",
+      source:
+        "const configuredKey = process.env.CRUSTDATA_API_KEY; const args = process.argv; process.exit(2);",
+    },
+    {
+      path: "scripts/providers/outreach-spikes/instantly-spike.mjs",
+      source:
+        "const configuredKey = process.env.INSTANTLY_API_KEY; process.exit(2);",
+    },
+    {
       path: "apps/web/playwright.shared.ts",
       source: "const ci = process.env.CI;",
     },
@@ -1535,6 +1560,22 @@ function verifyRuleFixtures(): number {
   assert.equal(localSupabaseEnvironment.reviewedWholeEnvironmentReads, 1);
 
   const forbiddenFixtures: readonly RuleFixture[] = [
+    {
+      path: "scripts/providers/outreach-spikes/crust-probe.mjs",
+      source: "const secret = process.env.INSTANTLY_API_KEY;",
+    },
+    {
+      path: "scripts/providers/outreach-spikes/instantly-spike.mjs",
+      source: "const secret = process.env.CRUSTDATA_API_KEY;",
+    },
+    {
+      path: "scripts/providers/outreach-spikes/unreviewed.mjs",
+      source: "const secret = process.env.INSTANTLY_API_KEY;",
+    },
+    {
+      path: "scripts/providers/outreach-spikes/crust-probe.mjs",
+      source: "const environment = process.env;",
+    },
     { source: "const secret = process.env.DATABASE_URL;" },
     { source: 'const secret = process.env["DATABASE_URL"];' },
     { source: 'const secret = process["env"].DATABASE_URL;' },
