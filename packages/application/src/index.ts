@@ -784,3 +784,17 @@ export {
   type ContactEnrichmentDiscoveryOutcome,
   type ContactEnrichmentDiscoveryPort,
 } from "./contact-enrichment-discovery.ts";
+
+export {
+  resolveCampaignText,
+  resolveCampaignBodyModel,
+  type CampaignVariableValues,
+} from "./campaign-copy-resolution.ts";
+export {
+  serializeProviderCampaign,
+  type ProviderCampaignCopyInput,
+  type ProviderCampaignCopyLimits,
+  type ProviderCampaignSerialization,
+  type ProviderCampaignSerializationResult,
+  type SerializedProviderEmailStep,
+} from "./sending/serialize-campaign.ts";

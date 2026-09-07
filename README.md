@@ -160,9 +160,11 @@ publication gates are unmet. Retiring is refused once a mailbox has sent and
 while the Role's campaign is launched or paused. No mailbox stores a free-text
 signature and none is sent to Instantly: Provena composes the closing itself, as
 the sender's name over the title and the Company, through the one
-`composeSenderClosing` function in `packages/domain`. The sequence preview is
-the one thing that consumes that composer; no send path does, because nothing
-sends. The readiness thresholds and Provena's
+`composeSenderClosing` function in `packages/domain`. The sequence preview and
+the pure `serializeProviderCampaign` application function use that composer and
+share copy resolution. Serialization validates canonical copy and expanded
+bounds under conformance tests; no production send/control path consumes it,
+so nothing sends. The readiness thresholds and Provena's
 fifteen-a-day per-mailbox cap are stored rows, so moving either is a settings
 change.
 

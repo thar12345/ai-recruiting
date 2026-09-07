@@ -205,4 +205,62 @@ test.describe("previewing a Role's campaign sequence", () => {
       }),
     ).toBeVisible();
   });
+
+  for (const state of ["ready", "no_domain"] as const) {
+    test(`keeps ${state} copy, sender details and badges inside the narrow preview`, async ({
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      const fixture = await createOutreachFixture(
+        state,
+        syntheticSession.ids.memberId,
+        { approveRoleBrain: true },
+      );
+      await page.setViewportSize({ width: 320, height: 900 });
+      await openEditor(page, fixture.roleId);
+      await writeStep(page, 1, "Hi {first_name}, consider {role_title}.", "0");
+      await writeStep(page, 2, "Following up, {first_name}.", "3");
+
+      for (const textScale of [1, 2]) {
+        await page.evaluate((scale) => {
+          document.documentElement.style.fontSize = `${String(scale * 100)}%`;
+        }, textScale);
+        const target =
+          state === "ready"
+            ? previewRegion(page).getByRole("button", {
+                name: "Priya Nair · Talent Partner",
+              })
+            : previewRegion(page).getByText(preview.placeholderBadge, {
+                exact: true,
+              });
+        await target.scrollIntoViewIfNeeded();
+        const bounds = await previewRegion(page).evaluate((region) => {
+          const rectangle = region.getBoundingClientRect();
+          return {
+            right: rectangle.right,
+            viewportWidth: document.documentElement.clientWidth,
+            clipped: [
+              ...region.querySelectorAll<HTMLElement>(
+                'article, dd, section, button, [data-slot="badge"]',
+              ),
+            ]
+              .filter(
+                (element) => element.scrollWidth > element.clientWidth + 1,
+              )
+              .map((element) => element.tagName),
+          };
+        });
+        expect(bounds.right).toBeLessThanOrEqual(bounds.viewportWidth);
+        expect(bounds.clipped).toEqual([]);
+        await expect(target).toBeInViewport();
+        await testInfo.attach(
+          `sequence-preview-${state}-320-text-${String(textScale * 100)}`,
+          {
+            body: await previewRegion(page).screenshot(),
+            contentType: "image/png",
+          },
+        );
+      }
+    });
+  }
 });
