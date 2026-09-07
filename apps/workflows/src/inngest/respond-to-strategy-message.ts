@@ -63,7 +63,7 @@ export function createRespondToStrategyMessage(
 ) {
   return inngest.createFunction(
     {
-      concurrency: [{ limit: 10 }, { key: "event.data.roleId", limit: 1 }],
+      concurrency: [{ limit: 4 }, { key: "event.data.roleId", limit: 1 }],
       id: "respond-to-strategy-message-v1",
       name: "Respond to a grounded Strategy message",
       onFailure: async ({ event, step }) => {
