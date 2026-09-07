@@ -905,3 +905,22 @@ export type {
   SendingMailObservation,
   SendingMailPageResult,
 } from "./sending-campaign-port.ts";
+
+export {
+  createHeyReachExport,
+  heyReachExportMaximumBytes,
+  type HeyReachExportArtifact,
+  type HeyReachExportCandidate,
+  type HeyReachExportCandidateRead,
+  type HeyReachExportCommit,
+  type HeyReachExportCommitResult,
+  type HeyReachExportPorts,
+  type HeyReachExportQuery,
+  type HeyReachExportReceipt,
+  type HeyReachExportRefusal,
+  type HeyReachExportReplayRead,
+  type HeyReachExportResult,
+  type HeyReachExportSkippedMember,
+  type HeyReachExportSnapshot,
+  type HeyReachExportUpload,
+} from "./heyreach-export.ts";
