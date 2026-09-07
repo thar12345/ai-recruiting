@@ -34,6 +34,15 @@ const batchCountKeys = {
   completed: "batchCounts.completed",
 } as const;
 
+/**
+ * What a batch published, as a record.
+ *
+ * This renders twice: once in the latest-batch summary and again for every batch
+ * in the Batches disclosure. So a control added here appears twice for the newest
+ * batch, and hands an action to a disclosure that exists to be a record. Controls
+ * that act on a batch -- export, enrichment recovery -- belong to the batch
+ * summary instead, where exactly one of each exists per batch.
+ */
 function BatchDetails({ batch }: { batch: MembersBatchView }) {
   const t = useTranslations("Product.Outreach.members");
   const format = useFormatter();
@@ -119,9 +128,7 @@ export function LatestMembersBatch({
       <BatchDetails batch={batch} />
       {/* Published LinkedIn-only members are the only people a batch can
           export. The sheet re-reads who is still awaiting one and says so;
-          this count decides only whether the batch offers the decision.
-          It lives here rather than in BatchDetails so the Batches disclosure,
-          which renders the same details as a record, gains no second control. */}
+          this count decides only whether the batch offers the decision. */}
       {view.archived || linkedinOnly === 0 ? null : (
         <HeyReachExportSheet
           exports={view.exports}
