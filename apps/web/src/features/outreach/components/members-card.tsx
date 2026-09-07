@@ -8,11 +8,12 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import type {
-  MembersData,
-  MembersGate,
-  MembersSummary,
-  MembersView,
+import {
+  membersLinkedinOnlyCount,
+  type MembersData,
+  type MembersGate,
+  type MembersSummary,
+  type MembersView,
 } from "../members-view-model";
 import { HeyReachExportSheet } from "./heyreach-export-sheet";
 import { LatestMembersBatch, MembersHistory } from "./members-batches";
@@ -154,12 +155,6 @@ function MembersBody({
   );
 }
 
-function linkedinOnlyCount(view: MembersView): number {
-  return (
-    view.totals.find((count) => count.bucket === "linkedin_only")?.count ?? 0
-  );
-}
-
 export function MembersCard({
   data,
   gate,
@@ -214,7 +209,7 @@ export function MembersCard({
                       concerns. */}
                   {data.status === "ready" &&
                   !data.view.archived &&
-                  linkedinOnlyCount(data.view) > 0 ? (
+                  membersLinkedinOnlyCount(data.view) > 0 ? (
                     <HeyReachExportSheet
                       exports={data.view.exports}
                       roleId={data.view.roleId}

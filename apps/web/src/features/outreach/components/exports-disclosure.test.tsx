@@ -20,7 +20,11 @@ vi.mock("@/features/outreach/heyreach-export-preview-actions", () => ({
 
 import englishMessages from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
-import { membersNow, membersSnapshot } from "@/test/members-fixture";
+import {
+  memberFixture,
+  membersNow,
+  membersSnapshot,
+} from "@/test/members-fixture";
 import { toMembersView, type MembersView } from "../members-view-model";
 import { ExportsDisclosure } from "./exports-disclosure";
 import { MembersRefreshProvider } from "./members-refresher";
@@ -29,9 +33,19 @@ const members = englishMessages.Product.Outreach.members;
 const copy = members.export;
 const exportId = "00000000-0000-4000-8000-000000000903";
 
+const linkedinOnly = memberFixture(1, {
+  fullName: "Dana Fischer",
+  linkedinOnlyAt: new Date("2026-09-07T11:50:00.000Z"),
+  status: "linkedin_only",
+});
+
 function view(overrides: Partial<MembersView> = {}): MembersView {
   return {
-    ...toMembersView(membersSnapshot(), { outcome: "unavailable" }, membersNow),
+    ...toMembersView(
+      membersSnapshot([linkedinOnly]),
+      { outcome: "unavailable" },
+      membersNow,
+    ),
     exports: {
       status: "available",
       value: [
@@ -116,6 +130,29 @@ describe("the Exports disclosure", () => {
       roleId: current.roleId,
       scope: { kind: "campaign" },
     });
+  });
+
+  // A Role that never had a LinkedIn-only member has no export to offer, and
+  // the sheet's "already been exported" would be the wrong sentence for it.
+  it("offers no new export when nobody is LinkedIn-only, and keeps the history", () => {
+    const eligible = toMembersView(
+      membersSnapshot([memberFixture(2, { status: "email_eligible" })]),
+      { outcome: "unavailable" },
+      membersNow,
+    );
+    renderWithIntl(
+      <MembersRefreshProvider pendingMembers={false}>
+        <ExportsDisclosure view={{ ...eligible, exports: view().exports }} />
+      </MembersRefreshProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: members.exports }));
+
+    expect(screen.queryByRole("button", { name: copy.open })).toBeNull();
+    expect(
+      screen.getByRole("link", {
+        name: "Download the export of Sep 4, 2026, 3:00 PM",
+      }),
+    ).toBeVisible();
   });
 
   // Nothing new can be exported for an archived Role, but what it already
