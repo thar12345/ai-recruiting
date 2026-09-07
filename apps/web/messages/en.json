@@ -2000,77 +2000,15 @@
       "actions": {
         "addSuppression": "Add suppression",
         "cancel": "Cancel",
-        "closeDialog": "Close dialog",
-        "dismiss": "Dismiss",
-        "exportHeyReach": "Export LinkedIn-only",
-        "publishCandidates": "Publish candidates",
-        "publishMore": "Publish more"
+        "closeDialog": "Close dialog"
       },
       "cards": {
-        "members": {
-          "title": "Campaign members · {count, number}",
-          "batchTitle": "{count, number} candidates published",
-          "batchDescription": "Contact enrichment finished in {minutes, number} minutes.",
-          "verifiedEmails": "Verified emails",
-          "linkedinOnly": "LinkedIn only",
-          "rateValue": "{percent, number}%",
-          "hitRate": "Email hit rate",
-          "queuedToday": "Queued today",
-          "tableCaption": "Candidates currently in the outreach campaign",
-          "columns": {
-            "candidate": "Candidate",
-            "step": "Step",
-            "lastSend": "Last send",
-            "status": "Status"
-          },
-          "statuses": {
-            "inSequence": {
-              "label": "In sequence",
-              "description": "Next step queued"
-            },
-            "replied": {
-              "label": "Replied",
-              "description": "Moved to triage"
-            },
-            "completed": {
-              "label": "Completed",
-              "description": "Sequence finished"
-            },
-            "bounced": {
-              "label": "Bounced",
-              "description": "Sending stopped"
-            },
-            "unsubscribed": {
-              "label": "Unsubscribed",
-              "description": "Suppressed automatically"
-            }
-          },
-          "enrichmentComplete": "Contact enrichment completed in {duration}",
-          "liveReadyPool": "{count, number} more CPL-approved candidates are ready to publish.",
-          "readyDescription": "{count, number} CPL-approved candidates are ready for contact enrichment.",
-          "waitingDescription": "{count, number} approved candidates are waiting for a warmed mailbox.",
-          "willEnterSequence": "Will enter sequence",
-          "verificationFailed": "Email verification failed",
-          "linkedinDescription": "{count, number} LinkedIn-only candidates can be exported to HeyReach."
-        },
         "suppression": {
           "title": "Suppression",
           "description": "Every candidate is checked against {company} suppression before each send."
         }
       },
       "dialogs": {
-        "publish": {
-          "title": "Publish candidates",
-          "description": "{count, number} CPL-approved candidates are ready for contact enrichment.",
-          "liveDescription": "Add up to {count, number} more candidates to the live campaign.",
-          "selectionLegend": "Choose candidates to publish",
-          "selectAll": "Select all recommended candidates · {count, number}",
-          "candidateMeta": "{role} at {company}",
-          "tier": "Tier {tier, number}",
-          "enrichmentNote": "Publishing {count, number} candidates starts contact enrichment. Verified emails enter the launch-ready pool.",
-          "liveEnrichmentNote": "Publishing {count, number} candidates starts enrichment immediately. Verified emails join the live sequence automatically.",
-          "confirm": "Publish {count, number} candidates"
-        },
         "suppression": {
           "title": "Add company suppression",
           "description": "Prevent this person from being contacted for any current or future {company} role.",
