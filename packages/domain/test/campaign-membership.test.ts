@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -30,8 +29,9 @@ describe("publication identity and exclusions", () => {
     expect(parsed).toEqual(request);
     const canonical = `["${first}","${second}"]`;
     expect(canonicalCampaignPublicationSelection(request)).toBe(canonical);
+    // Fixed SHA-256 vector computed independently from the literal UTF-8 bytes.
     expect(await checksumCampaignPublicationSelection(request)).toBe(
-      createHash("sha256").update(canonical, "utf8").digest("hex"),
+      "6c9a13d6cc6c4a9a995c78ff6e24cbab236edc7ef37c6ec5e0291c7f82f14804",
     );
     expect(
       await checksumCampaignPublicationSelection({

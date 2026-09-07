@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -50,8 +49,9 @@ describe("immutable export request identity", () => {
     };
     const canonical = `{"formatVersion":1,"roleId":"${roleId}","scope":{"batchId":"${batchId}","kind":"batch"}}`;
     expect(canonicalHeyReachExportRequestV1(request)).toBe(canonical);
+    // Fixed SHA-256 vector computed independently from the literal UTF-8 bytes.
     expect(await checksumHeyReachExportRequestV1(request)).toBe(
-      createHash("sha256").update(canonical, "utf8").digest("hex"),
+      "b499ff4c382122651ae781f96872098d496fde8003bcad91567840ef61d709c2",
     );
     expect(
       await checksumHeyReachExportRequestV1({
