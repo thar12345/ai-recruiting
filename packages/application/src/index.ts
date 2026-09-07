@@ -445,11 +445,6 @@ export {
 } from "./campaign-review.ts";
 export {
   describeOutreachSendRequest,
-  type ContactEnrichmentOutcome,
-  type ContactEnrichmentPort,
-  type ContactEnrichmentRequest,
-  type ContactEvidence,
-  type EnrichmentProvider,
   type OutreachRecipient,
   type OutreachSendDescription,
   type OutreachSendPort,
@@ -737,6 +732,15 @@ export {
   type ResolvePublicJobDescriptionInput,
 } from "./job-descriptions/index.ts";
 export {
+  unavailableContactEnrichment,
+  type ContactEnrichmentCallContext,
+  type ContactEnrichmentErrorCode,
+  type ContactEnrichmentMetadata,
+  type ContactEnrichmentOutcome,
+  type ContactEnrichmentPort,
+  type ContactEnrichmentRequest,
+} from "./contact-enrichment-port.ts";
+export {
   campaignPublicationRefusalCodes,
   prepareCampaignPublicationRequest,
   prepareHeyReachExportRequest,
@@ -770,3 +774,27 @@ export type {
   CampaignPublicationBatchRead,
   HeyReachExportHistoryRow,
 } from "./campaign-members.ts";
+
+export {
+  unavailableContactEnrichmentDiscovery,
+  type ContactEnrichmentDiscoveryEndpoint,
+  type ContactEnrichmentDiscoveryReceipt,
+  type ContactEnrichmentAccountAccess,
+  type ContactEnrichmentDiscoveryErrorCode,
+  type ContactEnrichmentDiscoveryOutcome,
+  type ContactEnrichmentDiscoveryPort,
+} from "./contact-enrichment-discovery.ts";
+
+export {
+  resolveCampaignText,
+  resolveCampaignBodyModel,
+  type CampaignVariableValues,
+} from "./campaign-copy-resolution.ts";
+export {
+  serializeProviderCampaign,
+  type ProviderCampaignCopyInput,
+  type ProviderCampaignCopyLimits,
+  type ProviderCampaignSerialization,
+  type ProviderCampaignSerializationResult,
+  type SerializedProviderEmailStep,
+} from "./sending/serialize-campaign.ts";

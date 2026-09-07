@@ -72,6 +72,7 @@ describe("deployment environment boundaries", () => {
     "INNGEST_SIGNING_KEY",
     "INNGEST_SIGNING_KEY_FALLBACK",
     "INSTANTLY_API_KEY",
+    "CRUSTDATA_API_KEY",
     "A4_STRATEGY_GENERATION_AI_ENABLED",
     "A4_STRATEGY_AGENT_AI_ENABLED",
   ])("rejects workflow-only %s from hosted web", (name) => {

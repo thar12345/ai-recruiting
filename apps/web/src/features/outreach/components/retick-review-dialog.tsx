@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { useTranslations } from "next-intl";
 import { LoaderCircleIcon } from "lucide-react";
 
@@ -14,7 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { CampaignSequenceStepView } from "@/features/outreach/sequence-view-model";
 import {
   diffCampaignSequenceVersions,
   type CampaignSequenceDiffStep,
@@ -35,18 +34,6 @@ import {
  * that a person decides whether the client needs another call. The guidance
  * line is copy, not logic.
  */
-
-function toDiffSteps(
-  steps: readonly CampaignSequenceStepView[],
-): readonly CampaignSequenceDiffStep[] {
-  return steps.map((step) =>
-    Object.freeze({
-      body: step.body,
-      dayOffset: step.dayOffset,
-      subject: step.subject,
-    }),
-  );
-}
 
 /**
  * One line, marked by a word and a glyph as well as by weight, because a diff
@@ -152,38 +139,50 @@ export function RetickReviewDialog({
   open,
   pending,
   reviewedSteps,
+  mode = "retick",
+  returnFocus,
 }: Readonly<{
   action: (formData: FormData) => void;
-  currentSteps: readonly CampaignSequenceStepView[];
+  currentSteps: readonly CampaignSequenceDiffStep[] | null;
   /** The same hidden inputs the card's own form posts. */
   formFields: ReactNode;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   pending: boolean;
   /** Null when the version the client saw could not be read. */
-  reviewedSteps: readonly CampaignSequenceStepView[] | null;
+  reviewedSteps: readonly CampaignSequenceDiffStep[] | null;
+  mode?: "retick" | "resume";
+  returnFocus?: RefObject<HTMLButtonElement | null>;
 }>) {
   const t = useTranslations("Product.Outreach.sequence.retick");
   const diff =
-    reviewedSteps === null
+    reviewedSteps === null || currentSteps === null
       ? null
-      : diffCampaignSequenceVersions(
-          toDiffSteps(reviewedSteps),
-          toDiffSteps(currentSteps),
-        );
+      : diffCampaignSequenceVersions(reviewedSteps, currentSteps);
   const changedSteps =
     diff === null ? [] : diff.steps.filter((step) => step.kind !== "unchanged");
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="sm:max-w-xl" closeLabel={t("close")}>
+      <DialogContent
+        className="grid-cols-1 sm:max-w-xl"
+        closeDisabled={pending}
+        closeLabel={t("close")}
+        finalFocus={returnFocus}
+      >
         <DialogHeader>
-          <DialogTitle>{t("title")}</DialogTitle>
-          <DialogDescription>{t("description")}</DialogDescription>
+          <DialogTitle className="pr-8">{t("title")}</DialogTitle>
+          <DialogDescription>
+            {mode === "resume" ? t("resumeDescription") : t("description")}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="flex max-h-80 flex-col gap-3 overflow-y-auto">
-          {diff === null ? (
+          {currentSteps === null ? (
+            <p className="text-sm text-muted-foreground">
+              {t("proposedUnavailable")}
+            </p>
+          ) : diff === null ? (
             <p className="text-sm text-muted-foreground">{t("unavailable")}</p>
           ) : changedSteps.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("noChanges")}</p>
@@ -194,10 +193,17 @@ export function RetickReviewDialog({
           )}
         </div>
 
-        <p className="text-xs text-muted-foreground">{t("guidance")}</p>
+        <p className="text-xs text-muted-foreground">
+          {t("guidance")}
+          {mode === "resume" ? <> {t("resumeGuidance")}</> : null}
+        </p>
 
         <DialogFooter>
-          <DialogClose render={<Button type="button" variant="outline" />}>
+          <DialogClose
+            render={
+              <Button disabled={pending} type="button" variant="outline" />
+            }
+          >
             {t("cancel")}
           </DialogClose>
           {/*
@@ -209,7 +215,11 @@ export function RetickReviewDialog({
           */}
           <form action={action} className="contents">
             {formFields}
-            <Button disabled={pending} type="submit">
+            <Button
+              className="h-auto min-h-8 min-w-0 shrink py-1.5 whitespace-normal"
+              disabled={pending}
+              type="submit"
+            >
               {pending ? (
                 <LoaderCircleIcon
                   aria-hidden="true"
@@ -217,7 +227,13 @@ export function RetickReviewDialog({
                   data-icon="inline-start"
                 />
               ) : null}
-              {pending ? t("confirmPending") : t("confirm")}
+              {pending
+                ? mode === "resume"
+                  ? t("resumePending")
+                  : t("confirmPending")
+                : mode === "resume"
+                  ? t("resumeConfirm")
+                  : t("confirm")}
             </Button>
           </form>
         </DialogFooter>

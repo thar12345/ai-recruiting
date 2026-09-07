@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   loadCampaignSequence: vi.fn(),
   loadCampaignSequenceHistory: vi.fn(),
   redirect: vi.fn(),
+  refresh: vi.fn(),
   requestCampaignCopyDraft: vi.fn(),
   requireActiveMember: vi.fn(),
   revalidatePath: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("@provena/database", () => ({
 }));
 
 vi.mock("next/cache", () => ({
+  refresh: mocks.refresh,
   revalidatePath: mocks.revalidatePath,
 }));
 
@@ -493,6 +495,7 @@ describe("restoring a campaign sequence version", () => {
     mocks.loadCampaignSequence.mockReset();
     mocks.loadCampaignSequenceHistory.mockReset();
     mocks.loadCampaignSequenceHistory.mockResolvedValue(historyResult());
+    mocks.refresh.mockReset();
     mocks.revalidatePath.mockReset();
     mocks.createDatabase.mockReturnValue({
       close: mocks.close,
@@ -542,6 +545,7 @@ describe("restoring a campaign sequence version", () => {
     expect(mocks.revalidatePath).toHaveBeenCalledWith(
       `/roles/${roleId}/outreach`,
     );
+    expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 
   // The sheet posts which version to restore, never what it said, so a body a
@@ -604,6 +608,7 @@ describe("restoring a campaign sequence version", () => {
         restoreForm(),
       ),
     ).toEqual({ code: "campaign-locked", status: "error" });
+    expect(mocks.refresh).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
