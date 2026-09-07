@@ -34,21 +34,9 @@ const batchCountKeys = {
   completed: "batchCounts.completed",
 } as const;
 
-function BatchDetails({
-  batch,
-  view,
-}: {
-  batch: MembersBatchView;
-  view?: MembersView;
-}) {
+function BatchDetails({ batch }: { batch: MembersBatchView }) {
   const t = useTranslations("Product.Outreach.members");
-  const exportT = useTranslations("Product.Outreach.members.export");
   const format = useFormatter();
-  // Published LinkedIn-only members are the only people a batch can export.
-  // The sheet re-reads who is still awaiting export and says so; this count
-  // only decides whether the batch offers the decision at all.
-  const linkedinOnly =
-    batch.counts.find((count) => count.status === "linkedin_only")?.count ?? 0;
   const date = format.dateTime(new Date(batch.confirmedAt), {
     dateStyle: "medium",
     timeStyle: "short",
@@ -87,18 +75,6 @@ function BatchDetails({
           ))}
         </ul>
       ) : null}
-      {view !== undefined && !view.archived && linkedinOnly > 0 ? (
-        <HeyReachExportSheet
-          exports={view.exports}
-          roleId={view.roleId}
-          scope={{
-            batchId: batch.id,
-            confirmedAt: batch.confirmedAt,
-            kind: "batch",
-          }}
-          triggerLabel={exportT("openBatch")}
-        />
-      ) : null}
     </div>
   );
 }
@@ -121,6 +97,9 @@ export function LatestMembersBatch({
   onDismissed: (batchId: string) => void;
 }) {
   const t = useTranslations("Product.Outreach.members");
+  const exportT = useTranslations("Product.Outreach.members.export");
+  const linkedinOnly =
+    batch.counts.find((count) => count.status === "linkedin_only")?.count ?? 0;
   const [state, action, pending] = useActionState(
     async (previous: MembersDismissalState, formData: FormData) => {
       const result = await dismissMembersBatchAction(previous, formData);
@@ -137,7 +116,24 @@ export function LatestMembersBatch({
       className="min-w-0 space-y-3 rounded-lg border border-info/20 bg-info/5 p-3"
     >
       <h4 className="type-label font-medium">{t("latestBatch")}</h4>
-      <BatchDetails batch={batch} view={view} />
+      <BatchDetails batch={batch} />
+      {/* Published LinkedIn-only members are the only people a batch can
+          export. The sheet re-reads who is still awaiting one and says so;
+          this count decides only whether the batch offers the decision.
+          It lives here rather than in BatchDetails so the Batches disclosure,
+          which renders the same details as a record, gains no second control. */}
+      {view.archived || linkedinOnly === 0 ? null : (
+        <HeyReachExportSheet
+          exports={view.exports}
+          roleId={view.roleId}
+          scope={{
+            batchId: batch.id,
+            confirmedAt: batch.confirmedAt,
+            kind: "batch",
+          }}
+          triggerLabel={exportT("openBatch")}
+        />
+      )}
       <form
         action={action}
         className="space-y-2"
@@ -202,7 +198,7 @@ export function MembersHistory({ view }: { view: MembersView }) {
                   key={batch.id}
                   className="border-t pt-3 first:border-0 first:pt-0"
                 >
-                  <BatchDetails batch={batch} view={view} />
+                  <BatchDetails batch={batch} />
                 </li>
               ))}
             </ul>

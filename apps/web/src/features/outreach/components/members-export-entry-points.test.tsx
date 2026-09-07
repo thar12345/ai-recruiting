@@ -33,7 +33,8 @@ import {
 import { toMembersView, type MembersView } from "../members-view-model";
 import { MembersCard } from "./members-card";
 
-const copy = englishMessages.Product.Outreach.members.export;
+const members = englishMessages.Product.Outreach.members;
+const copy = members.export;
 const linkedinOnly = memberFixture(1, {
   fullName: "Dana Fischer",
   linkedinOnlyAt: new Date("2026-09-07T11:50:00.000Z"),
@@ -107,6 +108,19 @@ describe("the batch entry point", () => {
     render();
 
     expect(screen.getByRole("button", { name: copy.openBatch })).toBeVisible();
+  });
+
+  // The Batches disclosure is a record of what was published, not a second
+  // place to act. Exactly one batch export exists per batch, in the summary.
+  it("offers exactly one batch export even with the Batches record expanded", async () => {
+    render();
+
+    fireEvent.click(screen.getByRole("button", { name: members.batches }));
+    await screen.findByRole("button", { name: members.dismissBatch });
+
+    expect(
+      screen.getAllByRole("button", { name: copy.openBatch }),
+    ).toHaveLength(1);
   });
 
   it("offers none for a batch with nobody LinkedIn-only", () => {
