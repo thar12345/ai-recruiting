@@ -268,8 +268,9 @@ coordinated summary/action model types and shared SQL/TS normalizer vectors.
 - [ ] Summary buckets are disjoint; no facet, incompatible base status and
       unknown Sending state have an explicit unavailable projection.
 - [ ] Shared normalizer vectors include full LinkedIn URL/canonical slug,
-      percent/query/case variations, normalized emails and plus tags; no new identity
-      merging or removal of plus tags is inferred.
+      percent/query/case variations, normalized emails and plus tags. Preserve
+      the existing suppression normalizer's plus-tag stripping; infer no new
+      identity-merging behavior.
 - [ ] Sibling facet/action inputs retain their owning layer and same-handle
       database requirement. Only public package exports cross boundaries.
 

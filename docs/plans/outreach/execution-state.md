@@ -1,6 +1,13 @@
 # Outreach execution state
 
-**Updated 2026-09-06. Planning complete; product implementation not started.**
+**Updated 2026-09-06. Implementation in progress; no Outreach ticket merged yet.**
+
+The current machine-readable branch, lease and validation ledger is
+[implementation-state.json](./implementation-state.json). The first independent
+tickets are PUB-01 / PRO-98, CE-01 / PRO-110 and SND-01 / PRO-122; their isolated
+branches share the approved planning baseline. Read the implementation-start
+record below for the owner's current Git/merge authorization. Earlier planning
+records retain their original dates and scope.
 
 This is the resumption ledger, not proof that a future ticket passed. Read root
 `AGENTS.md`, [README.md](./README.md), [decisions.md](./decisions.md),
@@ -8,18 +15,18 @@ This is the resumption ledger, not proof that a future ticket passed. Read root
 and the selected project's `plan.md`. The issue body and recorded evidence are
 the portable handoff; chat history is not required.
 
-| Fact                          | Recorded value                                                                                                       |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Planning branch               | `docs/outreach-publishing-and-sending-plans`                                                                         |
-| Planning HEAD                 | `917a6a458f573ace43e35ff43d5eb74c598b0e62`                                                                           |
-| Included main                 | `9bd06cefa8b7f7d51907e24c0560e63782d31cc5`                                                                           |
-| Baseline checked              | 2026-09-06; main merge completed without conflicts                                                                   |
-| Architecture acceptance       | Owner accepted reviewed Publish/Enrichment rev 4 and Sending rev 4.1 and requested delivery plans/Linear tracking    |
-| Current authorization         | Planning documents, architecture consistency corrections, Linear projects/tickets and bringing main into this branch |
-| Implementation branches / PRs | None created for these three slices                                                                                  |
-| Applied Outreach migrations   | None; next logical migration M1                                                                                      |
-| Reserved test suites          | 37–50, after main's existing suite 36                                                                                |
-| Hosted / provider changes     | None authorized or performed by this planning task                                                                   |
+| Fact                             | Recorded value                                                                                                                                              |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Planning branch                  | `docs/outreach-publishing-and-sending-plans`                                                                                                                |
+| Original planning HEAD           | `917a6a458f573ace43e35ff43d5eb74c598b0e62`                                                                                                                  |
+| Main included for implementation | `ff76ef906f6ab425d352858d149227f01fc3d268`                                                                                                                  |
+| Baseline checked                 | 2026-09-06; main merge completed without conflicts                                                                                                          |
+| Architecture acceptance          | Owner accepted reviewed Publish/Enrichment rev 4 and Sending rev 4.1 and requested delivery plans/Linear tracking                                           |
+| Current authorization            | Autonomous implementation, commits, pushes, PRs and exact-head CI/Database-checked merges to main; hosted/provider gates stay separate                      |
+| Implementation branches / PRs    | Three initial ticket branches; planning baseline PR [298](https://github.com/provena-eng/provena-os/pull/298); current details in implementation-state.json |
+| Applied Outreach migrations      | None; next logical migration M1                                                                                                                             |
+| Reserved test suites             | 37–50, after main's existing suite 36                                                                                                                       |
+| Hosted / provider changes        | None authorized or performed by this planning task                                                                                                          |
 
 ## Resume and acquire ownership
 
@@ -60,7 +67,7 @@ owner; branch; full base SHA; predecessor merged SHAs; migration frontier;
 leased paths/processes; current implementation SHA; test command/result and
 sanitized artifact path; independent reviewer/result; PR/head and CI/Database
 state when a PR is authorized; remaining work; next ready ticket; lease release.
-No implementation row exists yet because implementation has not started.
+The current assignments and verification results are in implementation-state.json.
 
 ## External gates
 
