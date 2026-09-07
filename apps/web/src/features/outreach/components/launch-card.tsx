@@ -236,11 +236,16 @@ export function LaunchCard({ view }: Readonly<{ view: OutreachSendingView }>) {
           return t("launch.gates.findingEmail", {
             count: view.memberCounts.pending,
           });
-        return countOutreachMembers(view.memberCounts) === 0
-          ? t("launch.gates.nonePublished")
-          : t("launch.gates.noneEligible", {
-              count: countOutreachMembers(view.memberCounts),
-            });
+        if (countOutreachMembers(view.memberCounts) === 0)
+          return t("launch.gates.nonePublished");
+        if (view.memberCounts.linkedinOnly > 0)
+          return t("launch.gates.noneEligibleWithLinkedIn", {
+            count: countOutreachMembers(view.memberCounts),
+            linkedinCount: view.memberCounts.linkedinOnly,
+          });
+        return t("launch.gates.noneEligible", {
+          count: countOutreachMembers(view.memberCounts),
+        });
     }
   }
 
