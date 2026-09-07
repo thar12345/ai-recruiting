@@ -1046,3 +1046,13 @@ export {
   type SendingControlReadiness,
   type ExecuteSendingControlResult,
 } from "./sending-controls.ts";
+export {
+  prepareSendingLaunchInput,
+  runSendingLaunch,
+  type SendingLaunchSource,
+  type SendingLaunchIdentity,
+  type PreparedSendingLaunch,
+  type PrepareSendingLaunchResult,
+  type SendingLaunchStore,
+  type RunSendingLaunchResult,
+} from "./sending-launch.ts";

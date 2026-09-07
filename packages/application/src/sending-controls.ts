@@ -97,6 +97,8 @@ export type SendingControlReadiness =
  * Settle compares BOTH fences and atomically writes effect, queue and business
  * evidence. It must not delegate separate completion to executeProviderEffect.
  * A stale success retains evidence for reconciliation without projecting live.
+ * An accepted external ID survives ambiguous readback as evidence, not proof of
+ * association or permission to mutate. The owner must reuse it for reconciliation.
  * No method deletes evidence. Existing provisioning/Enrichment ports are untouched. */
 export interface SendingControlStore {
   claim(
@@ -219,6 +221,13 @@ function parseObservation(input: unknown): SendingControlObservation | null {
     uuid(item.externalId)
   )
     return observation(item.resolution, item.reason, item.externalId);
+  if (
+    item.resolution === "ambiguous" &&
+    (item.reason === "readback_unknown" ||
+      item.reason === "readback_mismatch") &&
+    (item.externalId === null || uuid(item.externalId))
+  )
+    return observation(item.resolution, item.reason, item.externalId);
   if (item.externalId !== null) return null;
   if (item.resolution === "absent" && item.reason === "readback")
     return observation(item.resolution, item.reason);
@@ -230,12 +239,7 @@ function parseObservation(input: unknown): SendingControlObservation | null {
     return observation(item.resolution, item.reason);
   if (item.resolution === "not_dispatched" && item.reason === "not_dispatched")
     return observation(item.resolution, item.reason);
-  if (
-    item.resolution === "ambiguous" &&
-    (item.reason === "provider_unknown" ||
-      item.reason === "readback_unknown" ||
-      item.reason === "readback_mismatch")
-  )
+  if (item.resolution === "ambiguous" && item.reason === "provider_unknown")
     return observation(item.resolution, item.reason);
   return null;
 }
@@ -609,7 +613,7 @@ export async function executeSendingControl(
     // A late mutation remains a liability; do not initiate an expired read.
     const readAt = clock.now().valueOf();
     if (!Number.isFinite(readAt) || readAt >= deadline || readAt < now)
-      observed = observation("ambiguous", "readback_unknown");
+      observed = observation("ambiguous", "readback_unknown", acceptedId);
     else
       try {
         const raw = record(await ports.effect.reconcile(context, acceptedId));
@@ -624,7 +628,7 @@ export async function executeSendingControl(
         ) {
           observed =
             acceptedId !== null && acceptedId !== raw.externalId
-              ? observation("ambiguous", "readback_mismatch")
+              ? observation("ambiguous", "readback_mismatch", acceptedId)
               : observation("confirmed", "readback", raw.externalId);
         } else if (
           raw?.state === "absent" &&
@@ -636,11 +640,12 @@ export async function executeSendingControl(
         ) {
           // A success response followed by absent readback contradicts itself.
           observed = accepted
-            ? observation("ambiguous", "readback_mismatch")
+            ? observation("ambiguous", "readback_mismatch", acceptedId)
             : observation("absent", "readback");
-        } else observed = observation("ambiguous", "readback_unknown");
+        } else
+          observed = observation("ambiguous", "readback_unknown", acceptedId);
       } catch {
-        observed = observation("ambiguous", "readback_unknown");
+        observed = observation("ambiguous", "readback_unknown", acceptedId);
       }
   }
   return settle(ports.store, intent, fence, observed, input.correlationId);

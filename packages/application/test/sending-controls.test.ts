@@ -633,6 +633,53 @@ describe("ordered control executor preparation", () => {
     });
     expect(await stale.run()).toMatchObject({ resolution: "ambiguous" });
   });
+  it.each([
+    "unknown",
+    "throw",
+    "absent",
+    "mismatch",
+    "expired",
+    "malformed",
+  ] as const)(
+    "preserves an accepted ID through %s readback without granting replay",
+    async (failure) => {
+      const h = harness(makeIntent("create"));
+      vi.mocked(h.effect.reconcile).mockImplementation(async () => {
+        if (failure === "throw") throw new Error("Private provider detail");
+        if (failure === "absent")
+          return { state: "absent", observedAt: h.clock.now() };
+        if (failure === "mismatch")
+          return {
+            state: "confirmed",
+            externalId: id(100),
+            observedAt: h.clock.now(),
+          };
+        if (failure === "malformed")
+          return {
+            state: "confirmed",
+            externalId: [id(99)],
+            observedAt: h.clock.now(),
+          } as never;
+        return { state: "indeterminate", reasonCode: "unavailable" };
+      });
+      if (failure === "expired")
+        vi.mocked(h.effect.perform).mockImplementation(async () => {
+          h.advance(60_000);
+          return { outcome: "accepted", externalId: id(99) };
+        });
+      expect(await h.run()).toMatchObject({
+        outcome: "settled",
+        resolution: "ambiguous",
+        projection: "evidence_only",
+      });
+      const receipt = h.receipts[0];
+      expect(receipt?.observation.externalId).toBe(id(99));
+      expect(parseSendingControlReceipt(receipt)).toEqual(receipt);
+      expect(h.effect.perform).toHaveBeenCalledTimes(1);
+      if (failure === "expired")
+        expect(h.effect.reconcile).not.toHaveBeenCalled();
+    },
+  );
   it.each([false, true])(
     "only definite provider rejection can classify retryable=%s",
     async (retryable) => {
