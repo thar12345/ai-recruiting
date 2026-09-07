@@ -1034,3 +1034,15 @@ export {
   type SendingMailboxLedgerSnapshot,
   type SendingMailboxLedgerWindow,
 } from "./sending-ledger.ts";
+export {
+  executeSendingControl,
+  parseSendingControlReceipt,
+  type SendingControlStore,
+  type SendingControlEffect,
+  type SendingControlRefusal,
+  type SendingControlObservation,
+  type SendingControlReceipt,
+  type SendingControlClaim,
+  type SendingControlReadiness,
+  type ExecuteSendingControlResult,
+} from "./sending-controls.ts";
