@@ -176,7 +176,7 @@ export async function createMembersFixture(
       );
     if (options.archived)
       await owner.query(
-        "update app.roles set status='archived' where id=$1::uuid",
+        "update app.roles set status='archived',archived_at=now() where id=$1::uuid",
         [fixture.roleId],
       );
     return {

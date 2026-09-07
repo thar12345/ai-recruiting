@@ -63,7 +63,9 @@ export function MemberStatus({ member }: { member: MemberView }) {
         variant={variant}
         className="h-auto max-w-full shrink break-words whitespace-normal motion-reduce:transition-none"
       >
-        {t(statusKeys[member.bucket])}
+        <span className="min-w-0 break-words whitespace-normal">
+          {t(statusKeys[member.bucket])}
+        </span>
       </Badge>
       {member.findingMinutes !== null ? (
         <span className="type-caption text-muted-foreground">

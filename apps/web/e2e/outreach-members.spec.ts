@@ -232,6 +232,9 @@ test.describe("stored Outreach Members", () => {
     });
     await disclosure.click();
     await page
+      .getByRole("button", { name: sequence.toggle, exact: true })
+      .click();
+    await page
       .getByRole("button", { name: sequence.history.open, exact: true })
       .click();
     const history = page.getByRole("dialog", {
@@ -330,9 +333,18 @@ test.describe("stored Outreach Members", () => {
                   child.scrollWidth > child.clientWidth + 1
                 );
               })
-              .map((child) => child.tagName);
+              .map((child) => ({
+                tag: child.tagName,
+                text: child.textContent,
+                clientWidth: child.clientWidth,
+                scrollWidth: child.scrollWidth,
+                left: child.getBoundingClientRect().left,
+                right: child.getBoundingClientRect().right,
+                cardLeft: bounds.left,
+                cardRight: bounds.right,
+              }));
           });
-          expect(overflow).toEqual([]);
+          expect(overflow, `${width}px ${theme} text ${scale}`).toEqual([]);
           await testInfo.attach(`members-${width}-${theme}-text-${scale}`, {
             body: await card.screenshot({ animations: "disabled" }),
             contentType: "image/png",

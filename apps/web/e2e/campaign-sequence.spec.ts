@@ -73,7 +73,12 @@ test.describe("the Role's campaign sequence", () => {
     // PRD V1-OUT-27: nothing is written against a Brain nobody approved, and
     // the fixture leaves the Role's Brain a draft.
     await expect(
-      tab.getByText(sequence.brainLocked.title, { exact: true }),
+      tab
+        .locator('[data-slot="card"]')
+        .filter({
+          has: tab.getByRole("button", { name: sequence.toggle, exact: true }),
+        })
+        .getByText(sequence.brainLocked.title, { exact: true }),
     ).toBeVisible();
 
     await expectNoAccessibilityViolations({
