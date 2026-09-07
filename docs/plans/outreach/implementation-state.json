@@ -302,11 +302,11 @@
     "PUB-07": {
       "linear": "PRO-104",
       "agent": "integrated_validator",
-      "path": "/private/tmp/provena-outreach-sending",
-      "branch": "feat/publish-export-contracts",
+      "path": "/private/tmp/provena-outreach-export-storage",
+      "branch": "feat/publish-heyreach-exports",
       "base": "69c358915e5f0a4685e8e79c103d46c5fc2d54cd",
-      "state": "Clean application-only immutable export orchestrator; independent81 tests, owner84 app plus5 domain tests/typecheck/lint passed. No adapter/route/SQL; M6 waits M5.",
-      "head": "1cb8b7e8d37893c629616856db8a462ddf0e048a",
+      "state": "M6 applies from scratch: 42601 quoted, suppression Company resolved through app.campaigns, audit insert corrected. Out-of-scope exportSummary/exportId reverted (publicationKeys exact-key match would throw). Suite 42 now drives storage.objects policies. pnpm db:reset clean, pnpm check green, pnpm db:test 2349 tests with 57/58 suites passing. BLOCKED RED: authorize_heyreach_export_object calls auth.uid() in a definer owned by provena_migrator, which lacks auth schema usage, so the bucket authorizes nothing; removing the in-body call awaits product owner approval. Branch pushed, no PR.",
+      "head": "a25db38682cb51de1a7e7560652e400decb9d7ce",
       "handoff": "/private/tmp/provena-pub-07-handoff.md",
       "storagePreparation": {
         "path": "/private/tmp/provena-outreach-export-storage",
