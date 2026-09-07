@@ -33,7 +33,7 @@
       "path": "/private/tmp/provena-outreach-baseline-current",
       "log": "/private/tmp/provena-outreach-baseline-current-check.log"
     },
-    "latestMainObserved": "a14ed0b0845ab9aadccbefc8fa23ca8c9ae11af4",
+    "latestMainObserved": "6d80c3cc20720925a9eab696faaa2062e1e7cb17",
     "mergedCommit": "50d50ba8ae9b7c9756765846f90ee32ead936411",
     "mergedAt": "2026-09-07T02:44:04Z"
   },
@@ -63,7 +63,7 @@
       "agent": "sending_context",
       "path": "/private/tmp/provena-outreach-enrichment",
       "branch": "feat/enrichment-personal-email-contract",
-      "state": "ordinary-merged accepted M1 main; schema and41 targeted tests passed; exact-head workflows running",
+      "state": "Reviewed and all local acceptance passed; included in frozen PR307. Current combined Database passed; CI pending.",
       "base": "a14ed0b0845ab9aadccbefc8fa23ca8c9ae11af4",
       "reviewer": "overview_sending_visuals",
       "head": "7ed1cd63bbff245798dc8e501140b89c48622f3b",
@@ -81,7 +81,7 @@
       "agent": "integrated_validator",
       "path": "/private/tmp/provena-outreach-sending",
       "branch": "feat/sending-day-policy",
-      "state": "CI-duration repair independently reviewed and fullcheck passed; pushed; exact-head workflows pending",
+      "state": "Reviewed and all local acceptance passed; included in frozen PR307. Current combined Database passed; CI pending.",
       "base": "50d50ba8ae9b7c9756765846f90ee32ead936411",
       "reviewer": "sending_context",
       "pr": 301,
@@ -123,7 +123,7 @@
       "path": "/private/tmp/provena-outreach-sending",
       "branch": "feat/sending-canonical-copy",
       "base": "b14a9f5fb0692ad77118c2ac249cbb0b7db742aa",
-      "state": "Final fullcheck passed after repaired parent; normal-theme viewport CUA and focused200%-text browser cases passed; final fullPlaywright awaiting DB lease",
+      "state": "Reviewed and all local acceptance passed; included in frozen PR307. Current combined Database passed; CI pending.",
       "head": "1a58b475cbafb38a6fb2ad66c513b97e50a6c07b",
       "reviewer": "sending_context",
       "log": "/private/tmp/provena-snd-02-check-final.log",
@@ -136,7 +136,7 @@
       "path": "/private/tmp/provena-outreach-enrichment",
       "branch": "feat/enrichment-account-discovery",
       "base": "4d35d0042c29eab984566ddcc73e9abf7bd24118",
-      "state": "Both exact-head CI and Database passed on d16521d; waiting parent/main merge order",
+      "state": "Reviewed and all local acceptance passed; included in frozen PR307. Current combined Database passed; CI pending.",
       "head": "d16521dbfce6e018f6941965e63a1b3a42ce5598",
       "pr": 304,
       "url": "https://github.com/provena-eng/provena-os/pull/304",
@@ -148,17 +148,18 @@
       "path": "/private/tmp/provena-outreach-publish",
       "branch": "feat/publish-protected-command",
       "base": "09ece0f597b3b8a0facc3dc591118276d36c96a1",
-      "state": "Final standalone pnpmcheck passed on202504d; independent7pathrepair review clear; complete newSQL/runtime/foundation/recovery pending DBlease. DraftPR309 current202504d.",
+      "state": "Full foundation and backup recovery passed; ready PR309 follows PR307. Current Database passed; CI pending.",
       "pgTAP": [38, 6],
-      "head": "202504dab868f3bff68ccb8746f4dfc6b8d8daa6",
+      "head": "4653b424f4960c03a954d1e2e9839b8a8d0157c4",
       "pr": 309,
       "url": "https://github.com/provena-eng/provena-os/pull/309",
-      "log": "/private/tmp/provena-pub-03-check-final.log",
+      "log": "/private/tmp/provena-pub-03-foundation-final.log",
       "ci": {
-        "CI": 34083687657,
-        "Database": 34083687659,
-        "status": "running"
-      }
+        "CI": 34085119788,
+        "Database": 34085119798,
+        "status": "Database passed; CI pending"
+      },
+      "recoveryLog": "/private/tmp/provena-pub-03-recovery-final.log"
     },
     "CE-12": {
       "linear": "PRO-121",
@@ -166,7 +167,7 @@
       "path": "/private/tmp/provena-outreach-enrichment",
       "branch": "feat/enrichment-operator-probe",
       "base": "d16521dbfce6e018f6941965e63a1b3a42ce5598",
-      "state": "full check, independent review and22 independent targeted tests passed; PR305 ready and CI running",
+      "state": "Reviewed and all local acceptance passed; included in frozen PR307. Current combined Database passed; CI pending.",
       "head": "0f2c75c751b2a182cb2474eb68e291596c073cf7",
       "pr": 305,
       "url": "https://github.com/provena-eng/provena-os/pull/305",
@@ -178,14 +179,17 @@
       "path": "/private/tmp/provena-outreach-sequence-review",
       "branch": "feat/sequence-review-before-resume",
       "base": "50d50ba8ae9b7c9756765846f90ee32ead936411",
-      "state": "Review P1 repaired and independently rechecked;43focusedtests passed; final fullcheck running; localbrowser lease pending"
+      "state": "Reviewed and all local acceptance passed; included in frozen PR307. Current combined Database passed; CI pending.",
+      "head": "775e9db",
+      "pr": 306,
+      "url": "https://github.com/provena-eng/provena-os/pull/306"
     },
     "SND-03": {
       "linear": "PRO-124",
       "agent": "integrated_validator",
       "path": "/private/tmp/provena-outreach-sending",
       "base": "1a58b475cbafb38a6fb2ad66c513b97e50a6c07b",
-      "state": "Fullcheck235provider tests and independentreview passed; includes separate minimalA4 async-test synchronization fix. ExactCI/DBrunning.",
+      "state": "Full check, independent review, 235 provider tests and exact-head CI/Database passed; awaits integration parent acceptance.",
       "scope": "/private/tmp/provena-snd-03-preparation.md",
       "head": "f2b51485e526f56fefd2bf5536685fffd6e99723",
       "branch": "feat/sending-provider-contracts",
@@ -195,7 +199,7 @@
       "ci": {
         "CI": 34083764332,
         "Database": 34083764249,
-        "status": "running"
+        "status": "Both passed on f2b5148"
       }
     },
     "PUB-05": {
@@ -204,7 +208,7 @@
       "branch": "feat/publish-members-view",
       "path": "/private/tmp/provena-outreach-sending",
       "base": "ea9b2a2523fabb3438b08f7b15de6bf27adf9edd",
-      "state": "Implementing Members persisted view/dismissal/refresh and tests; explicit reviewed I307+M2 preparationstack, parentsnotacceptedmainyet. No publicPublish/export/send."
+      "state": "Persisted Members UI preparation independently reviewed; complete totals and dismissal announcement repairs plus 10 browser fixtures prepared. Scoped final checks/commit pending; no DB/browser lease yet."
     },
     "CE-03": {
       "linear": "PRO-112",
@@ -212,7 +216,8 @@
       "branch": "feat/enrichment-work-contract",
       "path": "/private/tmp/provena-outreach-enrichment",
       "base": "ea9b2a2523fabb3438b08f7b15de6bf27adf9edd",
-      "state": "Non-DDL application port/command/result schemas+executor contract preparation. M4DDLtimestamp/compatibility gate waits actualM3 and rootlease."
+      "state": "11-file non-DDL application preparation committed; 499 application tests, scoped checks and independent review passed. M4 SQL/adapters/fences/fanout and full acceptance remain pending actual M3 frontier.",
+      "head": "4237213c8c0ea5724070a0b3c5e1bd0c2b1b965a"
     },
     "PUB-04": {
       "linear": "PRO-101",
@@ -220,26 +225,27 @@
       "branch": "feat/publish-email-launch-gate",
       "path": "/private/tmp/provena-outreach-launch",
       "base": "202504dab868f3bff68ccb8746f4dfc6b8d8daa6",
-      "state": "Scoped non-DDL launch gate/count/UI/test preparation; M2 frozen separately forfinalacceptance; noM3timestamp/applyyet."
+      "state": "Reviewed non-DDL preparation c67a6e3 committed; ordinary-merged verified M2 4653 and integration a39. Root grants M3 mint and exclusive local DB/server/heavy lane. SQL/foundation/browser acceptance pending.",
+      "head": "fd2a8b5e0ee12dbb75882f4bf410d1bb627c7a09"
     }
   },
   "leases": {
     "databaseAndServers": {
-      "owner": "root",
-      "path": "/private/tmp/provena-outreach-baseline-current",
-      "purpose": "Final fullPW session91646 afternormalCUA/200%-textfix. Temporaryharness finishedexit0, syntheticidentityrevoked;3199/3100released before fullPW."
+      "owner": "overview_sending_visuals",
+      "path": "/private/tmp/provena-outreach-launch",
+      "purpose": "M3 foundation then full browser acceptance. Root M2 stack stopped; no other owner may reset/start local services."
     },
     "heavyBuild": {
-      "owner": "root",
-      "path": "/private/tmp/provena-outreach-baseline-current",
-      "purpose": "FullPlaywright followed byfinalcombinedpnpmcheck; M2foundationnextDBlease in /private/tmp/provena-outreach-publish atfrozen202504d."
+      "owner": "overview_sending_visuals",
+      "path": "/private/tmp/provena-outreach-launch",
+      "purpose": "M3 foundation then full browser acceptance. Root M2 stack stopped; no other owner may reset/start local services."
     },
     "migration": {
       "owner": "overview_sending_visuals",
-      "ticket": "PUB-03",
-      "slot": "M2 preparation",
-      "pgTAP": [38, 6],
-      "mergeFrontier": "M1 merged; M2 is first pending. Do not mint M4 before actual M3 frontier."
+      "ticket": "PUB-04",
+      "slot": "M3",
+      "pgTAP": [39],
+      "mergeFrontier": "M1 merged; M2 4653 fully locally accepted but PR309 pending. Explicit M3 stack preparation; mint on actual M2 20260907023923. M4 waits actual M3 filename/lease."
     }
   },
   "observations": [
@@ -260,21 +266,21 @@
     "Initial CUA reused pre-local-setup build and failedsyntheticsession; rebuiltwithcheckedlocalenvironment. Corrected temporarypreflight verifiesSyntheticOperator instead of assuming an authoredsequence. Finalharness1passed7.8m. Chrome /finish navigationreportedERR_BLOCKED_BY_CLIENT butrequestcompleted andfixtureteardownexit0/portsclosed; viewportreset/aboutblank verified. Initialhangservercleanup repaired in temporaryharnesscloseAllConnections, no productcodechange."
   ],
   "next": [
-    "Complete integration307 final local fullPlaywright/CUA then exact-head CI/DB recheck and merge without bypass",
-    "Complete M2 rollback/pagination review and final check/foundation/recovery; preserve13migrationorder",
-    "Freeze SND03 then run PUB05 Members UI in parallel with PUB04 M3; CE03 only on explicit actualbase and migrationlease",
-    "Continue all44projecttickets and SEQ-DIFF; keep external proof/release needs in operator-inputs.md"
+    "Merge frozen PR307 only after exact-head CI and Database success and current-main check",
+    "Complete M3 foundation/browser; preserve M2 before M3 merge order",
+    "Freeze PUB05 after scoped independent review, integrate verified parents, then browser acceptance; CE03 M4 follows actual M3 frontier",
+    "Continue all 44 project tickets and SEQ-DIFF; external proof/release needs stay in operator-inputs.md"
   ],
   "operatorInputs": "docs/plans/outreach/operator-inputs.md",
   "integrationBatch": {
     "branch": "feat/outreach-contracts-integration",
     "path": "/private/tmp/provena-outreach-baseline-current",
-    "base": "a14ed0b0845ab9aadccbefc8fa23ca8c9ae11af4",
-    "head": "26ade0ea0ee6aa1d6c27c6bf942aae8eb5a66a6a",
+    "base": "6d80c3cc20720925a9eab696faaa2062e1e7cb17",
+    "head": "a39d64dfcd5ca71e86ca814fa3559257d9c28941",
     "pr": 307,
     "included": ["CE-01", "CE-02", "CE-12", "SND-01", "SND-02", "SEQ-DIFF"],
-    "status": "Frozen six-ticket scope. ExactCI/DB green on26ade; fullcheckgreen26ade. Finalnormal CUA journey passed includingreloadv2. Two-file320px/200%text defect reproduced and repaired with12combination regression, independentreviewclear; final fullPlaywright running91646; repair source uncommittedinI+SEQ and requires finalfullcheck/currentCI.",
-    "log": "/private/tmp/provena-outreach-integration-check.log",
+    "status": "Frozen six-ticket batch. Final pnpm check passed at a39; full Playwright 129 production + 1 development passed, followed by 9 affected browser cases after main PR308. CUA diff/confirm/reload journey passed; 12 viewport/theme/text-size regression combinations passed. Current Database 34085238443 passed; CI 34085238433 pending.",
+    "log": "/private/tmp/provena-outreach-integration-check-final.log",
     "browserLog": "/private/tmp/provena-outreach-integration-e2e-final.log",
     "cuaLog": "/private/tmp/provena-outreach-integration-cua-final.log"
   }
