@@ -245,6 +245,72 @@ describe("Inngest serve route", () => {
     }
   });
 
+  it("gives each enrichment worker exactly one trigger no other function shares", async () => {
+    // The registry is the only place a second runnable entry point could appear,
+    // and an enrichment worker holds the composed Crust capability. Counting
+    // triggers cannot see a duplicate registration, so pin the descriptors.
+    const registrations: {
+      functions: {
+        id: string;
+        triggers: { cron?: string; event?: string }[];
+      }[];
+    }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: RequestInit) => {
+        registrations.push(JSON.parse(String(init?.body)));
+        return Response.json({ ok: true });
+      }),
+    );
+
+    try {
+      await PUT(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", { method: "PUT" }),
+        undefined,
+      );
+
+      const registered = registrations[0]?.functions ?? [];
+      expect(
+        registered
+          .filter(({ id }) => id.includes("enrich"))
+          .map(({ id, triggers }) => [id, triggers])
+          .sort(),
+      ).toEqual([
+        [
+          "provena-workflows-enrich-campaign-member-v1",
+          [{ event: "provena/campaign-member.enrich.requested.v1" }],
+        ],
+        [
+          "provena-workflows-enrich-campaign-member-v1-failure",
+          [
+            {
+              event: "inngest/function.failed",
+              expression:
+                "event.data.function_id == 'provena-workflows-enrich-campaign-member-v1'",
+            },
+          ],
+        ],
+        [
+          "provena-workflows-enrich-publication-v1",
+          [{ event: "provena/publication.enrich.requested.v1" }],
+        ],
+      ]);
+      for (const name of [
+        "provena/campaign-member.enrich.requested.v1",
+        "provena/publication.enrich.requested.v1",
+      ])
+        expect(
+          registered
+            .filter(({ triggers }) =>
+              triggers.some((trigger) => trigger.event === name),
+            )
+            .map(({ id }) => id),
+        ).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("returns a fixed unavailable response when runtime config is invalid", async () => {
     vi.mocked(loadWorkflowsConfig).mockImplementationOnce(() => {
       throw new Error("INNGEST_SIGNING_KEY=secret");
