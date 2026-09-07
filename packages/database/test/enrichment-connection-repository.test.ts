@@ -49,21 +49,19 @@ const summary = {
 
 describe("M5 connection repositories", () => {
   it("passes exact stable reserve token, correlation and original request time once", async () => {
-    const query = vi
-      .fn()
-      .mockResolvedValue([
-        {
-          result: {
-            outcome: "admitted",
-            lease: {
-              connectionId: connection,
-              probeToken: token,
-              startedAt: at,
-              expiresAt: "2026-09-07T10:00:30.000Z",
-            },
+    const query = vi.fn().mockResolvedValue([
+      {
+        result: {
+          outcome: "admitted",
+          lease: {
+            connectionId: connection,
+            probeToken: token,
+            startedAt: at,
+            expiresAt: "2026-09-07T10:00:30.000Z",
           },
         },
-      ]);
+      },
+    ]);
     const port = createEnrichmentDiscoveryProbeRepository(
       query,
       () => new Date(at),
