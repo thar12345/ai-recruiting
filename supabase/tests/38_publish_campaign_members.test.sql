@@ -241,9 +241,9 @@ select pg_temp.pub_id(39200+n),pg_temp.pub_id(38411),pg_temp.pub_id(38511),pg_te
     else '2026-09-06T00:00:00Z'::timestamptz end,
   private.campaign_publication_request_hash(array(select candidacy_id from pub_ordering where batch_slot=n order by candidacy_id))
 from pg_catalog.generate_series(1,4) as batches(n);
-insert into app.contact_methods(id,person_id,kind,classification,value,normalized_value,verification_status,first_seen_at,last_seen_at)
+insert into app.contact_methods(id,person_id,kind,classification,value,normalized_value,verification_status,verified_at,first_seen_at,last_seen_at)
   select pg_temp.pub_id(39300+slot),person_id,'email','personal','synthetic-ordering@example.test',
-    'synthetic-ordering@example.test','verified',now(),now() from pub_ordering where status='email_eligible';
+    'synthetic-ordering@example.test','verified',now(),now(),now() from pub_ordering where status='email_eligible';
 insert into app.campaign_memberships(id,campaign_id,campaign_version_id,publication_batch_id,candidacy_id,role_id,person_id,
   status,selected_contact_method_id,published_at,linkedin_only_at,blocked_reason)
 select member_id,pg_temp.pub_id(38411),pg_temp.pub_id(38511),pg_temp.pub_id(39200+batch_slot),candidacy_id,pg_temp.pub_id(38111),person_id,
