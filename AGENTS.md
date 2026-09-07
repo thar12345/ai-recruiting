@@ -224,15 +224,22 @@ dialog performs.
 The protected Publish command now exists in PostgreSQL, but has no public web
 action. `private.publish_campaign_members` locks approval and contact-safety
 operands, checks exact-current client review, and writes one immutable batch,
-eligible memberships, membership-sourced pipeline events and one IDs-only
+memberships awaiting enrichment, membership-sourced pipeline events and one IDs-only
 enrichment outbox intent atomically. Exact selection replay returns the prior
 batch; a changed selection under the same key is refused. The transition command
 requires the matching Membership source before a Candidacy can become published.
 Ready, Members and batch reads are active-Member scoped, and the Members adapter
 coordinates one repeatable-read, read-only connection with savepoints for
 independently unavailable reads. Counts and batch summaries remain available
-independently of page rows. Per-Member batch dismissal preserves history. No
-production candidate creation command, enrichment consumer or Publish button is wired yet.
+independently of page rows. The Outreach Members card reads that protected
+snapshot in its own loading/failure boundary, with 50-row pages, complete
+campaign totals and persisted batch/exclusion history. Per-Member batch dismissal
+survives reload and preserves that history. Pending rows refresh every twenty
+seconds while the tab is visible, with automatic refresh paused behind dialogs,
+sheets or a batch-dismissal write. Unavailable enrichment, export and sending
+detail stays labelled unavailable. Archived history is readable without mutation
+controls. No production candidate creation command, enrichment consumer or
+Publish button is wired yet.
 
 ### Roles home and the Role overview
 

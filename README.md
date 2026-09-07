@@ -392,11 +392,15 @@ share bounded identifier normalization, and suppression finds all matching
 Persons while keeping Membership changes Company scoped. The dormant Person-wide
 enrollment cascade awaits Sending's scoped replacement before consumers ship. The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,
-eligible Memberships, Membership-sourced pipeline events and an IDs-only
-enrichment intent. Its Ready/Members/batch reads share one repeatable-read,
-read-only adapter snapshot; optional reads have independent savepoints, and
-counts do not depend on a populated page. Batch dismissals are per Member and
-preserve history. There is still no public Publish action, production candidate
+Memberships awaiting enrichment, Membership-sourced pipeline events and an IDs-only
+enrichment intent. Its Members and batch reads share one repeatable-read,
+read-only adapter snapshot; optional sibling reads have independent savepoints.
+The Ready pool is a separate protected read. Counts do not depend on a populated page. The Outreach Members card now reads
+that stored snapshot with 50-row pagination, complete totals and batch/exclusion
+history. Its per-Member dismissal survives reload and preserves history. Pending
+members refresh every twenty seconds while visible, pausing behind dialogs and
+sheets. Missing sibling details are explicitly unavailable, and archived history
+has no mutation controls. There is still no public Publish action, production candidate
 creation command, enrichment consumer or sending path. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
