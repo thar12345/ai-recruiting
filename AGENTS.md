@@ -390,7 +390,12 @@ each row links by slug to its existing Company detail and Brain page.
 The Company page suppression card and its modal persist: adding and revoking a
 person writes through `private.apply_company_suppression` and
 `private.revoke_company_suppression`, and the matching check reads
-`private.find_active_company_suppressions`. The Company page's sending register
+`private.find_active_company_suppressions`. Applying suppression sets both the
+blocked Membership status and `blocked_reason = 'suppressed'`. Dormant Campaign
+Memberships now enforce the five closed blocked reasons and a cleared selection
+for `email_bounced`; the two unused personalization columns are removed. No
+Publish command, enrichment consumer or send path is activated by those checks.
+The Company page's sending register
 is a read-only projection of the same stored domains and mailboxes the Outreach
 tab sets up; setup belongs to a Role, so the register records and never orders.
 
