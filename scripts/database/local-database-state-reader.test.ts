@@ -12,8 +12,8 @@ import { verifyLocalDatabaseState } from "./local-database-state.js";
 import type { MigrationFile } from "./migration-contract.js";
 import { MINIMUM_RUNTIME_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
 
-const version = MINIMUM_RUNTIME_SCHEMA_REVISION;
-const minimumRuntimeVersion = MINIMUM_RUNTIME_SCHEMA_REVISION;
+const version: string = MINIMUM_RUNTIME_SCHEMA_REVISION;
+const minimumRuntimeVersion: string = MINIMUM_RUNTIME_SCHEMA_REVISION;
 const name = "fence_role_brain_diff_workers";
 const statements = ["select 1", "select 'é'"] as const;
 const plantedSecret = "planted-sensitive-database-value";
