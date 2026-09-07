@@ -705,6 +705,13 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
   before `pnpm test:e2e` or after a reset: the browser fixtures leave companies
   owned by synthetic Members whose auth identities the restore clears, and the
   drill then fails on a foreign key rather than on anything the change did.
+- Run `pnpm local:setup` again before `pnpm test:e2e` whenever the drill or a
+  bare `pnpm db:reset` has run since the last setup. Neither creates the
+  `provena_web_login` and `provena_worker_login` roles, and the drill clears
+  them, so the web app cannot reach the database and every browser test fails
+  in `findActiveMember` with `RuntimeDatabaseError` rather than on the change.
+  Run `pnpm db:test` before the browser suite too, or reset between them: the
+  browser fixtures leave rows that the pgTAP suites read as unexpected state.
 - For documentation-only changes, run Prettier on touched files, run
   `git diff --check`, and verify changed links, paths, commands, and status claims.
 
