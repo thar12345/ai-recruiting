@@ -522,7 +522,7 @@ exception when data_exception then return null;
 end
 $function$;
 
-create function private.claim_enrichment_attempt(p_work_item_id uuid,p_expected_generation bigint,p_expected_claim_token uuid,p_correlation_id uuid)
+create function private.claim_enrichment_attempt(p_work_item_id uuid,p_expected_generation bigint,p_expected_delivery_ordinal bigint,p_expected_claim_token uuid,p_correlation_id uuid)
 returns jsonb language plpgsql security definer set search_path = '' as $function$
 declare
   work app.enrichment_work_items%rowtype; member app.campaign_memberships%rowtype; batch app.campaign_publication_batches%rowtype;
@@ -532,7 +532,7 @@ declare
   now_value timestamptz:=pg_catalog.clock_timestamp(); wait_at timestamptz; wait_code text; halt_code text;
   attempt_id uuid; token uuid; permit_id uuid; attempt_number_value integer; effect record; admission_count integer; budget_at timestamptz; proof jsonb; effective_spacing integer;
 begin
-  if p_work_item_id is null or p_expected_generation is null or p_expected_generation not between 0 and 9007199254740991 or p_correlation_id is null then
+  if p_work_item_id is null or p_expected_generation is null or p_expected_generation not between 0 and 9007199254740991 or p_expected_delivery_ordinal is null or p_expected_delivery_ordinal not between 0 and 9007199254740991 or p_correlation_id is null then
     raise exception using errcode='22023',message='Invalid enrichment claim.'; end if;
   select * into policy from app.enrichment_policy where singleton;
   if not found then return pg_catalog.jsonb_build_object('outcome','unavailable'); end if;
@@ -542,7 +542,7 @@ begin
   select * into batch from app.campaign_publication_batches where id=work.publication_batch_id;
   intent:=private.load_enrichment_intent(batch.id,work.request_outbox_id);
   if intent->>'outcome'<>'available' or batch.enrichment_generation<>p_expected_generation or work.generation<>p_expected_generation
-    or work.claim_token is distinct from p_expected_claim_token then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
+    or work.delivery_ordinal<>p_expected_delivery_ordinal or work.claim_token is distinct from p_expected_claim_token then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
   if work.state='processing' then
     return pg_catalog.jsonb_build_object('outcome','reconciliation_required','workItemId',work.id,'fence',
       pg_catalog.jsonb_build_object('attemptId',work.current_attempt_id,'expectedGeneration',work.generation,'claimToken',work.claim_token));
@@ -1337,10 +1337,10 @@ revoke all privileges on function private.enrichment_admission_proof(jsonb,times
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_backup;
 
-revoke all privileges on function private.claim_enrichment_attempt(uuid,bigint,uuid,uuid)
+revoke all privileges on function private.claim_enrichment_attempt(uuid,bigint,bigint,uuid,uuid)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_backup;
-grant execute on function private.claim_enrichment_attempt(uuid,bigint,uuid,uuid) to provena_worker;
+grant execute on function private.claim_enrichment_attempt(uuid,bigint,bigint,uuid,uuid) to provena_worker;
 
 revoke all privileges on function private.enrichment_json_keys(jsonb,text[])
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,

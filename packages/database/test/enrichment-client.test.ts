@@ -64,6 +64,7 @@ const cases: readonly Case[] = [
       db.claimEnrichmentAttempt({
         workItemId: id,
         expectedGeneration: 0,
+        expectedDeliveryOrdinal: 0,
         expectedClaimToken: null,
         correlationId: token,
       }),

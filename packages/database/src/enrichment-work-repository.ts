@@ -52,7 +52,7 @@ export function createEnrichmentWorkRepository(
       return enrichmentResult(
         () => execute`select private.claim_enrichment_attempt(
           ${command.workItemId}::uuid, ${command.expectedGeneration}::bigint,
-          ${command.expectedClaimToken}::uuid, ${command.correlationId}::uuid) as result`,
+          ${command.expectedDeliveryOrdinal}::bigint, ${command.expectedClaimToken}::uuid, ${command.correlationId}::uuid) as result`,
         parseClaimEnrichmentAttemptResult,
         (result) =>
           !("fence" in result) ||

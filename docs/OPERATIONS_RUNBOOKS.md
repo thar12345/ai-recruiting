@@ -1074,6 +1074,40 @@ generations are the hard limit. During rollback, pause the A2 dispatcher and
 generator before applying a compatible forward runtime because revision
 `20260904180000` advances the database runtime floor.
 
+### Contact Enrichment ledger recovery and release
+
+Revision `20260907053807` adds local protected enrichment work and raises the
+worker minimum and database runtime floor. It does not activate Crust or
+register an enrichment worker. Hosted migration and activation require the
+separate release authority and verified target. The historical empty-staging
+exception in `provision-hosted-database` still permits only
+`20260827114317` → `20260904200000`; its flag cannot authorize this new floor.
+Prepare and review the M4-specific runtime transition before any hosted apply.
+The old runtime must fail readiness after the floor advances; a rollback needs
+a compatible forward runtime and preserved work/effect history, not a lowered
+floor or deleted attempts.
+
+Recovery exports enrichment work, immutable attempts and the singleton call
+gate, including permits and cooldown. The gate is created lazily after locking
+and is never seeded over restored evidence. `enrichment_policy` is
+migration-recreated, as the current Sending policy is: restore reinstates the
+checked defaults. Before activation, review and reapply approved policy tuning
+and a proven credit price/currency through the separately authorized operator
+procedure. Missing price is unknown monetary cost, never zero. Historical
+attempt credits and money remain immutable exported evidence.
+
+M4 admission requires the strict
+`provider_connections.config_json.contactEnrichmentAdmissionV1` proof: explicit
+endpoint, personal-email and per-address-status grants, canonical observed and
+expiry times, and a positive lifetime of at most fifteen minutes. M5 will own its
+writer and must clear it after incomplete, failed or billed discovery. Unknown
+credits can remain null; known zero credits hold work. Known zero RPM waits
+without a call, and positive observed limits can only tighten the stored global
+spacing. The fifteen-minute proof lifetime is a conservative local admission
+lease, not a provider guarantee. Retain revoked state and unrelated connection
+configuration. Restoring a proof does not grant release or live-call authority;
+verify current account evidence and all external gates before activation.
+
 ### Company Brain provider compatibility and canary fixture
 
 As checked on September 5, 2026, the public

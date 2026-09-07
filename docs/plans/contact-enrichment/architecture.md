@@ -243,8 +243,14 @@ progress, dispatch counts or ambiguity allowance. Event ids alone prove no
 committed Publish. A late event for an older generation is a no-op.
 
 `private.claim_enrichment_attempt(work_item_id, expected_generation,
-expected_claim_token, correlation_id)` admits or resumes work under the locks
-above. It first rechecks canonical intent/generation, batch halt, Company/Role
+expected_delivery_ordinal, expected_claim_token, correlation_id)` admits or
+resumes work under the locks above. The mandatory delivery ordinal is checked
+inside that same transaction before recording a claim or changing recovery
+state. A preceding transport acknowledgement is insufficient: recovery may
+issue a successor between acknowledgement and admission. This execution
+clarification (2026-09-07) preserves the existing delayed-delivery fence without
+changing the migration owner or paid-call budget. The command rechecks canonical
+intent/generation, batch halt, Company/Role
 lifecycle, Role publication order, membership status, Company suppression
 (person, normalized LinkedIn URL and stored emails), then fresh verified reuse.
 A suppression match blocks with `suppressed`, clears selection and records one

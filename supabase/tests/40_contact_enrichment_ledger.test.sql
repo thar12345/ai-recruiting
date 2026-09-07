@@ -122,15 +122,15 @@ select ok(value->'nextWorkItemId'<>'null'::jsonb,'bounded enumeration truthfully
 set local role provena_migrator;
 insert into ce_results select 'later-work',jsonb_build_object('id',id) from app.enrichment_work_items where campaign_membership_id=pg_temp.ce_id(1202);
 set local role provena_worker;
-select is(private.claim_enrichment_attempt((value->>'id')::uuid,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','publication_order','later same-Role member waits behind the earlier pending member') from ce_results where name='later-work';
+select is(private.claim_enrichment_attempt((value->>'id')::uuid,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','publication_order','later same-Role member waits behind the earlier pending member') from ce_results where name='later-work';
 set local role provena_migrator;
 insert into app.contact_methods(id,person_id,kind,classification,value,normalized_value,verification_status,verified_at,first_seen_at,last_seen_at)
   select pg_temp.ce_id(44),person_id,'email','personal','fresh@example.test','fresh@example.test','verified',now()-interval '1 day',now()-interval '1 day',now() from ce_cases where slot=4;
 set local role provena_worker;
-select is(private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30))#>>'{workState,state}','completed','fresh verified reuse completes without provider admission') from ce_cases where slot=4;
-insert into ce_results select 'paid',private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30)) from ce_cases where slot=5;
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,state}','completed','fresh verified reuse completes without provider admission') from ce_cases where slot=4;
+insert into ce_results select 'paid',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30)) from ce_cases where slot=5;
 select is(value->>'outcome','admitted','a verified current proof permits one durable admission') from ce_results where name='paid';
-select is(private.claim_enrichment_attempt((value->>'workItemId')::uuid,0,(value#>>'{fence,claimToken}')::uuid,pg_temp.ce_id(30))->>'outcome','reconciliation_required','repeated claim is never another network admission') from ce_results where name='paid';
+select is(private.claim_enrichment_attempt((value->>'workItemId')::uuid,0,0,(value#>>'{fence,claimToken}')::uuid,pg_temp.ce_id(30))->>'outcome','reconciliation_required','repeated claim is never another network admission') from ce_results where name='paid';
 select is(private.complete_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,pg_temp.ce_id(99),pg_temp.ce_success('paid@example.test'),pg_temp.ce_id(30))->>'outcome','stale','a stale completion token writes nothing') from ce_results where name='paid';
 select is(private.complete_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,(value#>>'{fence,claimToken}')::uuid,pg_temp.ce_success('paid@example.test'),pg_temp.ce_id(30))#>>'{workState,state}','completed','attempt, effect and verified personal selection settle together') from ce_results where name='paid';
 select is(private.complete_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,(value#>>'{fence,claimToken}')::uuid,pg_temp.ce_success('paid@example.test'),pg_temp.ce_id(30))->>'outcome','replayed','successful settlement replay does not rewrite evidence') from ce_results where name='paid';
@@ -151,7 +151,7 @@ insert into app.contact_methods(id,person_id,kind,classification,value,normalize
   values(pg_temp.ce_id(46),pg_temp.ce_id(6101),'email','personal','protected@example.test','protected@example.test','verified',now()-interval '91 days',now()-interval '91 days',now()-interval '91 days');
 update app.campaign_memberships set status='email_eligible',selected_contact_method_id=pg_temp.ce_id(46) where id=pg_temp.ce_id(19201);
 set local role provena_worker;
-insert into ce_results select 'protected',private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30)) from ce_cases where slot=6;
+insert into ce_results select 'protected',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30)) from ce_cases where slot=6;
 select is(value->>'outcome','admitted','an old selected verification does not qualify for freshness reuse') from ce_results where name='protected';
 select is(private.complete_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,(value#>>'{fence,claimToken}')::uuid,pg_temp.ce_success('protected@example.test','catch_all'),pg_temp.ce_id(30))#>>'{workState,reasonCode}','unverified','catch-all does not become a paid hit from protected stored status') from ce_results where name='protected';
 set local role provena_migrator;
@@ -161,19 +161,19 @@ select is((select status::text from app.campaign_memberships where id=pg_temp.ce
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 update app.provider_connections set config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()||'{"effectiveRateLimitRpm":0}') where id=pg_temp.ce_id(40);
 set local role provena_worker;
-select is(private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_cooldown','zero observed RPM closes admission without division by zero') from ce_cases where slot=11;
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_cooldown','zero observed RPM closes admission without division by zero') from ce_cases where slot=11;
 set local role provena_migrator;
 select is((select count(*)::integer from app.enrichment_attempts where campaign_membership_id=pg_temp.ce_id(11201)),0,'zero-RPM wait creates no paid attempt');
 update app.provider_connections set config_json='{}' where id=pg_temp.ce_id(40);
 set local role provena_worker;
-select is(private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_unavailable','connected alone cannot replace explicit field-grant proof') from ce_cases where slot=3;
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_unavailable','connected alone cannot replace explicit field-grant proof') from ce_cases where slot=3;
 set local role provena_migrator;
 update app.provider_connections set config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
 update app.roles set status='archived' where id=pg_temp.ce_id(10001);
 set local role provena_worker;
-select is(private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','role_inactive','archived Role holds work before admission') from ce_cases where slot=10;
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','role_inactive','archived Role holds work before admission') from ce_cases where slot=10;
 select is(private.halt_enrichment_batch(batch_id,0,'provider_discovery_billed',pg_temp.ce_id(30))->>'outcome','halted','billed discovery is an explicit batch halt') from ce_cases where slot=18;
-select is(private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_discovery_billed','charged discovery is never mislabeled as an entitlement fault') from ce_cases where slot=18;
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_discovery_billed','charged discovery is never mislabeled as an entitlement fault') from ce_cases where slot=18;
 
 -- Zero-work recovery proves and binds the canonical business intent, then
 -- reserves a new transport ordinal without inventing another outbox event.
@@ -242,8 +242,8 @@ select is((select count(*)::integer from app.enrichment_attempts where campaign_
 -- Missing identifier is an audited no-call failure, not an artificial attempt.
 delete from app.person_identifiers where person_id=(select person_id from ce_cases where slot=13);
 set local role provena_worker;
-select is(private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','missing_identifier','missing profile identifier fails before admission') from ce_cases where slot=13;
-select private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30)) from ce_cases where slot=13;
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','missing_identifier','missing profile identifier fails before admission') from ce_cases where slot=13;
+select private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30)) from ce_cases where slot=13;
 set local role provena_migrator;
 select is((select count(*)::integer from app.audit_events where action='enrichment.work_failed' and resource_id=(select work_id from ce_cases where slot=13)),1,'missing identifier and replay append only one no-call audit');
 
@@ -252,7 +252,7 @@ update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
 insert into ce_results values('mixed-response',jsonb_set(jsonb_set(pg_temp.ce_success('mixed@example.test'),'{value,unrecognizedStatusCount}','1'),'{value,personalObservations}',
   (pg_temp.ce_success('mixed@example.test')#>'{value,personalObservations}')||jsonb_build_array(jsonb_build_object('emailAddress','unknown@example.test','normalizedValue','unknown@example.test','providerStatus','unrecognized','verification','unverified'))));
 set local role provena_worker;
-insert into ce_results select 'mixed',private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30)) from ce_cases where slot=16;
+insert into ce_results select 'mixed',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30)) from ce_cases where slot=16;
 select is(private.complete_enrichment_attempt((claim.value#>>'{fence,attemptId}')::uuid,0,(claim.value#>>'{fence,claimToken}')::uuid,response.value,pg_temp.ce_id(30))#>>'{workState,state}','completed','known deliverable is selected despite a separate unknown status') from ce_results as claim cross join ce_results as response where claim.name='mixed' and response.name='mixed-response';
 set local role provena_migrator;
 select is((select (after_json->>'unrecognizedStatusCount')::integer from app.audit_events where resource_type='enrichment_attempt' and resource_id=(select (value#>>'{fence,attemptId}')::uuid from ce_results where name='mixed')),1,'safe unknown-status tally survives a deliverable summary status');
@@ -282,7 +282,7 @@ $fn$;
 select pg_temp.ce_past_attempt(12,n) from generate_series(1,5) as attempts(n);
 select pg_temp.ce_past_attempt(14,1,true);
 set local role provena_worker;
-select is(private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','retry_budget','five possible calls across the rolling window prevent admission') from ce_cases where slot=12;
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','retry_budget','five possible calls across the rolling window prevent admission') from ce_cases where slot=12;
 insert into ce_results values('expired-owner',private.recover_enrichment_work(1,100,pg_temp.ce_id(30)));
 set local role provena_migrator;
 select ok((select status='failed' and error_code='ambiguous' and provider_credits_used is null from app.enrichment_attempts where id=pg_temp.ce_id(501401)),'expired abandoned attempt becomes fenced unknown-cost ambiguity');
@@ -300,7 +300,7 @@ select pg_temp.ce_past_attempt(7,1,false,'ambiguous');
 update app.enrichment_work_items set ambiguity_replacements_used=1 where id=(select work_id from ce_cases where slot=7);
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
-insert into ce_results select 'second-ambiguity',private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30)) from ce_cases where slot=7;
+insert into ce_results select 'second-ambiguity',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30)) from ce_cases where slot=7;
 select is(value->>'outcome','admitted','one replacement may be admitted after an earlier ambiguous attempt') from ce_results where name='second-ambiguity';
 select is(private.fail_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,(value#>>'{fence,claimToken}')::uuid,
   '{"outcome":"ambiguous","errorCode":"provider_unavailable","dispatched":true,"metadata":{"creditsUsed":null,"requestId":null,"retryAfterMs":null,"rateRemaining":null}}',pg_temp.ce_id(30))#>>'{workState,state}',
@@ -322,7 +322,7 @@ update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
 -- An exception at the final audit boundary rolls back contact, membership,
 -- attempt, provider effect and permit release together.
 set local role provena_worker;
-insert into ce_results select 'rollback',private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30)) from ce_cases where slot=17;
+insert into ce_results select 'rollback',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30)) from ce_cases where slot=17;
 set local role provena_migrator;
 create function pg_temp.ce_reject_settlement_audit() returns trigger language plpgsql as $fn$
 begin
@@ -356,7 +356,7 @@ select private.register_enrichment_work(batch_id,request_id,0) from ce_cases whe
 set local role provena_migrator;
 update ce_cases as fixture set work_id=work.id from app.enrichment_work_items as work where fixture.slot=20 and work.campaign_membership_id=fixture.member_id;
 set local role provena_worker;
-insert into ce_results select 'suppressed-inflight',private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30)) from ce_cases where slot=20;
+insert into ce_results select 'suppressed-inflight',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30)) from ce_cases where slot=20;
 set local role provena_web;
 select * from private.apply_company_suppression(pg_temp.ce_id(11),pg_temp.ce_id(1),pg_temp.ce_id(20),'Synthetic blocked Person','manual','manual',
   '[{"kind":"linkedin_url","rawValue":"https://www.linkedin.com/in/ce-20-1","normalizedValue":"linkedin.com/in/ce-20-1"}]',now(),pg_temp.ce_id(30));
@@ -377,11 +377,44 @@ select private.register_enrichment_work(batch_id,request_id,0) from ce_cases whe
 set local role provena_migrator;
 update ce_cases as fixture set work_id=work.id from app.enrichment_work_items as work where fixture.slot=21 and work.campaign_membership_id=fixture.member_id;
 set local role provena_worker;
-insert into ce_results select 'bounced',private.claim_enrichment_attempt(work_id,0,null,pg_temp.ce_id(30)) from ce_cases where slot=21;
+insert into ce_results select 'bounced',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30)) from ce_cases where slot=21;
 select is(private.complete_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,(value#>>'{fence,claimToken}')::uuid,pg_temp.ce_success('bounced@example.test'),pg_temp.ce_id(30))#>>'{workState,state}',
   'miss','a previously bounced address is ineligible even when returned deliverable') from ce_results where name='bounced';
 set local role provena_migrator;
 select ok((select verification_status='invalid' and invalidated_at=now()-interval '1 day' and invalid_reason='bounced' from app.contact_methods where id=pg_temp.ce_id(47)),'first invalidation evidence is unchanged');
+
+
+-- A real processing claim that enters a durable wait is not lost fanout.
+-- Both acknowledged and unacknowledged transports receive a fresh reservation
+-- when due, without consuming missing-claim or paid ambiguity allowances.
+select pg_temp.ce_fixture(22);
+select pg_temp.ce_fixture(23);
+set local role provena_worker;
+select private.register_enrichment_work(batch_id,request_id,0) from ce_cases where slot in(22,23) order by slot;
+set local role provena_migrator;
+update ce_cases as fixture set work_id=work.id from app.enrichment_work_items as work where fixture.slot in(22,23) and work.campaign_membership_id=fixture.member_id;
+update app.provider_connections set config_json='{}' where id=pg_temp.ce_id(40);
+set local role provena_worker;
+insert into ce_results select 'claimed-wait-'||slot,private.reserve_enrichment_delivery(jsonb_build_object('kind','child','workItemId',work_id,'membershipId',member_id,'generation',0,'requestOutboxId',request_id),0,pg_temp.ce_id(30)) from ce_cases where slot in(22,23) order by slot;
+select is(private.acknowledge_enrichment_delivery(value#>'{reservation,target}',0,pg_temp.ce_id(30))->>'outcome','acknowledged','first claimed-wait scenario has a transport acknowledgement') from ce_results where name='claimed-wait-22';
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_unavailable','real claim enters a non-paid wait for scenario '||slot) from ce_cases where slot in(22,23) order by slot;
+set local role provena_migrator;
+select ok((select last_claimed_delivery_ordinal=0 and last_claimed_at is not null and dispatch_acknowledged_at is not null from app.enrichment_work_items where id=(select work_id from ce_cases where slot=22)),'acknowledged wait records a real processing claim');
+select ok((select last_claimed_delivery_ordinal=0 and last_claimed_at is not null and dispatch_acknowledged_at is null from app.enrichment_work_items where id=(select work_id from ce_cases where slot=23)),'unacknowledged wait also records its real processing claim');
+update app.enrichment_work_items set next_eligible_at=now()-interval '1 minute',recovery_at=now()-interval '1 minute' where id in(select work_id from ce_cases where slot in(22,23));
+set local role provena_worker;
+insert into ce_results values('claimed-waits-recovered',private.recover_enrichment_work(1,100,pg_temp.ce_id(31)));
+select is((select count(*)::integer from ce_results as result cross join lateral jsonb_array_elements(result.value->'childDeliveries') as delivery(value)
+  where result.name='claimed-waits-recovered' and delivery.value#>>'{target,workItemId}' in(select work_id::text from ce_cases where slot in(22,23))),2,'both due claimed waits emit a new bounded child reservation');
+select is(private.acknowledge_enrichment_delivery(value#>'{reservation,target}',0,pg_temp.ce_id(30))->>'outcome','stale','old callback is stale after claimed-wait renewal: '||name) from ce_results where name in('claimed-wait-22','claimed-wait-23') order by name;
+-- The completed recovery is the barrier between old acknowledgement and admission.
+-- Repeating the successor correlation cannot substitute for its ordinal fence.
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(31))->>'outcome','stale','old child cannot claim the recovered successor even with its correlation: '||slot) from ce_cases where slot in(22,23) order by slot;
+set local role provena_migrator;
+select ok((select state='waiting' and delivery_ordinal=1 and delivery_correlation_id=pg_temp.ce_id(31) and dispatch_acknowledged_at is null and last_claimed_delivery_ordinal=0 and recovery_count=0 and ambiguity_replacements_used=0
+  from app.enrichment_work_items where id=fixture.work_id),'claimed wait renews ordinal/correlation without lost-fanout or ambiguity debit: '||fixture.slot) from ce_cases as fixture where slot in(22,23) order by slot;
+select is((select count(*)::integer from app.enrichment_attempts where campaign_membership_id in(select member_id from ce_cases where slot in(22,23))),0,'claimed-wait renewal creates no admitted attempt');
+update app.provider_connections set config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
 
 set constraints all immediate;
 select * from finish();
