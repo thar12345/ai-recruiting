@@ -254,6 +254,35 @@ export type CampaignSequenceDraftView = Readonly<{
   stepPosition: number | null;
 }>;
 
+/**
+ * What pausing and resuming a campaign need, without either card holding the
+ * other half's view. Both operands are the sequence half's: the campaign row
+ * and the version the resume fences on, so the Launch card takes this rather
+ * than re-reading a campaign the sending projection describes at a different
+ * moment.
+ */
+export type CampaignControlTarget = Readonly<{
+  campaignId: string;
+  /** Decimal string; empty when the projection carried no lock version. */
+  lockVersion: string;
+  roleId: string;
+  /** Null when no current version could be read, which refuses the resume. */
+  versionId: string | null;
+}>;
+
+/** Null when there is no stored campaign, which leaves both controls absent. */
+export function toCampaignControlTarget(
+  view: CampaignSequenceView,
+): CampaignControlTarget | null {
+  if (view.campaignId === null) return null;
+  return Object.freeze({
+    campaignId: view.campaignId,
+    lockVersion: view.campaignLockVersion ?? "",
+    roleId: view.roleId,
+    versionId: view.currentVersionId,
+  });
+}
+
 export type CampaignSequenceData =
   | Readonly<{ status: "ready"; view: CampaignSequenceView }>
   | Readonly<{ status: "not_found" }>

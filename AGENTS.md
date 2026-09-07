@@ -38,6 +38,17 @@ counts; the Launch card uses them to distinguish an empty pool, enrichment in
 progress and published candidates without a verified email. This gate records
 local campaign state only; no send worker or provider activation is added.
 
+After the launch the Launch card reports the campaign row rather than a send: a
+launched, a paused and a stopped campaign are three separate states, an
+archived Role reads as stopped and withdraws every ordering and correction
+control on the tab, and the card names what is not recorded — release, send and
+delivery counts — instead of standing a zero or a cap in for it. Pause and
+Resume are real controls there, on `private.pause_campaign` and
+`private.resume_campaign`; the plain Resume carries no save and no tick, so a
+version nobody attested is refused as `client_review_required`. Suppression on
+the tab is a statement of the rule and a link to the Company page that owns the
+record; it holds no control of its own.
+
 A Role owns one live sending domain and up to three mailboxes on it, each
 mailbox carrying the person it sends as: a required first name, last name and
 title. Nothing is sent to Instantly as an account signature; Provena composes

@@ -205,7 +205,7 @@ describe("the derived Outreach tab state", () => {
       now,
     );
 
-  it("covers exactly the nine states the tab renders", () => {
+  it("covers exactly the eleven states the tab renders", () => {
     expect(outreachSetupStates).toEqual([
       "no_domain",
       "ordering",
@@ -216,6 +216,8 @@ describe("the derived Outreach tab state", () => {
       "ready",
       "published",
       "live",
+      "paused",
+      "stopped",
     ]);
   });
 
@@ -329,11 +331,23 @@ describe("the derived Outreach tab state", () => {
       },
     ],
     [
-      "live",
+      "paused",
       {
         campaignStatus: "paused",
         domainStatus: "ready",
         inboxes: [cold()],
+        memberCounts: { ...emptyMemberCounts, eligible: 22 },
+      },
+    ],
+    // `roles_archive_stops_campaign` archives the campaign of an archived
+    // Role, so this is what an archived Role's Outreach tab reads. Reporting
+    // it as ready or published would offer a launch the database refuses.
+    [
+      "stopped",
+      {
+        campaignStatus: "archived",
+        domainStatus: "ready",
+        inboxes: [warm()],
         memberCounts: { ...emptyMemberCounts, eligible: 22 },
       },
     ],

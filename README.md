@@ -159,7 +159,10 @@ with the same people, and refuse a launch whose warm-up, client-review or
 publication gates are unmet. Publication satisfies Launch only when at least
 one membership is email-eligible; the Launch card distinguishes no candidates,
 those still finding an email and those without a verified email using protected
-whole-campaign counts. Retiring is refused once a mailbox has sent and
+whole-campaign counts. Once a campaign is launched the same card reports the
+stored campaign state — launched, paused, or stopped because the Role was
+archived — and says plainly that no release, send or delivery is recorded,
+because none is. Retiring is refused once a mailbox has sent and
 while the Role's campaign is launched or paused. No mailbox stores a free-text
 signature and none is sent to Instantly: Provena composes the closing itself, as
 the sender's name over the title and the Company, through the one
@@ -208,8 +211,10 @@ edited copy opens a dialog first, showing an inline diff of the changed lines
 against the version the client last saw — computed in `packages/domain` from
 the typed step model, never stored, and deliberately not classified as trivial
 or significant, because whether a change is worth another call is the CPL's
-judgement. A live campaign carries one action, `private.pause_campaign`, and
-reads "Paused to edit — nothing is sending" once it is stopped. Saving while
+judgement. A launched campaign carries one action, `private.pause_campaign`, on the
+Sequence card and on the Launch card, and reads "Paused to edit — nothing is
+sending" on both once it is stopped; the Launch card resumes it again through
+`private.resume_campaign` with no save and no tick. Saving while
 paused is an ordinary save. The combined Save, mark reviewed & resume action
 opens that same diff against the exact reviewed version before either write,
 including proposed unsaved changes. Cancel writes nothing, and confirmation

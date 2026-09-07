@@ -1,8 +1,21 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 
 const sequence = englishMessages.Product.Outreach.sequence;
+
+/**
+ * The Sequence card, anchored on the disclosure only it carries.
+ *
+ * "Pause to edit" is one action on two surfaces -- the Launch card owns it once
+ * the campaign is launched, and the Sequence card keeps it as a shortcut -- so
+ * a specification about the Sequence card has to say which button it means.
+ */
+export function sequenceCard(page: Page): Locator {
+  return page.locator("[data-slot='card']").filter({
+    has: page.getByRole("button", { exact: true, name: sequence.toggle }),
+  });
+}
 
 /**
  * Take the manual path into the Sequence editor, if the card is offering the

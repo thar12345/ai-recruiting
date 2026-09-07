@@ -1,38 +1,25 @@
 "use client";
 
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { ShieldCheckIcon } from "lucide-react";
+import { ArrowRightIcon, ShieldCheckIcon } from "lucide-react";
+import type { Route } from "next";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { LaunchCard } from "@/features/outreach/components/launch-card";
+  LaunchCard,
+  LaunchStoppedCard,
+} from "@/features/outreach/components/launch-card";
 import { LaunchUnavailableCard } from "@/features/outreach/components/launch-unavailable-card";
 import {
   SendingSetupCard,
@@ -48,15 +35,24 @@ import {
   toCampaignPreviewSenders,
   type CampaignPreviewContext,
 } from "@/features/outreach/sequence-preview-model";
-import type { CampaignSequenceData } from "@/features/outreach/sequence-view-model";
+import {
+  toCampaignControlTarget,
+  type CampaignControlTarget,
+  type CampaignSequenceData,
+} from "@/features/outreach/sequence-view-model";
 import type { OutreachSendingData } from "@/features/outreach/sending-view-model";
+import type { RoleLifecycleStatus } from "@provena/domain";
 
-export type OutreachDialog = "order" | "suppression";
+export type OutreachDialog = "order";
 
 export type OutreachScreenProps = {
   /** The Company the Role belongs to, which the preview's closing names. */
   companyName: string;
+  /** Where suppression for this Company is actually added and revoked. */
+  companySlug: string;
   dialog?: OutreachDialog;
+  /** The Role's persisted lifecycle, which decides what may still be done. */
+  roleStatus: RoleLifecycleStatus;
   /** What `{role_title}` resolves to in the preview. */
   roleTitle: string;
   sequence: CampaignSequenceData;
@@ -66,9 +62,11 @@ export type OutreachScreenProps = {
 
 function SendingSetup({
   dialog,
+  roleArchived,
   sending,
 }: {
   dialog: OutreachDialog | undefined;
+  roleArchived: boolean;
   sending: OutreachSendingData;
 }) {
   if (sending.status === "unavailable") return <SendingSetupUnavailableCard />;
@@ -76,14 +74,27 @@ function SendingSetup({
   return (
     <SendingSetupCard
       openOrderDialog={dialog === "order"}
+      roleArchived={roleArchived}
       view={sending.view}
     />
   );
 }
 
-function Launch({ sending }: { sending: OutreachSendingData }) {
+function Launch({
+  control,
+  roleArchived,
+  sending,
+}: {
+  control: CampaignControlTarget | null;
+  roleArchived: boolean;
+  sending: OutreachSendingData;
+}) {
+  // An archived Role can be stated without the sending projection: the Role's
+  // own status is what stops the work, so an unreadable sending half still
+  // gets the truthful card rather than the "could not be checked" one.
+  if (roleArchived) return <LaunchStoppedCard />;
   if (sending.status !== "ready") return <LaunchUnavailableCard />;
-  return <LaunchCard view={sending.view} />;
+  return <LaunchCard control={control} view={sending.view} />;
 }
 
 // The two halves of the tab are loaded and refused independently: a sequence
@@ -101,94 +112,19 @@ function Sequence({
   return <SequenceCard preview={preview} view={sequence.view} />;
 }
 
-// Suppression remains a separate, inactive placeholder until its Role slice.
-const CAMPAIGN = { company: "Warp" } as const;
-
-function SuppressionDialog({ defaultOpen = false }: { defaultOpen?: boolean }) {
-  const t = useTranslations("Product.Outreach");
-
-  return (
-    <Dialog defaultOpen={defaultOpen}>
-      <DialogTrigger render={<Button variant="outline" size="sm" />}>
-        <ShieldCheckIcon data-icon="inline-start" aria-hidden="true" />
-        {t("actions.addSuppression")}
-      </DialogTrigger>
-      <DialogContent
-        className="sm:max-w-lg"
-        closeLabel={t("actions.closeDialog")}
-      >
-        <DialogHeader>
-          <DialogTitle>{t("dialogs.suppression.title")}</DialogTitle>
-          <DialogDescription>
-            {t("dialogs.suppression.description", {
-              company: CAMPAIGN.company,
-            })}
-          </DialogDescription>
-        </DialogHeader>
-
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="suppression-name">
-              {t("dialogs.suppression.fields.name")}
-            </FieldLabel>
-            <Input id="suppression-name" defaultValue="Chris Delgado" />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="suppression-email">
-              {t("dialogs.suppression.fields.email")}
-            </FieldLabel>
-            <Input
-              id="suppression-email"
-              defaultValue="chris.d@gmail.com"
-              type="email"
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="suppression-linkedin">
-              {t("dialogs.suppression.fields.linkedin")}
-            </FieldLabel>
-            <Input
-              id="suppression-linkedin"
-              placeholder={t("dialogs.suppression.fields.linkedinPlaceholder")}
-              type="url"
-            />
-            <FieldDescription>
-              {t("dialogs.suppression.fields.identifierDescription")}
-            </FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="suppression-reason">
-              {t("dialogs.suppression.fields.reason")}
-            </FieldLabel>
-            <Textarea
-              id="suppression-reason"
-              defaultValue="Client request — former Warp employee"
-            />
-          </Field>
-        </FieldGroup>
-
-        <Alert variant="warning">
-          <ShieldCheckIcon aria-hidden="true" />
-          <AlertTitle>{t("dialogs.suppression.noticeTitle")}</AlertTitle>
-          <AlertDescription>
-            {t("dialogs.suppression.noticeDescription")}
-          </AlertDescription>
-        </Alert>
-
-        <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("actions.cancel")}
-          </DialogClose>
-          <Button type="button" variant="destructive">
-            {t("dialogs.suppression.confirm")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function SuppressionCard({ dialog }: { dialog: OutreachDialog | undefined }) {
+/**
+ * Suppression is a Company record rather than a Role one, and the command that
+ * writes it lives on the Company page. This card states the rule and points at
+ * the surface that can act on it; it never offers a control that would do
+ * nothing, and it names the Role's own Company rather than a sample one.
+ */
+function SuppressionCard({
+  companyName,
+  companySlug,
+}: {
+  companyName: string;
+  companySlug: string;
+}) {
   const t = useTranslations("Product.Outreach");
 
   return (
@@ -196,36 +132,51 @@ function SuppressionCard({ dialog }: { dialog: OutreachDialog | undefined }) {
       <CardHeader>
         <CardTitle>{t("cards.suppression.title")}</CardTitle>
         <CardDescription>
-          {t("cards.suppression.description", {
-            company: CAMPAIGN.company,
-          })}
+          {t("cards.suppression.description", { company: companyName })}
         </CardDescription>
-        <CardAction>
-          <SuppressionDialog defaultOpen={dialog === "suppression"} />
-        </CardAction>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-3">
         <Alert variant="info">
           <ShieldCheckIcon aria-hidden="true" />
-          <AlertTitle>{t("dialogs.suppression.noticeTitle")}</AlertTitle>
+          <AlertTitle>{t("cards.suppression.noticeTitle")}</AlertTitle>
           <AlertDescription>
-            {t("dialogs.suppression.noticeDescription")}
+            {t("cards.suppression.noticeDescription")}
           </AlertDescription>
         </Alert>
+        <p className="text-sm text-muted-foreground">
+          {t("cards.suppression.manageDescription", { company: companyName })}
+        </p>
       </CardContent>
+      <CardFooter>
+        <Link
+          className={buttonVariants({ variant: "link" })}
+          href={`/companies/${companySlug}` as Route}
+        >
+          {t("cards.suppression.manageLink", { company: companyName })}
+          <ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
+        </Link>
+      </CardFooter>
     </Card>
   );
 }
 
 export function OutreachScreen({
   companyName,
+  companySlug,
   dialog,
   members,
+  roleStatus,
   roleTitle,
   sequence,
   sending,
 }: OutreachScreenProps) {
   const t = useTranslations("Product.Outreach");
+  const roleArchived = roleStatus === "archived";
+  // Pausing and resuming fence on the campaign row and the version the
+  // sequence half read, so the operands come from that half rather than from
+  // two reads of the same campaign taken a moment apart.
+  const control =
+    sequence.status === "ready" ? toCampaignControlTarget(sequence.view) : null;
   // The senders come from the sending half rather than the sequence, because a
   // mailbox belongs to the Role's domain. A sending read that failed leaves the
   // list empty, which is the same state as a Role with no mailbox yet: the
@@ -248,12 +199,27 @@ export function OutreachScreen({
         {t("title")}
       </h2>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-        <SendingSetup dialog={dialog} sending={sending} />
+        <SendingSetup
+          dialog={dialog}
+          roleArchived={roleArchived}
+          sending={sending}
+        />
         <Sequence preview={preview} sequence={sequence} />
         {members}
-        <Launch sending={sending} />
-        {sending.status === "ready" && sending.view.state === "live" ? (
-          <SuppressionCard dialog={dialog} />
+        <Launch
+          control={control}
+          roleArchived={roleArchived}
+          sending={sending}
+        />
+        {/* A campaign that has been launched is the point at which every send
+            is checked against the Company's list, so the rule is stated where
+            it starts to bite — paused included, since a resume sends again. */}
+        {sending.status === "ready" &&
+        (sending.view.state === "live" || sending.view.state === "paused") ? (
+          <SuppressionCard
+            companyName={companyName}
+            companySlug={companySlug}
+          />
         ) : null}
       </div>
     </section>
