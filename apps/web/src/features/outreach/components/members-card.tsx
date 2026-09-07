@@ -208,10 +208,13 @@ export function MembersCard({
                 {!locked ? (
                   <MembersRefresher retry={data.status !== "ready"} />
                 ) : null}
-                {/* Only an open gate, because the dialog refuses to open on any
-                    other, and a control that does nothing when pressed is worse
-                    than none. The card body already names what a gated Role
-                    needs first. */}
+                {/* A control in this header that opens a dialog has to be gated
+                    on whatever that dialog itself requires in order to open, or
+                    it renders dead: pressed, and nothing happens. PublishDialog
+                    requires an unarchived Role and an open gate, so its entry
+                    does too. Withholding the control costs the reader nothing,
+                    because the card body already names what a gated Role needs
+                    first. */}
                 {data.status === "ready" &&
                 !data.view.archived &&
                 gate === "open" ? (
