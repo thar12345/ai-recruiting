@@ -72,6 +72,7 @@ const REVIEWED_WHOLE_ENVIRONMENT_DEFAULTS = new Map<
 ]);
 
 const CONFIG_BOOTSTRAP_PATHS = new Set([
+  "packages/config/src/crust-probe.ts",
   "packages/config/src/backup.ts",
   "packages/config/src/release.ts",
   "packages/config/src/web-public.ts",
@@ -83,6 +84,11 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 ]);
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
+  [
+    "scripts/providers/crustdata-probe.ts",
+    new Set(["argv", "exitCode", "stdin", "stdout"]),
+  ],
+  ["scripts/providers/crustdata-probe.test.ts", new Set(["execPath"])],
   // Launch only the current Node binary; this test supplies an empty child environment.
   [
     "packages/testkit/test/contact-enrichment-node.test.ts",
@@ -212,6 +218,8 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
 ]);
 
 const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
+  // Isolated synthetic child denies network while importing the actual manual CLI.
+  ["scripts/providers/crustdata-probe-cases.ts", new Set(["fetch"])],
   ["apps/web/e2e/app.spec.ts", new Set(["getComputedStyle", "localStorage"])],
   // One conformance case carries a script that would open a dialog and stall
   // the run; the spec neutralises it rather than editing the case.
@@ -246,6 +254,7 @@ function expectedNames(
 }
 
 const expectedDirectReads = new Map<string, ReadonlySet<string>>([
+  ["packages/config/src/crust-probe.ts", new Set(["CRUSTDATA_API_KEY"])],
   ["apps/web/playwright.shared.ts", new Set(["CI"])],
   [
     "apps/web/src/instrumentation-client.ts",
@@ -1404,6 +1413,25 @@ export function inspectEnvironmentAccess(
 function verifyRuleFixtures(): number {
   const allowedFixtures = [
     {
+      path: "scripts/providers/crustdata-probe-cases.ts",
+      source:
+        'globalThis.fetch = async () => { throw new Error("Network forbidden"); };',
+    },
+    {
+      path: "packages/config/src/crust-probe.ts",
+      source:
+        "const environment = { CRUSTDATA_API_KEY: process.env.CRUSTDATA_API_KEY };",
+    },
+    {
+      path: "scripts/providers/crustdata-probe.ts",
+      source:
+        "const args = process.argv; const input = process.stdin; process.stdout.write(args.join()); process.exitCode = 0;",
+    },
+    {
+      path: "scripts/providers/crustdata-probe.test.ts",
+      source: "const executable = process.execPath;",
+    },
+    {
       path: "scripts/providers/outreach-spikes/crust-probe.mjs",
       source:
         "const configuredKey = process.env.CRUSTDATA_API_KEY; const args = process.argv; process.exit(2);",
@@ -1565,6 +1593,35 @@ function verifyRuleFixtures(): number {
   assert.equal(localSupabaseEnvironment.reviewedWholeEnvironmentReads, 1);
 
   const forbiddenFixtures: readonly RuleFixture[] = [
+    {
+      path: "scripts/providers/unreviewed-probe-cases.ts",
+      source:
+        'globalThis.fetch = async () => { throw new Error("Network forbidden"); };',
+    },
+    {
+      path: "scripts/providers/crustdata-probe-cases.ts",
+      source: "const timer = globalThis.setTimeout;",
+    },
+    {
+      path: "scripts/providers/crustdata-probe-cases.ts",
+      source: "const secret = globalThis.process.env.CRUSTDATA_API_KEY;",
+    },
+    {
+      path: "packages/config/src/crust-probe.ts",
+      source: "const key = process.env.DATABASE_URL;",
+    },
+    {
+      path: "scripts/providers/crustdata-probe.ts",
+      source: "const key = process.env.CRUSTDATA_API_KEY;",
+    },
+    {
+      path: "scripts/providers/crustdata-probe.test.ts",
+      source: "const env = process.env;",
+    },
+    {
+      path: "scripts/providers/unreviewed-probe.test.ts",
+      source: "const executable = process.execPath;",
+    },
     {
       path: "scripts/providers/outreach-spikes/crust-probe.mjs",
       source: "const secret = process.env.INSTANTLY_API_KEY;",

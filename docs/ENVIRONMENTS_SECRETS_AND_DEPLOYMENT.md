@@ -197,6 +197,15 @@ when inherited or present in Next.js local files. Hosted placeholder values are
 rejected by configuration validation. Entitlement and approved live proof remain
 the separate [Crust release gate](./plans/outreach/operator-inputs.md).
 
+The manual Crust probe has a separate server-only `@provena/config/crust-probe`
+projection of that one key. Importing it reads nothing; preview and the
+unavailable paid mode exit before loading it. An explicitly authorized
+`--phase-a` invocation loads the key only after selecting the free account-read
+mode. The checked `--enrich` mode cannot be enabled by a CLI flag or confirmation:
+reviewed provider evidence must first establish a request-side total ceiling of
+two credits despite possible plural matches. No hosted setting, release
+forwarding or automated invocation is added, and neither probe phase ran here.
+
 `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and `SENTRY_PROJECT` are build-only inputs
 to the Sentry Next.js plugin. They upload release source maps for the exact
 `APP_VERSION`, and the uploaded maps are deleted from the build artifact. These
