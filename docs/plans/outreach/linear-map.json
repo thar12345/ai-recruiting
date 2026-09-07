@@ -1,0 +1,608 @@
+{
+  "version": 1,
+  "baseline": "917a6a458f573ace43e35ff43d5eb74c598b0e62",
+  "date": "2026-09-06",
+  "projects": {
+    "publish": {
+      "id": "36868faf-2a80-493f-b108-5ae3353148e7",
+      "name": "Outreach — Publish",
+      "url": "https://linear.app/provena-os/project/outreach-publish-2588053c8959"
+    },
+    "contact-enrichment": {
+      "id": "590ca9ff-5dcf-4c4e-ac85-e29f669b7c4a",
+      "name": "Outreach — Contact Enrichment",
+      "url": "https://linear.app/provena-os/project/outreach-contact-enrichment-8956c804177b"
+    },
+    "sending": {
+      "id": "004434d9-45bd-440a-8963-086881112350",
+      "name": "Outreach — Sending",
+      "url": "https://linear.app/provena-os/project/outreach-sending-524fd0686679"
+    }
+  },
+  "issues": {
+    "PUB-01": {
+      "id": "PRO-98",
+      "title": "PUB-01 — Pin publication, read and CSV contracts",
+      "url": "https://linear.app/provena-os/issue/PRO-98/pub-01-pin-publication-read-and-csv-contracts",
+      "project": "publish",
+      "wave": "0",
+      "dependsOn": [],
+      "mergeAfter": []
+    },
+    "PUB-02": {
+      "id": "PRO-99",
+      "title": "PUB-02 — Make blocked memberships coherent (M1)",
+      "url": "https://linear.app/provena-os/issue/PRO-99/pub-02-make-blocked-memberships-coherent-m1",
+      "project": "publish",
+      "wave": "1",
+      "dependsOn": ["PUB-01"],
+      "mergeAfter": []
+    },
+    "PUB-03": {
+      "id": "PRO-100",
+      "title": "PUB-03 — Commit publication once and expose protected base reads (M2)",
+      "url": "https://linear.app/provena-os/issue/PRO-100/pub-03-commit-publication-once-and-expose-protected-base-reads-m2",
+      "project": "publish",
+      "wave": "1",
+      "dependsOn": ["PUB-02"],
+      "mergeAfter": ["PUB-02"]
+    },
+    "PUB-04": {
+      "id": "PRO-101",
+      "title": "PUB-04 — Make Launch count verified-email members (M3)",
+      "url": "https://linear.app/provena-os/issue/PRO-101/pub-04-make-launch-count-verified-email-members-m3",
+      "project": "publish",
+      "wave": "1",
+      "dependsOn": ["PUB-03"],
+      "mergeAfter": ["PUB-03"]
+    },
+    "PUB-05": {
+      "id": "PRO-102",
+      "title": "PUB-05 — Replace fixture Members with persisted reads",
+      "url": "https://linear.app/provena-os/issue/PRO-102/pub-05-replace-fixture-members-with-persisted-reads",
+      "project": "publish",
+      "wave": "1",
+      "dependsOn": ["PUB-03"],
+      "mergeAfter": []
+    },
+    "PUB-06": {
+      "id": "PRO-103",
+      "title": "PUB-06 — Prepare a complete Ready selection dialog",
+      "url": "https://linear.app/provena-os/issue/PRO-103/pub-06-prepare-a-complete-ready-selection-dialog",
+      "project": "publish",
+      "wave": "1",
+      "dependsOn": ["PUB-05", "PUB-01"],
+      "mergeAfter": []
+    },
+    "PUB-07": {
+      "id": "PRO-104",
+      "title": "PUB-07 — Preserve immutable export bytes and replay (M6)",
+      "url": "https://linear.app/provena-os/issue/PRO-104/pub-07-preserve-immutable-export-bytes-and-replay-m6",
+      "project": "publish",
+      "wave": "1",
+      "dependsOn": ["PUB-03", "PUB-01"],
+      "mergeAfter": ["CE-06"]
+    },
+    "PUB-08": {
+      "id": "PRO-105",
+      "title": "PUB-08 — Make exports explicit and history downloadable",
+      "url": "https://linear.app/provena-os/issue/PRO-105/pub-08-make-exports-explicit-and-history-downloadable",
+      "project": "publish",
+      "wave": "1",
+      "dependsOn": ["PUB-05", "PUB-07"],
+      "mergeAfter": []
+    },
+    "PUB-09": {
+      "id": "PRO-106",
+      "title": "PUB-09 — Render Enrichment truth and exact-generation Retry",
+      "url": "https://linear.app/provena-os/issue/PRO-106/pub-09-render-enrichment-truth-and-exact-generation-retry",
+      "project": "publish",
+      "wave": "2",
+      "dependsOn": ["PUB-05", "CE-07", "CE-08", "CE-09"],
+      "mergeAfter": []
+    },
+    "PUB-10": {
+      "id": "PRO-107",
+      "title": "PUB-10 — Expose coherent Publish and recover uncertain results",
+      "url": "https://linear.app/provena-os/issue/PRO-107/pub-10-expose-coherent-publish-and-recover-uncertain-results",
+      "project": "publish",
+      "wave": "2",
+      "dependsOn": ["PUB-04", "PUB-06", "PUB-09"],
+      "mergeAfter": []
+    },
+    "PUB-11": {
+      "id": "PRO-108",
+      "title": "PUB-11 — Integrate Sending's full Members projection",
+      "url": "https://linear.app/provena-os/issue/PRO-108/pub-11-integrate-sendings-full-members-projection",
+      "project": "publish",
+      "wave": "3",
+      "dependsOn": ["PUB-05", "SND-16"],
+      "mergeAfter": []
+    },
+    "PUB-12": {
+      "id": "PRO-109",
+      "title": "PUB-12 — Prove the integrated Publish outcome and recovery boundary",
+      "url": "https://linear.app/provena-os/issue/PRO-109/pub-12-prove-the-integrated-publish-outcome-and-recovery-boundary",
+      "project": "publish",
+      "wave": "3",
+      "dependsOn": ["PUB-04", "PUB-08", "PUB-10", "PUB-11"],
+      "mergeAfter": []
+    },
+    "CE-01": {
+      "id": "PRO-110",
+      "title": "CE-01 — Strict personal-email adapter and realistic fakes",
+      "url": "https://linear.app/provena-os/issue/PRO-110/ce-01-strict-personal-email-adapter-and-realistic-fakes",
+      "project": "contact-enrichment",
+      "wave": "0",
+      "dependsOn": [],
+      "mergeAfter": []
+    },
+    "CE-02": {
+      "id": "PRO-111",
+      "title": "CE-02 — Account discovery and configuration fail closed",
+      "url": "https://linear.app/provena-os/issue/PRO-111/ce-02-account-discovery-and-configuration-fail-closed",
+      "project": "contact-enrichment",
+      "wave": "0",
+      "dependsOn": [],
+      "mergeAfter": []
+    },
+    "CE-03": {
+      "id": "PRO-112",
+      "title": "CE-03 — Durable admission and atomic settlement",
+      "url": "https://linear.app/provena-os/issue/PRO-112/ce-03-durable-admission-and-atomic-settlement",
+      "project": "contact-enrichment",
+      "wave": "1",
+      "dependsOn": ["CE-01", "PUB-03"],
+      "mergeAfter": ["PUB-04"]
+    },
+    "CE-04": {
+      "id": "PRO-113",
+      "title": "CE-04 — One member worker executes only admitted work",
+      "url": "https://linear.app/provena-os/issue/PRO-113/ce-04-one-member-worker-executes-only-admitted-work",
+      "project": "contact-enrichment",
+      "wave": "2",
+      "dependsOn": ["CE-01", "CE-02", "CE-03"],
+      "mergeAfter": []
+    },
+    "CE-05": {
+      "id": "PRO-114",
+      "title": "CE-05 — Committed batches survive lost handoffs",
+      "url": "https://linear.app/provena-os/issue/PRO-114/ce-05-committed-batches-survive-lost-handoffs",
+      "project": "contact-enrichment",
+      "wave": "2",
+      "dependsOn": ["CE-02", "CE-03", "PUB-03"],
+      "mergeAfter": []
+    },
+    "CE-06": {
+      "id": "PRO-115",
+      "title": "CE-06 — Crust connection health is live in Settings",
+      "url": "https://linear.app/provena-os/issue/PRO-115/ce-06-crust-connection-health-is-live-in-settings",
+      "project": "contact-enrichment",
+      "wave": "1",
+      "dependsOn": ["CE-02", "CE-03"],
+      "mergeAfter": ["CE-03"]
+    },
+    "CE-07": {
+      "id": "PRO-116",
+      "title": "CE-07 — Bounce applications, truthful facets and figures",
+      "url": "https://linear.app/provena-os/issue/PRO-116/ce-07-bounce-applications-truthful-facets-and-figures",
+      "project": "contact-enrichment",
+      "wave": "1",
+      "dependsOn": ["CE-03", "CE-06", "PUB-01"],
+      "mergeAfter": ["PUB-07"]
+    },
+    "CE-08": {
+      "id": "PRO-117",
+      "title": "CE-08 — Current-generation Retry action for the Members card",
+      "url": "https://linear.app/provena-os/issue/PRO-117/ce-08-current-generation-retry-action-for-the-members-card",
+      "project": "contact-enrichment",
+      "wave": "2",
+      "dependsOn": ["CE-04", "CE-05", "CE-07", "PUB-05"],
+      "mergeAfter": []
+    },
+    "CE-09": {
+      "id": "PRO-118",
+      "title": "CE-09 — Provider-free worker runtime fault proof",
+      "url": "https://linear.app/provena-os/issue/PRO-118/ce-09-provider-free-worker-runtime-fault-proof",
+      "project": "contact-enrichment",
+      "wave": "2",
+      "dependsOn": ["CE-04", "CE-05", "CE-06"],
+      "mergeAfter": []
+    },
+    "CE-10": {
+      "id": "PRO-119",
+      "title": "CE-10 — Cross-project safety and bounce seam proof",
+      "url": "https://linear.app/provena-os/issue/PRO-119/ce-10-cross-project-safety-and-bounce-seam-proof",
+      "project": "contact-enrichment",
+      "wave": "3",
+      "dependsOn": ["CE-07", "SND-05", "SND-08", "SND-13"],
+      "mergeAfter": []
+    },
+    "CE-11": {
+      "id": "PRO-120",
+      "title": "CE-11 — Integrated local CPL acceptance and durable handoff",
+      "url": "https://linear.app/provena-os/issue/PRO-120/ce-11-integrated-local-cpl-acceptance-and-durable-handoff",
+      "project": "contact-enrichment",
+      "wave": "2",
+      "dependsOn": ["CE-08", "CE-09", "PUB-08", "PUB-10"],
+      "mergeAfter": []
+    },
+    "CE-12": {
+      "id": "PRO-121",
+      "title": "CE-12 — Reviewed bounded probe and external proof dossier",
+      "url": "https://linear.app/provena-os/issue/PRO-121/ce-12-reviewed-bounded-probe-and-external-proof-dossier",
+      "project": "contact-enrichment",
+      "wave": "0",
+      "dependsOn": ["CE-01", "CE-02"],
+      "mergeAfter": []
+    },
+    "SND-01": {
+      "id": "PRO-122",
+      "title": "SND-01 — Make daily allowance and proof obligations executable",
+      "url": "https://linear.app/provena-os/issue/PRO-122/snd-01-make-daily-allowance-and-proof-obligations-executable",
+      "project": "sending",
+      "wave": "0",
+      "dependsOn": [],
+      "mergeAfter": []
+    },
+    "SND-02": {
+      "id": "PRO-123",
+      "title": "SND-02 — Serialize the same reviewed copy the CPL previews",
+      "url": "https://linear.app/provena-os/issue/PRO-123/snd-02-serialize-the-same-reviewed-copy-the-cpl-previews",
+      "project": "sending",
+      "wave": "0",
+      "dependsOn": [],
+      "mergeAfter": []
+    },
+    "SND-03": {
+      "id": "PRO-124",
+      "title": "SND-03 — Add injected provider contracts and prepare bounded proof capture",
+      "url": "https://linear.app/provena-os/issue/PRO-124/snd-03-add-injected-provider-contracts-and-prepare-bounded-proof",
+      "project": "sending",
+      "wave": "0",
+      "dependsOn": ["SND-01"],
+      "mergeAfter": []
+    },
+    "SND-04": {
+      "id": "PRO-125",
+      "title": "SND-04 — Store canonical mailbox-day policy and evidence (M8)",
+      "url": "https://linear.app/provena-os/issue/PRO-125/snd-04-store-canonical-mailbox-day-policy-and-evidence-m8",
+      "project": "sending",
+      "wave": "2",
+      "dependsOn": ["SND-01"],
+      "mergeAfter": ["CE-07"]
+    },
+    "SND-05": {
+      "id": "PRO-126",
+      "title": "SND-05 — Persist ordered campaign controls and compatible fenced effects (M9)",
+      "url": "https://linear.app/provena-os/issue/PRO-126/snd-05-persist-ordered-campaign-controls-and-compatible-fenced-effects",
+      "project": "sending",
+      "wave": "2",
+      "dependsOn": ["SND-04", "PUB-04", "CE-03", "SND-02", "SND-03"],
+      "mergeAfter": ["SND-04"]
+    },
+    "SND-06": {
+      "id": "PRO-127",
+      "title": "SND-06 — Recover Launch and ready-mailbox join without pushing leads",
+      "url": "https://linear.app/provena-os/issue/PRO-127/snd-06-recover-launch-and-ready-mailbox-join-without-pushing-leads",
+      "project": "sending",
+      "wave": "2",
+      "dependsOn": ["SND-05", "SND-02", "SND-03"],
+      "mergeAfter": []
+    },
+    "SND-07": {
+      "id": "PRO-128",
+      "title": "SND-07 — Gate every activation on today's verified allowance and controls",
+      "url": "https://linear.app/provena-os/issue/PRO-128/snd-07-gate-every-activation-on-todays-verified-allowance-and-controls",
+      "project": "sending",
+      "wave": "2",
+      "dependsOn": ["SND-06", "SND-01", "SEQ-DIFF"],
+      "mergeAfter": []
+    },
+    "SND-08": {
+      "id": "PRO-129",
+      "title": "SND-08 — Freeze release decisions, address ownership and debits atomically (M10)",
+      "url": "https://linear.app/provena-os/issue/PRO-129/snd-08-freeze-release-decisions-address-ownership-and-debits",
+      "project": "sending",
+      "wave": "2",
+      "dependsOn": ["SND-05", "SND-04"],
+      "mergeAfter": ["SND-05"]
+    },
+    "SND-09": {
+      "id": "PRO-130",
+      "title": "SND-09 — Release and recover every lead batch through one worker",
+      "url": "https://linear.app/provena-os/issue/PRO-130/snd-09-release-and-recover-every-lead-batch-through-one-worker",
+      "project": "sending",
+      "wave": "2",
+      "dependsOn": ["SND-08", "SND-03", "SND-06", "SND-07"],
+      "mergeAfter": []
+    },
+    "SND-10": {
+      "id": "PRO-131",
+      "title": "SND-10 — Converge Company suppression and repeated scoped lead controls (M11)",
+      "url": "https://linear.app/provena-os/issue/PRO-131/snd-10-converge-company-suppression-and-repeated-scoped-lead-controls",
+      "project": "sending",
+      "wave": "3",
+      "dependsOn": ["SND-08", "PUB-03", "SND-07"],
+      "mergeAfter": ["SND-08"]
+    },
+    "SND-11": {
+      "id": "PRO-132",
+      "title": "SND-11 — Persist authenticated webhook intake and fenced observation contracts (M12)",
+      "url": "https://linear.app/provena-os/issue/PRO-132/snd-11-persist-authenticated-webhook-intake-and-fenced-observation",
+      "project": "sending",
+      "wave": "3",
+      "dependsOn": ["SND-10", "CE-07", "SND-03"],
+      "mergeAfter": ["SND-10"]
+    },
+    "SND-12": {
+      "id": "PRO-133",
+      "title": "SND-12 — Record actual sends and recover exact historical attribution",
+      "url": "https://linear.app/provena-os/issue/PRO-133/snd-12-record-actual-sends-and-recover-exact-historical-attribution",
+      "project": "sending",
+      "wave": "3",
+      "dependsOn": ["SND-11", "SND-08", "SND-03"],
+      "mergeAfter": []
+    },
+    "SND-13": {
+      "id": "PRO-134",
+      "title": "SND-13 — Apply hard bounces and supported complaint facts safely",
+      "url": "https://linear.app/provena-os/issue/PRO-134/snd-13-apply-hard-bounces-and-supported-complaint-facts-safely",
+      "project": "sending",
+      "wave": "3",
+      "dependsOn": ["SND-11", "CE-07", "SND-10"],
+      "mergeAfter": []
+    },
+    "SND-14": {
+      "id": "PRO-135",
+      "title": "SND-14 — Capture matched and unmatched replies with pending Triage handoffs",
+      "url": "https://linear.app/provena-os/issue/PRO-135/snd-14-capture-matched-and-unmatched-replies-with-pending-triage",
+      "project": "sending",
+      "wave": "3",
+      "dependsOn": ["SND-11", "SND-10"],
+      "mergeAfter": []
+    },
+    "SND-15": {
+      "id": "PRO-136",
+      "title": "SND-15 — Reconcile complete history fairly through outages",
+      "url": "https://linear.app/provena-os/issue/PRO-136/snd-15-reconcile-complete-history-fairly-through-outages",
+      "project": "sending",
+      "wave": "3",
+      "dependsOn": ["SND-11", "SND-09", "SND-12", "SND-13", "SND-14"],
+      "mergeAfter": []
+    },
+    "SND-16": {
+      "id": "PRO-137",
+      "title": "SND-16 — Deliver protected Member controls and complete Sending facets (M13)",
+      "url": "https://linear.app/provena-os/issue/PRO-137/snd-16-deliver-protected-member-controls-and-complete-sending-facets",
+      "project": "sending",
+      "wave": "3",
+      "dependsOn": ["SND-11", "SND-10", "SND-12", "SND-13", "SND-14", "PUB-05"],
+      "mergeAfter": ["SND-11"]
+    },
+    "SND-17": {
+      "id": "PRO-138",
+      "title": "SND-17 — Make Launch and mailbox progress usable on the Outreach tab",
+      "url": "https://linear.app/provena-os/issue/PRO-138/snd-17-make-launch-and-mailbox-progress-usable-on-the-outreach-tab",
+      "project": "sending",
+      "wave": "3",
+      "dependsOn": [
+        "SND-16",
+        "SND-06",
+        "SND-07",
+        "SND-09",
+        "SND-15",
+        "PUB-11",
+        "SEQ-DIFF"
+      ],
+      "mergeAfter": []
+    },
+    "SND-18": {
+      "id": "PRO-139",
+      "title": "SND-18 — Show trustworthy mailbox health and Settings connection evidence",
+      "url": "https://linear.app/provena-os/issue/PRO-139/snd-18-show-trustworthy-mailbox-health-and-settings-connection",
+      "project": "sending",
+      "wave": "3",
+      "dependsOn": ["SND-16", "SND-15"],
+      "mergeAfter": []
+    },
+    "SND-19": {
+      "id": "PRO-140",
+      "title": "SND-19 — Prove the integrated synthetic Outreach journey and recovery",
+      "url": "https://linear.app/provena-os/issue/PRO-140/snd-19-prove-the-integrated-synthetic-outreach-journey-and-recovery",
+      "project": "sending",
+      "wave": "3",
+      "dependsOn": ["SND-17", "SND-18", "PUB-12", "CE-10", "CE-11", "SEQ-DIFF"],
+      "mergeAfter": []
+    },
+    "SND-20": {
+      "id": "PRO-141",
+      "title": "SND-20 — Close provider capability evidence and authorize release separately",
+      "url": "https://linear.app/provena-os/issue/PRO-141/snd-20-close-provider-capability-evidence-and-authorize-release",
+      "project": "sending",
+      "wave": "release",
+      "dependsOn": ["SND-19", "CE-GATE", "PRO-32"],
+      "mergeAfter": []
+    }
+  },
+  "milestones": {
+    "publish": {
+      "0": {
+        "id": "fb4e9c6e-82ae-40dc-891d-256c0ba3a9ce",
+        "name": "Wave 0 — Contracts and proof preparation"
+      },
+      "1": {
+        "id": "2f35d49e-37f6-4b84-a903-3476ad743716",
+        "name": "Wave 1 — Persisted publication and enrichment contracts"
+      },
+      "2": {
+        "id": "64b1bf08-0fb7-4359-b2ac-7cc54740e3c8",
+        "name": "Wave 2 — Working consumers and Sending admission"
+      },
+      "3": {
+        "id": "3cdb40a1-e615-4d0a-8009-d1124875e6f4",
+        "name": "Wave 3 — Observations, CPL integration and QA"
+      }
+    },
+    "contact-enrichment": {
+      "0": {
+        "id": "ec3d8e85-bc70-4192-b2fd-9b32c198ddc7",
+        "name": "Wave 0 — Contracts and proof preparation"
+      },
+      "1": {
+        "id": "fcd120a2-8a01-48be-a64a-0c9ae4efb6a4",
+        "name": "Wave 1 — Persisted publication and enrichment contracts"
+      },
+      "2": {
+        "id": "d1557417-f557-4fe0-9342-cb6dbe72268a",
+        "name": "Wave 2 — Working consumers and Sending admission"
+      },
+      "3": {
+        "id": "4f859c83-98ed-4017-b3e4-f2cd32f80e57",
+        "name": "Wave 3 — Observations, CPL integration and QA"
+      },
+      "release": {
+        "id": "0d7a079a-402d-4c9e-9370-d87fa0b3a392",
+        "name": "External proof and controlled release"
+      }
+    },
+    "sending": {
+      "0": {
+        "id": "a978209c-8a14-4da8-86c5-d87fc46aab18",
+        "name": "Wave 0 — Contracts and proof preparation"
+      },
+      "2": {
+        "id": "908be9e4-613b-4c33-81a6-84c04f2299c0",
+        "name": "Wave 2 — Working consumers and Sending admission"
+      },
+      "3": {
+        "id": "e935d937-1142-4d38-9a50-8cb9494b2ca3",
+        "name": "Wave 3 — Observations, CPL integration and QA"
+      },
+      "release": {
+        "id": "8b11e0e6-0a22-4062-ab66-840050cae9ab",
+        "name": "External proof and controlled release"
+      }
+    }
+  },
+  "documents": {
+    "execution": {
+      "id": "0f0902cd-5b06-4131-a9ee-059afe346d8f",
+      "title": "Outreach — shared execution order and ownership",
+      "url": "https://linear.app/provena-os/document/outreach-shared-execution-order-and-ownership-0f7b76385916",
+      "source": "docs/plans/outreach/execution-plan.md"
+    },
+    "qa": {
+      "id": "f8ca1703-835b-4a05-a583-5912bc9b806d",
+      "title": "Outreach — automated verification and CPL QA",
+      "url": "https://linear.app/provena-os/document/outreach-automated-verification-and-cpl-qa-61a8325adeea",
+      "source": "docs/plans/outreach/qa-runbook.md"
+    },
+    "publish": {
+      "id": "4c775802-d116-4574-9268-60bd7921ce6d",
+      "title": "Outreach — Publish — implementation plan",
+      "url": "https://linear.app/provena-os/document/outreach-publish-implementation-plan-ad5ad988f38c",
+      "source": "docs/plans/publish/plan.md"
+    },
+    "contact-enrichment": {
+      "id": "bd838ec8-a04c-4d33-9fd4-b3a52c450d00",
+      "title": "Outreach — Contact Enrichment — implementation plan",
+      "url": "https://linear.app/provena-os/document/outreach-contact-enrichment-implementation-plan-952482815aca",
+      "source": "docs/plans/contact-enrichment/plan.md"
+    },
+    "sending": {
+      "id": "13b8b2dc-07b6-4998-adc7-c5f1098af0be",
+      "title": "Outreach — Sending — implementation plan",
+      "url": "https://linear.app/provena-os/document/outreach-sending-implementation-plan-3e86f848b0d8",
+      "source": "docs/plans/sending/plan.md"
+    },
+    "state": {
+      "id": "0ed8eca3-d0e7-4835-aa3a-f23e7da7688c",
+      "title": "Outreach — implementation resumption ledger",
+      "url": "https://linear.app/provena-os/document/outreach-implementation-resumption-ledger-624c7c136240",
+      "source": "docs/plans/outreach/execution-state.md"
+    }
+  },
+  "externalIssues": {
+    "SEQ-DIFF": {
+      "id": "PRO-96",
+      "title": "SEQ-DIFF — Show reviewed-copy changes before Save, mark reviewed & resume",
+      "url": "https://linear.app/provena-os/issue/PRO-96/seq-diff-show-reviewed-copy-changes-before-save-mark-reviewed-and"
+    },
+    "CE-GATE": {
+      "id": "PRO-97",
+      "title": "CE-GATE — Observe enabled Crust contact enrichment before live rollout",
+      "url": "https://linear.app/provena-os/issue/PRO-97/ce-gate-observe-enabled-crust-contact-enrichment-before-live-rollout"
+    },
+    "PRO-32": {
+      "id": "PRO-32",
+      "title": "R1 — First real order for one pilot Role (operational act, Tharsihan)",
+      "url": "https://linear.app/provena-os/issue/PRO-32/r1-first-real-order-for-one-pilot-role-operational-act-tharsihan",
+      "existing": true
+    }
+  },
+  "phaseCreationComplete": true,
+  "relationsApplied": [
+    "PUB-01",
+    "PUB-02",
+    "PUB-03",
+    "PUB-04",
+    "PUB-05",
+    "PUB-06",
+    "PUB-07",
+    "PUB-08",
+    "PUB-09",
+    "PUB-10",
+    "PUB-11",
+    "PUB-12",
+    "CE-01",
+    "CE-02",
+    "CE-03",
+    "CE-04",
+    "CE-05",
+    "CE-06",
+    "CE-07",
+    "CE-08",
+    "CE-09",
+    "CE-10",
+    "CE-11",
+    "CE-12",
+    "SND-01",
+    "SND-02",
+    "SND-03",
+    "SND-04",
+    "SND-05",
+    "SND-06",
+    "SND-07",
+    "SND-08",
+    "SND-09",
+    "SND-10",
+    "SND-11",
+    "SND-12",
+    "SND-13",
+    "SND-14",
+    "SND-15",
+    "SND-16",
+    "SND-17",
+    "SND-18",
+    "SND-19",
+    "SND-20",
+    "CE-GATE"
+  ],
+  "relationsVerified": true,
+  "verification": {
+    "date": "2026-09-06",
+    "readbackCount": 45,
+    "errors": [],
+    "mismatches": [],
+    "checks": "Full body, project, milestone and exact blockedBy union for all 44 phases; external Crust gate relations."
+  },
+  "documentsRefreshed": true,
+  "documentsVerified": {
+    "date": "2026-09-06",
+    "count": 6,
+    "contentEquivalent": true,
+    "normalization": "Linear normalizes Markdown table spacing, bullets/emphasis, angle-wrapped URLs and existing issue mentions; full normalized contents match."
+  },
+  "planningComplete": true
+}
