@@ -86,22 +86,25 @@ export function MembersRefresher({
   const { refresh, refreshing } = context;
   return (
     <div
-      className="flex min-w-0 flex-wrap items-center gap-2"
+      className="flex max-w-full min-w-0 flex-wrap items-center gap-2"
       aria-busy={refreshing}
     >
       <Button
         type="button"
         variant="outline"
         size="sm"
+        className="h-auto min-h-7 max-w-full min-w-0 py-1 whitespace-normal"
         aria-disabled={refreshing}
         onClick={refresh}
       >
         <RefreshCwIcon aria-hidden="true" data-icon="inline-start" />
-        {retry ? t("retry") : t("refresh")}
+        <span className="min-w-0 break-words">
+          {retry ? t("retry") : t("refresh")}
+        </span>
       </Button>
       {announce ? (
         <span
-          className="type-caption text-muted-foreground"
+          className="max-w-full min-w-0 type-caption break-words text-muted-foreground"
           aria-live="polite"
           aria-atomic="true"
         >
