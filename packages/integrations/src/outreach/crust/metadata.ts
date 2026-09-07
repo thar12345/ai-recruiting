@@ -26,7 +26,10 @@ export function readContactEnrichmentMetadata(
     // reinterpret an epoch or shorten a provider cooldown by clamping it.
     retryAfterMs:
       seconds !== null && seconds <= 86_400
-        ? Math.ceil(seconds * 1000) + jitterMs
+        ? Math.ceil(seconds * 1000) +
+          (Number.isInteger(jitterMs) && jitterMs >= 0 && jitterMs <= 250
+            ? jitterMs
+            : 0)
         : null,
     rateRemaining:
       remaining !== null && Number.isInteger(remaining) ? remaining : null,

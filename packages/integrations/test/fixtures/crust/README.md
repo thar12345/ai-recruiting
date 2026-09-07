@@ -30,3 +30,6 @@ unknown. No request identifier/header naming is claimed as account-observed.
 
 No fixture, test or factory calls a real endpoint. No production composition
 selects this adapter in CE-01. CE-12 owns the separately authorized live proof.
+The network-free testkit fake shares the adapter's pure public
+`outreach/crust/contract` parser and response byte limit. Plain Node can import
+and exercise it; the actual transport remains behind its `server-only` entry.

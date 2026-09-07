@@ -24,6 +24,10 @@
     "./outreach/crust": {
       "types": "./src/outreach/crust/index.ts",
       "default": "./src/outreach/crust/index.ts"
+    },
+    "./outreach/crust/contract": {
+      "types": "./src/outreach/crust/contract.ts",
+      "default": "./src/outreach/crust/contract.ts"
     }
   },
   "scripts": {

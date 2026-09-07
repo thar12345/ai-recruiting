@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createCrustContactEnrichment } from "@provena/integrations/outreach/crust";
 import { FakeContactEnrichmentProvider } from "../src/index.ts";
 
 const request = { profileUrl: "https://linkedin.com/in/synthetic" };
@@ -66,4 +67,38 @@ describe("synthetic Crust provider", () => {
     });
     expect(fake.dispatches).toHaveLength(2);
   });
+
+  it.each([
+    {
+      status: 200,
+      body: [
+        {
+          matched_on: request.profileUrl,
+          match_type: "professional_network_profile_url",
+          matches: [],
+        },
+      ],
+    },
+    { status: 200, body: [] },
+    { status: 200, body: { ignored: "x".repeat(262_145) } },
+    { status: 403, body: { error: { type: "insufficient_credits" } } },
+    { status: 429, body: {} },
+  ])(
+    "agrees with the guarded transport's contract for synthetic wire case %#",
+    async ({ status, body }) => {
+      const headers = { "x-credits-used": "0.25", "x-ratelimit-reset": "1.25" };
+      const fake = new FakeContactEnrichmentProvider(() => 0);
+      fake.respondWith({ kind: "response", status, body, headers });
+      const real = createCrustContactEnrichment({
+        apiKey: "synthetic",
+        now: () => 0,
+        random: () => 0,
+        fetchApi: async () =>
+          new Response(JSON.stringify(body), { status, headers }),
+      });
+      expect(await fake.enrich(request, context)).toEqual(
+        await real.enrich(request, context),
+      );
+    },
+  );
 });
