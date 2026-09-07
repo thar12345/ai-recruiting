@@ -76,6 +76,7 @@ $fn$;
 grant execute on function pg_temp.ce_success(text,text) to provena_worker;
 
 select ok(exists(select 1 from app.schema_revisions where revision='20260907053807' and minimum_runtime_revision='20260907053807'),'M4 owns the worker contract/runtime floor');
+select is((select count(*)::integer from pg_catalog.pg_constraint where conname in ('enrichment_attempt_work_scope_fkey','enrichment_work_current_attempt_fkey') and connamespace='app'::regnamespace and condeferrable and condeferred),2,'both composite edges of the backup work/attempt cycle validate at transaction end');
 select is((select count(*)::integer from app.enrichment_call_gate),0,'migration leaves exported gate empty for restore');
 select ok(not pg_catalog.has_table_privilege('provena_worker','app.enrichment_work_items','SELECT') and not pg_catalog.has_table_privilege('provena_web','app.enrichment_attempts','UPDATE'),'runtime identities have no raw ledger access');
 select ok(pg_catalog.has_table_privilege('provena_backup','app.enrichment_call_gate','SELECT') and pg_catalog.has_table_privilege('provena_backup','app.enrichment_work_items','SELECT'),'durable gate and work are exported');
@@ -125,6 +126,9 @@ set local role provena_migrator;
 insert into ce_results select 'later-work',jsonb_build_object('id',id) from app.enrichment_work_items where campaign_membership_id=pg_temp.ce_id(1202);
 set local role provena_worker;
 select is(private.claim_enrichment_attempt((value->>'id')::uuid,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','publication_order','later same-Role member waits behind the earlier pending member') from ce_results where name='later-work';
+select is(private.fail_unadmitted_enrichment_work(work_id,0,null,request_id,0,'dispatch_failed',pg_temp.ce_id(30))->>'outcome','failed','one sibling can fail without an admitted call') from ce_cases where slot=1;
+set local role provena_web;
+select is(private.retry_enrichment_batch(pg_temp.ce_id(11),pg_temp.ce_id(1),batch_id,0,'active-sibling',pg_temp.ce_id(30))->>'reasonCode','batch_in_progress','an unresolved sibling prevents Retry of only the failed sibling') from ce_cases where slot=1;
 set local role provena_migrator;
 insert into app.contact_methods(id,person_id,kind,classification,value,normalized_value,verification_status,verified_at,first_seen_at,last_seen_at)
   select pg_temp.ce_id(44),person_id,'email','personal','fresh@example.test','fresh@example.test','verified',now()-interval '1 day',now()-interval '1 day',now() from ce_cases where slot=4;
@@ -134,6 +138,7 @@ insert into ce_results select 'paid',private.claim_enrichment_attempt(work_id,0,
 select is(value->>'outcome','admitted','a verified current proof permits one durable admission') from ce_results where name='paid';
 select is(private.claim_enrichment_attempt((value->>'workItemId')::uuid,0,0,(value#>>'{fence,claimToken}')::uuid,pg_temp.ce_id(30))->>'outcome','reconciliation_required','repeated claim is never another network admission') from ce_results where name='paid';
 select is(private.complete_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,pg_temp.ce_id(99),pg_temp.ce_success('paid@example.test'),pg_temp.ce_id(30))->>'outcome','stale','a stale completion token writes nothing') from ce_results where name='paid';
+select is(private.fail_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,pg_temp.ce_id(99),'{"outcome":"ambiguous","errorCode":"provider_unavailable","dispatched":true,"metadata":{"creditsUsed":null,"requestId":null,"retryAfterMs":null,"rateRemaining":null}}',pg_temp.ce_id(30))->>'outcome','stale','stale failure token cannot terminalize the currently owned attempt') from ce_results where name='paid';
 select is(private.complete_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,(value#>>'{fence,claimToken}')::uuid,pg_temp.ce_success('paid@example.test'),pg_temp.ce_id(30))#>>'{workState,state}','completed','attempt, effect and verified personal selection settle together') from ce_results where name='paid';
 select is(private.complete_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,(value#>>'{fence,claimToken}')::uuid,pg_temp.ce_success('paid@example.test'),pg_temp.ce_id(30))->>'outcome','replayed','successful settlement replay does not rewrite evidence') from ce_results where name='paid';
 set local role provena_migrator;
@@ -261,7 +266,7 @@ select is((select (after_json->>'unrecognizedStatusCount')::integer from app.aud
 
 -- Historic admitted rows are injected explicitly; their protected identity is
 -- never edited to fake clock passage. Every possible call remains in the budget.
-create function pg_temp.ce_past_attempt(p_slot integer,p_n integer,p_active boolean default false,p_error text default 'provider_unavailable') returns uuid language plpgsql as $fn$
+create function pg_temp.ce_past_attempt(p_slot integer,p_n integer,p_active boolean default false,p_error text default 'provider_unavailable',p_work_generation bigint default null) returns uuid language plpgsql as $fn$
 declare fixture ce_cases%rowtype; aid uuid:=pg_temp.ce_id(500000+p_slot*100+p_n);tok uuid:=pg_temp.ce_id(600000+p_slot*100+p_n);admitted timestamptz:=now()-interval '2 hours'+p_n*interval '1 minute';key text;
 begin
   select * into fixture from ce_cases where slot=p_slot;key:='v1|enrich_personal_email|'||aid::text;
@@ -269,7 +274,7 @@ begin
     requested_at,completed_at,idempotency_key,work_item_id,work_generation,claim_token,call_admitted_at,call_permit_id,provider_dispatched)
     select aid,fixture.member_id,member.candidacy_id,fixture.person_id,pg_temp.ce_id(40),'crust',p_n,case when p_active then 'processing'::app.work_status else 'failed'::app.work_status end,
       case when p_active then null else 'error' end,case when p_active then null else p_error end,
-      admitted,case when p_active then null else admitted+interval '1 second' end,key,fixture.work_id,0,tok,admitted,pg_temp.ce_id(700000+p_slot*100+p_n),true
+      admitted,case when p_active then null else admitted+interval '1 second' end,key,fixture.work_id,coalesce(p_work_generation,(select generation from app.enrichment_work_items where id=fixture.work_id)),tok,admitted,pg_temp.ce_id(700000+p_slot*100+p_n),true
     from app.campaign_memberships as member where member.id=fixture.member_id;
   insert into app.idempotency_records(scope,idempotency_key,request_hash,status,started_at,completed_at,expires_at,response_json)
     values('provider_effect:crust',key,key,case when p_active then 'processing' else 'failed' end,admitted,
@@ -281,6 +286,14 @@ begin
   return aid;
 end
 $fn$;
+create function pg_temp.ce_invalid_attempt_scope() returns void language plpgsql as $fn$
+begin
+  perform pg_temp.ce_past_attempt(12,6,false,'provider_unavailable',99);
+  set constraints all immediate;
+end
+$fn$;
+select throws_ok('select pg_temp.ce_invalid_attempt_scope()','23503',null,'deferred restoration still refuses an invalid final work/generation/Member/Person scope');
+select ok(not exists(select 1 from app.enrichment_attempts where id=pg_temp.ce_id(501206)),'failed final-scope validation rolls back the provisional attempt');
 select pg_temp.ce_past_attempt(12,n) from generate_series(1,5) as attempts(n);
 select pg_temp.ce_past_attempt(14,1,true);
 set local role provena_worker;
@@ -312,6 +325,15 @@ select is(private.retry_enrichment_batch(pg_temp.ce_id(11),pg_temp.ce_id(1),batc
 set local role provena_migrator;
 select is((select count(*)::integer from app.enrichment_attempts where campaign_membership_id=pg_temp.ce_id(7201)),2,'generation Retry keeps every prior possible call in the rolling budget');
 select ok((select state='queued' and ambiguity_replacements_used=0 from app.enrichment_work_items where campaign_membership_id=pg_temp.ce_id(7201) and generation=1),'new generation has its own one-replacement allowance');
+
+-- The same rolling Membership budget spans old and new generations.
+update ce_cases set work_id=(select id from app.enrichment_work_items where campaign_membership_id=pg_temp.ce_id(7201) and generation=1) where slot=7;
+select pg_temp.ce_past_attempt(7,n) from generate_series(3,5) as attempts(n);
+set local role provena_worker;
+select is(private.claim_enrichment_attempt(work_id,1,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','retry_budget','two old-generation and three new-generation possible calls refuse the sixth admission') from ce_cases where slot=7;
+set local role provena_migrator;
+select is((select count(*)::integer from app.enrichment_attempts where campaign_membership_id=pg_temp.ce_id(7201)),5,'cross-generation refusal preserves all five possible calls and creates none');
+select is((select count(distinct work_generation)::integer from app.enrichment_attempts where campaign_membership_id=pg_temp.ce_id(7201)),2,'the rolling budget proof actually contains both generations');
 
 -- A restored durable cooldown survives lazy initialization/cleanup; it is not
 -- replaced by the migration-recreated policy's defaults.

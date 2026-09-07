@@ -145,7 +145,7 @@ alter table app.enrichment_attempts
   add column provider_dispatched boolean,
   add column active_person_id uuid generated always as (case when status in ('pending','processing') then person_id else null::uuid end) stored,
   add constraint enrichment_attempt_work_scope_fkey foreign key(work_item_id,work_generation,campaign_membership_id,person_id)
-    references app.enrichment_work_items(id,generation,campaign_membership_id,person_id) on delete restrict,
+    references app.enrichment_work_items(id,generation,campaign_membership_id,person_id) on delete restrict deferrable initially deferred,
   add constraint enrichment_attempt_current_scope_key unique(id,work_item_id,work_generation),
   add constraint enrichment_attempt_evidence_check check((
     (work_item_id is null and work_generation is null and claim_token is null and call_admitted_at is null and call_permit_id is null) or

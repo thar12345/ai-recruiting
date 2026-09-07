@@ -363,14 +363,12 @@ function databaseHandle(
     acknowledgeEnrichmentDelivery: vi
       .fn()
       .mockResolvedValue({ outcome: "stale" }),
-    recoverEnrichmentWork: vi
-      .fn()
-      .mockResolvedValue({
-        batchesExamined: 0,
-        workItemsExamined: 0,
-        parentDeliveries: [],
-        childDeliveries: [],
-      }),
+    recoverEnrichmentWork: vi.fn().mockResolvedValue({
+      batchesExamined: 0,
+      workItemsExamined: 0,
+      parentDeliveries: [],
+      childDeliveries: [],
+    }),
     loadEnrichmentIntent: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
     listEnrichmentWork: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
     retryEnrichmentBatch: vi
